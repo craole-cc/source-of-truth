@@ -1,10 +1,7 @@
-use crate::{ prelude::*};
+use crate::prelude::*;
 
 async fn stylesheet() -> impl IntoResponse {
-  (
-    [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
-    content::STYLESHEET,
-  )
+  ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], content::STYLESHEET)
 }
 
 async fn tailwind() -> impl IntoResponse {
@@ -14,7 +11,7 @@ async fn tailwind() -> impl IntoResponse {
   )
 }
 
-pub(crate) fn router() -> Router {
+pub fn router() -> Router {
   Router::new()
     .route("/", get(home::landing))
     .route("/styles/landing.css", get(stylesheet))

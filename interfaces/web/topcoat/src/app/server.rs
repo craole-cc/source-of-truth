@@ -1,14 +1,6 @@
-use crate::{
-  app::routes::router,
-  error::{Error, Result},
-};
-use std::{
-  env::{VarError, var},
-  net::Ipv4Addr,
-};
-use tokio::net::TcpListener;
+use crate::prelude::*;
 
-pub(crate) async fn run() -> Result<()> {
+pub async fn serve() -> Result<()> {
   let port = match var("PORT") {
     Ok(value) => value
       .parse()

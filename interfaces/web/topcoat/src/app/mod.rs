@@ -1,4 +1,7 @@
 mod routes;
 mod server;
 
-pub(crate) use server::run;
+pub use {
+  routes::router,
+  server::serve,
+};
