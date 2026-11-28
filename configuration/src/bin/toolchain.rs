@@ -1,5 +1,11 @@
 //! Read the workspace toolchain and emit shell defaults.
-use std::{env, error::Error, fs, path::Path, process::Command};
+use std::{
+  env,
+  error::Error,
+  fs,
+  path::Path,
+  process::Command,
+};
 
 fn run() -> Result<(), Box<dyn Error>> {
   let root = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -7,9 +13,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     .ok_or("missing workspace root")?;
   let manifest: toml::Value = toml::from_str(&fs::read_to_string(root.join("Cargo.toml"))?)?;
   let toolchain = &manifest["workspace"]["metadata"]["toolchain"];
-  let channel = toolchain["channel"]
-    .as_str()
-    .ok_or("missing Rust channel")?;
+  let channel = toolchain["channel"].as_str().ok_or("missing Rust channel")?;
   match env::args().nth(1).as_deref() {
     Some("describe") => println!("{}", toml::to_string(toolchain)?),
     Some("env") => {

@@ -918,6 +918,7 @@ name = "sot-web-topcoat"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "configuration",
  "miette",
  "sot-web-shared",
  "thiserror",

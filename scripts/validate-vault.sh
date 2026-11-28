@@ -3,33 +3,33 @@
 set -eu
 
 SCRIPT_DIR=$(CDPATH='' cd "$(dirname "$0")" && pwd -P)
-PRJ_ROOT=${PRJ_ROOT:-$(dirname "$SCRIPT_DIR")}
+PRJ_ROOT=${PRJ_ROOT:-$(dirname "${SCRIPT_DIR}")}
 : "${PRJ_ROOT:?PRJ_ROOT is not set and could not be resolved}"
-PRJ_ROOT=$(CDPATH='' cd "$PRJ_ROOT" && pwd -P)
+PRJ_ROOT=$(CDPATH='' cd "${PRJ_ROOT}" && pwd -P)
 
 TMP_BASE=${TMPDIR:-/tmp}
-TMP_DIR=$TMP_BASE/validate-vault.$$
+TMP_DIR=${TMP_BASE}/validate-vault.$$
 umask 077
-if ! mkdir "$TMP_DIR"; then
+if ! mkdir "${TMP_DIR}"; then
   printf '%s\n' "validate-vault: cannot create temporary directory: $TMP_DIR" >&2
   exit 1
 fi
 trap 'rm -rf "$TMP_DIR"' 0 HUP INT TERM
 
-VIOLATIONS=$TMP_DIR/violations
-IDS=$TMP_DIR/ids
-FILES=$TMP_DIR/files
-: >"$VIOLATIONS"
-: >"$IDS"
+VIOLATIONS=${TMP_DIR}/violations
+IDS=${TMP_DIR}/ids
+FILES=${TMP_DIR}/files
+: >"${VIOLATIONS}"
+: >"${IDS}"
 
-find "$PRJ_ROOT/library" \
+find "${PRJ_ROOT}/library" \
   -type d -name .meta -prune -o \
-  -type f -name '*.md' ! -name '.*' -print >"$FILES"
+  -type f -name '*.md' ! -name '.*' -print >"${FILES}"
 
 ENTRY_COUNT=0
 while IFS= read -r file; do
   ENTRY_COUNT=$((ENTRY_COUNT + 1))
-  awk -v path="$file" -v ids_file="$IDS" '
+  awk -v path="${file}" -v ids_file="${IDS}" '
         function trim(value) {
             sub(/^[[:space:]]+/, "", value)
             sub(/[[:space:]]+$/, "", value)
@@ -176,8 +176,8 @@ while IFS= read -r file; do
                 }
             }
         }
-    ' "$file" >>"$VIOLATIONS"
-done <"$FILES"
+    ' "${file}" >>"${VIOLATIONS}"
+done <"${FILES}"
 
 awk -F '\t' '
     NF >= 2 {
@@ -189,13 +189,13 @@ awk -F '\t' '
         }
     }
     END { exit failed }
-' "$IDS" >>"$VIOLATIONS" || :
+' "${IDS}" >>"${VIOLATIONS}" || :
 
-if [ -s "$VIOLATIONS" ]; then
-  sort "$VIOLATIONS"
-  VIOLATION_COUNT=$(wc -l <"$VIOLATIONS" | tr -d '[:space:]')
-  printf '%s violation(s)\n' "$VIOLATION_COUNT"
+if [ -s "${VIOLATIONS}" ]; then
+  sort "${VIOLATIONS}"
+  VIOLATION_COUNT=$(wc -l <"${VIOLATIONS}" | tr -d '[:space:]')
+  printf '%s violation(s)\n' "${VIOLATION_COUNT}"
   exit 1
 fi
 
-printf 'vault: %s entries valid\n' "$ENTRY_COUNT"
+printf 'vault: %s entries valid\n' "${ENTRY_COUNT}"

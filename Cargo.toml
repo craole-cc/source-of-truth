@@ -41,3 +41,6 @@
 
   [workspace.metadata.vault]
     root = "library"
+
+  [workspace.metadata.server]
+    port = 4261

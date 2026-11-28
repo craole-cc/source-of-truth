@@ -6,6 +6,7 @@
 
 [dependencies]
   axum = "0.8"
+  configuration = { path = "../../../configuration" }
   miette.workspace = true
   sot-web-shared = { path = "../shared" }
   thiserror.workspace = true
