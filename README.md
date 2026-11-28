@@ -46,8 +46,9 @@ Rust and its components are pinned in `Cargo.toml`; update that metadata and
 `flake.lock` together when changing the toolchain.
 
 Run `scripts/check.sh` from the development shell to test, lint, and check
-formatting. `scripts/toolchain.sh describe` shows the selected toolchain and
-`scripts/toolchain.sh check` checks the active compiler and components.
+formatting, including Markdown with rumdl. `scripts/toolchain.sh describe` shows
+the selected toolchain; `scripts/toolchain.sh check` checks the active compiler
+and components.
 Source `scripts/env.sh` to set `SOT_VAULT_ROOT` to this checkout's `library/`
 when it is not already set. The configuration crate also exposes the project
 name, environment prefix, and default vault path as generated constants.

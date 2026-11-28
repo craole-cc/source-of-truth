@@ -30,6 +30,7 @@
       };
       formatters = {
         inherit (pkgs) alejandra shfmt;
+        markdown = pkgs.rumdl;
         rust = rust;
         toml = pkgs.tombi;
       };
@@ -47,6 +48,8 @@
                   then "rustfmt"
                   else if name == "toml"
                   then "tombi"
+                  else if name == "markdown"
+                  then "rumdl"
                   else name
                 }";
               })
@@ -57,7 +60,7 @@
       formatter = treefmt.config.build.wrapper;
       checks.formatting = treefmt.config.build.check ./.;
       devShells.default = pkgs.mkShell {
-        packages = [rust pkgs.treefmt pkgs.alejandra pkgs.tombi pkgs.shfmt pkgs.pkg-config];
+        packages = [rust pkgs.treefmt pkgs.alejandra pkgs.tombi pkgs.shfmt pkgs.rumdl pkgs.pkg-config];
         RUST_SRC_PATH = "${rust}/lib/rustlib/src/rust/library";
         PRJ_TITLE = metadata.application.name;
         PRJ_VERSION = manifest.workspace.package.version;

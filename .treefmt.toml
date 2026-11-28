@@ -19,3 +19,8 @@ options = ["format", "--offline"]
 command = "shfmt"
 includes = ["*.sh", ".envrc"]
 options = ["-i", "2", "-w"]
+
+[formatter.markdown]
+command = "rumdl"
+includes = ["*.md", "*.markdown"]
+options = ["fmt"]
