@@ -68,7 +68,11 @@
           settings = let
             config = fromTOML (readFile ./.treefmt.toml);
             formatters = with packages; {
-              inherit alejandra shfmt shellcheck rust typos;
+              inherit alejandra shfmt shellcheck typos;
+              rust = pkgs.writeShellScriptBin "topcoat" ''
+                export PATH="${rust'.package}/bin:$PATH"
+                exec ${toolPackages.topcoat-cli}/bin/topcoat "$@"
+              '';
               markdown = rumdl;
               toml = tombi;
             };
@@ -80,7 +84,7 @@
                 // {
                   command = "${formatters.${name}}/bin/${
                     if name == "rust"
-                    then "rustfmt"
+                    then "topcoat"
                     else if name == "toml"
                     then "tombi"
                     else if name == "markdown"
