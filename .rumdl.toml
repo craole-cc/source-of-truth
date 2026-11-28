@@ -1,0 +1,13 @@
+[global]
+  line-length = 120
+  respect-gitignore = true
+  exclude = ["node_modules", ".git"]
+
+[MD013]
+  line-length = 120
+  paragraphs = true
+  reflow = true
+  reflow-mode = "default"
+  code-blocks = false
+  tables = false
+  headings = true

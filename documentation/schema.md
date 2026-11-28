@@ -2,11 +2,12 @@
 
 ## Purpose
 
-This schema defines the contract for entries in the vault. A future validator
-enforces it. Plain Markdown files with YAML frontmatter under `library/` are
-the only source of truth; Git provides their history.
+This schema defines the contract for entries in the vault. The validator at
+`scripts/validate-vault.sh` enforces the mechanical rules. Plain Markdown files
+with YAML frontmatter under `library/` are the only source of truth; Git
+provides their history.
 
-## Entry types
+## Entry Types
 
 The Phase 1 set is closed. Adding a type requires editing this document.
 
@@ -19,7 +20,7 @@ The Phase 1 set is closed. Adding a type requires editing this document.
 | `person` | A record about a person. | `library/entries/people/` |
 | `procedure` | Steps for carrying out a task. | `library/entries/procedures/` |
 
-## Required frontmatter fields
+## Required Frontmatter Fields
 
 Every entry has YAML frontmatter. Dates use `YYYY-MM-DD`; timestamps use RFC
 3339. Optional fields may be omitted.
@@ -42,7 +43,9 @@ Every entry has YAML frontmatter. Dates use `YYYY-MM-DD`; timestamps use RFC
 | `confidence` | number | No | Inclusive range 0–1; used for agent-inferred entries. |
 | `published` | array of mappings | No | Publication records; each contains `target` (string), `url` (URL string), `published_at` (RFC 3339 timestamp), and `source_version` (full 40-character Git commit hash at publish time). |
 
-## Visibility levels
+## Visibility
+
+### Levels
 
 | Level | Meaning and access | Publishing eligibility |
 |-------|--------------------|------------------------|
@@ -50,16 +53,25 @@ Every entry has YAML frontmatter. Dates use `YYYY-MM-DD`; timestamps use RFC
 | `internal` | Content for repository users and agents, not public distribution. | Not eligible. |
 | `public` | Content intended for public access; visible to repository users, agents, and web UI users when placed under `library/public/`. | Eligible, subject to lifecycle. |
 
-NoteDiscovery sees `library/public/` only. `library/private/` is never exposed
-to the web UI. Basic Memory indexes the whole tree. Repository access equals
-full visibility. Only entries marked `public` may be placed under
-`library/public/`. An entry under `library/public/` must have
-`visibility: public`, and an entry marked `visibility: public` that is intended
-for publication must live under `library/public/`. The future validator will
-enforce both directions: NoteDiscovery mounts `library/public/`, so a mismatch
-could expose non-public content or hide public content from the web UI.
+NoteDiscovery sees `library/public/` only. `library/private/` is never exposed to the web UI. Basic Memory indexes the
+whole tree. Repository access equals full visibility. Only entries marked `public` may be placed under
+`library/public/`. An entry under `library/public/` must have `visibility: public`, and an entry marked
+`visibility: public` that is intended for publication must live under `library/public/`. The validator enforces both
+directions: NoteDiscovery mounts `library/public/`, so a mismatch could expose non-public content or hide public content
+from the web UI.
 
-## Lifecycle states
+### Operations
+
+- **Repository access equals full visibility.** Anyone with access to the git remote can read `private/`, `internal/`,
+  and `public/` entries. Grant repo access accordingly.
+- **The web UI mounts `library/public/` only.** NoteDiscovery's notes directory must point at `library/public/`, never
+  at `library/` or the repository root. Verify the mount path before deploying.
+- **The web UI password gates the browser, not git.** A collaborator with the NoteDiscovery password sees `public/`
+  entries; a collaborator with repository access sees everything. These are separate access planes.
+- **Run the validator before publishing.** `scripts/validate-vault.sh` enforces that placement and visibility agree. A
+  `public` entry outside `library/public/`, or a non-`public` entry inside it, is a violation.
+
+## Lifecycle States
 
 | State | Meaning | Current retrieval by agents | Publishing |
 |-------|---------|-----------------------------|------------|
@@ -74,14 +86,14 @@ An entry may supersede many older entries but is superseded by at most one:
 `supersedes` is an array and `superseded_by` is a single value; this is
 intentional, and cycles are invalid.
 
-## File naming convention
+## File Naming Convention
 
 Use `YYYY-MM-DD-slug.md` for dated entries such as decisions and facts, and
 `slug.md` for stable entries such as people, procedures, and projects.
 Directories provide the namespace, while readable names make entries easy to
 find. Filenames must not be auto-suffixed with IDs.
 
-## A worked example
+## Example
 
 ```markdown
 ---
@@ -107,7 +119,7 @@ published:
 - relates_to [[canonical-store]]
 ```
 
-## What this schema does not cover
+## What This Schema Does Not Cover
 
 - Conversation transcripts.
 - Binary blobs.

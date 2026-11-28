@@ -1,24 +1,32 @@
 # SOT: Source of Truth
 
-A cloneable, Git-backed Markdown vault starter for building a **single source of truth** for AI agent memory and human knowledge.
+A cloneable, Git-backed Markdown vault starter for building a **single source of truth** for AI agent memory and human
+knowledge.
 
-SOT starts with the canonical storage layer: plain Markdown files with YAML frontmatter. Other tools and interfaces can build on top of those files. The landing page introduces the project; vault browsing, MCP integrations, and publishing workflows are planned as later layers.
+SOT starts with the canonical storage layer: plain Markdown files with YAML frontmatter. Other tools and interfaces can
+build on top of those files. The landing page introduces the project; vault browsing, MCP integrations, and publishing
+workflows are planned as later layers.
 
-## Design principles
+## Design Principles
 
 - **Files are authoritative.** Plain Markdown on disk is the source of truth.
 - **Git provides history.** Track changes and back up the vault to a private remote.
-- **Tools are replaceable.** Interfaces, indexes, and integrations are derived from the files, not separate sources of truth.
+- **Tools are replaceable.** Interfaces, indexes, and integrations are derived from the files, not separate sources of
+  truth.
 - **Start simple.** Clone the base and adapt it to your team and tools.
 
-## Vault layout
+## Project Structure
 
 ```text
-vault/
-├── entries/   # Typed entries such as facts, decisions, people, and procedures
-├── public/    # Content intended for future shared interfaces
-├── private/   # Content that should not be exposed to shared interfaces
-└── .meta/     # Derived indexes and metadata; gitignored
+source-of-truth/          # repository root: tooling, docs, scripts
+├── library/              # the vault (canonical store)
+│   ├── entries/          # typed entries: facts, decisions, people, procedures, projects, preferences
+│   ├── public/           # content for shared interfaces (must be visibility: public)
+│   ├── private/          # never exposed to shared interfaces
+│   └── .meta/            # derived indexes; gitignored
+├── documentation/        # schema, roadmap
+├── scripts/              # check.sh, validate-vault.sh, env.sh, toolchain.sh
+└── configuration/        # shared config crate (vault root, toolchain, app metadata)
 ```
 
 ## Architecture
@@ -31,7 +39,7 @@ vault/
 | Human interface | Web landing page; vault interface planned | Introduce the project and eventually browse and edit the vault |
 | Publishing | Publishing workflow, planned | Publish selected vault content |
 
-## Quick start
+## Quick Start
 
 1. Clone this repository as the starting point for your own vault.
 2. Customize the directory structure and conventions for your needs.
@@ -49,6 +57,10 @@ Run `scripts/check.sh` from the development shell to test, lint, and check
 formatting, including Markdown with rumdl. `scripts/toolchain.sh describe` shows
 the selected toolchain; `scripts/toolchain.sh check` checks the active compiler
 and components.
+
+scripts/validate-vault.sh enforces the entry schema on every Markdown file under library/. It runs as part of
+scripts/check.sh and prints vault: N entries valid on success. The schema is documented in documentation/schema.md.
+
 Source `scripts/env.sh` to set `SOT_VAULT_ROOT` to this checkout's `library/`
 when it is not already set. The configuration crate also exposes the project
 name, environment prefix, and default vault path as generated constants.
@@ -63,8 +75,9 @@ is available, Topcoat downloads its checksum-verified default CLI.
 
 ## Status
 
-**Early-stage base.** This repository establishes the initial storage layer and conventions. A vault interface and additional integrations are planned. See [PLAN.md](./documentation/PLAN.md) for the roadmap.
+**Early-stage base.** This repository establishes the initial storage layer and conventions. A vault interface and
+additional integrations are planned. See [roadmap](./documentation/roadmap.md) for the milestones.
 
 ## License
 
-MIT
+[MIT](./LICENSE)
