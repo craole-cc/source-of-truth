@@ -26,7 +26,7 @@ Every entry has YAML frontmatter. Dates use `YYYY-MM-DD`; timestamps use RFC
 
 | Field | Type | Required | Allowed values and meaning |
 |-------|------|----------|----------------------------|
-| `id` | string | Yes | Unique, stable entry identifier. |
+| `id` | string | Yes | A stable `type-slug` identifier (for example, `decision-use-markdown`), lowercase and hyphen-separated; unique across the entire vault. |
 | `type` | string | Yes | One of the six entry types above. |
 | `title` | string | Yes | Human-readable title. |
 | `created` | date | Yes | Date the entry was created. |
@@ -40,7 +40,7 @@ Every entry has YAML frontmatter. Dates use `YYYY-MM-DD`; timestamps use RFC
 | `superseded_by` | string | No | ID of the entry that replaces this entry. |
 | `expires` | date | No | Date after which the entry expires. |
 | `confidence` | number | No | Inclusive range 0–1; used for agent-inferred entries. |
-| `published` | array of mappings | No | Publication records; each contains `target` (string), `url` (URL string), `published_at` (RFC 3339 timestamp), and `source_version` (Git commit hash at publish time). |
+| `published` | array of mappings | No | Publication records; each contains `target` (string), `url` (URL string), `published_at` (RFC 3339 timestamp), and `source_version` (full 40-character Git commit hash at publish time). |
 
 ## Visibility levels
 
@@ -53,7 +53,11 @@ Every entry has YAML frontmatter. Dates use `YYYY-MM-DD`; timestamps use RFC
 NoteDiscovery sees `library/public/` only. `library/private/` is never exposed
 to the web UI. Basic Memory indexes the whole tree. Repository access equals
 full visibility. Only entries marked `public` may be placed under
-`library/public/`.
+`library/public/`. An entry under `library/public/` must have
+`visibility: public`, and an entry marked `visibility: public` that is intended
+for publication must live under `library/public/`. The future validator will
+enforce both directions: NoteDiscovery mounts `library/public/`, so a mismatch
+could expose non-public content or hide public content from the web UI.
 
 ## Lifecycle states
 
@@ -66,6 +70,9 @@ full visibility. Only entries marked `public` may be placed under
 
 Draft entries created by an agent require human confirmation before becoming
 `active`. Non-current entries may still be retrieved as historical context.
+An entry may supersede many older entries but is superseded by at most one:
+`supersedes` is an array and `superseded_by` is a single value; this is
+intentional, and cycles are invalid.
 
 ## File naming convention
 
