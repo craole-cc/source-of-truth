@@ -7,3 +7,24 @@ result-*
 
 # Ignore NixOS interactive test driver history
 **/.nixos-test-history
+
+# Derived indexes — rebuildable from .md files
+.meta/
+*.index
+*.db
+*.sqlite
+
+# Runtime artifacts
+.env
+*.log
+.DS_Store
+Thumbs.db
+
+# Web UI runtime state
+data/.cache/
+data/.sessions/
+
+# Secrets — never in vault
+*.key
+*.pem
+credentials.json
