@@ -2,75 +2,103 @@
   description = "Source of Truth development environment";
 
   inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
-    rust-overlay = {
+    nixpkgs = {
+      url = "github:nixos/nixpkgs/nixos-unstable";
+    };
+    rust = {
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    flake-utils.url = "github:numtide/flake-utils";
-    treefmt-nix = {
+    treefmt = {
       url = "github:numtide/treefmt-nix";
       inputs.nixpkgs.follows = "nixpkgs";
+    };
+    utils = {
+      url = "github:numtide/flake-utils";
     };
   };
 
   outputs = inputs:
-    inputs.flake-utils.lib.eachDefaultSystem (system: let
+    inputs.utils.lib.eachDefaultSystem (system: let
       pkgs = import inputs.nixpkgs {
         inherit system;
-        overlays = [(import inputs.rust-overlay)];
+        overlays = [(import inputs.rust)];
       };
-      lix = pkgs.lib;
-      inherit (lix.attrsets) mapAttrs;
-      inherit (inputs.treefmt-nix.lib) evalModule;
-      manifest = builtins.fromTOML (builtins.readFile ./Cargo.toml);
-      metadata = manifest.workspace.metadata;
-      rust = pkgs.rust-bin.fromRustupToolchain {
-        inherit (metadata.toolchain) channel components targets;
+      inherit (pkgs) lib mkShell;
+      inherit (lib) attrValues concatStringSep mapAttrs readFile toList;
+
+      packages = with pkgs; {
+        rust = rust-bin.fromRustupToolchain {
+          inherit (metadata.toolchain) channel components targets;
+        };
+        inherit
+          alejandra
+          pkg-config
+          rumdl
+          shellcheck
+          shfmt
+          statix
+          tombi
+          treefmt
+          ;
       };
-      formatters = {
-        inherit (pkgs) alejandra shfmt;
-        markdown = pkgs.rumdl;
-        rust = rust;
-        toml = pkgs.tombi;
-      };
-      formatting = builtins.fromTOML (builtins.readFile ./.treefmt.toml);
-      treefmt = evalModule pkgs {
+
+      treefmt = inputs.treefmt.lib.evalModule pkgs {
         projectRootFile = "flake.nix";
-        settings =
-          formatting
-          // {
-            formatter = mapAttrs (name: formatter:
-              formatter
-              // {
-                command = "${formatters.${name}}/bin/${
-                  if name == "rust"
-                  then "rustfmt"
-                  else if name == "toml"
-                  then "tombi"
-                  else if name == "markdown"
-                  then "rumdl"
-                  else name
-                }";
-              })
-            formatting.formatter;
+        settings = let
+          config = fromTOML (readFile ./.treefmt.toml);
+          formatters = with packages; {
+            inherit alejandra shfmt shellcheck rust;
+            markdown = rumdl;
+            toml = tombi;
+          };
+          eval =
+            config
+            // {
+              formatter = mapAttrs (name: tool:
+                tool
+                // {
+                  command = "${formatters.${name}}/bin/${
+                    if name == "rust"
+                    then "rustfmt"
+                    else if name == "toml"
+                    then "tombi"
+                    else if name == "markdown"
+                    then "rumdl"
+                    else name
+                  }";
+                })
+              config.formatter;
+            };
+        in
+          with eval.config.build; {
+            formatter = wrapper;
+            checks.formatting = check ./.;
           };
       };
-    in {
-      formatter = treefmt.config.build.wrapper;
-      checks.formatting = treefmt.config.build.check ./.;
-      devShells.default = pkgs.mkShell {
-        packages = [rust pkgs.treefmt pkgs.alejandra pkgs.tombi pkgs.shfmt pkgs.rumdl pkgs.pkg-config];
-        RUST_SRC_PATH = "${rust}/lib/rustlib/src/rust/library";
-        PRJ_TITLE = metadata.application.name;
-        PRJ_VERSION = manifest.workspace.package.version;
-        PRJ_VERSION_RUST = metadata.toolchain.channel;
-        shellHook = ''
-          export RUSTC="${rust}/bin/rustc"
-          export RUSTDOC="${rust}/bin/rustdoc"
-          export RUSTUP_TOOLCHAIN="${rust}"
-          export PATH="${rust}/bin:$PATH"
-        '';
+
+      devShells = {
+        rust = let
+          mkPath = stem: concatStringSep "/" ([packages.rust] ++ (toList stem));
+          manifest = fromTOML (readFile ./Cargo.toml);
+          inherit (manifest.workspace) metadata;
+        in
+          mkShell {
+            packages = attrValues packages;
+            env = {
+              PRJ_TITLE = metadata.application.name;
+              PRJ_VERSION = manifest.workspace.package.version;
+              PRJ_VERSION_RUST = metadata.toolchain.channel;
+              RUSTC = mkPath ["bin" "rustc"];
+              RUSTDOC = mkPath ["bin" "rustdoc"];
+              RUSTUP_TOOLCHAIN = mkPath [];
+              RUST_SRC_PATH = mkPath ["lib" "rustlib" "src" "rust" "library"];
+            };
+          }
+          // {default = devShells.rust;};
       };
+    in {
+      inherit (treefmt) formatter checks;
+      inherit devShells;
     });
 }
