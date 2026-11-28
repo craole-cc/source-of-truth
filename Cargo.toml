@@ -23,7 +23,7 @@
     env_prefix = "SOT"
 
   [workspace.metadata.toolchain]
-    channel = "stable"
+    channel = "nightly-2026-11-25"
     components = ["rust-src", "rust-analyzer", "clippy", "rustfmt"]
     targets = []
 

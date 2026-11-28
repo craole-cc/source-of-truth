@@ -1,35 +1,35 @@
 [global]
-excludes = ["*.lock", "target/**", "library/**", "LICENSE"]
+  excludes = ["*.lock", "target/**", "library/**", "LICENSE"]
 
 [formatter.alejandra]
-command = "alejandra"
-includes = ["*.nix"]
+  command = "alejandra"
+  includes = ["*.nix"]
 
 [formatter.rust]
-command = "rustfmt"
-includes = ["*.rs"]
-options = ["--edition", "2024"]
+  command = "topcoat"
+  includes = ["*.rs"]
+  options = ["fmt", "--rustfmt"]
 
 [formatter.toml]
-command = "tombi"
-includes = ["*.toml"]
-options = ["format", "--offline"]
+  command = "tombi"
+  includes = ["*.toml"]
+  options = ["format", "--offline"]
 
 [formatter.shfmt]
-command = "shfmt"
-includes = ["*.sh", ".envrc"]
-options = ["-i", "2", "-w"]
+  command = "shfmt"
+  includes = ["*.sh", ".envrc"]
+  options = ["-i", "2", "-w"]
 
 [formatter.markdown]
-command = "rumdl"
-includes = ["*.md", "*.markdown"]
-options = ["fmt"]
+  command = "rumdl"
+  includes = ["*.md", "*.markdown"]
+  options = ["fmt"]
 
 [formatter.shellcheck]
-command = "shellcheck"
-includes = ["*.sh", ".envrc"]
-options = ["--exclude=SC1091"]
+  command = "shellcheck"
+  includes = ["*.sh", ".envrc"]
+  options = ["--exclude=SC1091"]
 
 [formatter.typos]
-command = "typos"
-includes = ["*.nix", "*.rs", "*.sh", "*.toml", "*.md", "*.markdown", ".envrc"]
+  command = "typos"
+  includes = ["*.nix", "*.rs", "*.sh", "*.toml", "*.md", "*.markdown", ".envrc"]
