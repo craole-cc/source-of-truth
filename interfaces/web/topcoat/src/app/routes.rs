@@ -1,4 +1,4 @@
-use crate::prelude::*;
+use crate::{pages::home, prelude::*};
 
 async fn stylesheet() -> impl IntoResponse {
   (
@@ -9,6 +9,6 @@ async fn stylesheet() -> impl IntoResponse {
 
 pub(crate) fn router() -> Router {
   Router::new()
-    .route("/", get(crate::pages::home::landing))
+    .route("/", get(home::landing))
     .route("/styles/landing.css", get(stylesheet))
 }
