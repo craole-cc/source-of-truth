@@ -11,11 +11,11 @@
 - **Deployment:** no Docker required. The flake builds the binaries; a NixOS module or `nix run` wrapper serves them.
   Docker remains an option, not a dependency.
 
-## Phase 1: Canonical Store (current)
+## Phase 1: Canonical Store (complete)
 
 Goal: the vault is defined, documented, and enforceable. No UI, no MCP yet.
 
-- [x] Repo initialized, MIT license, README, PLAN.
+- [x] Repo initialized, MIT license, README, roadmap.
 - [x] Git-backed vault skeleton at `library/` (`entries/`, `public/`, `private/`, `.meta/`).
 - [x] Dev toolchain: flake, treefmt, `check.sh`, `PRJ_ROOT` contract.
 - [x] **Schema document** (`documentation/schema.md`):
@@ -33,7 +33,7 @@ Goal: the vault is defined, documented, and enforceable. No UI, no MCP yet.
       rules themselves are in "Visibility levels".
 - [x] **README/roadmap reconciliation:** both documents agree with the repository contents and Phase 1 scope.
 
-## Phase 2: Agent Access
+## Phase 2: Agent Access (current)
 
 - [ ] Verify Basic Memory indexes `library/` correctly (stdio).
 - [ ] Document connection for: Cursor, Claude Code, Codex, Hermes, Pi.
