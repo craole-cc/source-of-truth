@@ -6,7 +6,7 @@
 - Agent memory: Basic Memory (MCP server)
 - Canonical store: `library/` (plain Markdown, git-backed)
 - `configuration` crate: shared config source (vault root, toolchain, app metadata). Keep.
-- `interfaces/web`, `interfaces/cli`: **not part of the plan.** Park or remove.
+- `interfaces/web` and `interfaces/cli` are out of scope pending removal.
 
 ## Phase 1: Canonical Store (current)
 
@@ -15,7 +15,7 @@ Goal: the vault is defined, documented, and enforceable. No UI, no MCP yet.
 - [x] Repo initialized, MIT license, README, PLAN
 - [x] Git-backed vault skeleton at `library/` (`entries/`, `public/`, `private/`, `.meta/`)
 - [x] Dev toolchain: flake, treefmt, check.sh, PRJ_ROOT contract
-- [ ] **Schema document** (`documentation/schema.md`):
+- [x] **Schema document** (`documentation/schema.md`):
   - entry types: fact, preference, decision, project, person, procedure
   - required frontmatter fields: id, type, title, created, modified, author, source_tool, visibility, lifecycle, tags, supersedes, superseded_by, expires, published
   - visibility levels: private, internal, public
@@ -28,7 +28,7 @@ Goal: the vault is defined, documented, and enforceable. No UI, no MCP yet.
   - Basic Memory indexes the whole tree
   - repo access == full visibility; NoteDiscovery password != git access
 - [ ] **Frontmatter validator** — minimal, POSIX shell or Rust binary; fails if a `.md` under `library/` is missing required fields or has invalid visibility/lifecycle values. Wired into `check.sh`.
-- [ ] **README and PLAN agree** with the repo contents. `interfaces/web` and `interfaces/cli` removed or explicitly marked as out of scope.
+- [ ] **README/PLAN reconciliation:** update both documents to agree with the repository contents and Phase 1 scope.
 
 ## Phase 2: Agent Access
 
