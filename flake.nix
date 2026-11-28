@@ -24,14 +24,20 @@
         inherit system;
         overlays = [(import inputs.rust)];
       };
-      inherit (pkgs) lib mkShell;
-      inherit (lib) attrValues concatStringSep mapAttrs readFile toList;
+      lix = pkgs.lib;
+      inherit (pkgs) mkShell;
+      inherit (lix.attrsets) attrValues mapAttrs;
+      inherit (lix.strings) concatStringsSep;
+      inherit (builtins) fromTOML readFile;
+      manifest = fromTOML (readFile ./Cargo.toml);
+      inherit (manifest.workspace) metadata;
 
       packages = with pkgs; {
         rust = rust-bin.fromRustupToolchain {
           inherit (metadata.toolchain) channel components targets;
         };
         inherit
+          (pkgs)
           alejandra
           pkg-config
           rumdl
@@ -71,17 +77,12 @@
               config.formatter;
             };
         in
-          with eval.config.build; {
-            formatter = wrapper;
-            checks.formatting = check ./.;
-          };
+          eval;
       };
 
-      devShells = {
+      devShells = rec {
         rust = let
-          mkPath = stem: concatStringSep "/" ([packages.rust] ++ (toList stem));
-          manifest = fromTOML (readFile ./Cargo.toml);
-          inherit (manifest.workspace) metadata;
+          mkPath = stem: concatStringsSep "/" ([packages.rust] ++ stem);
         in
           mkShell {
             packages = attrValues packages;
@@ -94,11 +95,12 @@
               RUSTUP_TOOLCHAIN = mkPath [];
               RUST_SRC_PATH = mkPath ["lib" "rustlib" "src" "rust" "library"];
             };
-          }
-          // {default = devShells.rust;};
+          };
+        default = rust;
       };
     in {
-      inherit (treefmt) formatter checks;
+      formatter = treefmt.config.build.wrapper;
+      checks.formatting = treefmt.config.build.check ./.;
       inherit devShells;
     });
 }
