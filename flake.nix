@@ -91,25 +91,28 @@
           formatter = wrapper;
           checks.formatting = check ./.;
         });
-      dev = {
-        rust = let
-          mkPath = stem: concatStringsSep "/" ([packages.rust] ++ stem);
-        in
-          mkShell {
-            packages = attrValues packages;
-            env = {
-              PRJ_TITLE = rust'.application.name;
-              PRJ_VERSION = rust'.workspace.package.version;
-              PRJ_VERSION_RUST = rust'.channel;
-              RUSTC = mkPath ["bin" "rustc"];
-              RUSTDOC = mkPath ["bin" "rustdoc"];
-              RUSTUP_TOOLCHAIN = mkPath [];
-              RUST_SRC_PATH = mkPath ["lib" "rustlib" "src" "rust" "library"];
+        
+      devShells =
+        {
+          rust = let
+            mkPath = stem: concatStringsSep "/" ([packages.rust] ++ stem);
+          in
+            mkShell {
+              packages = attrValues packages;
+              env = {
+                PRJ_TITLE = rust'.application.name;
+                PRJ_VERSION = rust'.workspace.package.version;
+                PRJ_VERSION_RUST = rust'.channel;
+                RUSTC = mkPath ["bin" "rustc"];
+                RUSTDOC = mkPath ["bin" "rustdoc"];
+                RUSTUP_TOOLCHAIN = mkPath [];
+                RUST_SRC_PATH = mkPath ["lib" "rustlib" "src" "rust" "library"];
+              };
             };
-          };
-      };
+        }
+        // {default = devShells.rust;};
     in {
       inherit (treefmt') formatter checks;
-      devShells = dev // {default = dev.rust;};
+      inherit devShells;
     });
 }
