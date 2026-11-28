@@ -104,10 +104,13 @@
             mkPath = stem: concatStringsSep "/" ([rust'.package] ++ stem);
           in
             mkShell {
-              packages = attrValues packages ++ map (name:
-                if name == "topcoat-cli"
-                then toolPackages.${name}
-                else pkgs.${name}) rust'.workspace.metadata.build.tools;
+              packages =
+                attrValues packages
+                ++ map (name:
+                  if name == "topcoat-cli"
+                  then toolPackages.${name}
+                  else pkgs.${name})
+                rust'.workspace.metadata.build.tools;
               env = {
                 PRJ_TITLE = rust'.application.name;
                 PRJ_VERSION = rust'.workspace.package.version;

@@ -1,35 +1,35 @@
 [workspace]
-resolver = "3"
-members = ["configuration"]
+  resolver = "3"
+  members = ["configuration"]
 
-[workspace.package]
-version = "0.1.0"
-edition = "2024"
-description = "A Git-backed source of truth for human and agent knowledge."
-repository = "https://github.com/craole-cc/source-of-truth"
-license = "MIT"
+  [workspace.package]
+    version = "0.1.0"
+    edition = "2024"
+    description = "A Git-backed source of truth for human and agent knowledge."
+    repository = "https://github.com/craole-cc/source-of-truth"
+    license = "MIT"
 
-[workspace.dependencies]
-[workspace.dependencies.toml]
-version = "0.9.8"
+  [workspace.dependencies]
+    [workspace.dependencies.toml]
+      version = "0.9.8"
 
-[workspace.dependencies.topcoat]
-version = "0.12.1"
-default-features = false
-features = ["view"]
+    [workspace.dependencies.topcoat]
+      version = "0.12.1"
+      default-features = false
+      features = ["view"]
 
-[workspace.metadata.application]
-name = "Source of Truth"
-env_prefix = "SOT"
+  [workspace.metadata.application]
+    name = "Source of Truth"
+    env_prefix = "SOT"
 
-[workspace.metadata.toolchain]
-channel = "nightly-2026-08-14"
-components = ["rust-src", "rust-analyzer", "clippy", "rustfmt"]
-targets = []
+  [workspace.metadata.toolchain]
+    channel = "stable"
+    components = ["rust-src", "rust-analyzer", "clippy", "rustfmt"]
+    targets = []
 
-[workspace.metadata.build]
-tools = ["pkg-config", "topcoat-cli"]
-libraries = []
+  [workspace.metadata.build]
+    tools = ["pkg-config", "topcoat-cli"]
+    libraries = []
 
-[workspace.metadata.vault]
-root = "library"
+  [workspace.metadata.vault]
+    root = "library"
