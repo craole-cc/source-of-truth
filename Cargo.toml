@@ -1,0 +1,29 @@
+[workspace]
+resolver = "3"
+members = ["configuration"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+description = "A Git-backed source of truth for human and agent knowledge."
+license = "MIT"
+repository = "https://github.com/craole-cc/source-of-truth"
+
+[workspace.dependencies]
+toml = "1.2.0"
+
+[workspace.metadata.application]
+name = "Source of Truth"
+env_prefix = "SOT"
+
+[workspace.metadata.toolchain]
+channel = "nightly-2026-08-14"
+components = ["rust-src", "rust-analyzer", "clippy", "rustfmt"]
+targets = []
+
+[workspace.metadata.build]
+tools = ["pkg-config"]
+libraries = []
+
+[workspace.metadata.vault]
+root = "library"

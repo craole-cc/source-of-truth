@@ -28,3 +28,6 @@ data/.sessions/
 *.key
 *.pem
 credentials.json
+
+/target/
+/.cache/

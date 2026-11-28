@@ -1,0 +1,14 @@
+[package]
+name = "configuration"
+version.workspace = true
+edition.workspace = true
+description.workspace = true
+license.workspace = true
+repository.workspace = true
+build = "build.rs"
+
+[dependencies]
+toml.workspace = true
+
+[build-dependencies]
+toml.workspace = true

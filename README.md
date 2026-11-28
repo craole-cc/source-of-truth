@@ -38,6 +38,20 @@ vault/
 3. Commit changes to Git and configure a private remote for backup.
 4. Connect your preferred agent tools or interfaces as those integrations become available.
 
+## Development
+
+Install Nix with flakes enabled, then run `nix develop`. With direnv installed,
+run `direnv allow` to load the same shell and add `scripts/` to your PATH.
+Rust and its components are pinned in `Cargo.toml`; update that metadata and
+`flake.lock` together when changing the toolchain.
+
+Run `scripts/check.sh` from the development shell to test, lint, and check
+formatting. `scripts/toolchain.sh describe` shows the selected toolchain and
+`scripts/toolchain.sh check` checks the active compiler and components.
+Source `scripts/env.sh` to set `SOT_VAULT_ROOT` to this checkout's `library/`
+when it is not already set. The configuration crate also exposes the project
+name, environment prefix, and default vault path as generated constants.
+
 ## Status
 
 **Early-stage base.** This repository establishes the initial storage layer and conventions. A web frontend and additional integrations are planned. See [PLAN.md](./documentation/PLAN.md) for the roadmap.

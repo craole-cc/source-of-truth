@@ -1,0 +1,21 @@
+[global]
+excludes = ["*.lock", "target/**", "library/**", "LICENSE"]
+
+[formatter.alejandra]
+command = "alejandra"
+includes = ["*.nix"]
+
+[formatter.rust]
+command = "rustfmt"
+includes = ["*.rs"]
+options = ["--edition", "2024"]
+
+[formatter.toml]
+command = "tombi"
+includes = ["*.toml"]
+options = ["format", "--offline"]
+
+[formatter.shfmt]
+command = "shfmt"
+includes = ["*.sh", ".envrc"]
+options = ["-i", "2", "-w"]
