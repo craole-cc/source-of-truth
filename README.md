@@ -40,7 +40,7 @@ vault/
 
 ## Status
 
-**Early-stage base.** This repository establishes the initial storage layer and conventions. A web frontend and additional integrations are planned. See [PLAN.md](.docs/PLAN.md) for the roadmap.
+**Early-stage base.** This repository establishes the initial storage layer and conventions. A web frontend and additional integrations are planned. See [PLAN.md](./documentation/PLAN.md) for the roadmap.
 
 ## License
 
