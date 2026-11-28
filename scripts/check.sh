@@ -8,3 +8,4 @@ cd "${PRJ_ROOT}"
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 nix fmt -- --fail-on-change
+"$PRJ_ROOT/scripts/validate-vault.sh"

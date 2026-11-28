@@ -1,0 +1,201 @@
+#!/bin/sh
+# Validate the Markdown entry frontmatter in the canonical vault.
+set -eu
+
+SCRIPT_DIR=$(CDPATH='' cd "$(dirname "$0")" && pwd -P)
+PRJ_ROOT=${PRJ_ROOT:-$(dirname "$SCRIPT_DIR")}
+: "${PRJ_ROOT:?PRJ_ROOT is not set and could not be resolved}"
+PRJ_ROOT=$(CDPATH='' cd "$PRJ_ROOT" && pwd -P)
+
+TMP_BASE=${TMPDIR:-/tmp}
+TMP_DIR=$TMP_BASE/validate-vault.$$
+umask 077
+if ! mkdir "$TMP_DIR"; then
+  printf '%s\n' "validate-vault: cannot create temporary directory: $TMP_DIR" >&2
+  exit 1
+fi
+trap 'rm -rf "$TMP_DIR"' 0 HUP INT TERM
+
+VIOLATIONS=$TMP_DIR/violations
+IDS=$TMP_DIR/ids
+FILES=$TMP_DIR/files
+: >"$VIOLATIONS"
+: >"$IDS"
+
+find "$PRJ_ROOT/library" \
+  -type d -name .meta -prune -o \
+  -type f -name '*.md' ! -name '.*' -print >"$FILES"
+
+ENTRY_COUNT=0
+while IFS= read -r file; do
+  ENTRY_COUNT=$((ENTRY_COUNT + 1))
+  awk -v path="$file" -v ids_file="$IDS" '
+        function trim(value) {
+            sub(/^[[:space:]]+/, "", value)
+            sub(/[[:space:]]+$/, "", value)
+            return value
+        }
+        function scalar(value) {
+            value = trim(value)
+            if (value ~ /^\047.*\047$/ || value ~ /^".*"$/) {
+                value = substr(value, 2, length(value) - 2)
+            }
+            return value
+        }
+        function violation(field, reason) {
+            printf "%s: %s: %s\n", path, field, reason
+        }
+        BEGIN {
+            required[1] = "id"
+            required[2] = "type"
+            required[3] = "title"
+            required[4] = "created"
+            required[5] = "modified"
+            required[6] = "author"
+            required[7] = "source_tool"
+            required[8] = "visibility"
+            required[9] = "lifecycle"
+            required[10] = "tags"
+            types["fact"] = types["preference"] = types["decision"] = 1
+            types["project"] = types["person"] = types["procedure"] = 1
+            visibilities["private"] = visibilities["internal"] = visibilities["public"] = 1
+            lifecycles["draft"] = lifecycles["active"] = 1
+            lifecycles["superseded"] = lifecycles["expired"] = 1
+            tools["cursor"] = tools["claude-code"] = tools["codex"] = 1
+            tools["hermes"] = tools["pi"] = tools["manual"] = 1
+
+        }
+        {
+            line = $0
+            sub(/\r$/, "", line)
+            if (NR == 1 && line != "---") {
+                violation("frontmatter", "file must begin with --- on the first line")
+                bad_header = 1
+                exit
+            }
+            if (NR == 1) {
+                next
+            }
+            if (closed) {
+                next
+            }
+            if (line == "---") {
+                closed = 1
+                next
+            }
+            if (line ~ /^[[:space:]]*$/) {
+                next
+            }
+            if (line ~ /^[^[:space:]][^:]*:[[:space:]]*/) {
+                key = line
+                sub(/:.*/, "", key)
+                value = line
+                sub(/^[^:]*:[[:space:]]*/, "", value)
+                if (key !~ /^[A-Za-z_][A-Za-z0-9_-]*$/) {
+                    violation("frontmatter", "invalid key/value line: " line)
+                } else {
+                    fields[key] = scalar(value)
+                    present[key] = 1
+                    if (key == "tags") {
+                        tag_raw = trim(value)
+                        if (tag_raw ~ /^\[.*\]$/) {
+                            tags_valid = 1
+                        } else if (tag_raw == "") {
+                            tags_block = 1
+                            tag_items = 0
+                        }
+                    } else {
+                        tags_block = 0
+                    }
+                }
+            } else if (line ~ /^[[:space:]]+/) {
+                if (tags_block && line ~ /^[[:space:]]+-([[:space:]].*)?$/) {
+                    tag_items++
+                } else if (line !~ /^[[:space:]]+-([[:space:]].*)?$/ && line !~ /^[[:space:]]+[A-Za-z_][A-Za-z0-9_-]*:[[:space:]].*$/) {
+                    violation("frontmatter", "invalid YAML-like block line: " line)
+                }
+            } else {
+                violation("frontmatter", "invalid YAML-like key/value line: " line)
+            }
+        }
+        END {
+            if (bad_header) {
+                exit
+            }
+            if (!closed) {
+                violation("frontmatter", "missing closing --- delimiter")
+                exit
+            }
+            if (tags_block && tag_items > 0) {
+                tags_valid = 1
+            }
+            for (i = 1; i <= 10; i++) {
+                key = required[i]
+                if (!present[key]) {
+                    violation(key, "required field is missing")
+                }
+            }
+            if (present["id"]) {
+                id = fields["id"]
+                if (id !~ /^(fact|preference|decision|project|person|procedure)-[a-z0-9-]+$/) {
+                    violation("id", "must match (fact|preference|decision|project|person|procedure)-[a-z0-9-]+")
+                } else {
+                    printf "%s\t%s\n", id, path >> ids_file
+                }
+            }
+            if (present["type"] && !types[fields["type"]]) {
+                violation("type", "must be fact, preference, decision, project, person, or procedure")
+            }
+            if (present["visibility"] && !visibilities[fields["visibility"]]) {
+                violation("visibility", "must be private, internal, or public")
+            }
+            if (present["lifecycle"] && !lifecycles[fields["lifecycle"]]) {
+                violation("lifecycle", "must be draft, active, superseded, or expired")
+            }
+            for (i = 1; i <= 2; i++) {
+                key = (i == 1 ? "author" : "source_tool")
+                if (present[key] && !tools[fields[key]]) {
+                    printf "%s: %s: warning: unrecognized identifier %s\n", path, key, fields[key] > "/dev/stderr"
+                }
+            }
+            if (present["created"] && fields["created"] !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) {
+                violation("created", "must match YYYY-MM-DD")
+            }
+            if (present["modified"] && fields["modified"] !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) {
+                violation("modified", "must match YYYY-MM-DD")
+            }
+            if (present["tags"] && !tags_valid) {
+                violation("tags", "must be a bracketed list or non-empty block list")
+            }
+            if (present["visibility"]) {
+                if (path ~ /\/library\/public\// && fields["visibility"] != "public") {
+                    violation("visibility", "files under library/public/ must have visibility: public")
+                }
+                if (path ~ /\/library\/entries\// && fields["visibility"] == "public") {
+                    violation("visibility", "files under library/entries/ must not have visibility: public")
+                }
+            }
+        }
+    ' "$file" >>"$VIOLATIONS"
+done <"$FILES"
+
+awk -F '\t' '
+    NF >= 2 {
+        if ($1 in first_path) {
+            printf "%s: id: duplicate %s also defined in %s\n", $2, $1, first_path[$1]
+            failed = 1
+        } else {
+            first_path[$1] = $2
+        }
+    }
+    END { exit failed }
+' "$IDS" >>"$VIOLATIONS" || :
+
+if [ -s "$VIOLATIONS" ]; then
+  sort "$VIOLATIONS"
+  VIOLATION_COUNT=$(wc -l <"$VIOLATIONS" | tr -d '[:space:]')
+  printf '%s violation(s)\n' "$VIOLATION_COUNT"
+  exit 1
+fi
+
+printf 'vault: %s entries valid\n' "$ENTRY_COUNT"
