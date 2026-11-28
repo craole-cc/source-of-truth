@@ -5,6 +5,9 @@
     nixpkgs = {
       url = "github:nixos/nixpkgs/nixos-unstable";
     };
+    topcoat-nixpkgs = {
+      url = "github:NixOS/nixpkgs/2786a2a72088ecf32aea5b3ec52099e6a7cff78f";
+    };
     rust = {
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -40,6 +43,8 @@
           inherit channel components targets;
         };
       };
+
+      toolPackages = import inputs.topcoat-nixpkgs {inherit system;};
 
       packages = {
         rust = rust'.package;
@@ -99,7 +104,10 @@
             mkPath = stem: concatStringsSep "/" ([rust'.package] ++ stem);
           in
             mkShell {
-              packages = attrValues packages;
+              packages = attrValues packages ++ map (name:
+                if name == "topcoat-cli"
+                then toolPackages.${name}
+                else pkgs.${name}) rust'.workspace.metadata.build.tools;
               env = {
                 PRJ_TITLE = rust'.application.name;
                 PRJ_VERSION = rust'.workspace.package.version;

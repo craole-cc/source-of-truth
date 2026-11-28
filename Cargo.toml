@@ -28,7 +28,7 @@ components = ["rust-src", "rust-analyzer", "clippy", "rustfmt"]
 targets = []
 
 [workspace.metadata.build]
-tools = ["pkg-config"]
+tools = ["pkg-config", "topcoat-cli"]
 libraries = []
 
 [workspace.metadata.vault]
