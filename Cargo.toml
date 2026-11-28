@@ -24,7 +24,7 @@
     [workspace.dependencies.topcoat]
       version = "0.12.1"
       default-features = false
-      features = ["view"]
+      features = ["view", "tailwind"]
 
   [workspace.metadata.application]
     name = "Source of Truth"
@@ -36,7 +36,7 @@
     targets = []
 
   [workspace.metadata.build]
-    tools = ["pkg-config", "topcoat-cli"]
+    tools = ["pkg-config", "tailwindcss_4", "topcoat-cli"]
     libraries = []
 
   [workspace.metadata.vault]

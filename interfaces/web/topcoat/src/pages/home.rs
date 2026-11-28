@@ -8,8 +8,8 @@ pub(crate) async fn landing() -> Response {
     <html lang="en"><head>
       <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
       <meta name="description" content=(content::INTRO)>
-      <title>(content::TITLE)</title><link rel="stylesheet" href="/styles/landing.css">
-    </head><body>
+      <title>(content::TITLE)</title><link rel="stylesheet" href="/styles/tailwind.css"><link rel="stylesheet" href="/styles/landing.css">
+    </head><body class="antialiased">
       <header class="site-header"><a class="brand" href="/" aria-label=(content::HOME_LABEL)><span class="brand-mark" aria-hidden="true">"✳"</span><span>(content::BRAND)</span></a><span class="header-note">(content::HEADER_NOTE)</span><a class="header-link" href="#idea">(content::NAV_LABEL)</a></header>
       <main>
         <section class="hero"><div class="hero-copy"><p class="eyebrow"><span class="dot"></span>(content::EYEBROW)</p><h1>(content::HEADLINE)</h1><p class="intro">(content::INTRO)</p><a class="button" href="#idea">(content::ACTION)</a><p class="hero-caption">(content::HERO_CAPTION)</p></div>
