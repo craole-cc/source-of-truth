@@ -57,7 +57,9 @@ Run the landing page with `cargo run -p sot-web-topcoat`, then open
 `http://127.0.0.1:4261`. Set `PORT` to choose another local port. The page
 content and CSS live in `interfaces/web/shared`; the Topcoat adapter is in
 `interfaces/web/topcoat`. The Nix shell supplies the Tailwind CLI used to
-generate the shared Tailwind stylesheet during the adapter build.
+generate the shared Tailwind stylesheet during the adapter build. Outside the
+Nix shell, the build uses `TAILWIND_CLI` or `tailwindcss` on `PATH`; if neither
+is available, Topcoat downloads its checksum-verified default CLI.
 
 ## Status
 

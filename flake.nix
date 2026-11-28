@@ -116,6 +116,7 @@
                   else pkgs.${name})
                 rust'.workspace.metadata.build.tools;
               env = {
+                TAILWIND_CLI = "${pkgs.tailwindcss_4}/bin/tailwindcss";
                 PRJ_TITLE = rust'.application.name;
                 PRJ_VERSION = rust'.workspace.package.version;
                 PRJ_VERSION_RUST = rust'.channel;
