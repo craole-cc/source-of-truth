@@ -24,18 +24,25 @@
         inherit system;
         overlays = [(import inputs.rust)];
       };
-      lix = pkgs.lib;
-      inherit (pkgs) mkShell;
-      inherit (lix.attrsets) attrValues mapAttrs;
-      inherit (lix.strings) concatStringsSep;
-      inherit (builtins) fromTOML readFile;
-      manifest = fromTOML (readFile ./Cargo.toml);
-      inherit (manifest.workspace) metadata;
 
-      packages = with pkgs; {
-        rust = rust-bin.fromRustupToolchain {
-          inherit (metadata.toolchain) channel components targets;
+      inherit (pkgs) lib mkShell;
+      inherit (lib.attrsets) attrValues mapAttrs;
+      inherit (lib.strings) concatStringsSep readFile;
+
+      rust' = rec {
+        manifest = fromTOML (readFile ./Cargo.toml);
+
+        inherit (manifest.workspace.metadata) application toolchain;
+        inherit (manifest) workspace;
+        inherit (toolchain) channel components targets;
+
+        package = pkgs.rust-bin.fromRustupToolchain {
+          inherit channel components targets;
         };
+      };
+
+      packages = {
+        rust = rust'.package;
         inherit
           (pkgs)
           alejandra
@@ -49,16 +56,17 @@
           ;
       };
 
-      treefmt = inputs.treefmt.lib.evalModule pkgs {
-        projectRootFile = "flake.nix";
-        settings = let
-          config = fromTOML (readFile ./.treefmt.toml);
-          formatters = with packages; {
-            inherit alejandra shfmt shellcheck rust;
-            markdown = rumdl;
-            toml = tombi;
-          };
-          eval =
+      treefmt' = let
+        eval = inputs.treefmt.lib.evalModule pkgs {
+          projectRootFile = "flake.nix";
+          settings = let
+            config = fromTOML (readFile ./.treefmt.toml);
+            formatters = with packages; {
+              inherit alejandra shfmt shellcheck rust;
+              markdown = rumdl;
+              toml = tombi;
+            };
+          in
             config
             // {
               formatter = mapAttrs (name: tool:
@@ -76,31 +84,32 @@
                 })
               config.formatter;
             };
-        in
-          eval;
-      };
-
-      devShells = rec {
+        };
+      in
+        eval
+        // (with eval.config.build; {
+          formatter = wrapper;
+          checks.formatting = check ./.;
+        });
+      dev = {
         rust = let
           mkPath = stem: concatStringsSep "/" ([packages.rust] ++ stem);
         in
           mkShell {
             packages = attrValues packages;
             env = {
-              PRJ_TITLE = metadata.application.name;
-              PRJ_VERSION = manifest.workspace.package.version;
-              PRJ_VERSION_RUST = metadata.toolchain.channel;
+              PRJ_TITLE = rust'.application.name;
+              PRJ_VERSION = rust'.workspace.package.version;
+              PRJ_VERSION_RUST = rust'.channel;
               RUSTC = mkPath ["bin" "rustc"];
               RUSTDOC = mkPath ["bin" "rustdoc"];
               RUSTUP_TOOLCHAIN = mkPath [];
               RUST_SRC_PATH = mkPath ["lib" "rustlib" "src" "rust" "library"];
             };
           };
-        default = rust;
       };
     in {
-      formatter = treefmt.config.build.wrapper;
-      checks.formatting = treefmt.config.build.check ./.;
-      inherit devShells;
+      inherit (treefmt') formatter checks;
+      devShells = dev // {default = dev.rust;};
     });
 }

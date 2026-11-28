@@ -6,8 +6,8 @@ members = ["configuration"]
 version = "0.1.0"
 edition = "2024"
 description = "A Git-backed source of truth for human and agent knowledge."
-license = "MIT"
 repository = "https://github.com/craole-cc/source-of-truth"
+license = "MIT"
 
 [workspace.dependencies]
 toml = "1.2.0"

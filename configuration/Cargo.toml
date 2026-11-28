@@ -3,8 +3,8 @@ name = "configuration"
 version.workspace = true
 edition.workspace = true
 description.workspace = true
-license.workspace = true
 repository.workspace = true
+license.workspace = true
 build = "build.rs"
 
 [dependencies]
