@@ -1,5 +1,7 @@
-use miette::Diagnostic;
-use thiserror::Error;
+use {
+  miette::Diagnostic,
+  thiserror::Error,
+};
 
 pub type Result<T> = std::result::Result<T, Error>;
 pub type Report<T> = miette::Result<T>;
