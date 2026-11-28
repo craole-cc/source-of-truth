@@ -1,16 +1,16 @@
 [package]
-name = "sot-web-topcoat"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
+  name = "sot-web-topcoat"
+  version.workspace = true
+  edition.workspace = true
+  license.workspace = true
 
 [dependencies]
-axum = "0.8"
-miette.workspace = true
-thiserror.workspace = true
-sot-web-shared = { path = "../shared" }
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
-topcoat.workspace = true
+  axum = "0.8"
+  miette.workspace = true
+  sot-web-shared = { path = "../shared" }
+  thiserror.workspace = true
+  tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
+  topcoat.workspace = true
 
 [build-dependencies]
-topcoat = { workspace = true, features = ["tailwind"] }
+  topcoat = { workspace = true, features = ["tailwind"] }

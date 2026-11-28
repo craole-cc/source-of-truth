@@ -2,9 +2,7 @@ use crate::prelude::*;
 
 pub async fn serve() -> Result<()> {
   let port = match var("PORT") {
-    Ok(value) => value
-      .parse()
-      .map_err(|source| Error::InvalidPort { source })?,
+    Ok(value) => value.parse().map_err(|source| Error::InvalidPort { source })?,
     Err(VarError::NotPresent) => 4261,
     Err(source) => return Err(Error::InvalidPortEncoding { source }),
   };

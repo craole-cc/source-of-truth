@@ -6,8 +6,8 @@ export PRJ_ROOT PRJ_SCRIPTS
 PATH="${PRJ_SCRIPTS}:${PATH}"
 export PATH
 if defaults=$(sh "${PRJ_SCRIPTS}/toolchain.sh" env); then
-	eval "${defaults}"
-	unset defaults
+  eval "${defaults}"
+  unset defaults
 else
-	return 1
+  return 1
 fi
