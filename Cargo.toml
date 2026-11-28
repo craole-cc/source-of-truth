@@ -11,6 +11,13 @@
     license = "MIT"
 
   [workspace.dependencies]
+    [workspace.dependencies.miette]
+      version = "7"
+      features = ["fancy"]
+
+    [workspace.dependencies.thiserror]
+      version = "2"
+
     [workspace.dependencies.toml]
       version = "0.9.8"
 

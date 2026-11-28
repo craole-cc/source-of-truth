@@ -1,9 +1,19 @@
-use std::{env, error::Error, net::Ipv4Addr};
+use std::{env, net::Ipv4Addr};
 
-pub(crate) async fn run() -> Result<(), Box<dyn Error>> {
-  let port: u16 = env::var("PORT").unwrap_or_else(|_| "4261".into()).parse()?;
-  let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
+use crate::error::{Error, Result};
+
+pub(crate) async fn run() -> Result<()> {
+  let port = match env::var("PORT") {
+    Ok(value) => value.parse().map_err(|source| Error::InvalidPort { source })?,
+    Err(env::VarError::NotPresent) => 4261,
+    Err(source) => return Err(Error::InvalidPortEncoding { source }),
+  };
+  let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+    .await
+    .map_err(|source| Error::Bind { port, source })?;
   println!("Source of Truth listening on http://127.0.0.1:{port}");
-  axum::serve(listener, crate::routes::router()).await?;
+  axum::serve(listener, crate::routes::router())
+    .await
+    .map_err(|source| Error::Serve { source })?;
   Ok(())
 }

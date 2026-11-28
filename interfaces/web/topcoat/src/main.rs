@@ -1,3 +1,4 @@
+mod error;
 mod pages;
 mod routes;
 mod server;
@@ -19,6 +20,6 @@ pub mod prelude {
 }
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-  server::run().await
+async fn main() -> miette::Result<()> {
+  server::run().await.map_err(miette::Report::new)
 }
