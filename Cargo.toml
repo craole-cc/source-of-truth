@@ -1,6 +1,7 @@
 [workspace]
   resolver = "3"
   members = ["configuration", "interfaces/web/shared", "interfaces/web/topcoat"]
+  default-members = ["interfaces/web/topcoat"]
 
   [workspace.package]
     version = "0.1.0"
