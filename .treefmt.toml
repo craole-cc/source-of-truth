@@ -33,3 +33,8 @@
 [formatter.typos]
   command = "typos"
   includes = ["*.nix", "*.rs", "*.sh", "*.toml", "*.md", "*.markdown", ".envrc"]
+
+[formatter.biome]
+  command = "biome"
+  includes = ["*.css", "*.json", "*.jsonc", "*.js", "*.jsx", "*.ts", "*.tsx"]
+  options = ["format", "--write"]

@@ -51,6 +51,7 @@
         inherit
           (pkgs)
           alejandra
+          biome
           pkg-config
           rumdl
           shellcheck
@@ -68,7 +69,7 @@
           settings = let
             config = fromTOML (readFile ./.treefmt.toml);
             formatters = with packages; {
-              inherit alejandra shfmt shellcheck typos;
+              inherit alejandra biome shfmt shellcheck typos;
               rust = pkgs.writeShellScriptBin "topcoat" ''
                 export PATH="${rust'.package}/bin:$PATH"
                 exec ${toolPackages.topcoat-cli}/bin/topcoat "$@"

@@ -276,7 +276,7 @@ footer {
 	align-items: center;
 	gap: 35px;
 }
-footer p {
+.footer-copy {
 	font-size: 0.85rem;
 	color: #98a49a;
 }
@@ -338,7 +338,7 @@ a:focus-visible {
 		flex-wrap: wrap;
 		gap: 14px;
 	}
-	footer p {
+	.footer-copy {
 		width: 100%;
 		margin: 0;
 	}

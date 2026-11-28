@@ -82,7 +82,7 @@ pub async fn landing() -> Response {
                     <span class="brand-mark" aria-hidden="true">"✳"</span>
                     <span>(content::BRAND)</span>
                 </div>
-                <p>(content::FOOTER)</p>
+                <p class="footer-copy">(content::FOOTER)</p>
                 <span class="status">(content::STATUS)</span>
             </footer>
         </body>
