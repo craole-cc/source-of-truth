@@ -24,3 +24,12 @@ options = ["-i", "2", "-w"]
 command = "rumdl"
 includes = ["*.md", "*.markdown"]
 options = ["fmt"]
+
+[formatter.shellcheck]
+command = "shellcheck"
+includes = ["*.sh", ".envrc"]
+options = ["--exclude=SC1091"]
+
+[formatter.typos]
+command = "typos"
+includes = ["*.nix", "*.rs", "*.sh", "*.toml", "*.md", "*.markdown", ".envrc"]

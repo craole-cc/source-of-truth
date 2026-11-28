@@ -53,6 +53,7 @@
           statix
           tombi
           treefmt
+          typos
           ;
       };
 
@@ -62,7 +63,7 @@
           settings = let
             config = fromTOML (readFile ./.treefmt.toml);
             formatters = with packages; {
-              inherit alejandra shfmt shellcheck rust;
+              inherit alejandra shfmt shellcheck rust typos;
               markdown = rumdl;
               toml = tombi;
             };
