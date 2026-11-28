@@ -1,7 +1,6 @@
+mod app;
 mod error;
 mod pages;
-mod routes;
-mod server;
 
 pub mod prelude {
   pub(crate) use {
@@ -21,5 +20,5 @@ pub mod prelude {
 
 #[tokio::main]
 async fn main() -> miette::Result<()> {
-  server::run().await.map_err(miette::Report::new)
+  app::run().await.map_err(miette::Report::new)
 }

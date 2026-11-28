@@ -12,7 +12,7 @@ pub(crate) async fn run() -> Result<()> {
     .await
     .map_err(|source| Error::Bind { port, source })?;
   println!("Source of Truth listening on http://127.0.0.1:{port}");
-  axum::serve(listener, crate::routes::router())
+  axum::serve(listener, super::routes::router())
     .await
     .map_err(|source| Error::Serve { source })?;
   Ok(())
