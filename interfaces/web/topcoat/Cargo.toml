@@ -1,0 +1,11 @@
+[package]
+name = "sot-web-topcoat"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+axum = "0.8"
+sot-web-shared = { path = "../shared" }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
+topcoat.workspace = true

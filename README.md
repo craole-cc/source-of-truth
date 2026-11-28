@@ -2,7 +2,7 @@
 
 A cloneable, Git-backed Markdown vault starter for building a **single source of truth** for AI agent memory and human knowledge.
 
-SOT starts with the canonical storage layer: plain Markdown files with YAML frontmatter. Other tools and interfaces can build on top of those files. The web frontend, MCP integrations, and publishing workflows are planned as later layers.
+SOT starts with the canonical storage layer: plain Markdown files with YAML frontmatter. Other tools and interfaces can build on top of those files. The landing page introduces the project; vault browsing, MCP integrations, and publishing workflows are planned as later layers.
 
 ## Design principles
 
@@ -28,7 +28,7 @@ vault/
 | Canonical store | Markdown files with YAML frontmatter | The single source of truth |
 | History and backup | Git and a private remote | Versioning and backup |
 | Agent access | MCP integration, planned | Read and write access for AI tools |
-| Human interface | Web frontend, planned | Browse and edit the vault |
+| Human interface | Web landing page; vault interface planned | Introduce the project and eventually browse and edit the vault |
 | Publishing | Publishing workflow, planned | Publish selected vault content |
 
 ## Quick start
@@ -53,9 +53,14 @@ Source `scripts/env.sh` to set `SOT_VAULT_ROOT` to this checkout's `library/`
 when it is not already set. The configuration crate also exposes the project
 name, environment prefix, and default vault path as generated constants.
 
+Run the landing page with `cargo run -p sot-web-topcoat`, then open
+`http://127.0.0.1:4261`. Set `PORT` to choose another local port. The page
+content and CSS live in `interfaces/web/shared`; the Topcoat adapter is in
+`interfaces/web/topcoat`.
+
 ## Status
 
-**Early-stage base.** This repository establishes the initial storage layer and conventions. A web frontend and additional integrations are planned. See [PLAN.md](./documentation/PLAN.md) for the roadmap.
+**Early-stage base.** This repository establishes the initial storage layer and conventions. A vault interface and additional integrations are planned. See [PLAN.md](./documentation/PLAN.md) for the roadmap.
 
 ## License
 
