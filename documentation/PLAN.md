@@ -15,14 +15,14 @@ Goal: the vault is defined, documented, and enforceable. No UI, no MCP yet.
 - [x] Repo initialized, MIT license, README, PLAN
 - [x] Git-backed vault skeleton at `library/` (`entries/`, `public/`, `private/`, `.meta/`)
 - [x] Dev toolchain: flake, treefmt, check.sh, PRJ_ROOT contract
-- [ ] **Schema document** (`docs/schema.md`):
+- [ ] **Schema document** (`documentation/schema.md`):
   - entry types: fact, preference, decision, project, person, procedure
   - required frontmatter fields: id, type, title, created, modified, author, source_tool, visibility, lifecycle, tags, supersedes, superseded_by, expires, published
   - visibility levels: private, internal, public
   - lifecycle states: draft, active, superseded, expired
   - file naming convention
 - [ ] **Example entries** under `library/entries/` conforming to the schema (one per type, minimum: one decision, one procedure)
-- [ ] **Visibility contract** (`docs/visibility.md`):
+- [ ] **Visibility contract** (`documentation/visibility.md`):
   - NoteDiscovery mounts `library/public/` only
   - `library/private/` is never exposed to the web UI
   - Basic Memory indexes the whole tree
