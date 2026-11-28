@@ -92,11 +92,11 @@
           formatter = wrapper;
           checks.formatting = check ./.;
         });
-        
+
       devShells =
         {
           rust = let
-            mkPath = stem: concatStringsSep "/" ([packages.rust] ++ stem);
+            mkPath = stem: concatStringsSep "/" ([rust'.package] ++ stem);
           in
             mkShell {
               packages = attrValues packages;
