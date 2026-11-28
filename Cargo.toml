@@ -10,8 +10,13 @@ repository = "https://github.com/craole-cc/source-of-truth"
 license = "MIT"
 
 [workspace.dependencies]
-topcoat = { version = "0.11.0", default-features = false, features = ["view"] }
-toml = "1.2.0"
+[workspace.dependencies.toml]
+version = "0.9.8"
+
+[workspace.dependencies.topcoat]
+version = "0.12.1"
+default-features = false
+features = ["view"]
 
 [workspace.metadata.application]
 name = "Source of Truth"
