@@ -1,8 +1,10 @@
 #!/bin/sh
-#DOC Check the Rust workspace and formatting.
+#DOC Check the Rust workspace and formatting. Requires PRJ_ROOT (set by env.sh).
 set -eu
-root=$(CDPATH="" cd -- "$(dirname -- "$0")/.." && pwd)
-cd "$root"
+
+: "${PRJ_ROOT:?PRJ_ROOT is not set; source scripts/env.sh first}"
+
+cd "${PRJ_ROOT}"
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 nix fmt -- --fail-on-change
