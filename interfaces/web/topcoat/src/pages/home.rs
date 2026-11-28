@@ -1,6 +1,6 @@
 use crate::prelude::*;
 
-pub(crate) async fn landing() -> Response {
+pub async fn landing() -> Response {
   let context = Cx::default();
   let cx = &context;
   let document = view! {

@@ -1,10 +1,11 @@
 use miette::Diagnostic;
 use thiserror::Error;
 
-pub(crate) type Result<T> = std::result::Result<T, Error>;
+pub type Result<T> = std::result::Result<T, Error>;
+pub type Report<T> = miette::Result<T>;
 
 #[derive(Debug, Error, Diagnostic)]
-pub(crate) enum Error {
+pub enum Error {
   #[error("PORT must be valid Unicode")]
   InvalidPortEncoding {
     #[source]

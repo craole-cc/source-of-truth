@@ -11,6 +11,7 @@ pub mod prelude {
       },
       error::{
         Error,
+        Report,
         Result,
       },
       pages::home,
@@ -49,6 +50,7 @@ pub mod prelude {
 use prelude::*;
 
 #[tokio::main]
-async fn main() -> miette::Result<()> {
-  serve().await.map_err(miette::Report::new)
+async fn main() -> Report<()> {
+  serve().await?;
+  Ok(())
 }
