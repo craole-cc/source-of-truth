@@ -1,5 +1,5 @@
 #!/bin/sh
-#DOC Check the Rust workspace and formatting. Requires PRJ_ROOT (set by env.sh).
+#DOC Check the Rust workspace and formatting.
 set -eu
 
 : "${PRJ_ROOT:?PRJ_ROOT is not set; source .build/env.sh first}"

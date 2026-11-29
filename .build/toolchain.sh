@@ -1,5 +1,5 @@
 #!/bin/sh
-#DOC Read project toolchain metadata and defaults. Requires PRJ_ROOT.
+#DOC Read project toolchain metadata and defaults.
 set -eu
 
 : "${PRJ_ROOT:?PRJ_ROOT is not set; source .build/env.sh first}"

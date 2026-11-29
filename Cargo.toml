@@ -19,7 +19,7 @@
       version = "2"
 
     [workspace.dependencies.toml]
-      version = "1.2.3+spec-1.1.0"
+      version = "1.2.3"
 
     [workspace.dependencies.topcoat]
       version = "0.12.1"
