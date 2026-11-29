@@ -29,14 +29,14 @@ pub const PRINCIPLES: [(&str, &str, &str); 3] = [
   ),
 ];
 pub const STATUS: &str = "A SMALL BEGINNING · FILES FIRST";
-pub const FOOTER: &str = "For the things you’ll be glad you remembered.";
+pub const FOOTER: &str = "For the things you'll be glad you remembered.";
 pub const STYLESHEET: &str = include_str!("../styles/landing.css");
 
 pub const BRAND: &str = "source of truth";
 pub const HOME_LABEL: &str = "Source of Truth home";
 pub const HEADER_NOTE: &str = "A little space for what matters.";
 pub const NAV_LABEL: &str = "See what it could be";
-pub const NOTES_LINK: &str = "Notes: edit and comment on public notes";
+pub const NOTES_LINK: &str = "Manage Entries";
 pub const NOTES_TITLE: &str = "Public notes";
 pub const NOTES_BACK: &str = "Back to Source of Truth";
 pub const ACTION: &str = "Find your way in";
