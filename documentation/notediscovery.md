@@ -15,34 +15,47 @@ point for non-technical collaborators. It is not the vault and does not own data
 
 ## How it runs (flake-first)
 
-NoteDiscovery is not in nixpkgs and has no official flake. SOT provides it through the project flake, which builds the
-application from source; its runner uses a configuration file with `notes_dir` set to `library/public/` and
-`plugins_dir` and other state paths outside the vault. Docker is not required. Docker remains an option for people who
-prefer it, but it is not the supported path in this repository. This document records the approach and its
-constraints; implementation is a later step.
+NoteDiscovery is not in nixpkgs and has no official flake. SOT pins GitHub release tag `v0.36.0` and builds it from
+source with nixpkgs Python 3.12 packages. The flake exposes `packages.notediscovery` and `apps.notediscovery`; the
+runner starts `uvicorn backend.main:app` and points it at a generated configuration file in the state directory. The
+runner does not use upstream `run.py`, which creates writable directories relative to its working directory. Docker is
+not required or supported by this repository.
+
+The runtime requirements and `uvicorn[standard]` extras are available in nixpkgs and satisfy the upstream
+`pyproject.toml` version ranges. Nixpkgs versions differ from some exact versions in upstream `requirements.txt`.
+
+The upstream application normally finds `config.yaml` relative to its installed source. The flake package adds a
+`NOTEDISCOVERY_CONFIG` override so the runner can use its state-directory configuration without writing to the Nix
+store.
 
 ## Configuration surface
 
-- `notes_dir`: absolute path to `library/public/`, resolved from `PRJ_ROOT`.
-- `plugins_dir`: path under the state directory, outside `library/`.
-- `authentication.enabled`: `true` for any deployment beyond localhost.
-- `authentication.password` and `authentication.secret_key`: set through the environment or state-directory
-  configuration; never commit them to the repository.
+- `SOT_STATE_DIR`: defaults to `~/.local/state/sot/notediscovery/`; contains the generated `config.yaml`,
+  `plugins/`, and `notediscovery.env`.
+- `notes_dir`: absolute path to `library/public/`, resolved from `PRJ_ROOT` and checked at startup.
+- `plugins_dir`: `$SOT_STATE_DIR/plugins/`.
+- `HOST`: `127.0.0.1` by default. A non-loopback bind forces authentication on.
 - `PORT`: `8000` by default, overridable.
+- `AUTHENTICATION_PASSWORD`: set in `$SOT_STATE_DIR/notediscovery.env` or the environment when authentication is
+  enabled. The runner creates a random `AUTHENTICATION_SECRET_KEY` in that state env file if none is set.
 
 ## Authentication
 
-NoteDiscovery ships with authentication disabled and a default password of `admin`. Enable authentication before
-exposing the UI beyond localhost; the password gates the browser, not Git.
+Upstream NoteDiscovery ships with authentication disabled and a default password of `admin`; the SOT runner replaces
+that default with authentication disabled on loopback and forced on for other bind addresses. For an authenticated
+deployment, set `AUTHENTICATION_PASSWORD` in the state env file or environment; the session secret is stored in the
+state env file, never in the repository or Nix store. The password gates the browser, not Git.
 
 ## Verification
 
 - Confirm the configuration's `notes_dir` is exactly `library/public/`.
 - Confirm the state directory is writable and outside `library/`.
+- Build with `nix build .#notediscovery`, then start with `nix run .#notediscovery` and confirm `/health` responds.
 - Confirm `scripts/validate-vault.sh` passes, so no `internal` entry is misplaced in `public/`.
 
 ## Open questions
 
-- It is unclear whether NoteDiscovery publishes releases to PyPI. The available project metadata suggests it may be
-  installable, but the release channel is unresolved; confirm this before choosing the project's source retrieval
-  method.
+- Source distribution is resolved: the flake pins the GitHub release tag `v0.36.0`.
+- Notes created through NoteDiscovery do not receive the SOT schema frontmatter and would fail the vault validator.
+  Choose a UI note template, a validator skip rule, or a path outside the validated vault before relying on UI-created
+  notes.
