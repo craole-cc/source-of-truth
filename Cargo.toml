@@ -28,6 +28,7 @@
 
   [workspace.metadata.application]
     name = "Source of Truth"
+    slug = "source-of-truth"
     env_prefix = "SOT"
 
   [workspace.metadata.toolchain]

@@ -2,6 +2,7 @@
   inputs,
   system,
   devShells ? {},
+  notediscovery,
   src ? ../.,
   cargoToml ? src + "/Cargo.toml",
   lib ? import ./lib.nix {inherit (pkgs) lib;},
@@ -22,6 +23,7 @@
     toolchain = metadata.toolchain or {};
   in {
     inherit cargo workspace metadata dependencies toolchain;
+    inherit (metadata) application;
     channel = toolchain.channel or "nightly-2026-11-25";
     components = toolchain.components or ["rust-src" "rust-analyzer" "clippy" "rustfmt"];
     targets = toolchain.targets or [];
@@ -55,7 +57,13 @@
       mk = stem: mkPath package stem;
     in {
       TAILWIND_CLI = "${pkgs.tailwindcss_4}/bin/tailwindcss";
-      PRJ_TITLE = config.metadata.application.name;
+      PRJ_TITLE = config.application.name;
+      PRJ_NAME = config.application.slug;
+      PRJ_PREFIX = config.application.env_prefix;
+      PRJ_DESCRIPTION = config.package.description;
+      PRJ_REPOSITORY = config.package.repository;
+      NOTEDISCOVERY_PYTHON = "${notediscovery.python}/bin/python";
+      NOTEDISCOVERY_SRC = "${notediscovery.package}/${notediscovery.python.sitePackages}";
       PRJ_VERSION = config.package.version;
       PRJ_VERSION_RUST = config.channel;
       RUSTC = mk ["bin" "rustc"];

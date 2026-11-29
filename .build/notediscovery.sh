@@ -1,6 +1,6 @@
 #!/bin/sh
-#DOC Run NoteDiscovery against the SOT public vault. Requires PRJ_ROOT (set by env.sh) and
-#DOC NOTEDISCOVERY_SRC (directory containing backend/, frontend/, themes/, locales/).
+#DOC Run NoteDiscovery against the SOT public vault.
+# NOTEDISCOVERY_SRC must contain backend/, frontend/, themes/, and locales/.
 #DOC Optionally set NOTEDISCOVERY_PYTHON (default python3) and MCP_ENABLED (default false).
 set -eu
 

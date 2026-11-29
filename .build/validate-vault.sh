@@ -1,5 +1,5 @@
 #!/bin/sh
-# Validate the Markdown entry frontmatter in the canonical vault.
+#DOC Validate the Markdown entry frontmatter in the canonical vault.
 set -eu
 
 SCRIPT_DIR=$(CDPATH='' cd "$(dirname "$0")" && pwd -P)

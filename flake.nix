@@ -38,6 +38,7 @@
         rust = import ./.build/rust.nix {
           inherit inputs lib system;
           devShells = devShells.core;
+          inherit (tools) notediscovery;
         };
 
         treefmt = import ./.build/treefmt.nix {
