@@ -38,7 +38,7 @@
         "nixpkgs": "nixpkgs",
         "notediscovery": "notediscovery",
         "rust": "rust",
-        "topcoat-nixpkgs": "topcoat-nixpkgs",
+        "topcoat": "topcoat",
         "treefmt": "treefmt",
         "utils": "utils"
       }
@@ -78,7 +78,7 @@
         "type": "github"
       }
     },
-    "topcoat-nixpkgs": {
+    "topcoat": {
       "locked": {
         "lastModified": 1795234589,
         "narHash": "sha256-f/VVvxf5RsQgWVhUtefoca5ktVg0DA2bnkMOcmSnozo=",

@@ -9,12 +9,12 @@
       url = "github:gamosoft/NoteDiscovery/v0.36.0";
       flake = false;
     };
-    topcoat-nixpkgs = {
-      url = "github:NixOS/nixpkgs/2786a2a72088ecf32aea5b3ec52099e6a7cff78f";
-    };
     rust = {
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
+    };
+    topcoat = {
+      url = "github:NixOS/nixpkgs/2786a2a72088ecf32aea5b3ec52099e6a7cff78f";
     };
     treefmt = {
       url = "github:numtide/treefmt-nix";
@@ -28,9 +28,7 @@
   outputs = inputs:
     inputs.utils.lib.eachDefaultSystem (system: let
       pkgs = import inputs.nixpkgs {inherit system;};
-
-      inherit (pkgs) mkShell;
-      lib = import ./.build/lib.nix {inherit (pkgs) lib;};
+      lib = import ./.build/lib.nix {inherit pkgs;};
 
       tools = {
         notediscovery = import ./.build/notediscovery.nix {
@@ -62,16 +60,8 @@
       };
 
       devShells = rec {
-        core = mkShell {
-          packages = tools.treefmt.packages ++ [pkgs.uv];
-          shellHook = ''
-            PRJ_ROOT="''${PRJ_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || true)}"
-            if [ -n "$PRJ_ROOT" ]; then
-              export PRJ_ROOT
-              export PRJ_SCRIPTS="$PRJ_ROOT/.build"
-              export PATH="$PRJ_SCRIPTS:$PATH"
-            fi
-          '';
+        core = pkgs.mkShell {
+          packages = tools.treefmt.packages ++ (with pkgs; [uv watchexec]);
         };
         rust = tools.rust.shell;
         default = rust;

@@ -3,7 +3,7 @@
   system,
   devShells ? {},
   src ? ../.,
-  configFile ? src + "/Cargo.toml",
+  cargoToml ? src + "/Cargo.toml",
   lib ? import ./lib.nix {inherit (pkgs) lib;},
   pkgs ?
     import (inputs.nixpkgs or {}) {
@@ -11,18 +11,36 @@
       overlays = [(import (inputs.rust or {}))];
     },
 }: let
-  config = lib.importTOML configFile;
-  inherit (config) workspace;
-  inherit (workspace.metadata.toolchain) channel components targets;
+  inherit (lib.filesystem) mkPath;
+  inherit (lib.trivial) importTOML;
+
+  config = let
+    cargo = importTOML cargoToml;
+    inherit (cargo) workspace;
+    metadata = workspace.metadata or {};
+    dependencies = workspace.dependencies or {};
+    toolchain = metadata.toolchain or {};
+  in {
+    inherit cargo workspace metadata dependencies toolchain;
+    channel = toolchain.channel or "nightly-2026-11-25";
+    components = toolchain.components or ["rust-src" "rust-analyzer" "clippy" "rustfmt"];
+    targets = toolchain.targets or [];
+    package = workspace.package or (throw "Cargo.toml must have a [package] section");
+  };
 
   package = pkgs.rust-bin.fromRustupToolchain {
-    inherit channel components targets;
+    inherit (config) channel components targets;
   };
 
   topcoat = import ./topcoat.nix {
     inherit inputs system;
-    inherit (workspace.dependencies.topcoat) version;
+    inherit (config.dependencies.topcoat) version;
   };
+
+  formatter = pkgs.writeShellScriptBin "topcoat" ''
+    export PATH="${package}/bin:$PATH"
+    exec ${topcoat.package}/bin/topcoat "$@"
+  '';
 
   shell = pkgs.mkShell {
     inputsFrom = [devShells];
@@ -32,23 +50,18 @@
         if name == "topcoat-cli"
         then topcoat.package
         else pkgs.${name})
-      workspace.metadata.build.tools;
-    env = {
+      config.metadata.build.tools;
+    env = let
+      mk = stem: mkPath package stem;
+    in {
       TAILWIND_CLI = "${pkgs.tailwindcss_4}/bin/tailwindcss";
-      PRJ_TITLE = workspace.metadata.application.name;
-      PRJ_VERSION = workspace.package.version;
-      PRJ_VERSION_RUST = channel;
-      RUSTC = lib.fs.mkPath package ["bin" "rustc"];
-      RUSTDOC = lib.fs.mkPath package ["bin" "rustdoc"];
-      RUSTUP_TOOLCHAIN = lib.fs.mkPath package [];
-      RUST_SRC_PATH = lib.fs.mkPath package ["lib" "rustlib" "src" "rust" "library"];
+      PRJ_TITLE = config.metadata.application.name;
+      PRJ_VERSION = config.package.version;
+      PRJ_VERSION_RUST = config.channel;
+      RUSTC = mk ["bin" "rustc"];
+      RUSTDOC = mk ["bin" "rustdoc"];
+      RUSTUP_TOOLCHAIN = mk [];
+      RUST_SRC_PATH = mk ["lib" "rustlib" "src" "rust" "library"];
     };
   };
-in {
-  inherit config package shell topcoat;
-
-  formatter = pkgs.writeShellScriptBin "topcoat" ''
-    export PATH="${package}/bin:$PATH"
-    exec ${topcoat.package}/bin/topcoat "$@"
-  '';
-}
+in {inherit config formatter package shell topcoat;}

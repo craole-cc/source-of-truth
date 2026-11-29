@@ -4,15 +4,24 @@
   inputs,
   source ? inputs.notediscovery or {},
   system,
-  python-version ? "3",
-  version ? lib.strings.trim (builtins.readFile "${source}/VERSION"),
+  pythonVersion ? null,
+  version ? null,
   ...
 }: let
-  assets = builtins.fromJSON (builtins.readFile ./notediscovery-assets.json);
+  inherit (lib.strings) fromJSON readFile resolveVersion toJSON;
+  inherit (lib.filesystem) mkPath;
+
+  versions = {
+    python = resolveVersion pythonVersion (mkPath source ".python-version") "3";
+    notediscovery = resolveVersion version (mkPath source "VERSION") "0.36.0";
+  };
+  py = pkgs."python${versions.python}";
+
+  assets = fromJSON (readFile ./notediscovery-assets.json);
   vendor =
     pkgs.runCommand "notediscovery-vendor" {
-      nativeBuildInputs = [pkgs.python3];
-      downloads = builtins.toJSON (map (asset: {
+      nativeBuildInputs = [py];
+      downloads = toJSON (map (asset: {
           inherit (asset) url;
           path = pkgs.fetchurl {inherit (asset) url sha256;};
         })
@@ -35,7 +44,7 @@
       sys.exit(vendor.main())
       PY
     '';
-  base = pkgs."python${python-version}".override {
+  base = py.override {
     packageOverrides = __: previous: {
       fastapi = previous.fastapi.overridePythonAttrs (__: {
         #? FastAPI's check closure pulls unrelated SciPy tests, one of which fails in nixpkgs.
@@ -68,7 +77,7 @@
 
   package = base.pkgs.buildPythonApplication {
     pname = "notediscovery";
-    inherit version;
+    version = versions.notediscovery;
     pyproject = true;
     src = source;
     build-system = with base.pkgs; [setuptools wheel];
@@ -112,4 +121,7 @@
     program = "${launcher}/bin/notediscovery";
     meta.description = "Serve the SOT public vault with NoteDiscovery";
   };
-in {inherit app dependencies package python source version;}
+in {
+  inherit app dependencies package python source;
+  version = versions.notediscovery;
+}

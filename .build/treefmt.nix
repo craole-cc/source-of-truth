@@ -17,32 +17,26 @@
   '';
   settings = let
     config = lib.importTOML configFile;
-  in
-    config
-    // {
-      formatter =
-        mapAttrs (name: tool:
-          tool
-          // {
-            command = "${packages.${name}}/bin/${
-              if name == "rust"
-              then "topcoat"
-              else if name == "toml"
-              then "tombi"
-              else if name == "markdown"
-              then "rumdl"
-              else name
-            }";
-          })
-        config.formatter
-        // {
-          statix = {
-            command = "${statix}/bin/statix-treefmt";
-            includes = ["*.nix"];
-            priority = 2;
-          };
-        };
+    bins = {
+      rust = "topcoat";
+      toml = "tombi";
+      markdown = "rumdl";
     };
+    formatters = {
+      common =
+        mapAttrs
+        (name: tool: tool // {command = "${packages.${name}}/bin/${bins.${name} or name}";})
+        config.formatter;
+      custom = {
+        statix = {
+          command = "${statix}/bin/statix-treefmt";
+          includes = ["*.nix"];
+          priority = 2;
+        };
+      };
+    };
+  in
+    config // {formatter = formatters.common // formatters.custom;};
   eval = source.lib.evalModule pkgs {inherit projectRootFile settings;};
 in
   eval

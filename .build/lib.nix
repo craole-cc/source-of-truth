@@ -1,43 +1,79 @@
-{lib}: let
-  inherit (lib.attrsets) recursiveUpdate;
-  inherit (lib.lists) toList;
-  inherit (lib.strings) concatStringsSep hasSuffix removeSuffix;
+{
+  lib ? null,
+  pkgs ? null,
+}: let
+  lib' =
+    if lib != null
+    then lib
+    else if pkgs ? lib && pkgs.lib != null
+    then pkgs.lib
+    else import <nixpkgs/lib>;
+  inherit (lib'.attrsets) recursiveUpdate;
+  inherit (lib'.strings) concatStringsSep readFile trim;
+  inherit (lib'.lists) toList;
+  inherit (lib'.trivial) pathExists;
 
   /**
-  Join strings or derivations into a path string. Each argument may be a
-  single value or a flat list. Trailing slashes are removed from components.
-  Do not use path literals: converting them to strings can copy them to the store.
+  Joins path-like values into a slash-separated string.
+
+  # Inputs
+
+  - `root`
+    : The base path or list of path-like values.
+
+  - `stem`
+    : The path or list of path-like values to append.
 
   # Examples
 
-  > fs.mkPath "/workspace/" "project"
+  > mkPath "/workspace" "project"
   > "/workspace/project"
 
-  > fs.mkPath [ "/workspace" "project" ] [ "src" "main.nix" ]
+  > mkPath [ "/workspace" "project" ] [ "src" "main.nix" ]
   > "/workspace/project/src/main.nix"
   */
-  mkPath = root: stem: let
-    trim = value:
-      if hasSuffix "/" value && value != ""
-      then trim (removeSuffix "/" value)
-      else value;
-    parts = map (value: trim (toString value)) (toList root ++ toList stem);
-    joined = concatStringsSep "/" parts;
-  in
-    if joined == "" && parts != [] && toString root == "/"
-    then "/"
-    else joined;
+  mkPath = root: stem:
+    concatStringsSep "/" (
+      (toList root) ++ (toList stem)
+    );
 
   /**
-  Resolve package attribute names in a package set.
+  Converts a list of package name strings into actual Nix package derivations from pkgs.
 
-  # Example
+  # Inputs
 
-  > pkgs.mkPkgs pkgs [ "pkg-config" "zlib" ]
+  - `pkgs`
+    : The package set (usually `pkgs` or `pkgsLegacy` etc.)
+
+  - `names`
+    : List of package attribute name strings.
+
+  # Examples
+
+  > mkPkgs pkgs [ "pkg-config" "zlib" ]
+  > mkPkgs { inherit pkgs; names = [ "pkg-config" "zlib" ]; }
   */
-  mkPkgs = pkgs: names: map (name: pkgs.${name}) names;
+  mkPkgs = arg:
+    if arg ? names
+    then map (name: arg.pkgs.${name}) arg.names
+    else names: map (name: arg.${name}) names;
+
+  resolveVersion = explicit: file: fallback:
+    if explicit != null
+    then explicit
+    else let
+      value =
+        if pathExists file
+        then trim (readFile file)
+        else "";
+    in
+      if value == ""
+      then fallback
+      else value;
 in
-  recursiveUpdate lib {
-    fs = {inherit mkPath;};
-    pkgs = {inherit mkPkgs;};
+  recursiveUpdate lib' {
+    inherit mkPath mkPkgs resolveVersion;
+    filesystem = {inherit mkPath;};
+    derivations = {inherit mkPkgs;};
+    strings = {inherit resolveVersion;};
   }
