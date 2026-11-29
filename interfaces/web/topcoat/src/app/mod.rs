@@ -3,5 +3,8 @@ mod server;
 
 pub use {
   routes::router,
-  server::serve,
+  server::{
+    serve,
+    serve_on,
+  },
 };

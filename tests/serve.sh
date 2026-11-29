@@ -1,215 +1,178 @@
 #!/bin/sh
-#DOC Exercise launcher lifecycle and port selection in an isolated checkout.
+#DOC Exercise the unified app's service lifecycle in isolation.
 set -eu
 source_root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
+cd "$source_root"
 test_base=$(mktemp -d)
 test_root="$test_base/project with spaces"
-mkdir -p "$test_root/.build" "$test_root/library/public" "$test_base/bin"
-cp "$source_root/.build/serve.sh" "$source_root/.build/web.sh" "$source_root/.build/notediscovery.sh" "$test_root/.build/"
-cp "$source_root/Cargo.toml" "$test_root/"
-# Keep the regression ports separate from a developer's running services.
-python3 - "$test_root" <<'PYCODE'
-from pathlib import Path
-import sys
-root = Path(sys.argv[1])
-manifest = root / "Cargo.toml"
-manifest.write_text(manifest.read_text().replace("port = 4261", "port = 42461"))
-launcher = root / ".build/notediscovery.sh"
-launcher.write_text(launcher.read_text().replace("${PORT:-8000}", "${PORT:-48000}"))
-PYCODE
-export PRJ_ROOT="$test_root" PRJ_SCRIPTS="$test_root/.build" PRJ_CACHE="$test_base/cache with spaces" TEST_BASE="$test_base"
-# Existing lifecycle checks do not need to start NoteDiscovery.
-export SOT_NOTES_URL=''
-cleanup() {
-  if [ -f "$PRJ_CACHE/run/web.env" ]; then "$test_root/.build/web.sh" --stop >/dev/null 2>&1 || :; fi
-  if [ -f "$PRJ_CACHE/run/notediscovery.env" ]; then "$test_root/.build/notediscovery.sh" --stop >/dev/null 2>&1 || :; fi
-  for childfile in "$test_base"/*.child; do [ ! -f "$childfile" ] || kill "$(cat "$childfile")" 2>/dev/null || :; done
-  [ -z "${occupier:-}" ] || kill "$occupier" 2>/dev/null || :
-  rm -rf "$test_base"
-}
-trap cleanup EXIT HUP INT TERM
-cat >"$test_base/bin/cargo" <<'SH'
-#!/bin/sh
-printf '%s\n' "$$" >"$TEST_BASE/$PORT.child"
-exec python3 -m http.server "$PORT" --bind 127.0.0.1
-SH
-chmod +x "$test_base/bin/cargo"
-PATH="$test_base/bin:$PATH"
-export PATH
-wait_for() {
-  _wait_port=$1
-  _wait_count=0
-  while ! python3 -c 'import socket,sys; s=socket.socket(); s.settimeout(.2); sys.exit(s.connect_ex(("127.0.0.1",int(sys.argv[1]))) != 0)' "$_wait_port"; do
-    _wait_count=$((_wait_count + 1))
-    [ "$_wait_count" -lt 100 ] || {
-      printf 'timed out waiting for %s\n' "$_wait_port" >&2
-      return 1
-    }
-    sleep 0.1
-  done
-}
-# Ensure the fixed default is actually available for this integration test.
-python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",42461)); s.close()' || {
-  printf '%s\n' 'port 42461 is already in use' >&2
-  exit 1
-}
-"$test_root/.build/web.sh" >"$test_base/first.log" 2>&1 &
-first=$!
-wait_for 42461
-"$test_root/.build/web.sh" >"$test_base/second.log" 2>&1 &
-second=$!
-wait "$first" 2>/dev/null || :
-wait_for 42461
-rg -F 'stopped web (pid ' "$test_base/second.log"
-first=$second
-cp "$PRJ_CACHE/run/web.env" "$test_base/original-registry"
-sleep 120 &
-unrelated=$!
-awk -v pid="$unrelated" '/^PID=/ {$0="PID=" pid} {print}' "$test_base/original-registry" >"$PRJ_CACHE/run/web.env"
-"$test_root/.build/web.sh" --stop | rg -F 'registry is stale; no process signalled'
-kill -0 "$unrelated"
-kill "$unrelated"
-wait "$unrelated" 2>/dev/null || :
-cp "$test_base/original-registry" "$PRJ_CACHE/run/web.env"
-printf '%s\n' 'recycled PID left untouched: passed'
-"$test_root/.build/web.sh" --restart >"$test_base/restart.log" 2>&1 &
-restarted=$!
-wait "$first" 2>/dev/null || :
-wait_for 42461
-rg -F 'stopped web (pid ' "$test_base/restart.log"
-"$test_root/.build/web.sh" --stop
-wait "$restarted" 2>/dev/null || :
-[ ! -e "$PRJ_CACHE/run/web.env" ]
-printf '%s\n' 'restart and stop: passed'
-python3 -m http.server 42461 --bind 127.0.0.1 >"$test_base/occupier.log" 2>&1 &
-occupier=$!
-wait_for 42461
-PORT=42461 "$test_root/.build/web.sh" >"$test_base/explicit.log" 2>&1 && {
-  printf '%s\n' 'busy explicit PORT unexpectedly succeeded' >&2
-  exit 1
-}
-rg 'port 42461 busy \(.+\); unset PORT or choose another port' "$test_base/explicit.log"
-"$test_root/.build/web.sh" >"$test_base/moved.log" 2>&1 &
-moved=$!
-wait_for 42462
-rg 'port 42461 busy \(.+\), using 42462' "$test_base/moved.log"
-rg -F 'PORT=42462' "$PRJ_CACHE/run/web.env"
-kill -KILL "$moved"
-wait "$moved" 2>/dev/null || :
-[ -f "$PRJ_CACHE/run/web.env" ]
-"$test_root/.build/web.sh" --stop
-if python3 -c 'import socket,sys; s=socket.socket(); sys.exit(s.connect_ex(("127.0.0.1",42462)) != 0)'; then
-  printf '%s\n' 'server still listening after launcher SIGKILL and --stop' >&2
-  exit 1
-fi
-[ ! -f "$PRJ_CACHE/run/web.env" ]
-printf '%s\n' 'SIGKILL then --stop leaves no listener: passed'
-kill "$occupier" 2>/dev/null || :
-wait "$occupier" 2>/dev/null || :
-occupier=''
-# A session started outside the shell allows SIGINT to reach the launcher as Ctrl-C does.
-python3 - "$test_root/.build/web.sh" "$PRJ_CACHE/run/web.env" <<'PY'
-import os, signal, socket, subprocess, sys, time
-proc = subprocess.Popen([sys.argv[1]], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-try:
-    for _ in range(100):
-        with socket.socket() as sock:
-            if sock.connect_ex(('127.0.0.1', 42461)) == 0:
-                break
-        if proc.poll() is not None:
-            raise RuntimeError('launcher exited before listening')
-        time.sleep(.1)
-    else:
-        raise RuntimeError('launcher did not start')
-    os.killpg(proc.pid, signal.SIGINT)
-    proc.wait(timeout=8)
-    if os.path.exists(sys.argv[2]):
-        raise RuntimeError('registry survived SIGINT')
-    print('Ctrl-C (SIGINT) removes registry: passed')
-finally:
-    if proc.poll() is None:
-        os.killpg(proc.pid, signal.SIGTERM)
-        proc.wait(timeout=8)
-PY
-printf '%s\n' 'paths with spaces: passed'
-mkdir -p "$test_base/notes source/backend" "$test_base/notes source/frontend" "$test_base/notes source/themes" "$test_base/notes source/locales"
+mkdir -p "$test_root/library/public" "$test_root/.build" "$test_base/source/backend" "$test_base/source/frontend" "$test_base/source/themes" "$test_base/source/locales" "$test_base/bin"
+cp "$source_root/.build/serve.sh" "$source_root/.build/notediscovery.sh" "$test_root/.build/"
+cargo build --locked -p sot-app >/dev/null
+app="${CARGO_TARGET_DIR:-$source_root/target}/debug/sot-app"
 cat >"$test_base/bin/notes-python" <<'SH'
 #!/bin/sh
 while [ "$#" -gt 0 ]; do
   if [ "$1" = --port ]; then shift; port=$1; break; fi
   shift
 done
+if [ "${SOT_TEST_DELAY:-}" = 1 ]; then
+  exec python3 -c 'import http.server,sys,time; time.sleep(30); http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), http.server.SimpleHTTPRequestHandler).serve_forever()' "$port"
+fi
 exec python3 -m http.server "$port" --bind 127.0.0.1
 SH
 chmod +x "$test_base/bin/notes-python"
-NOTEDISCOVERY_SRC="$test_base/notes source"
-NOTEDISCOVERY_PYTHON="$test_base/bin/notes-python"
-SOT_STATE_DIR="$test_base/notes state"
-export NOTEDISCOVERY_SRC NOTEDISCOVERY_PYTHON SOT_STATE_DIR
-python3 -m http.server 48000 --bind 127.0.0.1 >"$test_base/notes-occupier.log" 2>&1 &
-occupier=$!
-wait_for 48000
-"$test_root/.build/notediscovery.sh" >"$test_base/notes.log" 2>&1 &
-notes=$!
-wait_for 48001
-rg -F 'port 48000 busy' "$test_base/notes.log"
-rg -F '  port: 48001' "$SOT_STATE_DIR/config.yaml"
-rg -F '  allowed_origins: ["http://127.0.0.1:48001"]' "$SOT_STATE_DIR/config.yaml"
-rg -F "  notes_dir: \"$test_root/library/public\"" "$SOT_STATE_DIR/config.yaml"
-"$test_root/.build/notediscovery.sh" | rg -F 'already running: http://127.0.0.1:48001/ (pid '
-"$test_root/.build/notediscovery.sh" --stop
-wait "$notes" 2>/dev/null || :
-kill "$occupier" 2>/dev/null || :
-wait "$occupier" 2>/dev/null || :
-occupier=''
-if HOST=0.0.0.0 SOT_STATE_DIR="$test_base/auth state" "$test_root/.build/notediscovery.sh" >"$test_base/auth.log" 2>&1; then
-  printf '%s\n' 'non-loopback without authentication unexpectedly succeeded' >&2
-  exit 1
-fi
-rg -F 'before enabling authentication' "$test_base/auth.log"
-printf '%s\n' 'NoteDiscovery selected port and authentication: passed'
-
-# The web launcher owns a NoteDiscovery process only when it starts one.
+web_port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
+export PRJ_ROOT="$test_root" PRJ_CACHE="$test_base/cache" SOT_STATE_DIR="$test_base/state" NOTEDISCOVERY_SRC="$test_base/source" NOTEDISCOVERY_PYTHON="$test_base/bin/notes-python" PORT="$web_port"
 unset SOT_NOTES_URL
-"$test_root/.build/web.sh" >"$test_base/combined.log" 2>&1 &
-combined=$!
-wait_for 48000
-wait_for 42461
-rg -F 'URL=http://127.0.0.1:48000/' "$PRJ_CACHE/run/notediscovery.env"
-"$test_root/.build/web.sh" --stop
-wait "$combined" 2>/dev/null || :
+cleanup() {
+  "$app" --stop >/dev/null 2>&1 || :
+  if [ -f "$PRJ_CACHE/run/notediscovery.env" ]; then
+    PRJ_SCRIPTS="$test_root/.build" sh "$test_root/.build/notediscovery.sh" --stop >/dev/null 2>&1 || :
+  fi
+  [ -z "${occupier:-}" ] || kill "$occupier" 2>/dev/null || :
+  [ -z "${unrelated:-}" ] || kill "$unrelated" 2>/dev/null || :
+  rm -rf "$test_base"
+}
+trap cleanup EXIT HUP INT TERM
+wait_url() {
+  count=0
+  until curl -fsS "$1" >/dev/null 2>&1; do
+    count=$((count + 1))
+    if [ "$count" -gt 150 ]; then
+      cat "$test_base/app.log" >&2
+      exit 1
+    fi
+    sleep 0.1
+  done
+}
+python3 -m http.server 8000 --bind 127.0.0.1 >"$test_base/occupied.log" 2>&1 &
+occupier=$!
+# Either our listener or an existing listener occupies the default notes port.
+count=0
+until python3 -c 'import socket,sys; s=socket.socket(); sys.exit(s.connect_ex(("127.0.0.1",8000)) != 0)'; do
+  count=$((count + 1))
+  [ "$count" -lt 100 ] || exit 1
+  sleep 0.1
+done
+"$app" >"$test_base/app.log" 2>&1 &
+first=$!
+wait_url "http://127.0.0.1:$web_port/"
+notes_url=$(awk -F= '$1 == "URL" {print substr($0,5)}' "$PRJ_CACHE/run/notediscovery.env")
+[ "$notes_url" != 'http://127.0.0.1:8000/' ]
+curl -fsS "http://127.0.0.1:$web_port/notes" | rg -F "src=\"$notes_url\"" >/dev/null
+printf 'incremented notes URL: %s\n' "$notes_url"
+second_port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
+# A second start cannot overwrite the active instance's registry.
+if PORT="$second_port" "$app" >"$test_base/second.log" 2>&1; then
+  printf '%s\n' 'second application unexpectedly started' >&2
+  exit 1
+fi
+"$app" --restart >"$test_base/restart.log" 2>&1 &
+restarted=$!
+wait "$first" 2>/dev/null || :
+wait_url "http://127.0.0.1:$web_port/"
+first=$restarted
+printf '%s\n' 'application restart: passed'
+"$app" --stop
+wait "$first" 2>/dev/null || :
 [ ! -e "$PRJ_CACHE/run/notediscovery.env" ]
-printf '%s\n' 'web starts and stops its notes instance: passed'
-
-"$test_root/.build/notediscovery.sh" >"$test_base/existing-notes.log" 2>&1 &
+printf '%s\n' 'application stops its notes instance: passed'
+# Reuse a separately started notes service without taking ownership of it.
+(
+  unset PORT
+  PRJ_SCRIPTS="$test_root/.build" sh "$test_root/.build/notediscovery.sh"
+) >"$test_base/notes.log" 2>&1 &
 notes=$!
-wait_for 48000
-"$test_root/.build/web.sh" >"$test_base/existing-web.log" 2>&1 &
-combined=$!
-wait_for 42461
-"$test_root/.build/web.sh" --stop
-wait "$combined" 2>/dev/null || :
-wait_for 48000
-"$test_root/.build/notediscovery.sh" --stop
+count=0
+until [ -f "$PRJ_CACHE/run/notediscovery.env" ]; do
+  count=$((count + 1))
+  [ "$count" -lt 150 ] || {
+    cat "$test_base/notes.log" >&2
+    exit 1
+  }
+  sleep 0.1
+done
+notes_url=$(awk -F= '$1 == "URL" {print substr($0,5)}' "$PRJ_CACHE/run/notediscovery.env")
+wait_url "$notes_url"
+"$app" >"$test_base/app.log" 2>&1 &
+first=$!
+wait_url "http://127.0.0.1:$web_port/"
+curl -fsS "http://127.0.0.1:$web_port/notes" | rg -F "src=\"$notes_url\"" >/dev/null
+"$app" --stop
+wait "$first" 2>/dev/null || :
+wait_url "$notes_url"
+printf '%s\n' 'existing notes instance remains running: passed'
+SOT_NOTES_URL='https://example.org/notes' "$app" >"$test_base/app.log" 2>&1 &
+first=$!
+wait_url "http://127.0.0.1:$web_port/"
+curl -fsS "http://127.0.0.1:$web_port/notes" | rg -F 'src="https://example.org/notes"' >/dev/null
+[ -e "$PRJ_CACHE/run/notediscovery.env" ]
+"$app" --stop
+wait "$first" 2>/dev/null || :
+printf '%s\n' 'explicit notes URL wins: passed'
+wait_url "$notes_url"
+PRJ_SCRIPTS="$test_root/.build" sh "$test_root/.build/notediscovery.sh" --stop
 wait "$notes" 2>/dev/null || :
-printf '%s\n' 'web preserves an existing notes instance: passed'
-
-"$test_root/.build/web.sh" >"$test_base/killed-web.log" 2>&1 &
-combined=$!
-wait_for 48000
-wait_for 42461
-kill -KILL "$combined"
-wait "$combined" 2>/dev/null || :
-"$test_root/.build/web.sh" --stop
-if [ -e "$PRJ_CACHE/run/notediscovery.env" ]; then
-  printf '%s\n' 'notes registry survived web launcher SIGKILL and --stop' >&2
+SOT_NOTES_URL='' "$app" >"$test_base/app.log" 2>&1 &
+first=$!
+wait_url "http://127.0.0.1:$web_port/"
+[ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$web_port/notes")" = 404 ]
+"$app" --stop
+wait "$first" 2>/dev/null || :
+printf '%s\n' 'empty notes URL hides notes: passed'
+"$app" >"$test_base/app.log" 2>&1 &
+first=$!
+wait_url "http://127.0.0.1:$web_port/"
+kill -KILL "$first"
+wait "$first" 2>/dev/null || :
+"$app" --stop
+[ ! -e "$PRJ_CACHE/run/notediscovery.env" ]
+printf '%s\n' 'stop cleans up notes after app is killed: passed'
+cat >"$test_root/.build/legacy.sh" <<'SH'
+#!/bin/sh
+PRJ_SCRIPTS="$PRJ_ROOT/.build"
+export PRJ_SCRIPTS
+. "$PRJ_SCRIPTS/serve.sh"
+serve_run web "$PORT" "http://127.0.0.1:$PORT/" -- python3 -m http.server "$PORT" --bind 127.0.0.1
+SH
+sh "$test_root/.build/legacy.sh" >"$test_base/legacy.log" 2>&1 &
+legacy=$!
+wait_url "http://127.0.0.1:$web_port/"
+"$app" --stop
+wait "$legacy" 2>/dev/null || :
+[ ! -e "$PRJ_CACHE/run/web.env" ]
+printf '%s\n' 'legacy web instance stopped safely: passed'
+sleep 120 &
+unrelated=$!
+printf 'PID=%s\nIDENTITY=not-the-process-identity\n' "$unrelated" >"$PRJ_CACHE/run/app.env"
+"$app" --stop
+kill -0 "$unrelated"
+kill "$unrelated"
+wait "$unrelated" 2>/dev/null || :
+unrelated=''
+printf '%s\n' 'stale registry did not signal unrelated process: passed'
+if AUTHENTICATION_ENABLED=true AUTHENTICATION_PASSWORD='' "$app" >"$test_base/auth.log" 2>&1; then
+  printf '%s\n' 'authentication without a password unexpectedly succeeded' >&2
   exit 1
 fi
-printf '%s\n' 'web stop cleans up notes after launcher SIGKILL: passed'
-
-if NOTEDISCOVERY_SRC="$test_base/missing" "$test_root/.build/web.sh" >"$test_base/failed-notes.log" 2>&1; then
-  printf '%s\n' 'web unexpectedly started without NoteDiscovery' >&2
+rg -F 'set AUTHENTICATION_PASSWORD' "$test_base/auth.log" >/dev/null
+printf '%s\n' 'authentication requires a password: passed'
+SOT_TEST_DELAY=1 "$app" >"$test_base/slow.log" 2>&1 &
+slow=$!
+count=0
+until [ -f "$PRJ_CACHE/run/app.env" ] && rg -q '^NOTES_PID=' "$PRJ_CACHE/run/app.env"; do
+  count=$((count + 1))
+  [ "$count" -lt 150 ] || {
+    cat "$test_base/slow.log" >&2
+    exit 1
+  }
+  sleep 0.1
+done
+notes_pid=$(awk -F= '$1 == "NOTES_PID" {print $2}' "$PRJ_CACHE/run/app.env")
+"$app" --stop
+wait "$slow" 2>/dev/null || :
+if kill -0 "$notes_pid" 2>/dev/null; then
+  printf '%s\n' 'notes process survived interrupted startup' >&2
   exit 1
 fi
-rg -F 'web: NoteDiscovery failed to start' "$test_base/failed-notes.log"
-printf '%s\n' 'notes startup failure is reported: passed'
+printf '%s\n' 'stop during notes startup: passed'

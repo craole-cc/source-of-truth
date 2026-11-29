@@ -1,7 +1,6 @@
 use crate::prelude::*;
 
 pub type Result<T> = StdResult<T, Error>;
-pub type Report<T> = MietteResult<T>;
 
 #[derive(Debug, ThisError, Diagnostic)]
 pub enum Error {

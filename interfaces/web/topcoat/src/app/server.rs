@@ -5,8 +5,16 @@ pub async fn serve() -> Result<()> {
   let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
     .await
     .map_err(|source| Error::Bind { port, source })?;
-  println!("Source of Truth listening on http://127.0.0.1:{port}");
-  axum::serve(listener, router())
+  let notes_url = std::env::var("SOT_NOTES_URL").ok().filter(|url| !url.is_empty());
+  serve_on(listener, notes_url).await
+}
+
+pub async fn serve_on(listener: TcpListener, notes_url: Option<String>) -> Result<()> {
+  println!(
+    "Source of Truth listening on http://{}",
+    listener.local_addr().map_err(|source| Error::Serve { source })?
+  );
+  axum::serve(listener, router(notes_url))
     .await
     .map_err(|source| Error::Serve { source })?;
   Ok(())

@@ -4,13 +4,23 @@ set -eu
 source_root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
 test_base=$(mktemp -d)
 test_root="$test_base/project"
-mkdir -p "$test_root/build scripts" "$test_root/interfaces" "$test_root/configuration" "$test_base/bin"
+mkdir -p "$test_root/build scripts" "$test_root/interfaces" "$test_root/configuration" "$test_root/app" "$test_base/bin"
 cp "$source_root/.build/serve.sh" "$source_root/.build/web.sh" "$source_root/.build/notediscovery.sh" "$source_root/.build/watch.sh" "$test_root/build scripts/"
 cp "$source_root/Cargo.toml" "$source_root/Cargo.lock" "$test_root/"
 printf '%s\n' 'initial' >"$test_root/interfaces/test.rs"
 cat >"$test_base/bin/cargo" <<'SH'
 #!/bin/sh
-exec python3 -m http.server "$PORT" --bind 127.0.0.1
+mkdir -p "$PRJ_CACHE/run"
+case " $* " in
+  *" --stop "*)
+    [ ! -f "$PRJ_CACHE/run/web.env" ] || kill "$(awk -F= '$1 == "PID" {print $2}' "$PRJ_CACHE/run/web.env")" 2>/dev/null || :
+    exit 0 ;;
+esac
+python3 -m http.server "$PORT" --bind 127.0.0.1 &
+child=$!
+trap 'kill "$child" 2>/dev/null || :; wait "$child" 2>/dev/null || :; rm -f "$PRJ_CACHE/run/web.env"; exit 0' TERM INT EXIT
+printf 'PID=%s\n' "$$" >"$PRJ_CACHE/run/web.env"
+wait "$child"
 SH
 chmod +x "$test_base/bin/cargo"
 export PRJ_ROOT="$test_root" PRJ_SCRIPTS="$test_root/build scripts" PRJ_CACHE="$test_base/cache" PORT=42471 SOT_NOTES_URL=''

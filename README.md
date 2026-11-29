@@ -69,7 +69,7 @@ Source `.build/env.sh` to set `SOT_VAULT_ROOT` to this checkout's `library/`
 when it is not already set. The configuration crate also exposes the project
 name, environment prefix, and default vault path as generated constants.
 
-Run the landing page with `.web` (or `sot-web`), then open
+Run the unified application with `cargo run` or `.web` (or `sot-web`), then open
 `http://127.0.0.1:4261`. If that port is busy, the launcher chooses the next
 available port and prints its URL. Set `PORT` to require a specific port. A
 second `.web` restarts the running instance; use `.web --stop` to stop it.
@@ -83,6 +83,11 @@ content and CSS live in `interfaces/web/shared`; the Topcoat adapter is in
 generate the shared Tailwind stylesheet during the adapter build. Outside the
 Nix shell, the build uses `TAILWIND_CLI` or `tailwindcss` on `PATH`; if neither
 is available, Topcoat downloads its checksum-verified default CLI.
+The Rust application starts NoteDiscovery itself when a notes URL is not
+provided. The Nix development shell supplies `NOTEDISCOVERY_SRC` and
+`NOTEDISCOVERY_PYTHON`; outside it, set those variables to a NoteDiscovery
+installation and its Python environment. The unified launcher currently
+accepts loopback `HOST` values for NoteDiscovery.
 
 Other shortcuts include `.run` (`--watch` enables watching), `.fmt`, `.lint`,
 `.fix`, `.clean --cargo`, `.status`, `.init`, and `.dump`. `.dump` prints tracked

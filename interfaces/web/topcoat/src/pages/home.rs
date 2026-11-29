@@ -1,11 +1,6 @@
 use crate::prelude::*;
 
-fn notes_url() -> Option<String> {
-  std::env::var("SOT_NOTES_URL").ok().filter(|url| !url.is_empty())
-}
-
-pub async fn landing() -> Response {
-  let notes_url = notes_url();
+pub async fn landing(Extension(notes_url): Extension<Option<String>>) -> Response {
   let context = Cx::default();
   let cx = &context;
   let document = view! {
@@ -107,8 +102,8 @@ pub async fn landing() -> Response {
   }
 }
 
-pub async fn notes() -> Response {
-  let Some(url) = notes_url() else {
+pub async fn notes(Extension(notes_url): Extension<Option<String>>) -> Response {
+  let Some(url) = notes_url else {
     return StatusCode::NOT_FOUND.into_response();
   };
   let context = Cx::default();

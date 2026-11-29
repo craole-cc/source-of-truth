@@ -22,6 +22,6 @@ command -v watchexec >/dev/null 2>&1 || {
 cd "$PRJ_ROOT"
 exec watchexec --restart --shell=none --stop-signal SIGTERM --stop-timeout 15s \
   --debounce 300ms --exts rs,toml,lock,css,sh \
-  --watch interfaces --watch configuration --watch Cargo.toml --watch Cargo.lock \
+  --watch app --watch interfaces --watch configuration --watch Cargo.toml --watch Cargo.lock \
   --watch "$PRJ_SCRIPTS/web.sh" --watch "$PRJ_SCRIPTS/serve.sh" --watch "$PRJ_SCRIPTS/notediscovery.sh" \
   -- "$PRJ_SCRIPTS/web.sh"
