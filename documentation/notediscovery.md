@@ -74,6 +74,19 @@ that default with authentication disabled on loopback and forced on for other bi
 deployment, set `AUTHENTICATION_PASSWORD` in the state env file or environment; the session secret is stored in the
 state env file, never in the repository or Nix store. The password gates the browser, not Git.
 
+## Templates and Git history
+
+Choose **New from Template** and select the entry type. The templates in `library/public/_templates/` supply public,
+draft frontmatter and use the note name as the title. Avoid quotes and colons in titles: upstream substitutes the name
+without YAML escaping. The timestamp-based ID can collide when two notes of the same type are created in one second;
+choose a distinct ID when necessary. Update `modified` when editing outside the commit helper.
+
+The validator skips `_templates/` directories under `library/public/`; generated notes are validated normally. To review
+and commit changes, run `scripts/vault-commit.sh --dry-run`, then `scripts/vault-commit.sh`. The helper validates the
+whole vault first, updates the `modified` date of changed public Markdown notes, validates again, and commits only
+those notes. It excludes templates, ignored files, non-Markdown files, and deletions; handle those changes separately.
+Existing staged changes outside the selected notes stay staged. NoteDiscovery itself does not commit to Git.
+
 ## Verification
 
 - Confirm the configuration's `notes_dir` is exactly `library/public/`.
@@ -81,9 +94,4 @@ state env file, never in the repository or Nix store. The password gates the bro
 - Build with `nix build .#notediscovery`, then start with `nix run .#notediscovery` and confirm `/health` responds.
 - Confirm `scripts/validate-vault.sh` passes, so no `internal` entry is misplaced in `public/`.
 
-## Open questions
-
-- Source distribution is resolved: the flake pins the GitHub release tag `v0.36.0`.
-- Notes created through NoteDiscovery do not receive the SOT schema frontmatter and would fail the vault validator.
-  Choose a UI note template, a validator skip rule, or a path outside the validated vault before relying on UI-created
-  notes.
+Notes created without a template need SOT frontmatter before they can pass the vault validator.
