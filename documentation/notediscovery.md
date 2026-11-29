@@ -94,6 +94,10 @@ commit to Git.
 
 The helper warns about deleted or renamed public notes. While any are present, it also skips untracked public notes:
 Git may report an unstaged rename as a deletion and a separate untracked file.
+To include those changes, review `.build/vault-commit.sh --dry-run --include-moves`, then run
+`.build/vault-commit.sh --include-moves`. The opt-in also includes untracked public notes, validates the vault before
+and after formatting, and preserves `modified` for pure renames. Template moves or deletions and renames crossing the
+public boundary require manual handling.
 
 ## Verification
 

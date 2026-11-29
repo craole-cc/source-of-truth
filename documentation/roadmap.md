@@ -55,7 +55,7 @@ Goal: the vault is defined, documented, and enforceable. No UI, no MCP yet.
 - [x] Provide draft note templates for all six entry types in `library/public/_templates/`; the validator skips
   `_templates` under `library/public/`.
 - [x] Provide `.build/vault-commit.sh` to validate, format changed public notes, update `modified`, and commit valid
-  notes only. Deletions and renames are not committed; there is no watcher by design.
+  notes only. Deletions and renames require `--include-moves`; there is no watcher by design.
 - [x] Warn in `vault-commit.sh` about deleted or renamed public notes.
 - [ ] Observe how often collaborators encounter HTTP 409 save conflicts before considering real-time collaboration.
 
