@@ -23,7 +23,7 @@ FILES=${TMP_DIR}/files
 : >"${IDS}"
 
 find "${PRJ_ROOT}/library" \
-  -type d -name .meta -prune -o \
+  -type d \( -name .meta -o \( -name _templates -a -path "${PRJ_ROOT}/library/public/*" \) \) -prune -o \
   -type f -name '*.md' ! -name '.*' -print >"${FILES}"
 
 ENTRY_COUNT=0
