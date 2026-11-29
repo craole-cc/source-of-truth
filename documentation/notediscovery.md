@@ -92,6 +92,9 @@ beyond whitespace or table alignment. It excludes templates, ignored files, non-
 those changes separately. Existing staged changes outside the selected notes stay staged. NoteDiscovery itself does not
 commit to Git.
 
+The helper warns about deleted or renamed public notes. While any are present, it also skips untracked public notes:
+Git may report an unstaged rename as a deletion and a separate untracked file.
+
 ## Verification
 
 - Confirm the configuration's `notes_dir` is exactly `library/public/`.

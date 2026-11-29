@@ -23,19 +23,70 @@ cd "$PRJ_ROOT"
   printf '%s\n' 'vault-commit: PRJ_ROOT must be the Git repository root' >&2
   exit 1
 }
-"$script_dir/validate-vault.sh"
-
 tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/vault-commit.XXXXXXXX")
 trap 'rm -rf "$tmp_dir"' EXIT HUP INT TERM
+git status --porcelain=v1 -z --untracked-files=all >"$tmp_dir/status"
+export tmp_dir
+# xargs preserves each NUL-delimited status record as one argument. Rename and
+# copy records carry a second path; retain that state even across batches.
+# shellcheck disable=SC2016
+xargs -0 sh -c '
+  set -e
+  for record do
+    if [ -f "$tmp_dir/next-path" ]; then
+      kind=$(cat "$tmp_dir/next-path")
+      destination=$(cat "$tmp_dir/destination")
+      destination=${destination%X}
+      rm "$tmp_dir/next-path" "$tmp_dir/destination"
+      if [ "$kind" = rename ]; then
+        case "$record:$destination" in
+          library/public/*.md:*|*:library/public/*.md)
+            printf "  %s\n  %s\n" "$record" "$destination" >> "$tmp_dir/warnings"
+            : > "$tmp_dir/deleted"
+            ;;
+        esac
+        case "$destination" in
+          library/public/*.md)
+            digest=$(printf "%s" "$destination" | sha256sum)
+            : > "$tmp_dir/skip.${digest%% *}"
+            ;;
+        esac
+      fi
+      continue
+    fi
+    status=${record%"${record#??}"}
+    path=${record#???}
+    case "$status" in
+      *R*) printf rename > "$tmp_dir/next-path"; printf "%sX" "$path" > "$tmp_dir/destination" ;;
+      *C*) printf copy > "$tmp_dir/next-path"; printf "%sX" "$path" > "$tmp_dir/destination" ;;
+      *D*)
+        case "$path" in
+          library/public/*.md) printf "  %s\n" "$path" >> "$tmp_dir/warnings"; : > "$tmp_dir/deleted" ;;
+        esac
+        ;;
+    esac
+  done
+' sh <"$tmp_dir/status"
+if [ -s "$tmp_dir/warnings" ]; then
+  printf '%s\n' 'vault-commit: not committed: deleted/renamed, handle manually:'
+  cat "$tmp_dir/warnings"
+fi
+"$script_dir/validate-vault.sh"
+
 files="$tmp_dir/files"
 : >"$files"
 export files
 export GIT_LITERAL_PATHSPECS=1
 find library/public -type d -name _templates -prune -o -type f -name '*.md' -exec sh -c '
   for file do
+    digest=$(printf "%s" "$file" | sha256sum)
+    if [ -f "$tmp_dir/skip.${digest%% *}" ]; then continue; fi
     if git ls-files --error-unmatch -- "$file" >/dev/null 2>&1; then
       if git diff --quiet HEAD -- "$file"; then continue; fi
     elif (unset GIT_LITERAL_PATHSPECS; git check-ignore -q -- "$file"); then
+      continue
+    elif [ -f "$tmp_dir/deleted" ]; then
+      printf "vault-commit: skipping untracked note while deletions or renames exist: %s\n" "$file"
       continue
     fi
     printf "%s\0" "$file" >> "$files"

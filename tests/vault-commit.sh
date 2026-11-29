@@ -27,6 +27,7 @@ tags: []
 
 Original.
 NOTE
+sed 's/fact-vault-test/fact-independent/' library/public/note.md >library/public/independent.md
 printf 'before\n' >unrelated.txt
 git add .
 git commit -qm 'Initial test state'
@@ -59,6 +60,44 @@ git cat-file -e 'HEAD:library/public/Decision Test.md'
 git show 'HEAD:library/public/Decision Test.md' | rg -q '^changed$'
 [ "$(git show HEAD:unrelated.txt)" = 'before' ]
 git diff --cached --quiet -- unrelated.txt && exit 1
+git mv 'library/public/Decision Test.md' 'library/public/Renamed Note.md'
+rm library/public/note.md
+sed 's/fact-vault-test-new/fact-vault-test-untracked/' 'library/public/Renamed Note.md' >'library/public/New Note.md'
+git status --porcelain=v1 -z -- library/public >"$repo/status-before"
+before=$(git rev-parse HEAD)
+for mode in --dry-run normal; do
+  if [ "$mode" = normal ]; then
+    PRJ_ROOT="$repo" .build/vault-commit.sh >"$repo/warning-output"
+  else
+    PRJ_ROOT="$repo" .build/vault-commit.sh "$mode" >"$repo/warning-output"
+  fi
+  rg -F 'not committed: deleted/renamed, handle manually:' "$repo/warning-output"
+  rg -F 'library/public/Decision Test.md' "$repo/warning-output"
+  rg -F 'library/public/Renamed Note.md' "$repo/warning-output"
+  rg -F 'library/public/note.md' "$repo/warning-output"
+  rg -F 'skipping untracked note while deletions or renames exist: library/public/New Note.md' "$repo/warning-output"
+  git status --porcelain=v1 -z -- library/public >"$repo/status-after"
+  cmp "$repo/status-before" "$repo/status-after"
+  [ "$(git rev-parse HEAD)" = "$before" ]
+done
+printf '\nIndependent change.\n' >>library/public/independent.md
+PRJ_ROOT="$repo" .build/vault-commit.sh >"$repo/independent-output"
+rg -F 'not committed: deleted/renamed, handle manually:' "$repo/independent-output"
+git status --porcelain=v1 -z -- library/public >"$repo/status-after"
+cmp "$repo/status-before" "$repo/status-after"
+git show HEAD:library/public/independent.md | rg -F 'Independent change.'
+git reset --hard -q HEAD
+rm 'library/public/New Note.md'
+mv 'library/public/Decision Test.md' 'library/public/Unstaged Rename.md'
+git status --porcelain=v1 -z -- library/public >"$repo/status-before"
+before=$(git rev-parse HEAD)
+PRJ_ROOT="$repo" .build/vault-commit.sh >"$repo/unstaged-output"
+rg -F 'library/public/Decision Test.md' "$repo/unstaged-output"
+rg -F 'skipping untracked note while deletions or renames exist: library/public/Unstaged Rename.md' "$repo/unstaged-output"
+git status --porcelain=v1 -z -- library/public >"$repo/status-after"
+cmp "$repo/status-before" "$repo/status-after"
+[ "$(git rev-parse HEAD)" = "$before" ]
+mv 'library/public/Unstaged Rename.md' 'library/public/Decision Test.md'
 printf 'invalid\n' >library/public/invalid.md
 before=$(git rev-parse HEAD)
 if PRJ_ROOT="$repo" .build/vault-commit.sh >"$repo/invalid-output"; then
