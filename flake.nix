@@ -67,7 +67,7 @@
 
       packages = {
         rust = tools.rust.package;
-        notediscovery = tools.notediscovery.package;
+        notediscovery = tools.notediscovery.package.package;
         inherit
           (pkgs)
           alejandra
@@ -153,11 +153,7 @@
         // {default = devShells.rust;};
     in {
       inherit (treefmt') formatter checks;
-      inherit devShells;
-      packages = {
-        # TODO: Should we just bring in all the packages here not just notedirectory?
-        inherit (packages) notediscovery;
-      };
+      inherit devShells packages;
       apps = {
         notediscovery = {
           type = "app";
