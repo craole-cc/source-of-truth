@@ -3,7 +3,7 @@
 ## Purpose
 
 This schema defines the contract for entries in the vault. The validator at
-`scripts/validate-vault.sh` enforces the mechanical rules. Plain Markdown files
+`.build/validate-vault.sh` enforces the mechanical rules. Plain Markdown files
 with YAML frontmatter under `library/` are the only source of truth; Git
 provides their history.
 
@@ -68,7 +68,7 @@ from the web UI.
   at `library/` or the repository root. Verify the mount path before deploying.
 - **The web UI password gates the browser, not git.** A collaborator with the NoteDiscovery password sees `public/`
   entries; a collaborator with repository access sees everything. These are separate access planes.
-- **Run the validator before publishing.** `scripts/validate-vault.sh` enforces that placement and visibility agree. A
+- **Run the validator before publishing.** `.build/validate-vault.sh` enforces that placement and visibility agree. A
   `public` entry outside `library/public/`, or a non-`public` entry inside it, is a violation.
 
 ## Lifecycle States

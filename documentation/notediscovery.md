@@ -30,10 +30,10 @@ store.
 
 ### Running outside Nix
 
-The runner script `scripts/notediscovery.sh` is self-contained and can be executed against a git checkout plus a
+The runner script `.build/notediscovery.sh` is self-contained and can be executed against a git checkout plus a
 uv-managed virtual environment, without Nix. Set the following environment variables:
 
-- `PRJ_ROOT`: repository root (as usual, sourced via `scripts/env.sh`)
+- `PRJ_ROOT`: repository root (as usual, sourced via `.build/env.sh`)
 - `NOTEDISCOVERY_SRC`: path to the NoteDiscovery source directory containing `backend/`, `frontend/`, `themes/`,
   `locales/`
 - `NOTEDISCOVERY_PYTHON` (optional): Python interpreter, defaults to `python3`
@@ -49,7 +49,7 @@ uv pip install -e .
 export NOTEDISCOVERY_SRC=$(pwd)
 export NOTEDISCOVERY_PYTHON=$(uv python find)
 export PRJ_ROOT=/path/to/sot
-scripts/notediscovery.sh
+.build/notediscovery.sh
 ```
 
 ## Configuration surface
@@ -85,7 +85,7 @@ The creation dialog has one name field: the name is both the title and filename.
 may therefore contain spaces and capitals; the slug convention applies to entries created by agents and tools.
 
 The validator skips `_templates/` directories under `library/public/`; generated notes are validated normally. To review
-and commit changes, run `scripts/vault-commit.sh --dry-run`, then `scripts/vault-commit.sh`. The helper validates the
+and commit changes, run `.build/vault-commit.sh --dry-run`, then `.build/vault-commit.sh`. The helper validates the
 whole vault first, previews rumdl fixes on the changed notes, updates their `modified` dates, validates again, and
 commits only those notes. The dry run lists notes rumdl would reformat. The helper stops if rumdl would change content
 beyond whitespace or table alignment. It excludes templates, ignored files, non-Markdown files, and deletions; handle
@@ -97,6 +97,6 @@ commit to Git.
 - Confirm the configuration's `notes_dir` is exactly `library/public/`.
 - Confirm the state directory is writable and outside `library/`.
 - Build with `nix build .#notediscovery`, then start with `nix run .#notediscovery` and confirm `/health` responds.
-- Confirm `scripts/validate-vault.sh` passes, so no `internal` entry is misplaced in `public/`.
+- Confirm `.build/validate-vault.sh` passes, so no `internal` entry is misplaced in `public/`.
 
 Notes created without a template need SOT frontmatter before they can pass the vault validator.

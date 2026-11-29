@@ -28,7 +28,7 @@ Goal: the vault is defined, documented, and enforceable. No UI, no MCP yet.
   - file naming convention
 - [x] **Example entries** under `library/entries/` conforming to the schema (one per type, minimum: one decision, one
       procedure).
-- [x] **Frontmatter validator**: POSIX shell at `scripts/validate-vault.sh`; enforces required fields, enum values,
+- [x] **Frontmatter validator**: POSIX shell at `.build/validate-vault.sh`; enforces required fields, enum values,
       `id` format, uniqueness, and the placement rule. Wired into `check.sh`.
 - [x] **Visibility contract**: operational details live in `documentation/schema.md` under "Visibility operations"; the
       rules themselves are in "Visibility levels".
@@ -45,7 +45,7 @@ Goal: the vault is defined, documented, and enforceable. No UI, no MCP yet.
 
 ## Phase 3: Human UI
 
-- [x] Deploy flake-built NoteDiscovery pinned to `v0.36.0`, mounting `library/public/` with `scripts/notediscovery.sh`.
+- [x] Deploy flake-built NoteDiscovery pinned to `v0.36.0`, mounting `library/public/` with `.build/notediscovery.sh`.
 - [x] Verify plain `.md` writes through the API, including an existing-entry byte-preserving round trip and stale
   `base_hash` HTTP 409.
 - [x] Test the browser edit flow: create from a template, edit, save, confirm the file on disk, and validate it.
@@ -54,7 +54,7 @@ Goal: the vault is defined, documented, and enforceable. No UI, no MCP yet.
       visibility rule.
 - [x] Provide draft note templates for all six entry types in `library/public/_templates/`; the validator skips
   `_templates` under `library/public/`.
-- [x] Provide `scripts/vault-commit.sh` to validate, format changed public notes, update `modified`, and commit valid
+- [x] Provide `.build/vault-commit.sh` to validate, format changed public notes, update `modified`, and commit valid
   notes only. Deletions and renames are not committed; there is no watcher by design.
 - [ ] Warn in `vault-commit.sh` about deleted or renamed public notes.
 - [ ] Observe how often collaborators encounter HTTP 409 save conflicts before considering real-time collaboration.
