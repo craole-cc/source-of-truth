@@ -5,6 +5,10 @@
     nixpkgs = {
       url = "github:nixos/nixpkgs/nixos-unstable";
     };
+    notediscovery = {
+      url = "github:gamosoft/NoteDiscovery/v0.36.0";
+      flake = false;
+    };
     topcoat = {
       url = "github:NixOS/nixpkgs/2786a2a72088ecf32aea5b3ec52099e6a7cff78f";
     };
@@ -23,136 +27,48 @@
 
   outputs = inputs:
     inputs.utils.lib.eachDefaultSystem (system: let
-      pkgs = import inputs.nixpkgs {
-        inherit system;
-        overlays = [(import inputs.rust)];
-      };
+      pkgs = import inputs.nixpkgs {inherit system;};
 
-      inherit (pkgs) lib mkShell writeShellApplication writeShellScriptBin;
-      inherit (lib.attrsets) attrValues mapAttrs;
-      inherit (lib.strings) concatStringsSep readFile;
+      inherit (pkgs) lib mkShell;
 
       tools = {
-        notediscovery = let
-          package = import ./nix/notediscovery.nix {
-            inherit lib pkgs;
-            inherit (pkgs) fetchFromGitHub python312;
-          };
-
-          app = writeShellApplication {
-            name = "notediscovery";
-            runtimeInputs = [pkgs.coreutils];
-            text = ''
-              export NOTEDISCOVERY_PYTHON="${package.python}/bin/python"
-              export NOTEDISCOVERY_SRC="${package.source}"
-              exec ${./scripts/notediscovery.sh} "$@"
-            '';
-          };
-        in {inherit package app;};
-
-        rust = rec {
-          manifest = fromTOML (readFile ./Cargo.toml);
-          inherit (manifest.workspace) metadata;
-          inherit (metadata.toolchain) channel components targets;
-          inherit (manifest) workspace;
-          package = pkgs.rust-bin.fromRustupToolchain {
-            inherit channel components targets;
-          };
+        notediscovery = import ./.nix/notediscovery.nix {
+          inherit lib pkgs system inputs;
         };
 
-        topcoat = {
-          package = import inputs.topcoat {inherit system;};
+        rust = import ./.nix/rust.nix {
+          inherit inputs system;
+          devShells = devShells.core;
+        };
+
+        treefmt = import ./.nix/treefmt.nix {
+          source = inputs.treefmt;
+          inherit lib pkgs;
+          packages = with pkgs; {
+            inherit alejandra biome shfmt shellcheck typos;
+            rust = tools.rust.formatter;
+            markdown = rumdl;
+            toml = tombi;
+          };
         };
       };
 
       packages = {
         rust = tools.rust.package;
         notediscovery = tools.notediscovery.package.package;
-        inherit
-          (pkgs)
-          alejandra
-          biome
-          pkg-config
-          rumdl
-          shellcheck
-          shfmt
-          statix
-          tombi
-          treefmt
-          typos
-          uv
-          ;
+        topcoat-cli = tools.rust.topcoat.package;
+        inherit (pkgs) alejandra biome pkg-config rumdl shellcheck shfmt statix tombi treefmt typos uv;
       };
 
-      treefmt' = let
-        eval = inputs.treefmt.lib.evalModule pkgs {
-          projectRootFile = "flake.nix";
-          settings = let
-            config = fromTOML (readFile ./.treefmt.toml);
-            formatters = with packages; {
-              inherit alejandra biome shfmt shellcheck typos;
-              rust = writeShellScriptBin "topcoat" ''
-                export PATH="${rust'.package}/bin:$PATH"
-                exec ${toolPackages.topcoat-cli}/bin/topcoat "$@"
-              '';
-              markdown = rumdl;
-              toml = tombi;
-            };
-          in
-            config
-            // {
-              formatter = mapAttrs (name: tool:
-                tool
-                // {
-                  command = "${formatters.${name}}/bin/${
-                    if name == "rust"
-                    then "topcoat"
-                    else if name == "toml"
-                    then "tombi"
-                    else if name == "markdown"
-                    then "rumdl"
-                    else name
-                  }";
-                })
-              config.formatter;
-            };
+      devShells = rec {
+        core = mkShell {
+          packages = tools.treefmt.packages;
         };
-      in
-        eval
-        // (with eval.config.build; {
-          formatter = wrapper;
-          checks.formatting = check ./.;
-        });
-
-      devShells =
-        {
-          rust = let
-            inherit (tools.rust) package application workspace channel;
-            mkPath = stem: concatStringsSep "/" ([package] ++ stem);
-          in
-            mkShell {
-              packages =
-                attrValues packages
-                ++ map (name:
-                  if name == "topcoat-cli"
-                  then tools.topcoat.package.${name}
-                  else pkgs.${name})
-                workspace.metadata.build.tools;
-              env = {
-                TAILWIND_CLI = "${pkgs.tailwindcss_4}/bin/tailwindcss";
-                PRJ_TITLE = application.name;
-                PRJ_VERSION = workspace.package.version;
-                PRJ_VERSION_RUST = channel;
-                RUSTC = mkPath ["bin" "rustc"];
-                RUSTDOC = mkPath ["bin" "rustdoc"];
-                RUSTUP_TOOLCHAIN = mkPath [];
-                RUST_SRC_PATH = mkPath ["lib" "rustlib" "src" "rust" "library"];
-              };
-            };
-        }
-        // {default = devShells.rust;};
+        rust = tools.rust.shell;
+        default = rust;
+      };
     in {
-      inherit (treefmt') formatter checks;
+      inherit (tools.treefmt) formatter checks;
       inherit devShells packages;
       apps = {
         notediscovery = {

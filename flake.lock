@@ -16,9 +16,27 @@
         "type": "github"
       }
     },
+    "notediscovery": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795424899,
+        "narHash": "sha256-jcCCXBLJ0vYLRVkrPPtIgoxyuofdAr3E/wheJXGyOAA=",
+        "owner": "gamosoft",
+        "repo": "NoteDiscovery",
+        "rev": "6135f97cbdafed3f0f98e88eb332f6ea47f8c943",
+        "type": "github"
+      },
+      "original": {
+        "owner": "gamosoft",
+        "ref": "v0.36.0",
+        "repo": "NoteDiscovery",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "nixpkgs": "nixpkgs",
+        "notediscovery": "notediscovery",
         "rust": "rust",
         "topcoat": "topcoat",
         "treefmt": "treefmt",

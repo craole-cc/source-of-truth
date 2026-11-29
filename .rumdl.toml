@@ -4,7 +4,6 @@
   exclude = ["node_modules", ".git"]
 
 [MD013]
-  line-length = 120
   paragraphs = true
   reflow = true
   reflow-mode = "default"
