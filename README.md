@@ -57,7 +57,8 @@ Rust and its components are pinned in `Cargo.toml`; update that metadata and
 Run `.check` (or `sot-check`) from the development shell to test, lint, and check
 formatting, including Markdown with rumdl. `.build/toolchain.sh describe` shows
 the selected toolchain; `.build/toolchain.sh check` checks the active compiler
-and components.
+and components. Run `.test` (or `sot-test`) to run the shell regression
+suites; these use local ports and are separate from `nix flake check`.
 
 .build/validate-vault.sh enforces the entry schema on every Markdown file under library/. It runs as part of
 .build/check.sh and prints vault: N entries valid on success. The schema is documented in documentation/schema.md.
