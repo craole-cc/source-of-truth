@@ -18,6 +18,8 @@ launcher = root / ".build/notediscovery.sh"
 launcher.write_text(launcher.read_text().replace("${PORT:-8000}", "${PORT:-48000}"))
 PYCODE
 export PRJ_ROOT="$test_root" PRJ_CACHE="$test_base/cache with spaces" TEST_BASE="$test_base"
+# Existing lifecycle checks do not need to start NoteDiscovery.
+export SOT_NOTES_URL=''
 cleanup() {
   if [ -f "$PRJ_CACHE/run/web.env" ]; then "$test_root/.build/web.sh" --stop >/dev/null 2>&1 || :; fi
   if [ -f "$PRJ_CACHE/run/notediscovery.env" ]; then "$test_root/.build/notediscovery.sh" --stop >/dev/null 2>&1 || :; fi
@@ -162,3 +164,48 @@ if HOST=0.0.0.0 SOT_STATE_DIR="$test_base/auth state" "$test_root/.build/notedis
 fi
 rg -F 'before enabling authentication' "$test_base/auth.log"
 printf '%s\n' 'NoteDiscovery selected port and authentication: passed'
+
+# The web launcher owns a NoteDiscovery process only when it starts one.
+unset SOT_NOTES_URL
+"$test_root/.build/web.sh" >"$test_base/combined.log" 2>&1 &
+combined=$!
+wait_for 48000
+wait_for 42461
+rg -F 'URL=http://127.0.0.1:48000/' "$PRJ_CACHE/run/notediscovery.env"
+"$test_root/.build/web.sh" --stop
+wait "$combined" 2>/dev/null || :
+[ ! -e "$PRJ_CACHE/run/notediscovery.env" ]
+printf '%s\n' 'web starts and stops its notes instance: passed'
+
+"$test_root/.build/notediscovery.sh" >"$test_base/existing-notes.log" 2>&1 &
+notes=$!
+wait_for 48000
+"$test_root/.build/web.sh" >"$test_base/existing-web.log" 2>&1 &
+combined=$!
+wait_for 42461
+"$test_root/.build/web.sh" --stop
+wait "$combined" 2>/dev/null || :
+wait_for 48000
+"$test_root/.build/notediscovery.sh" --stop
+wait "$notes" 2>/dev/null || :
+printf '%s\n' 'web preserves an existing notes instance: passed'
+
+"$test_root/.build/web.sh" >"$test_base/killed-web.log" 2>&1 &
+combined=$!
+wait_for 48000
+wait_for 42461
+kill -KILL "$combined"
+wait "$combined" 2>/dev/null || :
+"$test_root/.build/web.sh" --stop
+if [ -e "$PRJ_CACHE/run/notediscovery.env" ]; then
+  printf '%s\n' 'notes registry survived web launcher SIGKILL and --stop' >&2
+  exit 1
+fi
+printf '%s\n' 'web stop cleans up notes after launcher SIGKILL: passed'
+
+if NOTEDISCOVERY_SRC="$test_base/missing" "$test_root/.build/web.sh" >"$test_base/failed-notes.log" 2>&1; then
+  printf '%s\n' 'web unexpectedly started without NoteDiscovery' >&2
+  exit 1
+fi
+rg -F 'web: NoteDiscovery failed to start' "$test_base/failed-notes.log"
+printf '%s\n' 'notes startup failure is reported: passed'

@@ -167,6 +167,9 @@ serve_cleanup() {
   if serve_read "$_run_name" && [ "$SERVE_PID" = "$$" ]; then
     rm -f "$_run_file"
   fi
+  if command -v serve_cleanup_hook >/dev/null 2>&1; then
+    serve_cleanup_hook
+  fi
 }
 
 serve_signal() {

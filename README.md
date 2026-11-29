@@ -71,7 +71,10 @@ Run the landing page with `.web` (or `sot-web`), then open
 `http://127.0.0.1:4261`. If that port is busy, the launcher chooses the next
 available port and prints its URL. Set `PORT` to require a specific port. A
 second `.web` points to the running instance; use `.web --restart` or
-`.web --stop` to manage it. The page
+`.web --stop` to manage it. By default, `.web` also starts NoteDiscovery for
+the public notes link and stops it when the web server stops. An existing
+NoteDiscovery instance stays running. Set `SOT_NOTES_URL` to use another
+notes URL, or set it to an empty value to hide the link. The page
 content and CSS live in `interfaces/web/shared`; the Topcoat adapter is in
 `interfaces/web/topcoat`. The Nix shell supplies the Tailwind CLI used to
 generate the shared Tailwind stylesheet during the adapter build. Outside the
