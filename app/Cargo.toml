@@ -5,8 +5,11 @@
   license.workspace = true
 
 [dependencies]
-  configuration = { path = "../configuration" }
   miette.workspace = true
   serde_json = "1"
-  sot-web-topcoat = { path = "../interfaces/web/topcoat" }
+  sot-configuration.workspace = true
+  sot-web-topcoat.workspace = true
   tokio = { version = "1", features = ["macros", "net", "process", "rt-multi-thread", "signal", "time"] }
+
+[lints]
+  workspace = true

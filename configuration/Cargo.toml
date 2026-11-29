@@ -1,5 +1,5 @@
 [package]
-  name = "configuration"
+  name = "sot-configuration"
   version.workspace = true
   edition.workspace = true
   description.workspace = true
@@ -12,3 +12,6 @@
 
 [build-dependencies]
   toml.workspace = true
+
+[lints]
+  workspace = true

@@ -1,6 +1,6 @@
 [workspace]
   resolver = "3"
-  members = ["app", "configuration", "interfaces/web/shared", "interfaces/web/topcoat"]
+  members = ["app", "configuration", "interfaces/web/shared", "interfaces/web/topcoat", "macros"]
   default-members = ["app"]
 
   [workspace.package]
@@ -15,6 +15,18 @@
       version = "7"
       features = ["fancy"]
 
+    [workspace.dependencies.paste]
+      version = "1.0.13"
+
+    [workspace.dependencies.sot-configuration]
+      path = "configuration"
+
+    [workspace.dependencies.sot-macros]
+      path = "macros"
+
+    [workspace.dependencies.sot-web-shared]
+      path = "interfaces/web/shared"
+
     [workspace.dependencies.thiserror]
       version = "2"
 
@@ -25,6 +37,15 @@
       version = "0.12.1"
       default-features = false
       features = ["tailwind", "view"]
+
+  [workspace.lints]
+    [workspace.lints.clippy]
+      all = { level = "warn", priority = -1 }
+      nursery = { level = "warn", priority = -1 }
+      pedantic = { level = "warn", priority = -1 }
+
+    [workspace.lints.rust]
+      unsafe_code = "forbid"
 
   [workspace.metadata.application]
     name = "Source of Truth"

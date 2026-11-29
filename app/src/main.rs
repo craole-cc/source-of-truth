@@ -6,6 +6,9 @@ use {
     miette,
   },
   serde_json::json,
+  sot_configuration::server_port,
+  sot_web_topcoat::serve_on,
+  serde_json::json,
   std::{
     collections::HashMap,
     env,
@@ -37,6 +40,22 @@ use {
     time::sleep,
   },
 };
+
+/*
+TODO: make this modular, meaning create the files and move the below function appropriatly
+src/
+├── main.rs              # thin: arg parsing, wiring, tokio::main
+├── cli.rs               # Command enum (Stop/Restart/Run/Help) + parsing
+├── paths.rs             # root, cache, run_dir, registry paths
+├── proc.rs              # identity, ps_field, command, signal, is_listening
+├── registry.rs          # read/write, RegistryGuard, matches, kv type
+├── supervisor.rs        # stop, stop_legacy, verified_group, existing_notes
+├── notes/
+│   ├── mod.rs           # re-exports
+│   ├── config.rs        # notes_config, read_settings, setting, enabled
+│   └── server.rs        # start_notes, spawn + readiness loop
+└── app.rs               # the run loop from main (bind, serve_on, teardown)
+ */
 
 fn identity(pid: u32) -> Option<String> {
   if let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) {

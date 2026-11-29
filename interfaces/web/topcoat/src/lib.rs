@@ -1,16 +1,13 @@
-mod app;
-mod error;
-mod pages;
+pub mod app;
+pub mod error;
+pub mod views;
 
-pub mod prelude {
-  pub(crate) use {
-    super::{
-      app::router,
-      error::{
-        Error,
-        Result,
-      },
-      pages::home,
+pub mod _prelude {
+  pub use {
+    crate::{
+      app::_prelude::*,
+      error::_prelude::*,
+      views::_prelude::*,
     },
     axum::{
       Extension,
@@ -26,8 +23,13 @@ pub mod prelude {
       },
       routing::get,
     },
-    miette::Diagnostic,
-    sot_web_shared::home as content,
+    miette::{
+      Diagnostic,
+      // Report as MietteReport,
+      Result as MietteResult,
+    },
+    sot_configuration::server_port,
+    sot_web_shared::_prelude::*,
     std::{
       io::Error as IOError,
       net::Ipv4Addr,
@@ -45,7 +47,12 @@ pub mod prelude {
     },
   };
 }
-pub use app::{
-  serve,
-  serve_on,
-};
+pub mod prelude {
+  pub use crate::{
+    app::prelude::*,
+    error::prelude::*,
+    views::prelude::*,
+  };
+}
+
+pub use _prelude::*;

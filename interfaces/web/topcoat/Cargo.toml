@@ -6,12 +6,15 @@
 
 [dependencies]
   axum = "0.8"
-  configuration = { path = "../../../configuration" }
   miette.workspace = true
-  sot-web-shared = { path = "../shared" }
+  sot-configuration.workspace = true
+  sot-web-shared.workspace = true
   thiserror.workspace = true
   tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
   topcoat.workspace = true
 
 [build-dependencies]
   topcoat = { workspace = true, features = ["tailwind"] }
+
+[lints]
+  workspace = true

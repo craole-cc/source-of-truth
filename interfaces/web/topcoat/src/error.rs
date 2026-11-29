@@ -1,6 +1,25 @@
-use crate::prelude::*;
+//> Imports
+use crate::_prelude::*;
 
+//> Exports
+pub mod _prelude {
+  pub use super::{
+    Error,
+    Report,
+    Result,
+  };
+}
+pub mod prelude {
+  pub use super::_prelude::{
+    Error as WebTopcoatError,
+    Report as WebTopcoatReport,
+    Result as WebTopcoatResult,
+  };
+}
+
+//> Core
 pub type Result<T> = StdResult<T, Error>;
+pub type Report<T> = MietteResult<T>;
 
 #[derive(Debug, ThisError, Diagnostic)]
 pub enum Error {

@@ -1,7 +1,7 @@
-use sot_web_topcoat::serve;
+use sot_web_topcoat::_prelude::*;
 
 #[tokio::main]
-async fn main() -> miette::Result<()> {
+async fn main() -> Report<()> {
   serve().await?;
   Ok(())
 }
