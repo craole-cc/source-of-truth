@@ -43,7 +43,7 @@ Goal: the vault is defined, documented, and enforceable. No UI, no MCP yet.
 ## Phase 3: Human UI
 
 - [x] Deploy NoteDiscovery, mount `library/public/`.
-- [ ] Verify NoteDiscovery writes plain `.md` (not SQLite).
+- [x] Verify NoteDiscovery writes plain `.md` (not SQLite).
 - [ ] Test non-technical user flow: open link, edit, save, see file change on disk.
 - [x] Document auth (single password) and the mount-point visibility rule.
 
