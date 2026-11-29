@@ -1,7 +1,11 @@
 use crate::prelude::*;
 
+fn notes_url() -> Option<String> {
+  std::env::var("SOT_NOTES_URL").ok().filter(|url| !url.is_empty())
+}
+
 pub async fn landing() -> Response {
-  let notes_url = std::env::var("SOT_NOTES_URL").ok().filter(|url| !url.is_empty());
+  let notes_url = notes_url();
   let context = Cx::default();
   let cx = &context;
   let document = view! {
@@ -34,13 +38,8 @@ pub async fn landing() -> Response {
                         <h1>(content::HEADLINE)</h1>
                         <p class="intro">(content::INTRO)</p>
                         <a class="button" href="#idea">(content::ACTION)</a>
-                        if let Some(url) = notes_url {
-                            <a
-                                class="button ml-3"
-                                href=(url)
-                                target="_blank"
-                                rel="noopener noreferrer"
-                            >
+                        if notes_url.is_some() {
+                            <a class="button ml-3" href="/notes">
                                 (content::NOTES_LINK)
                             </a>
                         }
@@ -103,6 +102,49 @@ pub async fn landing() -> Response {
     Ok(page) => Html(page.render(cx)).into_response(),
     Err(error) => {
       eprintln!("landing page rendering failed: {error}");
+      StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    }
+  }
+}
+
+pub async fn notes() -> Response {
+  let Some(url) = notes_url() else {
+    return StatusCode::NOT_FOUND.into_response();
+  };
+  let context = Cx::default();
+  let cx = &context;
+  let document = view! {
+    <!DOCTYPE html>
+    <html lang="en">
+        <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>(content::NOTES_TITLE)</title>
+            <link rel="stylesheet" href="/styles/tailwind.css">
+            <link rel="stylesheet" href="/styles/landing.css">
+        </head>
+        <body class="antialiased">
+            <div class="flex h-screen flex-col">
+                <header class="site-header shrink-0">
+                    <a class="brand" href="/" aria-label=(content::HOME_LABEL)>
+                        <span class="brand-mark" aria-hidden="true">"✳"</span>
+                        <span>(content::BRAND)</span>
+                    </a>
+                    <a class="header-link" href="/">(content::NOTES_BACK)</a>
+                </header>
+                <iframe
+                    class="min-h-0 w-full flex-1 border-0"
+                    src=(url)
+                    title=(content::NOTES_TITLE)
+                ></iframe>
+            </div>
+        </body>
+    </html>
+};
+  match document.single().await {
+    Ok(page) => Html(page.render(cx)).into_response(),
+    Err(error) => {
+      eprintln!("notes page rendering failed: {error}");
       StatusCode::INTERNAL_SERVER_ERROR.into_response()
     }
   }

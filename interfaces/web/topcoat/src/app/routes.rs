@@ -14,6 +14,7 @@ async fn tailwind() -> impl IntoResponse {
 pub fn router() -> Router {
   Router::new()
     .route("/", get(home::landing))
+    .route("/notes", get(home::notes))
     .route("/styles/landing.css", get(stylesheet))
     .route("/styles/tailwind.css", get(tailwind))
 }
