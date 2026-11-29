@@ -12,6 +12,26 @@ fail() {
 : "${PRJ_ROOT:=$(git rev-parse --show-toplevel 2>/dev/null)}"
 : "${PRJ_ROOT:?PRJ_ROOT must point to the SOT repository root, or run from a Git checkout}"
 repo_root=$(CDPATH='' cd "$PRJ_ROOT" && pwd -P) || fail "cannot resolve PRJ_ROOT"
+# shellcheck disable=SC1091
+. "$repo_root/.build/serve.sh"
+case ${1:-} in
+--help)
+  printf 'Usage: notediscovery.sh [--restart | --stop | --help]\n'
+  exit 0
+  ;;
+--stop)
+  serve_stop notediscovery
+  exit 0
+  ;;
+--restart) serve_stop notediscovery ;;
+'') ;;
+*) fail 'usage: notediscovery.sh [--restart | --stop | --help]' ;;
+esac
+[ "$#" -le 1 ] || fail 'too many arguments'
+if serve_running notediscovery; then
+  printf 'already running: %s (pid %s)\n' "$SERVE_URL" "$SERVE_PID"
+  exit 0
+fi
 expected_notes_dir="$repo_root/library/public"
 notes_dir=$(CDPATH='' cd "$expected_notes_dir" 2>/dev/null && pwd -P) || fail "public notes directory does not exist: $expected_notes_dir"
 case "$notes_dir" in
@@ -60,13 +80,9 @@ case "$bind_host" in
 *[!A-Za-z0-9._:-]*) fail "HOST contains unsupported characters" ;;
 esac
 
-port="${PORT:-8000}"
-case "$port" in
-'' | *[!0-9]*) fail "PORT must be an integer from 1 through 65535" ;;
-esac
-# POSIX sh: strip leading zeros to avoid octal interpretation
-port_number=$(printf '%d' "$port" 2>/dev/null) || fail "PORT must be an integer from 1 through 65535"
-[ "$port_number" -ge 1 ] && [ "$port_number" -le 65535 ] || fail "PORT must be an integer from 1 through 65535"
+port_number=$(serve_pick_port "${PORT:-8000}" "${PORT:-}")
+PORT=$port_number
+export PORT
 
 bind_host_lower=$(printf '%s' "$bind_host" | tr '[:upper:]' '[:lower:]')
 case "$bind_host_lower" in
@@ -162,7 +178,12 @@ export MCP_ENABLED="$mcp_enabled"
 # The runner sets it in flake.nix for the Nix case.
 
 cd "$notediscovery_src"
-exec "$NOTEDISCOVERY_PYTHON" -m uvicorn backend.main:app \
+case "$bind_host" in
+*:*) serve_host="[$bind_host]" ;;
+*) serve_host=$bind_host ;;
+esac
+serve_run notediscovery "$port_number" "http://$serve_host:$port_number/" -- \
+  "$NOTEDISCOVERY_PYTHON" -m uvicorn backend.main:app \
   --host "$bind_host" \
   --port "$port_number" \
   --timeout-graceful-shutdown 2
