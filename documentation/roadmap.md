@@ -2,14 +2,15 @@
 
 **Decision recorded:** SOT integrates existing tools for the vault stack rather than building its own vault UI.
 
-- **Human UI:** NoteDiscovery (self-hosted, browser-based), mounts `library/public/`.
-- **Agent memory:** Basic Memory (MCP server), indexes all of `library/`.
+- **Human UI:** NoteDiscovery (self-hosted, browser-based), flake-built from pinned upstream tag `v0.36.0`; mounts
+  `library/public/`.
+- **Agent memory:** Basic Memory (MCP server), intended to index all of `library/`.
 - **Canonical store:** `library/` (plain Markdown, git-backed).
 - **`configuration` crate:** shared config source (vault root, toolchain, app metadata).
 - **`interfaces/web`:** parallel landing page, not part of Phases 1 to 5.
 - **`interfaces/cli`:** placeholder; ignore until a phase names it.
-- **Deployment:** no Docker required. The flake builds the binaries; a NixOS module or `nix run` wrapper serves them.
-  Docker remains an option, not a dependency.
+- **Build and deployment:** `.build/` holds the flake modules; the `nix run` wrapper serves NoteDiscovery. Docker
+  remains optional.
 
 ## Phase 1: Canonical Store (complete)
 
@@ -36,16 +37,35 @@ Goal: the vault is defined, documented, and enforceable. No UI, no MCP yet.
 ## Phase 2: Agent Access (current)
 
 - [ ] Verify Basic Memory indexes `library/` correctly (stdio).
+  The first index run reformatted all six example entries, adding permalink fields and stripping final newlines. Until
+  this is resolved, Basic Memory must not have write access to `library/`; use read-only access or a copy.
 - [ ] Document connection for: Cursor, Claude Code, Codex, Hermes, Pi.
 - [ ] Test concurrent writes; document conflict rules.
 - [ ] Document that Basic Memory's index lives outside `library/` (gitignored).
 
 ## Phase 3: Human UI
 
-- [x] Deploy NoteDiscovery, mount `library/public/`.
-- [x] Verify NoteDiscovery writes plain `.md` (not SQLite).
-- [ ] Test non-technical user flow: open link, edit, save, see file change on disk.
-- [x] Document auth (single password) and the mount-point visibility rule.
+- [x] Deploy flake-built NoteDiscovery pinned to `v0.36.0`, mounting `library/public/` with `scripts/notediscovery.sh`.
+- [x] Verify plain `.md` writes through the API, including an existing-entry byte-preserving round trip and stale
+  `base_hash` HTTP 409.
+- [x] Test the browser edit flow: create from a template, edit, save, confirm the file on disk, and validate it.
+- [ ] Try the browser edit flow with one real collaborator.
+- [x] Document authentication with a single shared password, forced on non-loopback binds, and the mount-point
+      visibility rule.
+- [x] Provide draft note templates for all six entry types in `library/public/_templates/`; the validator skips
+  `_templates` under `library/public/`.
+- [x] Provide `scripts/vault-commit.sh` to validate, format changed public notes, update `modified`, and commit valid
+  notes only. Deletions and renames are not committed; there is no watcher by design.
+- [ ] Warn in `vault-commit.sh` about deleted or renamed public notes.
+- [ ] Observe how often collaborators encounter HTTP 409 save conflicts before considering real-time collaboration.
+
+### Deferred
+
+- [ ] Comments on documents: NoteDiscovery has none; sidecar comment files rendered by the Topcoat interface may work
+  later.
+- [ ] Simultaneous multi-user editing: NoteDiscovery detects conflicts but does not support co-editing; its shared
+  password provides no user identities.
+- [ ] Runtime fallback chain (local, Docker, Podman, then Nix): not needed while Nix is the supported path.
 
 ## Phase 4: Publishing Pipeline
 
