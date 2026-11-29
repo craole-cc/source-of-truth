@@ -93,7 +93,8 @@ available. Read script usage before passing options, especially for commands tha
 ### Shell Scripts (`.build/`)
 
 - Use **POSIX sh** (`#!/bin/sh`) for portable shell helpers; avoid bash-specific syntax.
-- Use `set -eu` for executable scripts unless a script has a documented reason to handle unset variables or command failures itself.
+- Use `set -eu` for executable scripts unless a script has a documented reason to handle unset variables or command
+  failures itself.
 - Use `shellcheck` and `shfmt` (2-space indentation) for shell scripts.
 - Add a `#DOC` header to scripts exposed as development shortcuts; it supplies the description shown by `.help`.
 - Avoid bashisms: use `case` instead of `[[ ]]`, `tr` instead of `${var,,}`, `case`/`grep` instead of `=~`.

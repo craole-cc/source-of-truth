@@ -9,53 +9,65 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- [CONTRIBUTING.md](CONTRIBUTING.md) with project conventions, development workflow, and contribution guidelines.
-- POSIX shell development helpers under `.build/`, including `.build/env.sh` for environment setup and generated shortcuts, `.build/test.sh` for shell regression suites, `.build/web.sh` and `.build/watch.sh` for running the app, and `.build/status.sh` for Git status.
-- Server lifecycle helpers for starting, restarting, and stopping named application instances, with port selection and process-group cleanup.
-- A Rust application orchestrator that serves the landing page and starts NoteDiscovery for public notes; public-note links are available from the web app.
-- Shell regression suites in `tests/` for environment initialization, server lifecycle, vault validation, public-note commits, and watch behavior.
-- [.build/notediscovery.sh](.build/notediscovery.sh): POSIX sh runner for NoteDiscovery, extracted from
-  [flake.nix](flake.nix).
-  - Notes directory check ([library/public/](library/public/) resolution and exact-match verification).
-  - `SOT_STATE_DIR` handling with outside-repo enforcement.
-  - Environment file loading (`notediscovery.env`) with symlink protection.
-  - `HOST`/`PORT` validation with POSIX-compatible patterns.
-  - Forced authentication on non-loopback binds.
-  - Secret key generation via `od`/`tr` on `/dev/urandom` (no Python dependency).
-  - Config generation via shell heredoc (no Python heredoc).
-  - `allowed_origins` restricted to actual bind origin (not `*`).
-  - Optional `MCP_ENABLED` passthrough (default `false`).
-  - Runtime from env vars: `NOTEDISCOVERY_PYTHON` (default `python3`), `NOTEDISCOVERY_SRC` (source directory containing
-    `backend/`, `frontend/`, `themes/`, `locales/`).
-- `.build/notediscovery.nix`: NoteDiscovery package derivation split from `flake.nix`.
-- Documentation updates in `documentation/notediscovery.md`:
-  - Running outside Nix with uv-managed venv.
-  - New environment variables `NOTEDISCOVERY_PYTHON`, `NOTEDISCOVERY_SRC`, `MCP_ENABLED`.
+- [CONTRIBUTING.md](CONTRIBUTING.md): project conventions, development workflow, and contribution guidelines.
+- Add project development shortcuts and shell helpers under [.build/](.build/):
+  - [`.build/env.sh`](.build/env.sh) initializes project environment variables and generates `.name` and
+    project-prefixed shortcuts.
+  - [`.build/test.sh`](.build/test.sh) runs the shell regression suites, with options for Rust tests and watch mode.
+  - [`.build/web.sh`](.build/web.sh) and [`.build/watch.sh`](.build/watch.sh) start the application or restart it when
+    sources change.
+  - [`.build/status.sh`](.build/status.sh) reports Git status, optionally fetching first.
+- Add server lifecycle helpers in [`.build/serve.sh`](.build/serve.sh) for named instances, port selection, and
+  process-group cleanup.
+- Add the Rust application orchestrator in [`app/src/main.rs`](app/src/main.rs), serving the landing page and starting
+  NoteDiscovery for public notes. Public-note links are available in the
+  [web interface](interfaces/web/shared/src/home.rs).
+- Add shell regression suites under [tests/](tests/):
+  - [environment initialization](tests/environment.sh)
+  - [server lifecycle](tests/serve.sh)
+  - [vault validation](tests/validate-vault.sh)
+  - [public-note commits](tests/vault-commit.sh)
+  - [watch behavior](tests/watch.sh)
+- Add the POSIX sh [NoteDiscovery runner](.build/notediscovery.sh), extracted from [flake.nix](flake.nix):
+  - Resolve and verify the public notes directory ([`library/public/`](library/public/)); keep `SOT_STATE_DIR` outside
+    the repository.
+  - Load `notediscovery.env` with symlink protection, and validate `HOST` and `PORT` using POSIX-compatible patterns.
+  - Require authentication on non-loopback binds.
+  - Generate the secret key with `od` and `tr`, and generate configuration with a shell heredoc instead of Python.
+  - Restrict `allowed_origins` to the bind origin and pass through optional `MCP_ENABLED` (default `false`).
+  - Support `NOTEDISCOVERY_PYTHON` (default `python3`) and `NOTEDISCOVERY_SRC` (containing `backend/`, `frontend/`,
+    `themes/`, and `locales/`).
+- Split the NoteDiscovery package derivation into [`.build/notediscovery.nix`](.build/notediscovery.nix).
+- Document the outside-Nix runtime and its environment variables in
+  [documentation/notediscovery.md](documentation/notediscovery.md), including use with a uv-managed virtual environment.
 
 ### Changed
 
-- `flake.nix`: Simplified to import `.build/notediscovery.nix` and define a thin `writeShellApplication` wrapper that
-  sets `NOTEDISCOVERY_PYTHON`/`NOTEDISCOVERY_SRC` and execs `.build/notediscovery.sh`.
-- Removed inline Python config generation, Python-based secret key generation, and bashisms (`[[ ]]`, `${var,,}`, `=~`)
-  from the runner.
-- Development shortcuts are available as `.name` commands and project-prefixed aliases in the development shell; `.help` lists available commands.
+- Simplify [flake.nix](flake.nix) to import [`.build/notediscovery.nix`](.build/notediscovery.nix) and expose a thin
+  `writeShellApplication` wrapper that sets `NOTEDISCOVERY_PYTHON` and `NOTEDISCOVERY_SRC` before running the shell
+  runner.
+- Remove inline Python configuration and secret generation, plus Bash-specific syntax (`[[ ]]`, `${var,,}`, and `=~`)
+  from the NoteDiscovery runner.
+- Generate development shortcuts as `.name` commands and project-prefixed aliases in the development shell; `.help`
+  lists available commands.
 
 ### Fixed
 
-- NoteDiscovery config now uses restrictive `allowed_origins` (bind origin) instead of `["*"]`.
-- Runner works outside Nix against a git checkout + uv venv.
+- Restrict NoteDiscovery `allowed_origins` to the bind origin instead of `["*"]`.
+- Support running the NoteDiscovery shell runner outside Nix with a Git checkout and uv-managed virtual environment.
 
 ## `[0.1.0]` - 2025-11-28
 
 ### Added
 
-- Initial repository structure: `library/` (entries, public, private, .meta), `documentation/`, `.build/`.
+- Initial repository structure: [`library/`](library/) (entries, public, private, .meta),
+  [`documentation/`](documentation/), and [`.build/`](.build/).
 - Schema document (`documentation/schema.md`) with entry types, required frontmatter fields, visibility levels,
   lifecycle states.
 - Example entries under `library/entries/` (one per type).
 - Frontmatter validator (`.build/validate-vault.sh`) enforcing schema, id format, uniqueness, and placement rules.
 - Development flake with Rust toolchain, treefmt, and formatting/linting tools.
-- `README.md`, `LICENSE` (MIT), `roadmap.md`.
+- [`README.md`](README.md), [`LICENSE`](LICENSE) (MIT), and the [roadmap](documentation/roadmap.md).
 - Web landing page (`interfaces/web/`) with Topcoat adapter.
 - NoteDiscovery integration (flake-built, pinned to v0.36.0) mounting `library/public/`.
 - Basic Memory integration planning (MCP server).
