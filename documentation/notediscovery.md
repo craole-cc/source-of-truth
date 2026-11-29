@@ -21,6 +21,10 @@ runner starts `uvicorn backend.main:app` and points it at a generated configurat
 runner does not use upstream `run.py`, which creates writable directories relative to its working directory. Docker is
 not required or supported by this repository.
 
+After `direnv allow`, run `.notediscovery` (or `sot-notediscovery`) from the
+development shell and open `http://127.0.0.1:8000`. Run `.help` to list all
+project shortcuts.
+
 The runtime requirements and `uvicorn[standard]` extras are available in nixpkgs and satisfy the upstream
 `pyproject.toml` version ranges. Nixpkgs versions differ from some exact versions in upstream `requirements.txt`.
 
@@ -85,7 +89,7 @@ The creation dialog has one name field: the name is both the title and filename.
 may therefore contain spaces and capitals; the slug convention applies to entries created by agents and tools.
 
 The validator skips `_templates/` directories under `library/public/`; generated notes are validated normally. To review
-and commit changes, run `.build/vault-commit.sh --dry-run`, then `.build/vault-commit.sh`. The helper validates the
+and commit changes, run `.vault-commit --dry-run`, then `.vault-commit`. The helper validates the
 whole vault first, previews rumdl fixes on the changed notes, updates their `modified` dates, validates again, and
 commits only those notes. The dry run lists notes rumdl would reformat. The helper stops if rumdl would change content
 beyond whitespace or table alignment. It excludes templates, ignored files, non-Markdown files, and deletions; handle

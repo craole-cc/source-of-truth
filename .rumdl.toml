@@ -1,7 +1,7 @@
 [global]
   line-length = 120
   respect-gitignore = true
-  exclude = ["node_modules", ".git"]
+  exclude = ["node_modules", ".git", ".cache"]
 
 [MD013]
   paragraphs = true

@@ -49,11 +49,12 @@ source-of-truth/          # repository root: tooling, docs, scripts
 ## Development
 
 Install Nix with flakes enabled, then run `nix develop`. With direnv installed,
-run `direnv allow` to load the same shell and add `.build/` to your PATH.
+run `direnv allow` to load the same shell and generate project shortcuts. Run
+`.help` (or `sot-help`) to see the project, toolchain, and available commands.
 Rust and its components are pinned in `Cargo.toml`; update that metadata and
 `flake.lock` together when changing the toolchain.
 
-Run `.build/check.sh` from the development shell to test, lint, and check
+Run `.check` (or `sot-check`) from the development shell to test, lint, and check
 formatting, including Markdown with rumdl. `.build/toolchain.sh describe` shows
 the selected toolchain; `.build/toolchain.sh check` checks the active compiler
 and components.
@@ -65,7 +66,7 @@ Source `.build/env.sh` to set `SOT_VAULT_ROOT` to this checkout's `library/`
 when it is not already set. The configuration crate also exposes the project
 name, environment prefix, and default vault path as generated constants.
 
-Run the landing page with `cargo run -p sot-web-topcoat`, then open
+Run the landing page with `.web` (or `sot-web`), then open
 `http://127.0.0.1:4261`. Set `PORT` to choose another local port. The page
 content and CSS live in `interfaces/web/shared`; the Topcoat adapter is in
 `interfaces/web/topcoat`. The Nix shell supplies the Tailwind CLI used to
