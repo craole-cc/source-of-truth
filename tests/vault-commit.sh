@@ -4,8 +4,8 @@ set -eu
 repo=$(mktemp -d)
 trap 'rm -rf "$repo"' EXIT HUP INT TERM
 source_dir=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
-mkdir -p "$repo/scripts" "$repo/library/public"
-cp "$source_dir/scripts/validate-vault.sh" "$source_dir/scripts/vault-commit.sh" "$repo/scripts/"
+mkdir -p "$repo/.build" "$repo/library/public"
+cp "$source_dir/.build/validate-vault.sh" "$source_dir/.build/vault-commit.sh" "$repo/.build/"
 cp "$source_dir/.rumdl.toml" "$repo/"
 cd "$repo"
 git init -q
@@ -35,7 +35,7 @@ sed 's/fact-vault-test/fact-vault-test-new/' library/public/note.md >'library/pu
 printf 'unrelated staged\n' >>unrelated.txt
 git add unrelated.txt
 before=$(git rev-parse HEAD)
-PRJ_ROOT="$repo" scripts/vault-commit.sh --dry-run >"$repo/dry-run-output"
+PRJ_ROOT="$repo" .build/vault-commit.sh --dry-run >"$repo/dry-run-output"
 rg -F 'vault-commit: would reformat library/public/Decision Test.md' "$repo/dry-run-output"
 rg -q 'changed   $' 'library/public/Decision Test.md'
 [ "$(git rev-parse HEAD)" = "$before" ]
@@ -46,14 +46,14 @@ cat >"$repo/fake-bin/rumdl" <<'FAKE'
 printf '\nUnexpected content\n' >>"$4"
 FAKE
 chmod +x "$repo/fake-bin/rumdl"
-if PATH="$repo/fake-bin:$PATH" PRJ_ROOT="$repo" scripts/vault-commit.sh >"$repo/unsafe-output" 2>&1; then
+if PATH="$repo/fake-bin:$PATH" PRJ_ROOT="$repo" .build/vault-commit.sh >"$repo/unsafe-output" 2>&1; then
   printf '%s\n' 'Expected non-whitespace formatter changes to be rejected' >&2
   exit 1
 fi
 rg -F 'rumdl would change content beyond whitespace or table alignment' "$repo/unsafe-output"
 [ "$(git rev-parse HEAD)" = "$before" ]
 rg -q 'changed   $' 'library/public/Decision Test.md'
-PRJ_ROOT="$repo" scripts/vault-commit.sh
+PRJ_ROOT="$repo" .build/vault-commit.sh
 [ "$(git show HEAD:library/public/note.md | rg '^modified:')" = "modified: $(date +%F)" ]
 git cat-file -e 'HEAD:library/public/Decision Test.md'
 git show 'HEAD:library/public/Decision Test.md' | rg -q '^changed$'
@@ -61,7 +61,7 @@ git show 'HEAD:library/public/Decision Test.md' | rg -q '^changed$'
 git diff --cached --quiet -- unrelated.txt && exit 1
 printf 'invalid\n' >library/public/invalid.md
 before=$(git rev-parse HEAD)
-if PRJ_ROOT="$repo" scripts/vault-commit.sh >"$repo/invalid-output"; then
+if PRJ_ROOT="$repo" .build/vault-commit.sh >"$repo/invalid-output"; then
   printf '%s\n' 'Expected invalid note to block commit' >&2
   exit 1
 fi

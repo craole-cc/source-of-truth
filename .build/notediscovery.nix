@@ -104,7 +104,7 @@
     text = ''
       export NOTEDISCOVERY_PYTHON="${python}/bin/python"
       export NOTEDISCOVERY_SRC="${package}/${base.sitePackages}"
-      exec ${../scripts/notediscovery.sh} "$@"
+      exec ${./notediscovery.sh} "$@"
     '';
   };
   app = {

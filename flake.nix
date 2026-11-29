@@ -63,6 +63,14 @@
       devShells = rec {
         core = mkShell {
           packages = tools.treefmt.packages ++ [pkgs.uv];
+          shellHook = ''
+            PRJ_ROOT="''${PRJ_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || true)}"
+            if [ -n "$PRJ_ROOT" ]; then
+              export PRJ_ROOT
+              export PRJ_SCRIPTS="$PRJ_ROOT/.build"
+              export PATH="$PRJ_SCRIPTS:$PATH"
+            fi
+          '';
         };
         rust = tools.rust.shell;
         default = rust;
