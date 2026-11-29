@@ -7,10 +7,10 @@
 - **Agent memory:** Basic Memory (MCP server), intended to index all of `library/`.
 - **Canonical store:** `library/` (plain Markdown, git-backed).
 - **`configuration` crate:** shared config source (vault root, toolchain, app metadata).
-- **`interfaces/web`:** parallel landing page, not part of Phases 1 to 5.
+- **Application:** the Rust orchestrator serves the `interfaces/web` landing page and starts NoteDiscovery for public notes.
 - **`interfaces/cli`:** placeholder; ignore until a phase names it.
-- **Build and deployment:** `.build/` holds the flake modules; the `nix run` wrapper serves NoteDiscovery. Docker
-  remains optional.
+- **Build and deployment:** `.build/` holds the flake modules and POSIX sh runners; the `nix run` wrapper serves NoteDiscovery via `.build/notediscovery.sh`. Docker remains optional.
+- **Development workflow:** `.build/` also contains environment, check, test, formatting, lint, run, watch, server lifecycle, vault, and Git helpers. Source `.build/env.sh` or enter the Nix development shell to generate the `.help` and project-prefixed shortcuts.
 
 ## Phase 1: Canonical Store (complete)
 
@@ -46,6 +46,12 @@ Goal: the vault is defined, documented, and enforceable. No UI, no MCP yet.
 ## Phase 3: Human UI
 
 - [x] Deploy flake-built NoteDiscovery pinned to `v0.36.0`, mounting `library/public/` with `.build/notediscovery.sh`.
+- [x] Add the Rust application orchestrator for the web landing page and NoteDiscovery, with shared server lifecycle controls and configurable ports.
+- [x] Embed public-note entry points in the web application; `.web` starts and restarts the application, with `.watch` for source-triggered restarts.
+- [x] Add project command shortcuts and shell regression suites for environment setup, server lifecycle, vault validation, vault commits, and watch behavior.
+- [x] Refactor runner to `.build/notediscovery.sh` (POSIX sh): extracted from `flake.nix`, removed bashisms, Python heredoc, and Python secret generation; config via shell heredoc; `allowed_origins` restricted to bind origin; optional `MCP_ENABLED` passthrough.
+- [x] Move package derivation to `.build/notediscovery.nix`; flake keeps only thin `writeShellApplication` wrapper in notediscovery.nix.
+- [x] Document outside-Nix runtime (`NOTEDISCOVERY_PYTHON`, `NOTEDISCOVERY_SRC`, `MCP_ENABLED`) in `documentation/notediscovery.md`.
 - [x] Verify plain `.md` writes through the API, including an existing-entry byte-preserving round trip and stale
   `base_hash` HTTP 409.
 - [x] Test the browser edit flow: create from a template, edit, save, confirm the file on disk, and validate it.
