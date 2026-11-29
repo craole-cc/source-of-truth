@@ -29,6 +29,7 @@
     inputs.utils.lib.eachDefaultSystem (system: let
       pkgs = import inputs.nixpkgs {inherit system;};
       lib = import ./.build/lib.nix {inherit pkgs;};
+      inherit (lib.lists) forLinux;
 
       tools = {
         notediscovery = import ./.build/notediscovery.nix {
@@ -65,7 +66,7 @@
           packages =
             tools.treefmt.packages
             ++ (with pkgs; [fd uv watchexec])
-            ++ pkgs.lib.optionals pkgs.stdenv.isLinux (with pkgs; [procps util-linux]);
+            ++ forLinux (with pkgs; [procps util-linux]);
         };
         rust = tools.rust.shell;
         default = rust;

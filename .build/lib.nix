@@ -1,17 +1,12 @@
-{
-  lib ? null,
-  pkgs ? null,
-}: let
-  lib' =
-    if lib != null
-    then lib
-    else if pkgs ? lib && pkgs.lib != null
-    then pkgs.lib
-    else import <nixpkgs/lib>;
-  inherit (lib'.attrsets) recursiveUpdate;
-  inherit (lib'.strings) concatStringsSep readFile trim;
-  inherit (lib'.lists) toList;
-  inherit (lib'.trivial) pathExists;
+{pkgs}: let
+  inherit (pkgs) lib;
+  inherit (pkgs.stdenv) isLinux;
+  inherit (lib.attrsets) recursiveUpdate;
+  inherit (lib.strings) concatStringsSep readFile trim;
+  inherit (lib.lists) optionals toList;
+  inherit (lib.trivial) pathExists;
+
+  linuxList = list: optionals isLinux list;
 
   /**
   Joins path-like values into a slash-separated string.
@@ -71,9 +66,10 @@
       then fallback
       else value;
 in
-  recursiveUpdate lib' {
-    inherit mkPath mkPkgs resolveVersion;
-    filesystem = {inherit mkPath;};
+  recursiveUpdate lib {
+    inherit linuxList mkPath mkPkgs resolveVersion;
     derivations = {inherit mkPkgs;};
+    filesystem = {inherit mkPath;};
+    lists = {forLinux = linuxList;};
     strings = {inherit resolveVersion;};
   }
