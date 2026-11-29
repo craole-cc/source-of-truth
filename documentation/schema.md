@@ -93,6 +93,9 @@ Use `YYYY-MM-DD-slug.md` for dated entries such as decisions and facts, and
 Directories provide the namespace, while readable names make entries easy to
 find. Filenames must not be auto-suffixed with IDs.
 
+These slug conventions apply to entries created by agents and tools. In NoteDiscovery, the dialog's single name field
+supplies both the title and filename, so UI-created files in `library/public/` may contain spaces and capitals.
+
 ## Example
 
 ```markdown

@@ -81,11 +81,16 @@ draft frontmatter and use the note name as the title. Avoid quotes and colons in
 without YAML escaping. The timestamp-based ID can collide when two notes of the same type are created in one second;
 choose a distinct ID when necessary. Update `modified` when editing outside the commit helper.
 
+The creation dialog has one name field: the name is both the title and filename. UI-created files in `library/public/`
+may therefore contain spaces and capitals; the slug convention applies to entries created by agents and tools.
+
 The validator skips `_templates/` directories under `library/public/`; generated notes are validated normally. To review
 and commit changes, run `scripts/vault-commit.sh --dry-run`, then `scripts/vault-commit.sh`. The helper validates the
-whole vault first, updates the `modified` date of changed public Markdown notes, validates again, and commits only
-those notes. It excludes templates, ignored files, non-Markdown files, and deletions; handle those changes separately.
-Existing staged changes outside the selected notes stay staged. NoteDiscovery itself does not commit to Git.
+whole vault first, previews rumdl fixes on the changed notes, updates their `modified` dates, validates again, and
+commits only those notes. The dry run lists notes rumdl would reformat. The helper stops if rumdl would change content
+beyond whitespace or table alignment. It excludes templates, ignored files, non-Markdown files, and deletions; handle
+those changes separately. Existing staged changes outside the selected notes stay staged. NoteDiscovery itself does not
+commit to Git.
 
 ## Verification
 
