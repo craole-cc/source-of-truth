@@ -28,6 +28,28 @@ The upstream application normally finds `config.yaml` relative to its installed 
 `NOTEDISCOVERY_CONFIG` override so the runner can use its state-directory configuration without writing to the Nix
 store.
 
+### Running outside Nix
+
+The runner script `scripts/notediscovery.sh` is self-contained and can be executed against a git checkout plus a
+uv-managed virtual environment, without Nix. Set the following environment variables:
+
+- `PRJ_ROOT`: repository root (as usual, sourced via `scripts/env.sh`)
+- `NOTEDISCOVERY_SRC`: path to the NoteDiscovery source directory containing `backend/`, `frontend/`, `themes/`, `locales/`
+- `NOTEDISCOVERY_PYTHON` (optional): Python interpreter, defaults to `python3`
+- `MCP_ENABLED` (optional): enable MCP over Streamable HTTP at `/mcp`, defaults to `false`
+
+Example:
+```bash
+# In a checkout of gamosoft/NoteDiscovery v0.36.0
+cd /path/to/NoteDiscovery
+uv venv
+uv pip install -e .
+export NOTEDISCOVERY_SRC=$(pwd)
+export NOTEDISCOVERY_PYTHON=$(uv python find)
+export PRJ_ROOT=/path/to/sot
+scripts/notediscovery.sh
+```
+
 ## Configuration surface
 
 - `SOT_STATE_DIR`: defaults to `~/.local/state/sot/notediscovery/`; contains the generated `config.yaml`,
@@ -38,6 +60,10 @@ store.
 - `PORT`: `8000` by default, overridable.
 - `AUTHENTICATION_PASSWORD`: set in `$SOT_STATE_DIR/notediscovery.env` or the environment when authentication is
   enabled. The runner creates a random `AUTHENTICATION_SECRET_KEY` in that state env file if none is set.
+- `NOTEDISCOVERY_PYTHON`: Python interpreter (default `python3`); used when running outside Nix.
+- `NOTEDISCOVERY_SRC`: NoteDiscovery source directory (containing `backend/`, `frontend/`, `themes/`, `locales/`);
+  used when running outside Nix.
+- `MCP_ENABLED`: enable MCP over Streamable HTTP at `/mcp` (default `false`).
 
 ## Authentication
 
