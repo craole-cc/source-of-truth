@@ -32,16 +32,16 @@
       inherit (pkgs) lib mkShell;
 
       tools = {
-        notediscovery = import ./.nix/notediscovery.nix {
+        notediscovery = import ./.build/notediscovery.nix {
           inherit lib pkgs system inputs;
         };
 
-        rust = import ./.nix/rust.nix {
+        rust = import ./.build/rust.nix {
           inherit inputs system;
           devShells = devShells.core;
         };
 
-        treefmt = import ./.nix/treefmt.nix {
+        treefmt = import ./.build/treefmt.nix {
           source = inputs.treefmt;
           inherit lib pkgs;
           packages = with pkgs; {
