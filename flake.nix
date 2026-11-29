@@ -9,7 +9,7 @@
       url = "github:gamosoft/NoteDiscovery/v0.36.0";
       flake = false;
     };
-    topcoat = {
+    topcoat-nixpkgs = {
       url = "github:NixOS/nixpkgs/2786a2a72088ecf32aea5b3ec52099e6a7cff78f";
     };
     rust = {
@@ -55,14 +55,14 @@
 
       packages = {
         rust = tools.rust.package;
-        notediscovery = tools.notediscovery.package.package;
+        notediscovery = tools.notediscovery.package;
         topcoat-cli = tools.rust.topcoat.package;
         inherit (pkgs) alejandra biome pkg-config rumdl shellcheck shfmt statix tombi treefmt typos uv;
       };
 
       devShells = rec {
         core = mkShell {
-          packages = tools.treefmt.packages;
+          packages = tools.treefmt.packages ++ [pkgs.uv];
         };
         rust = tools.rust.shell;
         default = rust;
@@ -71,11 +71,7 @@
       inherit (tools.treefmt) formatter checks;
       inherit devShells packages;
       apps = {
-        notediscovery = {
-          type = "app";
-          program = "${tools.notediscovery.app}/bin/notediscovery";
-          meta.description = "Serve the SOT public vault with NoteDiscovery";
-        };
+        notediscovery = tools.notediscovery.app;
       };
     });
 }

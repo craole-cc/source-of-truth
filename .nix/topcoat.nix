@@ -1,6 +1,6 @@
 {
   inputs,
-  source ? inputs.topcoat,
+  source ? inputs.topcoat-nixpkgs,
   version ? "0.12.1",
   system,
 }: let

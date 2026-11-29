@@ -1,0 +1,122 @@
+[
+	{
+		"url": "https://cdn.tailwindcss.com/3.4.17",
+		"sha256": "176e894661aa9cdc9a5cba6c720044cbbf7b8bd80d1c9a142a7c24b1b6c50d15"
+	},
+	{
+		"url": "https://raw.githubusercontent.com/tailwindlabs/tailwindcss/v3.4.17/LICENSE",
+		"sha256": "60e0b68c0f35c078eef3a5d29419d0b03ff84ec1df9c3f9d6e39a519a5ae7985"
+	},
+	{
+		"url": "https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js",
+		"sha256": "358d9afbb1ab5befa2f48061a30776e5bcd7707f410a606ba985f98bc3b1c034"
+	},
+	{
+		"url": "https://raw.githubusercontent.com/alpinejs/alpine/v3.14.1/LICENSE.md",
+		"sha256": "5f05c4925dd3edf049a70b4b403ac0dd43b20f72501d9359911ddd25d5ac657d"
+	},
+	{
+		"url": "https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js",
+		"sha256": "15fabce5b65898b32b03f5ed25e9f891a729ad4c0d6d877110a7744aa847a894"
+	},
+	{
+		"url": "https://raw.githubusercontent.com/markedjs/marked/v12.0.2/LICENSE.md",
+		"sha256": "8e3a3f82f59a60958f56ca08f445647c32a4733dc7ca6c2c46f6eb898471ab9c"
+	},
+	{
+		"url": "https://cdn.jsdelivr.net/npm/dompurify@3.0.8/dist/purify.min.js",
+		"sha256": "d2469862adea8ad924559a4fffab8a4c9c1f4e9a8534ce8e1c36ec698cf0f54c"
+	},
+	{
+		"url": "https://raw.githubusercontent.com/cure53/DOMPurify/3.0.8/LICENSE",
+		"sha256": "14bef111874f8bc9b4aa1d4f9a09251dcbd1eb5944108e982f3ca927072fd618"
+	},
+	{
+		"url": "https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js",
+		"sha256": "f53f833ddb9bf97efe856bb0637d4fe88f39e39999c7e94a4b8afc8de8a1a2e5"
+	},
+	{
+		"url": "https://raw.githubusercontent.com/visjs/vis-network/v9.1.9/LICENSE-APACHE-2.0",
+		"sha256": "1509904280a272780fd69c04b858f512cf216f8e3464a0dd98d8f34416feced9"
+	},
+	{
+		"url": "https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js",
+		"sha256": "bb2365e4902f4f84852cf4025e6f6a60325a682aeafa43fb63b7fc8f098d1ef2"
+	},
+	{
+		"url": "https://raw.githubusercontent.com/kazuhikoarase/qrcode-generator/master/LICENSE",
+		"sha256": "3a850fa5f08101db6f40676c2786e10bd2cd5fff7b12ffdf1e0c434d4e49d90c"
+	},
+	{
+		"url": "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js",
+		"sha256": "837a6fa5b0c736b52bbde2b2b6190f305da3fc9ed41681db5321507057b5c846"
+	},
+	{
+		"url": "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/csharp.min.js",
+		"sha256": "5f66788bffb4e1cd616a2e819e0d030a18fdccf3d18e8345fdda2cc3ce4658df"
+	},
+	{
+		"url": "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/python.min.js",
+		"sha256": "d49d8b48c93478ccd989b41da48f5fec4b0d1ebd986b5b764d18f0508e51ff6e"
+	},
+	{
+		"url": "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/bash.min.js",
+		"sha256": "fd9edcf3c6b2223b8987115f7799b1d1eec3000d045599cf4877c0f938ad8744"
+	},
+	{
+		"url": "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/shell.min.js",
+		"sha256": "1797c7f57f02278c1d53c510db527f6b08ed433207d1ad5ebbae03cf795d9fea"
+	},
+	{
+		"url": "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/powershell.min.js",
+		"sha256": "9812f1ea7bf1e4da7dcb4408cb46f3b5be3aa5bb46a01406b4092a9828a51275"
+	},
+	{
+		"url": "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/javascript.min.js",
+		"sha256": "8f675eb100c79498bd35f422f9b5d7c36a4b89c729d7e47715506190792bf9f0"
+	},
+	{
+		"url": "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/typescript.min.js",
+		"sha256": "4de6a71f23f646641254c8563986ade9289d1df26043ff58c84938e71ea23387"
+	},
+	{
+		"url": "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/json.min.js",
+		"sha256": "815cece9ac14999f064762fa9667ef86c55a67f017f00ed49ca9cdcb8c738778"
+	},
+	{
+		"url": "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/sql.min.js",
+		"sha256": "1d1e2b97b190a7e38232ece7b86be06729d0c3d80b877ad6a609b0cf8c9f936c"
+	},
+	{
+		"url": "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/yaml.min.js",
+		"sha256": "7f836768f920dc70690285eaa721db74eb96037735706046b67a358e97db578d"
+	},
+	{
+		"url": "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/css.min.js",
+		"sha256": "90b54d3bef2a9cc8c02f3a8d512fd317ab61fd3c4d9e80081a94c3021d2403e7"
+	},
+	{
+		"url": "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/http.min.js",
+		"sha256": "fc86f0ebfcf92f1ed6db4619b0996f58d4f00938295a786a7803d5fa1770bab1"
+	},
+	{
+		"url": "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github.min.css",
+		"sha256": "3a9a5def8b9c311e5ae43abde85c63133185eed4f0d9f67fea4b00a8308cf066"
+	},
+	{
+		"url": "https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css",
+		"sha256": "9f208d022102b1d0c7aebfecd8e42ca7997d5de636649d2b31ea63093d809019"
+	},
+	{
+		"url": "https://raw.githubusercontent.com/highlightjs/highlight.js/11.9.0/LICENSE",
+		"sha256": "6c081431591d9df696c82dc598fe1423765b8a299b200ed00b281afd0f64c490"
+	},
+	{
+		"url": "https://registry.npmjs.org/mathjax/-/mathjax-3.2.2.tgz",
+		"sha256": "1b9c0a1c44df864e915690558e72adb9cc5203360daefd385084ced3b6c64c09"
+	},
+	{
+		"url": "https://registry.npmjs.org/mermaid/-/mermaid-11.12.2.tgz",
+		"sha256": "c4ab1840638b1735135090c667382e89cc353b46b56761514a3d0a8a80963832"
+	}
+]
