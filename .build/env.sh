@@ -1,9 +1,10 @@
 #!/bin/sh
 # Source this file to add project scripts and initialize vault defaults.
 PRJ_ROOT=${PRJ_ROOT:-$(git rev-parse --show-toplevel)}
-PRJ_SCRIPTS=${PRJ_SCRIPTS:-"${PRJ_ROOT}/.build"}
+PRJ_SCRIPTS=${PRJ_SCRIPTS:-${PRJ_BUILDIR:-"${PRJ_ROOT}/.build"}}
+PRJ_BUILDIR=$PRJ_SCRIPTS
 PRJ_COMMANDS=${PRJ_COMMANDS:-"${PRJ_ROOT}/.cache/bin"}
-export PRJ_ROOT PRJ_SCRIPTS PRJ_COMMANDS
+export PRJ_ROOT PRJ_SCRIPTS PRJ_BUILDIR PRJ_COMMANDS
 
 # Keep the development shell's tools ahead of user-installed fallbacks.
 PATH=$(printf '%s' "${PATH}" | awk -v RS=: -v cargo="${HOME}/.cargo/bin" -v localbin="${HOME}/.local/bin" '

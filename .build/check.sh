@@ -3,9 +3,10 @@
 set -eu
 
 : "${PRJ_ROOT:?PRJ_ROOT is not set; source .build/env.sh first}"
+: "${PRJ_SCRIPTS:=${PRJ_BUILDIR:-${PRJ_ROOT}/.build}}"
 
 cd "${PRJ_ROOT}"
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 nix fmt -- --fail-on-change
-"$PRJ_ROOT/.build/validate-vault.sh"
+"$PRJ_SCRIPTS/validate-vault.sh"

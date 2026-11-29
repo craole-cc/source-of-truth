@@ -2,8 +2,10 @@
 #DOC Run the landing page
 set -eu
 : "${PRJ_ROOT:?PRJ_ROOT is not set; source .build/env.sh first}"
+: "${PRJ_SCRIPTS:=${PRJ_BUILDIR:-${PRJ_ROOT}/.build}}"
+export PRJ_SCRIPTS
 # shellcheck disable=SC1091
-. "${PRJ_ROOT}/.build/serve.sh"
+. "${PRJ_SCRIPTS}/serve.sh"
 web_owner_file="$(serve_registry web).notes"
 web_stop_notes() {
   [ -f "$web_owner_file" ] || return 0
@@ -22,6 +24,10 @@ web_stop() {
   serve_stop web
   web_stop_notes
 }
+[ "$#" -le 1 ] || {
+  printf '%s\n' 'web: too many arguments' >&2
+  exit 2
+}
 case ${1:-} in
 --help)
   printf 'Usage: web.sh [--restart | --stop | --help]\n'
@@ -31,27 +37,22 @@ case ${1:-} in
   web_stop
   exit 0
   ;;
---restart) web_stop ;;
-'') ;;
+--restart | '')
+  if [ -f "$(serve_registry web)" ] || [ -f "$web_owner_file" ]; then
+    web_stop
+  fi
+  ;;
 *)
   printf 'Usage: web.sh [--restart | --stop | --help]\n' >&2
   exit 2
   ;;
 esac
-[ "$#" -le 1 ] || {
-  printf '%s\n' 'web: too many arguments' >&2
-  exit 2
-}
-if serve_running web; then
-  printf 'already running: %s (pid %s)\n' "$SERVE_URL" "$SERVE_PID"
-  exit 0
-fi
 if [ "${SOT_NOTES_URL+x}" != x ]; then
   if ! serve_running notediscovery; then
     # PORT belongs to the web server; let NoteDiscovery select its own port.
     (
       unset PORT
-      exec "${PRJ_ROOT}/.build/notediscovery.sh"
+      exec "${PRJ_SCRIPTS}/notediscovery.sh"
     ) &
     web_notes_child=$!
     trap 'kill "$web_notes_child" 2>/dev/null || :; web_stop_notes' EXIT

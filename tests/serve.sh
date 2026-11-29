@@ -17,7 +17,7 @@ manifest.write_text(manifest.read_text().replace("port = 4261", "port = 42461"))
 launcher = root / ".build/notediscovery.sh"
 launcher.write_text(launcher.read_text().replace("${PORT:-8000}", "${PORT:-48000}"))
 PYCODE
-export PRJ_ROOT="$test_root" PRJ_CACHE="$test_base/cache with spaces" TEST_BASE="$test_base"
+export PRJ_ROOT="$test_root" PRJ_SCRIPTS="$test_root/.build" PRJ_CACHE="$test_base/cache with spaces" TEST_BASE="$test_base"
 # Existing lifecycle checks do not need to start NoteDiscovery.
 export SOT_NOTES_URL=''
 cleanup() {
@@ -56,8 +56,12 @@ python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",42461)); s.clo
 "$test_root/.build/web.sh" >"$test_base/first.log" 2>&1 &
 first=$!
 wait_for 42461
-"$test_root/.build/web.sh" >"$test_base/second.log"
-rg -F 'already running: http://127.0.0.1:42461/ (pid ' "$test_base/second.log"
+"$test_root/.build/web.sh" >"$test_base/second.log" 2>&1 &
+second=$!
+wait "$first" 2>/dev/null || :
+wait_for 42461
+rg -F 'stopped web (pid ' "$test_base/second.log"
+first=$second
 cp "$PRJ_CACHE/run/web.env" "$test_base/original-registry"
 sleep 120 &
 unrelated=$!

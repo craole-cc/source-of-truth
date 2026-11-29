@@ -58,7 +58,9 @@ Run `.check` (or `sot-check`) from the development shell to test, lint, and chec
 formatting, including Markdown with rumdl. `.build/toolchain.sh describe` shows
 the selected toolchain; `.build/toolchain.sh check` checks the active compiler
 and components. Run `.test` (or `sot-test`) to run the shell regression
-suites; these use local ports and are separate from `nix flake check`.
+suites; these use local ports and are separate from `nix flake check`. Use
+`.test --rust` for workspace tests, `.test --all` for both, and add `--watch`
+to rerun the chosen tests when sources change.
 
 .build/validate-vault.sh enforces the entry schema on every Markdown file under library/. It runs as part of
 .build/check.sh and prints vault: N entries valid on success. The schema is documented in documentation/schema.md.
@@ -70,8 +72,9 @@ name, environment prefix, and default vault path as generated constants.
 Run the landing page with `.web` (or `sot-web`), then open
 `http://127.0.0.1:4261`. If that port is busy, the launcher chooses the next
 available port and prints its URL. Set `PORT` to require a specific port. A
-second `.web` points to the running instance; use `.web --restart` or
-`.web --stop` to manage it. By default, `.web` also starts NoteDiscovery for
+second `.web` restarts the running instance; use `.web --stop` to stop it.
+Use `.watch` or `.dev` to restart the app when its source changes. By default,
+`.web` also starts NoteDiscovery for
 the public notes link and stops it when the web server stops. An existing
 NoteDiscovery instance stays running. Set `SOT_NOTES_URL` to use another
 notes URL, or set it to an empty value to hide the link. The page
@@ -80,6 +83,14 @@ content and CSS live in `interfaces/web/shared`; the Topcoat adapter is in
 generate the shared Tailwind stylesheet during the adapter build. Outside the
 Nix shell, the build uses `TAILWIND_CLI` or `tailwindcss` on `PATH`; if neither
 is available, Topcoat downloads its checksum-verified default CLI.
+
+Other shortcuts include `.run` (`--watch` enables watching), `.fmt`, `.lint`,
+`.fix`, `.clean --cargo`, `.status`, `.init`, and `.dump`. `.dump` prints tracked
+source files, excluding the vault. `.commit MESSAGE` stages all changes, commits,
+and pushes; `.mark MESSAGE` does the same only when the tree is dirty. Formatting
+and fixes do not create commits automatically. Run `.help` for all shortcuts.
+`PRJ_SCRIPTS` identifies the scripts directory; `PRJ_BUILDIR` is an alias. If
+both are set, `PRJ_SCRIPTS` takes precedence.
 
 ## Status
 

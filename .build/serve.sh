@@ -1,5 +1,7 @@
 #!/bin/sh
 # Shared foreground server lifecycle helpers.
+: "${PRJ_SCRIPTS:=${PRJ_BUILDIR:-${PRJ_ROOT:?}/.build}}"
+export PRJ_SCRIPTS
 
 # The long-lived group leader remains identifiable if the launcher is killed.
 if [ "${1:-}" = --serve-group ]; then
@@ -201,7 +203,7 @@ serve_run() {
     printf '%s\n' 'serve: cannot identify launcher process' >&2
     return 1
   }
-  setsid sh "${PRJ_ROOT}/.build/serve.sh" --serve-group "$@" &
+  setsid sh "${PRJ_SCRIPTS}/serve.sh" --serve-group "$@" &
   _run_child=$!
   _run_tries=0
   while :; do
@@ -209,7 +211,7 @@ serve_run() {
     _run_group_command=$(serve_command "$_run_child")
     _run_group_identity=$(serve_identity "$_run_child")
     case $_run_group_command in
-    *"${PRJ_ROOT}/.build/serve.sh --serve-group "*) _run_group_ready=1 ;;
+    *"${PRJ_SCRIPTS}/serve.sh --serve-group "*) _run_group_ready=1 ;;
     *) _run_group_ready=0 ;;
     esac
     if [ "$_run_group" = "$_run_child" ] && [ "$_run_group_ready" = 1 ] && [ -n "$_run_group_identity" ]; then break; fi

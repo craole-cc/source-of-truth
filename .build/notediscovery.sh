@@ -12,8 +12,10 @@ fail() {
 : "${PRJ_ROOT:=$(git rev-parse --show-toplevel 2>/dev/null)}"
 : "${PRJ_ROOT:?PRJ_ROOT must point to the SOT repository root, or run from a Git checkout}"
 repo_root=$(CDPATH='' cd "$PRJ_ROOT" && pwd -P) || fail "cannot resolve PRJ_ROOT"
+: "${PRJ_SCRIPTS:=${PRJ_BUILDIR:-$repo_root/.build}}"
+export PRJ_SCRIPTS
 # shellcheck disable=SC1091
-. "$repo_root/.build/serve.sh"
+. "$PRJ_SCRIPTS/serve.sh"
 case ${1:-} in
 --help)
   printf 'Usage: notediscovery.sh [--restart | --stop | --help]\n'
