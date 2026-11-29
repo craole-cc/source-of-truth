@@ -6,6 +6,7 @@ trap 'rm -rf "$repo"' EXIT HUP INT TERM
 source_dir=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
 mkdir -p "$repo/scripts" "$repo/library/public"
 cp "$source_dir/scripts/validate-vault.sh" "$source_dir/scripts/vault-commit.sh" "$repo/scripts/"
+cp "$source_dir/.rumdl.toml" "$repo/"
 cd "$repo"
 git init -q
 git config user.name 'Vault test'
@@ -29,17 +30,33 @@ NOTE
 printf 'before\n' >unrelated.txt
 git add .
 git commit -qm 'Initial test state'
-printf 'changed\n' >>library/public/note.md
-sed 's/fact-vault-test/fact-vault-test-new/' library/public/note.md >library/public/new.md
+printf 'changed   \n\n| Item | Value |\n| --- | --- |\n| A | B |\n' >>library/public/note.md
+sed 's/fact-vault-test/fact-vault-test-new/' library/public/note.md >'library/public/Decision Test.md'
 printf 'unrelated staged\n' >>unrelated.txt
 git add unrelated.txt
 before=$(git rev-parse HEAD)
-PRJ_ROOT="$repo" scripts/vault-commit.sh --dry-run
+PRJ_ROOT="$repo" scripts/vault-commit.sh --dry-run >"$repo/dry-run-output"
+rg -F 'vault-commit: would reformat library/public/Decision Test.md' "$repo/dry-run-output"
+rg -q 'changed   $' 'library/public/Decision Test.md'
 [ "$(git rev-parse HEAD)" = "$before" ]
 rg -q '^modified: 2020-01-01$' library/public/note.md
+mkdir -p "$repo/fake-bin"
+cat >"$repo/fake-bin/rumdl" <<'FAKE'
+#!/bin/sh
+printf '\nUnexpected content\n' >>"$4"
+FAKE
+chmod +x "$repo/fake-bin/rumdl"
+if PATH="$repo/fake-bin:$PATH" PRJ_ROOT="$repo" scripts/vault-commit.sh >"$repo/unsafe-output" 2>&1; then
+  printf '%s\n' 'Expected non-whitespace formatter changes to be rejected' >&2
+  exit 1
+fi
+rg -F 'rumdl would change content beyond whitespace or table alignment' "$repo/unsafe-output"
+[ "$(git rev-parse HEAD)" = "$before" ]
+rg -q 'changed   $' 'library/public/Decision Test.md'
 PRJ_ROOT="$repo" scripts/vault-commit.sh
 [ "$(git show HEAD:library/public/note.md | rg '^modified:')" = "modified: $(date +%F)" ]
-git cat-file -e HEAD:library/public/new.md
+git cat-file -e 'HEAD:library/public/Decision Test.md'
+git show 'HEAD:library/public/Decision Test.md' | rg -q '^changed$'
 [ "$(git show HEAD:unrelated.txt)" = 'before' ]
 git diff --cached --quiet -- unrelated.txt && exit 1
 printf 'invalid\n' >library/public/invalid.md

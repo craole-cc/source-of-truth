@@ -46,19 +46,57 @@ if [ ! -s "$files" ]; then
   printf '%s\n' 'vault-commit: no changed public Markdown notes'
   exit 0
 fi
+export tmp_dir
+# Format copies first and reject any change to non-whitespace content.
+# shellcheck disable=SC2016
+xargs -0 sh -c '
+  set -e
+  for file do
+    index=$(printf "%s" "$file" | sha256sum)
+    index=${index%% *}
+    cp -p "$file" "$tmp_dir/$index.original"
+    cp -p "$file" "$tmp_dir/$index.md"
+    rumdl fmt --config "$PRJ_ROOT/.rumdl.toml" "$tmp_dir/$index.md" > "$tmp_dir/rumdl.log" 2>&1 || {
+      cat "$tmp_dir/rumdl.log" >&2
+      exit 1
+    }
+    for input in "$tmp_dir/$index.original" "$tmp_dir/$index.md"; do
+      awk '\''
+        {
+          line = $0
+          if (line ~ /^[[:space:]|:-]+$/ && line ~ /[|]/ && line ~ /-/) gsub(/-+/, "-", line)
+          gsub(/[[:space:]]/, "", line)
+          printf "%s", line
+        }
+      '\'' "$input" > "$input.normalized"
+    done
+    if ! cmp -s "$tmp_dir/$index.original.normalized" "$tmp_dir/$index.md.normalized"; then
+      printf "vault-commit: rumdl would change content beyond whitespace or table alignment: %s\n" "$file" >&2
+      exit 1
+    fi
+    if ! cmp -s "$tmp_dir/$index.original" "$tmp_dir/$index.md"; then
+      printf "vault-commit: would reformat %s\n" "$file"
+    fi
+  done
+' sh <"$files"
 if [ "$dry_run" = true ]; then
   printf '%s\n' 'vault-commit: dry run; dates, index, and history unchanged'
   exit 0
 fi
 
 today=$(date +%F)
-export today tmp_dir
-# The child shell expands these variables for each selected path.
+export today
 # shellcheck disable=SC2016
 xargs -0 sh -c '
   set -e
   for file do
-    cp -p "$file" "$tmp_dir/note"
+    index=$(printf "%s" "$file" | sha256sum)
+    index=${index%% *}
+    if ! cmp -s "$file" "$tmp_dir/$index.original"; then
+      printf "vault-commit: note changed during formatting: %s\n" "$file" >&2
+      exit 1
+    fi
+    cp -p "$tmp_dir/$index.md" "$tmp_dir/note"
     awk -v today="$today" '\''
       NR == 1 { print; next }
       !closed && $0 == "---" { closed = 1 }
@@ -71,7 +109,7 @@ xargs -0 sh -c '
         next
       }
       { print }
-    '\'' "$file" > "$tmp_dir/note"
+    '\'' "$tmp_dir/$index.md" > "$tmp_dir/note"
     if ! cmp -s "$file" "$tmp_dir/note"; then mv "$tmp_dir/note" "$file"; fi
   done
 ' sh <"$files"
