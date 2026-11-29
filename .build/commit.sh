@@ -7,7 +7,7 @@ if [ "$#" -eq 0 ] || [ "${1:-}" = --help ]; then
   [ "$#" -gt 0 ] && exit 0
   exit 2
 fi
-cd "$PRJ_ROOT"
+cd "${PRJ_ROOT}"
 git add --all
 git commit -m "$*"
 exec git push

@@ -7,11 +7,11 @@ export PRJ_SCRIPTS
 case ${1:-} in
 -w | --watch)
   shift
-  exec "$PRJ_SCRIPTS/watch.sh" "$@"
+  exec "${PRJ_SCRIPTS}/watch.sh" "$@"
   ;;
 -h | --help)
   printf '%s\n' 'Usage: .run [--watch | --stop | --help]'
   exit 0
   ;;
-*) exec "$PRJ_SCRIPTS/web.sh" "$@" ;;
+*) exec "${PRJ_SCRIPTS}/web.sh" "$@" ;;
 esac

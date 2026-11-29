@@ -3,8 +3,9 @@
 set -eu
 : "${PRJ_ROOT:?PRJ_ROOT is not set; source .build/env.sh first}"
 : "${PRJ_SCRIPTS:=${PRJ_BUILDIR:-${PRJ_ROOT}/.build}}"
-cd "$PRJ_ROOT"
-if [ -n "$(git status --porcelain)" ]; then
-  exec "$PRJ_SCRIPTS/commit.sh" "$@"
+cd "${PRJ_ROOT}"
+git_status=$(git status --porcelain) || exit 1
+if [ -n "${git_status}" ]; then
+  exec "${PRJ_SCRIPTS}/commit.sh" "$@"
 fi
 printf '%s\n' 'Working tree clean; no checkpoint needed.'

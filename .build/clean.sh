@@ -8,7 +8,7 @@ case ${1:-} in
     printf '%s\n' 'Usage: .clean --cargo' >&2
     exit 2
   }
-  cd "$PRJ_ROOT"
+  cd "${PRJ_ROOT}"
   exec cargo clean
   ;;
 --help | -h | '') printf '%s\n' 'Usage: .clean --cargo' ;;

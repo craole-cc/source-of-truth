@@ -2,7 +2,7 @@
 # Source this file to add project scripts and initialize vault defaults.
 PRJ_ROOT=${PRJ_ROOT:-$(git rev-parse --show-toplevel)}
 PRJ_SCRIPTS=${PRJ_SCRIPTS:-${PRJ_BUILDIR:-"${PRJ_ROOT}/.build"}}
-PRJ_BUILDIR=$PRJ_SCRIPTS
+PRJ_BUILDIR=${PRJ_SCRIPTS}
 PRJ_COMMANDS=${PRJ_COMMANDS:-"${PRJ_ROOT}/.cache/bin"}
 export PRJ_ROOT PRJ_SCRIPTS PRJ_BUILDIR PRJ_COMMANDS
 
@@ -107,9 +107,15 @@ commands() {
       *) continue ;;
       esac
       _source="${PRJ_SCRIPTS}/${_wrapper_name}.sh"
-      if [ ! -f "${_source}" ] || [ -z "$(commands --description "${_source}")" ]; then
+      if [ ! -f "${_source}" ]; then
         rm -f "${_wrapper}" || return 1
         _changed=1
+      else
+        _source_description=$(commands --description "${_source}") || return 1
+        if [ -z "${_source_description}" ]; then
+          rm -f "${_wrapper}" || return 1
+          _changed=1
+        fi
       fi
     done
     for _file in "${PRJ_SCRIPTS}"/*.sh; do

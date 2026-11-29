@@ -11,7 +11,7 @@ TMP_BASE=${TMPDIR:-/tmp}
 TMP_DIR=${TMP_BASE}/validate-vault.$$
 umask 077
 if ! mkdir "${TMP_DIR}"; then
-  printf '%s\n' "validate-vault: cannot create temporary directory: $TMP_DIR" >&2
+  printf '%s\n' "validate-vault: cannot create temporary directory: ${TMP_DIR}" >&2
   exit 1
 fi
 trap 'rm -rf "$TMP_DIR"' 0 HUP INT TERM

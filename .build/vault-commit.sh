@@ -5,7 +5,7 @@ set -eu
 dry_run=false
 include_moves=false
 for argument; do
-  case "$argument" in
+  case "${argument}" in
   --dry-run) dry_run=true ;;
   --include-moves) include_moves=true ;;
   *)
@@ -15,19 +15,20 @@ for argument; do
   esac
 done
 script_dir=$(CDPATH='' cd "$(dirname "$0")" && pwd -P)
-PRJ_ROOT=${PRJ_ROOT:-$(dirname "$script_dir")}
-PRJ_ROOT=$(CDPATH='' cd "$PRJ_ROOT" && pwd -P)
+PRJ_ROOT=${PRJ_ROOT:-$(dirname "${script_dir}")}
+PRJ_ROOT=$(CDPATH='' cd "${PRJ_ROOT}" && pwd -P)
 export PRJ_ROOT
-cd "$PRJ_ROOT"
-[ "$(git rev-parse --show-toplevel)" = "$PRJ_ROOT" ] || {
+cd "${PRJ_ROOT}"
+git_root=$(git rev-parse --show-toplevel) || exit 1
+[ "${git_root}" = "${PRJ_ROOT}" ] || {
   printf '%s\n' 'vault-commit: PRJ_ROOT must be the Git repository root' >&2
   exit 1
 }
 tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/vault-commit.XXXXXXXX")
 trap 'rm -rf "$tmp_dir"' EXIT HUP INT TERM
-git status --porcelain=v1 -z --untracked-files=all >"$tmp_dir/status"
+git status --porcelain=v1 -z --untracked-files=all >"${tmp_dir}/status"
 export tmp_dir include_moves
-: >"$tmp_dir/moves"
+: >"${tmp_dir}/moves"
 # xargs preserves each NUL-delimited status record as one argument. Rename and
 # copy records carry a second path; retain that state even across batches.
 # shellcheck disable=SC2016
@@ -94,18 +95,18 @@ xargs -0 sh -c '
         ;;
     esac
   done
-' sh <"$tmp_dir/status"
-if [ -s "$tmp_dir/warnings" ]; then
+' sh <"${tmp_dir}/status"
+if [ -s "${tmp_dir}/warnings" ]; then
   printf '%s\n' 'vault-commit: not committed: deleted/renamed, handle manually:'
-  cat "$tmp_dir/warnings"
-  if [ "$include_moves" = false ]; then
+  cat "${tmp_dir}/warnings"
+  if [ "${include_moves}" = false ]; then
     printf '%s\n' 're-run with --include-moves to commit these'
   fi
 fi
-"$script_dir/validate-vault.sh"
+"${script_dir}/validate-vault.sh"
 
-files="$tmp_dir/files"
-: >"$files"
+files="${tmp_dir}/files"
+: >"${files}"
 export files
 export GIT_LITERAL_PATHSPECS=1
 find library/public -type d -name _templates -prune -o -type f -name '*.md' -exec sh -c '
@@ -136,7 +137,7 @@ find library/public -type d -name _templates -prune -o -type f -name '*.md' -exe
     printf "%s\n" "$file"
   done
 ' sh {} +
-if [ ! -s "$files" ] && [ ! -s "$tmp_dir/moves" ]; then
+if [ ! -s "${files}" ] && [ ! -s "${tmp_dir}/moves" ]; then
   printf '%s\n' 'vault-commit: no changed public Markdown notes'
   exit 0
 fi
@@ -172,12 +173,12 @@ xargs -0 sh -c '
       printf "vault-commit: would reformat %s\n" "$file"
     fi
   done
-' sh <"$files"
-: >"$tmp_dir/commit"
-: >"$tmp_dir/add"
+' sh <"${files}"
+: >"${tmp_dir}/commit"
+: >"${tmp_dir}/add"
 # Already-staged deletions have no index entry for git add to match.
 # shellcheck disable=SC2016
-cat "$files" "$tmp_dir/moves" | xargs -0 sh -c '
+cat "${files}" "${tmp_dir}/moves" | xargs -0 sh -c '
   for file do
     digest=$(printf "%s" "$file" | sha256sum)
     if [ -f "$tmp_dir/seen.${digest%% *}" ]; then continue; fi
@@ -188,13 +189,13 @@ cat "$files" "$tmp_dir/moves" | xargs -0 sh -c '
     fi
   done
 ' sh
-if [ "$include_moves" = true ]; then
+if [ "${include_moves}" = true ]; then
   printf '%s\n' 'vault-commit: paths to stage:'
-  if [ -s "$tmp_dir/add" ]; then xargs -0 -n 1 printf '  %s\n' <"$tmp_dir/add"; fi
+  if [ -s "${tmp_dir}/add" ]; then xargs -0 -n 1 printf '  %s\n' <"${tmp_dir}/add"; fi
   printf '%s\n' 'vault-commit: paths to commit (including already-staged deletions):'
-  xargs -0 -n 1 printf '  %s\n' <"$tmp_dir/commit"
+  xargs -0 -n 1 printf '  %s\n' <"${tmp_dir}/commit"
 fi
-if [ "$dry_run" = true ]; then
+if [ "${dry_run}" = true ]; then
   printf '%s\n' 'vault-commit: dry run; dates, index, and history unchanged'
   exit 0
 fi
@@ -227,9 +228,9 @@ xargs -0 sh -c '
     '\'' "$tmp_dir/$index.md" > "$tmp_dir/note"
     if ! cmp -s "$file" "$tmp_dir/note"; then mv "$tmp_dir/note" "$file"; fi
   done
-' sh <"$files"
-"$script_dir/validate-vault.sh"
-if [ -s "$tmp_dir/add" ]; then
-  git add -A --pathspec-from-file="$tmp_dir/add" --pathspec-file-nul
+' sh <"${files}"
+"${script_dir}/validate-vault.sh"
+if [ -s "${tmp_dir}/add" ]; then
+  git add -A --pathspec-from-file="${tmp_dir}/add" --pathspec-file-nul
 fi
-git commit --only --pathspec-from-file="$tmp_dir/commit" --pathspec-file-nul -m 'Update public vault notes'
+git commit --only --pathspec-from-file="${tmp_dir}/commit" --pathspec-file-nul -m 'Update public vault notes'
