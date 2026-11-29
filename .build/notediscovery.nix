@@ -109,7 +109,7 @@
 
   launcher = pkgs.writeShellApplication {
     name = "notediscovery";
-    runtimeInputs = [pkgs.coreutils pkgs.git];
+    runtimeInputs = [pkgs.coreutils pkgs.git] ++ pkgs.lib.optionals pkgs.stdenv.isLinux [pkgs.procps pkgs.util-linux];
     text = ''
       export NOTEDISCOVERY_PYTHON="${python}/bin/python"
       export NOTEDISCOVERY_SRC="${package}/${base.sitePackages}"

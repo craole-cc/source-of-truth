@@ -62,7 +62,10 @@
 
       devShells = rec {
         core = pkgs.mkShell {
-          packages = tools.treefmt.packages ++ (with pkgs; [uv watchexec]);
+          packages =
+            tools.treefmt.packages
+            ++ (with pkgs; [fd uv watchexec])
+            ++ pkgs.lib.optionals pkgs.stdenv.isLinux (with pkgs; [procps util-linux]);
         };
         rust = tools.rust.shell;
         default = rust;
