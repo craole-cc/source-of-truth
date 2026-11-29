@@ -28,6 +28,14 @@ if serve_running web; then
   printf 'already running: %s (pid %s)\n' "$SERVE_URL" "$SERVE_PID"
   exit 0
 fi
+if [ "${SOT_NOTES_URL+x}" != x ]; then
+  if serve_running notediscovery; then
+    SOT_NOTES_URL=$SERVE_URL
+    export SOT_NOTES_URL
+  else
+    printf '%s\n' 'Start public notes with .notediscovery.'
+  fi
+fi
 # Read the same default used by the configuration crate.
 web_default=$(awk '/^[[:space:]]*\[workspace.metadata.server\]/ {section=1; next} section && /^[[:space:]]*\[/ {exit} section && /^[[:space:]]*port[[:space:]]*=/ {sub(/^[^=]*=[[:space:]]*/, ""); sub(/[[:space:]#].*/, ""); print; exit}' "${PRJ_ROOT}/Cargo.toml")
 PORT=$(serve_pick_port "${PORT:-$web_default}" "${PORT:-}")

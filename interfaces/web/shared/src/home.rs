@@ -36,6 +36,7 @@ pub const BRAND: &str = "source of truth";
 pub const HOME_LABEL: &str = "Source of Truth home";
 pub const HEADER_NOTE: &str = "A little space for what matters.";
 pub const NAV_LABEL: &str = "See what it could be";
+pub const NOTES_LINK: &str = "Notes: edit and comment on public notes";
 pub const ACTION: &str = "Find your way in";
 pub const HERO_CAPTION: &str = "FOR IDEAS WORTH FINDING AGAIN";
 pub const PAPER_LABEL: &str = "A THOUGHT, KEPT CLOSE";

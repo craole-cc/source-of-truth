@@ -1,6 +1,7 @@
 use crate::prelude::*;
 
 pub async fn landing() -> Response {
+  let notes_url = std::env::var("SOT_NOTES_URL").ok().filter(|url| !url.is_empty());
   let context = Cx::default();
   let cx = &context;
   let document = view! {
@@ -33,6 +34,16 @@ pub async fn landing() -> Response {
                         <h1>(content::HEADLINE)</h1>
                         <p class="intro">(content::INTRO)</p>
                         <a class="button" href="#idea">(content::ACTION)</a>
+                        if let Some(url) = notes_url {
+                            <a
+                                class="button ml-3"
+                                href=(url)
+                                target="_blank"
+                                rel="noopener noreferrer"
+                            >
+                                (content::NOTES_LINK)
+                            </a>
+                        }
                         <p class="hero-caption">(content::HERO_CAPTION)</p>
                     </div>
                     <div class="artwork" aria-hidden="true">
