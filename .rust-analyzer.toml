@@ -1,30 +1,30 @@
 [cargo]
-buildScripts = { enable = true }
-features = ["all"]
+  buildScripts = { enable = true }
+  features = ["all"]
 
 [check]
-command = "clippy"
+  command = "clippy"
 
 [inlayHints]
-bindingModeHints = { enable = true }
-closureReturnTypeHints = { enable = "always" }
-lifetimeElisionHints = { enable = "always" }
-parameterHints = { enable = true }
-expressionAdjustmentHints = { enable = "always" }
-typeHints = { enable = true }
+  bindingModeHints = { enable = true }
+  closureReturnTypeHints = { enable = "always" }
+  lifetimeElisionHints = { enable = "always" }
+  parameterHints = { enable = true }
+  expressionAdjustmentHints = { enable = "always" }
+  typeHints = { enable = true }
 
 [imports]
-prefix = "crate"
-granularity = { group = "crate" }
-merge = { glob = true }
+  prefix = "crate"
+  granularity = { group = "crate" }
+  merge = { glob = true }
 
 [completion]
-autoself = { enable = true }
-callable = { snippets = "fill_arguments" }
-postfix = { enable = true }
+  autoself = { enable = true }
+  callable = { snippets = "fill_arguments" }
+  postfix = { enable = true }
 
 [procMacro]
-enable = true
+  enable = true
 
 [unlinkedFiles]
-showNotification = false
+  showNotification = false

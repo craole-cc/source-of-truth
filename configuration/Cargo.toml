@@ -1,14 +1,14 @@
 [package]
-name = "configuration"
-version.workspace = true
-edition.workspace = true
-description.workspace = true
-repository.workspace = true
-license.workspace = true
-build = "build.rs"
+  name = "configuration"
+  version.workspace = true
+  edition.workspace = true
+  description.workspace = true
+  repository.workspace = true
+  license.workspace = true
+  build = "build.rs"
 
 [dependencies]
-toml.workspace = true
+  toml.workspace = true
 
 [build-dependencies]
-toml.workspace = true
+  toml.workspace = true
