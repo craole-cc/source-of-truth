@@ -4,16 +4,14 @@
   devShells ? {},
   src ? ../.,
   configFile ? src + "/Cargo.toml",
-  lib ? pkgs.lib,
+  lib ? import ./lib.nix {inherit (pkgs) lib;},
   pkgs ?
     import (inputs.nixpkgs or {}) {
       inherit system;
       overlays = [(import (inputs.rust or {}))];
     },
 }: let
-  inherit (lib.strings) concatStringsSep readFile;
-
-  config = fromTOML (readFile configFile);
+  config = lib.importTOML configFile;
   inherit (config) workspace;
   inherit (workspace.metadata.toolchain) channel components targets;
 
@@ -35,17 +33,15 @@
         then topcoat.package
         else pkgs.${name})
       workspace.metadata.build.tools;
-    env = let
-      mkPath = stem: concatStringsSep "/" ([package] ++ stem);
-    in {
+    env = {
       TAILWIND_CLI = "${pkgs.tailwindcss_4}/bin/tailwindcss";
       PRJ_TITLE = workspace.metadata.application.name;
       PRJ_VERSION = workspace.package.version;
       PRJ_VERSION_RUST = channel;
-      RUSTC = mkPath ["bin" "rustc"];
-      RUSTDOC = mkPath ["bin" "rustdoc"];
-      RUSTUP_TOOLCHAIN = mkPath [];
-      RUST_SRC_PATH = mkPath ["lib" "rustlib" "src" "rust" "library"];
+      RUSTC = lib.fs.mkPath package ["bin" "rustc"];
+      RUSTDOC = lib.fs.mkPath package ["bin" "rustdoc"];
+      RUSTUP_TOOLCHAIN = lib.fs.mkPath package [];
+      RUST_SRC_PATH = lib.fs.mkPath package ["lib" "rustlib" "src" "rust" "library"];
     };
   };
 in {

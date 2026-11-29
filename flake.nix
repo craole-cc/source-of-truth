@@ -29,7 +29,8 @@
     inputs.utils.lib.eachDefaultSystem (system: let
       pkgs = import inputs.nixpkgs {inherit system;};
 
-      inherit (pkgs) lib mkShell;
+      inherit (pkgs) mkShell;
+      lib = import ./.build/lib.nix {inherit (pkgs) lib;};
 
       tools = {
         notediscovery = import ./.build/notediscovery.nix {
@@ -37,7 +38,7 @@
         };
 
         rust = import ./.build/rust.nix {
-          inherit inputs system;
+          inherit inputs lib system;
           devShells = devShells.core;
         };
 

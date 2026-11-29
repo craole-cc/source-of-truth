@@ -9,7 +9,6 @@
   ...
 }: let
   inherit (lib.attrsets) attrValues mapAttrs;
-  inherit (lib.strings) readFile;
 
   statix = pkgs.writeShellScriptBin "statix-treefmt" ''
     for file in "$@"; do
@@ -17,7 +16,7 @@
     done
   '';
   settings = let
-    config = fromTOML (readFile configFile);
+    config = lib.importTOML configFile;
   in
     config
     // {
