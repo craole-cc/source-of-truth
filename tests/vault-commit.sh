@@ -72,6 +72,7 @@ for mode in --dry-run normal; do
     PRJ_ROOT="$repo" .build/vault-commit.sh "$mode" >"$repo/warning-output"
   fi
   rg -F 'not committed: deleted/renamed, handle manually:' "$repo/warning-output"
+  rg -Fx 're-run with --include-moves to commit these' "$repo/warning-output"
   rg -F 'library/public/Decision Test.md' "$repo/warning-output"
   rg -F 'library/public/Renamed Note.md' "$repo/warning-output"
   rg -F 'library/public/note.md' "$repo/warning-output"
@@ -98,6 +99,101 @@ git status --porcelain=v1 -z -- library/public >"$repo/status-after"
 cmp "$repo/status-before" "$repo/status-after"
 [ "$(git rev-parse HEAD)" = "$before" ]
 mv 'library/public/Unstaged Rename.md' 'library/public/Decision Test.md'
+sed 's/^modified: .*/modified: 2001-01-01/' 'library/public/Decision Test.md' >"$repo/old-note"
+cp "$repo/old-note" 'library/public/Decision Test.md'
+git add -- 'library/public/Decision Test.md'
+git commit --only -qm 'Prepare old modification date' -- 'library/public/Decision Test.md'
+cp 'library/public/Decision Test.md' "$repo/pure-rename-before"
+mv 'library/public/Decision Test.md' 'library/public/UI Renamed.md'
+rm library/public/note.md
+sed 's/fact-independent/fact-new-opt-in/' library/public/independent.md >'library/public/New Note.md'
+printf 'staged outside public\n' >>unrelated.txt
+git add unrelated.txt
+git status --porcelain=v1 -z -- library/public >"$repo/include-before"
+before=$(git rev-parse HEAD)
+PRJ_ROOT="$repo" .build/vault-commit.sh --include-moves --dry-run >"$repo/include-dry"
+rg -F 'library/public/Decision Test.md' "$repo/include-dry"
+rg -F 'library/public/UI Renamed.md' "$repo/include-dry"
+rg -F 'library/public/note.md' "$repo/include-dry"
+rg -F 'library/public/New Note.md' "$repo/include-dry"
+printf '%s\n' '  library/public/Decision Test.md' '  library/public/UI Renamed.md' \
+  '  library/public/note.md' '  library/public/New Note.md' | sort >"$repo/expected-paths"
+awk '/^vault-commit: paths to stage:$/ { section = 1; next }
+     /^vault-commit: paths to commit / { section = 0 }
+     section { print }' "$repo/include-dry" | sort >"$repo/stage-paths"
+awk '/^vault-commit: paths to commit / { section = 1; next }
+     /^vault-commit: dry run/ { section = 0 }
+     section { print }' "$repo/include-dry" | sort >"$repo/commit-paths"
+cmp "$repo/expected-paths" "$repo/stage-paths"
+cmp "$repo/expected-paths" "$repo/commit-paths"
+git status --porcelain=v1 -z -- library/public >"$repo/include-after"
+cmp "$repo/include-before" "$repo/include-after"
+cmp "$repo/pure-rename-before" 'library/public/UI Renamed.md'
+[ "$(git rev-parse HEAD)" = "$before" ]
+PRJ_ROOT="$repo" .build/vault-commit.sh --include-moves >"$repo/include-output"
+git show --format= --name-status --find-renames HEAD
+git cat-file -e 'HEAD:library/public/UI Renamed.md'
+git cat-file -e 'HEAD:library/public/New Note.md'
+if git cat-file -e HEAD:library/public/note.md 2>/dev/null; then exit 1; fi
+cmp "$repo/pure-rename-before" 'library/public/UI Renamed.md'
+git show 'HEAD:library/public/New Note.md' | rg -F "modified: $(date +%F)"
+git diff --cached --quiet -- unrelated.txt && exit 1
+git mv 'library/public/UI Renamed.md' 'library/public/Staged Rename.md'
+cp 'library/public/Staged Rename.md' "$repo/staged-rename-before"
+PRJ_ROOT="$repo" .build/vault-commit.sh --dry-run --include-moves >"$repo/staged-dry"
+rg -F 'library/public/Staged Rename.md' "$repo/staged-dry"
+PRJ_ROOT="$repo" .build/vault-commit.sh --include-moves >"$repo/staged-output"
+cmp "$repo/staged-rename-before" 'library/public/Staged Rename.md'
+git cat-file -e 'HEAD:library/public/Staged Rename.md'
+git mv 'library/public/Staged Rename.md' 'library/public/Changed Rename.md'
+printf '\nChanged after rename.\n' >>'library/public/Changed Rename.md'
+PRJ_ROOT="$repo" .build/vault-commit.sh --include-moves >"$repo/changed-rename-output"
+git show 'HEAD:library/public/Changed Rename.md' | rg -F "modified: $(date +%F)"
+git show 'HEAD:library/public/Changed Rename.md' | rg -F 'Changed after rename.'
+git rm -q 'library/public/New Note.md'
+PRJ_ROOT="$repo" .build/vault-commit.sh --include-moves >"$repo/deletion-output"
+if git cat-file -e 'HEAD:library/public/New Note.md' 2>/dev/null; then exit 1; fi
+rg -F 'library/public/New Note.md' "$repo/deletion-output"
+mv 'library/public/Changed Rename.md' 'library/public/Invalid Move.md'
+printf 'invalid\n' >'library/public/Invalid Note.md'
+git status --porcelain=v1 -z -- library/public >"$repo/invalid-move-before"
+before=$(git rev-parse HEAD)
+if PRJ_ROOT="$repo" .build/vault-commit.sh --include-moves >"$repo/invalid-move-output"; then
+  printf '%s\n' 'Expected invalid note to block move commit' >&2
+  exit 1
+fi
+rg -F 'library/public/Invalid Note.md: frontmatter:' "$repo/invalid-move-output"
+git status --porcelain=v1 -z -- library/public >"$repo/invalid-move-after"
+cmp "$repo/invalid-move-before" "$repo/invalid-move-after"
+[ "$(git rev-parse HEAD)" = "$before" ]
+rm 'library/public/Invalid Note.md'
+mv 'library/public/Invalid Move.md' 'library/public/Changed Rename.md'
+mkdir -p library/private
+git mv 'library/public/Changed Rename.md' 'library/private/Outside Rename.md'
+git status --porcelain=v1 -z -- library >"$repo/cross-boundary-before"
+before=$(git rev-parse HEAD)
+if PRJ_ROOT="$repo" .build/vault-commit.sh --include-moves >"$repo/cross-boundary-output" 2>&1; then
+  printf '%s\n' 'Expected cross-boundary rename to be rejected' >&2
+  exit 1
+fi
+rg -F 'vault-commit: rename crosses public boundary:' "$repo/cross-boundary-output"
+git status --porcelain=v1 -z -- library >"$repo/cross-boundary-after"
+cmp "$repo/cross-boundary-before" "$repo/cross-boundary-after"
+[ "$(git rev-parse HEAD)" = "$before" ]
+git reset --hard -q HEAD
+mkdir -p library/public/_templates
+printf 'unexpanded template\n' >library/public/_templates/original.md
+git add -- library/public/_templates/original.md
+git commit --only -qm 'Prepare template' -- library/public/_templates/original.md
+git mv library/public/_templates/original.md library/public/_templates/renamed.md
+before=$(git rev-parse HEAD)
+if PRJ_ROOT="$repo" .build/vault-commit.sh --include-moves >"$repo/template-move-output" 2>&1; then
+  printf '%s\n' 'Expected template move to require manual handling' >&2
+  exit 1
+fi
+rg -F 'vault-commit: handle template moves manually' "$repo/template-move-output"
+[ "$(git rev-parse HEAD)" = "$before" ]
+git reset --hard -q HEAD
 printf 'invalid\n' >library/public/invalid.md
 before=$(git rev-parse HEAD)
 if PRJ_ROOT="$repo" .build/vault-commit.sh >"$repo/invalid-output"; then
