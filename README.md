@@ -67,7 +67,10 @@ when it is not already set. The configuration crate also exposes the project
 name, environment prefix, and default vault path as generated constants.
 
 Run the landing page with `.web` (or `sot-web`), then open
-`http://127.0.0.1:4261`. Set `PORT` to choose another local port. The page
+`http://127.0.0.1:4261`. If that port is busy, the launcher chooses the next
+available port and prints its URL. Set `PORT` to require a specific port. A
+second `.web` points to the running instance; use `.web --restart` or
+`.web --stop` to manage it. The page
 content and CSS live in `interfaces/web/shared`; the Topcoat adapter is in
 `interfaces/web/topcoat`. The Nix shell supplies the Tailwind CLI used to
 generate the shared Tailwind stylesheet during the adapter build. Outside the

@@ -23,7 +23,10 @@ not required or supported by this repository.
 
 After `direnv allow`, run `.notediscovery` (or `sot-notediscovery`) from the
 development shell and open `http://127.0.0.1:8000`. Run `.help` to list all
-project shortcuts.
+project shortcuts. A second launch prints the running URL; use
+`.notediscovery --restart` or `.notediscovery --stop` to manage it. If the
+default port is occupied, the launcher selects the next available port and
+prints the URL. Set `PORT` to require a specific port.
 
 The runtime requirements and `uvicorn[standard]` extras are available in nixpkgs and satisfy the upstream
 `pyproject.toml` version ranges. Nixpkgs versions differ from some exact versions in upstream `requirements.txt`.
