@@ -5,11 +5,12 @@
 set -eu
 
 fail() {
-	printf 'notediscovery: %s\n' "$*" >&2
-	exit 1
+  printf 'notediscovery: %s\n' "$*" >&2
+  exit 1
 }
 
-: "${PRJ_ROOT:?PRJ_ROOT must point to the SOT repository root}"
+: "${PRJ_ROOT:=$(git rev-parse --show-toplevel 2>/dev/null)}"
+: "${PRJ_ROOT:?PRJ_ROOT must point to the SOT repository root, or run from a Git checkout}"
 repo_root=$(CDPATH='' cd "$PRJ_ROOT" && pwd -P) || fail "cannot resolve PRJ_ROOT"
 expected_notes_dir="$repo_root/library/public"
 notes_dir=$(CDPATH='' cd "$expected_notes_dir" 2>/dev/null && pwd -P) || fail "public notes directory does not exist: $expected_notes_dir"
@@ -21,7 +22,7 @@ esac
 : "${NOTEDISCOVERY_SRC:?NOTEDISCOVERY_SRC must point to the NoteDiscovery source directory (containing backend/, frontend/, themes/, locales/)}"
 notediscovery_src=$(CDPATH='' cd "$NOTEDISCOVERY_SRC" && pwd -P) || fail "cannot resolve NOTEDISCOVERY_SRC"
 for d in backend frontend themes locales; do
-	[ -d "$notediscovery_src/$d" ] || fail "NOTEDISCOVERY_SRC missing $d/ directory"
+  [ -d "$notediscovery_src/$d" ] || fail "NOTEDISCOVERY_SRC missing $d/ directory"
 done
 
 : "${NOTEDISCOVERY_PYTHON:=python3}"
@@ -47,11 +48,11 @@ chmod 700 "$plugins_dir"
 environment_file="$state_dir/notediscovery.env"
 [ ! -L "$environment_file" ] || fail "refusing symlinked environment file: $environment_file"
 if [ -f "$environment_file" ]; then
-	chmod 600 "$environment_file"
-	set -a
-	# shellcheck disable=SC1090
-	. "$environment_file"
-	set +a
+  chmod 600 "$environment_file"
+  set -a
+  # shellcheck disable=SC1090
+  . "$environment_file"
+  set +a
 fi
 
 bind_host="${HOST:-127.0.0.1}"
@@ -80,17 +81,17 @@ case "$auth_request_lower" in
 *) auth_enabled=false ;;
 esac
 if [ "$local_bind" = false ]; then
-	auth_enabled=true
+  auth_enabled=true
 fi
 if [ "$auth_enabled" = true ] && [ -z "${AUTHENTICATION_PASSWORD:-}" ]; then
-	fail "set AUTHENTICATION_PASSWORD in $environment_file or the environment before enabling authentication"
+  fail "set AUTHENTICATION_PASSWORD in $environment_file or the environment before enabling authentication"
 fi
 
 if [ -z "${AUTHENTICATION_SECRET_KEY:-}" ]; then
-	# Generate 32 bytes (64 hex chars) from /dev/urandom
-	AUTHENTICATION_SECRET_KEY=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
-	printf '\nAUTHENTICATION_SECRET_KEY=%s\n' "$AUTHENTICATION_SECRET_KEY" >>"$environment_file"
-	chmod 600 "$environment_file"
+  # Generate 32 bytes (64 hex chars) from /dev/urandom
+  AUTHENTICATION_SECRET_KEY=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+  printf '\nAUTHENTICATION_SECRET_KEY=%s\n' "$AUTHENTICATION_SECRET_KEY" >>"$environment_file"
+  chmod 600 "$environment_file"
 fi
 
 # MCP_ENABLED passthrough (default off)
@@ -107,15 +108,15 @@ config_file="$state_dir/config.yaml"
 # Determine allowed_origins: restrict to actual bind origin instead of "*"
 # For loopback binds, use http://<host>:<port>. For non-loopback, use the bind host.
 if [ "$local_bind" = true ]; then
-	case "$bind_host" in
-	127.0.0.1 | localhost) allowed_origin="http://$bind_host:$port_number" ;;
-	::1) allowed_origin="http://[$bind_host]:$port_number" ;;
-	*) allowed_origin="http://$bind_host:$port_number" ;;
-	esac
+  case "$bind_host" in
+  127.0.0.1 | localhost) allowed_origin="http://$bind_host:$port_number" ;;
+  ::1) allowed_origin="http://[$bind_host]:$port_number" ;;
+  *) allowed_origin="http://$bind_host:$port_number" ;;
+  esac
 else
-	# Non-loopback: if HOST is 0.0.0.0 or ::, we can't know the public origin.
-	# Use the bind host as-is; user should set SHARE_PUBLIC_ORIGIN for share links.
-	allowed_origin="http://$bind_host:$port_number"
+  # Non-loopback: if HOST is 0.0.0.0 or ::, we can't know the public origin.
+  # Use the bind host as-is; user should set SHARE_PUBLIC_ORIGIN for share links.
+  allowed_origin="http://$bind_host:$port_number"
 fi
 
 # Generate config.yaml from shell (heredoc)
@@ -162,6 +163,6 @@ export MCP_ENABLED="$mcp_enabled"
 
 cd "$notediscovery_src"
 exec "$NOTEDISCOVERY_PYTHON" -m uvicorn backend.main:app \
-	--host "$bind_host" \
-	--port "$port_number" \
-	--timeout-graceful-shutdown 2
+  --host "$bind_host" \
+  --port "$port_number" \
+  --timeout-graceful-shutdown 2

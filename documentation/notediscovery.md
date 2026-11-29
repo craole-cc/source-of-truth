@@ -34,11 +34,13 @@ The runner script `scripts/notediscovery.sh` is self-contained and can be execut
 uv-managed virtual environment, without Nix. Set the following environment variables:
 
 - `PRJ_ROOT`: repository root (as usual, sourced via `scripts/env.sh`)
-- `NOTEDISCOVERY_SRC`: path to the NoteDiscovery source directory containing `backend/`, `frontend/`, `themes/`, `locales/`
+- `NOTEDISCOVERY_SRC`: path to the NoteDiscovery source directory containing `backend/`, `frontend/`, `themes/`,
+  `locales/`
 - `NOTEDISCOVERY_PYTHON` (optional): Python interpreter, defaults to `python3`
 - `MCP_ENABLED` (optional): enable MCP over Streamable HTTP at `/mcp`, defaults to `false`
 
 Example:
+
 ```bash
 # In a checkout of gamosoft/NoteDiscovery v0.36.0
 cd /path/to/NoteDiscovery
