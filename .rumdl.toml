@@ -10,3 +10,6 @@
   code-blocks = false
   tables = false
   headings = true
+
+[MD025]
+  front-matter-title = ""
