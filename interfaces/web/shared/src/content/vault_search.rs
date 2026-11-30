@@ -2,6 +2,7 @@
 pub mod vault_search {
   pub const TITLE: &str = "Vault Search";
   pub const STYLESHEET: &str = include_str!(concat!(env!("SOT_STYLES_DIR"), "vault.css"));
+  pub const STATUS_SCRIPT: &str = include_str!("vault_status.js");
   pub const ROUTE: &str = "/vault";
   pub const ENTRY_ROUTE: &str = "/vault/entry";
   pub const LABEL: &str = "Search the vault";
@@ -11,12 +12,11 @@ pub mod vault_search {
   pub const REFRESH_BUTTON: &str = "Refresh index";
   pub const RETRY_BUTTON: &str = "Try setup again";
   pub const NOT_READY_HINT: &str = "Search becomes available after setup finishes.";
+  pub const WORKING_SEARCH_HINT: &str = "You can still search the files in your working copy.";
   pub const HOME_LINK: &str = "Private home";
   pub const NOTES_LINK: &str = "Public notes";
   pub const BACK_TO_RESULTS: &str = "Back to search";
   pub const SETUP_TITLE: &str = "Preparing your vault";
-  pub const SETUP_BODY: &str =
-    "The local search index is being prepared. This page will be ready as soon as setup finishes.";
   pub const FAILED_TITLE: &str = "Vault search needs attention";
   pub const FAILED_BODY: &str = "The local search index could not be prepared.";
   pub const READY_LABEL: &str = "Search is ready";

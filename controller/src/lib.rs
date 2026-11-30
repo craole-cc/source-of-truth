@@ -24,7 +24,10 @@ pub mod __internal {
     export_module!(crate, internal);
     pub(crate) use {
       crate::{
-        desktop::Desktop,
+        desktop::{
+          Desktop,
+          DesktopSession,
+        },
         error::{
           Error,
           Result,
@@ -56,16 +59,19 @@ pub mod __internal {
       },
       getrandom::getrandom,
       miette::Result as MietteResult,
-      rustix::fs::{
-        AtFlags,
-        Mode,
-        OFlags,
-        RenameFlags,
-        ResolveFlags,
-        openat,
-        openat2,
-        renameat_with,
-        unlinkat,
+      rustix::{
+        fs::{
+          AtFlags,
+          Mode,
+          OFlags,
+          RenameFlags,
+          ResolveFlags,
+          openat,
+          openat2,
+          renameat_with,
+          unlinkat,
+        },
+        process::geteuid,
       },
       serde_json::{
         self,
@@ -198,6 +204,7 @@ pub mod __internal {
       std::os::unix::{
         fs::{
           DirBuilderExt,
+          MetadataExt,
           OpenOptionsExt,
           PermissionsExt,
         },
@@ -220,6 +227,7 @@ pub mod prelude {
     app::{
       is_running,
       open,
+      open_with_browser,
       restart,
       run,
       stop,

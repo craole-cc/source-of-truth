@@ -2,6 +2,103 @@
 
 use crate::__internal::prelude::*;
 
+pub struct DesktopSession {
+  pub(super) listener: TcpListener,
+  pub(super) credentials: local_web::Credentials,
+  pub(super) opened: PathBuf,
+}
+
+impl DesktopSession {
+  pub(super) async fn bind(root: &Path, run_dir: &Path) -> Result<Self> {
+    let directory = session_directory(root, run_dir)?;
+    let record = directory.join("session.env");
+    let opened = directory.join("browser-opened");
+    let (credentials, listener) = match fs::symlink_metadata(&record) {
+      Ok(metadata) => {
+        if !metadata.is_file()
+          || metadata.uid() != geteuid().as_raw()
+          || metadata.mode() & 0o077 != 0
+          || metadata.len() > 256
+        {
+          return Err(Error::InvalidDesktopSession(record));
+        }
+        let stored = read_registry(&record);
+        let address = stored
+          .get("ADDRESS")
+          .and_then(|value| value.parse::<SocketAddrV4>().ok())
+          .filter(|address| address.port() != 0)
+          .ok_or_else(|| Error::InvalidDesktopSession(record.clone()))?;
+        let token = stored
+          .get("SESSION")
+          .ok_or_else(|| Error::InvalidDesktopSession(record.clone()))?;
+        let credentials = local_web::Credentials::resume(*address.ip(), token.clone())?;
+        let listener = TcpListener::bind(address)
+          .await
+          .map_err(|error| Error::file("could not reuse the private browser address", &record, error))?;
+        (credentials, listener)
+      }
+      Err(error) if error.kind() == ErrorKind::NotFound => {
+        if let Err(error) = remove_file(&opened)
+          && error.kind() != ErrorKind::NotFound
+        {
+          return Err(Error::file("could not reset browser launch state", &opened, error));
+        }
+        let credentials = local_web::Credentials::new()?;
+        let listener = TcpListener::bind((credentials.address(), 0)).await?;
+        write_registry(
+          &record,
+          &format!(
+            "ADDRESS={}\nSESSION={}\n",
+            listener.local_addr()?,
+            credentials.session_token()
+          ),
+        )?;
+        (credentials, listener)
+      }
+      Err(error) => {
+        return Err(Error::file(
+          "could not inspect the private browser session",
+          &record,
+          error,
+        ));
+      }
+    };
+    Ok(Self {
+      listener,
+      credentials,
+      opened,
+    })
+  }
+}
+
+fn session_directory(root: &Path, run_dir: &Path) -> Result<PathBuf> {
+  let runtime = var_os("XDG_RUNTIME_DIR")
+    .map(PathBuf::from)
+    .filter(|path| path.is_absolute())
+    .unwrap_or_else(temp_dir);
+  let uid = geteuid().as_raw();
+  let mut identity = DefaultHasher::new();
+  root.canonicalize()?.hash(&mut identity);
+  run_dir.canonicalize()?.hash(&mut identity);
+  let directory = runtime.join(format!("sot-session-{uid}-{:016x}", identity.finish()));
+  match DirBuilder::new().mode(0o700).create(&directory) {
+    Ok(()) => (),
+    Err(error) if error.kind() == ErrorKind::AlreadyExists => (),
+    Err(error) => {
+      return Err(Error::file(
+        "could not create the private browser session directory",
+        &directory,
+        error,
+      ));
+    }
+  }
+  let metadata = fs::symlink_metadata(&directory)?;
+  if !metadata.is_dir() || metadata.uid() != uid || metadata.mode() & 0o777 != 0o700 {
+    return Err(Error::InvalidDesktopSession(directory));
+  }
+  Ok(directory)
+}
+
 pub struct Desktop {
   directory: PathBuf,
   page: PathBuf,
@@ -35,6 +132,7 @@ impl Desktop {
       TokioCommand::new("xdg-open")
         .arg(&launch.page)
         .stdin(Stdio::null())
+        .stdout(Stdio::null())
         .spawn()
         .map_err(Error::BrowserOpener)?,
     );

@@ -44,7 +44,7 @@ pub async fn serve() -> Result<()> {
 /// Returns an error if the listener address cannot be read or if serving fails.
 pub async fn serve_on(listener: TcpListener, notes_url: Option<String>) -> Result<()> {
   println!(
-    "Source of Truth listening on http://{}",
+    "Public Source of Truth (Notes): http://{}/",
     listener.local_addr().map_err(|source| Error::Serve { source })?
   );
   axum::serve(listener, router(notes_url))

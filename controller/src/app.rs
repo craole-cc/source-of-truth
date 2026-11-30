@@ -6,7 +6,7 @@ export_module!(app);
 /// # Errors
 /// Returns an error if startup, serving, or configuration fails.
 pub async fn run() -> Result<()> {
-  run_with_paths(resolve()?, false).await
+  run_with_paths(resolve()?, None).await
 }
 
 /// Stop the running application, including any notes process it owns.
@@ -30,18 +30,34 @@ pub fn is_running() -> bool {
 pub async fn restart() -> Result<()> {
   let paths = resolve()?;
   stop_with_paths(&paths).await?;
-  run_with_paths(paths, false).await
+  run_with_paths(paths, None).await
 }
 
-/// Start the app and open the local browser session, optionally stopping the current app first.
+/// Start the local app and open a browser on first use, optionally restarting it first.
 /// # Errors
 /// Returns an error if stopping, startup, or serving fails.
 pub async fn open(restart: bool) -> Result<()> {
+  open_local(restart, LocalMode::Reuse).await
+}
+
+/// Start the local app and explicitly open a browser tab.
+/// # Errors
+/// Returns an error if stopping, startup, or serving fails.
+pub async fn open_with_browser(restart: bool) -> Result<()> {
+  open_local(restart, LocalMode::OpenBrowser).await
+}
+
+enum LocalMode {
+  Reuse,
+  OpenBrowser,
+}
+
+async fn open_local(restart: bool, mode: LocalMode) -> Result<()> {
   let paths = resolve()?;
   if restart {
     stop_with_paths(&paths).await?;
   }
-  run_with_paths(paths, true).await
+  run_with_paths(paths, Some(mode)).await
 }
 
 async fn stop_with_paths(paths: &Paths) -> Result<()> {
@@ -49,7 +65,7 @@ async fn stop_with_paths(paths: &Paths) -> Result<()> {
   stop_legacy(&paths.run_dir).await
 }
 
-async fn run_with_paths(paths: Paths, open_browser: bool) -> Result<()> {
+async fn run_with_paths(paths: Paths, local_mode: Option<LocalMode>) -> Result<()> {
   let Paths {
     root,
     run_dir,
@@ -119,10 +135,10 @@ async fn run_with_paths(paths: Paths, open_browser: bool) -> Result<()> {
     Err(error)
   } else {
     let local = async {
-      if !open_browser {
-        return pending().await;
+      match local_mode {
+        Some(mode) => serve_desktop(root, &run_dir, url.clone(), mode).await,
+        None => pending().await,
       }
-      serve_desktop(root, url.clone()).await
     };
     select! {
       result = serve_on(listener, url.clone()) => result.map_err(Into::into),
@@ -159,16 +175,34 @@ async fn finish_notes(owned: Option<Child>, notes_registry: &Path, notes_identit
   }
 }
 
-async fn serve_desktop(root: PathBuf, notes_url: Option<String>) -> Result<()> {
-  let credentials = local_web::Credentials::new()?;
-  let listener = TcpListener::bind((credentials.address(), 0)).await?;
+async fn serve_desktop(root: PathBuf, run_dir: &Path, notes_url: Option<String>, mode: LocalMode) -> Result<()> {
+  let DesktopSession {
+    listener,
+    credentials,
+    opened,
+  } = DesktopSession::bind(&root, run_dir).await?;
   let address = listener.local_addr()?;
+  println!("Local Source of Truth (Vault Search): http://{address}/");
+  let vault = Arc::new(VaultService::new(root));
+  let _ = vault.status().await;
+  let server = local_web::serve_on(listener, notes_url, vault, credentials.clone());
+  if matches!(mode, LocalMode::Reuse) && opened.is_file() {
+    return server.await.map_err(Into::into);
+  }
+
   let url = credentials.open_url(address).ok_or(Error::MissingBrowserLaunchUrl)?;
   let mut desktop = Desktop::open(address.port(), &url)?;
-  let vault = Arc::new(VaultService::new(root));
+  let mark_opened = async {
+    credentials.browser_opened().await;
+    if let Err(error) = write_registry(&opened, "OPENED=1\n") {
+      eprintln!("Could not save browser launch state: {error}");
+    }
+    pending().await
+  };
   select! {
-    result = local_web::serve_on(listener, notes_url, vault, credentials) => result.map_err(Into::into),
+    result = server => result.map_err(Into::into),
     result = desktop.launch_failure() => result,
+    result = mark_opened => result,
   }
 }
 

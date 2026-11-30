@@ -49,6 +49,7 @@ pub mod __internal {
         },
       },
       subtle::ConstantTimeEq,
+      tokio::sync::Notify,
     };
 
     export_module!(crate, internal);

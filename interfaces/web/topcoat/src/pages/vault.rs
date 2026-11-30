@@ -4,6 +4,8 @@ export_module!(pages::vault);
 pub(crate) fn routes() -> Router {
   Router::new()
     .route(ROUTE, get(view).post(refresh))
+    .route(STATUS_ROUTE, get(index_status))
+    .route(STATUS_SCRIPT_ROUTE, get(index_status_script))
     .route(
       ENTRY_ROUTE,
       get(entry_view)
@@ -14,12 +16,31 @@ pub(crate) fn routes() -> Router {
 }
 
 pub const ROUTE_STYLESHEET: &str = "/styles/vault.css";
+const STATUS_ROUTE: &str = "/vault/status";
+const STATUS_SCRIPT_ROUTE: &str = "/vault/status.js";
 
 pub async fn stylesheet() -> impl IntoResponse {
   (
     [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
     vault_search_content::STYLESHEET,
   )
+}
+
+async fn index_status_script() -> impl IntoResponse {
+  (
+    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+    vault_search_content::STATUS_SCRIPT,
+  )
+}
+
+async fn index_status(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Response {
+  let status = vault.status().await;
+  if matches!(status.phase, VaultPhase::SettingUp | VaultPhase::Refreshing) {
+    return StatusCode::NO_CONTENT.into_response();
+  }
+  let context = Cx::default();
+  let cx = &context;
+  render_document(index_controls(&status, cx), cx, "vault index status").await
 }
 
 async fn view(
@@ -29,7 +50,10 @@ async fn view(
 ) -> Response {
   let status = vault.status().await;
   let query = params.get("q").cloned();
-  let results = match query.as_deref().filter(|query| !query.trim().is_empty()) {
+  let results = match query
+    .as_deref()
+    .filter(|query| !search_waiting(&status) && !query.trim().is_empty())
+  {
     Some(query) => match vault.search(query.to_owned(), 30).await {
       Ok(results) => Some(Ok(results)),
       Err(error) => Some(Err(error)),
@@ -65,14 +89,15 @@ async fn render_search(
 ) -> Response {
   let context = Cx::default();
   let cx = &context;
-  let refresh_seconds = matches!(&status.phase, VaultPhase::SettingUp | VaultPhase::Refreshing).then_some(2);
+  let waiting = search_waiting(&status);
+  let refreshing = status.ready && matches!(status.phase, VaultPhase::Refreshing);
   let document = layout_with_refresh(
     cx,
     TITLE,
     Some(DESCRIPTION),
     ROUTE_STYLESHEET,
     "vault-page",
-    refresh_seconds,
+    waiting.then_some(2),
     view! {
         <div class="vault-shell">
             <header class="vault-header">
@@ -102,23 +127,18 @@ async fn render_search(
                         value=(query.as_str())
                         placeholder=(SEARCH_PLACEHOLDER)
                         aria-label=(LABEL)
-                        autofocus=("")
+                        autofocus=(!waiting)
+                        disabled=(waiting)
                     >
-                    <button class="vault-button" type="submit">(SEARCH_BUTTON)</button>
+                    <button class="vault-button" type="submit" disabled=(waiting)>
+                        (SEARCH_BUTTON)
+                    </button>
                 </form>
-                (status_view(&status, cx))
-                if status.ready || matches!(&status.phase, VaultPhase::Failed) {
-                    <form class="vault-refresh" method="post" action=(ROUTE)>
-                        if status.ready {
-                            <span>(status_caption(&status, cx))</span>
-                        }
-                        <button
-                            type="submit"
-                            disabled=(matches!(&status.phase, VaultPhase::Refreshing))
-                        >
-                            (refresh_label(status.ready))
-                        </button>
-                    </form>
+                <div id="vault-index-status" data-status-url=(STATUS_ROUTE)>
+                    (index_controls(&status, cx))
+                </div>
+                if refreshing {
+                    <script src=(STATUS_SCRIPT_ROUTE) defer=(true)></script>
                 }
                 if let Some(results) = results {
                     (results_view(results, &query, error_title, cx))
@@ -415,12 +435,35 @@ fn editor_content<'a>(cx: &'a Cx, content: &EditorContent<'a>) -> impl View + 'a
 }
 }
 
+const fn search_waiting(status: &VaultStatus) -> bool {
+  !status.ready && matches!(status.phase, VaultPhase::SettingUp | VaultPhase::Refreshing)
+}
+
+fn index_controls<'a>(status: &'a VaultStatus, cx: &'a Cx) -> Child<'a> {
+  Child::new(view! {
+    (status_view(status, cx))
+    if status.ready || matches!(status.phase, VaultPhase::Failed) {
+        <form class="vault-refresh" method="post" action=(ROUTE)>
+            if status.ready {
+                <span>(status_caption(status, cx))</span>
+            }
+            <button
+                type="submit"
+                disabled=(matches!(status.phase, VaultPhase::Refreshing))
+            >
+                (refresh_label(status.ready))
+            </button>
+        </form>
+    }
+})
+}
+
 fn status_view<'a>(status: &'a VaultStatus, cx: &'a Cx) -> Child<'a> {
   match &status.phase {
     VaultPhase::SettingUp if !status.ready => Child::new(view! {
         <section class="vault-status" role="status" aria-live="polite">
             <h2>(SETUP_TITLE)</h2>
-            <p>(SETUP_BODY)</p>
+            <p>(NOT_READY_HINT)</p>
         </section>
     }),
     VaultPhase::SettingUp => Child::new(view! {
@@ -433,6 +476,7 @@ fn status_view<'a>(status: &'a VaultStatus, cx: &'a Cx) -> Child<'a> {
         <section class="vault-status error" role="alert">
             <h2>(FAILED_TITLE)</h2>
             <p>(status.last_error.as_deref().unwrap_or(FAILED_BODY))</p>
+            <p>(WORKING_SEARCH_HINT)</p>
         </section>
     }),
     VaultPhase::Failed => Child::new(view! {
@@ -444,7 +488,7 @@ fn status_view<'a>(status: &'a VaultStatus, cx: &'a Cx) -> Child<'a> {
     VaultPhase::Refreshing if !status.ready => Child::new(view! {
         <section class="vault-status" role="status" aria-live="polite">
             <h2>(SETUP_TITLE)</h2>
-            <p>(SETUP_BODY)</p>
+            <p>(NOT_READY_HINT)</p>
         </section>
     }),
     VaultPhase::Refreshing => Child::new(view! {

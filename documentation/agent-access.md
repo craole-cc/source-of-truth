@@ -42,13 +42,12 @@ permalink behavior. Use a separate disposable writable fixture for write tests.
 
 ## Vault Search in the App
 
-Open the local app and choose **Vault Search**. The first visit prepares a snapshot of the committed `library/` in
-the background. Search also includes new and modified Markdown files from the working copy, so notes added by an agent
-are available before committing. The app reuses one sandboxed MCP session for the active index. Entry views read the
-current working file. Use **Refresh index** after committing changes. The app
-keeps a private mirror and index for each checkout under `$XDG_STATE_HOME/sot/vault/` or `~/.local/state/sot/vault/`.
-Set `SOT_VAULT_STATE_DIR` to use a dedicated directory outside the checkout. Vault Search uses a separate local browser
-session from public Notes.
+Open the local app and choose **Vault Search**. Startup prepares a snapshot of the committed `library/` in the
+background. Search also includes new and modified Markdown files from the working copy, so notes added by an agent are
+available before committing. The app reuses one sandboxed MCP session for the active index. Entry views read the current
+working file. Use **Refresh index** after committing changes. The app keeps a private mirror and index for each checkout
+under `$XDG_STATE_HOME/sot/vault/` or `~/.local/state/sot/vault/`. Set `SOT_VAULT_STATE_DIR` to use a dedicated
+directory outside the checkout. Vault Search uses a separate local browser session from public Notes.
 
 Choose **Edit** on an entry to change its Markdown body. **Save** updates the working file and preserves its
 frontmatter. If the file changed after you opened it, the editor keeps your submitted text and reports the conflict.

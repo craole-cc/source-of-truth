@@ -12,6 +12,7 @@ pub struct Credentials {
   bootstrap: Arc<Mutex<Option<String>>>,
   expires: Instant,
   session: String,
+  opened: Arc<Notify>,
 }
 
 impl Credentials {
@@ -22,15 +23,44 @@ impl Credentials {
   pub fn new() -> StdResult<Self, IOError> {
     let mut host = [0; 3];
     getrandom(&mut host).map_err(|error| IOError::other(error.to_string()))?;
-    // The cookie is scoped by host rather than by port. Give it a per-launch
-    // address in Linux's loopback block, outside the ordinary 127.0.0.* hosts.
+    // Cookies are scoped by host rather than port. Keep the private session on
+    // its own loopback host, outside the ordinary 127.0.0.* addresses.
     let address = Ipv4Addr::new(127, 64 | (host[0] & 63), host[1], host[2]);
+    Self::resume(address, random_token()?)
+  }
+
+  /// Reuse a private host and cookie with a fresh one-use browser bootstrap.
+  ///
+  /// # Errors
+  /// Returns an error if the stored credentials are invalid or random bytes are unavailable.
+  pub fn resume(address: Ipv4Addr, session: String) -> StdResult<Self, IOError> {
+    if !matches!(address.octets(), [127, 64..=127, _, _])
+      || session.len() != 64
+      || !session.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+      return Err(IOError::new(
+        std::io::ErrorKind::InvalidData,
+        "invalid private browser session",
+      ));
+    }
     Ok(Self {
       address,
       bootstrap: Arc::new(Mutex::new(Some(random_token()?))),
       expires: Instant::now() + Duration::from_secs(90),
-      session: random_token()?,
+      session,
+      opened: Arc::new(Notify::new()),
     })
+  }
+
+  /// Cookie value for the owner-only browser session record.
+  #[must_use]
+  pub fn session_token(&self) -> &str {
+    &self.session
+  }
+
+  /// Wait for the browser to redeem its one-use launch URL.
+  pub async fn browser_opened(&self) {
+    self.opened.notified().await;
   }
 
   /// Dedicated loopback address for this launch.
@@ -59,6 +89,7 @@ impl Credentials {
         .is_some_and(|expected| equal_token(expected, token))
     {
       bootstrap.take();
+      self.opened.notify_one();
       return true;
     }
     false

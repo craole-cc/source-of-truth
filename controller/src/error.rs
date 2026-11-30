@@ -34,6 +34,8 @@ pub mod definitions {
     NoAvailableWebPort,
     #[error("could not prepare a browser launch URL")]
     MissingBrowserLaunchUrl,
+    #[error("invalid private browser session record at {}", .0.display())]
+    InvalidDesktopSession(PathBuf),
     #[error("could not start xdg-open for Source of Truth")]
     BrowserOpener(#[source] IOError),
     #[error("could not open Source of Truth in the browser ({0})")]

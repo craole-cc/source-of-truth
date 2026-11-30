@@ -72,22 +72,24 @@ when it is not already set. The configuration crate also exposes the project
 name, environment prefix, and default vault path as generated constants.
 
 Open `Source of Truth.desktop` from the checkout in your Linux file manager, or use `.web` (or `sot-web`). Choose
-**Vault Search** in the browser. The first visit prepares a searchable snapshot of the committed vault. Use
+**Vault Search** in the browser. Startup prepares a searchable snapshot of the committed vault in the background. Use
 **Refresh index** after committing changes. See
 [Agent Access](documentation/agent-access.md#vault-search-in-the-app) for local runtime and storage details.
 
 `cargo run` or `.web --headless` serves the public app at `http://127.0.0.1:4261`. If that port is busy, the launcher
-chooses the next available port and prints its URL. Set `PORT` to require a specific port. Run `.web` again to restart
-and reopen the local app. Use `.web --stop` to stop it, or `.watch` or `.dev` to serve the public app and restart it
-when source files change. By default, the unified application also starts NoteDiscovery for the public notes link and
-stops it when the web server stops. An existing NoteDiscovery instance stays running. Set `SOT_NOTES_URL` to use another
-notes URL, or set it to an empty value to hide the link. The page content and CSS live in `interfaces/web/shared`; the
-Topcoat adapter is in `interfaces/web/topcoat`. The Nix shell supplies the Tailwind CLI used to generate the shared
-Tailwind stylesheet during the adapter build. Outside the Nix shell, the build uses `TAILWIND_CLI` or `tailwindcss` on
-`PATH`; if neither is available, Topcoat downloads its checksum-verified default CLI. The Rust application starts
-NoteDiscovery itself when a notes URL is not provided. The Nix development shell supplies `NOTEDISCOVERY_SRC` and
-`NOTEDISCOVERY_PYTHON`; outside it, set those variables to a NoteDiscovery installation and its Python environment. The
-unified launcher currently accepts loopback `HOST` values for NoteDiscovery.
+chooses the next available port and prints its URL. Set `PORT` to require a specific port. `.web` starts or restarts the
+local app and opens a browser only on first use. An existing tab can reload at the printed Local address after a
+rebuild. Use `.web --browser` to deliberately open another tab, or `.web --stop` to stop the app. `.watch` and `.dev`
+restart the local app when source files change. Use `.watch --headless` to watch the public app. By default, the unified
+application also starts NoteDiscovery for the public notes link and stops it when the web server stops. An existing
+NoteDiscovery instance stays running. Set `SOT_NOTES_URL` to use another notes URL, or set it to an empty value to hide
+the link. The page content and CSS live in `interfaces/web/shared`; the Topcoat adapter is in `interfaces/web/topcoat`.
+The Nix shell supplies the Tailwind CLI used to generate the shared Tailwind stylesheet during the adapter build.
+Outside the Nix shell, the build uses `TAILWIND_CLI` or `tailwindcss` on `PATH`; if neither is available, Topcoat
+downloads its checksum-verified default CLI. The Rust application starts NoteDiscovery itself when a notes URL is not
+provided. The Nix development shell supplies `NOTEDISCOVERY_SRC` and `NOTEDISCOVERY_PYTHON`; outside it, set those
+variables to a NoteDiscovery installation and its Python environment. The unified launcher currently accepts loopback
+`HOST` values for NoteDiscovery.
 
 Other shortcuts include `.run` (`--watch` enables watching), `.fmt`, `.lint`,
 `.fix`, `.clean --cargo`, `.status`, `.init`, and `.dump`. `.dump` prints tracked

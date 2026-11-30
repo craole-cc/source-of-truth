@@ -51,6 +51,13 @@ struct State {
   launcher_validated: bool,
   work_running: bool,
   initial_started: bool,
+  recent_search: Option<IndexedSearch>,
+}
+
+struct IndexedSearch {
+  query: String,
+  limit: usize,
+  results: Vec<VaultSearchResult>,
 }
 
 struct Prepared {
@@ -150,6 +157,7 @@ impl VaultService {
         launcher_validated: false,
         work_running: false,
         initial_started: false,
+        recent_search: None,
       })),
       root,
       state_dir,
@@ -227,6 +235,7 @@ impl VaultService {
     state.status.ready = true;
     state.status.source_commit = Some(commit);
     state.status.last_error = None;
+    state.recent_search = None;
     drop(state);
     drop(active);
     drop(retired);
@@ -361,6 +370,15 @@ impl VaultService {
   }
 
   fn search_index(&self, query: &str, limit: usize) -> Option<(String, Vec<VaultSearchResult>)> {
+    {
+      let state = self.state.lock().ok()?;
+      if let Some(recent) = &state.recent_search
+        && recent.query == query
+        && recent.limit == limit
+      {
+        return Some((state.status.source_commit.clone()?, recent.results.clone()));
+      }
+    }
     let mut active = self.session.try_lock().ok()?;
     let (launcher, commit) = {
       let state = self.state.lock().ok()?;
@@ -387,6 +405,14 @@ impl VaultService {
       .ok();
     if results.is_none() {
       *active = None;
+    } else if let Some(results) = &results
+      && let Ok(mut state) = self.state.lock()
+    {
+      state.recent_search = Some(IndexedSearch {
+        query: query.to_owned(),
+        limit,
+        results: results.clone(),
+      });
     }
     drop(active);
     results.map(|results| (commit, results))

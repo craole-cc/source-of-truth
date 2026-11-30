@@ -100,6 +100,10 @@
 .vault-button:hover {
 	background: #244b35;
 }
+.vault-search-form :disabled {
+	cursor: wait;
+	opacity: 0.6;
+}
 .vault-button:focus-visible,
 .vault-refresh button:focus-visible {
 	outline: 3px solid #91ad81;

@@ -5,7 +5,7 @@ set -eu
 cd "${PRJ_ROOT}"
 case ${1:-} in
 --help)
-  printf '%s\n' 'Usage: .web [--restart | --headless | --stop | --help]'
+  printf '%s\n' 'Usage: .web [--restart | --browser | --headless | --stop | --help]'
   exit 0
   ;;
 --stop)
@@ -16,13 +16,17 @@ case ${1:-} in
   [ "$#" -eq 1 ] || exit 2
   exec cargo run --locked -- --open --restart
   ;;
+--browser)
+  [ "$#" -eq 1 ] || exit 2
+  exec cargo run --locked -- --open --restart --browser
+  ;;
 --headless)
   [ "$#" -eq 1 ] || exit 2
   exec cargo run --locked -- --restart
   ;;
 '') exec cargo run --locked -- --open --restart ;;
 *)
-  printf '%s\n' 'Usage: .web [--restart | --headless | --stop | --help]' >&2
+  printf '%s\n' 'Usage: .web [--restart | --browser | --headless | --stop | --help]' >&2
   exit 2
   ;;
 esac
