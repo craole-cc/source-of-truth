@@ -15,7 +15,7 @@
   lifecycle, vault, and Git helpers. Source `.build/env.sh` or enter the Nix development shell to generate the `.help`
   and project-prefixed shortcuts.
 
-## Phase 1: Canonical Store (complete)
+## Phase 1: Canonical Store (Complete)
 
 Goal: the vault is defined, documented, and enforceable. No UI, no MCP yet.
 
@@ -37,14 +37,20 @@ Goal: the vault is defined, documented, and enforceable. No UI, no MCP yet.
       rules themselves are in "Visibility levels".
 - [x] **README/roadmap reconciliation:** both documents agree with the repository contents and Phase 1 scope.
 
-## Phase 2: Agent Access (current)
+## Phase 2: Agent Access (Current)
 
 - [ ] Verify Basic Memory indexes `library/` correctly (stdio).
-  The first index run reformatted all six example entries, adding permalink fields and stripping final newlines. Until
-  this is resolved, Basic Memory must not have write access to `library/`; use read-only access or a copy.
-- [ ] Document connection for: Cursor, Claude Code, Codex, Hermes, Pi.
-- [ ] Test concurrent writes; document conflict rules.
-- [ ] Document that Basic Memory's index lives outside `library/` (gitignored).
+  Basic Memory 1.0.0 initialized over stdio in an isolated trial, but indexed none of the six read-only examples:
+  it attempted to add canonical permalinks and was denied write access, even with `ensure_frontmatter_on_sync` disabled.
+  All six fixture files remained byte-identical. Use only disposable fixtures for Basic Memory while this is unresolved.
+  See [Agent Access](agent-access.md).
+- [ ] Document and verify connections for Cursor, Claude Code, Codex, Hermes, and Pi.
+  Configuration guidance is documented; individual client connections and live-vault indexing remain unverified.
+- [x] Test concurrent writes within one MCP server session and document conflict rules.
+  Tests used a disposable writable project. Independent server processes remain untested.
+- [ ] Verify a deployable Basic Memory configuration keeps its index and temporary state outside `library/`.
+  The isolated trial placed its configuration, database, and logs outside the fixture; this does not establish every
+  deployment's paths.
 
 ## Phase 3: Human UI
 

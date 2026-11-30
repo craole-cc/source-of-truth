@@ -1,4 +1,4 @@
-# Entry schema
+# Entry Schema
 
 ## Purpose
 
@@ -53,8 +53,9 @@ Every entry has YAML frontmatter. Dates use `YYYY-MM-DD`; timestamps use RFC
 | `internal` | Content for repository users and agents, not public distribution. | Not eligible. |
 | `public` | Content intended for public access; visible to repository users, agents, and web UI users when placed under `library/public/`. | Eligible, subject to lifecycle. |
 
-NoteDiscovery sees `library/public/` only. `library/private/` is never exposed to the web UI. Basic Memory indexes the
-whole tree. Repository access equals full visibility. Only entries marked `public` may be placed under
+NoteDiscovery sees `library/public/` only. `library/private/` is never exposed to the web UI. Basic Memory is intended
+to index the whole tree, but read-only indexing is not yet working; see [Agent Access](agent-access.md). Repository
+access equals full visibility. Only entries marked `public` may be placed under
 `library/public/`. An entry under `library/public/` must have `visibility: public`, and an entry marked
 `visibility: public` that is intended for publication must live under `library/public/`. The validator enforces both
 directions: NoteDiscovery mounts `library/public/`, so a mismatch could expose non-public content or hide public content
@@ -127,4 +128,4 @@ published:
 - Conversation transcripts.
 - Binary blobs.
 - Secrets, including keys, tokens, and credentials.
-- Derived indexes, which live in gitignored `.meta/`.
+- Derived indexes and temporary tool state. Configure these outside `library/`; they are not canonical vault content.
