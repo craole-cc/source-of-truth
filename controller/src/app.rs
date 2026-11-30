@@ -1,64 +1,12 @@
-use {
-  crate::{
-    notes::start_notes,
-    paths::{
-      Paths,
-      resolve,
-    },
-    proc::{
-      command,
-      identity,
-      signal,
-    },
-    registry::{
-      RegistryGuard,
-      read_registry,
-      write_registry,
-    },
-    supervisor::{
-      self,
-      existing_notes,
-      stop_legacy,
-    },
-  },
-  miette::{
-    IntoDiagnostic,
-    Result as MietteResult,
-    miette,
-  },
-  sot_configuration::{
-    prelude::{
-      APP_LOCK_FILE,
-      NOTES_REGISTRY_FILE,
-    },
-    server_port_pinned,
-    server_ports,
-  },
-  sot_macros::export_module,
-  std::{
-    env,
-    fmt::Write,
-    fs,
-    io,
-    net::Ipv4Addr,
-    os::unix::fs::{
-      OpenOptionsExt,
-      PermissionsExt,
-    },
-    path::Path,
-  },
-  tokio::{
-    net::TcpListener,
-    process::Child,
-  },
-};
+use crate::__internal::prelude::*;
+
 export_module!(app);
 
 /// Start the web server and manage its configured notes service until shutdown.
 ///
 /// # Errors
 /// Returns an error if startup, serving, or configuration fails.
-pub async fn run() -> crate::Result<()> {
+pub async fn run() -> Result<()> {
   Ok(run_with_paths(resolve()?).await?)
 }
 
@@ -66,7 +14,7 @@ pub async fn run() -> crate::Result<()> {
 ///
 /// # Errors
 /// Returns an error if the runtime paths cannot be resolved or shutdown fails.
-pub async fn stop() -> crate::Result<()> {
+pub async fn stop() -> Result<()> {
   Ok(stop_with_paths(&resolve()?).await?)
 }
 
@@ -80,7 +28,7 @@ pub fn is_running() -> bool {
 ///
 /// # Errors
 /// Returns an error if shutdown, startup, serving, or configuration fails.
-pub async fn restart() -> crate::Result<()> {
+pub async fn restart() -> Result<()> {
   let paths = resolve()?;
   stop_with_paths(&paths).await?;
   Ok(run_with_paths(paths).await?)
@@ -105,9 +53,9 @@ async fn run_with_paths(paths: Paths) -> MietteResult<()> {
     }
     supervisor::stop(&registry).await?;
   }
-  let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).into_diagnostic()?;
-  let mut sigint = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt()).into_diagnostic()?;
-  let pid = std::process::id();
+  let mut sigterm = tokio_signal(SignalKind::terminate()).into_diagnostic()?;
+  let mut sigint = tokio_signal(SignalKind::interrupt()).into_diagnostic()?;
+  let pid = id();
   let app_identity = identity(pid).ok_or_else(|| miette!("cannot identify app process"))?;
   write_registry(&registry, &format!("PID={pid}\nIDENTITY={app_identity}\n"))?;
   let _registry_guard = RegistryGuard {
@@ -116,16 +64,16 @@ async fn run_with_paths(paths: Paths) -> MietteResult<()> {
   };
   let notes_registry = run_dir.join(NOTES_REGISTRY_FILE);
   let listener = bind_web_listener().await?;
-  let configured = env::var("SOT_NOTES_URL");
+  let configured = var("SOT_NOTES_URL");
   let mut owned = None;
   let url = match configured {
     Ok(url) => (!url.is_empty()).then_some(url),
-    Err(env::VarError::NotPresent) => {
+    Err(VarError::NotPresent) => {
       if let Some(url) = existing_notes(&notes_registry) {
         Some(url)
       } else {
         let shutdown = async {
-          tokio::select! {
+          select! {
             _ = sigterm.recv() => (),
             _ = sigint.recv() => (),
           }
@@ -155,14 +103,14 @@ async fn run_with_paths(paths: Paths) -> MietteResult<()> {
   let outcome = if let Err(error) = published {
     Err(error)
   } else {
-    tokio::select! {
-      result = sot_web_topcoat::serve_on(listener, url) => result.into_diagnostic(),
+    select! {
+      result = serve_on(listener, url) => result.into_diagnostic(),
       _ = sigint.recv() => Ok(()),
       _ = sigterm.recv() => Ok(()),
       result = async {
         match owned.as_mut() {
           Some(child) => child.wait().await,
-          None => std::future::pending().await,
+          None => pending().await,
         }
       } => Err(miette!("NoteDiscovery stopped: {result:?}")),
     }
@@ -176,20 +124,20 @@ async fn run_with_paths(paths: Paths) -> MietteResult<()> {
   if let Some((child_pid, child_identity)) = notes_identity {
     let entry = read_registry(&notes_registry);
     if entry.get("PID") == Some(&child_pid.to_string()) && entry.get("IDENTITY") == Some(&child_identity) {
-      let _ = fs::remove_file(notes_registry);
+      let _ = remove_file(notes_registry);
     }
   }
   outcome
 }
 
-fn lock_application(run_dir: &Path) -> MietteResult<fs::File> {
-  fs::create_dir_all(run_dir).into_diagnostic()?;
-  fs::set_permissions(run_dir, fs::Permissions::from_mode(0o700)).into_diagnostic()?;
+fn lock_application(run_dir: &Path) -> MietteResult<File> {
+  create_dir_all(run_dir).into_diagnostic()?;
+  set_permissions(run_dir, Permissions::from_mode(0o700)).into_diagnostic()?;
   let lock_path = run_dir.join(APP_LOCK_FILE);
   if lock_path.is_symlink() {
     return Err(miette!("refusing symlinked application lock"));
   }
-  let lock = fs::OpenOptions::new()
+  let lock = OpenOptions::new()
     .read(true)
     .write(true)
     .create(true)
@@ -208,7 +156,7 @@ async fn bind_web_listener() -> MietteResult<TcpListener> {
   for port in server_ports().into_diagnostic()? {
     match TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {
       Ok(listener) => return Ok(listener),
-      Err(error) if error.kind() == io::ErrorKind::AddrInUse && !explicit => (),
+      Err(error) if error.kind() == ErrorKind::AddrInUse && !explicit => (),
       Err(error) => return Err(error).into_diagnostic(),
     }
   }

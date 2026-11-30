@@ -11,6 +11,10 @@ pub mod error {
   /// Errors returned while resolving configuration values.
   #[derive(Debug, miette::Diagnostic, thiserror::Error)]
   pub enum Error {
+    /// The workspace root could not be resolved.
+    #[error("could not resolve workspace root")]
+    ResolveWorkspaceRoot(#[source] IOError),
+
     /// The configured server port is not a valid unsigned 16-bit integer.
     #[error("server port must be a valid port number")]
     InvalidServerPort(#[source] ParseIntError),

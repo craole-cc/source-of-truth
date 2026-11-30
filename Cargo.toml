@@ -119,5 +119,8 @@
     state_dir = ".local/state/sot/notediscovery"
 
   [workspace.metadata.runtime]
+    cache_dir = ".cache"
+    run_dir = "run"
+    app_registry = "app.env"
     lock_file = "app.lock"
     notes_registry = "notediscovery.env"

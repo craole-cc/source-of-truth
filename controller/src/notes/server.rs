@@ -1,57 +1,11 @@
-use {
-  super::config::notes_config,
-  crate::{
-    proc::{
-      identity,
-      is_listening,
-    },
-    registry::write_registry,
-  },
-  miette::{
-    Context,
-    IntoDiagnostic,
-    Result,
-    miette,
-  },
-  sot_configuration::{
-    prelude::{
-      DEFAULT_NOTES_PORT,
-      DEFAULT_NOTES_PORT_SPAN,
-      DEFAULT_NOTES_STATE_DIR,
-      NOTES_POLL_INTERVAL_MS,
-      NOTES_STARTUP_TIMEOUT_MS,
-    },
-    public_notes_dir,
-  },
-  std::{
-    env,
-    future::Future,
-    net::{
-      Ipv4Addr,
-      TcpListener as StdListener,
-    },
-    os::unix::process::CommandExt,
-    path::{
-      Path,
-      PathBuf,
-    },
-    process::Stdio,
-    time::Duration,
-  },
-  tokio::{
-    process::{
-      Child,
-      Command,
-    },
-    time::sleep,
-  },
-};
+use crate::__internal::prelude::*;
+
 pub async fn start_notes(
   root: &Path,
   registry: &Path,
   shutdown: impl Future<Output = ()>,
-) -> Result<Option<(String, Child)>> {
-  if let Ok(host) = env::var("HOST")
+) -> MietteResult<Option<(String, Child)>> {
+  if let Ok(host) = var("HOST")
     && host != "127.0.0.1"
     && !host.eq_ignore_ascii_case("localhost")
   {
@@ -60,7 +14,7 @@ pub async fn start_notes(
     ));
   }
   let src = PathBuf::from(
-    env::var_os("NOTEDISCOVERY_SRC")
+    var_os("NOTEDISCOVERY_SRC")
       .ok_or_else(|| miette!("NOTEDISCOVERY_SRC is required; enter the Nix development shell or set SOT_NOTES_URL"))?,
   );
   for dir in ["backend", "frontend", "themes", "locales"] {
@@ -68,10 +22,10 @@ pub async fn start_notes(
       return Err(miette!("NoteDiscovery source is missing {dir}/"));
     }
   }
-  let state = if let Some(state) = env::var_os("SOT_STATE_DIR") {
+  let state = if let Some(state) = var_os("SOT_STATE_DIR") {
     PathBuf::from(state)
   } else {
-    let home = env::var_os("HOME").ok_or_else(|| miette!("HOME is not set"))?;
+    let home = var_os("HOME").ok_or_else(|| miette!("HOME is not set"))?;
     PathBuf::from(home).join(DEFAULT_NOTES_STATE_DIR)
   };
   let last_port = DEFAULT_NOTES_PORT.saturating_add(DEFAULT_NOTES_PORT_SPAN);
@@ -79,8 +33,8 @@ pub async fn start_notes(
     .find(|p| StdListener::bind((Ipv4Addr::LOCALHOST, *p)).is_ok())
     .ok_or_else(|| miette!("no free notes port between {DEFAULT_NOTES_PORT} and {last_port}"))?;
   let (_, environment) = notes_config(root, &state, port)?;
-  let python = env::var_os("NOTEDISCOVERY_PYTHON").unwrap_or_else(|| "python3".into());
-  let mut command = Command::new(python);
+  let python = var_os("NOTEDISCOVERY_PYTHON").unwrap_or_else(|| "python3".into());
+  let mut command = TokioCommand::new(python);
   command
     .current_dir(src)
     .envs(environment)
@@ -105,7 +59,7 @@ pub async fn start_notes(
     .spawn()
     .into_diagnostic()
     .wrap_err("could not start NoteDiscovery")?;
-  let ready = tokio::select! {
+  let ready = select! {
     result = wait_for_notes(&mut child, registry, port) => result.map(|()| true),
     () = shutdown => Ok(false),
   };
@@ -118,10 +72,10 @@ pub async fn start_notes(
   }
 }
 
-async fn wait_for_notes(child: &mut Child, registry: &Path, port: u16) -> Result<()> {
+async fn wait_for_notes(child: &mut Child, registry: &Path, port: u16) -> MietteResult<()> {
   let pid = child.id().ok_or_else(|| miette!("notes process has no PID"))?;
   let child_identity = identity(pid).ok_or_else(|| miette!("cannot identify notes process"))?;
-  let app_pid = std::process::id();
+  let app_pid = id();
   let app_identity = identity(app_pid).ok_or_else(|| miette!("cannot identify app process"))?;
   write_registry(
     registry,

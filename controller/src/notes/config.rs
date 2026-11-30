@@ -1,41 +1,16 @@
-use {
-  miette::{
-    IntoDiagnostic,
-    Result,
-    miette,
-  },
-  serde_json::json,
-  std::{
-    collections::HashMap,
-    env,
-    fmt::Write as _,
-    fs,
-    io::{
-      self,
-      Read,
-      Write,
-    },
-    os::unix::fs::{
-      OpenOptionsExt,
-      PermissionsExt,
-    },
-    path::{
-      Path,
-      PathBuf,
-    },
-  },
-};
-fn private_dir(path: &Path) -> Result<()> {
-  fs::create_dir_all(path).into_diagnostic()?;
-  fs::set_permissions(path, fs::Permissions::from_mode(0o700)).into_diagnostic()?;
+use crate::__internal::prelude::*;
+
+fn private_dir(path: &Path) -> MietteResult<()> {
+  create_dir_all(path).into_diagnostic()?;
+  set_permissions(path, Permissions::from_mode(0o700)).into_diagnostic()?;
   Ok(())
 }
-fn read_settings(path: &Path) -> Result<HashMap<String, String>> {
+fn read_settings(path: &Path) -> MietteResult<HashMap<String, String>> {
   if path.is_symlink() {
     return Err(miette!("refusing symlinked notes environment file"));
   }
   let mut result = HashMap::new();
-  match fs::read_to_string(path) {
+  match read_to_string(path) {
     Ok(text) => {
       for line in text.lines() {
         if let Some((key, value)) = line.split_once('=')
@@ -51,20 +26,20 @@ fn read_settings(path: &Path) -> Result<HashMap<String, String>> {
         }
       }
     }
-    Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+    Err(error) if error.kind() == ErrorKind::NotFound => (),
     Err(error) => return Err(error).into_diagnostic(),
   }
   Ok(result)
 }
 fn setting(settings: &HashMap<String, String>, key: &str) -> Option<String> {
-  env::var(key).ok().or_else(|| settings.get(key).cloned())
+  var(key).ok().or_else(|| settings.get(key).cloned())
 }
 fn enabled(value: &str) -> bool {
   matches!(value.to_ascii_lowercase().as_str(), "1" | "true" | "yes")
 }
-pub(super) fn notes_config(root: &Path, state: &Path, port: u16) -> Result<(PathBuf, HashMap<String, String>)> {
+pub fn notes_config(root: &Path, state: &Path, port: u16) -> MietteResult<(PathBuf, HashMap<String, String>)> {
   let root = root.canonicalize().into_diagnostic()?;
-  let public_dir = sot_configuration::public_notes_dir(&root);
+  let public_dir = public_notes_dir(&root);
   let notes = public_dir.canonicalize().into_diagnostic()?;
   if notes != public_dir {
     return Err(miette!("public notes directory must not be a symlink"));
@@ -86,7 +61,7 @@ pub(super) fn notes_config(root: &Path, state: &Path, port: u16) -> Result<(Path
     value
   } else {
     let mut bytes = [0u8; 32];
-    fs::File::open("/dev/urandom")
+    File::open("/dev/urandom")
       .into_diagnostic()?
       .read_exact(&mut bytes)
       .into_diagnostic()?;
@@ -94,7 +69,7 @@ pub(super) fn notes_config(root: &Path, state: &Path, port: u16) -> Result<(Path
     for byte in bytes {
       write!(secret, "{byte:02x}").into_diagnostic()?;
     }
-    let mut file = fs::OpenOptions::new()
+    let mut file = OpenOptions::new()
       .create(true)
       .append(true)
       .mode(0o600)
@@ -104,7 +79,7 @@ pub(super) fn notes_config(root: &Path, state: &Path, port: u16) -> Result<(Path
     secret
   };
   if env_file.exists() {
-    fs::set_permissions(&env_file, fs::Permissions::from_mode(0o600)).into_diagnostic()?;
+    set_permissions(&env_file, Permissions::from_mode(0o600)).into_diagnostic()?;
   }
   let auth = enabled(&setting(&settings, "AUTHENTICATION_ENABLED").unwrap_or_default());
   let password = setting(&settings, "AUTHENTICATION_PASSWORD").unwrap_or_default();
@@ -120,7 +95,7 @@ pub(super) fn notes_config(root: &Path, state: &Path, port: u16) -> Result<(Path
   if config_file.is_symlink() {
     return Err(miette!("refusing symlinked notes config"));
   }
-  let mut file = fs::OpenOptions::new()
+  let mut file = OpenOptions::new()
     .write(true)
     .create(true)
     .truncate(true)
@@ -128,7 +103,7 @@ pub(super) fn notes_config(root: &Path, state: &Path, port: u16) -> Result<(Path
     .open(&config_file)
     .into_diagnostic()?;
   file.write_all(config.to_string().as_bytes()).into_diagnostic()?;
-  fs::set_permissions(&config_file, fs::Permissions::from_mode(0o600)).into_diagnostic()?;
+  set_permissions(&config_file, Permissions::from_mode(0o600)).into_diagnostic()?;
   let mut environment = HashMap::new();
   environment.insert("AUTHENTICATION_ENABLED".to_owned(), auth.to_string());
   environment.insert("AUTHENTICATION_PASSWORD".to_owned(), password);

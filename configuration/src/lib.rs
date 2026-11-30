@@ -9,9 +9,11 @@ pub use {
     STYLES_DIR,
     TAILWIND_STYLESHEET,
     public_notes_dir,
+    runtime_dir,
     server_port,
     server_port_pinned,
     server_ports,
+    workspace_root,
   },
   error::__internal::prelude::{
     Error,
@@ -29,9 +31,11 @@ pub mod prelude {
       prelude::{
         RESOLVED_TAILWIND_STYLESHEET as CONFIGURATION_RESOLVED_TAILWIND_STYLESHEET,
         resolved_public_notes_dir as configuration_resolved_public_notes_dir,
+        resolved_runtime_dir as configuration_resolved_runtime_dir,
         resolved_server_port as configuration_resolved_server_port,
         resolved_server_port_pinned as configuration_resolved_server_port_pinned,
         resolved_server_ports as configuration_resolved_server_ports,
+        resolved_workspace_root as configuration_resolved_workspace_root,
       },
     },
     error::{
@@ -73,7 +77,10 @@ pub mod __internal {
         io::Error as IOError,
         num::ParseIntError,
         ops::RangeInclusive,
-        path::Path,
+        path::{
+          Path,
+          PathBuf,
+        },
         process::{
           Command,
           exit,

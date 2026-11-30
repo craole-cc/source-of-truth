@@ -87,6 +87,9 @@ fn main() {
       number(metadata, "notes", "poll_interval_ms"),
     ),
     string("DEFAULT_NOTES_STATE_DIR", text(metadata, "notes", "state_dir")),
+    string("DEFAULT_CACHE_DIR", text(metadata, "runtime", "cache_dir")),
+    string("RUN_DIR", text(metadata, "runtime", "run_dir")),
+    string("APP_REGISTRY_FILE", text(metadata, "runtime", "app_registry")),
     string("APP_LOCK_FILE", text(metadata, "runtime", "lock_file")),
     string("NOTES_REGISTRY_FILE", text(metadata, "runtime", "notes_registry")),
   ];

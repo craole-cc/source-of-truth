@@ -1,21 +1,7 @@
-use {
-  crate::proc::identity,
-  miette::{
-    IntoDiagnostic,
-    Result,
-  },
-  std::{
-    collections::HashMap,
-    fs,
-    io,
-    path::{
-      Path,
-      PathBuf,
-    },
-  },
-};
+use crate::__internal::prelude::*;
+
 pub fn read_registry(path: &Path) -> HashMap<String, String> {
-  fs::read_to_string(path)
+  read_to_string(path)
     .unwrap_or_default()
     .lines()
     .filter_map(|line| {
@@ -25,24 +11,20 @@ pub fn read_registry(path: &Path) -> HashMap<String, String> {
     })
     .collect()
 }
-pub fn write_registry(path: &Path, content: &str) -> Result<()> {
-  use std::{
-    io::Write,
-    os::unix::fs::OpenOptionsExt,
-  };
-  let temp = path.with_extension(format!("tmp-{}", std::process::id()));
-  let mut file = fs::OpenOptions::new()
+pub fn write_registry(path: &Path, content: &str) -> MietteResult<()> {
+  let temp = path.with_extension(format!("tmp-{}", id()));
+  let mut file = OpenOptions::new()
     .write(true)
     .create_new(true)
     .mode(0o600)
     .open(&temp)
     .into_diagnostic()?;
-  let result = (|| -> io::Result<()> {
+  let result = (|| -> IOResult<()> {
     file.write_all(content.as_bytes())?;
-    fs::rename(&temp, path)
+    rename(&temp, path)
   })();
   if result.is_err() {
-    let _ = fs::remove_file(&temp);
+    let _ = remove_file(&temp);
   }
   result.into_diagnostic()
 }
@@ -53,7 +35,7 @@ pub struct RegistryGuard {
 impl Drop for RegistryGuard {
   fn drop(&mut self) {
     if matches(&read_registry(&self.path), "PID", "IDENTITY") == Some(self.pid) {
-      let _ = fs::remove_file(&self.path);
+      let _ = remove_file(&self.path);
     }
   }
 }

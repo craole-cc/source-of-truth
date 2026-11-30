@@ -9,7 +9,7 @@ pub mod definitions {
     #[error("controller operation failed")]
     Operation {
       #[source]
-      source: Box<dyn miette::Diagnostic + Send + Sync>,
+      source: Box<dyn Diagnostic + Send + Sync>,
     },
     #[error("could not signal process {pid}")]
     RunSignal {
@@ -21,8 +21,8 @@ pub mod definitions {
     SignalFailed { pid: u32 },
   }
 
-  impl From<miette::Report> for Error {
-    fn from(source: miette::Report) -> Self {
+  impl From<Report> for Error {
+    fn from(source: Report) -> Self {
       Self::Operation { source: source.into() }
     }
   }

@@ -1,14 +1,7 @@
-use std::{
-  fs,
-  net::{
-    Ipv4Addr,
-    SocketAddrV4,
-    TcpStream,
-  },
-  time::Duration,
-};
+use crate::__internal::prelude::*;
+
 pub fn identity(pid: u32) -> Option<String> {
-  if let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) {
+  if let Ok(stat) = read_to_string(format!("/proc/{pid}/stat")) {
     let fields: Vec<_> = stat.rsplit_once(") ")?.1.split_whitespace().collect();
     if fields.first()? == &"Z" {
       return None;
@@ -22,7 +15,7 @@ pub fn identity(pid: u32) -> Option<String> {
   ps_field(pid, "lstart=")
 }
 pub fn ps_field(pid: u32, field: &str) -> Option<String> {
-  let output = std::process::Command::new("ps")
+  let output = Command::new("ps")
     .args(["-o", field, "-p", &pid.to_string()])
     .output()
     .ok()?;
@@ -33,7 +26,7 @@ pub fn ps_field(pid: u32, field: &str) -> Option<String> {
   (!value.is_empty()).then_some(value)
 }
 pub fn command(pid: u32) -> Option<String> {
-  fs::read(format!("/proc/{pid}/cmdline")).map_or_else(
+  read(format!("/proc/{pid}/cmdline")).map_or_else(
     |_| ps_field(pid, "args="),
     |bytes| Some(String::from_utf8_lossy(&bytes).replace('\0', " ").trim_end().to_owned()),
   )
@@ -45,13 +38,13 @@ pub fn is_listening(port: u16) -> bool {
   )
   .is_ok()
 }
-pub fn signal(pid: u32) -> crate::Result<()> {
-  let status = std::process::Command::new("kill")
+pub fn signal(pid: u32) -> Result<()> {
+  let status = Command::new("kill")
     .args(["-TERM", &pid.to_string()])
     .status()
-    .map_err(|source| crate::Error::RunSignal { pid, source })?;
+    .map_err(|source| Error::RunSignal { pid, source })?;
   if !status.success() && identity(pid).is_some() {
-    return Err(crate::Error::SignalFailed { pid });
+    return Err(Error::SignalFailed { pid });
   }
   Ok(())
 }

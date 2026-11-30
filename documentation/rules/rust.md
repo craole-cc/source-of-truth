@@ -1,4 +1,4 @@
-# Rust style
+# Rust Style
 
 Keep crate roots small. `lib.rs` and `main.rs` declare modules, arrange imports and re-exports, and define preludes. Put
 implementation and tests in focused modules. A binary can import its `main` function from its implementation module.
@@ -9,7 +9,7 @@ Give each crate its own `Error` and `Result` types in `error.rs`. Use `thiserror
 diagnostics. Include useful context in error variants and preserve the underlying source when available. Library crates
 re-export their `Error` and `Result` at the crate root.
 
-## Preludes and exports
+## Preludes and Exports
 
 Keep implementations in separate, focused files. Each module defines an `__internal::prelude` for the names used
 within its scope and a `prelude` for descriptive exports consumed by its parent. Re-export the internal prelude at the
@@ -36,7 +36,7 @@ Apply custom affixes at the configured level; retain the contextual original nam
 collisions, and use conditional exports that match the items they refer to. Keep shared implementation imports in the
 crate root's `__internal::prelude`, as described below. Preserve restricted visibility for implementation details.
 
-### Macro support
+### Macro Support
 
 Use the public `sot-macros` entry point for procedural attributes. `#[sot_macros::prelude(...)]` currently handles an
 inline module, and `#[sot_macros::exports(...)]` handles an inline module tree. The latter accepts a root prefix and
@@ -101,12 +101,16 @@ rather than at an arbitrary line count. Name files for what they own.
 Keep functions that implement one operation together, and avoid speculative
 abstractions.
 
+Put workspace defaults, shared environment overrides, and shared path resolution in `configuration`. Keep the operations
+that use those values in their owning crate. For example, `configuration` resolves the runtime directory and defines
+registry filenames. `controller` opens the lock, reads and writes the registries, and manages child processes.
+
 ### Make Imports and Exports Deliberate
 
-Define shared imports and aliases at the crate root, in `__internal::prelude`. This includes imports from the crate,
-workspace crates, dependencies, and `std`: functions, types, traits, macros, and aliases all belong in the same
-central place when used by the crate. Put test-only and platform-specific imports there behind their matching `cfg`.
-Leaf files normally start with:
+Put implementation imports in `crate::__internal::prelude`, including names used by only one implementation module.
+This applies to crate modules, workspace crates, dependencies, and `std`, including functions, types, traits, macros,
+and aliases. When you edit a leaf module, move its implementation imports into the crate-root prelude and start the
+file with this import.
 
 ```rust
 use crate::__internal::prelude::*;
@@ -137,9 +141,10 @@ pub mod __internal {
 
 Group imports and re-exports in `use { ... };` or `pub use { ... };` blocks. Put platform- or feature-gated imports in
 separate statements carrying the matching `#[cfg(...)]`; do not put those attributes inside a grouped import tree.
-A narrowly scoped import at the top of a file is acceptable when it is genuinely local or a shared import would create
-an unwanted dependency. Do not move imports into function bodies or scatter qualified paths merely to avoid the
-crate-root prelude. Importing a name for internal use does not by itself make it part of the crate's public API.
+Keep imports local when moving them to the crate root would require widening private visibility or would create a
+dependency cycle. Module declarations, public re-exports, and macro installation belong in the modules they wire.
+Imports used only in tests and platform-specific imports belong behind the matching `cfg`. During review, check edited
+leaf modules for direct dependency imports, function-local imports, and qualified paths that bypass the prelude.
 
 Define consumer-facing aliases in the relevant public prelude, with the module and crate context described above.
 Re-export the underlying type rather than introducing a wrapper just to rename it. Refer to a module named `core` as
@@ -230,7 +235,7 @@ operations. Explain invariants, side effects, failure behavior, and limitations.
 Comments should explain why, not narrate obvious syntax. Keep documentation
 claims aligned with implemented behavior.
 
-### Test By Concern
+### Test by Concern
 
 Follow `tasks/tests/store/main.rs`: one integration-test target split into
 `create`, `listing`, `validation`, `corruption`, and `concurrency` files with a
