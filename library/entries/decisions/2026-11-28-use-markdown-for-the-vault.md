@@ -12,5 +12,5 @@ tags: [storage, architecture]
 ---
 
 - [decision] Use Markdown with YAML frontmatter for the vault.
-- [decision] Keep the files as the single source of truth and use Git for history.
+- [decision] Keep files as the single source of truth and use Git for history.
 - relates_to [[2026-11-28-source-of-truth]]
