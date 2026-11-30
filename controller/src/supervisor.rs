@@ -39,7 +39,7 @@ pub fn existing_notes(path: &Path) -> Option<String> {
 pub fn is_running(path: &Path) -> bool {
   matches(&read_registry(path), "PID", "IDENTITY").is_some()
 }
-pub async fn stop_legacy(run_dir: &Path) -> MietteResult<()> {
+pub async fn stop_legacy(run_dir: &Path) -> Result<()> {
   let web_path = run_dir.join("web.env");
   if !web_path.exists() {
     return Ok(());
@@ -48,10 +48,9 @@ pub async fn stop_legacy(run_dir: &Path) -> MietteResult<()> {
   if let Some(group) = verified_group(&web) {
     let status = Command::new("kill")
       .args(["-TERM", "--", &format!("-{group}")])
-      .status()
-      .into_diagnostic()?;
+      .status()?;
     if !status.success() && identity(group).is_some() {
-      return Err(miette!("failed to stop previous web server"));
+      return Err(Error::FailedToStopLegacyWeb);
     }
     if let Some(pid) = matches(&web, "PID", "IDENTITY") {
       signal(pid)?;
@@ -63,7 +62,7 @@ pub async fn stop_legacy(run_dir: &Path) -> MietteResult<()> {
       sleep(Duration::from_millis(100)).await;
     }
     if identity(group).is_some() {
-      return Err(miette!("previous web server did not stop"));
+      return Err(Error::LegacyWebDidNotStop);
     }
   }
   let owner_path = run_dir.join("web.env.notes");
@@ -75,10 +74,9 @@ pub async fn stop_legacy(run_dir: &Path) -> MietteResult<()> {
     if let Some(group) = verified_group(&notes) {
       let status = Command::new("kill")
         .args(["-TERM", "--", &format!("-{group}")])
-        .status()
-        .into_diagnostic()?;
+        .status()?;
       if !status.success() && identity(group).is_some() {
-        return Err(miette!("failed to stop previous notes server"));
+        return Err(Error::FailedToStopLegacyNotes);
       }
       if let Some(pid) = matches(&notes, "PID", "IDENTITY") {
         signal(pid)?;
@@ -90,7 +88,7 @@ pub async fn stop_legacy(run_dir: &Path) -> MietteResult<()> {
   let _ = remove_file(web_path);
   Ok(())
 }
-pub async fn stop(path: &Path) -> MietteResult<()> {
+pub async fn stop(path: &Path) -> Result<()> {
   let reg = read_registry(path);
   if let Some(pid) = matches(&reg, "PID", "IDENTITY") {
     signal(pid)?;
@@ -101,7 +99,7 @@ pub async fn stop(path: &Path) -> MietteResult<()> {
       sleep(Duration::from_millis(100)).await;
     }
     if identity(pid).is_some() {
-      return Err(miette!("application did not stop"));
+      return Err(Error::ApplicationDidNotStop);
     }
   }
   if let Some(pid) = matches(&reg, "NOTES_PID", "NOTES_IDENTITY") {
@@ -116,7 +114,7 @@ pub async fn stop(path: &Path) -> MietteResult<()> {
     match remove_file(path) {
       Ok(()) => (),
       Err(error) if error.kind() == ErrorKind::NotFound => (),
-      Err(error) => return Err(error).into_diagnostic(),
+      Err(error) => return Err(error.into()),
     }
   }
   Ok(())

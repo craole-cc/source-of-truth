@@ -5,8 +5,7 @@ pub struct Config {
   pub(super) prefix: syn::LitStr,
   pub(super) merge: bool,
   pub(super) module_aliases: bool,
-  pub(super) discover: bool,
-  pub(super) modules: Vec<Module>,
+  pub(super) overrides: Vec<Module>,
 }
 
 pub(super) struct Module {
@@ -55,29 +54,28 @@ impl Config {
     input.parse::<Token![=]>()?;
     let prefix: syn::LitStr = input.parse()?;
     input.parse::<Token![,]>()?;
-    let mut modules_key: Ident = input.parse()?;
+    let mut overrides_key: Ident = input.parse()?;
     let mut merge = false;
-    if modules_key == "merge" {
+    if overrides_key == "merge" {
       input.parse::<Token![=]>()?;
       let value: syn::LitBool = input.parse()?;
       merge = value.value;
       input.parse::<Token![,]>()?;
-      modules_key = input.parse()?;
+      overrides_key = input.parse()?;
     }
     let mut module_aliases = false;
-    if modules_key == "module_aliases" {
+    if overrides_key == "module_aliases" {
       input.parse::<Token![=]>()?;
       let value: syn::LitBool = input.parse()?;
       module_aliases = value.value;
       input.parse::<Token![,]>()?;
-      modules_key = input.parse()?;
+      overrides_key = input.parse()?;
     }
-    let discover = modules_key == "overrides";
-    if !discover && modules_key != "modules" {
-      return Err(Error::new_spanned(modules_key, "expected overrides or modules"));
+    if overrides_key != "overrides" {
+      return Err(Error::new_spanned(overrides_key, "expected overrides"));
     }
     let body = braced(input)?;
-    let modules = Punctuated::<Module, Token![,]>::parse_terminated(&body)?
+    let overrides = Punctuated::<Module, Token![,]>::parse_terminated(&body)?
       .into_iter()
       .collect();
     if !input.is_empty() {
@@ -88,8 +86,7 @@ impl Config {
       prefix,
       merge,
       module_aliases,
-      discover,
-      modules,
+      overrides,
     })
   }
 }

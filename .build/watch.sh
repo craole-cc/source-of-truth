@@ -24,4 +24,4 @@ exec watchexec --restart --shell=none --stop-signal SIGTERM --stop-timeout 15s \
   --debounce 300ms --exts rs,toml,lock,css,sh \
   --watch controller --watch interfaces --watch configuration --watch macros --watch Cargo.toml --watch Cargo.lock \
   --watch "${PRJ_SCRIPTS}/web.sh" --watch "${PRJ_SCRIPTS}/serve.sh" --watch "${PRJ_SCRIPTS}/notediscovery.sh" \
-  -- "${PRJ_SCRIPTS}/web.sh"
+  -- "${PRJ_SCRIPTS}/web.sh" --headless

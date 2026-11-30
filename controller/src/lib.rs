@@ -5,16 +5,18 @@ sot_macros::export_tree! {
   prefix = "controller",
   merge = true,
   module_aliases = true,
-  modules { app }
+  overrides {}
 }
 
 pub mod app;
+mod desktop;
 pub mod error;
 mod notes;
 mod paths;
 mod proc;
 mod registry;
 mod supervisor;
+mod vault;
 
 pub mod __internal {
   pub mod prelude {
@@ -22,14 +24,12 @@ pub mod __internal {
     export_module!(crate, internal);
     pub(crate) use {
       crate::{
+        desktop::Desktop,
         error::{
           Error,
           Result,
         },
-        notes::{
-          config::notes_config,
-          start_notes,
-        },
+        notes::prelude::*,
         paths::{
           Paths,
           resolve,
@@ -52,17 +52,32 @@ pub mod __internal {
           existing_notes,
           stop_legacy,
         },
+        vault::VaultService,
       },
-      miette::{
-        Context,
-        Diagnostic,
-        IntoDiagnostic,
-        Report,
-        Result as MietteResult,
-        miette,
+      getrandom::getrandom,
+      miette::Result as MietteResult,
+      rustix::fs::{
+        AtFlags,
+        Mode,
+        OFlags,
+        RenameFlags,
+        ResolveFlags,
+        openat,
+        openat2,
+        renameat_with,
+        unlinkat,
       },
-      serde_json::json,
+      serde_json::{
+        self,
+        Value,
+        json,
+      },
+      sha2::{
+        Digest,
+        Sha256,
+      },
       sot_configuration::{
+        Error as ConfigurationError,
         prelude::{
           APP_LOCK_FILE,
           APP_REGISTRY_FILE,
@@ -79,22 +94,46 @@ pub mod __internal {
         server_ports,
         workspace_root,
       },
-      sot_web_topcoat::serve_on,
+      sot_web_shared::prelude::{
+        VaultDraft,
+        VaultEntry,
+        VaultFuture,
+        VaultPhase,
+        VaultSaveError,
+        VaultSearch,
+        VaultSearchResult,
+        VaultStatus,
+      },
+      sot_web_topcoat::{
+        Error as WebError,
+        local as local_web,
+        serve_on,
+      },
       std::{
-        collections::HashMap,
+        collections::{
+          HashMap,
+          HashSet,
+          hash_map::DefaultHasher,
+        },
         env::{
+          self,
           VarError,
+          temp_dir,
           var,
           var_os,
         },
+        ffi::OsString,
         fmt::Write as FmtWrite,
         fs::{
+          self,
+          DirBuilder,
           File,
           OpenOptions,
           Permissions,
           create_dir_all,
           read,
           read_to_string,
+          remove_dir,
           remove_file,
           rename,
           set_permissions,
@@ -103,7 +142,13 @@ pub mod __internal {
           Future,
           pending,
         },
+        hash::{
+          Hash,
+          Hasher,
+        },
         io::{
+          BufRead,
+          BufReader,
           Error as IOError,
           ErrorKind,
           Read,
@@ -117,15 +162,25 @@ pub mod __internal {
           TcpStream,
         },
         path::{
+          Component,
           Path,
           PathBuf,
         },
         process::{
+          Child as ProcessChild,
+          ChildStdin as ProcessChildStdin,
+          ChildStdout as ProcessChildStdout,
           Command,
+          ExitStatus,
           Stdio,
           id,
         },
         result::Result as StdResult,
+        sync::{
+          Arc,
+          Mutex,
+        },
+        thread,
         time::Duration,
       },
       tokio::{
@@ -142,6 +197,7 @@ pub mod __internal {
     pub(crate) use {
       std::os::unix::{
         fs::{
+          DirBuilderExt,
           OpenOptionsExt,
           PermissionsExt,
         },
@@ -163,15 +219,18 @@ pub mod prelude {
   pub use crate::{
     app::{
       is_running,
+      open,
       restart,
       run,
       stop,
     },
     error::{
       Error,
+      Report,
       Result,
       prelude::{
         ControllerErrorError,
+        ControllerErrorReport,
         ControllerErrorResult,
       },
     },

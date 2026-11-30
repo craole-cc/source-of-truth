@@ -1,5 +1,4 @@
 use crate::__internal::prelude::*;
-
 export_module!(app);
 
 /// Start the web server and manage its configured notes service until shutdown.
@@ -7,7 +6,7 @@ export_module!(app);
 /// # Errors
 /// Returns an error if startup, serving, or configuration fails.
 pub async fn run() -> Result<()> {
-  Ok(run_with_paths(resolve()?).await?)
+  run_with_paths(resolve()?, false).await
 }
 
 /// Stop the running application, including any notes process it owns.
@@ -15,7 +14,7 @@ pub async fn run() -> Result<()> {
 /// # Errors
 /// Returns an error if the runtime paths cannot be resolved or shutdown fails.
 pub async fn stop() -> Result<()> {
-  Ok(stop_with_paths(&resolve()?).await?)
+  stop_with_paths(&resolve()?).await
 }
 
 /// Check whether the runtime registry identifies a live application process.
@@ -31,15 +30,26 @@ pub fn is_running() -> bool {
 pub async fn restart() -> Result<()> {
   let paths = resolve()?;
   stop_with_paths(&paths).await?;
-  Ok(run_with_paths(paths).await?)
+  run_with_paths(paths, false).await
 }
 
-async fn stop_with_paths(paths: &Paths) -> MietteResult<()> {
+/// Start the app and open the local browser session, optionally stopping the current app first.
+/// # Errors
+/// Returns an error if stopping, startup, or serving fails.
+pub async fn open(restart: bool) -> Result<()> {
+  let paths = resolve()?;
+  if restart {
+    stop_with_paths(&paths).await?;
+  }
+  run_with_paths(paths, true).await
+}
+
+async fn stop_with_paths(paths: &Paths) -> Result<()> {
   supervisor::stop(&paths.registry).await?;
   stop_legacy(&paths.run_dir).await
 }
 
-async fn run_with_paths(paths: Paths) -> MietteResult<()> {
+async fn run_with_paths(paths: Paths, open_browser: bool) -> Result<()> {
   let Paths {
     root,
     run_dir,
@@ -49,14 +59,14 @@ async fn run_with_paths(paths: Paths) -> MietteResult<()> {
   let _lock = lock_application(&run_dir)?;
   if registry.exists() {
     if supervisor::is_running(&registry) {
-      return Err(miette!("Source of Truth is already running; use --restart"));
+      return Err(Error::AlreadyRunning);
     }
     supervisor::stop(&registry).await?;
   }
-  let mut sigterm = tokio_signal(SignalKind::terminate()).into_diagnostic()?;
-  let mut sigint = tokio_signal(SignalKind::interrupt()).into_diagnostic()?;
+  let mut sigterm = tokio_signal(SignalKind::terminate())?;
+  let mut sigint = tokio_signal(SignalKind::interrupt())?;
   let pid = id();
-  let app_identity = identity(pid).ok_or_else(|| miette!("cannot identify app process"))?;
+  let app_identity = identity(pid).ok_or(Error::CannotIdentifyProcess { process: "app" })?;
   write_registry(&registry, &format!("PID={pid}\nIDENTITY={app_identity}\n"))?;
   let _registry_guard = RegistryGuard {
     path: registry.clone(),
@@ -78,14 +88,19 @@ async fn run_with_paths(paths: Paths) -> MietteResult<()> {
             _ = sigint.recv() => (),
           }
         };
-        let Some((url, child)) = start_notes(&root, &registry, shutdown).await? else {
+        let Some((url, child)) = initialize_notes(&root, &registry, shutdown).await? else {
           return Ok(());
         };
         owned = Some(child);
         Some(url)
       }
     }
-    Err(error) => return Err(error).into_diagnostic(),
+    Err(source) => {
+      return Err(Error::EnvironmentVariable {
+        name: "SOT_NOTES_URL",
+        source,
+      });
+    }
   };
   let notes_identity = owned
     .as_ref()
@@ -103,8 +118,15 @@ async fn run_with_paths(paths: Paths) -> MietteResult<()> {
   let outcome = if let Err(error) = published {
     Err(error)
   } else {
+    let local = async {
+      if !open_browser {
+        return pending().await;
+      }
+      serve_desktop(root, url.clone()).await
+    };
     select! {
-      result = serve_on(listener, url) => result.into_diagnostic(),
+      result = serve_on(listener, url.clone()) => result.map_err(Into::into),
+      result = local => result,
       _ = sigint.recv() => Ok(()),
       _ = sigterm.recv() => Ok(()),
       result = async {
@@ -112,30 +134,50 @@ async fn run_with_paths(paths: Paths) -> MietteResult<()> {
           Some(child) => child.wait().await,
           None => pending().await,
         }
-      } => Err(miette!("NoteDiscovery stopped: {result:?}")),
+      } => match result {
+        Ok(status) => Err(Error::NotesStopped(status)),
+        Err(source) => Err(Error::NotesWait(source)),
+      },
     }
   };
-  if let Some(ref mut child) = owned {
+  finish_notes(owned, &notes_registry, notes_identity).await;
+  outcome
+}
+
+async fn finish_notes(owned: Option<Child>, notes_registry: &Path, notes_identity: Option<(u32, String)>) {
+  if let Some(mut child) = owned {
     if let Some(pid) = child.id() {
       let _ = signal(pid);
     }
     let _ = child.wait().await;
   }
   if let Some((child_pid, child_identity)) = notes_identity {
-    let entry = read_registry(&notes_registry);
+    let entry = read_registry(notes_registry);
     if entry.get("PID") == Some(&child_pid.to_string()) && entry.get("IDENTITY") == Some(&child_identity) {
       let _ = remove_file(notes_registry);
     }
   }
-  outcome
 }
 
-fn lock_application(run_dir: &Path) -> MietteResult<File> {
-  create_dir_all(run_dir).into_diagnostic()?;
-  set_permissions(run_dir, Permissions::from_mode(0o700)).into_diagnostic()?;
+async fn serve_desktop(root: PathBuf, notes_url: Option<String>) -> Result<()> {
+  let credentials = local_web::Credentials::new()?;
+  let listener = TcpListener::bind((credentials.address(), 0)).await?;
+  let address = listener.local_addr()?;
+  let url = credentials.open_url(address).ok_or(Error::MissingBrowserLaunchUrl)?;
+  let mut desktop = Desktop::open(address.port(), &url)?;
+  let vault = Arc::new(VaultService::new(root));
+  select! {
+    result = local_web::serve_on(listener, notes_url, vault, credentials) => result.map_err(Into::into),
+    result = desktop.launch_failure() => result,
+  }
+}
+
+fn lock_application(run_dir: &Path) -> Result<File> {
+  create_dir_all(run_dir)?;
+  set_permissions(run_dir, Permissions::from_mode(0o700))?;
   let lock_path = run_dir.join(APP_LOCK_FILE);
   if lock_path.is_symlink() {
-    return Err(miette!("refusing symlinked application lock"));
+    return Err(Error::SymlinkedApplicationLock);
   }
   let lock = OpenOptions::new()
     .read(true)
@@ -143,24 +185,21 @@ fn lock_application(run_dir: &Path) -> MietteResult<File> {
     .create(true)
     .truncate(false)
     .mode(0o600)
-    .open(lock_path)
-    .into_diagnostic()?;
-  lock
-    .try_lock()
-    .map_err(|_| miette!("Source of Truth is already starting or running"))?;
+    .open(lock_path)?;
+  lock.try_lock().map_err(|_| Error::AlreadyStarting)?;
   Ok(lock)
 }
 
-async fn bind_web_listener() -> MietteResult<TcpListener> {
+async fn bind_web_listener() -> Result<TcpListener> {
   let explicit = server_port_pinned();
-  for port in server_ports().into_diagnostic()? {
+  for port in server_ports()? {
     match TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {
       Ok(listener) => return Ok(listener),
       Err(error) if error.kind() == ErrorKind::AddrInUse && !explicit => (),
-      Err(error) => return Err(error).into_diagnostic(),
+      Err(error) => return Err(error.into()),
     }
   }
-  Err(miette!("no available web port"))
+  Err(Error::NoAvailableWebPort)
 }
 
 fn publish_registries(
@@ -171,16 +210,16 @@ fn publish_registries(
   app_identity: &str,
   notes_identity: Option<&(u32, String)>,
   url: Option<&str>,
-) -> MietteResult<()> {
-  let address = listener.local_addr().into_diagnostic()?;
+) -> Result<()> {
+  let address = listener.local_addr()?;
   let mut record = format!("PID={pid}\nIDENTITY={app_identity}\nURL=http://{address}/\n");
   if let Some((child_pid, child_identity)) = notes_identity {
-    let cmd = command(*child_pid).ok_or_else(|| miette!("cannot read notes command"))?;
-    let notes_url = url.ok_or_else(|| miette!("notes URL missing"))?;
+    let cmd = command(*child_pid).ok_or(Error::CannotReadNotesCommand)?;
+    let notes_url = url.ok_or(Error::MissingNotesUrl)?;
     let port = notes_url
       .trim_end_matches('/')
       .rsplit_once(':')
-      .ok_or_else(|| miette!("invalid notes URL"))?
+      .ok_or(Error::InvalidNotesUrl)?
       .1;
     write_registry(
       notes_registry,
@@ -188,7 +227,8 @@ fn publish_registries(
         "PID={child_pid}\nPORT={port}\nURL={notes_url}\nCOMMAND={cmd}\nIDENTITY={child_identity}\nPGID={child_pid}\nGROUP_COMMAND={cmd}\nGROUP_IDENTITY={child_identity}\n"
       ),
     )?;
-    write!(record, "NOTES_PID={child_pid}\nNOTES_IDENTITY={child_identity}\n").into_diagnostic()?;
+    write!(record, "NOTES_PID={child_pid}\nNOTES_IDENTITY={child_identity}\n")
+      .expect("writing to a string cannot fail");
   }
   write_registry(registry, &record)
 }

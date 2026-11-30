@@ -5,9 +5,10 @@ implementation and tests in focused modules. A binary can import its `main` func
 
 ## Errors
 
-Give each crate its own `Error` and `Result` types in `error.rs`. Use `thiserror` for error definitions and `miette` for
-diagnostics. Include useful context in error variants and preserve the underlying source when available. Library crates
-re-export their `Error` and `Result` at the crate root.
+Give each crate its own `Error` and `Result` types in `error.rs`. Define `Report<T>` beside them when binaries or
+framework adapters need a diagnostic result. Use `thiserror` for error definitions and `miette` for diagnostics.
+Include useful context in error variants and preserve the underlying source when available. Re-export the types at the
+crate root.
 
 ## Preludes and Exports
 
@@ -38,13 +39,11 @@ crate root's `__internal::prelude`, as described below. Preserve restricted visi
 
 ### Macro Support
 
-Use the public `sot-macros` entry point for procedural attributes. `#[sot_macros::prelude(...)]` currently handles an
-inline module, and `#[sot_macros::exports(...)]` handles an inline module tree. The latter accepts a root prefix and
-nested prefix or suffix options. Both allow rustfmt to format the Rust items in their annotated modules.
+Use `#[sot_macros::prelude(...)]` for one inline module. Use `sot_macros::export_tree!` for a hierarchy of native
+modules. Both forms leave ordinary Rust items visible to rustfmt.
 
-Import `use sot_macros::prelude::*;` to bring `export_tree!` and `export_module!` into scope. `export_tree!` provides
-one crate-root configuration for separate native modules. Each participating source file calls `export_module!`
-with its path in the tree, such as
+Import `sot_macros::export_module` through the crate-root internal prelude. Declare `sot_macros::export_tree!` once at
+the crate root. Each participating source file calls `export_module!` with its path in the tree, such as
 `export_module!(content::app)`. The crate-root internal prelude calls `export_module!(crate, internal)`.
 Rust loads the modules through ordinary `mod` declarations. The generator uses the pinned nightly toolchain to track
 the source files and directories it inspects.
@@ -55,7 +54,7 @@ Its `thiserror` enum wraps `syn::Error` in `Error::Macro` so compiler diagnostic
 With `overrides { ... }`, native `pub mod` declarations supply the hierarchy. A module joins the export tree
 through one unconditional, top-level `export_module!(module_path)` hook. Discovery follows participating parents
 and skips modules without a hook. List only changes to the defaults in `overrides`, or use `overrides {}` when
-there are none. The earlier `modules { ... }` form still selects a tree explicitly.
+there are none.
 
 Set `root` to the invoking crate-root file relative to the package manifest, such as `src/lib.rs`, so editors can
 expand the macro without relying on the invocation span. The scanner collects public constants, structs, enums,
@@ -77,8 +76,6 @@ without adding it to the generated hierarchy. A module that owns its preludes ca
 If a module wraps shared content with its own preludes, set `inherit = crate::path::to::content` in the tree
 and use the ordinary `export_module!(module_path)` hook. The hook keeps the inherited exports at the module
 and prelude paths without generating new names for them in the parent.
-Use `export_module!(module_path, compat)` when migrating an older prelude that exposed both original
-and descriptive aliases internally.
 
 Keep the crate root's public re-exports available when moving implementation into modules. Follow the workspace's
 `.rustfmt.toml` for formatting.
@@ -208,10 +205,11 @@ Each crate defines `pub type Result<T> = StdResult<T, Error>;` in `error/core.rs
 beside the enum, so signatures read `Result<T>` and never repeat the error type.
 `__internal::prelude` exposes `Result` and `StdResult`; use `StdResult` on the
 rare function that needs a different error type. The public `prelude` exposes a
-descriptive alias, such as `TaskResult` or `BotResult`. Library code always
-returns the typed `Result`, never `Box<dyn Error>` or `miette::Result`. Binaries
-and framework adapters convert to `miette::Report` at the boundary; do not
-define a `Report` alias, because it would only rename miette's type.
+descriptive alias, such as `TaskResult` or `BotResult`. Library operations
+return the typed `Result`. For binaries and framework adapters, define
+`pub type Report<T> = MietteResult<T>;` beside `Error` and `Result` and convert
+to `Report` at the boundary. Keep diagnostic reports out of library operation
+signatures and use named variants for failures those operations can produce.
 
 ### Preserve Record Integrity
 

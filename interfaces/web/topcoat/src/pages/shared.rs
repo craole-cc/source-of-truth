@@ -15,6 +15,18 @@ pub fn layout<'a>(
   body_class: &'a str,
   child: impl View + 'a,
 ) -> impl View + 'a {
+  layout_with_refresh(cx, title, description, stylesheet, body_class, None, child)
+}
+
+pub fn layout_with_refresh<'a>(
+  cx: &'a Cx,
+  title: &'a str,
+  description: Option<&'a str>,
+  stylesheet: &'a str,
+  body_class: &'a str,
+  refresh_seconds: Option<u16>,
+  child: impl View + 'a,
+) -> impl View + 'a {
   let child = Child::new(child);
   view! {
     <!DOCTYPE html>
@@ -24,6 +36,9 @@ pub fn layout<'a>(
             <meta name="viewport" content="width=device-width, initial-scale=1">
             if let Some(description) = description {
                 <meta name="description" content=(description)>
+            }
+            if let Some(seconds) = refresh_seconds {
+                <meta http-equiv="refresh" content=(seconds.to_string())>
             }
             <title>(title)</title>
             <link rel="stylesheet" href=(ROUTE_STYLESHEET)>

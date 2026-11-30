@@ -1,5 +1,20 @@
 use crate::__internal::prelude::*;
 
+/// Builds the router for the authenticated, local-only browser session.
+///
+/// This router is separate from [`router`], so the public server never exposes
+/// vault routes or receives a vault service.
+pub(crate) fn local_router(notes_url: Option<String>, vault: Arc<dyn VaultSearch>) -> Router {
+  Router::new()
+    .route("/", get(home::local_view))
+    .route(home::ROUTE_HOME_STYLESHEET, get(home::home_stylesheet))
+    .merge(notes::routes())
+    .merge(shared::routes())
+    .merge(vault::routes())
+    .layer(Extension(notes_url))
+    .layer(Extension(vault))
+}
+
 pub fn router(notes_url: Option<String>) -> Router {
   Router::new()
     .merge(home::routes())

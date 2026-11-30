@@ -5,7 +5,7 @@
   license.workspace = true
 
 [dependencies]
-  sot-exports.workspace = true
+  sot-macros.workspace = true
 
 [build-dependencies]
   sot-configuration.workspace = true

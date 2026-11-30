@@ -2,7 +2,6 @@
 #![doc = include_str!("module_definition/README.md")]
 
 mod error;
-mod hierarchy;
 mod module_definition;
 mod tree;
 
@@ -48,7 +47,6 @@ mod __internal {
           canonicalize,
           read_to_string,
         },
-        mem::take,
         path::{
           Path,
           PathBuf,
@@ -87,13 +85,12 @@ use __internal::prelude::*;
 /// Explicit export aliases are used verbatim and are not affected by affixes.
 #[proc_macro_attribute]
 pub fn prelude(attribute: TokenStream, item: TokenStream) -> TokenStream {
-  expand_attribute(attribute, item, |module, options| expand_prelude(&options, module))
-}
-
-/// Generate hierarchical preludes for an inline module tree.
-#[proc_macro_attribute]
-pub fn exports(attribute: TokenStream, item: TokenStream) -> TokenStream {
-  expand_attribute(attribute, item, hierarchy::expand)
+  let result = (|| {
+    let options = syn::parse(attribute)?;
+    let module = syn::parse(item)?;
+    expand_prelude(&options, module)
+  })();
+  error::emit(result)
 }
 
 /// Generate module preludes from one crate-level hierarchy declaration.
@@ -104,17 +101,4 @@ pub fn export_tree(input: TokenStream) -> TokenStream {
       .map_err(Error::from)
       .and_then(tree::expand),
   )
-}
-
-fn expand_attribute(
-  attribute: TokenStream,
-  item: TokenStream,
-  expand: impl FnOnce(ItemMod, Options) -> Result<TokenStream2>,
-) -> TokenStream {
-  let result = (|| {
-    let options = syn::parse(attribute)?;
-    let module = syn::parse(item)?;
-    expand(module, options)
-  })();
-  error::emit(result)
 }

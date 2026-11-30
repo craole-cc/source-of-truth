@@ -1,4 +1,4 @@
-#[sot_exports::prelude(prefix = "home")]
+#[sot_macros::prelude(prefix = "home")]
 pub mod home {
   use super::app;
 

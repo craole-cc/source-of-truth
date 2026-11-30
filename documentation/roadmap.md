@@ -37,20 +37,21 @@ Goal: the vault is defined, documented, and enforceable. No UI, no MCP yet.
       rules themselves are in "Visibility levels".
 - [x] **README/roadmap reconciliation:** both documents agree with the repository contents and Phase 1 scope.
 
-## Phase 2: Agent Access (Current)
+## Phase 2: Agent Access (Complete)
 
-- [ ] Verify Basic Memory indexes `library/` correctly (stdio).
-  Basic Memory 1.0.0 initialized over stdio in an isolated trial, but indexed none of the six read-only examples:
-  it attempted to add canonical permalinks and was denied write access, even with `ensure_frontmatter_on_sync` disabled.
-  All six fixture files remained byte-identical. Use only disposable fixtures for Basic Memory while this is unresolved.
+- [x] Verify Basic Memory indexes a read-only mirror of the committed vault entries over stdio.
+  Direct indexing failed because Basic Memory 1.0.0 attempted to add permalinks. A prepared mirror indexed all six
+  entries into a fresh database. A sandboxed stdio server found all six, and the mirror's checksums stayed unchanged.
   See [Agent Access](agent-access.md).
-- [ ] Document and verify connections for Cursor, Claude Code, Codex, Hermes, and Pi.
-  Configuration guidance is documented; individual client connections and live-vault indexing remain unverified.
+- [x] Verify local MCP connections for Claude Code, Codex, Hermes, and Pi.
+  Codex also retrieved a known entry through a tool call. See [Agent Access](agent-access.md) for each client's result.
+- [x] Verify Cursor can connect to the read-only mirror and list its tools.
+  Cursor CLI listed 12 tools using the generated stdio launcher and a temporary client configuration.
 - [x] Test concurrent writes within one MCP server session and document conflict rules.
   Tests used a disposable writable project. Independent server processes remain untested.
-- [ ] Verify a deployable Basic Memory configuration keeps its index and temporary state outside `library/`.
-  The isolated trial placed its configuration, database, and logs outside the fixture; this does not establish every
-  deployment's paths.
+- [x] Verify the supported Linux mirror workflow keeps the index and temporary state outside `library/`.
+  The helper prepared a fresh snapshot and serving database. The generated launcher returned all six example
+  entries over stdio, and all 12 mirrored Markdown files retained their checksums.
 
 ## Phase 3: Human UI
 

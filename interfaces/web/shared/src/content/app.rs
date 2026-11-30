@@ -1,4 +1,4 @@
-#[sot_exports::prelude(prefix = "app")]
+#[sot_macros::prelude(prefix = "app")]
 pub mod app {
   pub const BRAND: &str = "source of truth";
   pub const TITLE: &str = "Source of Truth";

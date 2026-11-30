@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Source of Truth
+Comment=Open the local Source of Truth app
+Icon=text-x-generic
+Exec=sh -c "cd -- \\"\\$(dirname -- \\"\\$1\\")\\" && export PRJ_ROOT=\\$PWD && exec nix develop --command .build/web.sh" source-of-truth %k
+TryExec=nix
+Terminal=false
+Categories=Office;

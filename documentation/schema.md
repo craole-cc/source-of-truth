@@ -40,7 +40,7 @@ Every entry has YAML frontmatter. Dates use `YYYY-MM-DD`; timestamps use RFC
 | `supersedes` | array of strings | No | IDs of entries this entry replaces. |
 | `superseded_by` | string | No | ID of the entry that replaces this entry. |
 | `expires` | date | No | Date after which the entry expires. |
-| `confidence` | number | No | Inclusive range 0–1; used for agent-inferred entries. |
+| `confidence` | number | No | Inclusive range 0-1; used for agent-inferred entries. |
 | `published` | array of mappings | No | Publication records; each contains `target` (string), `url` (URL string), `published_at` (RFC 3339 timestamp), and `source_version` (full 40-character Git commit hash at publish time). |
 
 ## Visibility
@@ -53,9 +53,10 @@ Every entry has YAML frontmatter. Dates use `YYYY-MM-DD`; timestamps use RFC
 | `internal` | Content for repository users and agents, not public distribution. | Not eligible. |
 | `public` | Content intended for public access; visible to repository users, agents, and web UI users when placed under `library/public/`. | Eligible, subject to lifecycle. |
 
-NoteDiscovery sees `library/public/` only. `library/private/` is never exposed to the web UI. Basic Memory is intended
-to index the whole tree, but read-only indexing is not yet working; see [Agent Access](agent-access.md). Repository
-access equals full visibility. Only entries marked `public` may be placed under
+NoteDiscovery sees `library/public/` only. `library/private/` is never exposed to the web UI. Basic Memory can index a
+prepared, read-only mirror of committed vault content. Its project can include private entries, so restrict client
+access accordingly. See [Agent Access](agent-access.md). Repository access equals full visibility. Only entries marked
+`public` may be placed under
 `library/public/`. An entry under `library/public/` must have `visibility: public`, and an entry marked
 `visibility: public` that is intended for publication must live under `library/public/`. The validator enforces both
 directions: NoteDiscovery mounts `library/public/`, so a mismatch could expose non-public content or hide public content

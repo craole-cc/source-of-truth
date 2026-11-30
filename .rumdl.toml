@@ -13,3 +13,9 @@
 
 [MD025]
   front-matter-title = ""
+
+[MD052]
+  enabled = false
+
+[MD041]
+  enabled = false

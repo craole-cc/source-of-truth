@@ -1,16 +1,10 @@
 use super::__internal::prelude::*;
 
 pub fn expand_prelude(options: &Options, mut module: ItemMod) -> Result<TokenStream2> {
-  if options.root.is_some() {
-    return Err(Error::new_spanned(
-      &module.ident,
-      "`root` is only supported by hierarchical exports",
-    ));
-  }
   let Some((_, items)) = &mut module.content else {
     return Err(Error::new_spanned(
       module,
-      "`#[sot_exports::prelude]` requires an inline module body",
+      "`#[sot_macros::prelude]` requires an inline module body",
     ));
   };
 

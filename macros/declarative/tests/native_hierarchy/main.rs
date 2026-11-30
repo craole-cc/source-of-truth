@@ -3,7 +3,7 @@ use crate::__internal::prelude::export_tree;
 export_tree! {
   root = "tests/native_hierarchy/main.rs",
   prefix = "web",
-  modules { content { app(suffix = "copy") } }
+  overrides { content { app(suffix = "copy") } }
 }
 
 pub mod content;

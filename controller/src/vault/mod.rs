@@ -1,0 +1,11 @@
+const MAX_QUERY_BYTES: usize = 512;
+const MAX_PATH_BYTES: usize = 1024;
+const MAX_RESULTS: usize = 50;
+const MAX_ENTRY_BYTES: usize = 2_000_000;
+
+mod mcp;
+mod service;
+mod snapshot;
+mod working;
+
+pub use service::VaultService;

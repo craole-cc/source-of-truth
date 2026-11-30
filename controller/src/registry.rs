@@ -11,14 +11,13 @@ pub fn read_registry(path: &Path) -> HashMap<String, String> {
     })
     .collect()
 }
-pub fn write_registry(path: &Path, content: &str) -> MietteResult<()> {
+pub fn write_registry(path: &Path, content: &str) -> Result<()> {
   let temp = path.with_extension(format!("tmp-{}", id()));
   let mut file = OpenOptions::new()
     .write(true)
     .create_new(true)
     .mode(0o600)
-    .open(&temp)
-    .into_diagnostic()?;
+    .open(&temp)?;
   let result = (|| -> IOResult<()> {
     file.write_all(content.as_bytes())?;
     rename(&temp, path)
@@ -26,7 +25,7 @@ pub fn write_registry(path: &Path, content: &str) -> MietteResult<()> {
   if result.is_err() {
     let _ = remove_file(&temp);
   }
-  result.into_diagnostic()
+  result.map_err(Into::into)
 }
 pub struct RegistryGuard {
   pub path: PathBuf,

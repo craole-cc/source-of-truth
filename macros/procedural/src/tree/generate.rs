@@ -50,11 +50,7 @@ pub fn expand(config: Config) -> Result<TokenStream2> {
     .map_err(|error| Error::new(Span2::call_site(), format!("cannot read crate root: {error}")))?;
   let root_file = syn::parse_file(&root_source)
     .map_err(|error| Error::new(Span2::call_site(), format!("cannot parse crate root: {error}")))?;
-  let modules = if config.discover {
-    scan::discover(&root_file, directory, &[], config.modules)?
-  } else {
-    config.modules
-  };
+  let modules = scan::discover(&root_file, directory, &[], config.overrides)?;
   let mut arms = Vec::new();
   let mut keys = std::collections::HashSet::new();
   let mut root_exports = Vec::new();
@@ -63,7 +59,6 @@ pub fn expand(config: Config) -> Result<TokenStream2> {
     ..Options::default()
   };
   for module in &modules {
-    scan::declaration(&root_file, module)?;
     let child = module.name.clone();
     for definition in node(module, directory, &mut Vec::new(), &mut arms, &mut keys)? {
       let alias = definition.alias.clone();
@@ -138,7 +133,6 @@ fn node(
   path.push(module.name.clone());
   let child_dir = directory.join(module.name.unraw().to_string());
   for child in &module.children {
-    scan::declaration(&file, child)?;
     let ident = &child.name;
     for definition in node(child, &child_dir, path, arms, keys)? {
       let alias = definition.alias.clone();
@@ -180,16 +174,6 @@ fn node(
     public.push(quote! { pub use #source::prelude::*; });
     quote! { pub use #source::*; }
   });
-  let compatibility: Vec<_> = exports
-    .iter()
-    .filter(|export| export.definition.name != export.definition.alias)
-    .map(|export| {
-      let source = &export.source;
-      let alias = &export.definition.alias;
-      let conditions = &export.definition.conditions;
-      quote! { #(#conditions)* pub use #source as #alias; }
-    })
-    .collect();
   let flatten = if module.children.is_empty() {
     quote! {}
   } else {
@@ -198,12 +182,6 @@ fn node(
   arms.push(quote! {
     (#key, internal) => { #(#internal)* };
     (#key, public) => { #(#public)* };
-    (#key, compat) => {
-      #inherited
-      pub mod __internal { pub mod prelude { #(#internal)* #(#compatibility)* } }
-      pub mod prelude { #(#public)* }
-      #flatten
-    };
     (#key $(, prelude as $alias:ident)?) => {
       #inherited
       pub mod __internal { pub mod prelude { #(#internal)* } }

@@ -7,18 +7,49 @@ sot_macros::export_tree! {
     pages(module_prefix = "web_topcoat") {
       home(inherit = crate::__internal::prelude::home_content),
       notes(inherit = crate::__internal::prelude::notes_content),
+      vault(inherit = crate::__internal::prelude::vault_search_content),
     },
     server(prefix = ""),
   }
 }
 
 pub mod error;
+pub mod local;
 pub mod pages;
 pub mod server;
 
 pub mod __internal {
   pub mod prelude {
-    pub(crate) use sot_macros::export_module;
+    pub(crate) use {
+      crate::server::local_router,
+      axum::{
+        extract::{
+          Request,
+          State,
+        },
+        http::{
+          HeaderMap,
+          HeaderValue,
+          Method,
+        },
+        middleware::{
+          Next,
+          from_fn_with_state,
+        },
+      },
+      getrandom::getrandom,
+      sot_macros::export_module,
+      std::{
+        fmt::Write as FmtWrite,
+        net::SocketAddr,
+        sync::Mutex,
+        time::{
+          Duration,
+          Instant,
+        },
+      },
+      subtle::ConstantTimeEq,
+    };
 
     export_module!(crate, internal);
     pub use {
@@ -26,7 +57,10 @@ pub mod __internal {
         error::__internal::prelude::*,
         pages::{
           __internal::prelude::*,
-          shared::layout,
+          shared::{
+            layout,
+            layout_with_refresh,
+          },
         },
       },
       axum::{
@@ -50,11 +84,13 @@ pub mod __internal {
         *,
       },
       std::{
+        collections::HashMap,
         env::var,
         io::Error as IOError,
         net::Ipv4Addr,
         num::ParseIntError,
         result::Result as StdResult,
+        sync::Arc,
       },
       tokio::net::TcpListener,
       topcoat::{

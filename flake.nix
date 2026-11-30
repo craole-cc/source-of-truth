@@ -61,21 +61,21 @@
         inherit (pkgs) alejandra biome pkg-config rumdl shellcheck shfmt statix tombi treefmt typos uv;
       };
 
-      devShells = rec {
+      devShells = let
         core = pkgs.mkShell {
           packages =
             tools.treefmt.packages
             ++ (with pkgs; [fd uv watchexec])
-            ++ forLinux (with pkgs; [procps util-linux]);
+            ++ forLinux (with pkgs; [bubblewrap procps util-linux xdg-utils]);
         };
         rust = tools.rust.shell;
         default = rust;
-      };
-    in {
-      inherit (tools.treefmt) formatter checks;
-      inherit devShells packages;
+      in {inherit core rust default;};
       apps = {
         notediscovery = tools.notediscovery.app;
       };
+    in {
+      inherit (tools.treefmt) formatter checks;
+      inherit devShells packages apps;
     });
 }

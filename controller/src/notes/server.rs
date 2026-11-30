@@ -1,38 +1,36 @@
 use crate::__internal::prelude::*;
 
-pub async fn start_notes(
+pub async fn initialize(
   root: &Path,
   registry: &Path,
   shutdown: impl Future<Output = ()>,
-) -> MietteResult<Option<(String, Child)>> {
+) -> Result<Option<(String, Child)>> {
   if let Ok(host) = var("HOST")
     && host != "127.0.0.1"
     && !host.eq_ignore_ascii_case("localhost")
   {
-    return Err(miette!(
-      "the unified notes service currently supports only a loopback HOST"
-    ));
+    return Err(Error::NonLoopbackHost);
   }
-  let src = PathBuf::from(
-    var_os("NOTEDISCOVERY_SRC")
-      .ok_or_else(|| miette!("NOTEDISCOVERY_SRC is required; enter the Nix development shell or set SOT_NOTES_URL"))?,
-  );
+  let src = PathBuf::from(var_os("NOTEDISCOVERY_SRC").ok_or(Error::MissingNotesSource)?);
   for dir in ["backend", "frontend", "themes", "locales"] {
     if !src.join(dir).is_dir() {
-      return Err(miette!("NoteDiscovery source is missing {dir}/"));
+      return Err(Error::NotesSourceMissing(dir));
     }
   }
   let state = if let Some(state) = var_os("SOT_STATE_DIR") {
     PathBuf::from(state)
   } else {
-    let home = var_os("HOME").ok_or_else(|| miette!("HOME is not set"))?;
+    let home = var_os("HOME").ok_or(Error::MissingHome)?;
     PathBuf::from(home).join(DEFAULT_NOTES_STATE_DIR)
   };
   let last_port = DEFAULT_NOTES_PORT.saturating_add(DEFAULT_NOTES_PORT_SPAN);
   let port = (DEFAULT_NOTES_PORT..=last_port)
     .find(|p| StdListener::bind((Ipv4Addr::LOCALHOST, *p)).is_ok())
-    .ok_or_else(|| miette!("no free notes port between {DEFAULT_NOTES_PORT} and {last_port}"))?;
-  let (_, environment) = notes_config(root, &state, port)?;
+    .ok_or(Error::NoFreeNotesPort {
+      first: DEFAULT_NOTES_PORT,
+      last: last_port,
+    })?;
+  let (_, environment) = configure_notes(root, &state, port)?;
   let python = var_os("NOTEDISCOVERY_PYTHON").unwrap_or_else(|| "python3".into());
   let mut command = TokioCommand::new(python);
   command
@@ -55,12 +53,12 @@ pub async fn start_notes(
     ]);
   command.kill_on_drop(true);
   command.as_std_mut().process_group(0);
-  let mut child = command
-    .spawn()
-    .into_diagnostic()
-    .wrap_err("could not start NoteDiscovery")?;
+  let mut child = command.spawn().map_err(|source| Error::Io {
+    context: "could not start NoteDiscovery",
+    source,
+  })?;
   let ready = select! {
-    result = wait_for_notes(&mut child, registry, port) => result.map(|()| true),
+    result = wait(&mut child, registry, port) => result.map(|()| true),
     () = shutdown => Ok(false),
   };
   match ready {
@@ -72,25 +70,23 @@ pub async fn start_notes(
   }
 }
 
-async fn wait_for_notes(child: &mut Child, registry: &Path, port: u16) -> MietteResult<()> {
-  let pid = child.id().ok_or_else(|| miette!("notes process has no PID"))?;
-  let child_identity = identity(pid).ok_or_else(|| miette!("cannot identify notes process"))?;
+async fn wait(child: &mut Child, registry: &Path, port: u16) -> Result<()> {
+  let pid = child.id().ok_or(Error::NotesProcessHasNoPid)?;
+  let child_identity = identity(pid).ok_or(Error::CannotIdentifyProcess { process: "notes" })?;
   let app_pid = id();
-  let app_identity = identity(app_pid).ok_or_else(|| miette!("cannot identify app process"))?;
+  let app_identity = identity(app_pid).ok_or(Error::CannotIdentifyProcess { process: "app" })?;
   write_registry(
     registry,
     &format!("PID={app_pid}\nIDENTITY={app_identity}\nNOTES_PID={pid}\nNOTES_IDENTITY={child_identity}\n"),
   )?;
   for _ in 0..NOTES_STARTUP_TIMEOUT_MS.div_ceil(NOTES_POLL_INTERVAL_MS) {
-    if let Some(status) = child.try_wait().into_diagnostic()? {
-      return Err(miette!("NoteDiscovery exited during startup: {status}"));
+    if let Some(status) = child.try_wait()? {
+      return Err(Error::NotesExited(status));
     }
     if is_listening(port) {
       return Ok(());
     }
     sleep(Duration::from_millis(NOTES_POLL_INTERVAL_MS)).await;
   }
-  Err(miette!(
-    "NoteDiscovery did not start within {NOTES_STARTUP_TIMEOUT_MS} ms"
-  ))
+  Err(Error::NotesStartupTimeout(NOTES_STARTUP_TIMEOUT_MS))
 }

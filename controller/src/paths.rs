@@ -5,7 +5,7 @@ pub struct Paths {
   pub run_dir: PathBuf,
   pub registry: PathBuf,
 }
-pub fn resolve() -> MietteResult<Paths> {
+pub fn resolve() -> Result<Paths> {
   let root = workspace_root()?;
   let run_dir = runtime_dir(&root);
   Ok(Paths {

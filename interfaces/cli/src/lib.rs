@@ -1,6 +1,8 @@
 use {
   miette::miette,
   sot_controller::prelude::{
+    Report,
+    controller_app_open,
     controller_app_restart,
     controller_app_run,
     controller_app_stop,
@@ -13,12 +15,19 @@ enum Command {
   Run,
   Stop,
   Restart,
+  Open { restart: bool },
   Help,
 }
 
-fn parse() -> miette::Result<Command> {
-  match args().nth(1).as_deref() {
+fn parse() -> Report<Command> {
+  let mut arguments = args().skip(1);
+  match arguments.next().as_deref() {
     Some("--stop") => Ok(Command::Stop),
+    Some("--open") => match (arguments.next().as_deref(), arguments.next()) {
+      (None, _) => Ok(Command::Open { restart: false }),
+      (Some("--restart"), None) => Ok(Command::Open { restart: true }),
+      _ => Err(miette!("usage: --open [--restart]")),
+    },
     Some("--restart") => Ok(Command::Restart),
     Some("--help" | "-h") => Ok(Command::Help),
     Some(other) => Err(miette!("unknown option: {other}")),
@@ -31,10 +40,10 @@ fn parse() -> miette::Result<Command> {
 /// # Errors
 ///
 /// Returns an error for an unknown argument or a failed lifecycle operation.
-pub async fn main() -> miette::Result<()> {
+pub async fn main() -> Report<()> {
   match parse()? {
     Command::Help => {
-      println!("Usage: cargo run -- [--restart | --stop | --help]");
+      println!("Usage: cargo run -- [--open [--restart] | --restart | --stop | --help]");
     }
     Command::Stop => {
       controller_app_stop().await?;
@@ -42,6 +51,7 @@ pub async fn main() -> miette::Result<()> {
     }
     Command::Run => controller_app_run().await?,
     Command::Restart => controller_app_restart().await?,
+    Command::Open { restart } => controller_app_open(restart).await?,
   }
   Ok(())
 }

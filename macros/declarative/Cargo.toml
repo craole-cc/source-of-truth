@@ -5,7 +5,6 @@
   license.workspace = true
 
 [dependencies]
-  paste.workspace = true
   sot-macros-proc.workspace = true
   tracing.workspace = true
   tracing-subscriber.workspace = true

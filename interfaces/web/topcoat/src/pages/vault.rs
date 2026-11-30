@@ -1,0 +1,546 @@
+use {
+  crate::__internal::prelude::*,
+  sot_web_shared::content::{
+    VaultDraft,
+    VaultSaveError,
+  },
+};
+export_module!(pages::vault);
+
+pub(crate) fn routes() -> Router {
+  Router::new()
+    .route(ROUTE, get(view).post(refresh))
+    .route(
+      ENTRY_ROUTE,
+      get(entry_view)
+        .post(save_entry)
+        .layer(axum::extract::DefaultBodyLimit::max(6 * 1024 * 1024 + 64 * 1024)),
+    )
+    .route(ROUTE_STYLESHEET, get(stylesheet))
+}
+
+pub const ROUTE_STYLESHEET: &str = "/styles/vault.css";
+
+pub async fn stylesheet() -> impl IntoResponse {
+  (
+    [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+    vault_search_content::STYLESHEET,
+  )
+}
+
+async fn view(
+  Extension(notes_url): Extension<Option<String>>,
+  Extension(vault): Extension<Arc<dyn VaultSearch>>,
+  axum::extract::Query(params): axum::extract::Query<HashMap<String, String>>,
+) -> Response {
+  let status = vault.status().await;
+  let query = params.get("q").cloned();
+  let results = match query.as_deref().filter(|query| !query.trim().is_empty()) {
+    Some(query) => match vault.search(query.to_owned(), 30).await {
+      Ok(results) => Some(Ok(results)),
+      Err(error) => Some(Err(error)),
+    },
+    None => None,
+  };
+  render_search(
+    notes_url,
+    status,
+    query.unwrap_or_default(),
+    results,
+    SEARCH_ERROR_TITLE,
+  )
+  .await
+}
+
+async fn refresh(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Response {
+  match vault.refresh().await {
+    Ok(()) => (StatusCode::SEE_OTHER, [(header::LOCATION, ROUTE)]).into_response(),
+    Err(error) => {
+      let status = vault.status().await;
+      render_search(None, status, String::new(), Some(Err(error)), REFRESH_ERROR_TITLE).await
+    }
+  }
+}
+
+async fn render_search(
+  notes_url: Option<String>,
+  status: VaultStatus,
+  query: String,
+  results: Option<StdResult<Vec<VaultSearchResult>, String>>,
+  error_title: &'static str,
+) -> Response {
+  let context = Cx::default();
+  let cx = &context;
+  let refresh_seconds = matches!(&status.phase, VaultPhase::SettingUp | VaultPhase::Refreshing).then_some(2);
+  let document = layout_with_refresh(
+    cx,
+    TITLE,
+    Some(DESCRIPTION),
+    ROUTE_STYLESHEET,
+    "vault-page",
+    refresh_seconds,
+    view! {
+        <div class="vault-shell">
+            <header class="vault-header">
+                <a class="brand vault-brand" href="/" aria-label=(home_content::LABEL)>
+                    <span class="brand-mark" aria-hidden="true">"✳"</span>
+                    <span>(BRAND)</span>
+                </a>
+                <nav class="header-actions" aria-label="Local navigation">
+                    <a href="/">(HOME_LINK)</a>
+                    if notes_url.is_some() {
+                        <a href="/notes">(NOTES_LINK)</a>
+                    }
+                </nav>
+            </header>
+            <main class="vault-main">
+                <h1>(TITLE)</h1>
+                <p class="vault-description">(DESCRIPTION)</p>
+                <form
+                    class="vault-search-form"
+                    method="get"
+                    action=(ROUTE)
+                    role="search"
+                >
+                    <input
+                        type="search"
+                        name="q"
+                        value=(query.as_str())
+                        placeholder=(SEARCH_PLACEHOLDER)
+                        aria-label=(LABEL)
+                        autofocus=("")
+                    >
+                    <button class="vault-button" type="submit">(SEARCH_BUTTON)</button>
+                </form>
+                (status_view(&status, cx))
+                if status.ready || matches!(&status.phase, VaultPhase::Failed) {
+                    <form class="vault-refresh" method="post" action=(ROUTE)>
+                        if status.ready {
+                            <span>(status_caption(&status, cx))</span>
+                        }
+                        <button
+                            type="submit"
+                            disabled=(matches!(&status.phase, VaultPhase::Refreshing))
+                        >
+                            (refresh_label(status.ready))
+                        </button>
+                    </form>
+                }
+                if let Some(results) = results {
+                    (results_view(results, &query, error_title, cx))
+                } else if status.ready && query.trim().is_empty() {
+                    <section class="vault-empty">
+                        <h2>(PROMPT_TITLE)</h2>
+                        <p>(PROMPT_BODY)</p>
+                    </section>
+                }
+            </main>
+        </div>
+    },
+  );
+  render_document(document, cx, "vault search").await
+}
+
+async fn entry_view(
+  Extension(notes_url): Extension<Option<String>>,
+  Extension(vault): Extension<Arc<dyn VaultSearch>>,
+  axum::extract::Query(params): axum::extract::Query<HashMap<String, String>>,
+) -> Response {
+  let path = params.get("path").cloned().unwrap_or_default();
+  let search_query = params.get("q").cloned().unwrap_or_default();
+  if path.is_empty() {
+    return StatusCode::BAD_REQUEST.into_response();
+  }
+  if params.get("edit").is_some_and(|value| value == "1") {
+    return render_editor(
+      notes_url,
+      vault.edit(path.clone()).await,
+      Some(path),
+      search_query,
+      None,
+      StatusCode::OK,
+    )
+    .await;
+  }
+  render_entry(notes_url, vault.read(path).await, search_query, None).await
+}
+
+async fn save_entry(
+  Extension(notes_url): Extension<Option<String>>,
+  Extension(vault): Extension<Arc<dyn VaultSearch>>,
+  axum::extract::Form(form): axum::extract::Form<HashMap<String, String>>,
+) -> Response {
+  let path = form.get("path").cloned().unwrap_or_default();
+  let search_query = form.get("q").cloned().unwrap_or_default();
+  let revision = form.get("revision").cloned().unwrap_or_default();
+  let body = form.get("body").cloned().unwrap_or_default();
+  if path.is_empty() || revision.is_empty() {
+    return StatusCode::BAD_REQUEST.into_response();
+  }
+  match vault.save(path.clone(), revision.clone(), body.clone()).await {
+    Ok(entry) => render_entry(notes_url, Ok(entry), search_query, Some("Changes saved.".to_owned())).await,
+    Err(VaultSaveError::Conflict) => render_editor(
+      notes_url,
+      vault.edit(path.clone()).await,
+      Some(path.clone()),
+      search_query,
+      Some((body, revision.clone(), "This entry changed since you opened it. Your submitted text is preserved below. Copy it before reloading the latest version.".to_owned())),
+      StatusCode::CONFLICT,
+    )
+    .await,
+    Err(VaultSaveError::Failure(error)) => render_editor(
+      notes_url,
+      vault.edit(path.clone()).await,
+      Some(path.clone()),
+      search_query,
+      Some((body, revision, error)),
+      StatusCode::INTERNAL_SERVER_ERROR,
+    )
+    .await,
+  }
+}
+
+async fn render_entry(
+  notes_url: Option<String>,
+  entry: StdResult<VaultEntry, String>,
+  search_query: String,
+  notice: Option<String>,
+) -> Response {
+  let (entry_title, entry_path, entry_markdown, entry_error) = match entry {
+    Ok(entry) => (Some(entry.title), Some(entry.path), Some(entry.content), None),
+    Err(error) => (None, None, None, Some(error)),
+  };
+  let context = Cx::default();
+  let cx = &context;
+  let document = layout(
+    cx,
+    TITLE,
+    Some(DESCRIPTION),
+    ROUTE_STYLESHEET,
+    "vault-page",
+    entry_content(
+      entry_title.as_deref(),
+      entry_path.as_deref(),
+      entry_markdown.as_deref(),
+      entry_error.as_deref(),
+      notice.as_deref(),
+      &search_query,
+      notes_url.is_some(),
+    ),
+  );
+  render_document(document, cx, "vault entry").await
+}
+
+fn entry_content<'a>(
+  title: Option<&'a str>,
+  path: Option<&'a str>,
+  markdown: Option<&'a str>,
+  error: Option<&'a str>,
+  notice: Option<&'a str>,
+  search_query: &'a str,
+  notes_available: bool,
+) -> impl View + 'a {
+  view! {
+    <div class="vault-shell">
+        <header class="vault-header">
+            <a class="brand vault-brand" href="/" aria-label=(home_content::LABEL)>
+                <span class="brand-mark" aria-hidden="true">"✳"</span>
+                <span>(BRAND)</span>
+            </a>
+            <nav class="header-actions" aria-label="Local navigation">
+                <a href="/">(HOME_LINK)</a>
+                if notes_available {
+                    <a href="/notes">(NOTES_LINK)</a>
+                }
+            </nav>
+        </header>
+        <main class="vault-main vault-entry">
+            <a class="vault-back" href=(back_link(search_query))>
+                "← "
+                (BACK_TO_RESULTS)
+            </a>
+            if let (Some(title), Some(path), Some(markdown)) = (title, path, markdown) {
+                <p class="vault-kicker">(SOURCE_LABEL)</p>
+                <h1>(title)</h1>
+                <p class="vault-entry-path">(path)</p>
+                <a class="vault-edit-link" href=(edit_link(path, search_query))>
+                    "Edit entry"
+                </a>
+                <pre class="vault-entry-content">(markdown)</pre>
+            }
+            if let Some(notice) = notice {
+                <p class="vault-notice" role="status">(notice)</p>
+            }
+            if let Some(error) = error {
+                <section class="vault-error" role="alert">
+                    <h2>(ENTRY_ERROR_TITLE)</h2>
+                    <p>(error)</p>
+                </section>
+            }
+        </main>
+    </div>
+}
+}
+
+async fn render_editor(
+  notes_url: Option<String>,
+  draft: StdResult<VaultDraft, String>,
+  fallback_path: Option<String>,
+  search_query: String,
+  submitted: Option<(String, String, String)>,
+  response_status: StatusCode,
+) -> Response {
+  let (title, draft_path, draft_body, draft_revision, load_error) = match draft {
+    Ok(draft) => (
+      Some(draft.title),
+      Some(draft.path),
+      Some(draft.body),
+      Some(draft.revision),
+      None,
+    ),
+    Err(error) => (None, fallback_path, None, None, Some(error)),
+  };
+  let path = draft_path.as_deref();
+  let body = submitted
+    .as_ref()
+    .map(|(body, _, _)| body.as_str())
+    .or(draft_body.as_deref());
+  let revision = submitted
+    .as_ref()
+    .map(|(_, revision, _)| revision.as_str())
+    .or(draft_revision.as_deref());
+  let error = submitted
+    .as_ref()
+    .map(|(_, _, error)| error.as_str())
+    .or(load_error.as_deref());
+  let context = Cx::default();
+  let cx = &context;
+  let document = layout(
+    cx,
+    TITLE,
+    Some(DESCRIPTION),
+    ROUTE_STYLESHEET,
+    "vault-page",
+    editor_content(
+      title.as_deref(),
+      path,
+      body,
+      revision,
+      error,
+      &search_query,
+      notes_url.is_some(),
+    ),
+  );
+  let mut response = render_document(document, cx, "vault editor").await;
+  *response.status_mut() = response_status;
+  response
+}
+
+fn editor_content<'a>(
+  title: Option<&'a str>,
+  path: Option<&'a str>,
+  body: Option<&'a str>,
+  revision: Option<&'a str>,
+  error: Option<&'a str>,
+  search_query: &'a str,
+  notes_available: bool,
+) -> impl View + 'a {
+  view! {
+    <div class="vault-shell">
+        <header class="vault-header">
+            <a class="brand vault-brand" href="/" aria-label=(home_content::LABEL)>
+                <span class="brand-mark" aria-hidden="true">"✳"</span>
+                <span>(BRAND)</span>
+            </a>
+            <nav class="header-actions" aria-label="Local navigation">
+                <a href="/">(HOME_LINK)</a>
+                if notes_available {
+                    <a href="/notes">(NOTES_LINK)</a>
+                }
+            </nav>
+        </header>
+        <main class="vault-main vault-entry">
+            <a class="vault-back" href=(back_link(search_query))>
+                "← "
+                (BACK_TO_RESULTS)
+            </a>
+            <p class="vault-kicker">"LOCAL EDITOR"</p>
+            if let Some(title) = title {
+                <h1>(title)</h1>
+            } else {
+                <h1>"Edit vault entry"</h1>
+            }
+            if let Some(path) = path {
+                <p class="vault-entry-path">(path)</p>
+            }
+            <p class="vault-description">
+                "Edit the Markdown body. Frontmatter and visibility settings are preserved."
+            </p>
+            if let Some(error) = error {
+                <section class="vault-error" role="alert">
+                    <h2>"Changes were not saved"</h2>
+                    <p>(error)</p>
+                    if let Some(path) = path {
+                        <a
+                            class="vault-reload-link"
+                            href=(edit_link(path, search_query))
+                        >
+                            "Discard this draft and load the latest version"
+                        </a>
+                    }
+                </section>
+            }
+            if let (Some(path), Some(body), Some(revision)) = (path, body, revision) {
+                <form class="vault-editor-form" method="post" action=(ENTRY_ROUTE)>
+                    <input type="hidden" name="path" value=(path)>
+                    <input type="hidden" name="q" value=(search_query)>
+                    <input type="hidden" name="revision" value=(revision)>
+                    <label for="vault-body">"Markdown body"</label>
+                    <textarea id="vault-body" name="body" rows="24" spellcheck="false">
+                        "\n"
+                        (body)
+                    </textarea>
+                    <div class="vault-editor-actions">
+                        <a class="vault-cancel" href=(entry_link(path, search_query))>
+                            "Cancel"
+                        </a>
+                        <button class="vault-button" type="submit">
+                            "Save changes"
+                        </button>
+                    </div>
+                </form>
+            }
+        </main>
+    </div>
+}
+}
+
+fn status_view<'a>(status: &'a VaultStatus, cx: &'a Cx) -> Child<'a> {
+  match &status.phase {
+    VaultPhase::SettingUp if !status.ready => Child::new(view! {
+        <section class="vault-status" role="status" aria-live="polite">
+            <h2>(SETUP_TITLE)</h2>
+            <p>(SETUP_BODY)</p>
+        </section>
+    }),
+    VaultPhase::SettingUp => Child::new(view! {
+        <section class="vault-status" role="status" aria-live="polite">
+            <h2>(SETUP_TITLE)</h2>
+            <p>(STALE_LABEL)</p>
+        </section>
+    }),
+    VaultPhase::Failed if !status.ready => Child::new(view! {
+        <section class="vault-status error" role="alert">
+            <h2>(FAILED_TITLE)</h2>
+            <p>(status.last_error.as_deref().unwrap_or(FAILED_BODY))</p>
+        </section>
+    }),
+    VaultPhase::Failed => Child::new(view! {
+        <section class="vault-status error" role="status">
+            <h2>(STALE_LABEL)</h2>
+            <p>(status.last_error.as_deref().unwrap_or(FAILED_BODY))</p>
+        </section>
+    }),
+    VaultPhase::Refreshing if !status.ready => Child::new(view! {
+        <section class="vault-status" role="status" aria-live="polite">
+            <h2>(SETUP_TITLE)</h2>
+            <p>(SETUP_BODY)</p>
+        </section>
+    }),
+    VaultPhase::Refreshing => Child::new(view! {
+        <section class="vault-status" role="status" aria-live="polite">
+            <h2>(REFRESHING_LABEL)</h2>
+            <p>(STALE_LABEL)</p>
+        </section>
+    }),
+    VaultPhase::Ready => Child::new(view! { <p class="vault-status" role="status">(READY_LABEL)</p> }),
+  }
+}
+
+fn status_caption<'a>(status: &'a VaultStatus, cx: &'a Cx) -> Child<'a> {
+  if let Some(commit) = status.source_commit.as_deref() {
+    Child::new(view! {
+        "Index source: "
+        (commit)
+    })
+  } else {
+    Child::new(view! { "Refresh when you want to check for new changes." })
+  }
+}
+
+const fn refresh_label(ready: bool) -> &'static str {
+  if ready { REFRESH_BUTTON } else { RETRY_BUTTON }
+}
+
+fn results_view<'a>(
+  results: StdResult<Vec<VaultSearchResult>, String>,
+  query: &'a str,
+  error_title: &'a str,
+  cx: &'a Cx,
+) -> Child<'a> {
+  match results {
+    Ok(results) if results.is_empty() => Child::new(view! {
+        <section class="vault-empty">
+            <h2>(EMPTY_TITLE)</h2>
+            <p>(EMPTY_BODY)</p>
+        </section>
+    }),
+    Ok(results) => Child::new(view! {
+        <section class="vault-results" aria-live="polite">
+            <h2>
+                (RESULT_COUNT)
+                " · "
+                (results.len())
+            </h2>
+            <div class="vault-result-list">
+                for result in results {
+                    <a class="vault-result" href=(entry_link(&result.path, query))>
+                        <h3>(result.title)</h3>
+                        <p>(result.snippet)</p>
+                        <p class="vault-path">(result.path)</p>
+                    </a>
+                }
+            </div>
+        </section>
+    }),
+    Err(error) => Child::new(view! {
+        <section class="vault-error" role="alert">
+            <h2>(error_title)</h2>
+            <p>(error)</p>
+        </section>
+    }),
+  }
+}
+
+async fn render_document(document: impl View, cx: &Cx, label: &str) -> Response {
+  match document.single().await {
+    Ok(page) => Html(page.render(cx)).into_response(),
+    Err(error) => {
+      eprintln!("{label} rendering failed: {error}");
+      StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    }
+  }
+}
+
+fn entry_link(path: &str, query: &str) -> String {
+  let mut serializer = form_urlencoded::Serializer::new(String::new());
+  serializer.append_pair("path", path).append_pair("q", query);
+  let query = serializer.finish();
+  format!("{ENTRY_ROUTE}?{query}")
+}
+
+fn edit_link(path: &str, query: &str) -> String {
+  let mut serializer = form_urlencoded::Serializer::new(String::new());
+  serializer
+    .append_pair("path", path)
+    .append_pair("q", query)
+    .append_pair("edit", "1");
+  format!("{ENTRY_ROUTE}?{}", serializer.finish())
+}
+
+fn back_link(query: &str) -> String {
+  let mut serializer = form_urlencoded::Serializer::new(String::new());
+  serializer.append_pair("q", query);
+  let query = serializer.finish();
+  format!("{ROUTE}?{query}")
+}

@@ -1,8 +1,8 @@
 # Agent Access
 
-This document records the verified Basic Memory indexing trial, safe fixture-only connection examples, vault visibility,
-and observed write conflicts. Basic Memory 1.0.0 did not index a read-only fixture successfully. Do not point a
-write-capable Basic Memory server at the canonical `library/` tree.
+This document records the Basic Memory indexing trials, fixture-only client examples, vault visibility, and observed
+write conflicts. Serve Agent Access from a prepared, read-only mirror. Keep the canonical `library/` tree outside the
+Basic Memory project.
 
 ## Read-Only Indexing Trial
 
@@ -27,10 +27,68 @@ An empty scratch project was also tested for diagnosis. The sandbox blocked its 
 temporary timer shim in `/tmp/sot-loop-probe` was used to continue diagnosis. That shim is diagnostic evidence only and
 is not a production recommendation.
 
-Until Basic Memory can index without changing canonical Markdown files, keep its process away from the live vault. Use a
-disposable, writable copy for experiments. Keep Basic Memory's configuration, index, cache, and process home in separate
-directories outside that copy. Compare the copy with its source before and after indexing; write tests intentionally
-change their synthetic entries.
+## Read-Only Mirror Verification
+
+Basic Memory writes a canonical permalink when an entry lacks one. To preserve the source Markdown, prepare a disposable
+mirror while it is writable, then give the prepared copy to a separate read-only server. The six original entries were
+exported from Git and indexed in a writable mirror first. Basic Memory 1.0.0 added its permalinks to the copy. A second
+configuration then indexed that mirror from an empty database with the same project name and read-only file permissions.
+The second index reported six indexed entries and zero failures. A stdio client found all six, and checksums confirmed
+the prepared mirror's files were unchanged. Configuration, databases, caches, temporary files, and process homes for the
+trial lived outside the mirror. The canonical vault did not change.
+
+The [Basic Memory configuration reference](https://docs.basicmemory.com/reference/configuration) documents the required
+permalink behavior. Use a separate disposable writable fixture for write tests.
+
+## Vault Search in the App
+
+Open the local app and choose **Vault Search**. The first visit prepares a snapshot of the committed `library/` in
+the background. Search also includes new and modified Markdown files from the working copy, so notes added by an agent
+are available before committing. The app reuses one sandboxed MCP session for the active index. Entry views read the
+current working file. Use **Refresh index** after committing changes. The app
+keeps a private mirror and index for each checkout under `$XDG_STATE_HOME/sot/vault/` or `~/.local/state/sot/vault/`.
+Set `SOT_VAULT_STATE_DIR` to use a dedicated directory outside the checkout. Vault Search uses a separate local browser
+session from public Notes.
+
+Choose **Edit** on an entry to change its Markdown body. **Save** updates the working file and preserves its
+frontmatter. If the file changed after you opened it, the editor keeps your submitted text and reports the conflict.
+
+The local app uses `xdg-open` on Linux. Vault Search needs Git, Bubblewrap, and an installed Basic Memory executable.
+The app can resolve `basic-memory` from `PATH` or `~/.local/bin`, and `SOT_BASIC_MEMORY` can provide an absolute path.
+The first build may download the embedding model. Set `SOT_MODEL_CACHE_SEED` to an existing model cache to prepare
+the mirror offline.
+
+### Browser verification
+
+Chromium opened Vault Search with an empty state directory, prepared the mirror automatically, and opened “Markdown is
+plain text” from `entries/facts/2026-11-28-markdown-is-plain-text.md`. An unmatched query showed the empty state.
+Refresh returned to ready, and restarting the app reused the same snapshot. A missing Basic Memory executable showed a
+setup failure. **Try setup again** recovered once the executable was available.
+
+Public Notes loaded its NoteDiscovery iframe. Public and unauthenticated requests for vault search and entry bodies
+returned 404. The sandbox rejected a synthetic write with a read-only filesystem error, and all 12 mirrored Markdown
+checksums stayed unchanged. Every tracked vault file in the checkout used for the browser test retained its original
+checksum.
+
+## Prepare a Read-Only Mirror
+
+Run the helper on Linux with Bubblewrap, Git, and an installed Basic Memory executable. Choose an existing, private
+output directory outside the checkout. The optional third argument seeds FastEmbed from an existing external model
+cache. Without a seed, preparation may download the embedding model.
+
+```sh
+sh .build/agent-mirror.sh /path/to/private/state /path/to/basic-memory /path/to/fastembed-cache
+```
+
+The helper exports `library/` from the current commit and records the commit in `snapshot.commit`. Basic Memory adds
+permalinks to that copy, then builds a separate serving database from the read-only snapshot. The helper prints the
+path to `serve-mcp.sh`. Configure that absolute path as your client's stdio command with an empty argument list. The
+launcher selects the `sot-fixtures` project, hides the checkout, mounts the mirror read-only, and disables networking
+for the Basic Memory process. The database, configuration, homes, caches, and temporary files live outside the mirror.
+
+Run the helper again after committing vault changes to prepare a new snapshot, then point the client to the new
+launcher. Anyone with access to the mirror or its index may read committed private entries. Keep both under your
+control and connect only clients authorized to receive those entries.
 
 ## Fixture-Only Client Connections
 
@@ -179,9 +237,9 @@ show that a particular client successfully connects to this trial's project or t
 
 ## Visibility and Access
 
-Basic Memory is intended to index the whole `library/` tree, including `private/`, internal entries, and `public/`. Any
-Basic Memory client connected to a project that includes this tree may retrieve entries from all three visibility
-levels. Repository access grants access to all vault content; grant repository access accordingly.
+The mirror includes the committed `library/` tree, including `private/`, internal entries, and `public/`. A Basic
+Memory client connected to the mirror may retrieve entries from all three visibility levels. Repository access grants
+access to all vault content. Apply the same access boundary to the mirror and its derived state.
 
 NoteDiscovery mounts `library/public/` only. The web UI must not mount `library/` or the repository root. The schema
 validator enforces that entries in `library/public/` have `visibility: public` and that publication-intended public
@@ -210,6 +268,12 @@ tests on synthetic fixture entries.
 
 ## Phase Status
 
-The read-only trial failed to index the six entries, so successful indexing remains unverified. Client configuration
-formats were checked against their current documentation, but the five client connections were not tested end-to-end.
-Conflict outcomes are limited to the one isolated MCP session described above.
+The helper indexed 12 tracked Markdown files, including six example entries and six public templates.
+The templates logged YAML warnings for their unexpanded placeholders. All six entries were searchable over stdio, all
+12 Markdown checksums matched after serving, and the database and logs were outside the mirror. The canonical vault
+was unchanged.
+
+Codex discovered `bm_search` and retrieved a known entry through its local app server. Claude Code reported a connected
+server. Cursor CLI `mcp list-tools` listed 12 tools through the generated launcher. Hermes and Pi connected and each
+listed 12 tools. These checks used isolated client configurations. Conflict outcomes are limited to the one isolated
+MCP session described above.

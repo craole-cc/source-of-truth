@@ -16,6 +16,14 @@ pub async fn home_stylesheet() -> impl IntoResponse {
 }
 
 pub async fn view(Extension(notes_url): Extension<Option<String>>) -> Response {
+  render(notes_url, false).await
+}
+
+pub(crate) async fn local_view(Extension(notes_url): Extension<Option<String>>) -> Response {
+  render(notes_url, true).await
+}
+
+async fn render(notes_url: Option<String>, private_session: bool) -> Response {
   let context = Cx::default();
   let cx = &context;
   let document = layout(
@@ -45,6 +53,11 @@ pub async fn view(Extension(notes_url): Extension<Option<String>>) -> Response {
                     <a class="button" href="#idea">(ACTION)</a>
                     if notes_url.is_some() {
                         <a class="button ml-3" href="/notes">(NOTES_LINK)</a>
+                    }
+                    if private_session {
+                        <a class="button ml-3" href=(vault_search_content::ROUTE)>
+                            (vault_search_content::TITLE)
+                        </a>
                     }
                     <p class="hero-caption">(HERO_CAPTION)</p>
                 </div>

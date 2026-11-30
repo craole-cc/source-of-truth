@@ -3,14 +3,95 @@ pub mod definitions {
   use crate::__internal::prelude::*;
 
   pub type Result<T> = StdResult<T, Error>;
+  pub type Report<T> = MietteResult<T>;
 
   #[derive(Debug, miette::Diagnostic, thiserror::Error)]
   pub enum Error {
-    #[error("controller operation failed")]
-    Operation {
+    #[error("{context}")]
+    Io {
+      context: &'static str,
       #[source]
-      source: Box<dyn Diagnostic + Send + Sync>,
+      source: IOError,
     },
+    #[error("{context}: {}", path.display())]
+    File {
+      context: &'static str,
+      path: PathBuf,
+      #[source]
+      source: IOError,
+    },
+    #[error(transparent)]
+    Configuration(#[from] ConfigurationError),
+    #[error(transparent)]
+    Web(#[from] WebError),
+    #[error("Source of Truth is already running; use --restart")]
+    AlreadyRunning,
+    #[error("Source of Truth is already starting or running")]
+    AlreadyStarting,
+    #[error("refusing symlinked application lock")]
+    SymlinkedApplicationLock,
+    #[error("no available web port")]
+    NoAvailableWebPort,
+    #[error("could not prepare a browser launch URL")]
+    MissingBrowserLaunchUrl,
+    #[error("could not start xdg-open for Source of Truth")]
+    BrowserOpener(#[source] IOError),
+    #[error("could not open Source of Truth in the browser ({0})")]
+    BrowserLaunchFailed(ExitStatus),
+    #[error("cannot identify {process} process")]
+    CannotIdentifyProcess { process: &'static str },
+    #[error("could not read notes command")]
+    CannotReadNotesCommand,
+    #[error("notes URL missing")]
+    MissingNotesUrl,
+    #[error("invalid notes URL")]
+    InvalidNotesUrl,
+    #[error("refusing symlinked notes environment file")]
+    SymlinkedNotesEnvironment,
+    #[error("public notes directory must not be a symlink")]
+    SymlinkedPublicNotes,
+    #[error("notes state must be outside the repository")]
+    NotesStateInsideRepository,
+    #[error("notes plugins must be outside the repository")]
+    NotesPluginsInsideRepository,
+    #[error("set AUTHENTICATION_PASSWORD before enabling notes authentication")]
+    MissingAuthenticationPassword,
+    #[error("refusing symlinked notes config")]
+    SymlinkedNotesConfig,
+    #[error("the unified notes service currently supports only a loopback HOST")]
+    NonLoopbackHost,
+    #[error("NOTEDISCOVERY_SRC is required; enter the Nix development shell or set SOT_NOTES_URL")]
+    MissingNotesSource,
+    #[error("NoteDiscovery source is missing {0}/")]
+    NotesSourceMissing(&'static str),
+    #[error("HOME is not set")]
+    MissingHome,
+    #[error("no free notes port between {first} and {last}")]
+    NoFreeNotesPort { first: u16, last: u16 },
+    #[error("notes process has no PID")]
+    NotesProcessHasNoPid,
+    #[error("NoteDiscovery did not start within {0} ms")]
+    NotesStartupTimeout(u64),
+    #[error("NoteDiscovery stopped unexpectedly: {0}")]
+    NotesStopped(ExitStatus),
+    #[error("could not wait for NoteDiscovery")]
+    NotesWait(#[source] IOError),
+    #[error("could not read {name} environment variable")]
+    EnvironmentVariable {
+      name: &'static str,
+      #[source]
+      source: VarError,
+    },
+    #[error("failed to stop previous web server")]
+    FailedToStopLegacyWeb,
+    #[error("previous web server did not stop")]
+    LegacyWebDidNotStop,
+    #[error("failed to stop previous notes server")]
+    FailedToStopLegacyNotes,
+    #[error("application did not stop")]
+    ApplicationDidNotStop,
+    #[error("NoteDiscovery exited during startup: {0}")]
+    NotesExited(ExitStatus),
     #[error("could not signal process {pid}")]
     RunSignal {
       pid: u32,
@@ -21,15 +102,29 @@ pub mod definitions {
     SignalFailed { pid: u32 },
   }
 
-  impl From<Report> for Error {
-    fn from(source: Report) -> Self {
-      Self::Operation { source: source.into() }
+  impl Error {
+    pub(crate) fn file(context: &'static str, path: &Path, source: IOError) -> Self {
+      Self::File {
+        context,
+        path: path.to_path_buf(),
+        source,
+      }
+    }
+  }
+
+  impl From<IOError> for Error {
+    fn from(source: IOError) -> Self {
+      Self::Io {
+        context: "controller I/O failed",
+        source,
+      }
     }
   }
 }
 
 pub use definitions::{
   Error,
+  Report,
   Result,
   prelude,
 };

@@ -1,13 +1,14 @@
 use crate::__internal::prelude::*;
 
-fn private_dir(path: &Path) -> MietteResult<()> {
-  create_dir_all(path).into_diagnostic()?;
-  set_permissions(path, Permissions::from_mode(0o700)).into_diagnostic()?;
+fn private_dir(path: &Path) -> Result<()> {
+  create_dir_all(path).map_err(|source| Error::file("could not create private notes directory", path, source))?;
+  set_permissions(path, Permissions::from_mode(0o700))
+    .map_err(|source| Error::file("could not secure private notes directory", path, source))?;
   Ok(())
 }
-fn read_settings(path: &Path) -> MietteResult<HashMap<String, String>> {
+fn read_settings(path: &Path) -> Result<HashMap<String, String>> {
   if path.is_symlink() {
-    return Err(miette!("refusing symlinked notes environment file"));
+    return Err(Error::SymlinkedNotesEnvironment);
   }
   let mut result = HashMap::new();
   match read_to_string(path) {
@@ -27,7 +28,9 @@ fn read_settings(path: &Path) -> MietteResult<HashMap<String, String>> {
       }
     }
     Err(error) if error.kind() == ErrorKind::NotFound => (),
-    Err(error) => return Err(error).into_diagnostic(),
+    Err(source) => {
+      return Err(Error::file("could not read notes environment file", path, source));
+    }
   }
   Ok(result)
 }
@@ -37,63 +40,83 @@ fn setting(settings: &HashMap<String, String>, key: &str) -> Option<String> {
 fn enabled(value: &str) -> bool {
   matches!(value.to_ascii_lowercase().as_str(), "1" | "true" | "yes")
 }
-pub fn notes_config(root: &Path, state: &Path, port: u16) -> MietteResult<(PathBuf, HashMap<String, String>)> {
-  let root = root.canonicalize().into_diagnostic()?;
+
+fn authentication_secret(env_file: &Path, settings: &HashMap<String, String>) -> Result<String> {
+  if let Some(value) = setting(settings, "AUTHENTICATION_SECRET_KEY").filter(|v| !v.is_empty()) {
+    return Ok(value);
+  }
+
+  let mut bytes = [0u8; 32];
+  File::open("/dev/urandom")
+    .and_then(|mut random| random.read_exact(&mut bytes))
+    .map_err(|source| {
+      Error::file(
+        "could not generate notes authentication secret",
+        Path::new("/dev/urandom"),
+        source,
+      )
+    })?;
+  let mut secret = String::with_capacity(bytes.len() * 2);
+  for byte in bytes {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    secret.push(HEX[(byte >> 4) as usize] as char);
+    secret.push(HEX[(byte & 0x0f) as usize] as char);
+  }
+  let mut file = OpenOptions::new()
+    .create(true)
+    .append(true)
+    .mode(0o600)
+    .open(env_file)
+    .map_err(|source| Error::file("could not open notes environment file", env_file, source))?;
+  writeln!(file, "\nAUTHENTICATION_SECRET_KEY={secret}")
+    .map_err(|source| Error::file("could not write notes authentication secret", env_file, source))?;
+  Ok(secret)
+}
+
+pub fn configure(root: &Path, state: &Path, port: u16) -> Result<(PathBuf, HashMap<String, String>)> {
+  let root = root
+    .canonicalize()
+    .map_err(|source| Error::file("could not resolve repository root", root, source))?;
   let public_dir = public_notes_dir(&root);
-  let notes = public_dir.canonicalize().into_diagnostic()?;
+  let notes = public_dir
+    .canonicalize()
+    .map_err(|source| Error::file("could not resolve public notes directory", &public_dir, source))?;
   if notes != public_dir {
-    return Err(miette!("public notes directory must not be a symlink"));
+    return Err(Error::SymlinkedPublicNotes);
   }
   private_dir(state)?;
-  let state = state.canonicalize().into_diagnostic()?;
+  let state = state
+    .canonicalize()
+    .map_err(|source| Error::file("could not resolve notes state directory", state, source))?;
   if state.starts_with(&root) {
-    return Err(miette!("notes state must be outside the repository"));
+    return Err(Error::NotesStateInsideRepository);
   }
   let plugins = state.join("plugins");
   private_dir(&plugins)?;
-  let plugins = plugins.canonicalize().into_diagnostic()?;
+  let plugins = plugins
+    .canonicalize()
+    .map_err(|source| Error::file("could not resolve notes plugins directory", &plugins, source))?;
   if plugins.starts_with(&root) {
-    return Err(miette!("notes plugins must be outside the repository"));
+    return Err(Error::NotesPluginsInsideRepository);
   }
   let env_file = state.join("notediscovery.env");
   let settings = read_settings(&env_file)?;
-  let secret = if let Some(value) = setting(&settings, "AUTHENTICATION_SECRET_KEY").filter(|v| !v.is_empty()) {
-    value
-  } else {
-    let mut bytes = [0u8; 32];
-    File::open("/dev/urandom")
-      .into_diagnostic()?
-      .read_exact(&mut bytes)
-      .into_diagnostic()?;
-    let mut secret = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-      write!(secret, "{byte:02x}").into_diagnostic()?;
-    }
-    let mut file = OpenOptions::new()
-      .create(true)
-      .append(true)
-      .mode(0o600)
-      .open(&env_file)
-      .into_diagnostic()?;
-    writeln!(file, "\nAUTHENTICATION_SECRET_KEY={secret}").into_diagnostic()?;
-    secret
-  };
+  let secret = authentication_secret(&env_file, &settings)?;
   if env_file.exists() {
-    set_permissions(&env_file, Permissions::from_mode(0o600)).into_diagnostic()?;
+    set_permissions(&env_file, Permissions::from_mode(0o600))
+      .map_err(|source| Error::file("could not secure notes environment file", &env_file, source))?;
   }
   let auth = enabled(&setting(&settings, "AUTHENTICATION_ENABLED").unwrap_or_default());
   let password = setting(&settings, "AUTHENTICATION_PASSWORD").unwrap_or_default();
   if auth && password.is_empty() {
-    return Err(miette!(
-      "set AUTHENTICATION_PASSWORD before enabling notes authentication"
-    ));
+    return Err(Error::MissingAuthenticationPassword);
   }
   let mcp = enabled(&setting(&settings, "MCP_ENABLED").unwrap_or_default());
   let origin = format!("http://127.0.0.1:{port}");
   let config = json!({"app":{"name":"NoteDiscovery"}, "server":{"host":"127.0.0.1","port":port,"reload":false,"allowed_origins":[origin],"debug":false,"share_public_origin":""}, "storage":{"notes_dir":notes,"plugins_dir":plugins}, "search":{"enabled":true}, "ui":{"default_theme":"light","autosave_delay_ms":1000}, "authentication":{"enabled":auth,"password":"","secret_key":secret,"session_max_age":604_800,"api_key":""}, "mcp":{"enabled":mcp}});
   let config_file = state.join("config.json");
   if config_file.is_symlink() {
-    return Err(miette!("refusing symlinked notes config"));
+    return Err(Error::SymlinkedNotesConfig);
   }
   let mut file = OpenOptions::new()
     .write(true)
@@ -101,9 +124,12 @@ pub fn notes_config(root: &Path, state: &Path, port: u16) -> MietteResult<(PathB
     .truncate(true)
     .mode(0o600)
     .open(&config_file)
-    .into_diagnostic()?;
-  file.write_all(config.to_string().as_bytes()).into_diagnostic()?;
-  set_permissions(&config_file, Permissions::from_mode(0o600)).into_diagnostic()?;
+    .map_err(|source| Error::file("could not open notes configuration file", &config_file, source))?;
+  file
+    .write_all(config.to_string().as_bytes())
+    .map_err(|source| Error::file("could not write notes configuration file", &config_file, source))?;
+  set_permissions(&config_file, Permissions::from_mode(0o600))
+    .map_err(|source| Error::file("could not secure notes configuration file", &config_file, source))?;
   let mut environment = HashMap::new();
   environment.insert("AUTHENTICATION_ENABLED".to_owned(), auth.to_string());
   environment.insert("AUTHENTICATION_PASSWORD".to_owned(), password);

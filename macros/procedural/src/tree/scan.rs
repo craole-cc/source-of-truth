@@ -80,32 +80,6 @@ fn has_module_hook(file: &syn::File, path: &[Ident]) -> Result<bool> {
   Ok(found)
 }
 
-pub(super) fn declaration(file: &syn::File, module: &Module) -> Result<()> {
-  let declaration = file.items.iter().find_map(|item| match item {
-    Item::Mod(item) if item.ident == module.name => Some(item),
-    _ => None,
-  });
-  let Some(declaration) = declaration else {
-    return Err(Error::new_spanned(
-      &module.name,
-      "expected a public out-of-line module declaration",
-    ));
-  };
-  if !matches!(declaration.vis, Visibility::Public(_)) || declaration.content.is_some() {
-    return Err(Error::new_spanned(
-      declaration,
-      "expected a public out-of-line module declaration",
-    ));
-  }
-  if !has_native_attributes(declaration) {
-    return Err(Error::new_spanned(
-      declaration,
-      "module attributes that can change discovery are not supported",
-    ));
-  }
-  Ok(())
-}
-
 fn has_native_attributes(declaration: &ItemMod) -> bool {
   declaration.attrs.iter().all(|attr| {
     ["doc", "allow", "warn", "deny", "forbid"]
