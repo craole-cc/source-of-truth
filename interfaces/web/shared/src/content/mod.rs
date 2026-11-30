@@ -1,4 +1,4 @@
-use crate::_internal::prelude::*;
+use crate::__internal::prelude::*;
 
 define_modules!(
   prefix(web)

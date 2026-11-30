@@ -7,8 +7,8 @@ test_base=$(mktemp -d)
 test_root="${test_base}/project with spaces"
 mkdir -p "${test_root}/library/public" "${test_root}/.build" "${test_base}/source/backend" "${test_base}/source/frontend" "${test_base}/source/themes" "${test_base}/source/locales" "${test_base}/bin"
 cp "${source_root}/.build/serve.sh" "${source_root}/.build/notediscovery.sh" "${test_root}/.build/"
-cargo build --locked -p sot-app >/dev/null
-app="${CARGO_TARGET_DIR:-${source_root}/target}/debug/sot-app"
+cargo build --locked -p sot-cli >/dev/null
+app="${CARGO_TARGET_DIR:-${source_root}/target}/debug/sot-cli"
 cat >"${test_base}/bin/notes-python" <<'SH'
 #!/bin/sh
 while [ "$#" -gt 0 ]; do

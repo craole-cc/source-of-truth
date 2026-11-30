@@ -1,17 +1,17 @@
 //! Macros for generating consistent module exports and normalized preludes.
 //!
 //! Two primary macros are exported:
-//! - [`define_modules!`]: Declares child modules and populates `_internal::prelude`
-//!   and `prelude` with optional prefix and suffix naming conventions.
-//! - [`define_preludes!`]: Generates normalized constants (`UPPER_CASE`) and types
-//!   (`PascalCase`) inside `_internal::prelude` and `prelude` (with optional affixes).
+//! - [`define_modules!`]: Declares child modules and populates `__internal::prelude` and `prelude` with optional prefix
+//!   and suffix naming conventions.
+//! - [`define_preludes!`]: Generates normalized constants (`UPPER_CASE`) and types (`PascalCase`) inside
+//!   `__internal::prelude` and `prelude` (with optional affixes).
 
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __emit_mod_preludes {
   // No prefix, no suffix
   ((), (), [$($mod_name:ident),*]) => {
-    pub mod _internal {
+    pub mod __internal {
       pub mod prelude {
         $(
           pub use super::super::$mod_name;
@@ -21,14 +21,14 @@ macro_rules! __emit_mod_preludes {
 
     pub mod prelude {
       $(
-        pub use super::_internal::prelude::$mod_name;
+        pub use super::__internal::prelude::$mod_name;
       )*
     }
   };
 
   // Prefix only
   (($prefix:ident), (), [$($mod_name:ident),*]) => {
-    pub mod _internal {
+    pub mod __internal {
       pub mod prelude {
         $(
           pub use super::super::$mod_name;
@@ -38,8 +38,8 @@ macro_rules! __emit_mod_preludes {
 
     pub mod prelude {
       $(
-        ::paste::paste! {
-          pub use super::_internal::prelude::{$mod_name as [<$prefix _ $mod_name>]};
+        $crate::__internal::prelude::paste::paste! {
+          pub use super::__internal::prelude::{$mod_name as [<$prefix _ $mod_name>]};
         }
       )*
     }
@@ -47,10 +47,10 @@ macro_rules! __emit_mod_preludes {
 
   // Suffix only
   ((), ($suffix:ident), [$($mod_name:ident),*]) => {
-    pub mod _internal {
+    pub mod __internal {
       pub mod prelude {
         $(
-          ::paste::paste! {
+          $crate::__internal::prelude::paste::paste! {
             pub use super::super::$mod_name as [<$mod_name _ $suffix>];
           }
         )*
@@ -59,8 +59,8 @@ macro_rules! __emit_mod_preludes {
 
     pub mod prelude {
       $(
-        ::paste::paste! {
-          pub use super::_internal::prelude::{
+        $crate::__internal::prelude::paste::paste! {
+          pub use super::__internal::prelude::{
             [<$mod_name _ $suffix>] as [<$mod_name _ $suffix>]
           };
         }
@@ -70,10 +70,10 @@ macro_rules! __emit_mod_preludes {
 
   // Both prefix and suffix
   (($prefix:ident), ($suffix:ident), [$($mod_name:ident),*]) => {
-    pub mod _internal {
+    pub mod __internal {
       pub mod prelude {
         $(
-          ::paste::paste! {
+          $crate::__internal::prelude::paste::paste! {
             pub use super::super::$mod_name as [<$mod_name _ $suffix>];
           }
         )*
@@ -82,8 +82,8 @@ macro_rules! __emit_mod_preludes {
 
     pub mod prelude {
       $(
-        ::paste::paste! {
-          pub use super::_internal::prelude::{
+        $crate::__internal::prelude::paste::paste! {
+          pub use super::__internal::prelude::{
             [<$mod_name _ $suffix>] as [<$prefix _ $mod_name _ $suffix>]
           };
         }
@@ -103,18 +103,18 @@ macro_rules! __emit_prelude_exports {
     [$($enum_name:ident),*]
   ) => {
     $(
-      ::paste::paste! {
-        pub use super::_internal::prelude::[<$const_name:upper>];
+      $crate::__internal::prelude::paste::paste! {
+        pub use super::__internal::prelude::[<$const_name:upper>];
       }
     )*
     $(
-      ::paste::paste! {
-        pub use super::_internal::prelude::[<$struct_name:camel>];
+      $crate::__internal::prelude::paste::paste! {
+        pub use super::__internal::prelude::[<$struct_name:camel>];
       }
     )*
     $(
-      ::paste::paste! {
-        pub use super::_internal::prelude::[<$enum_name:camel>];
+      $crate::__internal::prelude::paste::paste! {
+        pub use super::__internal::prelude::[<$enum_name:camel>];
       }
     )*
   };
@@ -127,22 +127,22 @@ macro_rules! __emit_prelude_exports {
     [$($enum_name:ident),*]
   ) => {
     $(
-      ::paste::paste! {
-        pub use super::_internal::prelude::{
+      $crate::__internal::prelude::paste::paste! {
+        pub use super::__internal::prelude::{
           [<$const_name:upper>] as [<$prefix:upper _ $const_name:upper>]
         };
       }
     )*
     $(
-      ::paste::paste! {
-        pub use super::_internal::prelude::{
+      $crate::__internal::prelude::paste::paste! {
+        pub use super::__internal::prelude::{
           [<$struct_name:camel>] as [<$prefix:camel $struct_name:camel>]
         };
       }
     )*
     $(
-      ::paste::paste! {
-        pub use super::_internal::prelude::{
+      $crate::__internal::prelude::paste::paste! {
+        pub use super::__internal::prelude::{
           [<$enum_name:camel>] as [<$prefix:camel $enum_name:camel>]
         };
       }
@@ -157,22 +157,22 @@ macro_rules! __emit_prelude_exports {
     [$($enum_name:ident),*]
   ) => {
     $(
-      ::paste::paste! {
-        pub use super::_internal::prelude::{
+      $crate::__internal::prelude::paste::paste! {
+        pub use super::__internal::prelude::{
           [<$const_name:upper>] as [<$const_name:upper _ $suffix:upper>]
         };
       }
     )*
     $(
-      ::paste::paste! {
-        pub use super::_internal::prelude::{
+      $crate::__internal::prelude::paste::paste! {
+        pub use super::__internal::prelude::{
           [<$struct_name:camel>] as [<$struct_name:camel $suffix:camel>]
         };
       }
     )*
     $(
-      ::paste::paste! {
-        pub use super::_internal::prelude::{
+      $crate::__internal::prelude::paste::paste! {
+        pub use super::__internal::prelude::{
           [<$enum_name:camel>] as [<$enum_name:camel $suffix:camel>]
         };
       }
@@ -187,22 +187,22 @@ macro_rules! __emit_prelude_exports {
     [$($enum_name:ident),*]
   ) => {
     $(
-      ::paste::paste! {
-        pub use super::_internal::prelude::{
+      $crate::__internal::prelude::paste::paste! {
+        pub use super::__internal::prelude::{
           [<$const_name:upper>] as [<$prefix:upper _ $const_name:upper _ $suffix:upper>]
         };
       }
     )*
     $(
-      ::paste::paste! {
-        pub use super::_internal::prelude::{
+      $crate::__internal::prelude::paste::paste! {
+        pub use super::__internal::prelude::{
           [<$struct_name:camel>] as [<$prefix:camel $struct_name:camel $suffix:camel>]
         };
       }
     )*
     $(
-      ::paste::paste! {
-        pub use super::_internal::prelude::{
+      $crate::__internal::prelude::paste::paste! {
+        pub use super::__internal::prelude::{
           [<$enum_name:camel>] as [<$prefix:camel $enum_name:camel $suffix:camel>]
         };
       }
@@ -210,10 +210,61 @@ macro_rules! __emit_prelude_exports {
   };
 }
 
-/// Declares child modules and generates `_internal::prelude` and `prelude` re-exports.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __emit_root_exports {
+  (
+    [$($const_name:ident),*],
+    [$($struct_name:ident),*],
+    [$($enum_name:ident),*]
+  ) => {
+    $(
+      $crate::__internal::prelude::paste::paste! {
+        pub use __internal::prelude::[<$const_name:upper>];
+      }
+    )*
+    $(
+      $crate::__internal::prelude::paste::paste! {
+        pub use __internal::prelude::[<$struct_name:camel>];
+      }
+    )*
+    $(
+      $crate::__internal::prelude::paste::paste! {
+        pub use __internal::prelude::[<$enum_name:camel>];
+      }
+    )*
+  };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __emit_item_prelude {
+  // No export list: the public prelude globs everything.
+  (($($prefix:ident)?), []) => {
+    pub use super::__internal::prelude::*;
+  };
+
+  // Export list without prefix.
+  ((), [$($name:ident),+]) => {
+    pub use super::__internal::prelude::{ $($name),+ };
+  };
+
+  // Export list with prefix: `Error` becomes `<Prefix>Error`.
+  (($prefix:ident), [$($name:ident),+]) => {
+    $(
+      $crate::__internal::prelude::paste::paste! {
+        pub use super::__internal::prelude::{
+          $name as [<$prefix:camel $name:camel>]
+        };
+      }
+    )+
+  };
+}
+
+/// Declares child modules and generates `__internal::prelude` and `prelude` re-exports.
 ///
 /// # Syntax
-/// ```rust
+/// ```text
 /// define_modules!(
 ///   [prefix(<ident>)]
 ///   [suffix(<ident>)]
@@ -222,10 +273,60 @@ macro_rules! __emit_prelude_exports {
 /// ```
 ///
 /// Both `prefix(...)` and `suffix(...)` are optional and can be omitted independently.
-/// - `_internal::prelude` exports `<mod_name>` or `<mod_name>_<suffix>`.
+/// - `__internal::prelude` exports `<mod_name>` or `<mod_name>_<suffix>`.
 /// - `prelude` exports `<mod_name>` with optional `<prefix>_` and `_<suffix>`.
+///
+/// # Glob form
+///
+/// ```text
+/// define_modules!(
+///   glob
+///   : { <mod_name>, ... }
+///   [also { <existing_mod>, ... }]
+///   [use { <imports> }]
+/// );
+/// ```
+///
+/// Declares each `<mod_name>` but globs their contents rather than naming them:
+/// the invoking module re-exports every `<mod_name>::__internal::prelude::*`,
+/// `prelude` globs `<mod_name>::prelude::*` (plus `<existing_mod>::prelude::*`
+/// for modules that already exist, e.g. from `include!`), and
+/// `__internal::prelude` globs all internal preludes, the invoking module's
+/// `prelude::*`, and the `use { ... }` imports.
 #[macro_export]
 macro_rules! define_modules {
+  (
+    glob
+    : { $($mod_name:ident),* $(,)? }
+    $(also { $($extra:ident),* $(,)? })?
+    $(use { $($imports:tt)* })?
+  ) => {
+    $(
+      pub mod $mod_name;
+    )*
+
+    pub use { $( $mod_name::__internal::prelude::*, )* };
+
+    pub mod prelude {
+      pub use super::{
+        $( $mod_name::prelude::*, )*
+        $($( $extra::prelude::*, )*)?
+      };
+    }
+
+    pub mod __internal {
+      pub mod prelude {
+        pub use {
+          super::super::{
+            $( $mod_name::__internal::prelude::*, )*
+            prelude::*
+          },
+          $($($imports)*)?
+        };
+      }
+    }
+  };
+
   (
     $(prefix($prefix:ident))?
     $(suffix($suffix:ident))?
@@ -244,10 +345,10 @@ macro_rules! define_modules {
 }
 
 /// Defines normalized constants (`UPPER_CASE`) and types (`PascalCase`) inside
-/// `_internal::prelude` and `prelude` (with optional affixes).
+/// `__internal::prelude` and `prelude` (with optional affixes).
 ///
 /// # Syntax
-/// ```rust
+/// ```text
 /// define_preludes!(
 ///   [prefix(<ident>)]
 ///   [suffix(<ident>)]
@@ -261,8 +362,50 @@ macro_rules! define_modules {
 ///
 /// Both `prefix(...)` and `suffix(...)` are optional.
 /// Section order inside the block must follow `const`, then `struct`, then `enum`.
+///
+/// The raw (unprefixed) names are also re-exported from the invoking module itself,
+/// so a module `app` defining `const TITLE` is reachable as `app::TITLE`.
+///
+/// # Items form
+///
+/// ```text
+/// define_preludes!(
+///   [prefix(<ident>)]
+///   [use { <imports> }]
+///   [export { <Type>, ... }]
+///   : items { <any items> }
+/// );
+/// ```
+///
+/// Places arbitrary items in `__internal::prelude` (after a private
+/// `use { <imports> };`) and re-exports them from the invoking module.
+/// `prelude` globs everything, or with `export` only the listed names, renamed
+/// `<Prefix><Name>` when `prefix(...)` is given.
 #[macro_export]
 macro_rules! define_preludes {
+  (
+    $(prefix($prefix:ident))?
+    $(use { $($imports:tt)* })?
+    $(export { $($export:ident),* $(,)? })?
+    : items { $($item:item)* }
+  ) => {
+    pub use __internal::prelude::*;
+
+    pub mod prelude {
+      $crate::__emit_item_prelude!(
+        ($($prefix)?),
+        [$($($export),*)?]
+      );
+    }
+
+    pub mod __internal {
+      pub mod prelude {
+        $( use { $($imports)* }; )?
+        $($item)*
+      }
+    }
+  };
+
   (
     $(prefix($prefix:ident))?
     $(suffix($suffix:ident))?
@@ -273,18 +416,18 @@ macro_rules! define_preludes {
     }
   ) => {
     /// Internal unprefixed/raw items and enclosing module imports.
-    pub mod _internal {
+    pub mod __internal {
       pub mod prelude {
         pub use super::super::*;
 
         $(
-          ::paste::paste! {
+          $crate::__internal::prelude::paste::paste! {
             pub const [<$name:upper>]: $ty = $val;
           }
         )*
 
         $(
-          ::paste::paste! {
+          $crate::__internal::prelude::paste::paste! {
             #[derive(Debug, Clone, Copy, PartialEq, Eq)]
             pub struct [<$struct_name:camel>] {
               $(
@@ -295,7 +438,7 @@ macro_rules! define_preludes {
         )*
 
         $(
-          ::paste::paste! {
+          $crate::__internal::prelude::paste::paste! {
             #[derive(Debug, Clone, Copy, PartialEq, Eq)]
             pub enum [<$enum_name:camel>] {
               $(
@@ -317,5 +460,12 @@ macro_rules! define_preludes {
         [$($enum_name),*]
       );
     }
+
+    // Raw (unprefixed) names at the module root, e.g. `app::TITLE`.
+    $crate::__emit_root_exports!(
+      [$($name),*],
+      [$($struct_name),*],
+      [$($enum_name),*]
+    );
   };
 }

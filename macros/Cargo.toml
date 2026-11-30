@@ -6,6 +6,8 @@
 
 [dependencies]
   paste.workspace = true
+  tracing.workspace = true
+  tracing-subscriber.workspace = true
 
 [lints]
   workspace = true

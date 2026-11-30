@@ -1,25 +1,119 @@
-use std::{
-  env,
-  fs,
-  path::PathBuf,
+use {
+  std::{
+    env::var_os,
+    fmt::Write as _,
+    fs::{
+      read_to_string,
+      write,
+    },
+    path::PathBuf,
+  },
+  toml::{
+    self,
+    Value as Toml,
+  },
 };
+
+/// A constant generated from workspace metadata.
+struct Constant {
+  name: &'static str,
+  kind: &'static str,
+  value: String,
+}
+
+fn text<'a>(metadata: &'a Toml, table: &str, key: &str) -> &'a str {
+  metadata[table][key]
+    .as_str()
+    .unwrap_or_else(|| panic!("workspace.metadata.{table}.{key} must be a string"))
+}
+
+fn number(metadata: &Toml, table: &str, key: &str) -> i64 {
+  metadata[table][key]
+    .as_integer()
+    .unwrap_or_else(|| panic!("workspace.metadata.{table}.{key} must be an integer"))
+}
+
+fn string(name: &'static str, value: &str) -> Constant {
+  Constant {
+    name,
+    kind: "&str",
+    value: format!("{value:?}"),
+  }
+}
+
+fn integer(name: &'static str, kind: &'static str, value: i64) -> Constant {
+  Constant {
+    name,
+    kind,
+    value: value.to_string(),
+  }
+}
 
 fn main() {
   println!("cargo:rerun-if-changed=../Cargo.toml");
-  let manifest = fs::read_to_string("../Cargo.toml").expect("read workspace manifest");
-  let manifest: toml::Value = toml::from_str(&manifest).expect("parse workspace manifest");
+  let manifest = read_to_string("../Cargo.toml").expect("read workspace manifest");
+  let manifest: Toml = toml::from_str(&manifest).expect("parse workspace manifest");
   let metadata = &manifest["workspace"]["metadata"];
-  let name = metadata["application"]["name"].as_str().expect("application name");
-  let prefix = metadata["application"]["env_prefix"]
-    .as_str()
-    .expect("environment prefix");
-  let root = metadata["vault"]["root"].as_str().expect("vault root");
-  let port = metadata["server"]["port"].as_integer().expect("server port");
-  let output = format!(
-    "pub const APP_NAME: &str = {name:?};\npub const ENV_PREFIX: &str = {prefix:?};\npub const DEFAULT_VAULT_ROOT: &str = {root:?};\npub const DEFAULT_SERVER_PORT: u16 = {port};\n"
-  );
-  fs::write(
-    PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR")).join("metadata.rs"),
+
+  let host = text(metadata, "server", "host");
+  let port = number(metadata, "server", "port");
+
+  // Single source of truth: add a constant here and it is both defined and
+  // re-exported through `__generated::prelude`.
+  let constants = [
+    string("APP_NAME", text(metadata, "application", "name")),
+    string("ENV_PREFIX", text(metadata, "application", "env_prefix")),
+    string("DEFAULT_VAULT_ROOT", text(metadata, "vault", "root")),
+    string("DEFAULT_VAULT_PUBLIC", text(metadata, "vault", "public")),
+    string("DEFAULT_SERVER_HOST", host),
+    integer("DEFAULT_SERVER_PORT", "u16", port),
+    integer(
+      "DEFAULT_SERVER_PORT_SPAN",
+      "u16",
+      number(metadata, "server", "port_span"),
+    ),
+    string("DEFAULT_SERVER_ADDRESS", &format!("{host}:{port}")),
+    string("DEFAULT_SERVER_URL", &format!("http://{host}:{port}")),
+    integer("DEFAULT_NOTES_PORT", "u16", number(metadata, "notes", "port")),
+    integer("DEFAULT_NOTES_PORT_SPAN", "u16", number(metadata, "notes", "port_span")),
+    integer(
+      "NOTES_STARTUP_TIMEOUT_MS",
+      "u64",
+      number(metadata, "notes", "startup_timeout_ms"),
+    ),
+    integer(
+      "NOTES_POLL_INTERVAL_MS",
+      "u64",
+      number(metadata, "notes", "poll_interval_ms"),
+    ),
+    string("DEFAULT_NOTES_STATE_DIR", text(metadata, "notes", "state_dir")),
+    string("APP_LOCK_FILE", text(metadata, "runtime", "lock_file")),
+    string("NOTES_REGISTRY_FILE", text(metadata, "runtime", "notes_registry")),
+  ];
+
+  let mut output = String::new();
+  for constant in &constants {
+    writeln!(
+      &mut output,
+      "pub const {}: {} = {};",
+      constant.name, constant.kind, constant.value
+    )
+    .expect("write generated constant");
+  }
+
+  let names = constants
+    .iter()
+    .map(|constant| constant.name)
+    .collect::<Vec<_>>()
+    .join(", ");
+  writeln!(
+    &mut output,
+    "\n/// Every constant generated from workspace metadata.\npub mod __generated {{\n  pub mod prelude {{\n    pub use crate::{{{names}}};\n  }}\n}}"
+  )
+  .expect("write generated module");
+
+  write(
+    PathBuf::from(var_os("OUT_DIR").expect("OUT_DIR")).join("metadata.rs"),
     output,
   )
   .expect("write metadata");

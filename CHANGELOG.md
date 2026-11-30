@@ -19,8 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - [`.build/status.sh`](.build/status.sh) reports Git status, optionally fetching first.
 - Add server lifecycle helpers in [`.build/serve.sh`](.build/serve.sh) for named instances, port selection, and
   process-group cleanup.
-- Add the Rust application orchestrator in [`app/src/main.rs`](app/src/main.rs), serving the landing page and starting
-  NoteDiscovery for public notes. Public-note links are available in the
+- Add the Rust application orchestrator in [`interfaces/cli/src/main.rs`](interfaces/cli/src/main.rs), serving the
+  landing page and starting NoteDiscovery for public notes. Public-note links are available in the
   [web interface](interfaces/web/shared/src/home.rs).
 - Add shell regression suites under [tests/](tests/):
   - [environment initialization](tests/environment.sh)

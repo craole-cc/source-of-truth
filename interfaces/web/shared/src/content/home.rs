@@ -1,13 +1,13 @@
 //! Framework-independent home page content and styling.
 use {
   super::app,
-  crate::_internal::prelude::*,
+  crate::__internal::prelude::*,
 };
 
 define_preludes!(
   prefix(home)
   : {
-    const TITLE: &str = app::TITLE;
+        const TITLE: &str = app::TITLE;
     const LABEL: &str = "Home";
     const ROUTE: &str = "/";
     const STYLESHEET: &str = include_str!("../../styles/landing.css");

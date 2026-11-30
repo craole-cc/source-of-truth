@@ -1,8 +1,8 @@
 //! Framework-independent notes page content and styling.
-use crate::_internal::prelude::*;
+use crate::__internal::prelude::*;
 
 define_preludes!(
-  prefix(app)
+  prefix(notes)
   : {
     const TITLE: &str = "Public Notes";
     const ROUTE: &str = "/notes";

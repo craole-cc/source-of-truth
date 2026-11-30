@@ -1,5 +1,5 @@
 //! Framework-independent shared app content and styling.
-use crate::_internal::prelude::*;
+use crate::__internal::prelude::*;
 
 define_preludes!(
   prefix(app)

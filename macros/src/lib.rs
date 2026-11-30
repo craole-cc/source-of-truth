@@ -1,1 +1,22 @@
 pub mod module_definition;
+mod terminal_output;
+
+pub mod __internal {
+  pub mod prelude {
+    pub use {
+      crate::terminal_output::ensure_subscriber,
+      paste,
+      tracing,
+    };
+  }
+}
+
+pub mod prelude {
+  pub use crate::{
+    debug,
+    error,
+    info,
+    trace,
+    warn,
+  };
+}

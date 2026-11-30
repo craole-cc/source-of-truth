@@ -1,7 +1,14 @@
 [workspace]
   resolver = "3"
-  members = ["app", "configuration", "interfaces/web/shared", "interfaces/web/topcoat", "macros"]
-  default-members = ["app"]
+  members = [
+    "configuration",
+    "controller",
+    "interfaces/cli",
+    "interfaces/web/shared",
+    "interfaces/web/topcoat",
+    "macros"
+  ]
+  default-members = ["interfaces/cli"]
 
   [workspace.package]
     version = "0.1.0"
@@ -16,10 +23,19 @@
       features = ["fancy"]
 
     [workspace.dependencies.paste]
-      version = "1.0.13"
+      version = "1.0.15"
+
+    [workspace.dependencies.serde_json]
+      version = "1.0.154"
+
+    [workspace.dependencies.sot-cli]
+      path = "interfaces/cli"
 
     [workspace.dependencies.sot-configuration]
       path = "configuration"
+
+    [workspace.dependencies.sot-controller]
+      path = "controller"
 
     [workspace.dependencies.sot-macros]
       path = "macros"
@@ -27,8 +43,15 @@
     [workspace.dependencies.sot-web-shared]
       path = "interfaces/web/shared"
 
+    [workspace.dependencies.sot-web-topcoat]
+      path = "interfaces/web/topcoat"
+
     [workspace.dependencies.thiserror]
       version = "2"
+
+    [workspace.dependencies.tokio]
+      version = "1.54.1"
+      features = ["macros", "net", "process", "rt-multi-thread", "signal", "time"]
 
     [workspace.dependencies.toml]
       version = "1.2.3"
@@ -37,6 +60,14 @@
       version = "0.12.1"
       default-features = false
       features = ["tailwind", "view"]
+
+    [workspace.dependencies.tracing]
+      version = "0.1"
+
+    [workspace.dependencies.tracing-subscriber]
+      version = "0.3"
+      default-features = false
+      features = ["fmt", "registry"]
 
   [workspace.lints]
     [workspace.lints.clippy]
@@ -63,6 +94,20 @@
 
   [workspace.metadata.vault]
     root = "library"
+    public = "public"
 
   [workspace.metadata.server]
+    host = "127.0.0.1"
     port = 4261
+    port_span = 20
+
+  [workspace.metadata.notes]
+    port = 8000
+    port_span = 20
+    startup_timeout_ms = 30000
+    poll_interval_ms = 100
+    state_dir = ".local/state/sot/notediscovery"
+
+  [workspace.metadata.runtime]
+    lock_file = "app.lock"
+    notes_registry = "notediscovery.env"

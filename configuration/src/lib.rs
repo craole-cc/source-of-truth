@@ -1,11 +1,33 @@
 //! Project defaults generated from workspace metadata.
 
-include!(concat!(env!("OUT_DIR"), "/metadata.rs"));
-
-/// Resolve the web server port from the environment or workspace defaults.
-pub fn server_port() -> Result<u16, std::num::ParseIntError> {
-  match std::env::var("SOT_SERVER_PORT").or_else(|_| std::env::var("PORT")) {
-    Ok(value) => value.parse(),
-    Err(_) => Ok(DEFAULT_SERVER_PORT),
+sot_macros::define_modules!(
+  glob
+  : { error, __resolved }
+  also { __generated }
+  use {
+    miette::Result as MietteResult,
+    sot_macros::prelude::*,
+    std::{
+      env::{
+        args,
+        var,
+        var_os,
+      },
+      error::Error as StdError,
+      fs::read_to_string,
+      io::Error as IOError,
+      num::ParseIntError,
+      ops::RangeInclusive,
+      path::Path,
+      process::{
+        Command,
+        exit,
+      },
+      result::Result as StdResult,
+      string::FromUtf8Error,
+    },
+    toml::de::Error as TomlError,
   }
-}
+);
+
+include!(concat!(env!("OUT_DIR"), "/metadata.rs"));
