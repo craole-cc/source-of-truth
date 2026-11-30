@@ -5,7 +5,7 @@ mod web {
     pub mod app {
       pub const TITLE: &str = "Source of Truth";
       pub struct Example;
-      pub fn title() -> &'static str {
+      pub const fn title() -> &'static str {
         TITLE
       }
     }

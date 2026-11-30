@@ -171,7 +171,7 @@ fn node(
   let mut public = public(&exports);
   module_aliases(
     &module.children,
-    module.module_prefix.as_ref(),
+    module.path_prefix.as_ref(),
     &mut internal,
     &mut public,
   )?;

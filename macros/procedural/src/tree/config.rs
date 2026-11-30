@@ -14,9 +14,9 @@ pub(super) struct Module {
   pub alias: Option<Ident>,
   pub prefix: Option<String>,
   pub suffix: Option<String>,
-  pub module_prefix: Option<syn::LitStr>,
+  pub path_prefix: Option<syn::LitStr>,
   pub inherit: Option<syn::Path>,
-  pub children: Vec<Module>,
+  pub children: Vec<Self>,
 }
 
 impl Module {
@@ -26,7 +26,7 @@ impl Module {
       alias: None,
       prefix: None,
       suffix: None,
-      module_prefix: None,
+      path_prefix: None,
       inherit: None,
       children: Vec::new(),
     }
@@ -152,7 +152,7 @@ impl Module {
     }
     let children = if input.peek(syn::token::Brace) {
       let body = braced(input)?;
-      Punctuated::<Module, Token![,]>::parse_terminated(&body)?
+      Punctuated::<Self, Token![,]>::parse_terminated(&body)?
         .into_iter()
         .collect()
     } else {
@@ -163,7 +163,7 @@ impl Module {
       alias,
       prefix: prefix.map(|value| value.value()),
       suffix: suffix.map(|value| value.value()),
-      module_prefix,
+      path_prefix: module_prefix,
       inherit,
       children,
     })

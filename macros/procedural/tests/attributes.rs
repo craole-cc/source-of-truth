@@ -55,6 +55,7 @@ mod values {
 
   make_item!();
 
+  #[allow(clippy::needless_bool)]
   pub const fn lint_fixture(value: bool) -> bool {
     if value { true } else { false }
   }

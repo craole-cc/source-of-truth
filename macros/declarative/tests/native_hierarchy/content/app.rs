@@ -10,6 +10,7 @@ pub const LINUX_ONLY: &str = "linux";
 pub const TEST_ONLY: &str = "enabled";
 pub const TITLE: &str = "Source of Truth";
 pub const FROM_FILE: &str = include_str!("asset.txt");
+#[must_use]
 pub fn title() -> SharedString {
   TITLE.into()
 }

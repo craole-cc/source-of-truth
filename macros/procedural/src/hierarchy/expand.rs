@@ -48,42 +48,7 @@ fn expand_module(
     ));
   }
 
-  let mut children = Vec::new();
-  for item in items.iter_mut() {
-    if let Item::Mod(child) = item {
-      if !matches!(child.vis, Visibility::Public(_)) {
-        continue;
-      }
-      let mut child_options = Options::default();
-      let mut found = false;
-      let mut retained = Vec::new();
-      for attr in take(&mut child.attrs) {
-        if attr.path().is_ident("exports") {
-          if found {
-            return Err(Error::new_spanned(attr, "duplicate exports options"));
-          }
-          child_options = attr.parse_args()?;
-          found = true;
-        } else {
-          retained.push(attr);
-        }
-      }
-      child.attrs = retained;
-      let conditions = conditional_attributes(&child.attrs)?;
-      let ident = child.ident.clone();
-      let definitions = expand_module(child, child_options, false, child_directory)?;
-      for mut def in definitions {
-        let child_alias = def.alias.clone();
-        let mut attrs = conditions.clone();
-        attrs.extend(def.conditions);
-        def = definition(&child_alias, def.namespace, def.kind, &attrs, &options)?;
-        children.push(Export {
-          definition: def,
-          source: quote! { super::super::#ident::prelude::#child_alias },
-        });
-      }
-    }
-  }
+  let children = collect_children(items, &options, child_directory)?;
 
   let own_items: Vec<Item> = items
     .iter()
@@ -143,4 +108,49 @@ fn expand_module(
     items.push(syn::parse2(quote! { pub use self::prelude::*; })?);
   }
   Ok(take(&mut definitions))
+}
+
+fn collect_children(
+  items: &mut [Item],
+  options: &Options,
+  child_directory: Option<&std::path::Path>,
+) -> Result<Vec<Export>> {
+  let mut children = Vec::new();
+  for item in items.iter_mut() {
+    if let Item::Mod(child) = item {
+      if !matches!(child.vis, Visibility::Public(_)) {
+        continue;
+      }
+      let mut child_options = Options::default();
+      let mut found = false;
+      let mut retained = Vec::new();
+      for attr in take(&mut child.attrs) {
+        if attr.path().is_ident("exports") {
+          if found {
+            return Err(Error::new_spanned(attr, "duplicate exports options"));
+          }
+          child_options = attr.parse_args()?;
+          found = true;
+        } else {
+          retained.push(attr);
+        }
+      }
+      child.attrs = retained;
+      let conditions = conditional_attributes(&child.attrs)?;
+      let ident = child.ident.clone();
+      let definitions = expand_module(child, child_options, false, child_directory)?;
+      for mut def in definitions {
+        let child_alias = def.alias.clone();
+        let mut attrs = conditions.clone();
+        attrs.extend(def.conditions);
+        def = definition(&child_alias, def.namespace, def.kind, &attrs, options)?;
+        children.push(Export {
+          definition: def,
+          source: quote! { super::super::#ident::prelude::#child_alias },
+        });
+      }
+    }
+  }
+
+  Ok(children)
 }
