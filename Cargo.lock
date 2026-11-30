@@ -950,6 +950,7 @@ version = "0.1.0"
 dependencies = [
  "miette",
  "sot-macros",
+ "sot-macros-proc",
  "thiserror",
  "toml",
 ]
@@ -970,15 +971,26 @@ name = "sot-macros"
 version = "0.1.0"
 dependencies = [
  "paste",
+ "sot-macros-proc",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "sot-macros-proc"
+version = "0.1.0"
+dependencies = [
+ "heck",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
 name = "sot-web-shared"
 version = "0.1.0"
 dependencies = [
- "sot-macros",
+ "sot-macros-proc",
 ]
 
 [[package]]

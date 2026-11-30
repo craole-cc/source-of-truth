@@ -1,5 +1,9 @@
 pub mod module_definition;
 mod terminal_output;
+pub use sot_macros_proc::{
+  exports,
+  prelude,
+};
 
 pub mod __internal {
   pub mod prelude {

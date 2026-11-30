@@ -1,7 +1,10 @@
 use crate::_prelude::*;
 
 pub async fn serve() -> Result<()> {
-  let port = server_port().map_err(|source| Error::InvalidPort { source })?;
+  let port = server_port().map_err(|source| match source {
+    sot_configuration::Error::InvalidServerPort(source) => Error::InvalidPort { source },
+    source => Error::Configuration { source },
+  })?;
   let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
     .await
     .map_err(|source| Error::Bind { port, source })?;

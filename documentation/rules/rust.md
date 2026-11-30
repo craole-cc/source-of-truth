@@ -19,6 +19,62 @@ and `CfgResult`, so callers can combine imports. Keep shared and test imports ce
 can use a private `prelude` module with a crate-visible `internal` submodule. A module tree can also define its own
 internal prelude that extends the crate prelude with local imports. An `external::prelude` layer is not required.
 
+### Attribute-generated module exports
+
+Use `#[sot_exports::prelude]` on an inline module when a module needs normalized public aliases. The annotated module
+and its items remain in place, so rustfmt formats the complete module body and callers keep the raw module paths.
+Only items declared with plain `pub` are collected automatically; private and restricted-visibility items are left
+alone. Private imports remain available to the module's items.
+
+```rust
+#[sot_exports::prelude(prefix = "app", suffix = "content")]
+pub mod values {
+  use std::string::String;
+
+  pub const TITLE: &str = "Source of Truth";
+
+  pub struct Example {
+    pub name: String,
+  }
+
+  pub enum State {
+    Ready,
+  }
+
+  pub type ExampleAlias = Example;
+
+  pub fn example() -> &'static str {
+    TITLE
+  }
+
+  fn helper() -> bool {
+    true
+  }
+}
+```
+
+Constants use shouty snake case, types use Pascal case, and functions use snake case. Prefix and suffix text is joined
+with the original name before case conversion. For example, `TITLE`, `Example`, and `example` above become
+`APP_TITLE_CONTENT`, `AppExampleContent`, and `app_example_content` in `values::prelude`. The original public items stay
+available at `values::TITLE`, `values::Example`, and `values::example`; the internal compatibility path
+`values::__internal::prelude::TITLE` retains the source name.
+
+Use `exports(Source as Alias, ...)` for public names whose kind cannot be inferred. Each entry creates one exact alias
+and bypasses prefix and suffix conversion. This is intended for known macro-generated names and selected imports. The
+attribute does not inspect names brought in by glob or grouped imports, or names produced by an item macro, and it does
+not verify that an explicit list covers every name from those forms. Treat the list as a hand-written selection; use
+ordinary Rust re-exports outside the annotated module for complex imports or multiple opaque macros. A public form
+without an explicit export produces a diagnostic. The macro rejects detected collisions between aliases in the same
+Rust namespace.
+
+The macro copies `cfg` and conditional `cfg` clauses from `cfg_attr` to generated exports. Other nested attributes,
+such as `derive`, stay on the original item and are not copied onto a `pub use`. An explicit entry may carry its own
+condition, for example `exports(#[cfg(feature = "extra")] Generated as ExtraGenerated)`. Rustc reports a collision if
+conditional aliases are active together.
+
+The attribute lives in the separate `sot-exports` proc-macro crate. `sot-macros` remains a regular library crate for its
+logging macros and existing `macro_rules!` compatibility exports.
+
 Keep the crate root's public re-exports available when moving implementation into modules. Follow the workspace's
 `.rustfmt.toml` for formatting.
 

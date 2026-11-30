@@ -28,6 +28,11 @@ pub enum Error {
     #[source]
     source: ParseIntError,
   },
+  #[error("Could not resolve the web server port")]
+  Configuration {
+    #[source]
+    source: sot_configuration::Error,
+  },
   #[error("Could not bind the web server to localhost:{port}")]
   Bind {
     port: u16,

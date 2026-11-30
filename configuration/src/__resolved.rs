@@ -1,47 +1,47 @@
-//! Values resolved at runtime from the environment and generated defaults.
+/// Values resolved at runtime from the environment and generated defaults.
 
-sot_macros::define_preludes!(
-  use { crate::__internal::prelude::* }
-  : items {
-    /// Whether the web server port was pinned through the environment.
-    #[must_use]
-    pub fn server_port_pinned() -> bool {
-      var_os("SOT_SERVER_PORT").is_some() || var_os("PORT").is_some()
-    }
+#[sot_exports::prelude]
+pub mod __resolved {
+  use crate::__internal::prelude::*;
 
-    /// Ports the web server may bind: only the requested one when pinned,
-    /// otherwise the requested port plus the configured fallback span.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the requested server port is invalid.
-    pub fn server_ports() -> Result<RangeInclusive<u16>> {
-      let requested = server_port()?;
-      let last = if server_port_pinned() {
-        requested
-      } else {
-        requested.saturating_add(DEFAULT_SERVER_PORT_SPAN)
-      };
-      Ok(requested..=last)
-    }
-
-    /// Directory of public notes inside a repository root.
-    #[must_use]
-    pub fn public_notes_dir(root: &Path) -> std::path::PathBuf {
-      root.join(DEFAULT_VAULT_ROOT).join(DEFAULT_VAULT_PUBLIC)
-    }
-
-    /// Resolve the web server port from the environment or workspace defaults.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the requested server port is invalid.
-    pub fn server_port() -> Result<u16> {
-      var("SOT_SERVER_PORT")
-        .or_else(|_| var("PORT"))
-        .map_or(Ok(DEFAULT_SERVER_PORT), |value| {
-          value.parse().map_err(Error::InvalidServerPort)
-        })
-    }
+  /// Whether the web server port was pinned through the environment.
+  #[must_use]
+  pub fn server_port_pinned() -> bool {
+    var_os("SOT_SERVER_PORT").is_some() || var_os("PORT").is_some()
   }
-);
+
+  /// Ports the web server may bind: only the requested one when pinned,
+  /// otherwise the requested port plus the configured fallback span.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if the requested server port is invalid.
+  pub fn server_ports() -> Result<RangeInclusive<u16>> {
+    let requested = server_port()?;
+    let last = if server_port_pinned() {
+      requested
+    } else {
+      requested.saturating_add(DEFAULT_SERVER_PORT_SPAN)
+    };
+    Ok(requested..=last)
+  }
+
+  /// Directory of public notes inside a repository root.
+  #[must_use]
+  pub fn public_notes_dir(root: &Path) -> std::path::PathBuf {
+    root.join(DEFAULT_VAULT_ROOT).join(DEFAULT_VAULT_PUBLIC)
+  }
+
+  /// Resolve the web server port from the environment or workspace defaults.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if the requested server port is invalid.
+  pub fn server_port() -> Result<u16> {
+    var("SOT_SERVER_PORT")
+      .or_else(|_| var("PORT"))
+      .map_or(Ok(DEFAULT_SERVER_PORT), |value| {
+        value.parse().map_err(Error::InvalidServerPort)
+      })
+  }
+}

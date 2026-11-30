@@ -8,6 +8,7 @@
   paste.workspace = true
   tracing.workspace = true
   tracing-subscriber.workspace = true
+  sot-macros-proc.workspace = true
 
 [lints]
   workspace = true

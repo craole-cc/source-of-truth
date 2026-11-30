@@ -6,7 +6,7 @@
     "interfaces/cli",
     "interfaces/web/shared",
     "interfaces/web/topcoat",
-    "macros"
+    "macros/*"
   ]
   default-members = ["interfaces/cli"]
 
@@ -18,12 +18,21 @@
     license = "MIT"
 
   [workspace.dependencies]
+    [workspace.dependencies.heck]
+      version = "0.5"
+
     [workspace.dependencies.miette]
       version = "7"
       features = ["fancy"]
 
     [workspace.dependencies.paste]
       version = "1.0.15"
+
+    [workspace.dependencies.proc-macro2]
+      version = "1"
+
+    [workspace.dependencies.quote]
+      version = "1"
 
     [workspace.dependencies.serde_json]
       version = "1.0.154"
@@ -37,14 +46,25 @@
     [workspace.dependencies.sot-controller]
       path = "controller"
 
+    [workspace.dependencies.sot-exports]
+      package = "sot-macros-proc"
+      path = "macros/procedural"
+
     [workspace.dependencies.sot-macros]
-      path = "macros"
+      path = "macros/declarative"
+
+    [workspace.dependencies.sot-macros-proc]
+      path = "macros/procedural"
 
     [workspace.dependencies.sot-web-shared]
       path = "interfaces/web/shared"
 
     [workspace.dependencies.sot-web-topcoat]
       path = "interfaces/web/topcoat"
+
+    [workspace.dependencies.syn]
+      version = "3.0.10"
+      features = ["full"]
 
     [workspace.dependencies.thiserror]
       version = "2"
