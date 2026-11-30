@@ -1,8 +1,7 @@
 [workspace]
   resolver = "3"
-  members = ["configuration", "interfaces/web/shared", "interfaces/web/topcoat", "macros/*"]
-  exclude = ["controller", "interfaces/cli"]
-  default-members = ["interfaces/web/topcoat"]
+  members = ["configuration", "controller", "interfaces/cli", "interfaces/web/shared", "interfaces/web/topcoat", "macros/*"]
+  default-members = ["interfaces/cli"]
 
   [workspace.package]
     version = "0.1.0"
@@ -30,9 +29,6 @@
 
     [workspace.dependencies.serde_json]
       version = "1.0.154"
-
-    [workspace.dependencies.sot-cli]
-      path = "interfaces/cli"
 
     [workspace.dependencies.sot-configuration]
       path = "configuration"

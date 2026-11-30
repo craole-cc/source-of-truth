@@ -4,10 +4,11 @@ set -eu
 source_root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
 test_base=$(mktemp -d)
 test_root="${test_base}/project"
-mkdir -p "${test_root}/build scripts" "${test_root}/interfaces" "${test_root}/configuration" "${test_root}/app" "${test_base}/bin"
+mkdir -p "${test_root}/build scripts" "${test_root}/interfaces" "${test_root}/configuration" \
+  "${test_root}/controller" "${test_root}/macros" "${test_base}/bin"
 cp "${source_root}/.build/serve.sh" "${source_root}/.build/web.sh" "${source_root}/.build/notediscovery.sh" "${source_root}/.build/watch.sh" "${test_root}/build scripts/"
 cp "${source_root}/Cargo.toml" "${source_root}/Cargo.lock" "${test_root}/"
-printf '%s\n' 'initial' >"${test_root}/interfaces/test.rs"
+printf '%s\n' 'initial' >"${test_root}/controller/test.rs"
 cat >"${test_base}/bin/cargo" <<'SH'
 #!/bin/sh
 mkdir -p "$PRJ_CACHE/run"
@@ -44,7 +45,7 @@ while [ ! -f "${PRJ_CACHE}/run/web.env" ] || ! python3 -c 'import socket,sys; s=
   sleep 0.1
 done
 first_pid=$(awk -F= '$1 == "PID" {print $2}' "${PRJ_CACHE}/run/web.env")
-printf '%s\n' 'changed' >>"${test_root}/interfaces/test.rs"
+printf '%s\n' 'changed' >>"${test_root}/controller/test.rs"
 count=0
 while :; do
   next_pid=$(awk -F= '$1 == "PID" {print $2}' "${PRJ_CACHE}/run/web.env" 2>/dev/null || :)
@@ -63,4 +64,4 @@ watcher=''
   printf '%s\n' 'watch: web registry remained after shutdown' >&2
   exit 1
 }
-printf '%s\n' 'source change restarted web; stopping watcher stopped web: passed'
+printf '%s\n' 'controller change restarted web; stopping watcher stopped web: passed'

@@ -25,8 +25,11 @@ source-of-truth/          # repository root: tooling, docs, scripts
 │   ├── private/          # never exposed to shared interfaces
 │   └── .meta/            # derived indexes; gitignored
 ├── documentation/        # schema, roadmap
-├── .build/              # check.sh, validate-vault.sh, env.sh, toolchain.sh
-└── configuration/        # shared config crate (vault root, toolchain, app metadata)
+├── .build/               # check.sh, validate-vault.sh, env.sh, toolchain.sh
+├── configuration/        # shared config crate (vault root, toolchain, app metadata)
+├── controller/           # web and NoteDiscovery process lifecycle
+├── interfaces/           # command-line entry point and web interface
+└── macros/               # shared Rust macros
 ```
 
 ## Architecture

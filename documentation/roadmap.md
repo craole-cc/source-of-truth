@@ -7,9 +7,8 @@
 - **Agent memory:** Basic Memory (MCP server), intended to index all of `library/`.
 - **Canonical store:** `library/` (plain Markdown, git-backed).
 - **`configuration` crate:** shared config source (vault root, toolchain, app metadata).
-- **Application:** the Rust orchestrator serves the `interfaces/web` landing page and starts NoteDiscovery for public
-  notes.
-- **`interfaces/cli`:** placeholder; ignore until a phase names it.
+- **Application:** `controller` manages the web server and NoteDiscovery for public notes. `interfaces/cli` is the
+  default Cargo binary and dispatches start, restart, and stop commands to the controller.
 - **Build and deployment:** `.build/` holds the flake modules and POSIX sh runners; the `nix run` wrapper serves
   NoteDiscovery via `.build/notediscovery.sh`. Docker remains optional.
 - **Development workflow:** `.build/` also contains environment, check, test, formatting, lint, run, watch, server

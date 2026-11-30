@@ -1,1 +1,4 @@
-use sot_cli::__internal::prelude::*;
+#[tokio::main]
+async fn main() -> miette::Result<()> {
+  sot_cli::main().await
+}

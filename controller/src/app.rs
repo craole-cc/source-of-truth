@@ -1,22 +1,195 @@
-// TODO: Clearly we need gating. some function are using unix only modules
+use {
+  crate::{
+    notes::start_notes,
+    paths::{
+      Paths,
+      resolve,
+    },
+    proc::{
+      command,
+      identity,
+      signal,
+    },
+    registry::{
+      RegistryGuard,
+      read_registry,
+      write_registry,
+    },
+    supervisor::{
+      self,
+      existing_notes,
+      stop_legacy,
+    },
+  },
+  miette::{
+    IntoDiagnostic,
+    Result as MietteResult,
+    miette,
+  },
+  sot_configuration::{
+    prelude::{
+      APP_LOCK_FILE,
+      NOTES_REGISTRY_FILE,
+    },
+    server_port_pinned,
+    server_ports,
+  },
+  sot_macros::export_module,
+  std::{
+    env,
+    fmt::Write,
+    fs,
+    io,
+    net::Ipv4Addr,
+    os::unix::fs::{
+      OpenOptionsExt,
+      PermissionsExt,
+    },
+    path::Path,
+  },
+  tokio::{
+    net::TcpListener,
+    process::Child,
+  },
+};
+export_module!(app);
 
-use crate::__internal::prelude::*;
+/// Start the web server and manage its configured notes service until shutdown.
+///
+/// # Errors
+/// Returns an error if startup, serving, or configuration fails.
+pub async fn run() -> crate::Result<()> {
+  Ok(run_with_paths(resolve()?).await?)
+}
 
-pub async fn run(paths: Paths) -> Result<()> {
+/// Stop the running application, including any notes process it owns.
+///
+/// # Errors
+/// Returns an error if the runtime paths cannot be resolved or shutdown fails.
+pub async fn stop() -> crate::Result<()> {
+  Ok(stop_with_paths(&resolve()?).await?)
+}
+
+/// Check whether the runtime registry identifies a live application process.
+#[must_use]
+pub fn is_running() -> bool {
+  resolve().is_ok_and(|paths| supervisor::is_running(&paths.registry))
+}
+
+/// Stop the current application and start it again using the same runtime paths.
+///
+/// # Errors
+/// Returns an error if shutdown, startup, serving, or configuration fails.
+pub async fn restart() -> crate::Result<()> {
+  let paths = resolve()?;
+  stop_with_paths(&paths).await?;
+  Ok(run_with_paths(paths).await?)
+}
+
+async fn stop_with_paths(paths: &Paths) -> MietteResult<()> {
+  supervisor::stop(&paths.registry).await?;
+  stop_legacy(&paths.run_dir).await
+}
+
+async fn run_with_paths(paths: Paths) -> MietteResult<()> {
   let Paths {
     root,
     run_dir,
     registry,
     ..
   } = paths;
-  create_dir_all(&run_dir).into_diagnostic()?;
-  set_permissions(&run_dir, Permissions::from_mode(0o700)).into_diagnostic()?;
-  OpenOptionsExt;
-  let lock_path = run_dir.join("app.lock");
+  let _lock = lock_application(&run_dir)?;
+  if registry.exists() {
+    if supervisor::is_running(&registry) {
+      return Err(miette!("Source of Truth is already running; use --restart"));
+    }
+    supervisor::stop(&registry).await?;
+  }
+  let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).into_diagnostic()?;
+  let mut sigint = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt()).into_diagnostic()?;
+  let pid = std::process::id();
+  let app_identity = identity(pid).ok_or_else(|| miette!("cannot identify app process"))?;
+  write_registry(&registry, &format!("PID={pid}\nIDENTITY={app_identity}\n"))?;
+  let _registry_guard = RegistryGuard {
+    path: registry.clone(),
+    pid,
+  };
+  let notes_registry = run_dir.join(NOTES_REGISTRY_FILE);
+  let listener = bind_web_listener().await?;
+  let configured = env::var("SOT_NOTES_URL");
+  let mut owned = None;
+  let url = match configured {
+    Ok(url) => (!url.is_empty()).then_some(url),
+    Err(env::VarError::NotPresent) => {
+      if let Some(url) = existing_notes(&notes_registry) {
+        Some(url)
+      } else {
+        let shutdown = async {
+          tokio::select! {
+            _ = sigterm.recv() => (),
+            _ = sigint.recv() => (),
+          }
+        };
+        let Some((url, child)) = start_notes(&root, &registry, shutdown).await? else {
+          return Ok(());
+        };
+        owned = Some(child);
+        Some(url)
+      }
+    }
+    Err(error) => return Err(error).into_diagnostic(),
+  };
+  let notes_identity = owned
+    .as_ref()
+    .and_then(Child::id)
+    .and_then(|id| identity(id).map(|token| (id, token)));
+  let published = publish_registries(
+    &registry,
+    &notes_registry,
+    &listener,
+    pid,
+    &app_identity,
+    notes_identity.as_ref(),
+    url.as_deref(),
+  );
+  let outcome = if let Err(error) = published {
+    Err(error)
+  } else {
+    tokio::select! {
+      result = sot_web_topcoat::serve_on(listener, url) => result.into_diagnostic(),
+      _ = sigint.recv() => Ok(()),
+      _ = sigterm.recv() => Ok(()),
+      result = async {
+        match owned.as_mut() {
+          Some(child) => child.wait().await,
+          None => std::future::pending().await,
+        }
+      } => Err(miette!("NoteDiscovery stopped: {result:?}")),
+    }
+  };
+  if let Some(ref mut child) = owned {
+    if let Some(pid) = child.id() {
+      let _ = signal(pid);
+    }
+    let _ = child.wait().await;
+  }
+  if let Some((child_pid, child_identity)) = notes_identity {
+    let entry = read_registry(&notes_registry);
+    if entry.get("PID") == Some(&child_pid.to_string()) && entry.get("IDENTITY") == Some(&child_identity) {
+      let _ = fs::remove_file(notes_registry);
+    }
+  }
+  outcome
+}
+
+fn lock_application(run_dir: &Path) -> MietteResult<fs::File> {
+  fs::create_dir_all(run_dir).into_diagnostic()?;
+  fs::set_permissions(run_dir, fs::Permissions::from_mode(0o700)).into_diagnostic()?;
+  let lock_path = run_dir.join(APP_LOCK_FILE);
   if lock_path.is_symlink() {
     return Err(miette!("refusing symlinked application lock"));
   }
-  let lock = OpenOptions::new()
+  let lock = fs::OpenOptions::new()
     .read(true)
     .write(true)
     .create(true)
@@ -27,122 +200,47 @@ pub async fn run(paths: Paths) -> Result<()> {
   lock
     .try_lock()
     .map_err(|_| miette!("Source of Truth is already starting or running"))?;
-  let mut sigterm = tokio_signal(SignalKind::terminate()).into_diagnostic()?;
-  let mut sigint = tokio_signal(SignalKind::interrupt()).into_diagnostic()?;
-  let pid = id();
-  let app_identity = identity(pid).ok_or_else(|| miette!("cannot identify app process"))?;
-  write_registry(&registry, &format!("PID={pid}\nIDENTITY={app_identity}\n"))?;
-  let _registry_guard = RegistryGuard {
-    path: registry.clone(),
-    pid,
-  };
-  let configured = var("SOT_NOTES_URL");
-  let mut owned = None;
-  let url = match configured {
-    Ok(url) => (!url.is_empty()).then_some(url),
-    Err(env::VarError::NotPresent) => match existing_notes(&run_dir.join("notediscovery.env")) {
-      Some(url) => Some(url),
-      None => {
-        let (url, child) = tokio::select! {
-          result = start_notes(&root, &registry) => result?,
-          _ = sigterm.recv() => return Ok(()),
-          _ = sigint.recv() => return Ok(()),
-        };
-        owned = Some(child);
-        Some(url)
-      }
-    },
-    Err(error) => return Err(error).into_diagnostic(),
-  };
-  let requested = configuration::server_port().into_diagnostic()?;
-  let explicit = env::var_os("PORT").is_some() || env::var_os("SOT_SERVER_PORT").is_some();
-  let mut result = None;
-  for port in requested..=if explicit {
-    requested
-  } else {
-    requested.saturating_add(20)
-  } {
+  Ok(lock)
+}
+
+async fn bind_web_listener() -> MietteResult<TcpListener> {
+  let explicit = server_port_pinned();
+  for port in server_ports().into_diagnostic()? {
     match TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {
-      Ok(listener) => {
-        result = Some(listener);
-        break;
-      }
-      Err(error) if error.kind() == io::ErrorKind::AddrInUse && !explicit => continue,
-      Err(error) => {
-        if let Some(ref mut child) = owned {
-          if let Some(pid) = child.id() {
-            let _ = signal(pid);
-          }
-          let _ = child.wait().await;
-        }
-        return Err(error).into_diagnostic();
-      }
+      Ok(listener) => return Ok(listener),
+      Err(error) if error.kind() == io::ErrorKind::AddrInUse && !explicit => (),
+      Err(error) => return Err(error).into_diagnostic(),
     }
   }
-  let Some(listener) = result else {
-    if let Some(ref mut child) = owned {
-      if let Some(pid) = child.id() {
-        let _ = signal(pid);
-      }
-      let _ = child.wait().await;
-    }
-    return Err(miette!("no available web port"));
-  };
-  let mut record = format!(
-    "PID={pid}\nIDENTITY={}\nURL=http://{}/\n",
-    identity(pid).ok_or_else(|| miette!("cannot identify app process"))?,
-    listener.local_addr().into_diagnostic()?
-  );
-  if let Some(child) = &owned {
-    let npid = child.id().ok_or_else(|| miette!("notes process has no PID"))?;
-    record.push_str(&format!(
-      "NOTES_PID={npid}\nNOTES_IDENTITY={}\n",
-      identity(npid).ok_or_else(|| miette!("cannot identify notes process"))?
-    ));
-  }
-  write_registry(&registry, &record)?;
-  let notes_registry = run_dir.join("notediscovery.env");
-  if let Some(child) = &owned {
-    let npid = child.id().ok_or_else(|| miette!("notes process has no PID"))?;
-    let nid = identity(npid).ok_or_else(|| miette!("cannot identify notes process"))?;
-    let cmd = command(npid).ok_or_else(|| miette!("cannot read notes command"))?;
-    let notes_url = url.as_ref().ok_or_else(|| miette!("notes URL missing"))?;
+  Err(miette!("no available web port"))
+}
+
+fn publish_registries(
+  registry: &Path,
+  notes_registry: &Path,
+  listener: &TcpListener,
+  pid: u32,
+  app_identity: &str,
+  notes_identity: Option<&(u32, String)>,
+  url: Option<&str>,
+) -> MietteResult<()> {
+  let address = listener.local_addr().into_diagnostic()?;
+  let mut record = format!("PID={pid}\nIDENTITY={app_identity}\nURL=http://{address}/\n");
+  if let Some((child_pid, child_identity)) = notes_identity {
+    let cmd = command(*child_pid).ok_or_else(|| miette!("cannot read notes command"))?;
+    let notes_url = url.ok_or_else(|| miette!("notes URL missing"))?;
     let port = notes_url
       .trim_end_matches('/')
       .rsplit_once(':')
       .ok_or_else(|| miette!("invalid notes URL"))?
       .1;
     write_registry(
-      &notes_registry,
+      notes_registry,
       &format!(
-        "PID={npid}\nPORT={port}\nURL={notes_url}\nCOMMAND={cmd}\nIDENTITY={nid}\nPGID={npid}\nGROUP_COMMAND={cmd}\nGROUP_IDENTITY={nid}\n"
+        "PID={child_pid}\nPORT={port}\nURL={notes_url}\nCOMMAND={cmd}\nIDENTITY={child_identity}\nPGID={child_pid}\nGROUP_COMMAND={cmd}\nGROUP_IDENTITY={child_identity}\n"
       ),
     )?;
+    write!(record, "NOTES_PID={child_pid}\nNOTES_IDENTITY={child_identity}\n").into_diagnostic()?;
   }
-  let notes_identity = owned
-    .as_ref()
-    .and_then(|child| child.id())
-    .and_then(|pid| identity(pid).map(|id| (pid, id)));
-  let outcome = tokio::select! {
-    result = sot_web_topcoat::serve_on(listener, url) => result.into_diagnostic(),
-    _ = sigint.recv() => Ok(()),
-    _ = sigterm.recv() => Ok(()),
-    result = async { match owned.as_mut() { Some(child) => child.wait().await, None => std::future::pending().await } } => Err(miette!("NoteDiscovery stopped: {:?}", result)),
-  };
-  if let Some(ref mut child) = owned {
-    if let Some(pid) = child.id() {
-      let _ = signal(pid);
-    }
-    let _ = child.wait().await;
-  }
-  if let Some((npid, nid)) = notes_identity {
-    let entry = read_registry(&notes_registry);
-    if entry.get("PID") == Some(&npid.to_string()) && entry.get("IDENTITY") == Some(&nid) {
-      let _ = remove_file(notes_registry);
-    }
-  }
-  if matches(&read_registry(&registry), "PID", "IDENTITY") == Some(pid) {
-    let _ = remove_file(&registry);
-  }
-  outcome
+  write_registry(registry, &record)
 }

@@ -27,7 +27,8 @@ if [ "${test_watch}" = true ]; then
     exit 1
   }
   exec watchexec --restart --shell=none --debounce 300ms --exts rs,toml,lock,css,sh \
-    --watch tests --watch "${PRJ_SCRIPTS}" --watch app --watch interfaces --watch configuration --watch Cargo.toml --watch Cargo.lock \
+    --watch tests --watch "${PRJ_SCRIPTS}" --watch controller --watch interfaces --watch configuration --watch macros \
+    --watch Cargo.toml --watch Cargo.lock \
     -- "${PRJ_SCRIPTS}/test.sh" "${test_mode}"
 fi
 if [ "${test_mode}" = --rust ]; then

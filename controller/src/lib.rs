@@ -1,109 +1,53 @@
-//! Process lifecycle for the Source of Truth workspace.
-//!
-//! Owns the app process, the NoteDiscovery child process, their registry
-//! files, and their teardown. Consumed by `sot-cli`; not itself a binary.
+//! Owns the Source of Truth application and `NoteDiscovery` process lifecycle.
 
-include!("error.rs");
+sot_macros::export_tree! {
+  root = "src/lib.rs",
+  prefix = "controller",
+  merge = true,
+  module_aliases = true,
+  modules { app }
+}
 
-mod app;
+pub mod app;
+pub mod error;
 mod notes;
+mod paths;
 mod proc;
 mod registry;
 mod supervisor;
 
-pub use {
-  app::run,
-  error::{
-    Error,
-    Result,
-  },
-  supervisor::{
-    existing_notes,
-    is_running,
-    stop,
-  },
-};
+pub mod __internal {
+  pub mod prelude {
+    pub(crate) use sot_macros::export_module;
+    export_module!(crate, internal);
+    pub(crate) use std::{
+      io::Error as IOError,
+      result::Result as StdResult,
+    };
+  }
+}
+
+pub use __internal::prelude as _prelude;
 
 pub mod prelude {
-  pub use crate::error::prelude::{
-    ErrorError as ControllerErrorError,
-    ErrorResult as ControllerErrorResult,
+  use crate::__internal::prelude::export_module;
+  export_module!(crate, public);
+  pub use crate::{
+    app::{
+      is_running,
+      restart,
+      run,
+      stop,
+    },
+    error::{
+      Error,
+      Result,
+      prelude::{
+        ControllerErrorError,
+        ControllerErrorResult,
+      },
+    },
   };
 }
 
 pub use prelude::*;
-
-pub mod __internal {
-  pub mod prelude {
-    #[cfg(unix)]
-    pub use std::os::unix::fs::{
-      OpenOptionsExt,
-      PermissionsExt,
-      tokio::signal::unix::SignalKind,
-      tokio::signal::unix::signal as tokio_signal,
-    };
-    pub use {
-      crate::{
-        error::prelude::*,
-        notes::start_notes,
-        paths::{
-          PathBuf,
-          Paths,
-        },
-        proc::{
-          command,
-          identity,
-          signal,
-        },
-        registry::{
-          RegistryGuard,
-          matches,
-          read_registry,
-          write_registry,
-        },
-        supervisor::existing_notes,
-      },
-      miette::{
-        IntoDiagnostic,
-        Result as MietteResult,
-        miette,
-      },
-      serde_json::json,
-      std::{
-        collections::HashMap,
-        env::{
-          var,
-          var_os,
-        },
-        fs::{
-          File,
-          Permissions,
-          create_dir_all,
-          read_to_string,
-          remove_file,
-          rename,
-          set_permissions,
-        },
-        io::{
-          Error as IOError,
-          ErrorKind,
-          Read,
-          Result as IOResult,
-          Write,
-        },
-        net::Ipv4Addr,
-        path::Path,
-        process::{
-          Command,
-          id,
-        },
-        result::Result as StdResult,
-        time::Duration,
-      },
-      tokio::{
-        net::TcpListener,
-        time::sleep,
-      },
-    };
-  }
-}
