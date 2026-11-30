@@ -108,9 +108,27 @@ fn main() {
     .join(", ");
   writeln!(
     &mut output,
-    "\n/// Every constant generated from workspace metadata.\npub mod __generated {{\n  pub mod prelude {{\n    pub use crate::{{{names}}};\n  }}\n}}"
+    "\n/// Every constant generated from workspace metadata.\npub mod __generated {{\n  pub mod __internal {{ pub mod prelude {{ pub use crate::{{{names}}}; }} }}\n  pub use __internal::prelude::*;\n  pub mod prelude {{\n    pub use crate::{{{names}}};"
   )
   .expect("write generated module");
+  for constant in &constants {
+    writeln!(
+      &mut output,
+      "    pub use crate::{} as GENERATED_{};",
+      constant.name, constant.name
+    )
+    .expect("write generated alias");
+  }
+  output.push_str("  }\n}\n\npub mod __generated_configuration_prelude {\n");
+  for constant in &constants {
+    writeln!(
+      &mut output,
+      "  pub use crate::__generated::prelude::GENERATED_{} as CONFIGURATION_GENERATED_{};",
+      constant.name, constant.name
+    )
+    .expect("write configuration alias");
+  }
+  output.push_str("}\n");
 
   write(
     PathBuf::from(var_os("OUT_DIR").expect("OUT_DIR")).join("metadata.rs"),

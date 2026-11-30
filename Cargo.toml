@@ -2,13 +2,12 @@
   resolver = "3"
   members = [
     "configuration",
-    "controller",
-    "interfaces/cli",
     "interfaces/web/shared",
     "interfaces/web/topcoat",
     "macros/*"
   ]
-  default-members = ["interfaces/cli"]
+  default-members = ["interfaces/web/topcoat"]
+  exclude = ["controller", "interfaces/cli"]
 
   [workspace.package]
     version = "0.1.0"

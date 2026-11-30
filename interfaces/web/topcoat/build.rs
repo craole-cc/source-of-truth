@@ -1,10 +1,13 @@
-use std::{
-  env,
-  path::PathBuf,
+use {
+  sot_configuration::TAILWIND_STYLESHEET,
+  std::{
+    env,
+    path::PathBuf,
+  },
 };
 
 fn main() {
-  println!("cargo:rerun-if-changed=../shared/styles/tailwind.css");
+  println!("cargo:rerun-if-changed={TAILWIND_STYLESHEET}");
   println!("cargo:rerun-if-changed=src");
   println!("cargo:rerun-if-changed=build.rs");
   println!("cargo:rerun-if-env-changed=TAILWIND_CLI");
@@ -23,7 +26,7 @@ fn main() {
         .find(|candidate| candidate.is_file())
     })
   });
-  let config = topcoat::tailwind::BuildConfig::new().input("../shared/styles/tailwind.css");
+  let config = topcoat::tailwind::BuildConfig::new().input(TAILWIND_STYLESHEET);
   let config = match cli {
     Some(path) => config.executable(path),
     None => config,

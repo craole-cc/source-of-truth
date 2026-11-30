@@ -1,13 +1,12 @@
 //! Project defaults generated from workspace metadata.
 
-include!("error.rs");
-
 include!("__resolved.rs");
-
+include!("error.rs");
 include!(concat!(env!("OUT_DIR"), "/metadata.rs"));
 
 pub use {
   __resolved::__internal::prelude::{
+    TAILWIND_STYLESHEET,
     public_notes_dir,
     server_port,
     server_port_pinned,
@@ -23,21 +22,41 @@ pub use {
 pub mod prelude {
   pub use crate::{
     __generated::prelude::*,
-    __resolved::prelude::*,
-    error::prelude::{
-      ConfigurationError,
-      ConfigurationReport,
-      ConfigurationResult,
+    __generated_configuration_prelude::*,
+    __resolved::{
+      __internal::prelude::*,
+      prelude::{
+        RESOLVED_TAILWIND_STYLESHEET as CONFIGURATION_RESOLVED_TAILWIND_STYLESHEET,
+        resolved_public_notes_dir as configuration_resolved_public_notes_dir,
+        resolved_server_port as configuration_resolved_server_port,
+        resolved_server_port_pinned as configuration_resolved_server_port_pinned,
+        resolved_server_ports as configuration_resolved_server_ports,
+      },
+    },
+    error::{
+      Error as ConfigurationError,
+      Report as ConfigurationReport,
+      Result as ConfigurationResult,
+      prelude::{
+        ErrorError as ConfigurationErrorError,
+        ErrorReport as ConfigurationErrorReport,
+        ErrorResult as ConfigurationErrorResult,
+      },
     },
   };
 }
+
+pub use prelude::*;
 
 pub mod __internal {
   pub mod prelude {
     pub use {
       crate::{
-        __resolved::__internal::prelude::*,
-        error::__internal::prelude::*,
+        __resolved::prelude::*,
+        error::{
+          __internal::prelude::*,
+          prelude::*,
+        },
         prelude::*,
       },
       miette::Result as MietteResult,

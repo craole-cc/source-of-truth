@@ -6,11 +6,25 @@ struct Export {
 }
 
 pub(crate) fn expand(mut module: ItemMod, options: Options) -> syn::Result<proc_macro2::TokenStream> {
-  expand_module(&mut module, options, true)?;
+  let root = super::source::root(&options)?;
+  expand_module(&mut module, options, true, root.as_deref())?;
   Ok(quote! { #module })
 }
 
-fn expand_module(module: &mut ItemMod, mut options: Options, root: bool) -> syn::Result<Vec<Definition>> {
+fn expand_module(
+  module: &mut ItemMod,
+  mut options: Options,
+  root: bool,
+  directory: Option<&std::path::Path>,
+) -> syn::Result<Vec<Definition>> {
+  if !root && options.root.is_some() {
+    return Err(syn::Error::new_spanned(
+      &module.ident,
+      "`root` is only allowed on the outer attribute",
+    ));
+  }
+  let source = super::source::load(module, directory)?;
+  let child_directory = source.as_ref().map(|source| source.directory.as_path()).or(directory);
   if !options.exports.is_empty() {
     return Err(syn::Error::new_spanned(
       &module.ident,
@@ -60,7 +74,7 @@ fn expand_module(module: &mut ItemMod, mut options: Options, root: bool) -> syn:
       child.attrs = retained;
       let conditions = conditional_attributes(&child.attrs)?;
       let ident = child.ident.clone();
-      let definitions = expand_module(child, child_options, false)?;
+      let definitions = expand_module(child, child_options, false, child_directory)?;
       for mut def in definitions {
         let child_alias = def.alias.clone();
         let mut attrs = conditions.clone();
@@ -120,6 +134,9 @@ fn expand_module(module: &mut ItemMod, mut options: Options, root: bool) -> syn:
     let conditions = &export.definition.conditions;
     quote! { #(#conditions)* pub use super::__internal::prelude::#name as #alias; }
   });
+  if let Some(source) = source {
+    super::source::emit(items, &source)?;
+  }
   items.push(syn::parse2(
     quote! { pub mod __internal { pub mod prelude { #(#internal)* } } },
   )?);

@@ -26,6 +26,7 @@ impl Parse for ExportSpec {
 
 #[derive(Default)]
 pub struct Options {
+  pub root: Option<String>,
   pub prefix: Option<String>,
   pub suffix: Option<String>,
   pub exports: Vec<ExportSpec>,
@@ -37,6 +38,9 @@ impl Parse for Options {
     let metas = Punctuated::<syn::Meta, Token![,]>::parse_terminated(input)?;
     for meta in metas {
       match meta {
+        syn::Meta::NameValue(value) if value.path.is_ident("root") => {
+          options.root = Some(parse_string(&value.value, "root")?);
+        }
         syn::Meta::NameValue(value) if value.path.is_ident("prefix") => {
           options.prefix = Some(parse_string(&value.value, "prefix")?);
         }

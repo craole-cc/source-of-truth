@@ -3,6 +3,8 @@
 //! Owns the app process, the NoteDiscovery child process, their registry
 //! files, and their teardown. Consumed by `sot-cli`; not itself a binary.
 
+include!("error.rs");
+
 mod app;
 mod notes;
 mod proc;
@@ -11,12 +13,25 @@ mod supervisor;
 
 pub use {
   app::run,
+  error::{
+    Error,
+    Result,
+  },
   supervisor::{
     existing_notes,
     is_running,
     stop,
   },
 };
+
+pub mod prelude {
+  pub use crate::error::prelude::{
+    ErrorError as ControllerErrorError,
+    ErrorResult as ControllerErrorResult,
+  };
+}
+
+pub use prelude::*;
 
 pub mod __internal {
   pub mod prelude {
@@ -29,6 +44,7 @@ pub mod __internal {
     };
     pub use {
       crate::{
+        error::prelude::*,
         notes::start_notes,
         paths::{
           PathBuf,
@@ -69,6 +85,7 @@ pub mod __internal {
           set_permissions,
         },
         io::{
+          Error as IOError,
           ErrorKind,
           Read,
           Result as IOResult,
@@ -80,6 +97,7 @@ pub mod __internal {
           Command,
           id,
         },
+        result::Result as StdResult,
         time::Duration,
       },
       tokio::{

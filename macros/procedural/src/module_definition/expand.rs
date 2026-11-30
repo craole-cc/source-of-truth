@@ -1,6 +1,12 @@
 use super::__internal::prelude::*;
 
 pub fn expand_prelude(options: &Options, mut module: ItemMod) -> syn::Result<proc_macro2::TokenStream> {
+  if options.root.is_some() {
+    return Err(syn::Error::new_spanned(
+      &module.ident,
+      "`root` is only supported by hierarchical exports",
+    ));
+  }
   let Some((_, items)) = &mut module.content else {
     return Err(syn::Error::new_spanned(
       module,
@@ -45,20 +51,19 @@ pub fn expand_prelude(options: &Options, mut module: ItemMod) -> syn::Result<pro
 fn append_preludes(items: &mut Vec<Item>, definitions: &[Definition]) -> syn::Result<()> {
   let internal_exports = definitions.iter().map(|definition| {
     let name = &definition.name;
-    let alias = if matches!(definition.kind, AliasKind::Explicit) {
-      &definition.alias
-    } else {
-      name
-    };
     let conditions = &definition.conditions;
-    quote! { #(#conditions)* pub use super::super::#name as #alias; }
+    if matches!(definition.kind, AliasKind::Explicit) && definition.alias != *name {
+      let alias = &definition.alias;
+      quote! {
+        #(#conditions)* pub use super::super::#name;
+        #(#conditions)* pub use super::super::#name as #alias;
+      }
+    } else {
+      quote! { #(#conditions)* pub use super::super::#name; }
+    }
   });
   let public_exports = definitions.iter().map(|definition| {
-    let name = if matches!(definition.kind, AliasKind::Explicit) {
-      &definition.alias
-    } else {
-      &definition.name
-    };
+    let name = &definition.name;
     let alias = &definition.alias;
     let conditions = &definition.conditions;
     if name == alias {

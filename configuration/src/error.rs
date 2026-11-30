@@ -1,4 +1,4 @@
-#[sot_exports::prelude(prefix = "configuration")]
+#[sot_macros::prelude(prefix = "error")]
 pub mod error {
   use crate::__internal::prelude::*;
 

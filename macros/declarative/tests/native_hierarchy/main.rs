@@ -1,0 +1,36 @@
+sot_macros::export_tree! {
+  root = "tests/native_hierarchy",
+  prefix = "web",
+  modules { content { app(suffix = "copy") } }
+}
+
+pub mod content;
+
+pub mod __internal {
+  pub mod prelude {
+    pub use std::string::String as SharedString;
+    __sot_install!(crate_internal);
+  }
+}
+
+#[test]
+fn native_module_hierarchy() {
+  assert_eq!(content::app::TITLE, "Source of Truth");
+  assert_eq!(WEB_CONTENT_LABEL, "parent");
+  assert_eq!(WEB_CONTENT_APP_TEST_ONLY_COPY, "enabled");
+  #[cfg(target_os = "linux")]
+  assert_eq!(WEB_CONTENT_APP_LINUX_ONLY_COPY, "linux");
+  #[cfg(target_os = "windows")]
+  assert_eq!(WEB_CONTENT_APP_WINDOWS_ONLY_COPY, "windows");
+  assert_eq!(content::app::__internal::prelude::TITLE, content::app::TITLE);
+  assert_eq!(content::app::prelude::APP_TITLE_COPY, content::app::TITLE);
+  assert_eq!(content::__internal::prelude::APP_TITLE_COPY, content::app::TITLE);
+  assert_eq!(content::APP_TITLE_COPY, content::app::TITLE);
+  assert_eq!(content::prelude::CONTENT_APP_TITLE_COPY, content::app::TITLE);
+  assert_eq!(__internal::prelude::CONTENT_APP_TITLE_COPY, content::app::TITLE);
+  assert_eq!(CONTENT_APP_TITLE_COPY, content::app::TITLE);
+  assert_eq!(prelude::WEB_CONTENT_APP_TITLE_COPY, content::app::TITLE);
+  assert_eq!(WEB_CONTENT_APP_TITLE_COPY, content::app::TITLE);
+  assert_eq!(WEB_CONTENT_APP_FROM_FILE_COPY, "native asset\n");
+  assert_eq!(web_content_app_title_copy(), "Source of Truth");
+}

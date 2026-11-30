@@ -2,17 +2,23 @@ pub mod app;
 pub mod home;
 pub mod notes;
 
-pub mod _prelude {
+#[sot_macros::prelude(exports(
+  app as web_topcoat_shared,
+  home as web_topcoat_home,
+  notes as web_topcoat_notes,
+))]
+mod exports {
   pub use super::{
     app,
     home,
     notes,
   };
 }
-pub mod prelude {
-  pub use super::_prelude::{
-    app as web_topcoat_shared,
-    home as web_topcoat_home,
-    notes as web_topcoat_notes,
-  };
-}
+
+pub use {
+  __internal::prelude as _prelude,
+  exports::{
+    __internal,
+    prelude,
+  },
+};

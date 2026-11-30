@@ -1,7 +1,9 @@
+#![feature(proc_macro_tracked_path)]
 #![doc = include_str!("module_definition/README.md")]
 
 mod hierarchy;
 mod module_definition;
+mod tree;
 
 mod __internal {
   pub mod prelude {
@@ -14,7 +16,15 @@ mod __internal {
       },
       proc_macro::TokenStream,
       quote::quote,
-      std::mem::take,
+      std::{
+        env,
+        fs,
+        mem::take,
+        path::{
+          Path,
+          PathBuf,
+        },
+      },
       syn::{
         Attribute,
         Ident,
@@ -59,6 +69,16 @@ pub fn exports(attribute: TokenStream, item: TokenStream) -> TokenStream {
   let module = parse_macro_input!(item as ItemMod);
   match hierarchy::expand(module, options) {
     Ok(tokens) => tokens.into(),
+    Err(error) => error.into_compile_error().into(),
+  }
+}
+
+/// Generate module preludes from one crate-level hierarchy declaration.
+#[proc_macro]
+pub fn export_tree(input: TokenStream) -> TokenStream {
+  let config = parse_macro_input!(input as tree::Config);
+  match tree::expand(config) {
+    Ok(output) => output.into(),
     Err(error) => error.into_compile_error().into(),
   }
 }

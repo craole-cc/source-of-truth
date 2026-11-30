@@ -11,69 +11,46 @@ re-export their `Error` and `Result` at the crate root.
 
 ## Preludes and exports
 
-Define a public `prelude` module in library crates. Place shared crate imports in its `pub(crate) mod internal` and
-import them with `prelude::internal::*` (or `crate::prelude::internal::*`). Crate modules use this internal prelude;
-consumers import the descriptive exports with `<crate>::prelude::*`. Keep contextual names such as `Error` and `Result`
-at the crate root, and re-export them directly from the public prelude with short descriptive aliases such as `CfgError`
-and `CfgResult`, so callers can combine imports. Keep shared and test imports centralised in the prelude. Binary crates
-can use a private `prelude` module with a crate-visible `internal` submodule. A module tree can also define its own
-internal prelude that extends the crate prelude with local imports. An `external::prelude` layer is not required.
+Keep implementations in separate, focused files. Each module defines an `__internal::prelude` for the names used
+within its scope and a `prelude` for descriptive exports consumed by its parent. Re-export the internal prelude at the
+module root; at the crate root, also re-export the public prelude. Keep the original item available through its owning
+module.
 
-### Attribute-generated module exports
+As an item moves outward, add the owning module's name and any configured prefix or suffix. Constants use
+`SCREAMING_SNAKE_CASE`, types use `PascalCase`, and functions use `snake_case`. For example, with crate prefix `web` and
+an `app` suffix `copy`, a constant defined in `content/app.rs` is available at:
 
-Use `#[sot_exports::prelude]` on an inline module when a module needs normalized public aliases. The annotated module
-and its items remain in place, so rustfmt formats the complete module body and callers keep the raw module paths.
-Only items declared with plain `pub` are collected automatically; private and restricted-visibility items are left
-alone. Private imports remain available to the module's items.
-
-```rust
-#[sot_exports::prelude(prefix = "app", suffix = "content")]
-pub mod values {
-  use std::string::String;
-
-  pub const TITLE: &str = "Source of Truth";
-
-  pub struct Example {
-    pub name: String,
-  }
-
-  pub enum State {
-    Ready,
-  }
-
-  pub type ExampleAlias = Example;
-
-  pub fn example() -> &'static str {
-    TITLE
-  }
-
-  fn helper() -> bool {
-    true
-  }
-}
+```text
+content::app::TITLE
+content::app::__internal::prelude::TITLE
+content::app::prelude::APP_TITLE_COPY
+content::__internal::prelude::APP_TITLE_COPY
+content::APP_TITLE_COPY
+content::prelude::CONTENT_APP_TITLE_COPY
+__internal::prelude::CONTENT_APP_TITLE_COPY
+prelude::WEB_CONTENT_APP_TITLE_COPY
+WEB_CONTENT_APP_TITLE_COPY
 ```
 
-Constants use shouty snake case, types use Pascal case, and functions use snake case. Prefix and suffix text is joined
-with the original name before case conversion. For example, `TITLE`, `Example`, and `example` above become
-`APP_TITLE_CONTENT`, `AppExampleContent`, and `app_example_content` in `values::prelude`. The original public items stay
-available at `values::TITLE`, `values::Example`, and `values::example`; the internal compatibility path
-`values::__internal::prelude::TITLE` retains the source name.
+Apply custom affixes at the configured level; retain the contextual original name at its definition. Avoid alias
+collisions, and use conditional exports that match the items they refer to. Keep shared implementation imports in the
+crate root's `__internal::prelude`, as described below. Preserve restricted visibility for implementation details.
 
-Use `exports(Source as Alias, ...)` for public names whose kind cannot be inferred. Each entry creates one exact alias
-and bypasses prefix and suffix conversion. This is intended for known macro-generated names and selected imports. The
-attribute does not inspect names brought in by glob or grouped imports, or names produced by an item macro, and it does
-not verify that an explicit list covers every name from those forms. Treat the list as a hand-written selection; use
-ordinary Rust re-exports outside the annotated module for complex imports or multiple opaque macros. A public form
-without an explicit export produces a diagnostic. The macro rejects detected collisions between aliases in the same
-Rust namespace.
+### Macro support
 
-The macro copies `cfg` and conditional `cfg` clauses from `cfg_attr` to generated exports. Other nested attributes,
-such as `derive`, stay on the original item and are not copied onto a `pub use`. An explicit entry may carry its own
-condition, for example `exports(#[cfg(feature = "extra")] Generated as ExtraGenerated)`. Rustc reports a collision if
-conditional aliases are active together.
+Use the public `sot-macros` entry point for procedural attributes. `#[sot_macros::prelude(...)]` currently handles an
+inline module, and `#[sot_macros::exports(...)]` handles an inline module tree. The latter accepts a root prefix and
+nested prefix or suffix options. Both allow rustfmt to format the Rust items in their annotated modules.
 
-The attribute lives in the separate `sot-exports` proc-macro crate. `sot-macros` remains a regular library crate for its
-logging macros and existing `macro_rules!` compatibility exports.
+The experimental `sot_macros::export_tree!` provides one crate-root configuration for separate native modules.
+Each participating source file calls its generated `__sot_install!(...)` hook, and the crate-root internal prelude
+calls `__sot_install!(crate_internal)`. Rust loads the modules through ordinary `mod` declarations. The generator
+uses the pinned nightly toolchain to track the source files and directories it inspects.
+
+Its current scanner supports explicitly configured, public out-of-line modules and public constants, structs, enums,
+functions, and type aliases. Conditional module declarations, `#[path]` overrides, public imports, and item macros
+other than the installation hook require further work. It does not yet replace Topcoat's existing crate preludes.
+Keep source files separate and preserve existing paths while migrating callers.
 
 Keep the crate root's public re-exports available when moving implementation into modules. Follow the workspace's
 `.rustfmt.toml` for formatting.
@@ -98,79 +75,47 @@ abstractions.
 
 ### Make Imports and Exports Deliberate
 
-Use a crate-level `prelude::internal` module for shared implementation and test
-imports. Implementation files normally begin with:
+Define shared imports and aliases at the crate root, in `__internal::prelude`. This includes imports from the crate,
+workspace crates, dependencies, and `std`: functions, types, traits, macros, and aliases all belong in the same
+central place when used by the crate. Put test-only and platform-specific imports there behind their matching `cfg`.
+Leaf files normally start with:
 
 ```rust
-use crate::prelude::internal::*;
+use crate::__internal::prelude::*;
 ```
 
-Binary crates use a private `prelude` module with a crate-visible `internal`
-submodule. A feature subtree can define its own `prelude` with a crate-visible
-`internal` submodule that extends the crate-level imports with names shared
-only by that feature.
-
-Keep implementation names contextual inside their owning feature: `Request`,
-`Status`, `Store`, and error `Error`. Keep those contextual names at the crate
-root, then export descriptive aliases directly from the public `prelude` so
-consumers can combine equivalent concepts from different crates. Use one
-public `prelude` with its crate-visible `internal` module; do not add separate
-`internal::prelude` or `external::prelude` layers at any module level,
-including compatibility forwarders. A feature subtree that needs local shared
-imports puts them in its own `prelude::internal`. When migrating an existing
-crate, move shared imports to `prelude::internal`, move consumer aliases to
-`prelude`, and update its consumers and tests to use the direct paths. Keep one
-implementation type: aliases point to it; do not add wrapper types only to
-provide alternate public names.
-
-For example, a task store keeps its short name in the owning crate and offers a
-descriptive name at the public boundary:
+Use descriptive aliases at that central import site to resolve clashes or give a name its intended context. For
+example, define `std::io::Error as IOError`, `std::result::Result as StdResult`, and dependency error aliases in the
+crate-root prelude, then use those names directly in implementation files. Import functions such as `create_dir_all`
+and types such as `PathBuf` there too, instead of repeatedly qualifying them as `std::fs::create_dir_all` or
+`std::path::PathBuf` in implementation bodies.
 
 ```rust
-pub use store::Store;
-
-pub mod prelude {
-  pub use crate::Store as TaskStore;
+// lib.rs
+pub mod __internal {
+  pub mod prelude {
+    pub use {
+      crate::error::{Error, Result},
+      std::{
+        fs::{create_dir_all, OpenOptions},
+        io::{Error as IOError, Write},
+        path::PathBuf,
+        result::Result as StdResult,
+      },
+    };
+  }
 }
 ```
 
-This supports `tasks::Store` and `tasks::prelude::TaskStore`. A consumer can
-import `projects::prelude::ProjectStore` and `tasks::prelude::TaskStore`
-together without a name collision. Keep contextual root names available and
-use the direct public prelude for descriptive consumer names.
+Group imports and re-exports in `use { ... };` or `pub use { ... };` blocks. Put platform- or feature-gated imports in
+separate statements carrying the matching `#[cfg(...)]`; do not put those attributes inside a grouped import tree.
+A narrowly scoped import at the top of a file is acceptable when it is genuinely local or a shared import would create
+an unwanted dependency. Do not move imports into function bodies or scatter qualified paths merely to avoid the
+crate-root prelude. Importing a name for internal use does not by itself make it part of the crate's public API.
 
-Group imports and re-exports in a single `use { ... };` or `pub use { ... };`
-block. Put shared crate, dependency, standard-library, and test imports in
-`prelude::internal`, using `#[cfg(test)]` for test-only items. Keep
-implementation-only imports private; do not promote private implementation
-details merely to shorten imports.
-
-Prefer bringing the items used by an implementation fully into scope at the top, through the shared crate prelude,
-rather than importing only a module and qualifying calls throughout the body. This applies to standard-library
-functions, types, and traits as well as dependency items. When imported names clash, give them descriptive `as` aliases
-and use those aliases in the implementation. Keep implementation-only imports private; this preference does not require
-exporting every item from a dependency.
-
-For example, import `std::fs::{canonicalize, create_dir_all, OpenOptions}` in the relevant prelude and use
-`canonicalize(...)`, `create_dir_all(...)`, and `OpenOptions::new()` in leaf files, rather than `fs::canonicalize(...)`,
-`fs::create_dir_all(...)`, and `fs::OpenOptions::new()`. Bring traits such as `std::io::Write` into scope for method
-calls; alias a conflicting name, for example `std::io::Error as IoError`.
-
-Keep imports at the top of the file or in the relevant module prelude, including platform- and feature-gated imports.
-Put `#[cfg(...)]` on a separate import statement with a condition matching its uses; do not place the attribute inside a
-grouped import tree. Use descriptive `as` aliases when names clash or clarify platform-specific meaning, such as
-`unix_symlink`. Prefer this arrangement over repeated qualified paths or function-local imports. Keep a local import or
-qualified path when the narrower scope or explicit qualification materially improves clarity.
-
-```rust
-#[cfg(unix)]
-use std::os::unix::fs::symlink as unix_symlink;
-```
-
-Refer to a module named `core` as `self::core` in `pub use`, so it can never be
-read as the built-in `core` crate. Keep the shared implementation prelude
-crate-visible and the consumer-facing prelude public. Re-export errors there
-with a short descriptive alias.
+Define consumer-facing aliases in the relevant public prelude, with the module and crate context described above.
+Re-export the underlying type rather than introducing a wrapper just to rename it. Refer to a module named `core` as
+`self::core` in `pub use` to distinguish it from Rust's built-in `core` crate.
 
 ### Keep Models, Requests, and Operations Separate
 
@@ -228,7 +173,7 @@ Use descriptive variants instead of a generic string for every failure.
 
 Each crate defines `pub type Result<T> = StdResult<T, Error>;` in `error/core.rs`
 beside the enum, so signatures read `Result<T>` and never repeat the error type.
-`prelude::internal` exposes `Result` and `StdResult`; use `StdResult` on the
+`__internal::prelude` exposes `Result` and `StdResult`; use `StdResult` on the
 rare function that needs a different error type. The public `prelude` exposes a
 descriptive alias, such as `TaskResult` or `BotResult`. Library code always
 returns the typed `Result`, never `Box<dyn Error>` or `miette::Result`. Binaries
@@ -272,12 +217,11 @@ or the owner's actual store as automated fixtures.
 Define each test target's shared imports as `pub mod prelude` in its `main.rs`:
 re-export `common::*`, the crate's public `prelude`, and the `std` items the
 tests share. Every file in the target, `common.rs` included, begins with
-`use super::prelude::*;`. Keep API probes on the crate root's contextual names
-and the direct public prelude; do not assert or depend on removed legacy layers.
+`use super::prelude::*;`. Check API paths at each intended module, internal-prelude, public-prelude, and crate-root scope.
 
 Unit tests beside private helpers use `use super::*;`, since private items are
 not in the crate prelude. Test-only shared imports belong in
-`prelude::internal` behind `#[cfg(test)]`.
+`__internal::prelude` behind `#[cfg(test)]`.
 
 ### Formatting and Checks
 

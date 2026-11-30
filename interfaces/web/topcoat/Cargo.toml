@@ -8,12 +8,14 @@
   axum = "0.8"
   miette.workspace = true
   sot-configuration.workspace = true
+  sot-macros.workspace = true
   sot-web-shared.workspace = true
   thiserror.workspace = true
   tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
   topcoat.workspace = true
 
 [build-dependencies]
+  sot-configuration.workspace = true
   topcoat = { workspace = true, features = ["tailwind"] }
 
 [lints]

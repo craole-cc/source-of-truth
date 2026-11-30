@@ -123,6 +123,8 @@ fn suffix_and_unaffixed_exports_are_available() {
   let _: plain::prelude::Number = 7;
   assert_eq!(prefixed::prelude::app_example(), 7);
   raw_keyword::prelude::r#type();
+  let _: imported::__internal::prelude::Imported = import_source::Imported;
+  let _: imported::__internal::prelude::VisibleImported = import_source::Imported;
   let _: imported::prelude::VisibleImported = import_source::Imported;
   let _: imported::prelude::VisibleGlobbed = import_source::Globbed;
 }

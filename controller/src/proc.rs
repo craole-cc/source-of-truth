@@ -38,13 +38,13 @@ pub(crate) fn is_listening(port: u16) -> bool {
   )
   .is_ok()
 }
-pub(crate) fn signal(pid: u32) -> Result<()> {
+pub(crate) fn signal(pid: u32) -> crate::Result<()> {
   let status = Command::new("kill")
     .args(["-TERM", &pid.to_string()])
     .status()
-    .into_diagnostic()?;
+    .map_err(|source| crate::Error::RunSignal { pid, source })?;
   if !status.success() && identity(pid).is_some() {
-    return Err(miette!("failed to stop process {pid}"));
+    return Err(crate::Error::SignalFailed { pid });
   }
   Ok(())
 }

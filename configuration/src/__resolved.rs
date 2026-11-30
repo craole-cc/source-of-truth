@@ -1,8 +1,11 @@
 /// Values resolved at runtime from the environment and generated defaults.
 
-#[sot_exports::prelude]
+#[sot_macros::prelude(prefix = "resolved")]
 pub mod __resolved {
   use crate::__internal::prelude::*;
+
+  /// Absolute path to the workspace Tailwind input stylesheet.
+  pub const TAILWIND_STYLESHEET: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../assets/styles/tailwind.css");
 
   /// Whether the web server port was pinned through the environment.
   #[must_use]
