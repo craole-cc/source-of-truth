@@ -14,4 +14,4 @@ pub fn title() -> SharedString {
   TITLE.into()
 }
 
-__sot_install!(content_app);
+export_module!(content::app);

@@ -1,6 +1,7 @@
 #![feature(proc_macro_tracked_path)]
 #![doc = include_str!("module_definition/README.md")]
 
+mod error;
 mod hierarchy;
 mod module_definition;
 mod tree;
@@ -8,28 +9,60 @@ mod tree;
 mod __internal {
   pub mod prelude {
     pub use {
-      crate::module_definition::prelude::*,
+      crate::{
+        error::{
+          Error,
+          ParseResult,
+          Result,
+          braced,
+          module_file_error,
+          module_file_not_found,
+          parenthesized,
+          parse_macro_body,
+          parse_result,
+          push_error,
+        },
+        module_definition::prelude::*,
+      },
       heck::{
         ToShoutySnakeCase,
         ToSnakeCase,
         ToUpperCamelCase,
       },
-      proc_macro::TokenStream,
-      quote::quote,
+      proc_macro::{
+        Span,
+        TokenStream,
+      },
+      proc_macro2::{
+        Span as Span2,
+        TokenStream as TokenStream2,
+      },
+      quote::{
+        ToTokens,
+        quote,
+      },
       std::{
-        env,
-        fs,
+        env::var_os,
+        fmt::Display,
+        fs::{
+          canonicalize,
+          read_to_string,
+        },
         mem::take,
         path::{
           Path,
           PathBuf,
         },
+        result::Result as StdResult,
       },
       syn::{
         Attribute,
+        Error as SynError,
         Ident,
         Item,
         ItemMod,
+        ItemUse,
+        Meta,
         Token,
         Visibility,
         ext::IdentExt,
@@ -37,7 +70,7 @@ mod __internal {
           Parse,
           ParseStream,
         },
-        parse_macro_input,
+        parse_quote,
         punctuated::Punctuated,
       },
     };
@@ -54,31 +87,34 @@ use __internal::prelude::*;
 /// Explicit export aliases are used verbatim and are not affected by affixes.
 #[proc_macro_attribute]
 pub fn prelude(attribute: TokenStream, item: TokenStream) -> TokenStream {
-  let options = parse_macro_input!(attribute as Options);
-  let module = parse_macro_input!(item as ItemMod);
-  match expand_prelude(&options, module) {
-    Ok(tokens) => tokens.into(),
-    Err(error) => error.into_compile_error().into(),
-  }
+  expand_attribute(attribute, item, |module, options| expand_prelude(&options, module))
 }
 
 /// Generate hierarchical preludes for an inline module tree.
 #[proc_macro_attribute]
 pub fn exports(attribute: TokenStream, item: TokenStream) -> TokenStream {
-  let options = parse_macro_input!(attribute as Options);
-  let module = parse_macro_input!(item as ItemMod);
-  match hierarchy::expand(module, options) {
-    Ok(tokens) => tokens.into(),
-    Err(error) => error.into_compile_error().into(),
-  }
+  expand_attribute(attribute, item, hierarchy::expand)
 }
 
 /// Generate module preludes from one crate-level hierarchy declaration.
 #[proc_macro]
 pub fn export_tree(input: TokenStream) -> TokenStream {
-  let config = parse_macro_input!(input as tree::Config);
-  match tree::expand(config) {
-    Ok(output) => output.into(),
-    Err(error) => error.into_compile_error().into(),
-  }
+  error::emit(
+    syn::parse::<tree::Config>(input)
+      .map_err(Error::from)
+      .and_then(tree::expand),
+  )
+}
+
+fn expand_attribute(
+  attribute: TokenStream,
+  item: TokenStream,
+  expand: impl FnOnce(ItemMod, Options) -> Result<TokenStream2>,
+) -> TokenStream {
+  let result = (|| {
+    let options = syn::parse(attribute)?;
+    let module = syn::parse(item)?;
+    expand(module, options)
+  })();
+  error::emit(result)
 }

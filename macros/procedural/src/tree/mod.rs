@@ -4,7 +4,7 @@ mod config;
 mod generate;
 mod scan;
 
-pub(crate) use {
+pub use {
   config::Config,
   generate::expand,
 };

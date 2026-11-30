@@ -5,7 +5,7 @@ mod definitions {
   pub type Result<T> = StdResult<T, Error>;
   pub type Report<T> = MietteResult<T>;
 
-  #[derive(Debug, ThisError, Diagnostic)]
+  #[derive(Debug, miette::Diagnostic, thiserror::Error)]
   pub enum Error {
     #[error("PORT must be a valid port number")]
     InvalidPort {
@@ -39,3 +39,12 @@ pub use definitions::{
   Result,
   prelude,
 };
+
+impl From<sot_configuration::Error> for Error {
+  fn from(source: sot_configuration::Error) -> Self {
+    match source {
+      sot_configuration::Error::InvalidServerPort(source) => Self::InvalidPort { source },
+      source => Self::Configuration { source },
+    }
+  }
+}

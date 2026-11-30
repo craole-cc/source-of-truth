@@ -4,6 +4,8 @@
 pub mod __resolved {
   use crate::__internal::prelude::*;
 
+  pub const STYLES_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../assets/styles/");
+
   /// Absolute path to the workspace Tailwind input stylesheet.
   pub const TAILWIND_STYLESHEET: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../assets/styles/tailwind.css");
 

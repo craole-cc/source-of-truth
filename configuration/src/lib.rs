@@ -6,6 +6,7 @@ include!(concat!(env!("OUT_DIR"), "/metadata.rs"));
 
 pub use {
   __resolved::__internal::prelude::{
+    STYLES_DIR,
     TAILWIND_STYLESHEET,
     public_notes_dir,
     server_port,

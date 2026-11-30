@@ -1,14 +1,14 @@
 use super::__internal::prelude::*;
 
-pub fn expand_prelude(options: &Options, mut module: ItemMod) -> syn::Result<proc_macro2::TokenStream> {
+pub fn expand_prelude(options: &Options, mut module: ItemMod) -> Result<TokenStream2> {
   if options.root.is_some() {
-    return Err(syn::Error::new_spanned(
+    return Err(Error::new_spanned(
       &module.ident,
       "`root` is only supported by hierarchical exports",
     ));
   }
   let Some((_, items)) = &mut module.content else {
-    return Err(syn::Error::new_spanned(
+    return Err(Error::new_spanned(
       module,
       "`#[sot_exports::prelude]` requires an inline module body",
     ));
@@ -18,7 +18,7 @@ pub fn expand_prelude(options: &Options, mut module: ItemMod) -> syn::Result<pro
     .iter()
     .any(|item| matches!(item, Item::Mod(found) if found.ident == "prelude"))
   {
-    return Err(syn::Error::new_spanned(
+    return Err(Error::new_spanned(
       &module.ident,
       "annotated modules reserve the `prelude` module name",
     ));
@@ -27,7 +27,7 @@ pub fn expand_prelude(options: &Options, mut module: ItemMod) -> syn::Result<pro
     .iter()
     .any(|item| matches!(item, Item::Mod(found) if found.ident == "__internal"))
   {
-    return Err(syn::Error::new_spanned(
+    return Err(Error::new_spanned(
       &module.ident,
       "annotated modules reserve the `__internal` module name",
     ));
@@ -48,7 +48,7 @@ pub fn expand_prelude(options: &Options, mut module: ItemMod) -> syn::Result<pro
   Ok(quote! { #module })
 }
 
-fn append_preludes(items: &mut Vec<Item>, definitions: &[Definition]) -> syn::Result<()> {
+fn append_preludes(items: &mut Vec<Item>, definitions: &[Definition]) -> Result<()> {
   let internal_exports = definitions.iter().map(|definition| {
     let name = &definition.name;
     let conditions = &definition.conditions;

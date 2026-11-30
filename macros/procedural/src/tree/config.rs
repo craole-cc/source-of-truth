@@ -1,69 +1,157 @@
 use crate::__internal::prelude::*;
 
-pub(crate) struct Config {
+pub struct Config {
   pub(super) root: String,
-  pub(super) prefix: String,
+  pub(super) prefix: syn::LitStr,
+  pub(super) merge: bool,
+  pub(super) module_aliases: bool,
+  pub(super) discover: bool,
   pub(super) modules: Vec<Module>,
 }
 
 pub(super) struct Module {
   pub name: Ident,
+  pub alias: Option<Ident>,
   pub prefix: Option<String>,
   pub suffix: Option<String>,
+  pub module_prefix: Option<syn::LitStr>,
+  pub inherit: Option<syn::Path>,
   pub children: Vec<Module>,
 }
 
+impl Module {
+  pub(super) const fn native(name: Ident) -> Self {
+    Self {
+      name,
+      alias: None,
+      prefix: None,
+      suffix: None,
+      module_prefix: None,
+      inherit: None,
+      children: Vec::new(),
+    }
+  }
+}
+
 impl Parse for Config {
-  fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+  fn parse(input: ParseStream<'_>) -> ParseResult<Self> {
+    parse_result(Self::parse_options(input))
+  }
+}
+
+impl Config {
+  fn parse_options(input: ParseStream<'_>) -> Result<Self> {
     let root_key: Ident = input.parse()?;
     if root_key != "root" {
-      return Err(syn::Error::new_spanned(root_key, "expected root"));
+      return Err(Error::new_spanned(root_key, "expected root"));
     }
     input.parse::<Token![=]>()?;
     let root: syn::LitStr = input.parse()?;
     input.parse::<Token![,]>()?;
     let prefix_key: Ident = input.parse()?;
     if prefix_key != "prefix" {
-      return Err(syn::Error::new_spanned(prefix_key, "expected prefix"));
+      return Err(Error::new_spanned(prefix_key, "expected prefix"));
     }
     input.parse::<Token![=]>()?;
     let prefix: syn::LitStr = input.parse()?;
     input.parse::<Token![,]>()?;
-    let modules_key: Ident = input.parse()?;
-    if modules_key != "modules" {
-      return Err(syn::Error::new_spanned(modules_key, "expected modules"));
+    let mut modules_key: Ident = input.parse()?;
+    let mut merge = false;
+    if modules_key == "merge" {
+      input.parse::<Token![=]>()?;
+      let value: syn::LitBool = input.parse()?;
+      merge = value.value;
+      input.parse::<Token![,]>()?;
+      modules_key = input.parse()?;
     }
-    let body;
-    syn::braced!(body in input);
+    let mut module_aliases = false;
+    if modules_key == "module_aliases" {
+      input.parse::<Token![=]>()?;
+      let value: syn::LitBool = input.parse()?;
+      module_aliases = value.value;
+      input.parse::<Token![,]>()?;
+      modules_key = input.parse()?;
+    }
+    let discover = modules_key == "overrides";
+    if !discover && modules_key != "modules" {
+      return Err(Error::new_spanned(modules_key, "expected overrides or modules"));
+    }
+    let body = braced(input)?;
     let modules = Punctuated::<Module, Token![,]>::parse_terminated(&body)?
       .into_iter()
       .collect();
     if !input.is_empty() {
-      return Err(input.error("unexpected hierarchy options"));
+      return Err(Error::new(input.span(), "unexpected hierarchy options"));
     }
     Ok(Self {
       root: root.value(),
-      prefix: prefix.value(),
+      prefix,
+      merge,
+      module_aliases,
+      discover,
       modules,
     })
   }
 }
 
 impl Parse for Module {
-  fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+  fn parse(input: ParseStream<'_>) -> ParseResult<Self> {
+    parse_result(Self::parse_options(input))
+  }
+}
+
+impl Module {
+  fn parse_options(input: ParseStream<'_>) -> Result<Self> {
     let name = input.parse()?;
-    let mut options = Options::default();
+    let alias = if input.peek(Token![as]) {
+      input.parse::<Token![as]>()?;
+      Some(input.parse()?)
+    } else {
+      None
+    };
+    let mut prefix = None;
+    let mut suffix = None;
+    let mut module_prefix = None;
+    let mut inherit = None;
     if input.peek(syn::token::Paren) {
-      let body;
-      syn::parenthesized!(body in input);
-      options = body.parse()?;
-      if options.root.is_some() || !options.exports.is_empty() {
-        return Err(body.error("only prefix and suffix are supported here"));
+      let body = parenthesized(input)?;
+      while !body.is_empty() {
+        let key: Ident = body.parse()?;
+        body.parse::<Token![=]>()?;
+        if key == "inherit" {
+          let path = body.call(syn::Path::parse_mod_style)?;
+          if path.leading_colon.is_none() && path.segments.first().is_none_or(|segment| segment.ident != "crate") {
+            return Err(Error::new_spanned(
+              path,
+              "inherit requires a path starting with crate:: or ::",
+            ));
+          }
+          if inherit.replace(path).is_some() {
+            return Err(Error::new_spanned(key, "duplicate module option"));
+          }
+        } else {
+          let option = match key.to_string().as_str() {
+            "prefix" => &mut prefix,
+            "suffix" => &mut suffix,
+            "module_prefix" => &mut module_prefix,
+            _ => {
+              return Err(Error::new_spanned(
+                key,
+                "expected prefix, suffix, module_prefix, or inherit",
+              ));
+            }
+          };
+          if option.replace(body.parse::<syn::LitStr>()?).is_some() {
+            return Err(Error::new_spanned(key, "duplicate module option"));
+          }
+        }
+        if !body.is_empty() {
+          body.parse::<Token![,]>()?;
+        }
       }
     }
     let children = if input.peek(syn::token::Brace) {
-      let body;
-      syn::braced!(body in input);
+      let body = braced(input)?;
       Punctuated::<Module, Token![,]>::parse_terminated(&body)?
         .into_iter()
         .collect()
@@ -72,8 +160,11 @@ impl Parse for Module {
     };
     Ok(Self {
       name,
-      prefix: options.prefix,
-      suffix: options.suffix,
+      alias,
+      prefix: prefix.map(|value| value.value()),
+      suffix: suffix.map(|value| value.value()),
+      module_prefix,
+      inherit,
       children,
     })
   }

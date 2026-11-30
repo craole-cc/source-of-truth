@@ -2,10 +2,10 @@ use crate::__internal::prelude::*;
 
 struct Export {
   definition: Definition,
-  source: proc_macro2::TokenStream,
+  source: TokenStream2,
 }
 
-pub(crate) fn expand(mut module: ItemMod, options: Options) -> syn::Result<proc_macro2::TokenStream> {
+pub fn expand(mut module: ItemMod, options: Options) -> Result<TokenStream2> {
   let root = super::source::root(&options)?;
   expand_module(&mut module, options, true, root.as_deref())?;
   Ok(quote! { #module })
@@ -16,9 +16,9 @@ fn expand_module(
   mut options: Options,
   root: bool,
   directory: Option<&std::path::Path>,
-) -> syn::Result<Vec<Definition>> {
+) -> Result<Vec<Definition>> {
   if !root && options.root.is_some() {
-    return Err(syn::Error::new_spanned(
+    return Err(Error::new_spanned(
       &module.ident,
       "`root` is only allowed on the outer attribute",
     ));
@@ -26,7 +26,7 @@ fn expand_module(
   let source = super::source::load(module, directory)?;
   let child_directory = source.as_ref().map(|source| source.directory.as_path()).or(directory);
   if !options.exports.is_empty() {
-    return Err(syn::Error::new_spanned(
+    return Err(Error::new_spanned(
       &module.ident,
       "explicit exports are not supported in hierarchical exports",
     ));
@@ -36,16 +36,13 @@ fn expand_module(
   }
   let name = module.ident.clone();
   let Some((_, items)) = &mut module.content else {
-    return Err(syn::Error::new_spanned(
-      name,
-      "hierarchical exports require inline modules",
-    ));
+    return Err(Error::new_spanned(name, "hierarchical exports require inline modules"));
   };
   if items
     .iter()
     .any(|item| matches!(item, Item::Mod(m) if m.ident == "prelude" || m.ident == "__internal"))
   {
-    return Err(syn::Error::new_spanned(
+    return Err(Error::new_spanned(
       name,
       "hierarchical exports reserve `prelude` and `__internal`",
     ));
@@ -63,7 +60,7 @@ fn expand_module(
       for attr in take(&mut child.attrs) {
         if attr.path().is_ident("exports") {
           if found {
-            return Err(syn::Error::new_spanned(attr, "duplicate exports options"));
+            return Err(Error::new_spanned(attr, "duplicate exports options"));
           }
           child_options = attr.parse_args()?;
           found = true;

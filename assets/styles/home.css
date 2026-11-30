@@ -1,59 +1,6 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Display:ital@0;1&display=swap");
-:root {
-	font-family: "DM Sans", sans-serif;
-	color: #1d2924;
-	background: #f5f7f4;
-	font-synthesis: none;
-	scroll-behavior: smooth;
-}
-* {
-	box-sizing: border-box;
-}
-body {
-	margin: 0;
-}
-a {
-	color: inherit;
-}
-.site-header {
-	height: 94px;
-	display: flex;
-	align-items: center;
-	gap: 42px;
-	padding: 0 7.5%;
-	border-bottom: 1px solid #dce4dd;
-}
-.brand,
-.footer-brand {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	text-decoration: none;
-	font-weight: 700;
-	letter-spacing: -0.04em;
-	font-size: 1.12rem;
-}
-.brand-mark {
-	display: grid;
-	place-items: center;
-	width: 33px;
-	height: 33px;
-	color: #f6f7ed;
-	background: #426d55;
-	border-radius: 50%;
-	font-size: 1.35rem;
-}
 .header-note {
 	color: #86938a;
 	font-size: 0.82rem;
-}
-.header-link {
-	margin-left: auto;
-	text-decoration: none;
-	font-size: 0.86rem;
-	font-weight: 600;
-	border-bottom: 1px solid #78937f;
-	padding-bottom: 5px;
 }
 .hero {
 	min-height: 610px;
@@ -286,15 +233,7 @@ footer {
 	letter-spacing: 0.12em;
 	color: #84988a;
 }
-a:focus-visible {
-	outline: 3px solid #c18d3f;
-	outline-offset: 4px;
-}
 @media (max-width: 760px) {
-	.site-header {
-		height: 75px;
-		padding: 0 6%;
-	}
 	.header-note {
 		display: none;
 	}

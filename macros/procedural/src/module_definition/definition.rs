@@ -15,6 +15,7 @@ pub enum AliasKind {
   Explicit,
 }
 
+#[derive(Clone)]
 pub struct Definition {
   pub name: Ident,
   pub alias: Ident,
@@ -29,7 +30,7 @@ pub fn definition(
   kind: AliasKind,
   attrs: &[Attribute],
   options: &Options,
-) -> syn::Result<Definition> {
+) -> Result<Definition> {
   let original = name.unraw().to_string();
   let joined = match (&options.prefix, &options.suffix) {
     (Some(prefix), Some(suffix)) => format!("{prefix}_{original}_{suffix}"),
@@ -53,7 +54,7 @@ pub fn definition(
   })
 }
 
-pub fn conditional_attributes(attrs: &[Attribute]) -> syn::Result<Vec<Attribute>> {
+pub fn conditional_attributes(attrs: &[Attribute]) -> Result<Vec<Attribute>> {
   let mut filtered = Vec::new();
   for attr in attrs {
     if attr.path().is_ident("cfg") {
@@ -61,17 +62,17 @@ pub fn conditional_attributes(attrs: &[Attribute]) -> syn::Result<Vec<Attribute>
     } else if attr.path().is_ident("cfg_attr")
       && let Some(meta) = filter_cfg_attr(&attr.meta)?
     {
-      filtered.push(syn::parse_quote!(#[#meta]));
+      filtered.push(parse_quote!(#[#meta]));
     }
   }
   Ok(filtered)
 }
 
-fn filter_cfg_attr(meta: &syn::Meta) -> syn::Result<Option<syn::Meta>> {
-  let syn::Meta::List(list) = meta else {
+fn filter_cfg_attr(meta: &Meta) -> Result<Option<Meta>> {
+  let Meta::List(list) = meta else {
     return Ok(None);
   };
-  let arguments = list.parse_args_with(Punctuated::<syn::Meta, Token![,]>::parse_terminated)?;
+  let arguments = list.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)?;
   let Some(condition) = arguments.first() else {
     return Ok(None);
   };
@@ -88,10 +89,10 @@ fn filter_cfg_attr(meta: &syn::Meta) -> syn::Result<Option<syn::Meta>> {
   if kept.is_empty() {
     return Ok(None);
   }
-  Ok(Some(syn::parse_quote!(cfg_attr(#condition, #(#kept),*))))
+  Ok(Some(parse_quote!(cfg_attr(#condition, #(#kept),*))))
 }
 
-fn alias_ident(alias: &str, span: proc_macro2::Span) -> syn::Result<Ident> {
+fn alias_ident(alias: &str, span: Span2) -> Result<Ident> {
   let keywords = [
     "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern", "false", "fn",
     "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref", "return", "static",
@@ -103,7 +104,7 @@ fn alias_ident(alias: &str, span: proc_macro2::Span) -> syn::Result<Ident> {
     alias.to_owned()
   };
   syn::parse_str::<Ident>(&identifier).map_err(|_| {
-    syn::Error::new(
+    Error::new(
       span,
       format!(
         "generated prelude alias `{alias}` is not a valid Rust identifier; choose different affixes or rename the source item",

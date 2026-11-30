@@ -3,4 +3,4 @@
 mod expand;
 mod source;
 
-pub(crate) use expand::expand;
+pub use expand::expand;

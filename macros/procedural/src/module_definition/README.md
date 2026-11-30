@@ -1,4 +1,4 @@
-Attribute macros for creating stable crate and module exports.
+# Attribute macros for creating stable crate and module exports
 
 Invalid public forms produce an explicit diagnostic instead of silently
 disappearing from a generated prelude.

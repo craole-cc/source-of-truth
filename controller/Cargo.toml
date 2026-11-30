@@ -9,8 +9,8 @@
   serde_json.workspace = true
   sot-configuration.workspace = true
   sot-macros.workspace = true
-  thiserror.workspace = true
   sot-web-topcoat.workspace = true
+  thiserror.workspace = true
   tokio.workspace = true
 
 [lints]

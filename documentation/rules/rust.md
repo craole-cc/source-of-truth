@@ -42,15 +42,43 @@ Use the public `sot-macros` entry point for procedural attributes. `#[sot_macros
 inline module, and `#[sot_macros::exports(...)]` handles an inline module tree. The latter accepts a root prefix and
 nested prefix or suffix options. Both allow rustfmt to format the Rust items in their annotated modules.
 
-The experimental `sot_macros::export_tree!` provides one crate-root configuration for separate native modules.
-Each participating source file calls its generated `__sot_install!(...)` hook, and the crate-root internal prelude
-calls `__sot_install!(crate_internal)`. Rust loads the modules through ordinary `mod` declarations. The generator
-uses the pinned nightly toolchain to track the source files and directories it inspects.
+Import `use sot_macros::prelude::*;` to bring `export_tree!` and `export_module!` into scope. `export_tree!` provides
+one crate-root configuration for separate native modules. Each participating source file calls `export_module!`
+with its path in the tree, such as
+`export_module!(content::app)`. The crate-root internal prelude calls `export_module!(crate, internal)`.
+Rust loads the modules through ordinary `mod` declarations. The generator uses the pinned nightly toolchain to track
+the source files and directories it inspects.
 
-Its current scanner supports explicitly configured, public out-of-line modules and public constants, structs, enums,
-functions, and type aliases. Conditional module declarations, `#[path]` overrides, public imports, and item macros
-other than the installation hook require further work. It does not yet replace Topcoat's existing crate preludes.
-Keep source files separate and preserve existing paths while migrating callers.
+The procedural macro crate keeps its error types and shared diagnostic handling in `error.rs`.
+Its `thiserror` enum wraps `syn::Error` in `Error::Macro` so compiler diagnostics retain the original source spans.
+
+With `overrides { ... }`, native `pub mod` declarations supply the hierarchy. A module joins the export tree
+through one unconditional, top-level `export_module!(module_path)` hook. Discovery follows participating parents
+and skips modules without a hook. List only changes to the defaults in `overrides`, or use `overrides {}` when
+there are none. The earlier `modules { ... }` form still selects a tree explicitly.
+
+Set `root` to the invoking crate-root file relative to the package manifest, such as `src/lib.rs`, so editors can
+expand the macro without relying on the invocation span. The scanner collects public constants, structs, enums,
+functions, and type aliases. It supports ordinary item-level `cfg`. Conditional module declarations, `#[path]`,
+unmarked public imports, other item macros, and attributes that can transform scanned items are unsupported.
+
+For an existing crate with handwritten preludes, set `merge = true` in the configuration and call
+`export_module!(crate, internal)` and `export_module!(crate, public)` inside the corresponding root preludes.
+The caller owns the root re-exports in this mode. Topcoat uses it for its `pages` tree and `server` module.
+At the crate root, `module_aliases = true` applies the crate prefix to module aliases as well as item aliases.
+Set `module_prefix = "web_topcoat"` on a parent to give each configured child module an alias such as
+`web_topcoat_shared`. This setting leaves the aliases for individual items unchanged. An explicit
+`child as alias` overrides a generated module alias. The parent exposes the alias in both preludes and
+keeps the original child name in its internal prelude. A hook such as
+`export_module!(views, prelude as _prelude)` also preserves an older name for the internal prelude.
+Use `export_module!(manual => pub use path::*;)` to keep an existing public re-export at its original path
+without adding it to the generated hierarchy. A module that owns its preludes can insert generated entries with
+`export_module!(module_path, internal)` and `export_module!(module_path, public)`.
+If a module wraps shared content with its own preludes, set `inherit = crate::path::to::content` in the tree
+and use the ordinary `export_module!(module_path)` hook. The hook keeps the inherited exports at the module
+and prelude paths without generating new names for them in the parent.
+Use `export_module!(module_path, compat)` when migrating an older prelude that exposed both original
+and descriptive aliases internally.
 
 Keep the crate root's public re-exports available when moving implementation into modules. Follow the workspace's
 `.rustfmt.toml` for formatting.
@@ -214,10 +242,10 @@ malformed records, deterministic listing, and concurrent publication. Keep small
 unit tests beside private helpers when appropriate. Never use personal records
 or the owner's actual store as automated fixtures.
 
-Define each test target's shared imports as `pub mod prelude` in its `main.rs`:
-re-export `common::*`, the crate's public `prelude`, and the `std` items the
-tests share. Every file in the target, `common.rs` included, begins with
-`use super::prelude::*;`. Check API paths at each intended module, internal-prelude, public-prelude, and crate-root scope.
+Define each test target's shared imports as `pub mod prelude` in its `main.rs`: re-export `common::*`, the crate's
+public `prelude`, and the `std` items the tests share. Every file in the target, `common.rs` included, begins with
+`use super::prelude::*;`. Check API paths at each intended module, internal-prelude, public-prelude, and crate-root
+scope.
 
 Unit tests beside private helpers use `use super::*;`, since private items are
 not in the crate prelude. Test-only shared imports belong in

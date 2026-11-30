@@ -6,6 +6,14 @@ pub use sot_macros_proc::{
   prelude,
 };
 
+/// Install the exports declared by `export_tree!` for the current crate.
+#[macro_export]
+macro_rules! export_module {
+  ($($tokens:tt)*) => {
+    crate::__sot_export_module! { $($tokens)* }
+  };
+}
+
 pub mod __internal {
   pub mod prelude {
     pub use {
@@ -20,6 +28,8 @@ pub mod prelude {
   pub use crate::{
     debug,
     error,
+    export_module,
+    export_tree,
     info,
     trace,
     warn,

@@ -1,6 +1,6 @@
 use super::__internal::prelude::*;
 
-pub fn collect_definitions(items: &[Item], options: &Options, errors: &mut Option<syn::Error>) -> Vec<Definition> {
+pub fn collect_definitions(items: &[Item], options: &Options, errors: &mut Option<Error>) -> Vec<Definition> {
   let mut definitions = Vec::new();
   for item in items {
     match item {
@@ -46,7 +46,7 @@ pub fn collect_definitions(items: &[Item], options: &Options, errors: &mut Optio
         if !explicitly_named {
           push_error(
             errors,
-            syn::Error::new_spanned(
+            Error::new_spanned(
               item,
               "public imports need an explicit `exports(Source as Alias)` entry because their item kind cannot be inferred",
             ),
@@ -57,7 +57,7 @@ pub fn collect_definitions(items: &[Item], options: &Options, errors: &mut Optio
         if options.exports.is_empty() {
           push_error(
             errors,
-            syn::Error::new_spanned(
+            Error::new_spanned(
               item,
               "item macros may generate public names; list them in `exports(Source as Alias, ...)`",
             ),
@@ -66,7 +66,7 @@ pub fn collect_definitions(items: &[Item], options: &Options, errors: &mut Optio
       }
       Item::ForeignMod(item) if has_public_foreign_items(item) => push_error(
         errors,
-        syn::Error::new_spanned(
+        Error::new_spanned(
           item,
           "public foreign items cannot be collected by this attribute; re-export them with ordinary Rust outside the annotated module",
         ),
@@ -78,7 +78,7 @@ pub fn collect_definitions(items: &[Item], options: &Options, errors: &mut Optio
       {
         push_error(
           errors,
-          syn::Error::new_spanned(
+          Error::new_spanned(
             other,
             "this public item kind is not collected automatically; list its name in `exports(Source as Alias, ...)`",
           ),
@@ -90,7 +90,7 @@ pub fn collect_definitions(items: &[Item], options: &Options, errors: &mut Optio
   definitions
 }
 
-pub fn explicit_definition(export: &ExportSpec) -> syn::Result<Definition> {
+pub fn explicit_definition(export: &ExportSpec) -> Result<Definition> {
   Ok(Definition {
     name: export.source.clone(),
     alias: export.alias.clone(),
@@ -100,18 +100,14 @@ pub fn explicit_definition(export: &ExportSpec) -> syn::Result<Definition> {
   })
 }
 
-pub fn add_definition(
-  definitions: &mut Vec<Definition>,
-  result: syn::Result<Definition>,
-  errors: &mut Option<syn::Error>,
-) {
+pub fn add_definition(definitions: &mut Vec<Definition>, result: Result<Definition>, errors: &mut Option<Error>) {
   match result {
     Ok(definition) => definitions.push(definition),
     Err(error) => push_error(errors, error),
   }
 }
 
-pub fn check_alias_collisions(definitions: &[Definition], errors: &mut Option<syn::Error>) {
+pub fn check_alias_collisions(definitions: &[Definition], errors: &mut Option<Error>) {
   for (index, left) in definitions.iter().enumerate() {
     for right in definitions.iter().skip(index + 1) {
       let same_namespace = left.namespace == Namespace::Unknown
@@ -121,7 +117,7 @@ pub fn check_alias_collisions(definitions: &[Definition], errors: &mut Option<sy
       if same_ident(&left.name, &right.name) && left.namespace != right.namespace && !conditional {
         push_error(
           errors,
-          syn::Error::new_spanned(
+          Error::new_spanned(
             &right.name,
             "same source name appears in multiple Rust namespaces; add an ordinary Rust re-export outside this module",
           ),
@@ -130,7 +126,7 @@ pub fn check_alias_collisions(definitions: &[Definition], errors: &mut Option<sy
       if left.alias == right.alias && same_namespace && !conditional {
         push_error(
           errors,
-          syn::Error::new_spanned(&right.alias, "prelude alias collides with another exported item"),
+          Error::new_spanned(&right.alias, "prelude alias collides with another exported item"),
         );
       }
     }
@@ -192,12 +188,4 @@ fn use_tree_names(tree: &syn::UseTree) -> Vec<Ident> {
 
 fn same_ident(left: &Ident, right: &Ident) -> bool {
   left.unraw() == right.unraw()
-}
-
-fn push_error(errors: &mut Option<syn::Error>, error: syn::Error) {
-  if let Some(existing) = errors {
-    existing.combine(error);
-  } else {
-    *errors = Some(error);
-  }
 }

@@ -1,5 +1,7 @@
-sot_macros::export_tree! {
-  root = "tests/native_hierarchy",
+use crate::__internal::prelude::export_tree;
+
+export_tree! {
+  root = "tests/native_hierarchy/main.rs",
   prefix = "web",
   modules { content { app(suffix = "copy") } }
 }
@@ -8,8 +10,12 @@ pub mod content;
 
 pub mod __internal {
   pub mod prelude {
+    pub(crate) use sot_macros::prelude::{
+      export_module,
+      export_tree,
+    };
     pub use std::string::String as SharedString;
-    __sot_install!(crate_internal);
+    export_module!(crate, internal);
   }
 }
 

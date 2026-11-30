@@ -1,3 +1,5 @@
+use crate::__internal::prelude::export_module;
+
 pub mod app;
 pub const LABEL: &str = "parent";
-__sot_install!(content);
+export_module!(content);

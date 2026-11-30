@@ -14,21 +14,58 @@ struct Export {
   source: proc_macro2::TokenStream,
 }
 
-pub(crate) fn expand(config: Config) -> syn::Result<proc_macro2::TokenStream> {
-  let directory = PathBuf::from(
-    env::var_os("CARGO_MANIFEST_DIR")
-      .ok_or_else(|| syn::Error::new(proc_macro2::Span::call_site(), "CARGO_MANIFEST_DIR is unavailable"))?,
+pub fn expand(config: Config) -> Result<TokenStream2> {
+  let root = PathBuf::from(
+    var_os("CARGO_MANIFEST_DIR").ok_or_else(|| Error::new(Span2::call_site(), "CARGO_MANIFEST_DIR is unavailable"))?,
   )
   .join(&config.root);
+  let call_file = Span::call_site().local_file();
+  let root_file = if root.is_dir() {
+    let file = call_file
+      .as_ref()
+      .filter(|file| file.parent().and_then(|path| canonicalize(path).ok()) == canonicalize(&root).ok());
+    file.cloned().ok_or_else(|| {
+      Error::new(
+        Span2::call_site(),
+        "set root to the crate-root source file, for example `src/lib.rs`",
+      )
+    })?
+  } else {
+    if let Some(call_file) = call_file
+      && let Ok(call_file) = canonicalize(call_file)
+      && canonicalize(&root).is_ok_and(|root| root != call_file)
+    {
+      return Err(Error::new(
+        Span2::call_site(),
+        "root must name the file containing the export_tree invocation",
+      ));
+    }
+    root
+  };
+  let directory = root_file
+    .parent()
+    .ok_or_else(|| Error::new(Span2::call_site(), "crate root has no parent directory"))?;
+  proc_macro::tracked::path(&root_file);
+  let root_source = read_to_string(&root_file)
+    .map_err(|error| Error::new(Span2::call_site(), format!("cannot read crate root: {error}")))?;
+  let root_file = syn::parse_file(&root_source)
+    .map_err(|error| Error::new(Span2::call_site(), format!("cannot parse crate root: {error}")))?;
+  let modules = if config.discover {
+    scan::discover(&root_file, directory, &[], config.modules)?
+  } else {
+    config.modules
+  };
   let mut arms = Vec::new();
+  let mut keys = std::collections::HashSet::new();
   let mut root_exports = Vec::new();
   let root_options = Options {
-    prefix: Some(config.prefix),
+    prefix: Some(config.prefix.value()),
     ..Options::default()
   };
-  for module in &config.modules {
+  for module in &modules {
+    scan::declaration(&root_file, module)?;
     let child = module.name.clone();
-    for definition in node(module, &directory, &mut Vec::new(), &mut arms)? {
+    for definition in node(module, directory, &mut Vec::new(), &mut arms, &mut keys)? {
       let alias = definition.alias.clone();
       let definition = definition_for_parent(&definition, &root_options)?;
       root_exports.push(Export {
@@ -37,25 +74,53 @@ pub(crate) fn expand(config: Config) -> syn::Result<proc_macro2::TokenStream> {
       });
     }
   }
-  let internal = internal(&root_exports);
-  let public = public(&root_exports);
+  let mut errors = None;
+  let definitions: Vec<_> = root_exports.iter().map(|export| export.definition.clone()).collect();
+  check_alias_collisions(&definitions, &mut errors);
+  if let Some(error) = errors {
+    return Err(error);
+  }
+  let mut internal = internal(&root_exports);
+  let mut public = public(&root_exports);
+  module_aliases(
+    &modules,
+    config.module_aliases.then_some(&config.prefix),
+    &mut internal,
+    &mut public,
+  )?;
+  let root_public = if config.merge {
+    quote! {}
+  } else {
+    quote! {
+      pub mod prelude { crate::__sot_export_module!(crate, public); }
+      pub use self::__internal::prelude::*;
+      pub use self::prelude::*;
+    }
+  };
   Ok(quote! {
-    macro_rules! __sot_install {
-      (crate_internal) => { #(#internal)* };
+    #[doc(hidden)]
+    fn __sot_export_tree_crate_root() {}
+    const _: fn() = crate::__sot_export_tree_crate_root;
+    macro_rules! __sot_export_module {
+      (crate, internal) => { #(#internal)* };
+      (crate, public) => { #(#public)* };
+      (manual => $(#[$attribute:meta])* pub use $($tree:tt)*) => {
+        $(#[$attribute])* pub use $($tree)*
+      };
       #(#arms)*
     }
-    pub mod prelude { #(#public)* }
-    pub use self::__internal::prelude::*;
-    pub use self::prelude::*;
+    use __sot_export_module;
+    #root_public
   })
 }
 
 fn node(
   module: &Module,
   directory: &Path,
-  path: &mut Vec<String>,
+  path: &mut Vec<Ident>,
   arms: &mut Vec<proc_macro2::TokenStream>,
-) -> syn::Result<Vec<Definition>> {
+  keys: &mut std::collections::HashSet<String>,
+) -> Result<Vec<Definition>> {
   let file = scan::source(module, directory)?;
   let options = Options {
     prefix: Some(module.prefix.clone().unwrap_or_else(|| module.name.unraw().to_string())),
@@ -70,21 +135,12 @@ fn node(
       Export { definition, source }
     })
     .collect();
-  path.push(module.name.unraw().to_string());
+  path.push(module.name.clone());
   let child_dir = directory.join(module.name.unraw().to_string());
   for child in &module.children {
-    let declaration = file.items.iter().find_map(|item| match item {
-      Item::Mod(item) if item.ident == child.name => Some(item),
-      _ => None,
-    });
-    if !declaration.is_some_and(|item| matches!(item.vis, Visibility::Public(_)) && item.content.is_none()) {
-      return Err(syn::Error::new_spanned(
-        &child.name,
-        "expected a public out-of-line module declaration",
-      ));
-    }
+    scan::declaration(&file, child)?;
     let ident = &child.name;
-    for definition in node(child, &child_dir, path, arms)? {
+    for definition in node(child, &child_dir, path, arms, keys)? {
       let alias = definition.alias.clone();
       let definition = definition_for_parent(&definition, &options)?;
       exports.push(Export {
@@ -94,40 +150,96 @@ fn node(
     }
   }
   let mut errors = None;
-  let definitions: Vec<Definition> = exports
-    .iter()
-    .map(|item| Definition {
-      name: item.definition.name.clone(),
-      alias: item.definition.alias.clone(),
-      namespace: item.definition.namespace,
-      kind: item.definition.kind,
-      conditions: item.definition.conditions.clone(),
-    })
-    .collect();
+  let definitions: Vec<Definition> = exports.iter().map(|item| item.definition.clone()).collect();
   check_alias_collisions(&definitions, &mut errors);
   if let Some(error) = errors {
     return Err(error);
   }
-  let key = syn::Ident::new(&path.join("_"), module.name.span());
-  let internal = internal(&exports);
-  let public = public(&exports);
+  let key_name = path
+    .iter()
+    .map(|name| name.unraw().to_string())
+    .collect::<Vec<_>>()
+    .join("::");
+  if !keys.insert(key_name) {
+    return Err(Error::new_spanned(
+      &module.name,
+      "module installation hook collides with another hook",
+    ));
+  }
+  let key = quote! { #(#path)::* };
+  let mut internal = internal(&exports);
+  let mut public = public(&exports);
+  module_aliases(
+    &module.children,
+    module.module_prefix.as_ref(),
+    &mut internal,
+    &mut public,
+  )?;
+  let inherited = module.inherit.as_ref().map(|source| {
+    internal.push(quote! { pub use #source::__internal::prelude::*; });
+    public.push(quote! { pub use #source::prelude::*; });
+    quote! { pub use #source::*; }
+  });
+  let compatibility: Vec<_> = exports
+    .iter()
+    .filter(|export| export.definition.name != export.definition.alias)
+    .map(|export| {
+      let source = &export.source;
+      let alias = &export.definition.alias;
+      let conditions = &export.definition.conditions;
+      quote! { #(#conditions)* pub use #source as #alias; }
+    })
+    .collect();
   let flatten = if module.children.is_empty() {
     quote! {}
   } else {
     quote! { pub use self::__internal::prelude::*; }
   };
   arms.push(quote! {
-    (#key) => {
+    (#key, internal) => { #(#internal)* };
+    (#key, public) => { #(#public)* };
+    (#key, compat) => {
+      #inherited
+      pub mod __internal { pub mod prelude { #(#internal)* #(#compatibility)* } }
+      pub mod prelude { #(#public)* }
+      #flatten
+    };
+    (#key $(, prelude as $alias:ident)?) => {
+      #inherited
       pub mod __internal { pub mod prelude { #(#internal)* } }
       pub mod prelude { #(#public)* }
       #flatten
+      $(pub use self::__internal::prelude as $alias;)?
     };
   });
   path.pop();
   Ok(definitions)
 }
 
-fn definition_for_parent(child: &Definition, options: &Options) -> syn::Result<Definition> {
+fn module_aliases(
+  modules: &[Module],
+  prefix: Option<&syn::LitStr>,
+  internal: &mut Vec<proc_macro2::TokenStream>,
+  public: &mut Vec<proc_macro2::TokenStream>,
+) -> Result<()> {
+  for module in modules {
+    let name = &module.name;
+    let alias = if let Some(alias) = &module.alias {
+      alias.clone()
+    } else if let Some(prefix) = prefix {
+      let alias = format!("{}_{}", prefix.value(), name.unraw());
+      syn::parse_str::<Ident>(&alias)
+        .map_err(|_| Error::new_spanned(prefix, format!("module alias `{alias}` is not a valid Rust identifier")))?
+    } else {
+      continue;
+    };
+    internal.push(quote! { pub use super::super::{#name, prelude::#alias}; });
+    public.push(quote! { pub use super::#name as #alias; });
+  }
+  Ok(())
+}
+
+fn definition_for_parent(child: &Definition, options: &Options) -> Result<Definition> {
   definition(&child.alias, child.namespace, child.kind, &child.conditions, options)
 }
 

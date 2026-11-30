@@ -1,4 +1,3 @@
-// TODO: STYLESHEET This should use the configuration cariable for STYLES_DIR or something, not the fickle relative lookup
 #[sot_exports::prelude(prefix = "home")]
 pub mod home {
   use super::app;
@@ -6,7 +5,7 @@ pub mod home {
   pub const TITLE: &str = app::TITLE;
   pub const LABEL: &str = "Home";
   pub const ROUTE: &str = "/";
-  pub const STYLESHEET: &str = include_str!("../../../../../assets/styles/landing.css");
+  pub const STYLESHEET: &str = include_str!(concat!(env!("SOT_STYLES_DIR"), "home.css"));
   pub const EYEBROW: &str = "A home for the thoughts that stay";
   pub const HEADLINE: &str = "Give good ideas somewhere to grow.";
   pub const INTRO: &str =
