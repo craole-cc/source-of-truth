@@ -1,10 +1,4 @@
-use {
-  crate::__internal::prelude::*,
-  sot_web_shared::content::{
-    VaultDraft,
-    VaultSaveError,
-  },
-};
+use crate::__internal::prelude::*;
 export_module!(pages::vault);
 
 pub(crate) fn routes() -> Router {
@@ -162,7 +156,8 @@ async fn entry_view(
     )
     .await;
   }
-  render_entry(notes_url, vault.read(path).await, search_query, None).await
+  let saved = params.get("saved").is_some_and(|value| value == "1");
+  render_entry(notes_url, vault.read(path).await, search_query, saved).await
 }
 
 async fn save_entry(
@@ -173,25 +168,31 @@ async fn save_entry(
   let path = form.get("path").cloned().unwrap_or_default();
   let search_query = form.get("q").cloned().unwrap_or_default();
   let revision = form.get("revision").cloned().unwrap_or_default();
-  let body = form.get("body").cloned().unwrap_or_default();
+  let Some(body) = form.get("body").cloned() else {
+    return StatusCode::BAD_REQUEST.into_response();
+  };
   if path.is_empty() || revision.is_empty() {
     return StatusCode::BAD_REQUEST.into_response();
   }
   match vault.save(path.clone(), revision.clone(), body.clone()).await {
-    Ok(entry) => render_entry(notes_url, Ok(entry), search_query, Some("Changes saved.".to_owned())).await,
+    Ok(entry) => (
+      StatusCode::SEE_OTHER,
+      [(header::LOCATION, format!("{}&saved=1", entry_link(&entry.path, &search_query)))],
+    )
+      .into_response(),
     Err(VaultSaveError::Conflict) => render_editor(
       notes_url,
       vault.edit(path.clone()).await,
-      Some(path.clone()),
+      Some(path),
       search_query,
-      Some((body, revision.clone(), "This entry changed since you opened it. Your submitted text is preserved below. Copy it before reloading the latest version.".to_owned())),
+      Some((body, revision, "This entry changed since you opened it. Your submitted text is preserved below. Copy it before reloading the latest version.".to_owned())),
       StatusCode::CONFLICT,
     )
     .await,
     Err(VaultSaveError::Failure(error)) => render_editor(
       notes_url,
       vault.edit(path.clone()).await,
-      Some(path.clone()),
+      Some(path),
       search_query,
       Some((body, revision, error)),
       StatusCode::INTERNAL_SERVER_ERROR,
@@ -204,7 +205,7 @@ async fn render_entry(
   notes_url: Option<String>,
   entry: StdResult<VaultEntry, String>,
   search_query: String,
-  notice: Option<String>,
+  saved: bool,
 ) -> Response {
   let (entry_title, entry_path, entry_markdown, entry_error) = match entry {
     Ok(entry) => (Some(entry.title), Some(entry.path), Some(entry.content), None),
@@ -218,68 +219,52 @@ async fn render_entry(
     Some(DESCRIPTION),
     ROUTE_STYLESHEET,
     "vault-page",
-    entry_content(
-      entry_title.as_deref(),
-      entry_path.as_deref(),
-      entry_markdown.as_deref(),
-      entry_error.as_deref(),
-      notice.as_deref(),
-      &search_query,
-      notes_url.is_some(),
-    ),
+    view! {
+        <div class="vault-shell">
+            <header class="vault-header">
+                <a class="brand vault-brand" href="/" aria-label=(home_content::LABEL)>
+                    <span class="brand-mark" aria-hidden="true">"✳"</span>
+                    <span>(BRAND)</span>
+                </a>
+                <nav class="header-actions" aria-label="Local navigation">
+                    <a href="/">(HOME_LINK)</a>
+                    if notes_url.is_some() {
+                        <a href="/notes">(NOTES_LINK)</a>
+                    }
+                </nav>
+            </header>
+            <main class="vault-main vault-entry">
+                <a class="vault-back" href=(back_link(&search_query))>
+                    "← "
+                    (BACK_TO_RESULTS)
+                </a>
+                if let (Some(title), Some(path), Some(markdown)) = (
+                    entry_title,
+                    entry_path.as_deref(),
+                    entry_markdown,
+                ) {
+                    <p class="vault-kicker">(SOURCE_LABEL)</p>
+                    <h1>(title)</h1>
+                    <p class="vault-entry-path">(path)</p>
+                    <a class="vault-edit-link" href=(edit_link(path, &search_query))>
+                        "Edit entry"
+                    </a>
+                    <pre class="vault-entry-content">(markdown)</pre>
+                }
+                if saved && entry_error.is_none() {
+                    <p class="vault-notice" role="status">"Changes saved."</p>
+                }
+                if let Some(error) = entry_error {
+                    <section class="vault-error" role="alert">
+                        <h2>(ENTRY_ERROR_TITLE)</h2>
+                        <p>(error)</p>
+                    </section>
+                }
+            </main>
+        </div>
+    },
   );
   render_document(document, cx, "vault entry").await
-}
-
-fn entry_content<'a>(
-  title: Option<&'a str>,
-  path: Option<&'a str>,
-  markdown: Option<&'a str>,
-  error: Option<&'a str>,
-  notice: Option<&'a str>,
-  search_query: &'a str,
-  notes_available: bool,
-) -> impl View + 'a {
-  view! {
-    <div class="vault-shell">
-        <header class="vault-header">
-            <a class="brand vault-brand" href="/" aria-label=(home_content::LABEL)>
-                <span class="brand-mark" aria-hidden="true">"✳"</span>
-                <span>(BRAND)</span>
-            </a>
-            <nav class="header-actions" aria-label="Local navigation">
-                <a href="/">(HOME_LINK)</a>
-                if notes_available {
-                    <a href="/notes">(NOTES_LINK)</a>
-                }
-            </nav>
-        </header>
-        <main class="vault-main vault-entry">
-            <a class="vault-back" href=(back_link(search_query))>
-                "← "
-                (BACK_TO_RESULTS)
-            </a>
-            if let (Some(title), Some(path), Some(markdown)) = (title, path, markdown) {
-                <p class="vault-kicker">(SOURCE_LABEL)</p>
-                <h1>(title)</h1>
-                <p class="vault-entry-path">(path)</p>
-                <a class="vault-edit-link" href=(edit_link(path, search_query))>
-                    "Edit entry"
-                </a>
-                <pre class="vault-entry-content">(markdown)</pre>
-            }
-            if let Some(notice) = notice {
-                <p class="vault-notice" role="status">(notice)</p>
-            }
-            if let Some(error) = error {
-                <section class="vault-error" role="alert">
-                    <h2>(ENTRY_ERROR_TITLE)</h2>
-                    <p>(error)</p>
-                </section>
-            }
-        </main>
-    </div>
-}
 }
 
 async fn render_editor(
@@ -315,28 +300,32 @@ async fn render_editor(
     .or(load_error.as_deref());
   let context = Cx::default();
   let cx = &context;
+  let editor = EditorContent {
+    title: title.as_deref(),
+    path,
+    body,
+    revision,
+    error,
+    search_query: &search_query,
+    notes_available: notes_url.is_some(),
+  };
   let document = layout(
     cx,
     TITLE,
     Some(DESCRIPTION),
     ROUTE_STYLESHEET,
     "vault-page",
-    editor_content(
-      title.as_deref(),
-      path,
-      body,
-      revision,
-      error,
-      &search_query,
-      notes_url.is_some(),
-    ),
+    editor_content(cx, &editor),
   );
-  let mut response = render_document(document, cx, "vault editor").await;
-  *response.status_mut() = response_status;
-  response
+  let response = render_document(document, cx, "vault editor").await;
+  if response.status() == StatusCode::OK {
+    (response_status, response).into_response()
+  } else {
+    response
+  }
 }
 
-fn editor_content<'a>(
+struct EditorContent<'a> {
   title: Option<&'a str>,
   path: Option<&'a str>,
   body: Option<&'a str>,
@@ -344,7 +333,18 @@ fn editor_content<'a>(
   error: Option<&'a str>,
   search_query: &'a str,
   notes_available: bool,
-) -> impl View + 'a {
+}
+
+fn editor_content<'a>(cx: &'a Cx, content: &EditorContent<'a>) -> impl View + 'a {
+  let EditorContent {
+    title,
+    path,
+    body,
+    revision,
+    error,
+    search_query,
+    notes_available,
+  } = *content;
   view! {
     <div class="vault-shell">
         <header class="vault-header">

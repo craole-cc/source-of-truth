@@ -70,6 +70,11 @@ returned 404. The sandbox rejected a synthetic write with a read-only filesystem
 checksums stayed unchanged. Every tracked vault file in the checkout used for the browser test retained its original
 checksum.
 
+The editor check used a synthetic uncommitted agent note. Chromium found it, saved its body, and found the new text in
+search. A no-op save retained every byte. A simulated external edit caused a conflict and left the unsaved browser text
+in the editor. Unauthenticated and public save requests returned 404. Three warm searches took 123–135 ms in this run
+and reused one Basic Memory process.
+
 ## Prepare a Read-Only Mirror
 
 Run the helper on Linux with Bubblewrap, Git, and an installed Basic Memory executable. Choose an existing, private

@@ -388,6 +388,7 @@ impl VaultService {
     if results.is_none() {
       *active = None;
     }
+    drop(active);
     results.map(|results| (commit, results))
   }
 
