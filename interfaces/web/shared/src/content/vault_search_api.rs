@@ -94,6 +94,8 @@ pub struct ConnectClientStatus {
   pub entry_name: Option<String>,
   /// Whether the controls may remove the matching user-level entry.
   pub removable: bool,
+  /// Whether Home Manager owns the Hermes configuration file.
+  pub managed: bool,
   pub detail: String,
   pub config_path: String,
 }

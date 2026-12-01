@@ -28,26 +28,31 @@ pub fn layout_with_refresh<'a>(
   child: impl View + 'a,
 ) -> impl View + 'a {
   let child = Child::new(child);
+  let browser_title = browser_title(title);
   view! {
-    <!DOCTYPE html>
-    <html lang="en">
-        <head>
-            <meta charset="utf-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1">
-            if let Some(description) = description {
-                <meta name="description" content=(description)>
-            }
-            if let Some(seconds) = refresh_seconds {
-                <meta http-equiv="refresh" content=(seconds.to_string())>
-            }
-            <title>(title)</title>
-            <link rel="stylesheet" href=(ROUTE_STYLESHEET)>
-            <link rel="stylesheet" href=(stylesheet)>
-            <link rel="stylesheet" href=(ROUTE_TAILWIND)>
-        </head>
-        <body class=(body_class)>(child)</body>
-    </html>
+      <!DOCTYPE html>
+      <html lang="en">
+          <head>
+              <meta charset="utf-8">
+              <meta name="viewport" content="width=device-width, initial-scale=1">
+              if let Some(description) = description {
+                  <meta name="description" content=(description)>
+              }
+              if let Some(seconds) = refresh_seconds {
+                  <meta http-equiv="refresh" content=(seconds.to_string())>
+              }
+              <title>(browser_title.as_str())</title>
+              <link rel="stylesheet" href=(ROUTE_STYLESHEET)>
+              <link rel="stylesheet" href=(stylesheet)>
+              <link rel="stylesheet" href=(ROUTE_TAILWIND)>
+          </head>
+          <body class=(body_class)>(child)</body>
+      </html>
+  }
 }
+
+pub(crate) fn browser_title(title: &str) -> String {
+  format!("SOT - {title}")
 }
 
 pub const ROUTE_STYLESHEET: &str = "/styles/app.css";
@@ -64,4 +69,16 @@ pub async fn tailwind() -> impl IntoResponse {
     [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
     include_str!(concat!(env!("OUT_DIR"), "/tailwind.css")),
   )
+}
+
+#[cfg(test)]
+mod tests {
+  use super::browser_title;
+
+  #[test]
+  fn browser_title_prefixes_each_page_title() {
+    assert_eq!(browser_title("Source of Truth"), "SOT - Source of Truth");
+    assert_eq!(browser_title("Public Notes"), "SOT - Public Notes");
+    assert_eq!(browser_title("Vault Search"), "SOT - Vault Search");
+  }
 }

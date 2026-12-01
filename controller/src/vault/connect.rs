@@ -24,7 +24,10 @@ use {
     sync::{
       Mutex,
       OnceLock,
+      mpsc,
     },
+    thread,
+    time::Duration,
   },
 };
 
@@ -90,6 +93,12 @@ pub(super) fn client_action(
         remove_client(root, client, name, launcher)?;
       }
       ConnectClientPhase::Installed => {
+        if status.managed {
+          return Err(
+            "Home Manager owns the Hermes connection. Remove it from the declarative MCP server settings, activate Home Manager, then reload MCP in Hermes."
+              .into(),
+          );
+        }
         return Err(format!(
           "{} is already connected from another configuration scope; this page left it unchanged.",
           client_label(client)
@@ -322,58 +331,141 @@ fn status_toml(
 }
 
 fn status_hermes(root: &Path, launcher: Option<&Path>) -> ConnectClientStatus {
-  let path = hermes_config_path().unwrap_or_default();
   if !available("hermes") {
     return unavailable(
       ConnectClient::Hermes,
       "hermes is not installed. Use the configuration snippet below or install Hermes first.",
-      &path,
+      hermes_config_fallback_path().unwrap_or_default(),
     );
   }
+  let path = match hermes_config_path() {
+    Ok(path) => path,
+    Err(error) => {
+      return invalid_config(
+        ConnectClient::Hermes,
+        &hermes_config_fallback_path().unwrap_or_default(),
+        &error,
+      );
+    }
+  };
   if let Err(error) = inspect_config_path(&path) {
     return invalid_config(ConnectClient::Hermes, &path, &error);
   }
+  let managed = match hermes_home_manager_managed(&path) {
+    Ok(managed) => managed,
+    Err(error) => return invalid_config(ConnectClient::Hermes, &path, &error),
+  };
   let prefix = format!("mcp_servers.{}", server_name(ConnectClient::Hermes));
-  let command = match hermes_config_value(root, &format!("{prefix}.command")) {
+  let entry = match hermes_config_json(root, &prefix) {
     Ok(value) => value,
     Err(error) => return invalid_config(ConnectClient::Hermes, &path, &error),
   };
-  let Some(command) = command else {
+  let Some(entry) = entry else {
+    if managed {
+      let mut status = unavailable(
+        ConnectClient::Hermes,
+        "Home Manager owns this Hermes config, and no Source of Truth MCP entry is configured in the active profile.",
+        &path,
+      );
+      status.managed = true;
+      return status;
+    }
     return ready(
       ConnectClient::Hermes,
       &path,
       "Ready to add a user-level read-only connection.",
     );
   };
+  let Some(command) = entry.get("command").and_then(Value::as_str) else {
+    return with_managed(
+      conflict(
+        ConnectClient::Hermes,
+        &path,
+        "A Hermes server already uses the `source-of-truth` name. Nothing was changed.",
+      ),
+      managed,
+    );
+  };
   if launcher.is_none_or(|launcher| command.trim() != launcher.to_string_lossy()) {
-    return conflict(
-      ConnectClient::Hermes,
-      &path,
-      "A different server already uses the `source-of-truth` name. Nothing was changed.",
+    return with_managed(
+      conflict(
+        ConnectClient::Hermes,
+        &path,
+        "A different server already uses the `source-of-truth` name. Nothing was changed.",
+      ),
+      managed,
     );
   }
-  match hermes_config_value(root, &format!("{prefix}.args")) {
-    Ok(None) => installed(ConnectClient::Hermes, &path, server_name(ConnectClient::Hermes)),
-    Ok(Some(args)) if args.trim() == "[]" => {
+  if entry.get("url").is_some() {
+    return with_managed(
+      conflict(
+        ConnectClient::Hermes,
+        &path,
+        "The configured server uses a different transport. This page left it unchanged.",
+      ),
+      managed,
+    );
+  }
+  let status = match entry.get("args") {
+    None => installed(ConnectClient::Hermes, &path, server_name(ConnectClient::Hermes)),
+    Some(Value::Array(args)) if args.is_empty() => {
       installed(ConnectClient::Hermes, &path, server_name(ConnectClient::Hermes))
     }
-    Ok(Some(_)) => conflict(
+    Some(_) => conflict(
       ConnectClient::Hermes,
       &path,
       "The configured server uses additional arguments. This page left it unchanged.",
     ),
-    Err(error) => invalid_config(ConnectClient::Hermes, &path, &error),
+  };
+  if managed && status.phase == ConnectClientPhase::Installed {
+    let mut status = status;
+    status.removable = false;
+    status.detail = "The read-only vault connection is declared through Home Manager.".into();
+    status.managed = true;
+    status
+  } else {
+    with_managed(status, managed)
   }
 }
 
-fn hermes_config_value(root: &Path, key: &str) -> StdResult<Option<String>, String> {
+fn hermes_home_manager_managed(config_path: &Path) -> StdResult<bool, String> {
+  let marker = config_path
+    .parent()
+    .ok_or_else(|| "Hermes configuration has no parent directory".to_owned())?
+    .join(".managed");
+  let metadata = match fs::symlink_metadata(&marker) {
+    Ok(metadata) => metadata,
+    Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
+    Err(error) => return Err(format!("could not inspect Hermes ownership marker: {error}")),
+  };
+  if metadata.file_type().is_symlink()
+    || !metadata.is_file()
+    || metadata.uid() != rustix::process::geteuid().as_raw()
+    || metadata.len() > 1024
+  {
+    return Err("Hermes ownership marker is not a safe owner-controlled file".into());
+  }
+  let marker_text =
+    fs::read_to_string(&marker).map_err(|error| format!("could not read Hermes ownership marker: {error}"))?;
+  let marker_text = marker_text.trim();
+  Ok(marker_text == "home-manager" || marker_text.starts_with("home-manager/"))
+}
+
+const fn with_managed(mut status: ConnectClientStatus, managed: bool) -> ConnectClientStatus {
+  status.managed = managed;
+  status
+}
+
+fn hermes_config_json(root: &Path, key: &str) -> StdResult<Option<Value>, String> {
   let result = Command::new("hermes")
-    .args(["config", "get", key])
+    .args(["config", "get", key, "--json"])
     .current_dir(root)
     .output()
     .map_err(|error| format!("could not inspect Hermes configuration: {error}"))?;
   if result.status.success() {
-    return Ok(Some(String::from_utf8_lossy(&result.stdout).trim().to_owned()));
+    return serde_json::from_slice(&result.stdout)
+      .map(Some)
+      .map_err(|error| format!("Hermes returned invalid JSON configuration: {error}"));
   }
   let stdout = String::from_utf8_lossy(&result.stdout);
   let stderr = String::from_utf8_lossy(&result.stderr);
@@ -395,25 +487,122 @@ fn install_client(client: ConnectClient, launcher: &Path) -> StdResult<(), Strin
       write_codex_config(&config, launcher)
     }
     ConnectClient::Hermes => {
-      let config = hermes_config_path().ok_or_else(|| "HOME is not set.".to_owned())?;
-      ensure_config_parent(&config)?;
-      let path = launcher.to_string_lossy().to_string();
-      run_client(
-        "hermes",
-        [
-          "mcp",
-          "add",
-          server_name(client),
-          "--command",
-          path.as_str(),
-          "--connect-timeout",
-          "5",
-        ]
-        .into_iter(),
-        "Hermes",
-      )
+      let config = hermes_config_path()?;
+      install_hermes_client(&config, launcher)
     }
   }
+}
+
+fn install_hermes_client(config: &Path, launcher: &Path) -> StdResult<(), String> {
+  if hermes_home_manager_managed(config)? {
+    return Err(
+      "Home Manager owns this Hermes config. Add the Source of Truth entry to your declared Hermes MCP servers and activate Home Manager.".into(),
+    );
+  }
+  ensure_config_parent(config)?;
+  verify_hermes_launcher(launcher)?;
+  let path = launcher.to_string_lossy().to_string();
+  let key = format!("mcp_servers.{}.command", server_name(ConnectClient::Hermes));
+  run_client(
+    "hermes",
+    ["config", "set", key.as_str(), path.as_str()].into_iter(),
+    "Hermes",
+  )
+}
+
+fn verify_hermes_launcher(launcher: &Path) -> StdResult<(), String> {
+  let mut process = Command::new(launcher)
+    .env("SOT_MCP_CONNECT_TIMEOUT", "4")
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null())
+    .spawn()
+    .map_err(|error| format!("could not start the read-only vault launcher: {error}"))?;
+  let mut stdin = process
+    .stdin
+    .take()
+    .ok_or_else(|| "read-only vault launcher stdin is unavailable".to_owned())?;
+  let stdout = process
+    .stdout
+    .take()
+    .ok_or_else(|| "read-only vault launcher stdout is unavailable".to_owned())?;
+  let (sender, receiver) = mpsc::channel();
+  let reader = thread::spawn(move || {
+    let mut stdout = BufReader::new(stdout);
+    loop {
+      let mut line = String::new();
+      match stdout.read_line(&mut line) {
+        Ok(0) | Err(_) => break,
+        Ok(_) if sender.send(line).is_err() => break,
+        Ok(_) => (),
+      }
+    }
+  });
+  let outcome = (|| {
+    let initialize = hermes_launcher_exchange(
+      &mut stdin,
+      &receiver,
+      &json!({
+        "jsonrpc":"2.0",
+        "id":1,
+        "method":"initialize",
+        "params":{
+          "protocolVersion":"2024-11-05",
+          "capabilities":{},
+          "clientInfo":{"name":"source-of-truth-connect-check","version":"0.1.0"}
+        }
+      }),
+    )?;
+    if initialize
+      .pointer("/result/protocolVersion")
+      .and_then(Value::as_str)
+      .is_none()
+    {
+      return Err("read-only vault launcher did not complete MCP initialization".into());
+    }
+    stdin
+      .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")
+      .and_then(|()| stdin.flush())
+      .map_err(|error| format!("could not initialize the read-only vault launcher: {error}"))?;
+    let tools = hermes_launcher_exchange(
+      &mut stdin,
+      &receiver,
+      &json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}),
+    )?;
+    let names: HashSet<&str> = tools
+      .pointer("/result/tools")
+      .and_then(Value::as_array)
+      .ok_or_else(|| "read-only vault launcher did not return a tool list".to_owned())?
+      .iter()
+      .filter_map(|tool| tool.get("name").and_then(Value::as_str))
+      .collect();
+    if names.len() != 2 || !names.contains("bm_search") || !names.contains("bm_read") {
+      return Err("read-only vault launcher must expose only bm_search and bm_read".into());
+    }
+    Ok(())
+  })();
+  drop(stdin);
+  let _ = process.kill();
+  let _ = process.wait();
+  let _ = reader.join();
+  outcome
+}
+
+fn hermes_launcher_exchange(
+  stdin: &mut std::process::ChildStdin,
+  receiver: &mpsc::Receiver<String>,
+  request: &Value,
+) -> StdResult<Value, String> {
+  let mut line = serde_json::to_vec(request).map_err(|error| format!("could not encode MCP check: {error}"))?;
+  line.push(b'\n');
+  stdin
+    .write_all(&line)
+    .and_then(|()| stdin.flush())
+    .map_err(|error| format!("could not write MCP check: {error}"))?;
+  let response = receiver.recv_timeout(Duration::from_secs(5)).map_err(|_| {
+    "the read-only vault broker did not respond within five seconds; keep Vault Search open and try again".to_owned()
+  })?;
+  serde_json::from_str(&response).map_err(|error| format!("read-only vault broker returned invalid JSON: {error}"))
 }
 
 fn remove_client(root: &Path, client: ConnectClient, name: &str, launcher: &Path) -> StdResult<(), String> {
@@ -760,7 +949,26 @@ fn copilot_config_path() -> Option<PathBuf> {
   Some(home.join("mcp-config.json"))
 }
 
-fn hermes_config_path() -> Option<PathBuf> {
+fn hermes_config_path() -> StdResult<PathBuf, String> {
+  let result = Command::new("hermes")
+    .args(["config", "path"])
+    .output()
+    .map_err(|error| format!("could not ask Hermes for its active config path: {error}"))?;
+  if !result.status.success() {
+    return Err(concise_command_output(
+      &result.stdout,
+      &result.stderr,
+      "Hermes did not report its active config path",
+    ));
+  }
+  let path = PathBuf::from(String::from_utf8_lossy(&result.stdout).trim());
+  if !path.is_absolute() {
+    return Err("Hermes returned a non-absolute config path".into());
+  }
+  Ok(path)
+}
+
+fn hermes_config_fallback_path() -> Option<PathBuf> {
   env::var_os("HERMES_HOME")
     .map(PathBuf::from)
     .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".hermes")))
@@ -848,6 +1056,7 @@ fn status(client: ConnectClient, phase: ConnectClientPhase, detail: &str, path: 
     phase,
     entry_name: None,
     removable: false,
+    managed: false,
     detail: detail.into(),
     config_path: path.display().to_string(),
   }
@@ -997,6 +1206,42 @@ mod tests {
       Some("source-of-truth-test")
     );
     assert_eq!(matching_json_entry(&servers, ConnectClient::Copilot, None), None);
+  }
+
+  #[test]
+  fn hermes_config_status_detects_home_manager_ownership_without_following_symlinks() {
+    let root = temp_dir();
+    let config = root.join("config.yaml");
+    assert!(!hermes_home_manager_managed(&config).unwrap());
+
+    let marker = root.join(".managed");
+    fs::write(&marker, "home-manager").unwrap();
+    assert!(hermes_home_manager_managed(&config).unwrap());
+
+    fs::write(&marker, "home-manager/home/user/module.nix\n").unwrap();
+    assert!(hermes_home_manager_managed(&config).unwrap());
+
+    fs::remove_file(&marker).unwrap();
+    let elsewhere = root.join("owner-marker");
+    fs::write(&elsewhere, "home-manager/home/user/module.nix\n").unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &marker).unwrap();
+    assert!(hermes_home_manager_managed(&config).is_err());
+    fs::remove_dir_all(root).unwrap();
+  }
+
+  #[test]
+  fn managed_hermes_install_leaves_the_config_untouched() {
+    let root = temp_dir();
+    let config = root.join("config.yaml");
+    let marker = root.join(".managed");
+    let original = b"# Home Manager owns this file\n";
+    fs::write(&config, original).unwrap();
+    fs::write(&marker, "home-manager").unwrap();
+
+    let error = install_hermes_client(&config, Path::new("/state/mcp-client")).unwrap_err();
+    assert!(error.contains("Home Manager owns this Hermes config"));
+    assert_eq!(fs::read(config).unwrap(), original);
+    fs::remove_dir_all(root).unwrap();
   }
 
   #[test]

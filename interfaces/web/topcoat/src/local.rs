@@ -211,11 +211,12 @@ async fn authorize_request(access: &Access, request: Request, next: Next) -> Res
     if request.method() != Method::GET || !access.credentials.redeem(token) {
       return StatusCode::NOT_FOUND.into_response();
     }
-    let mut response = Html(
+    let title = crate::pages::shared::browser_title("Source of Truth");
+    let page = format!(
       "<!doctype html><meta charset=utf-8><meta http-equiv=refresh content='0;url=/'>\
-       <title>Source of Truth</title><a href=/>Open Source of Truth</a>",
-    )
-    .into_response();
+       <title>{title}</title><a href=/>Open Source of Truth</a>"
+    );
+    let mut response = Html(page).into_response();
     let cookie = format!(
       "{COOKIE}={}; Path=/; HttpOnly; SameSite=Strict",
       access.credentials.session

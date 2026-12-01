@@ -221,7 +221,7 @@ async fn render_connect(
     Some(Err(error)) => (None, Some(error)),
     None => (None, None),
   };
-  let (codex, pi, hermes, copilot) = client_configs(command.as_deref());
+  let (codex, pi, hermes, hermes_home_manager, copilot) = client_configs(command.as_deref());
   let action_message = action_result.as_ref().and_then(|result| result.as_ref().ok());
   let action_error = action_result.as_ref().and_then(|result| result.as_ref().err());
   let client_status = |client| clients.iter().find(|status| status.client == client);
@@ -463,7 +463,7 @@ async fn render_connect(
                 <section class="vault-connect-client">
                     <h2>"Hermes"</h2>
                     <p>
-                        "User-level config. Start a new session or reload MCP in Hermes after connecting."
+                        "Hermes MCP connection for the active profile. Start a new session or reload MCP after setup."
                     </p>
                     if let Some(status) = hermes_status {
                         <p class="vault-connect-state">(status.detail.as_str())</p>
@@ -513,13 +513,32 @@ async fn render_connect(
                             </form>
                         }
                     }
-                    if hermes_status.is_some_and(
+                    if hermes_status.is_some_and(|status| {
+                        status.managed && matches!(status.phase, ConnectClientPhase::Conflict)
+                    }) {
+                        <p class="vault-connect-state">
+                            "Home Manager owns this Hermes profile, and its source-of-truth name is already in use. Review the declared MCP settings, update or remove that entry, activate Home Manager, then run /reload mcp."
+                        </p>
+                    } else if hermes_status.is_some_and(
                         |status| matches!(status.phase, ConnectClientPhase::Conflict),
                     ) {
                         <p class="vault-connect-state">
                             "The Hermes server name is already used by another command or has custom arguments. No setup snippet is shown so it cannot overwrite that entry. Rename or remove the existing entry yourself after reviewing its use."
                         </p>
-                    } else {
+                    } else if hermes_status.is_some_and(|status| {
+                        status.managed && matches!(status.phase, ConnectClientPhase::Unavailable)
+                    }) {
+                        <p>
+                            "Home Manager manages this Hermes config. Add this entry to the declared settings.mcp_servers for your Hermes profile, activate Home Manager, then run /reload mcp in Hermes."
+                        </p>
+                        if command.is_some() {
+                            <pre class="vault-entry-content">(hermes_home_manager)</pre>
+                        } else {
+                            <p class="vault-connect-state">
+                                "Open Vault Search and wait for the stable command to appear above. Use that path as the command in this declaration."
+                            </p>
+                        }
+                    } else if hermes_status.is_some_and(|status| !status.managed) {
                         <p>
                             "Manual setup: merge this entry under mcp_servers in the user config above and preserve other MCP servers. Start a new session or run /reload mcp."
                         </p>
@@ -604,7 +623,7 @@ async fn render_connect(
   render_document(document, cx, "connect app").await
 }
 
-fn client_configs(command: Option<&str>) -> (String, String, String, String) {
+fn client_configs(command: Option<&str>) -> (String, String, String, String, String) {
   let json_command = command
     .map(serde_json::to_string)
     .transpose()
@@ -616,10 +635,13 @@ fn client_configs(command: Option<&str>) -> (String, String, String, String) {
     "{{\n  \"mcpServers\": {{\n    \"source-of-truth\": {{\n      \"command\": {json_command},\n      \"args\": []\n    }}\n  }}\n}}"
   );
   let hermes = format!("mcp_servers:\n  source-of-truth:\n    command: {json_command}\n    args: []");
+  let nix_command = command.map_or_else(|| nix_string("<start Vault Search first>"), nix_string);
+  let hermes_home_manager =
+    format!("settings.mcp_servers.\"source-of-truth\" = {{\n  command = {nix_command};\n  args = [];\n}};");
   let copilot = format!(
     "{{\n  \"mcpServers\": {{\n    \"source-of-truth\": {{\n      \"type\": \"stdio\",\n      \"command\": {json_command},\n      \"args\": []\n    }}\n  }}\n}}"
   );
-  (codex, pi, hermes, copilot)
+  (codex, pi, hermes, hermes_home_manager, copilot)
 }
 
 fn toml_string(value: &str) -> String {
@@ -627,6 +649,25 @@ fn toml_string(value: &str) -> String {
     "\"{}\"",
     value.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n")
   )
+}
+
+fn nix_string(value: &str) -> String {
+  let mut escaped = String::with_capacity(value.len() + 2);
+  escaped.push('"');
+  let mut characters = value.chars().peekable();
+  while let Some(character) = characters.next() {
+    match character {
+      '\\' => escaped.push_str("\\\\"),
+      '"' => escaped.push_str("\\\""),
+      '\n' => escaped.push_str("\\n"),
+      '\r' => escaped.push_str("\\r"),
+      '\t' => escaped.push_str("\\t"),
+      '$' if characters.peek() == Some(&'{') => escaped.push_str("\\$"),
+      other => escaped.push(other),
+    }
+  }
+  escaped.push('"');
+  escaped
 }
 
 async fn entry_view(
