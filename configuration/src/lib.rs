@@ -2,9 +2,8 @@
 
 include!("__resolved.rs");
 include!("error.rs");
+include!("vault.rs");
 include!(concat!(env!("OUT_DIR"), "/metadata.rs"));
-
-mod vault;
 
 pub use {
   __resolved::__internal::prelude::{
@@ -22,7 +21,7 @@ pub use {
     Report,
     Result,
   },
-  vault::{
+  vault::__internal::prelude::{
     VaultChoice,
     VaultLocation,
     VaultSource,
@@ -70,6 +69,7 @@ pub mod __internal {
     pub use {
       crate::{
         __resolved::prelude::*,
+        DEFAULT_VAULT_ROOT,
         error::{
           __internal::prelude::*,
           prelude::*,
