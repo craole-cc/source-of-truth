@@ -3,6 +3,7 @@ const MAX_PATH_BYTES: usize = 1024;
 const MAX_RESULTS: usize = 50;
 const MAX_ENTRY_BYTES: usize = 2_000_000;
 
+mod broker;
 mod mcp;
 mod service;
 mod snapshot;

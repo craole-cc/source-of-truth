@@ -4,6 +4,8 @@ export_module!(pages::vault);
 pub(crate) fn routes() -> Router {
   Router::new()
     .route(ROUTE, get(view).post(refresh))
+    .route(CONNECT_ROUTE, get(connect_view))
+    .route(CONNECT_VERIFY_ROUTE, axum::routing::post(verify_connection))
     .route(STATUS_ROUTE, get(index_status))
     .route(STATUS_SCRIPT_ROUTE, get(index_status_script))
     .route(
@@ -107,6 +109,7 @@ async fn render_search(
                 </a>
                 <nav class="header-actions" aria-label="Local navigation">
                     <a href="/">(HOME_LINK)</a>
+                    <a href=(CONNECT_ROUTE)>(CONNECT_LABEL)</a>
                     if notes_url.is_some() {
                         <a href="/notes">(NOTES_LINK)</a>
                     }
@@ -153,6 +156,126 @@ async fn render_search(
     },
   );
   render_document(document, cx, "vault search").await
+}
+
+async fn connect_view(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Response {
+  render_connect(vault, None).await
+}
+
+async fn verify_connection(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Response {
+  let result = vault.verify_connection().await;
+  render_connect(vault, Some(result)).await
+}
+
+async fn render_connect(vault: Arc<dyn VaultSearch>, verification: Option<StdResult<String, String>>) -> Response {
+  let command = vault.connection_command().await;
+  let connection_error = vault.connection_error().await;
+  let (verification_message, verification_error) = match verification {
+    Some(Ok(message)) => (Some(message), None),
+    Some(Err(error)) => (None, Some(error)),
+    None => (None, None),
+  };
+  let (codex, pi, hermes, vscode) = client_configs(command.as_deref());
+  let context = Cx::default();
+  let cx = &context;
+  let document = layout(
+    cx,
+    "Connect an app",
+    Some("Connect an MCP client to the app-managed read-only vault."),
+    ROUTE_STYLESHEET,
+    "vault-page",
+    view! {
+        <div class="vault-shell">
+            <header class="vault-header">
+                <a class="brand vault-brand" href="/" aria-label=(home_content::LABEL)>
+                    <span class="brand-mark" aria-hidden="true">"✳"</span>
+                    <span>(BRAND)</span>
+                </a>
+                <nav class="header-actions" aria-label="Local navigation">
+                    <a href=(ROUTE)>(TITLE)</a>
+                </nav>
+            </header>
+            <main class="vault-main vault-entry">
+                <h1>"Connect an app"</h1>
+                <p class="vault-description">
+                    "Use this local MCP connection to search and read the app-managed read-only vault. The same connection stays current when you refresh the index."
+                </p>
+                if let Some(command) = command.as_deref() {
+                    <p class="vault-entry-path">"Stable command: " (command)</p>
+                    <form class="vault-connect-verify" method="post" action=(CONNECT_VERIFY_ROUTE)>
+                        <button class="vault-button" type="submit">"Verify connection"</button>
+                    </form>
+                } else {
+                    if let Some(error) = connection_error.as_deref() {
+                        <section class="vault-error" role="alert">
+                            <h2>"The local connection is unavailable"</h2>
+                            <p>(error)</p>
+                        </section>
+                    } else {
+                        <section class="vault-status" role="status">
+                            <p>"Open Vault Search first to prepare the local connection."</p>
+                        </section>
+                    }
+                }
+                if let Some(message) = verification_message.as_deref() {
+                    <p class="vault-notice" role="status">(message)</p>
+                }
+                if let Some(error) = verification_error.as_deref() {
+                    <section class="vault-error" role="alert">
+                        <h2>"Connection could not be verified"</h2>
+                        <p>(error)</p>
+                    </section>
+                }
+                <section class="vault-connect-client">
+                    <h2>"Codex"</h2>
+                    <p>"Add this MCP server in Codex settings or merge it into ~/.codex/config.toml."</p>
+                    <pre class="vault-entry-content">(codex)</pre>
+                </section>
+                <section class="vault-connect-client">
+                    <h2>"Pi"</h2>
+                    <p>"Add under mcpServers in ~/.pi/agent/mcp.json, then run /reload in an active session."</p>
+                    <pre class="vault-entry-content">(pi)</pre>
+                </section>
+                <section class="vault-connect-client">
+                    <h2>"Hermes"</h2>
+                    <p>"Add under mcp_servers in ~/.hermes/config.yaml, then reload Hermes."</p>
+                    <pre class="vault-entry-content">(hermes)</pre>
+                </section>
+                <section class="vault-connect-client">
+                    <h2>"VS Code"</h2>
+                    <p>"Add to .vscode/mcp.json or your user MCP configuration."</p>
+                    <pre class="vault-entry-content">(vscode)</pre>
+                </section>
+            </main>
+        </div>
+    },
+  );
+  render_document(document, cx, "connect app").await
+}
+
+fn client_configs(command: Option<&str>) -> (String, String, String, String) {
+  let json_command = command
+    .map(serde_json::to_string)
+    .transpose()
+    .unwrap_or(None)
+    .unwrap_or_else(|| "\"<start Vault Search first>\"".into());
+  let toml_command = command.map_or_else(|| "\"<start Vault Search first>\"".into(), toml_string);
+  let codex = format!("[mcp_servers.source_of_truth]\ncommand = {toml_command}\nargs = []");
+  let pi = format!(
+    "{{\n  \"mcpServers\": {{\n    \"source-of-truth\": {{\n      \"command\": {json_command},\n      \"args\": []\n    }}\n  }}\n}}"
+  );
+  let hermes = format!("mcp_servers:\n  source-of-truth:\n    command: {json_command}\n    args: []");
+  let vscode = format!(
+    "{{\n  \"servers\": {{\n    \"source-of-truth\": {{\n      \"type\": \"stdio\",\n      \"command\": {json_command},\n      \"args\": []\n    }}\n  }}\n}}"
+  );
+  (codex, pi, hermes, vscode)
+}
+
+fn toml_string(value: &str) -> String {
+  format!(
+    "\"{}\"",
+    value.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n")
+  )
 }
 
 async fn entry_view(
@@ -248,6 +371,7 @@ async fn render_entry(
                 </a>
                 <nav class="header-actions" aria-label="Local navigation">
                     <a href="/">(HOME_LINK)</a>
+                    <a href=(CONNECT_ROUTE)>(CONNECT_LABEL)</a>
                     if notes_url.is_some() {
                         <a href="/notes">(NOTES_LINK)</a>
                     }

@@ -291,6 +291,28 @@
 	line-height: 1.8;
 	overflow-wrap: anywhere;
 }
+
+.vault-connect-client {
+  margin-top: 1.5rem;
+}
+
+.vault-connect-client h2 {
+  margin-bottom: 0.35rem;
+}
+
+.vault-connect-client p {
+  color: var(--muted, #63706b);
+}
+
+.vault-connect-client pre {
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.vault-connect-verify {
+  margin: 1rem 0;
+}
 @media (max-width: 620px) {
 	.vault-shell {
 		width: 90%;

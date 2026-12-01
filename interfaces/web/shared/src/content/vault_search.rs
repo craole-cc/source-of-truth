@@ -5,6 +5,8 @@ pub mod vault_search {
   pub const STATUS_SCRIPT: &str = include_str!("vault_status.js");
   pub const ROUTE: &str = "/vault";
   pub const ENTRY_ROUTE: &str = "/vault/entry";
+  pub const CONNECT_ROUTE: &str = "/vault/connect";
+  pub const CONNECT_VERIFY_ROUTE: &str = "/vault/connect/verify";
   pub const LABEL: &str = "Search the vault";
   pub const DESCRIPTION: &str = "Search your local knowledge base and open an entry.";
   pub const SEARCH_PLACEHOLDER: &str = "Search notes, decisions, projects…";
@@ -31,4 +33,5 @@ pub mod vault_search {
   pub const ENTRY_ERROR_TITLE: &str = "Entry could not be opened";
   pub const SOURCE_LABEL: &str = "SOURCE";
   pub const RESULT_COUNT: &str = "Search results";
+  pub const CONNECT_LABEL: &str = "Connect an app";
 }

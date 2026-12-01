@@ -62,4 +62,16 @@ pub trait VaultSearch: Send + Sync {
   /// Schedule a refresh and return immediately. Repeated calls while work is
   /// underway are coalesced into the active refresh.
   fn refresh(&self) -> VaultFuture<'_, Result<(), String>>;
+  /// Stable owner-only stdio launcher for an app-managed MCP connection.
+  fn connection_command(&self) -> VaultFuture<'_, Option<String>> {
+    Box::pin(async { None })
+  }
+  /// Explains why the app-managed MCP launcher is unavailable, if applicable.
+  fn connection_error(&self) -> VaultFuture<'_, Option<String>> {
+    Box::pin(async { None })
+  }
+  /// Verifies the current indexed search and read tools through the active mirror.
+  fn verify_connection(&self) -> VaultFuture<'_, Result<String, String>> {
+    Box::pin(async { Err("App-managed MCP connections are unavailable.".into()) })
+  }
 }

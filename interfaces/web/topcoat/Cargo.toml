@@ -9,6 +9,7 @@
   form_urlencoded = "1"
   getrandom = "0.2"
   miette.workspace = true
+  serde_json.workspace = true
   sot-configuration.workspace = true
   sot-macros.workspace = true
   sot-web-shared.workspace = true

@@ -2,6 +2,7 @@ use {
   super::{
     MAX_QUERY_BYTES,
     MAX_RESULTS,
+    broker::Broker,
     mcp::{
       McpSession,
       parse_search_results,
@@ -40,9 +41,12 @@ pub struct VaultService {
   basic_memory: OsString,
   model_cache_seed: Option<PathBuf>,
   startup_error: Option<String>,
+  broker_error: Option<String>,
   session: Arc<Mutex<Option<McpSession>>>,
   edit_lock: Arc<Mutex<()>>,
   _state_lock: Option<Arc<File>>,
+  _broker: Option<Arc<Broker>>,
+  broker_client: Option<PathBuf>,
 }
 
 struct State {
@@ -66,52 +70,53 @@ struct Prepared {
   session: McpSession,
 }
 
+fn setup_paths(root: &Path) -> StdResult<(PathBuf, PathBuf, PathBuf, Arc<File>), String> {
+  let root = root
+    .canonicalize()
+    .map_err(|error| format!("could not resolve repository root: {error}"))?;
+  let mut state_dir = configured_state_dir(&root)?;
+  if !state_dir.is_absolute() {
+    state_dir = env::current_dir()
+      .map_err(|error| format!("could not resolve current directory: {error}"))?
+      .join(state_dir);
+  }
+  if fs::symlink_metadata(&state_dir).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+    return Err("vault state directory must not be a symlink".into());
+  }
+  let state_dir = canonicalize_candidate(&state_dir)?;
+  if state_dir.starts_with(&root) || root.starts_with(&state_dir) {
+    return Err("vault state directory must be separate from the repository".into());
+  }
+  fs::create_dir_all(&state_dir).map_err(|error| format!("could not create vault state directory: {error}"))?;
+  if fs::symlink_metadata(&state_dir)
+    .map_err(|error| format!("could not inspect vault state directory: {error}"))?
+    .file_type()
+    .is_symlink()
+  {
+    return Err("vault state directory must not be a symlink".into());
+  }
+  let state_dir = state_dir
+    .canonicalize()
+    .map_err(|error| format!("could not resolve vault state directory: {error}"))?;
+  if state_dir.starts_with(&root) || root.starts_with(&state_dir) {
+    return Err("vault state directory must be separate from the repository".into());
+  }
+  check_state_owner(&state_dir, &root)?;
+  set_private_permissions(&state_dir)?;
+  let state_lock = Arc::new(acquire_state_lock(&state_dir)?);
+  let helper =
+    env::var_os("SOT_AGENT_MIRROR_SCRIPT").map_or_else(|| root.join(".build/agent-mirror.sh"), PathBuf::from);
+  if !helper.is_file() {
+    return Err(format!("Basic Memory mirror helper is missing: {}", helper.display()));
+  }
+  Ok((root, state_dir, helper, state_lock))
+}
+
 impl VaultService {
   /// Construct the service without waiting for setup. The first status query
   /// starts preparation, so unrelated pages do not trigger model downloads.
   pub fn new(root: PathBuf) -> Self {
-    let configuration = (|| -> StdResult<(PathBuf, PathBuf, PathBuf, Arc<File>), String> {
-      let root = root
-        .canonicalize()
-        .map_err(|error| format!("could not resolve repository root: {error}"))?;
-      let mut state_dir = configured_state_dir(&root)?;
-      if !state_dir.is_absolute() {
-        state_dir = env::current_dir()
-          .map_err(|error| format!("could not resolve current directory: {error}"))?
-          .join(state_dir);
-      }
-      if fs::symlink_metadata(&state_dir).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
-        return Err("vault state directory must not be a symlink".into());
-      }
-      let state_dir = canonicalize_candidate(&state_dir)?;
-      if state_dir.starts_with(&root) || root.starts_with(&state_dir) {
-        return Err("vault state directory must be separate from the repository".into());
-      }
-      fs::create_dir_all(&state_dir).map_err(|error| format!("could not create vault state directory: {error}"))?;
-      if fs::symlink_metadata(&state_dir)
-        .map_err(|error| format!("could not inspect vault state directory: {error}"))?
-        .file_type()
-        .is_symlink()
-      {
-        return Err("vault state directory must not be a symlink".into());
-      }
-      let state_dir = state_dir
-        .canonicalize()
-        .map_err(|error| format!("could not resolve vault state directory: {error}"))?;
-      if state_dir.starts_with(&root) || root.starts_with(&state_dir) {
-        return Err("vault state directory must be separate from the repository".into());
-      }
-      check_state_owner(&state_dir, &root)?;
-      set_private_permissions(&state_dir)?;
-      let state_lock = Arc::new(acquire_state_lock(&state_dir)?);
-      let helper =
-        env::var_os("SOT_AGENT_MIRROR_SCRIPT").map_or_else(|| root.join(".build/agent-mirror.sh"), PathBuf::from);
-      if !helper.is_file() {
-        return Err(format!("Basic Memory mirror helper is missing: {}", helper.display()));
-      }
-      Ok((root, state_dir, helper, state_lock))
-    })();
-    let (root, state_dir, helper, state_lock, startup_error) = match configuration {
+    let (root, state_dir, helper, state_lock, startup_error) = match setup_paths(&root) {
       Ok((root, state_dir, helper, lock)) => (root, state_dir, helper, Some(lock), None),
       Err(error) => (root, PathBuf::new(), PathBuf::new(), None, Some(error)),
     };
@@ -126,6 +131,8 @@ impl VaultService {
       }
     });
     let model_cache_seed = env::var_os("SOT_MODEL_CACHE_SEED").map(PathBuf::from);
+    let session = Arc::new(Mutex::new(None));
+    let (broker, broker_client, broker_error) = start_broker(&state_dir, startup_error.is_none(), Arc::clone(&session));
     let restored = restore_snapshot(&state_dir);
     let initial_status = match restored.as_ref() {
       Some((_, commit)) => VaultStatus {
@@ -165,9 +172,12 @@ impl VaultService {
       basic_memory,
       model_cache_seed,
       startup_error,
-      session: Arc::new(Mutex::new(None)),
+      broker_error,
+      session,
       edit_lock: Arc::new(Mutex::new(())),
       _state_lock: state_lock,
+      _broker: broker,
+      broker_client,
     }
   }
 
@@ -504,6 +514,158 @@ impl VaultSearch for VaultService {
   fn refresh(&self) -> VaultFuture<'_, StdResult<(), String>> {
     Box::pin(async move { self.schedule_refresh(false) })
   }
+
+  fn connection_command(&self) -> VaultFuture<'_, Option<String>> {
+    Box::pin(async move {
+      self
+        .broker_client
+        .as_ref()
+        .map(|path| path.to_string_lossy().into_owned())
+    })
+  }
+
+  fn connection_error(&self) -> VaultFuture<'_, Option<String>> {
+    Box::pin(async move { self.broker_error.clone() })
+  }
+
+  fn verify_connection(&self) -> VaultFuture<'_, StdResult<String, String>> {
+    Box::pin(async move {
+      let client = self.broker_client.clone().ok_or_else(|| {
+        self
+          .broker_error
+          .clone()
+          .unwrap_or_else(|| "The app-managed MCP launcher is not available.".into())
+      })?;
+      tokio::task::spawn_blocking(move || verify_client(&client))
+        .await
+        .map_err(|error| format!("Vault connection verification failed: {error}"))?
+    })
+  }
+}
+
+fn start_broker(
+  state_dir: &Path,
+  enabled: bool,
+  session: Arc<Mutex<Option<McpSession>>>,
+) -> (Option<Arc<Broker>>, Option<PathBuf>, Option<String>) {
+  if !enabled {
+    return (None, None, None);
+  }
+  match Broker::start(state_dir, session) {
+    Ok((broker, client)) => (Some(Arc::new(broker)), Some(client), None),
+    Err(error) => {
+      eprintln!("Could not start the read-only vault connection broker: {error}");
+      (None, None, Some(error))
+    }
+  }
+}
+
+fn verify_client(client: &Path) -> StdResult<String, String> {
+  let mut process = Command::new(client)
+    .env("SOT_MCP_CONNECT_TIMEOUT", "5")
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null())
+    .spawn()
+    .map_err(|error| format!("could not start the app-managed MCP launcher: {error}"))?;
+  let mut stdin = process
+    .stdin
+    .take()
+    .ok_or_else(|| "MCP launcher stdin is unavailable".to_owned())?;
+  let stdout = process
+    .stdout
+    .take()
+    .ok_or_else(|| "MCP launcher stdout is unavailable".to_owned())?;
+  let mut stdout = BufReader::new(stdout);
+  let outcome = (|| {
+    let initialize = broker_exchange(
+      &mut stdin,
+      &mut stdout,
+      &json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"source-of-truth-connect-check","version":"0.1.0"}}}),
+    )?;
+    if initialize
+      .pointer("/result/protocolVersion")
+      .and_then(Value::as_str)
+      .is_none()
+    {
+      return Err("MCP launcher did not complete initialization".into());
+    }
+    stdin
+      .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")
+      .and_then(|()| stdin.flush())
+      .map_err(|error| format!("could not initialize MCP launcher: {error}"))?;
+    let tools = broker_exchange(
+      &mut stdin,
+      &mut stdout,
+      &json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}),
+    )?;
+    let names: HashSet<&str> = tools
+      .pointer("/result/tools")
+      .and_then(Value::as_array)
+      .ok_or_else(|| "MCP launcher did not return its read-only tool list".to_owned())?
+      .iter()
+      .filter_map(|tool| tool.get("name").and_then(Value::as_str))
+      .collect();
+    if !names.contains("bm_search") || !names.contains("bm_read") || names.len() != 2 {
+      return Err("MCP launcher must expose only bm_search and bm_read".into());
+    }
+    let search = broker_exchange(
+      &mut stdin,
+      &mut stdout,
+      &json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"bm_search","arguments":{"query":"source of truth","page":1,"page_size":1,"mode":"text","output_format":"json","project":"sot-fixtures"}}}),
+    )?;
+    if search.pointer("/result/isError").and_then(Value::as_bool) == Some(true) {
+      return Err("MCP search probe failed".into());
+    }
+    if let Some(entry) = parse_search_results(&search["result"], 1)?.into_iter().next() {
+      let read = broker_exchange(
+        &mut stdin,
+        &mut stdout,
+        &json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":entry.path,"project":"sot-fixtures"}}}),
+      )?;
+      if read.pointer("/result/isError").and_then(Value::as_bool) == Some(true) {
+        return Err("MCP read probe failed".into());
+      }
+      Ok("Verified app connection: search and read both worked through the read-only mirror.".to_owned())
+    } else {
+      Ok("Verified app connection and search. No matching indexed entries were available to test a read.".to_owned())
+    }
+  })();
+  let _ = process.kill();
+  let _ = process.wait();
+  outcome
+}
+
+fn broker_exchange(
+  stdin: &mut ProcessChildStdin,
+  stdout: &mut BufReader<ProcessChildStdout>,
+  request: &Value,
+) -> StdResult<Value, String> {
+  let mut line = serde_json::to_vec(&request).map_err(|error| format!("could not encode MCP check: {error}"))?;
+  line.push(b'\n');
+  stdin
+    .write_all(&line)
+    .and_then(|()| stdin.flush())
+    .map_err(|error| format!("could not write MCP check: {error}"))?;
+  let mut response = String::new();
+  stdout
+    .read_line(&mut response)
+    .map_err(|error| format!("could not read MCP check: {error}"))?;
+  if response.is_empty() {
+    return Err("MCP launcher closed without replying".into());
+  }
+  let response: Value =
+    serde_json::from_str(&response).map_err(|error| format!("MCP launcher returned invalid JSON: {error}"))?;
+  if response.get("error").is_some() {
+    return Err(
+      response
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .unwrap_or("MCP request failed")
+        .to_owned(),
+    );
+  }
+  Ok(response)
 }
 
 async fn connect_snapshot(launcher: PathBuf) -> StdResult<McpSession, String> {

@@ -190,7 +190,17 @@ pub mod __internal {
         time::Duration,
       },
       tokio::{
-        net::TcpListener,
+        io::{
+          AsyncBufReadExt,
+          AsyncReadExt,
+          AsyncWriteExt,
+          BufReader as TokioBufReader,
+        },
+        net::{
+          TcpListener,
+          UnixListener,
+          UnixStream,
+        },
         process::{
           Child,
           Command as TokioCommand,
@@ -204,6 +214,7 @@ pub mod __internal {
       std::os::unix::{
         fs::{
           DirBuilderExt,
+          FileTypeExt,
           MetadataExt,
           OpenOptionsExt,
           PermissionsExt,

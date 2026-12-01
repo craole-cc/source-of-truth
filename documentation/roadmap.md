@@ -73,6 +73,15 @@ Goal: the vault is defined, documented, and enforceable. No UI, no MCP yet.
   `base_hash` HTTP 409.
 - [x] Test the browser edit flow: create from a template, edit, save, confirm the file on disk, and validate it.
 - [ ] Try the browser edit flow with one real collaborator.
+- [ ] Complete the development-browser acceptance follow-up in a disposable checkout: observe vault-index preparation
+      while the homepage is open, trigger a `.watch` rebuild, reload the same Chromium tab, then run a fresh search and
+      edit/save after reload. In the 2026-11-30 run, the homepage loaded before Vault Search; the search page showed
+      **Search is ready** for commit `29ae710`. A synthetic uncommitted note was found and saved, and its saved body
+      remained visible after `.watch` rebuilt and restarted the app. Reloading preserved the private URL and sign-in,
+      and the tab inventory did not gain a tab. That run did not search or edit again after reload, and it did not
+      capture the transient preparation state on the homepage. A follow-up run could not inspect its `file://` launch
+      tab because browser policy blocked that protocol; access to the existing HTTP tab timed out. The fresh search,
+      post-reload edit/save, and homepage preparation observation remain unverified.
 - [x] Document authentication with a single shared password, forced on non-loopback binds, and the mount-point
       visibility rule.
 - [x] Provide draft note templates for all six entry types in `library/public/_templates/`; the validator skips
@@ -89,6 +98,28 @@ Goal: the vault is defined, documented, and enforceable. No UI, no MCP yet.
 - [ ] Simultaneous multi-user editing: NoteDiscovery detects conflicts but does not support co-editing; its shared
   password provides no user identities.
 - [ ] Runtime fallback chain (local, Docker, Podman, then Nix): not needed while Nix is the supported path.
+
+## Priority milestone before Phase 4: Shared Vault Memory
+
+Goal: let local agent clients share the application's active read-only Basic Memory session through a stable stdio
+connection, instead of starting separate index sessions for the same checkout.
+
+Current evidence: the fixed-project broker passed query-only search/read checks and its project pin check. Isolated
+Codex and Pi CLI sessions each found and read both a known note and a newly committed synthetic note. A retained
+generic MCP stdio shim passed through a full app stop and restart with a changed `TMPDIR`, after the socket fix.
+Hermes's isolated MCP test discovered the two tools, but retrieval was blocked by unavailable credentials. The VS Code
+GUI and Pi's Super+A launch were unavailable through the UI. Normal-client and collaborator acceptance, including the
+four-client committed-note refresh check, remain unverified.
+
+- [ ] Expose only `bm_search` and `bm_read` through an owner-only local broker and generated stdio launcher; keep the
+      broker scoped to the active checkout and mirror, and leave writes unavailable.
+- [ ] Test the broker's stdio launcher with the four normal clients: Codex, Pi, Hermes, and VS Code. Verify each
+      can search and read through the app-managed session.
+- [ ] In a disposable checkout, add and commit a synthetic Markdown note, refresh the index, and verify all four
+      clients can search for and read that note through the broker.
+- [ ] Verify startup while the mirror is preparing, concurrent clients, index refresh and application restart, stale
+      or unsafe socket paths, and rejection of write tools.
+- [ ] Document client configuration and the broker lifecycle in [Agent Access](agent-access.md).
 
 ## Phase 4: Publishing Pipeline
 

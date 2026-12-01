@@ -57,6 +57,25 @@ The app can resolve `basic-memory` from `PATH` or `~/.local/bin`, and `SOT_BASIC
 The first build may download the embedding model. Set `SOT_MODEL_CACHE_SEED` to an existing model cache to prepare
 the mirror offline.
 
+### Connect an app
+
+Open **Connect an app** from the private Vault Search page. It shows a stable local MCP launcher and copy-ready setup
+for Codex, Pi, Hermes, and VS Code. Configure each client with that absolute command and an empty argument list. Use
+**Verify connection** to exercise MCP initialization, tool discovery, and search through the same launcher; when the
+probe finds a matching entry, verification also reads it.
+
+The stable launcher lives in the owner-only vault state directory. It requires Python 3 on `PATH` and connects to a
+short, owner-only Unix socket path under `/tmp`, derived from that state directory so the path remains stable if the
+app's temporary directory changes between restarts. The broker exposes exactly `bm_search` and
+`bm_read`; both are marked read-only. Its stdio launcher stays stable while the app swaps the active mirror during
+**Refresh index**. Existing client processes send each request through the broker, so they use the refreshed snapshot
+without a client restart. If the app restarts, clients can reconnect through the same launcher path while the broker
+starts again. The default path is `$XDG_STATE_HOME/sot/vault/<checkout-id>/mcp-client` or
+`~/.local/state/sot/vault/<checkout-id>/mcp-client`; `SOT_VAULT_STATE_DIR` selects a dedicated state directory.
+
+Connect a client only if it is authorized to read all committed vault entries, including private entries. Keep its
+configuration local and do not check in machine-specific launcher paths.
+
 ### Browser verification
 
 Chromium opened Vault Search with an empty state directory, prepared the mirror automatically, and opened “Markdown is
@@ -234,6 +253,7 @@ other server.
 - [Cursor MCP](https://cursor.com/docs/mcp)
 - [Hermes MCP](https://hermes-agent.nousresearch.com/docs/user-guide/features/mcp)
 - [Pi MCP servers](https://docs.pi.dev/latest/mcp)
+- [VS Code MCP servers](https://code.visualstudio.com/docs/agent-customization/mcp-servers)
 - [Basic Memory local install and MCP setup](https://docs.basicmemory.com/local/local-install)
 
 The client formats above follow current client documentation. They establish a way to launch the server; they do not

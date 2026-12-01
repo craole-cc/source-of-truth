@@ -999,6 +999,7 @@ dependencies = [
  "form_urlencoded",
  "getrandom",
  "miette",
+ "serde_json",
  "sot-configuration",
  "sot-macros",
  "sot-web-shared",
