@@ -20,6 +20,10 @@ impl VaultLocation {
     let directory = env::var_os("SOT_VAULT_ROOT")
       .filter(|value| !value.is_empty())
       .map_or_else(|| root.join("library"), PathBuf::from);
+    Self::resolve_at(&directory)
+  }
+
+  fn resolve_at(directory: &Path) -> StdResult<Self, String> {
     let dir = directory
       .canonicalize()
       .map_err(|_| format!("The vault directory does not exist: {}", directory.display()))?;
@@ -346,4 +350,147 @@ fn revision(content: &str) -> String {
     write!(version, "{byte:02x}").expect("writing a digest to a string cannot fail");
   }
   version
+}
+
+#[cfg(test)]
+mod tests {
+  use {
+    super::{
+      VaultLocation,
+      overlay_paths,
+      read_entry,
+    },
+    crate::__internal::prelude::*,
+    std::time::{
+      SystemTime,
+      UNIX_EPOCH,
+    },
+  };
+
+  struct TestDirectory(PathBuf);
+
+  impl TestDirectory {
+    fn new() -> Self {
+      let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system time should be after the Unix epoch")
+        .as_nanos();
+      let path = env::temp_dir().join(format!("sot-vault-test-{}-{timestamp}", std::process::id()));
+      fs::create_dir(&path).expect("temporary test directory should be created");
+      Self(path)
+    }
+  }
+
+  impl Drop for TestDirectory {
+    fn drop(&mut self) {
+      fs::remove_dir_all(&self.0).expect("temporary test directory should be removed");
+    }
+  }
+
+  fn make_repo(dir: &Path) {
+    let status = Command::new("git")
+      .args(["init", "-q"])
+      .current_dir(dir)
+      .status()
+      .expect("git init should run");
+    assert!(status.success(), "git init should succeed");
+  }
+
+  fn commit(dir: &Path) {
+    let status = Command::new("git")
+      .args(["add", "-A"])
+      .current_dir(dir)
+      .status()
+      .expect("git add should run");
+    assert!(status.success(), "git add should succeed");
+    let status = Command::new("git")
+      .args(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"])
+      .current_dir(dir)
+      .status()
+      .expect("git commit should run");
+    assert!(status.success(), "git commit should succeed");
+  }
+
+  fn write_note(path: &Path) {
+    fs::create_dir_all(path.parent().expect("note should have a parent")).expect("note directory should be created");
+    fs::write(path, "---\ntitle: Note\n---\n# Body\n").expect("note should be written");
+  }
+
+  #[test]
+  fn resolves_vault_at_repository_top() {
+    let repo = TestDirectory::new();
+    make_repo(&repo.0);
+    write_note(&repo.0.join("public/note.md"));
+
+    let location = VaultLocation::resolve_at(&repo.0).expect("repository root should resolve");
+
+    assert_eq!(location.rel, "");
+    assert_eq!(location.pathspec(), ".");
+  }
+
+  #[test]
+  fn resolves_vault_in_subdirectory() {
+    let repo = TestDirectory::new();
+    make_repo(&repo.0);
+    let vault = repo.0.join("vault");
+    write_note(&vault.join("public/note.md"));
+
+    let location = VaultLocation::resolve_at(&vault).expect("vault subdirectory should resolve");
+
+    assert_eq!(location.rel, "vault");
+  }
+
+  #[test]
+  fn overlay_paths_are_limited_to_subdirectory_vault() {
+    let repo = TestDirectory::new();
+    make_repo(&repo.0);
+    let vault = repo.0.join("vault");
+    write_note(&vault.join("public/note.md"));
+    fs::write(repo.0.join("README.md"), "repo readme\n").expect("README should be written");
+    commit(&repo.0);
+    write_note(&vault.join("public/new.md"));
+
+    let location = VaultLocation::resolve_at(&vault).expect("vault subdirectory should resolve");
+    let paths = overlay_paths(&location, None).expect("vault paths should be listed");
+
+    assert!(paths.contains("public/note.md"));
+    assert!(paths.contains("public/new.md"));
+    assert!(!paths.contains("README.md"));
+  }
+
+  #[test]
+  fn overlay_paths_list_top_level_vault() {
+    let repo = TestDirectory::new();
+    make_repo(&repo.0);
+    write_note(&repo.0.join("public/note.md"));
+    commit(&repo.0);
+    write_note(&repo.0.join("public/new.md"));
+
+    let location = VaultLocation::resolve_at(&repo.0).expect("repository root should resolve");
+    let paths = overlay_paths(&location, None).expect("vault paths should be listed");
+
+    assert!(paths.contains("public/note.md"));
+    assert!(paths.contains("public/new.md"));
+  }
+
+  #[test]
+  fn reads_entry_from_subdirectory_vault() {
+    let repo = TestDirectory::new();
+    make_repo(&repo.0);
+    let vault = repo.0.join("vault");
+    write_note(&vault.join("public/note.md"));
+
+    let location = VaultLocation::resolve_at(&vault).expect("vault subdirectory should resolve");
+
+    assert!(read_entry(&location, "public/note.md").is_ok());
+  }
+
+  #[test]
+  fn rejects_directory_outside_git_repository() {
+    let directory = TestDirectory::new();
+
+    let error = VaultLocation::resolve_at(&directory.0).expect_err("directory should not resolve");
+
+    assert!(error.contains("not inside a git repository"));
+  }
 }
