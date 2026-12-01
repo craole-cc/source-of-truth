@@ -134,9 +134,7 @@ four-client committed-note refresh check, remain unverified.
 - [ ] Move the example entries and public templates to a sample vault used by tests and demos.
 - [ ] Document external-vault setups (private repo, local path, server clone synced via git) in documentation/ and
       update README project structure.
-- [ ] Decide the directory layout: align directories with visibility (`public/`, `internal/`, `private/`, each with
-      type subdirectories) or keep `entries/`; update schema.md and the validator accordingly. Note: do not rename
-      `entries` to `generated`, since entries include manually authored content.
+- [x] Layout is visibility-aligned: library/{public,internal,private}; type subdirectories are convention only.
 
 ## Phase 4: Publishing Pipeline
 

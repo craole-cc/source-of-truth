@@ -10,7 +10,7 @@ point for non-technical collaborators. It is not the vault and does not own data
 - Mount `library/public/` only; never mount `library/` or the repository root.
 - Keep configuration outside the vault in a state directory, such as `~/.local/state/sot/notediscovery/` or the path
   provided by `SOT_STATE_DIR`. This keeps runtime files out of the canonical store.
-- Do not read `private/` or `entries/`, or write outside `public/`. The NoteDiscovery password gates the web UI only;
+- Do not read `private/` or `internal/`, or write outside `public/`. The NoteDiscovery password gates the web UI only;
   repository access is a separate plane.
 
 ## How it runs (flake-first)

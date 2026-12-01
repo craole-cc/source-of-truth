@@ -13,12 +13,12 @@ The Phase 1 set is closed. Adding a type requires editing this document.
 
 | Type | Definition | Typical directory |
 |------|------------|-------------------|
-| `fact` | A recorded assertion about the world. | `library/entries/facts/` |
-| `preference` | A recorded choice or preferred way of working. | `library/entries/preferences/` |
-| `decision` | A choice made with its context and rationale. | `library/entries/decisions/` |
-| `project` | A body of work tracked as a project. | `library/entries/projects/` |
-| `person` | A record about a person. | `library/entries/people/` |
-| `procedure` | Steps for carrying out a task. | `library/entries/procedures/` |
+| `fact` | A recorded assertion about the world. | `<visibility>/facts/` |
+| `preference` | A recorded choice or preferred way of working. | `<visibility>/preferences/` |
+| `decision` | A choice made with its context and rationale. | `<visibility>/decisions/` |
+| `project` | A body of work tracked as a project. | `<visibility>/projects/` |
+| `person` | A record about a person. | `<visibility>/people/` |
+| `procedure` | Steps for carrying out a task. | `<visibility>/procedures/` |
 
 ## Required Frontmatter Fields
 
@@ -55,11 +55,12 @@ Every entry has YAML frontmatter. Dates use `YYYY-MM-DD`; timestamps use RFC
 
 NoteDiscovery sees `library/public/` only. `library/private/` is never exposed to the web UI. Basic Memory can index a
 prepared, read-only mirror of committed vault content. Its project can include private entries, so restrict client
-access accordingly. See [Agent Access](agent-access.md). Repository access equals full visibility. Only entries marked
-`public` may be placed under
-`library/public/`. An entry under `library/public/` must have `visibility: public`, and an entry marked
-`visibility: public` that is intended for publication must live under `library/public/`. The validator enforces both
-directions: NoteDiscovery mounts `library/public/`, so a mismatch could expose non-public content or hide public content
+access accordingly. See [Agent Access](agent-access.md).
+
+Repository access equals full visibility. The layout is `library/{public,internal,private}/`. The first path component
+under `library/` must equal the entry's `visibility` value. An entry with `visibility: public` must be under
+`library/public/`, and vice versa. The validator enforces this placement rule: top-level directory equals visibility.
+NoteDiscovery mounts `library/public/` only, so a mismatch could expose non-public content or hide public content
 from the web UI.
 
 ### Operations
@@ -109,14 +110,9 @@ created: 2026-11-28
 modified: 2026-11-28
 author: manual
 source_tool: manual
-visibility: public
+visibility: internal
 lifecycle: active
 tags: [storage, architecture]
-published:
-  - target: google-docs
-    url: https://docs.google.com/document/d/example
-    published_at: 2026-11-28T12:00:00Z
-    source_version: 0123456789abcdef0123456789abcdef01234567
 ---
 
 - [decision] Store canonical entries as Markdown with YAML frontmatter.

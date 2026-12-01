@@ -123,7 +123,7 @@ already-running process.
 ### Browser verification
 
 Chromium opened Vault Search with an empty state directory, prepared the mirror automatically, and opened “Markdown is
-plain text” from `entries/facts/2026-11-28-markdown-is-plain-text.md`. An unmatched query showed the empty state.
+plain text” from `internal/facts/2026-11-28-markdown-is-plain-text.md`. An unmatched query showed the empty state.
 Refresh returned to ready, and restarting the app reused the same snapshot. A missing Basic Memory executable showed a
 setup failure. **Try setup again** recovered once the executable was available.
 

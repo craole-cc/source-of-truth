@@ -20,9 +20,9 @@ workflows are planned as later layers.
 ```text
 source-of-truth/          # repository root: tooling, docs, scripts
 ├── library/              # the vault (canonical store)
-│   ├── entries/          # typed entries: facts, decisions, people, procedures, projects, preferences
 │   ├── public/           # content for shared interfaces (must be visibility: public)
-│   └── private/          # never exposed to shared interfaces
+│   ├── internal/         # content for repository users and agents (must be visibility: internal)
+│   └── private/          # never exposed to shared interfaces (must be visibility: private)
 ├── documentation/        # schema, roadmap
 ├── .build/               # check.sh, validate-vault.sh, env.sh, toolchain.sh
 ├── configuration/        # shared config crate (vault root, toolchain, app metadata)

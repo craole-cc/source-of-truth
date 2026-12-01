@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Vault layout now matches visibility (public, internal, private); entries/ removed.
 - Simplify [flake.nix](flake.nix) to import [`.build/notediscovery.nix`](.build/notediscovery.nix) and expose a thin
   `writeShellApplication` wrapper that sets `NOTEDISCOVERY_PYTHON` and `NOTEDISCOVERY_SRC` before running the shell
   runner.
