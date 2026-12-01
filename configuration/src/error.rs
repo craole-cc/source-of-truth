@@ -11,6 +11,10 @@ pub mod error {
   /// Errors returned while resolving configuration values.
   #[derive(Debug, miette::Diagnostic, thiserror::Error)]
   pub enum Error {
+    /// The vault configuration is invalid or the vault cannot be located.
+    #[error("{0}")]
+    Vault(String),
+
     /// The workspace root could not be resolved.
     #[error("could not resolve workspace root")]
     ResolveWorkspaceRoot(#[source] IOError),

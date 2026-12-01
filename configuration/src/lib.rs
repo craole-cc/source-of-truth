@@ -4,6 +4,8 @@ include!("__resolved.rs");
 include!("error.rs");
 include!(concat!(env!("OUT_DIR"), "/metadata.rs"));
 
+mod vault;
+
 pub use {
   __resolved::__internal::prelude::{
     STYLES_DIR,
@@ -19,6 +21,12 @@ pub use {
     Error,
     Report,
     Result,
+  },
+  vault::{
+    VaultChoice,
+    VaultSource,
+    choose_vault,
+    expand_path,
   },
 };
 
