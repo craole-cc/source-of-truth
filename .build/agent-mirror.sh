@@ -6,6 +6,7 @@ set -eu
 usage() {
   printf 'Usage: %s EXISTING_PARENT BASIC_MEMORY_COMMAND [MODEL_CACHE_SEED_DIR]\n' "$0" >&2
   printf '  EXISTING_PARENT must be outside the source-of-truth checkout.\n' >&2
+  printf '  SOT_VAULT_ROOT selects the vault directory (default: <repo>/library); it must be inside a git repository.\n' >&2
   printf '  BASIC_MEMORY_COMMAND is an installed executable path or command name.\n' >&2
   exit 2
 }
@@ -33,6 +34,21 @@ fi
 
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 repo=$(CDPATH='' cd -- "${script_dir}/.." && pwd -P)
+vault_root_arg=${SOT_VAULT_ROOT:-${repo}/library}
+[ -d "${vault_root_arg}" ] || {
+  printf 'Error: vault directory does not exist: %s\n' "${vault_root_arg}" >&2
+  exit 2
+}
+vault_root=$(CDPATH='' cd -- "${vault_root_arg}" && pwd -P)
+vault_git=$(git -C "${vault_root}" rev-parse --show-toplevel 2>/dev/null) || {
+  printf 'Error: vault is not inside a git repository: %s\n' "${vault_root}" >&2
+  exit 2
+}
+vault_git=$(CDPATH='' cd -- "${vault_git}" && pwd -P)
+vault_rel=${vault_root#"${vault_git}"}
+vault_rel=${vault_rel#/}
+vault_hide=${repo}
+case "${vault_git}" in "${repo}" | "${repo}"/*) ;; *) vault_hide=${vault_git} ;; esac
 case "${parent}/" in
 "${repo}/" | "${repo}/"*)
   printf 'Error: choose a parent outside the repository: %s\n' "${parent}" >&2
@@ -40,6 +56,31 @@ case "${parent}/" in
   ;;
 *) ;;
 esac
+if [ "${vault_git}" != "${repo}" ]; then
+  case "${parent}/" in
+  "${vault_git}/" | "${vault_git}/"*)
+    printf 'Error: choose a parent outside the vault repository: %s\n' "${parent}" >&2
+    exit 2
+    ;;
+  *) ;;
+  esac
+  case "${cache_seed}/" in
+  "${vault_git}/" | "${vault_git}/"*)
+    printf 'Error: model cache seed must be outside the vault repository: %s\n' "${cache_seed}" >&2
+    exit 2
+    ;;
+  *) ;;
+  esac
+  if [ -n "${cache_seed}" ]; then
+    case "${vault_git}/" in
+    "${cache_seed}/"*)
+      printf 'Error: model cache seed must not contain the vault repository or output directory.\n' >&2
+      exit 2
+      ;;
+    *) ;;
+    esac
+  fi
+fi
 case "${cache_seed}/" in
 "${repo}/" | "${repo}/"*)
   printf 'Error: model cache seed must be outside the repository: %s\n' "${cache_seed}" >&2
@@ -81,7 +122,7 @@ bwrap=$(command -v bwrap 2>/dev/null || true)
   exit 127
 }
 # The generated launcher embeds paths in single-quoted shell words.
-for path in "${parent}" "${repo}" "${bm}" "${bwrap}" "${cache_seed}"; do
+for path in "${parent}" "${repo}" "${vault_git}" "${vault_root}" "${bm}" "${bwrap}" "${cache_seed}"; do
   case "${path}" in
   *"'"*)
     printf 'Error: paths containing apostrophes are not supported: %s\n' "${path}" >&2
@@ -92,12 +133,13 @@ for path in "${parent}" "${repo}" "${bm}" "${bwrap}" "${cache_seed}"; do
 done
 
 # Pin one immutable source revision for the preflight and archive.
-snapshot=$(git -C "${repo}" rev-parse HEAD)
+snapshot=$(git -C "${vault_git}" rev-parse HEAD)
+if [ -n "${vault_rel}" ]; then vault_tree="${snapshot}:${vault_rel}"; else vault_tree=${snapshot}; fi
 
 # Refuse archive symlinks: the mirror must contain only regular files and
 # directories so an indexed path cannot escape the external run directory.
-if git -C "${repo}" ls-tree -r "${snapshot}" library | awk '$1 == "120000" { found = 1 } END { exit !found }'; then
-  printf 'Error: tracked symlinks exist under library; refusing to create mirror.\n' >&2
+if git -C "${vault_git}" ls-tree -r "${vault_tree}" | awk '$1 == "120000" { found = 1 } END { exit !found }'; then
+  printf 'Error: tracked symlinks exist in the vault; refusing to create mirror.\n' >&2
   exit 1
 fi
 
@@ -127,8 +169,9 @@ if [ -n "${cache_seed}" ]; then
   cp -RL "${cache_seed}"/. "${model_cache}"/
 fi
 
-git -C "${repo}" archive --format=tar --output="${run_root}/tmp/library.tar" "${snapshot}" library
-tar -xf "${run_root}/tmp/library.tar" -C "${mirror}"
+git -C "${vault_git}" archive --format=tar --output="${run_root}/tmp/library.tar" "${vault_tree}"
+mkdir -p "${mirror}/library"
+tar -xf "${run_root}/tmp/library.tar" -C "${mirror}/library"
 rm "${run_root}/tmp/library.tar"
 mirror_library=${mirror}/library
 
@@ -140,6 +183,7 @@ prepare_basic_memory() {
   "${bwrap}" \
     --ro-bind / / \
     --tmpfs "${repo}" \
+    --tmpfs "${vault_hide}" \
     --bind "${run_root}" "${run_root}" \
     --unshare-pid \
     --die-with-parent \
@@ -178,6 +222,7 @@ find "${mirror}" -type d -exec chmod 0555 {} \;
 "${bwrap}" \
   --ro-bind / / \
   --tmpfs "${repo}" \
+  --tmpfs "${vault_hide}" \
   --ro-bind "${mirror_library}" "${mirror_library}" \
   --bind "${serve_home}" "${serve_home}" \
   --bind "${serve_config}" "${serve_config}" \
@@ -213,6 +258,7 @@ set -eu
 exec '${bwrap}' \\
     --ro-bind / / \\
     --tmpfs '${repo}' \\
+    --tmpfs '${vault_hide}' \\
     --ro-bind '${mirror_library}' '${mirror_library}' \\
     --bind '${serve_home}' '${serve_home}' \\
     --bind '${serve_config}' '${serve_config}' \\
@@ -249,4 +295,4 @@ printf 'Project: sot-fixtures\n'
 printf 'Basic Memory executable: %s\n' "${bm}"
 printf 'MCP launcher: %s\n' "${launcher}"
 printf 'Run the isolated MCP server with: %s\n' "${launcher}"
-printf 'The launcher masks the repository, disables networking, and mounts the mirror read-only.\n'
+printf 'The launcher masks the repositories, disables networking, and mounts the mirror read-only.\n'
