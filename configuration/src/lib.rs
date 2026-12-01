@@ -24,9 +24,11 @@ pub use {
   },
   vault::{
     VaultChoice,
+    VaultLocation,
     VaultSource,
     choose_vault,
     expand_path,
+    locate_vault,
   },
 };
 

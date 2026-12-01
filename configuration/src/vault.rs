@@ -4,9 +4,12 @@ use {
     Error,
     Result,
   },
-  std::path::{
-    Path,
-    PathBuf,
+  std::{
+    path::{
+      Path,
+      PathBuf,
+    },
+    process::Command,
   },
 };
 
@@ -80,6 +83,71 @@ pub fn choose_vault(
   Ok(VaultChoice {
     path: root.join(DEFAULT_VAULT_ROOT),
     source: VaultSource::Default,
+  })
+}
+
+/// A vault directory and its location within a Git repository.
+#[derive(Clone, Debug)]
+pub struct VaultLocation {
+  pub dir: PathBuf,
+  pub git: PathBuf,
+  pub rel: String,
+  pub source: VaultSource,
+}
+
+impl VaultLocation {
+  /// Returns the Git pathspec for the vault.
+  #[must_use]
+  pub fn pathspec(&self) -> &str {
+    if self.rel.is_empty() { "." } else { &self.rel }
+  }
+
+  /// Removes the vault prefix from a repository-relative path.
+  #[must_use]
+  pub fn strip<'a>(&self, git_path: &'a str) -> Option<&'a str> {
+    if self.rel.is_empty() {
+      Some(git_path)
+    } else {
+      git_path.strip_prefix(self.rel.as_str())?.strip_prefix('/')
+    }
+  }
+}
+
+/// Locates the selected vault inside its Git repository.
+///
+/// # Errors
+///
+/// Returns an error if the directory or its Git repository cannot be located,
+/// or if the repository-relative path cannot be represented as text.
+pub fn locate_vault(choice: &VaultChoice) -> Result<VaultLocation> {
+  let dir = choice
+    .path
+    .canonicalize()
+    .map_err(|_| Error::Vault(format!("The vault directory does not exist: {}", choice.path.display())))?;
+  let git_error = || Error::Vault(format!("The vault is not inside a git repository: {}", dir.display()));
+  let output = Command::new("git")
+    .args(["rev-parse", "--show-toplevel"])
+    .current_dir(&dir)
+    .output()
+    .map_err(|_| git_error())?;
+  if !output.status.success() {
+    return Err(git_error());
+  }
+  let top = std::str::from_utf8(&output.stdout).map_err(|_| git_error())?;
+  let git = Path::new(top.trim_end_matches(['\r', '\n']))
+    .canonicalize()
+    .map_err(|_| git_error())?;
+  let rel = dir
+    .strip_prefix(&git)
+    .map_err(|_| git_error())?
+    .to_str()
+    .ok_or_else(git_error)?
+    .to_owned();
+  Ok(VaultLocation {
+    dir,
+    git,
+    rel,
+    source: choice.source.clone(),
   })
 }
 
@@ -164,5 +232,99 @@ mod tests {
         .to_string()
         .contains("valid TOML")
     );
+  }
+  fn temporary_dir() -> PathBuf {
+    let nanos = std::time::SystemTime::now()
+      .duration_since(std::time::UNIX_EPOCH)
+      .unwrap()
+      .as_nanos();
+    let path = std::env::temp_dir().join(format!("sot-vault-{}-{nanos}", std::process::id()));
+    std::fs::create_dir(&path).unwrap();
+    path
+  }
+
+  fn init_repo(path: &Path) {
+    assert!(
+      Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(path)
+        .status()
+        .unwrap()
+        .success()
+    );
+    assert!(
+      Command::new("git")
+        .args([
+          "-c",
+          "user.name=t",
+          "-c",
+          "user.email=t@t",
+          "commit",
+          "-q",
+          "--allow-empty",
+          "-m",
+          "init"
+        ])
+        .current_dir(path)
+        .status()
+        .unwrap()
+        .success()
+    );
+  }
+
+  fn choice(path: &Path) -> VaultChoice {
+    VaultChoice {
+      path: path.to_path_buf(),
+      source: VaultSource::Default,
+    }
+  }
+
+  #[test]
+  fn locates_repository_root() {
+    let repo = temporary_dir();
+    init_repo(&repo);
+    let location = locate_vault(&choice(&repo)).unwrap();
+    assert_eq!(location.rel, "");
+    assert_eq!(location.pathspec(), ".");
+    assert_eq!(location.strip("public/a.md"), Some("public/a.md"));
+    std::fs::remove_dir_all(repo).unwrap();
+  }
+
+  #[test]
+  fn locates_vault_subdirectory() {
+    let repo = temporary_dir();
+    init_repo(&repo);
+    let vault = repo.join("vault");
+    std::fs::create_dir(&vault).unwrap();
+    let location = locate_vault(&choice(&vault)).unwrap();
+    assert_eq!(location.rel, "vault");
+    assert_eq!(location.pathspec(), "vault");
+    assert_eq!(location.strip("vault/public/a.md"), Some("public/a.md"));
+    assert_eq!(location.strip("README.md"), None);
+    std::fs::remove_dir_all(repo).unwrap();
+  }
+
+  #[test]
+  fn rejects_directory_outside_git() {
+    let dir = temporary_dir();
+    assert!(
+      locate_vault(&choice(&dir))
+        .unwrap_err()
+        .to_string()
+        .contains("git repository")
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+  }
+
+  #[test]
+  fn rejects_missing_directory() {
+    let dir = temporary_dir();
+    assert!(
+      locate_vault(&choice(&dir.join("missing")))
+        .unwrap_err()
+        .to_string()
+        .contains("does not exist")
+    );
+    std::fs::remove_dir_all(dir).unwrap();
   }
 }
