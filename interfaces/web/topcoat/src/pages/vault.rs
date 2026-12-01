@@ -513,9 +513,12 @@ async fn render_connect(
                             </form>
                         }
                     }
-                    if hermes_status.is_some_and(|status| {
-                        status.managed && matches!(status.phase, ConnectClientPhase::Conflict)
-                    }) {
+                    if hermes_status.is_some_and(
+                        |status| {
+                            status.managed
+                                && matches!(status.phase, ConnectClientPhase::Conflict)
+                        },
+                    ) {
                         <p class="vault-connect-state">
                             "Home Manager owns this Hermes profile, and its source-of-truth name is already in use. Review the declared MCP settings, update or remove that entry, activate Home Manager, then run /reload mcp."
                         </p>
@@ -525,9 +528,12 @@ async fn render_connect(
                         <p class="vault-connect-state">
                             "The Hermes server name is already used by another command or has custom arguments. No setup snippet is shown so it cannot overwrite that entry. Rename or remove the existing entry yourself after reviewing its use."
                         </p>
-                    } else if hermes_status.is_some_and(|status| {
-                        status.managed && matches!(status.phase, ConnectClientPhase::Unavailable)
-                    }) {
+                    } else if hermes_status.is_some_and(
+                        |status| {
+                            status.managed
+                                && matches!(status.phase, ConnectClientPhase::Unavailable)
+                        },
+                    ) {
                         <p>
                             "Home Manager manages this Hermes config. Add this entry to the declared settings.mcp_servers for your Hermes profile, activate Home Manager, then run /reload mcp in Hermes."
                         </p>
