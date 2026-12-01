@@ -27,8 +27,10 @@ pub use {
     VaultLocation,
     VaultSource,
     choose_vault,
+    config_path,
     expand_path,
     locate_vault,
+    resolve_vault,
   },
 };
 

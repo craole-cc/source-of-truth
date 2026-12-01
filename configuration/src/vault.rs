@@ -5,6 +5,8 @@ use {
     Result,
   },
   std::{
+    env,
+    fs,
     path::{
       Path,
       PathBuf,
@@ -149,6 +151,46 @@ pub fn locate_vault(choice: &VaultChoice) -> Result<VaultLocation> {
     rel,
     source: choice.source.clone(),
   })
+}
+
+/// Returns the configured vault configuration path, if one is available.
+///
+/// Returns `None` when no configuration path or home directory is available.
+#[must_use]
+pub fn config_path() -> Option<PathBuf> {
+  if let Some(path) = env::var_os("SOT_CONFIG").filter(|path| !path.is_empty()) {
+    return Some(PathBuf::from(path));
+  }
+  if let Some(path) = env::var_os("XDG_CONFIG_HOME").filter(|path| !path.is_empty()) {
+    return Some(PathBuf::from(path).join("sot/config.toml"));
+  }
+  env::var_os("HOME")
+    .filter(|path| !path.is_empty())
+    .map(|path| PathBuf::from(path).join(".config/sot/config.toml"))
+}
+
+/// Resolves the configured vault and locates it in its Git repository.
+///
+/// # Errors
+///
+/// Returns an error if the configuration cannot be read or the vault cannot be selected or located.
+pub fn resolve_vault(root: &Path) -> Result<VaultLocation> {
+  let env_dir = env::var("SOT_VAULT_ROOT").ok();
+  let text = match config_path() {
+    Some(path) => match fs::read_to_string(path) {
+      Ok(text) => Some(text),
+      Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+      Err(error) => return Err(Error::Vault(format!("could not read the vault config: {error}"))),
+    },
+    None => None,
+  };
+  let home = env::var_os("HOME").map(PathBuf::from);
+  locate_vault(&choose_vault(
+    root,
+    env_dir.as_deref(),
+    text.as_deref(),
+    home.as_deref(),
+  )?)
 }
 
 #[cfg(test)]
