@@ -2,6 +2,10 @@
 
 **Decision recorded:** SOT integrates existing tools for the vault stack rather than building its own vault UI.
 
+**Decision recorded:** The vault location is configurable. SOT must work against an external vault (separate private
+repo, local path, or a server-hosted git clone) as its primary deployment shape; the `library/` in this repo becomes a
+sample vault used for fixtures and demos.
+
 - **Human UI:** NoteDiscovery (self-hosted, browser-based), flake-built from pinned upstream tag `v0.36.0`; mounts
   `library/public/`.
 - **Agent memory:** Basic Memory (MCP server), intended to index all of `library/`.
@@ -121,6 +125,19 @@ four-client committed-note refresh check, remain unverified.
       or unsafe socket paths, and rejection of write tools.
 - [ ] Document client configuration and the broker lifecycle in [Agent Access](agent-access.md).
 
+## Milestone: Vault Decoupling
+
+- [ ] Make `SOT_VAULT_ROOT` the single source for the vault location; remove hardcoded `library/` assumptions from the
+      configuration crate, controller, `.build/*.sh` scripts, and tests.
+- [ ] Make `agent-mirror.sh`, `validate-vault.sh`, and `vault-commit.sh` operate on the vault's own git root rather
+      than the app checkout.
+- [ ] Move the example entries and public templates to a sample vault used by tests and demos.
+- [ ] Document external-vault setups (private repo, local path, server clone synced via git) in documentation/ and
+      update README project structure.
+- [ ] Decide the directory layout: align directories with visibility (`public/`, `internal/`, `private/`, each with
+      type subdirectories) or keep `entries/`; update schema.md and the validator accordingly. Note: do not rename
+      `entries` to `generated`, since entries include manually authored content.
+
 ## Phase 4: Publishing Pipeline
 
 - [ ] One-way publish: vault → Google Docs.
@@ -130,5 +147,6 @@ four-client committed-note refresh check, remain unverified.
 
 ## Phase 5: Durability
 
-- [ ] Test restore: clone repo → new Basic Memory + NoteDiscovery instance → works.
+- [ ] Test restore: clone the app repo and the vault repo separately -> new Basic Memory + NoteDiscovery instance ->
+      works.
 - [ ] Document backup schedule and off-site strategy.
