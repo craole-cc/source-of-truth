@@ -6,7 +6,7 @@ test_base=$(mktemp -d)
 test_root="${test_base}/project"
 mkdir -p "${test_root}/build scripts" "${test_root}/interfaces" "${test_root}/configuration" \
   "${test_root}/controller" "${test_root}/macros" "${test_root}/assets/styles" "${test_base}/bin"
-cp "${source_root}/.build/serve.sh" "${source_root}/.build/web.sh" "${source_root}/.build/notediscovery.sh" "${source_root}/.build/watch.sh" "${test_root}/build scripts/"
+cp "${source_root}/build/serve.sh" "${source_root}/build/web.sh" "${source_root}/build/notediscovery.sh" "${source_root}/build/watch.sh" "${test_root}/build scripts/"
 cp "${source_root}/Cargo.toml" "${source_root}/Cargo.lock" "${test_root}/"
 printf '%s\n' 'initial' >"${test_root}/controller/test.rs"
 printf '%s\n' 'body { color: black; }' >"${test_root}/assets/styles/test.css"

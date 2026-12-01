@@ -14,7 +14,7 @@ if [ -z "${PRJ_ROOT:-}" ]; then
 fi
 : "${PRJ_ROOT:?PRJ_ROOT must point to the SOT repository root, or run from a Git checkout}"
 repo_root=$(CDPATH='' cd "${PRJ_ROOT}" && pwd -P) || fail "cannot resolve PRJ_ROOT"
-: "${PRJ_SCRIPTS:=${PRJ_BUILDIR:-${repo_root}/.build}}"
+: "${PRJ_SCRIPTS:=${PRJ_BUILDIR:-${repo_root}/build}}"
 export PRJ_SCRIPTS
 # shellcheck disable=SC1091
 . "${PRJ_SCRIPTS}/serve.sh"

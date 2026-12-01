@@ -1,8 +1,8 @@
 #!/bin/sh
 #DOC Commit and push a checkpoint when the working tree is dirty.
 set -eu
-: "${PRJ_ROOT:?PRJ_ROOT is not set; source .build/env.sh first}"
-: "${PRJ_SCRIPTS:=${PRJ_BUILDIR:-${PRJ_ROOT}/.build}}"
+: "${PRJ_ROOT:?PRJ_ROOT is not set; source build/env.sh first}"
+: "${PRJ_SCRIPTS:=${PRJ_BUILDIR:-${PRJ_ROOT}/build}}"
 cd "${PRJ_ROOT}"
 git_status=$(git status --porcelain) || exit 1
 if [ -n "${git_status}" ]; then

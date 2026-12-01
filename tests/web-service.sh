@@ -11,9 +11,9 @@ test_state=${test_base}/systemd-enabled
 test_actions=${test_base}/systemd-actions
 test_cargo_args=${test_base}/cargo-args
 original_path=${PATH}
-mkdir -p "${test_repo}/.build" "${test_home}" "${test_bin}"
-cp "${source_root}/.build/web-service.sh" "${test_repo}/.build/web-service.sh"
-cp "${source_root}/.build/web.sh" "${test_repo}/.build/web.sh"
+mkdir -p "${test_repo}/build" "${test_home}" "${test_bin}"
+cp "${source_root}/build/web-service.sh" "${test_repo}/build/web-service.sh"
+cp "${source_root}/build/web.sh" "${test_repo}/build/web.sh"
 chmod 755 "${test_home}"
 
 cat >"${test_bin}/nix" <<'MOCK_NIX'
@@ -57,14 +57,14 @@ export TEST_STATE="${test_state}"
 export TEST_CARGO_ARGS="${test_cargo_args}"
 export PRJ_ROOT="${test_repo}"
 
-"${test_repo}/.build/web.sh" --headless
+"${test_repo}/build/web.sh" --headless
 cargo_args=$(cat "${test_cargo_args}")
 [ "${cargo_args}" = 'run --locked -- --open --headless' ] || {
   printf '%s\n' '.web --headless did not start in browser-free mode' >&2
   exit 1
 }
 
-status_before=$("${test_repo}/.build/web.sh" --service status --json)
+status_before=$("${test_repo}/build/web.sh" --service status --json)
 case ${status_before} in
 *'"supported":true'*'"installed":false'*'"enabled":false'*'"active":false'*) ;;
 *)
@@ -73,7 +73,7 @@ case ${status_before} in
   ;;
 esac
 
-enable_output=$("${test_repo}/.build/web-service.sh" enable)
+enable_output=$("${test_repo}/build/web-service.sh" enable)
 case ${enable_output} in
 *'next desktop sign-in'*) ;;
 *)
@@ -81,7 +81,7 @@ case ${enable_output} in
   exit 1
   ;;
 esac
-status_enabled=$("${test_repo}/.build/web-service.sh" status --json)
+status_enabled=$("${test_repo}/build/web-service.sh" status --json)
 case ${status_enabled} in
 *'"installed":true'*'"enabled":true'*'"active":false'*) ;;
 *)
@@ -104,7 +104,7 @@ if command -v systemd-analyze >/dev/null 2>&1; then
 fi
 rg -q '^PartOf=graphical-session.target$' "${unit_file}"
 rg -q '^WantedBy=graphical-session.target$' "${unit_file}"
-rg -q '^ExecStart="[^"]*/nix" "develop" "--no-write-lock-file" "[^"]*checkout %%h with spaces" "--command" "[^"]*/\.build/web\.sh" "--headless"$' "${unit_file}"
+rg -q '^ExecStart="[^"]*/nix" "develop" "--no-write-lock-file" "[^"]*checkout %%h with spaces" "--command" "[^"]*/build/web\.sh" "--headless"$' "${unit_file}"
 rg -Fq 'checkout %%h with spaces' "${unit_file}"
 if rg -qi '"--open"|browser|""$' "${unit_file}"; then
   printf '%s\n' 'the service unit must not open a browser or append an empty argument' >&2
@@ -116,7 +116,7 @@ home_mode=$(stat -c '%a' "${test_home}")
   exit 1
 }
 
-disable_output=$("${test_repo}/.build/web-service.sh" disable)
+disable_output=$("${test_repo}/build/web-service.sh" disable)
 case ${disable_output} in
 *'current app keeps running'*) ;;
 *)
@@ -124,7 +124,7 @@ case ${disable_output} in
   exit 1
   ;;
 esac
-status_disabled=$("${test_repo}/.build/web-service.sh" status --json)
+status_disabled=$("${test_repo}/build/web-service.sh" status --json)
 case ${status_disabled} in
 *'"installed":true'*'"enabled":false'*'"active":false'*) ;;
 *)
@@ -138,7 +138,7 @@ if rg -q 'start|stop|--now|restart' "${test_actions}"; then
 fi
 
 printf '%s\n' '# Managed by Source of Truth: /another/checkout' >"${unit_file}"
-if "${test_repo}/.build/web-service.sh" enable >/dev/null 2>&1; then
+if "${test_repo}/build/web-service.sh" enable >/dev/null 2>&1; then
   printf '%s\n' 'the helper replaced a conflicting unit file' >&2
   exit 1
 fi
@@ -154,7 +154,7 @@ mkdir -p "${linked_config}/systemd" "${linked_target}"
 ln -s "${linked_target}" "${linked_config}/systemd/user"
 XDG_CONFIG_HOME=${linked_config}
 export XDG_CONFIG_HOME
-if "${test_repo}/.build/web-service.sh" enable >/dev/null 2>&1; then
+if "${test_repo}/build/web-service.sh" enable >/dev/null 2>&1; then
   printf '%s\n' 'the helper followed a symlinked user unit directory' >&2
   exit 1
 fi

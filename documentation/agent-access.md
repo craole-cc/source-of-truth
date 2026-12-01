@@ -144,7 +144,7 @@ output directory outside the checkout. The optional third argument seeds FastEmb
 cache. Without a seed, preparation may download the embedding model.
 
 ```sh
-sh .build/agent-mirror.sh /path/to/private/state /path/to/basic-memory /path/to/fastembed-cache
+sh build/agent-mirror.sh /path/to/private/state /path/to/basic-memory /path/to/fastembed-cache
 ```
 
 The helper exports `library/` from the current commit and records the commit in `snapshot.commit`. Basic Memory adds

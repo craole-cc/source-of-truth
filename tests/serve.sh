@@ -5,8 +5,8 @@ source_root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
 cd "${source_root}"
 test_base=$(mktemp -d)
 test_root="${test_base}/project with spaces"
-mkdir -p "${test_root}/library/public" "${test_root}/.build" "${test_base}/source/backend" "${test_base}/source/frontend" "${test_base}/source/themes" "${test_base}/source/locales" "${test_base}/bin"
-cp "${source_root}/.build/serve.sh" "${source_root}/.build/notediscovery.sh" "${test_root}/.build/"
+mkdir -p "${test_root}/library/public" "${test_root}/build" "${test_base}/source/backend" "${test_base}/source/frontend" "${test_base}/source/themes" "${test_base}/source/locales" "${test_base}/bin"
+cp "${source_root}/build/serve.sh" "${source_root}/build/notediscovery.sh" "${test_root}/build/"
 mkdir -p "${test_base}/runtime"
 cargo build --locked -p sot-cli >/dev/null
 app="${CARGO_TARGET_DIR:-${source_root}/target}/debug/sot-cli"
@@ -62,7 +62,7 @@ unset SOT_NOTES_URL
 cleanup() {
   "${app}" --stop >/dev/null 2>&1 || :
   if [ -f "${PRJ_CACHE}/run/notediscovery.env" ]; then
-    PRJ_SCRIPTS="${test_root}/.build" sh "${test_root}/.build/notediscovery.sh" --stop >/dev/null 2>&1 || :
+    PRJ_SCRIPTS="${test_root}/build" sh "${test_root}/build/notediscovery.sh" --stop >/dev/null 2>&1 || :
   fi
   [ -z "${occupier:-}" ] || kill "${occupier}" 2>/dev/null || :
   [ -z "${unrelated:-}" ] || kill "${unrelated}" 2>/dev/null || :
@@ -230,7 +230,7 @@ printf '%s\n' 'application stops its notes instance: passed'
 # Reuse a separately started notes service without taking ownership of it.
 (
   unset PORT
-  PRJ_SCRIPTS="${test_root}/.build" sh "${test_root}/.build/notediscovery.sh"
+  PRJ_SCRIPTS="${test_root}/build" sh "${test_root}/build/notediscovery.sh"
 ) >"${test_base}/notes.log" 2>&1 &
 notes=$!
 count=0
@@ -261,7 +261,7 @@ curl -fsS "http://127.0.0.1:${web_port}/notes" | rg -F 'src="https://example.org
 wait "${first}" 2>/dev/null || :
 printf '%s\n' 'explicit notes URL wins: passed'
 wait_url "${notes_url}"
-PRJ_SCRIPTS="${test_root}/.build" sh "${test_root}/.build/notediscovery.sh" --stop
+PRJ_SCRIPTS="${test_root}/build" sh "${test_root}/build/notediscovery.sh" --stop
 wait "${notes}" 2>/dev/null || :
 SOT_NOTES_URL='' "${app}" >"${test_base}/app.log" 2>&1 &
 first=$!
@@ -279,14 +279,14 @@ wait "${first}" 2>/dev/null || :
 "${app}" --stop
 [ ! -e "${PRJ_CACHE}/run/notediscovery.env" ]
 printf '%s\n' 'stop cleans up notes after app is killed: passed'
-cat >"${test_root}/.build/legacy.sh" <<'SH'
+cat >"${test_root}/build/legacy.sh" <<'SH'
 #!/bin/sh
-PRJ_SCRIPTS="$PRJ_ROOT/.build"
+PRJ_SCRIPTS="$PRJ_ROOT/build"
 export PRJ_SCRIPTS
 . "$PRJ_SCRIPTS/serve.sh"
 serve_run web "$PORT" "http://127.0.0.1:$PORT/" -- python3 -m http.server "$PORT" --bind 127.0.0.1
 SH
-sh "${test_root}/.build/legacy.sh" >"${test_base}/legacy.log" 2>&1 &
+sh "${test_root}/build/legacy.sh" >"${test_base}/legacy.log" 2>&1 &
 legacy=$!
 wait_url "http://127.0.0.1:${web_port}/"
 "${app}" --stop

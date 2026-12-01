@@ -1,6 +1,6 @@
 #!/bin/sh
 # Shared foreground server lifecycle helpers.
-: "${PRJ_SCRIPTS:=${PRJ_BUILDIR:-${PRJ_ROOT:?}/.build}}"
+: "${PRJ_SCRIPTS:=${PRJ_BUILDIR:-${PRJ_ROOT:?}/build}}"
 export PRJ_SCRIPTS
 
 # The long-lived group leader remains identifiable if the launcher is killed.

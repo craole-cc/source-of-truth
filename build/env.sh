@@ -1,7 +1,7 @@
 #!/bin/sh
 # Source this file to add project scripts and initialize vault defaults.
 PRJ_ROOT=${PRJ_ROOT:-$(git rev-parse --show-toplevel)}
-PRJ_SCRIPTS=${PRJ_SCRIPTS:-${PRJ_BUILDIR:-"${PRJ_ROOT}/.build"}}
+PRJ_SCRIPTS=${PRJ_SCRIPTS:-${PRJ_BUILDIR:-"${PRJ_ROOT}/build"}}
 PRJ_BUILDIR=${PRJ_SCRIPTS}
 PRJ_COMMANDS=${PRJ_COMMANDS:-"${PRJ_ROOT}/.cache/bin"}
 export PRJ_ROOT PRJ_SCRIPTS PRJ_BUILDIR PRJ_COMMANDS

@@ -1,8 +1,8 @@
 #!/bin/sh
 #DOC Run the shell regression suites
 set -u
-: "${PRJ_ROOT:?PRJ_ROOT is not set; source .build/env.sh first}"
-: "${PRJ_SCRIPTS:=${PRJ_BUILDIR:-${PRJ_ROOT}/.build}}"
+: "${PRJ_ROOT:?PRJ_ROOT is not set; source build/env.sh first}"
+: "${PRJ_SCRIPTS:=${PRJ_BUILDIR:-${PRJ_ROOT}/build}}"
 export PRJ_SCRIPTS
 test_mode=--shell
 test_watch=false

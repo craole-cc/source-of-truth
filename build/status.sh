@@ -1,7 +1,7 @@
 #!/bin/sh
 #DOC Show Git status, optionally fetching the remote first.
 set -eu
-: "${PRJ_ROOT:?PRJ_ROOT is not set; source .build/env.sh first}"
+: "${PRJ_ROOT:?PRJ_ROOT is not set; source build/env.sh first}"
 cd "${PRJ_ROOT}"
 case ${1:-} in
 --fetch)

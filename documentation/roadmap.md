@@ -13,10 +13,10 @@ sample vault used for fixtures and demos.
 - **`configuration` crate:** shared config source (vault root, toolchain, app metadata).
 - **Application:** `controller` manages the web server and NoteDiscovery for public notes. `interfaces/cli` is the
   default Cargo binary and dispatches start, restart, and stop commands to the controller.
-- **Build and deployment:** `.build/` holds the flake modules and POSIX sh runners; the `nix run` wrapper serves
-  NoteDiscovery via `.build/notediscovery.sh`. Docker remains optional.
-- **Development workflow:** `.build/` also contains environment, check, test, formatting, lint, run, watch, server
-  lifecycle, vault, and Git helpers. Source `.build/env.sh` or enter the Nix development shell to generate the `.help`
+- **Build and deployment:** `build/` holds the flake modules and POSIX sh runners; the `nix run` wrapper serves
+  NoteDiscovery via `build/notediscovery.sh`. Docker remains optional.
+- **Development workflow:** `build/` also contains environment, check, test, formatting, lint, run, watch, server
+  lifecycle, vault, and Git helpers. Source `build/env.sh` or enter the Nix development shell to generate the `.help`
   and project-prefixed shortcuts.
 
 ## Phase 1: Canonical Store (Complete)
@@ -35,7 +35,7 @@ Goal: the vault is defined, documented, and enforceable. No UI, no MCP yet.
   - file naming convention
 - [x] **Example entries** under `library/entries/` conforming to the schema (one per type, minimum: one decision, one
       procedure).
-- [x] **Frontmatter validator**: POSIX shell at `.build/validate-vault.sh`; enforces required fields, enum values,
+- [x] **Frontmatter validator**: POSIX shell at `build/validate-vault.sh`; enforces required fields, enum values,
       `id` format, uniqueness, and the placement rule. Wired into `check.sh`.
 - [x] **Visibility contract**: operational details live in `documentation/schema.md` under "Visibility operations"; the
       rules themselves are in "Visibility levels".
@@ -59,17 +59,17 @@ Goal: the vault is defined, documented, and enforceable. No UI, no MCP yet.
 
 ## Phase 3: Human UI
 
-- [x] Deploy flake-built NoteDiscovery pinned to `v0.36.0`, mounting `library/public/` with `.build/notediscovery.sh`.
+- [x] Deploy flake-built NoteDiscovery pinned to `v0.36.0`, mounting `library/public/` with `build/notediscovery.sh`.
 - [x] Add the Rust application orchestrator for the web landing page and NoteDiscovery, with shared server lifecycle
       controls and configurable ports.
 - [x] Embed public-note entry points in the web application; `.web` starts and restarts the application, with `.watch`
       for source-triggered restarts.
 - [x] Add project command shortcuts and shell regression suites for environment setup, server lifecycle, vault
       validation, vault commits, and watch behavior.
-- [x] Refactor runner to `.build/notediscovery.sh` (POSIX sh): extracted from `flake.nix`, removed bashisms, Python
+- [x] Refactor runner to `build/notediscovery.sh` (POSIX sh): extracted from `flake.nix`, removed bashisms, Python
       heredoc, and Python secret generation; config via shell heredoc; `allowed_origins` restricted to bind origin;
       optional `MCP_ENABLED` passthrough.
-- [x] Move package derivation to `.build/notediscovery.nix`; flake keeps only thin `writeShellApplication` wrapper in
+- [x] Move package derivation to `build/notediscovery.nix`; flake keeps only thin `writeShellApplication` wrapper in
       notediscovery.nix.
 - [x] Document outside-Nix runtime (`NOTEDISCOVERY_PYTHON`, `NOTEDISCOVERY_SRC`, `MCP_ENABLED`) in
       `documentation/notediscovery.md`.
@@ -90,7 +90,7 @@ Goal: the vault is defined, documented, and enforceable. No UI, no MCP yet.
       visibility rule.
 - [x] Provide draft note templates for all six entry types in `library/public/_templates/`; the validator skips
   `_templates` under `library/public/`.
-- [x] Provide `.build/vault-commit.sh` to validate, format changed public notes, update `modified`, and commit valid
+- [x] Provide `build/vault-commit.sh` to validate, format changed public notes, update `modified`, and commit valid
   notes only. Deletions and renames require `--include-moves`; there is no watcher by design.
 - [x] Warn in `vault-commit.sh` about deleted or renamed public notes.
 - [ ] Observe how often collaborators encounter HTTP 409 save conflicts before considering real-time collaboration.
@@ -128,7 +128,7 @@ four-client committed-note refresh check, remain unverified.
 ## Milestone: Vault Decoupling
 
 - [ ] Make `SOT_VAULT_ROOT` the single source for the vault location; remove hardcoded `library/` assumptions from the
-      configuration crate, controller, `.build/*.sh` scripts, and tests.
+      configuration crate, controller, `build/*.sh` scripts, and tests.
 - [ ] Make `agent-mirror.sh`, `validate-vault.sh`, and `vault-commit.sh` operate on the vault's own git root rather
       than the app checkout.
 - [ ] Move the example entries and public templates to a sample vault used by tests and demos.

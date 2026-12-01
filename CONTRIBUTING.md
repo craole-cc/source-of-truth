@@ -49,7 +49,7 @@ shortcuts. Run `.help` to see the available commands and tool versions.
 - `cargo test --workspace --locked`
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`
 - `nix fmt -- --fail-on-change`
-- `.build/validate-vault.sh` (Markdown frontmatter schema validation)
+- `build/validate-vault.sh` (Markdown frontmatter schema validation)
 
 `.check` runs Rust tests, Clippy, formatting checks, and vault validation. `.test` runs the shell regression suites;
 use `.test --all` to run those suites and Rust workspace tests. Run the commands relevant to your changes and include
@@ -70,7 +70,7 @@ their results in your contribution.
 ## Development Commands
 
 Run `.help` (or the project-prefixed help alias) in the development shell to see available shortcuts. Aliases are
-generated from the scripts in `.build/`.
+generated from the scripts in `build/`.
 
 | Command | Description |
 |---------|-------------|
@@ -81,16 +81,16 @@ generated from the scripts in `.build/`.
 | `.run` / `.web` | Start or restart the unified web app; `.run --watch` watches source files |
 | `.web --stop` | Stop the running web app and its managed NoteDiscovery process |
 | `.status` | Show Git status; accepts `--fetch` and `--verbose` |
-| `.build/validate-vault.sh` | Validate Markdown frontmatter against the schema |
-| `.build/vault-commit.sh` | Validate, format, and commit public notes; `--dry-run` previews and `--include-moves` includes deletions or renames |
+| `build/validate-vault.sh` | Validate Markdown frontmatter against the schema |
+| `build/vault-commit.sh` | Validate, format, and commit public notes; `--dry-run` previews and `--include-moves` includes deletions or renames |
 | `.commit MESSAGE` / `.mark MESSAGE` | Stage all changes, commit, and push; `.mark` does this only when the tree is dirty |
 
-The shortcut scripts live in `.build/`. Their `.build/*.sh` forms can be run directly when the project environment is
+The shortcut scripts live in `build/`. Their `build/*.sh` forms can be run directly when the project environment is
 available. Read script usage before passing options, especially for commands that commit or push.
 
 ## Style Guides
 
-### Shell Scripts (`.build/`)
+### Shell Scripts (`build/`)
 
 - Use **POSIX sh** (`#!/bin/sh`) for portable shell helpers; avoid bash-specific syntax.
 - Use `set -eu` for executable scripts unless a script has a documented reason to handle unset variables or command
@@ -138,19 +138,19 @@ Examples:
 
 - `fix(validator): handle empty tags block correctly`
 - `docs(notediscovery): add outside-Nix runtime instructions`
-- `refactor(flake): move NoteDiscovery runner to .build/`
+- `refactor(flake): move NoteDiscovery runner to build/`
 
 ## Vault Entries
 
 If you add or modify entries under `library/`:
 
 - Follow the schema in `documentation/schema.md`.
-- Run `.build/validate-vault.sh` to verify.
-- Use `.build/vault-commit.sh` to validate, format, update `modified`, and commit.
+- Run `build/validate-vault.sh` to verify.
+- Use `build/vault-commit.sh` to validate, format, update `modified`, and commit.
 
 ## Running NoteDiscovery Outside Nix
 
-The runner script `.build/notediscovery.sh` is self-contained. See `documentation/notediscovery.md` for instructions.
+The runner script `build/notediscovery.sh` is self-contained. See `documentation/notediscovery.md` for instructions.
 
 ## License
 

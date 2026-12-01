@@ -3,6 +3,7 @@
 include!("__resolved.rs");
 include!("error.rs");
 include!("vault.rs");
+include!("toolchain.rs");
 include!(concat!(env!("OUT_DIR"), "/metadata.rs"));
 
 pub use {

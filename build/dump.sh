@@ -1,7 +1,7 @@
 #!/bin/sh
 #DOC Print tracked project source files for inspection.
 set -eu
-: "${PRJ_ROOT:?PRJ_ROOT is not set; source .build/env.sh first}"
+: "${PRJ_ROOT:?PRJ_ROOT is not set; source build/env.sh first}"
 cd "${PRJ_ROOT}"
 git -c core.quotepath=false ls-files -- '*.rs' '*.sh' '*.nix' '*.toml' '*.css' '*.js' '*.html' '*.md' '*.json' '*.yaml' '*.yml' ':!:library/**' |
   while IFS= read -r source_file; do

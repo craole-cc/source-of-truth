@@ -7,6 +7,10 @@
   license.workspace = true
   build = "build.rs"
 
+[[bin]]
+  name = "toolchain"
+  path = "../build/toolchain.rs"
+
 [dependencies]
   miette.workspace = true
   sot-macros.workspace = true

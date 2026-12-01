@@ -37,10 +37,10 @@ store.
 
 ### Running outside Nix
 
-The runner script `.build/notediscovery.sh` is self-contained and can be executed against a git checkout plus a
+The runner script `build/notediscovery.sh` is self-contained and can be executed against a git checkout plus a
 uv-managed virtual environment, without Nix. Set the following environment variables:
 
-- `PRJ_ROOT`: repository root (as usual, sourced via `.build/env.sh`)
+- `PRJ_ROOT`: repository root (as usual, sourced via `build/env.sh`)
 - `NOTEDISCOVERY_SRC`: path to the NoteDiscovery source directory containing `backend/`, `frontend/`, `themes/`,
   `locales/`
 - `NOTEDISCOVERY_PYTHON` (optional): Python interpreter, defaults to `python3`
@@ -56,7 +56,7 @@ uv pip install -e .
 export NOTEDISCOVERY_SRC=$(pwd)
 export NOTEDISCOVERY_PYTHON=$(uv python find)
 export PRJ_ROOT=/path/to/sot
-.build/notediscovery.sh
+build/notediscovery.sh
 ```
 
 ## Configuration surface
@@ -101,8 +101,8 @@ commit to Git.
 
 The helper warns about deleted or renamed public notes. While any are present, it also skips untracked public notes:
 Git may report an unstaged rename as a deletion and a separate untracked file.
-To include those changes, review `.build/vault-commit.sh --dry-run --include-moves`, then run
-`.build/vault-commit.sh --include-moves`. The opt-in also includes untracked public notes, validates the vault before
+To include those changes, review `build/vault-commit.sh --dry-run --include-moves`, then run
+`build/vault-commit.sh --include-moves`. The opt-in also includes untracked public notes, validates the vault before
 and after formatting, and preserves `modified` for pure renames. Template moves or deletions and renames crossing the
 public boundary require manual handling.
 
@@ -111,6 +111,6 @@ public boundary require manual handling.
 - Confirm the configuration's `notes_dir` is exactly `library/public/`.
 - Confirm the state directory is writable and outside `library/`.
 - Build with `nix build .#notediscovery`, then start with `nix run .#notediscovery` and confirm `/health` responds.
-- Confirm `.build/validate-vault.sh` passes, so no `internal` entry is misplaced in `public/`.
+- Confirm `build/validate-vault.sh` passes, so no `internal` entry is misplaced in `public/`.
 
 Notes created without a template need SOT frontmatter before they can pass the vault validator.

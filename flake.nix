@@ -28,21 +28,21 @@
   outputs = inputs:
     inputs.utils.lib.eachDefaultSystem (system: let
       pkgs = import inputs.nixpkgs {inherit system;};
-      lib = import ./.build/lib.nix {inherit pkgs;};
+      lib = import ./build/lib.nix {inherit pkgs;};
       inherit (lib.lists) forLinux;
 
       tools = {
-        notediscovery = import ./.build/notediscovery.nix {
+        notediscovery = import ./build/notediscovery.nix {
           inherit lib pkgs system inputs;
         };
 
-        rust = import ./.build/rust.nix {
+        rust = import ./build/rust.nix {
           inherit inputs lib system;
           devShells = devShells.core;
           inherit (tools) notediscovery;
         };
 
-        treefmt = import ./.build/treefmt.nix {
+        treefmt = import ./build/treefmt.nix {
           source = inputs.treefmt;
           inherit lib pkgs;
           packages = with pkgs; {

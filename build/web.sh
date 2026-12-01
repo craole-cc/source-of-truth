@@ -1,12 +1,12 @@
 #!/bin/sh
 #DOC Open the local app in a browser or stop the unified application.
 set -eu
-: "${PRJ_ROOT:?PRJ_ROOT is not set; source .build/env.sh first}"
+: "${PRJ_ROOT:?PRJ_ROOT is not set; source build/env.sh first}"
 cd "${PRJ_ROOT}"
 case ${1:-} in
 --service)
   shift
-  exec "${PRJ_ROOT}/.build/web-service.sh" "$@"
+  exec "${PRJ_ROOT}/build/web-service.sh" "$@"
   ;;
 --help)
   printf '%s\n' 'Usage: .web [--restart | --browser | --headless | --stop | --service [enable | disable | status] | --help]'

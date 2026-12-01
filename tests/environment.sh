@@ -6,7 +6,7 @@ test_base=$(mktemp -d)
 trap 'rm -rf "$test_base"' EXIT HUP INT TERM
 scripts_dir="${test_base}/scripts with spaces"
 mkdir -p "${scripts_dir}"
-cp "${source_root}/.build/env.sh" "${source_root}/.build/print.sh" "${scripts_dir}/"
+cp "${source_root}/build/env.sh" "${source_root}/build/print.sh" "${scripts_dir}/"
 printf '%s\n' '#!/bin/sh' 'exit 0' >"${scripts_dir}/toolchain.sh"
 # The child shell must expand its own environment.
 # shellcheck disable=SC2016

@@ -109,14 +109,14 @@ write_unit() {
     printf '%s\n' 'Type=simple'
     printf 'WorkingDirectory=%s\n' "$(unit_path "${root}")"
     printf 'Environment=PRJ_ROOT=%s\n' "$(unit_quote "${root}")"
-    printf 'Environment=PRJ_SCRIPTS=%s\n' "$(unit_quote "${root}/.build")"
+    printf 'Environment=PRJ_SCRIPTS=%s\n' "$(unit_quote "${root}/build")"
     printf 'ExecStart=%s %s %s %s %s %s %s\n' \
       "$(unit_quote "${_nix}")" \
       "$(unit_quote develop)" \
       "$(unit_quote --no-write-lock-file)" \
       "$(unit_quote "${root}")" \
       "$(unit_quote --command)" \
-      "$(unit_quote "${root}/.build/web.sh")" \
+      "$(unit_quote "${root}/build/web.sh")" \
       "$(unit_quote --headless)"
     printf '%s\n' 'Restart=on-failure' 'RestartSec=5s' 'TimeoutStopSec=20s'
     printf '\n%s\n' '[Install]'

@@ -2,7 +2,7 @@
 
 #~@ Define source paths
 source-path=SCRIPTDIR
-source-path=SCRIPTDIR/.build
+source-path=SCRIPTDIR/build
 
 #~@ Define core settings
 external-sources=true #? Follow arbitrary file paths in source statements

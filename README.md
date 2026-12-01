@@ -24,7 +24,7 @@ source-of-truth/          # repository root: tooling, docs, scripts
 │   ├── internal/         # content for repository users and agents (must be visibility: internal)
 │   └── private/          # never exposed to shared interfaces (must be visibility: private)
 ├── documentation/        # schema, roadmap
-├── .build/               # check.sh, validate-vault.sh, env.sh, toolchain.sh
+├── build/               # check.sh, validate-vault.sh, env.sh, toolchain.sh
 ├── configuration/        # shared config crate (vault root, toolchain, app metadata)
 ├── controller/           # web and NoteDiscovery process lifecycle
 ├── interfaces/           # command-line entry point and web interface
@@ -57,17 +57,17 @@ Rust and its components are pinned in `Cargo.toml`; update that metadata and
 `flake.lock` together when changing the toolchain.
 
 Run `.check` (or `sot-check`) from the development shell to test, lint, and check
-formatting, including Markdown with rumdl. `.build/toolchain.sh describe` shows
-the selected toolchain; `.build/toolchain.sh check` checks the active compiler
+formatting, including Markdown with rumdl. `build/toolchain.sh describe` shows
+the selected toolchain; `build/toolchain.sh check` checks the active compiler
 and components. Run `.test` (or `sot-test`) to run the shell regression
 suites; these use local ports and are separate from `nix flake check`. Use
 `.test --rust` for workspace tests, `.test --all` for both, and add `--watch`
 to rerun the chosen tests when sources change.
 
-.build/validate-vault.sh enforces the entry schema on every Markdown file under library/. It runs as part of
-.build/check.sh and prints vault: N entries valid on success. The schema is documented in documentation/schema.md.
+build/validate-vault.sh enforces the entry schema on every Markdown file under library/. It runs as part of
+build/check.sh and prints vault: N entries valid on success. The schema is documented in documentation/schema.md.
 
-Source `.build/env.sh` to set `SOT_VAULT_ROOT` to this checkout's `library/`
+Source `build/env.sh` to set `SOT_VAULT_ROOT` to this checkout's `library/`
 when it is not already set. The configuration crate also exposes the project
 name, environment prefix, and default vault path as generated constants.
 

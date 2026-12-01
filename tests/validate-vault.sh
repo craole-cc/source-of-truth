@@ -31,9 +31,9 @@ EOF
 case1="${root}/case1"
 mkdir -p "${case1}/library/public/folder/_templates/nested" "${case1}/library/internal/_templates"
 printf 'invalid template\n' >"${case1}/library/public/folder/_templates/nested/template.md"
-PRJ_ROOT="${case1}" "$(dirname "$0")/../.build/validate-vault.sh"
+PRJ_ROOT="${case1}" "$(dirname "$0")/../build/validate-vault.sh"
 printf 'invalid entry\n' >"${case1}/library/internal/_templates/entry.md"
-if PRJ_ROOT="${case1}" "$(dirname "$0")/../.build/validate-vault.sh" >"${case1}/result"; then
+if PRJ_ROOT="${case1}" "$(dirname "$0")/../build/validate-vault.sh" >"${case1}/result"; then
   printf '%s\n' 'Expected a violation outside public templates' >&2
   exit 1
 fi
@@ -45,14 +45,14 @@ printf '%s\n' 'validator template exemption: passed'
 case2="${root}/case2"
 mkdir -p "${case2}/library/internal/facts"
 write_entry "${case2}/library/internal/facts/matching.md" "internal" "fact"
-PRJ_ROOT="${case2}" "$(dirname "$0")/../.build/validate-vault.sh" >/dev/null
+PRJ_ROOT="${case2}" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
 printf '%s\n' 'matching directory: passed'
 
 # 3. public entry in internal/ fails
 case3="${root}/case3"
 mkdir -p "${case3}/library/internal/facts"
 write_entry "${case3}/library/internal/facts/public-in-internal.md" "public" "fact"
-if PRJ_ROOT="${case3}" "$(dirname "$0")/../.build/validate-vault.sh" >"${case3}/result" 2>&1; then
+if PRJ_ROOT="${case3}" "$(dirname "$0")/../build/validate-vault.sh" >"${case3}/result" 2>&1; then
   printf '%s\n' 'Expected violation for public entry in internal/' >&2
   exit 1
 fi
@@ -64,7 +64,7 @@ printf '%s\n' 'public entry in internal: passed'
 case4="${root}/case4"
 mkdir -p "${case4}/library/public/facts"
 write_entry "${case4}/library/public/facts/internal-in-public.md" "internal" "fact"
-if PRJ_ROOT="${case4}" "$(dirname "$0")/../.build/validate-vault.sh" >"${case4}/result" 2>&1; then
+if PRJ_ROOT="${case4}" "$(dirname "$0")/../build/validate-vault.sh" >"${case4}/result" 2>&1; then
   printf '%s\n' 'Expected violation for internal entry in public/' >&2
   exit 1
 fi
@@ -76,7 +76,7 @@ printf '%s\n' 'internal entry in public: passed'
 case5="${root}/case5"
 mkdir -p "${case5}/library/internal/facts"
 write_entry "${case5}/library/internal/facts/private-in-internal.md" "private" "fact"
-if PRJ_ROOT="${case5}" "$(dirname "$0")/../.build/validate-vault.sh" >"${case5}/result" 2>&1; then
+if PRJ_ROOT="${case5}" "$(dirname "$0")/../build/validate-vault.sh" >"${case5}/result" 2>&1; then
   printf '%s\n' 'Expected violation for private entry in internal/' >&2
   exit 1
 fi
@@ -101,7 +101,7 @@ lifecycle: active
 tags: [test]
 ---
 EOF
-if PRJ_ROOT="${case6}" "$(dirname "$0")/../.build/validate-vault.sh" >"${case6}/result" 2>&1; then
+if PRJ_ROOT="${case6}" "$(dirname "$0")/../build/validate-vault.sh" >"${case6}/result" 2>&1; then
   printf '%s\n' 'Expected violation for stray file at library/ root' >&2
   exit 1
 fi
@@ -113,7 +113,7 @@ printf '%s\n' 'stray file at library root: passed'
 case7="${root}/case7"
 mkdir -p "${case7}/library/internal"
 write_entry "${case7}/library/internal/no-type-dir.md" "internal" "fact"
-PRJ_ROOT="${case7}" "$(dirname "$0")/../.build/validate-vault.sh" >/dev/null
+PRJ_ROOT="${case7}" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
 printf '%s\n' 'entry with no type subdirectory: passed'
 
 printf '%s\n' 'all placement tests passed'

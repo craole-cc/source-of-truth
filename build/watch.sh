@@ -1,8 +1,8 @@
 #!/bin/sh
 #DOC Watch application sources and restart the web app on changes.
 set -eu
-: "${PRJ_ROOT:?PRJ_ROOT is not set; source .build/env.sh first}"
-: "${PRJ_SCRIPTS:=${PRJ_BUILDIR:-${PRJ_ROOT}/.build}}"
+: "${PRJ_ROOT:?PRJ_ROOT is not set; source build/env.sh first}"
+: "${PRJ_SCRIPTS:=${PRJ_BUILDIR:-${PRJ_ROOT}/build}}"
 export PRJ_SCRIPTS
 case ${1:-} in
 --help | -h)

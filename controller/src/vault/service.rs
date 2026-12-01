@@ -112,8 +112,7 @@ fn setup_paths(root: &Path) -> StdResult<(PathBuf, PathBuf, PathBuf, Arc<File>),
   check_state_owner(&state_dir, &root)?;
   set_private_permissions(&state_dir)?;
   let state_lock = Arc::new(acquire_state_lock(&state_dir)?);
-  let helper =
-    env::var_os("SOT_AGENT_MIRROR_SCRIPT").map_or_else(|| root.join(".build/agent-mirror.sh"), PathBuf::from);
+  let helper = env::var_os("SOT_AGENT_MIRROR_SCRIPT").map_or_else(|| root.join("build/agent-mirror.sh"), PathBuf::from);
   if !helper.is_file() {
     return Err(format!("Basic Memory mirror helper is missing: {}", helper.display()));
   }

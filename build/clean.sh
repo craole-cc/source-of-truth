@@ -1,7 +1,7 @@
 #!/bin/sh
 #DOC Remove Rust build artifacts when requested.
 set -eu
-: "${PRJ_ROOT:?PRJ_ROOT is not set; source .build/env.sh first}"
+: "${PRJ_ROOT:?PRJ_ROOT is not set; source build/env.sh first}"
 case ${1:-} in
 --cargo)
   [ "$#" -eq 1 ] || {
