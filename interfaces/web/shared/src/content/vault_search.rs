@@ -7,6 +7,8 @@ pub mod vault_search {
   pub const ENTRY_ROUTE: &str = "/vault/entry";
   pub const CONNECT_ROUTE: &str = "/vault/connect";
   pub const CONNECT_VERIFY_ROUTE: &str = "/vault/connect/verify";
+  pub const CONNECT_ACTION_ROUTE: &str = "/vault/connect/action";
+  pub const CONNECT_CLIENT_ACTION_ROUTE: &str = "/vault/connect/client";
   pub const LABEL: &str = "Search the vault";
   pub const DESCRIPTION: &str = "Search your local knowledge base and open an entry.";
   pub const SEARCH_PLACEHOLDER: &str = "Search notes, decisions, projects…";

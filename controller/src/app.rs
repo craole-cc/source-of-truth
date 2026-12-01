@@ -47,15 +47,33 @@ pub async fn open_with_browser(restart: bool) -> Result<()> {
   open_local(restart, LocalMode::OpenBrowser).await
 }
 
+/// Start the authenticated local app without opening a browser.
+///
+/// # Errors
+/// Returns an error if stopping, startup, serving, or configuration fails.
+pub async fn open_headless(restart: bool) -> Result<()> {
+  open_local(restart, LocalMode::Headless).await
+}
+
 enum LocalMode {
   Reuse,
   OpenBrowser,
+  Headless,
 }
 
 async fn open_local(restart: bool, mode: LocalMode) -> Result<()> {
   let paths = resolve()?;
   if restart {
     stop_with_paths(&paths).await?;
+  } else if supervisor::is_running(&paths.registry) {
+    let (address, browser_opened, session) = DesktopSession::existing(&paths.root, &paths.run_dir)?;
+    let stable_url = format!("http://{address}/");
+    println!("Local Source of Truth (Vault Search): {stable_url}");
+    if matches!(&mode, LocalMode::Headless) || (matches!(&mode, LocalMode::Reuse) && browser_opened) {
+      return Ok(());
+    }
+    let url = local_web::request_open_url(address, &session).await?;
+    return Desktop::open_existing(&url).await;
   }
   run_with_paths(paths, Some(mode)).await
 }
@@ -186,19 +204,25 @@ async fn serve_desktop(root: PathBuf, run_dir: &Path, notes_url: Option<String>,
   let vault = Arc::new(VaultService::new(root));
   let _ = vault.status().await;
   let server = local_web::serve_on(listener, notes_url, vault, credentials.clone());
-  if matches!(mode, LocalMode::Reuse) && opened.is_file() {
+  let opened_credentials = credentials.clone();
+  let opened_path = opened.clone();
+  let mark_opened = async move {
+    opened_credentials.browser_opened().await;
+    if let Err(error) = write_registry(&opened_path, "OPENED=1\n") {
+      eprintln!("Could not save browser launch state: {error}");
+    }
+    pending().await
+  };
+  if matches!(&mode, LocalMode::Headless) {
+    tokio::spawn(mark_opened);
+    return server.await.map_err(Into::into);
+  }
+  if matches!(&mode, LocalMode::Reuse) && opened.is_file() {
     return server.await.map_err(Into::into);
   }
 
   let url = credentials.open_url(address).ok_or(Error::MissingBrowserLaunchUrl)?;
   let mut desktop = Desktop::open(address.port(), &url)?;
-  let mark_opened = async {
-    credentials.browser_opened().await;
-    if let Err(error) = write_registry(&opened, "OPENED=1\n") {
-      eprintln!("Could not save browser launch state: {error}");
-    }
-    pending().await
-  };
   select! {
     result = server => result.map_err(Into::into),
     result = desktop.launch_failure() => result,

@@ -293,25 +293,74 @@
 }
 
 .vault-connect-client {
-  margin-top: 1.5rem;
+	margin-top: 1.5rem;
+	padding-top: 1rem;
+	border-top: 1px solid #dce4dd;
 }
 
 .vault-connect-client h2 {
-  margin-bottom: 0.35rem;
+	margin-bottom: 0.35rem;
 }
 
 .vault-connect-client p {
-  color: var(--muted, #63706b);
+	color: var(--muted, #63706b);
+}
+
+.vault-connect-service {
+	margin-top: 1.5rem;
+	padding: 1rem;
+	border: 1px solid #dce4dd;
+	border-radius: 7px;
+	background: #fbfcfb;
+}
+
+.vault-connect-service h2 {
+	margin-bottom: 0.35rem;
+}
+
+.vault-connect-service p,
+.vault-connect-state {
+	color: var(--muted, #63706b);
+}
+
+.vault-connect-install {
+	display: grid;
+	justify-items: start;
+	gap: 0.8rem;
+	margin: 1rem 0;
+}
+
+.vault-connect-install label {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.55rem;
+	max-width: 52rem;
+	color: var(--muted, #63706b);
+	font-size: 0.92rem;
+	line-height: 1.5;
+}
+
+.vault-connect-install input[type="checkbox"] {
+	flex: 0 0 auto;
+	margin-top: 0.2rem;
+	accent-color: #345f4b;
+}
+
+.vault-connect-install .vault-button-secondary,
+.vault-connect-verify .vault-button-secondary {
+	border-color: #aab8af;
+	background: #fff;
+	color: #34443b;
 }
 
 .vault-connect-client pre {
-  max-width: 100%;
-  overflow-x: auto;
-  white-space: pre;
+	max-width: 100%;
+	overflow-x: auto;
+	white-space: pre;
 }
 
 .vault-connect-verify {
-  margin: 1rem 0;
+	margin: 1rem 0;
 }
 @media (max-width: 620px) {
 	.vault-shell {

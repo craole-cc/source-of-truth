@@ -4,6 +4,7 @@ const MAX_RESULTS: usize = 50;
 const MAX_ENTRY_BYTES: usize = 2_000_000;
 
 mod broker;
+mod connect;
 mod mcp;
 mod service;
 mod snapshot;

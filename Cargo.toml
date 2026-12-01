@@ -66,6 +66,9 @@
     [workspace.dependencies.toml]
       version = "1.2.3"
 
+    [workspace.dependencies.toml_edit]
+      version = "0.25.21"
+
     [workspace.dependencies.topcoat]
       version = "0.12.1"
       default-features = false

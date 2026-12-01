@@ -47,6 +47,74 @@ pub struct VaultDraft {
   pub revision: String,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ConnectClient {
+  Codex,
+  Pi,
+  Hermes,
+  Copilot,
+}
+
+impl ConnectClient {
+  #[must_use]
+  pub const fn id(self) -> &'static str {
+    match self {
+      Self::Codex => "codex",
+      Self::Pi => "pi",
+      Self::Hermes => "hermes",
+      Self::Copilot => "copilot",
+    }
+  }
+
+  #[must_use]
+  pub fn from_id(value: &str) -> Option<Self> {
+    match value {
+      "codex" => Some(Self::Codex),
+      "pi" => Some(Self::Pi),
+      "hermes" => Some(Self::Hermes),
+      "copilot" => Some(Self::Copilot),
+      _ => None,
+    }
+  }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ConnectClientPhase {
+  Ready,
+  Installed,
+  Conflict,
+  Unavailable,
+  InvalidConfig,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ConnectClientStatus {
+  pub client: ConnectClient,
+  pub phase: ConnectClientPhase,
+  pub entry_name: Option<String>,
+  /// Whether the controls may remove the matching user-level entry.
+  pub removable: bool,
+  pub detail: String,
+  pub config_path: String,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LocalServicePhase {
+  Unsupported,
+  Disabled,
+  Enabled,
+  Active,
+  Failed,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LocalServiceStatus {
+  pub phase: LocalServicePhase,
+  pub enabled: bool,
+  pub active: bool,
+  pub detail: String,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum VaultSaveError {
   Conflict,
@@ -73,5 +141,24 @@ pub trait VaultSearch: Send + Sync {
   /// Verifies the current indexed search and read tools through the active mirror.
   fn verify_connection(&self) -> VaultFuture<'_, Result<String, String>> {
     Box::pin(async { Err("App-managed MCP connections are unavailable.".into()) })
+  }
+  fn connect_clients(&self) -> VaultFuture<'_, Vec<ConnectClientStatus>> {
+    Box::pin(async { Vec::new() })
+  }
+  fn connect_client_action(&self, _client: ConnectClient, _install: bool) -> VaultFuture<'_, Result<String, String>> {
+    Box::pin(async { Err("Client installation is unavailable.".into()) })
+  }
+  fn local_service_status(&self) -> VaultFuture<'_, LocalServiceStatus> {
+    Box::pin(async {
+      LocalServiceStatus {
+        phase: LocalServicePhase::Unsupported,
+        enabled: false,
+        active: false,
+        detail: "Desktop autostart is unavailable on this system.".into(),
+      }
+    })
+  }
+  fn local_service_action(&self, _enable: bool) -> VaultFuture<'_, Result<String, String>> {
+    Box::pin(async { Err("Desktop autostart is unavailable on this system.".into()) })
   }
 }

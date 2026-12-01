@@ -238,6 +238,7 @@ pub mod prelude {
     app::{
       is_running,
       open,
+      open_headless,
       open_with_browser,
       restart,
       run,

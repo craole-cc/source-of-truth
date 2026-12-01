@@ -1,16 +1,31 @@
 //! Hosts the desktop browser session on its own loopback address.
 
-use crate::__internal::prelude::*;
+use {
+  crate::__internal::prelude::*,
+  axum::routing::post,
+  tokio::{
+    io::{
+      AsyncReadExt,
+      AsyncWriteExt,
+    },
+    net::TcpStream,
+  },
+};
 
 const COOKIE: &str = "sot_local";
 const BOOTSTRAP: &str = "/_open/";
+const ISSUE_BOOTSTRAP: &str = "/_open/issue";
+
+struct Bootstrap {
+  token: String,
+  expires: Instant,
+}
 
 /// Credentials for the browser opened by the local application process.
 #[derive(Clone)]
 pub struct Credentials {
   address: Ipv4Addr,
-  bootstrap: Arc<Mutex<Option<String>>>,
-  expires: Instant,
+  bootstrap: Arc<Mutex<Option<Bootstrap>>>,
   session: String,
   opened: Arc<Notify>,
 }
@@ -45,8 +60,10 @@ impl Credentials {
     }
     Ok(Self {
       address,
-      bootstrap: Arc::new(Mutex::new(Some(random_token()?))),
-      expires: Instant::now() + Duration::from_secs(90),
+      bootstrap: Arc::new(Mutex::new(Some(Bootstrap {
+        token: random_token()?,
+        expires: Instant::now() + Duration::from_secs(90),
+      }))),
       session,
       opened: Arc::new(Notify::new()),
     })
@@ -72,21 +89,41 @@ impl Credentials {
   /// URL for the owner-only desktop launch file.
   #[must_use]
   pub fn open_url(&self, address: SocketAddr) -> Option<String> {
-    if address.ip() != self.address || Instant::now() >= self.expires {
+    if address.ip() != self.address {
       return None;
     }
-    let bootstrap = self.bootstrap.lock().ok()?.clone()?;
-    Some(format!("http://{address}{BOOTSTRAP}{bootstrap}"))
+    let guard = self.bootstrap.lock().ok()?;
+    let bootstrap = guard.as_ref()?;
+    let url = (Instant::now() < bootstrap.expires).then(|| format!("http://{address}{BOOTSTRAP}{}", bootstrap.token));
+    drop(guard);
+    url
+  }
+
+  fn issue_open_url(&self, address: SocketAddr, presented_session: &str) -> StdResult<Option<String>, IOError> {
+    if address.ip() != self.address || !equal_token(&self.session, presented_session) {
+      return Ok(None);
+    }
+    let token = random_token()?;
+    let url = format!("http://{address}{BOOTSTRAP}{token}");
+    let mut bootstrap = self
+      .bootstrap
+      .lock()
+      .map_err(|_| IOError::other("private browser launch state is unavailable"))?;
+    *bootstrap = Some(Bootstrap {
+      token,
+      expires: Instant::now() + Duration::from_secs(90),
+    });
+    drop(bootstrap);
+    Ok(Some(url))
   }
 
   fn redeem(&self, token: &str) -> bool {
     let Ok(mut bootstrap) = self.bootstrap.lock() else {
       return false;
     };
-    if Instant::now() < self.expires
-      && bootstrap
-        .as_deref()
-        .is_some_and(|expected| equal_token(expected, token))
+    if bootstrap
+      .as_ref()
+      .is_some_and(|expected| Instant::now() < expected.expires && equal_token(&expected.token, token))
     {
       bootstrap.take();
       self.opened.notify_one();
@@ -98,6 +135,7 @@ impl Credentials {
 
 #[derive(Clone)]
 struct Access {
+  address: SocketAddr,
   host: String,
   origin: String,
   credentials: Credentials,
@@ -123,12 +161,15 @@ pub async fn serve_on(
     });
   }
   let access = Access {
+    address,
     host: address.to_string(),
     origin: format!("http://{address}"),
     credentials,
   };
   let router = local_router(notes_url, vault)
+    .route(ISSUE_BOOTSTRAP, post(issue_open))
     .route("/_open/{token}", get(|| async { StatusCode::NOT_FOUND }))
+    .layer(Extension(access.clone()))
     .layer(from_fn_with_state(access, authorize));
   axum::serve(listener, router)
     .await
@@ -154,6 +195,17 @@ async fn authorize_request(access: &Access, request: Request, next: Next) -> Res
   let headers = request.headers();
   if !header_matches(headers, header::HOST, &access.host) {
     return StatusCode::NOT_FOUND.into_response();
+  }
+  if request.uri().path() == ISSUE_BOOTSTRAP {
+    let authorized = headers
+      .get(header::AUTHORIZATION)
+      .and_then(|value| value.to_str().ok())
+      .and_then(|value| value.strip_prefix("Bearer "))
+      .is_some_and(|token| equal_token(&access.credentials.session, token));
+    if request.method() != Method::POST || !authorized {
+      return StatusCode::NOT_FOUND.into_response();
+    }
+    return next.run(request).await;
   }
   if let Some(token) = request.uri().path().strip_prefix(BOOTSTRAP) {
     if request.method() != Method::GET || !access.credentials.redeem(token) {
@@ -186,6 +238,55 @@ async fn authorize_request(access: &Access, request: Request, next: Next) -> Res
     return StatusCode::FORBIDDEN.into_response();
   }
   next.run(request).await
+}
+
+async fn issue_open(Extension(access): Extension<Access>, request: Request) -> Response {
+  let token = request
+    .headers()
+    .get(header::AUTHORIZATION)
+    .and_then(|value| value.to_str().ok())
+    .and_then(|value| value.strip_prefix("Bearer "))
+    .unwrap_or_default();
+  match access.credentials.issue_open_url(access.address, token) {
+    Ok(Some(url)) => ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], url).into_response(),
+    Ok(None) => StatusCode::NOT_FOUND.into_response(),
+    Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+  }
+}
+
+/// Ask an active local app for a fresh one-use browser bootstrap URL.
+///
+/// # Errors
+/// Returns an error if the local app rejects the owner session or its response is invalid.
+pub async fn request_open_url(address: SocketAddrV4, session: &str) -> StdResult<String, IOError> {
+  let address = SocketAddr::V4(address);
+  let host = address.to_string();
+  let mut stream = TcpStream::connect(address).await?;
+  let request = format!(
+    "POST {ISSUE_BOOTSTRAP} HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {session}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+  );
+  stream.write_all(request.as_bytes()).await?;
+  let mut response = Vec::new();
+  stream.read_to_end(&mut response).await?;
+  let response = String::from_utf8(response).map_err(IOError::other)?;
+  let (headers, body) = response.split_once("\r\n\r\n").ok_or_else(|| {
+    IOError::other(format!(
+      "private app returned an invalid browser launch response: {}",
+      response.lines().next().unwrap_or("empty response")
+    ))
+  })?;
+  if !headers.lines().next().is_some_and(|line| line.contains(" 200 ")) {
+    return Err(IOError::other("private app refused to prepare a browser launch"));
+  }
+  let url = body.trim();
+  let prefix = format!("http://{address}{BOOTSTRAP}");
+  let token = url
+    .strip_prefix(&prefix)
+    .ok_or_else(|| IOError::other("private app returned an invalid browser launch URL"))?;
+  if token.len() != 64 || !token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+    return Err(IOError::other("private app returned an invalid browser launch token"));
+  }
+  Ok(url.to_owned())
 }
 
 fn has_session(headers: &HeaderMap, token: &str) -> bool {
@@ -238,7 +339,11 @@ mod tests {
     credentials = Credentials::new().unwrap();
     let address = SocketAddr::from((credentials.address(), 1234));
     let launch = credentials.open_url(address).unwrap();
-    credentials.expires = Instant::now();
+    if let Ok(mut bootstrap) = credentials.bootstrap.lock()
+      && let Some(bootstrap) = bootstrap.as_mut()
+    {
+      bootstrap.expires = Instant::now();
+    }
     assert!(credentials.open_url(address).is_none());
     assert!(!credentials.redeem(launch.rsplit('/').next().unwrap()));
   }
@@ -251,5 +356,28 @@ mod tests {
     headers.append(header::COOKIE, HeaderValue::from_static("sot_local=token; other=wrong"));
     assert!(has_session(&headers, "token"));
     assert!(!has_session(&headers, "token-suffix"));
+  }
+
+  #[test]
+  fn issuing_a_browser_bootstrap_requires_and_rotates_the_owner_token() {
+    let credentials = Credentials::new().unwrap();
+    let address = SocketAddr::from((credentials.address(), 1234));
+    assert!(credentials.issue_open_url(address, "wrong token").unwrap().is_none());
+
+    let first = credentials
+      .issue_open_url(address, credentials.session_token())
+      .unwrap()
+      .unwrap();
+    let second = credentials
+      .issue_open_url(address, credentials.session_token())
+      .unwrap()
+      .unwrap();
+    let first_token = first.rsplit('/').next().unwrap();
+    let second_token = second.rsplit('/').next().unwrap();
+
+    assert_ne!(first_token, second_token);
+    assert!(!credentials.redeem(first_token));
+    assert!(credentials.redeem(second_token));
+    assert!(!credentials.redeem(second_token));
   }
 }

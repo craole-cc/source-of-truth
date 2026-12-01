@@ -9,6 +9,32 @@ pub struct DesktopSession {
 }
 
 impl DesktopSession {
+  pub(super) fn existing(root: &Path, run_dir: &Path) -> Result<(SocketAddrV4, bool, String)> {
+    let directory = session_directory(root, run_dir)?;
+    let record = directory.join("session.env");
+    let metadata = fs::symlink_metadata(&record)
+      .map_err(|error| Error::file("could not inspect the private browser session", &record, error))?;
+    if !metadata.is_file()
+      || metadata.uid() != geteuid().as_raw()
+      || metadata.mode() & 0o077 != 0
+      || metadata.len() > 256
+    {
+      return Err(Error::InvalidDesktopSession(record));
+    }
+    let stored = read_registry(&record);
+    let address = stored
+      .get("ADDRESS")
+      .and_then(|value| value.parse::<SocketAddrV4>().ok())
+      .filter(|address| address.port() != 0)
+      .ok_or_else(|| Error::InvalidDesktopSession(record.clone()))?;
+    let session = stored
+      .get("SESSION")
+      .cloned()
+      .filter(|token| token.len() == 64 && token.bytes().all(|byte| byte.is_ascii_hexdigit()))
+      .ok_or_else(|| Error::InvalidDesktopSession(record.clone()))?;
+    Ok((address, directory.join("browser-opened").is_file(), session))
+  }
+
   pub(super) async fn bind(root: &Path, run_dir: &Path) -> Result<Self> {
     let directory = session_directory(root, run_dir)?;
     let record = directory.join("session.env");
@@ -106,6 +132,21 @@ pub struct Desktop {
 }
 
 impl Desktop {
+  pub(super) async fn open_existing(url: &str) -> Result<()> {
+    let status = TokioCommand::new("xdg-open")
+      .arg(url)
+      .stdin(Stdio::null())
+      .stdout(Stdio::null())
+      .stderr(Stdio::null())
+      .status()
+      .await
+      .map_err(Error::BrowserOpener)?;
+    if !status.success() {
+      return Err(Error::BrowserLaunchFailed(status));
+    }
+    Ok(())
+  }
+
   pub(super) fn open(address: u16, url: &str) -> Result<Self> {
     let runtime = var_os("XDG_RUNTIME_DIR").map_or_else(temp_dir, PathBuf::from);
     let directory = runtime.join(format!("sot-browser-{}-{address}", id()));

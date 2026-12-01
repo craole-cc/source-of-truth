@@ -7,6 +7,7 @@ test_base=$(mktemp -d)
 test_root="${test_base}/project with spaces"
 mkdir -p "${test_root}/library/public" "${test_root}/.build" "${test_base}/source/backend" "${test_base}/source/frontend" "${test_base}/source/themes" "${test_base}/source/locales" "${test_base}/bin"
 cp "${source_root}/.build/serve.sh" "${source_root}/.build/notediscovery.sh" "${test_root}/.build/"
+mkdir -p "${test_base}/runtime"
 cargo build --locked -p sot-cli >/dev/null
 app="${CARGO_TARGET_DIR:-${source_root}/target}/debug/sot-cli"
 cat >"${test_base}/bin/notes-python" <<'SH'
@@ -21,8 +22,42 @@ fi
 exec python3 -m http.server "$port" --bind 127.0.0.1
 SH
 chmod +x "${test_base}/bin/notes-python"
+cat >"${test_base}/bin/xdg-open" <<'SH'
+#!/bin/sh
+set -eu
+target=$1
+if [ -f "${target}" ]; then
+  launch_url=$(python3 - "${target}" <<'PY'
+import re
+import sys
+with open(sys.argv[1], encoding="utf-8") as page:
+    match = re.search(r"url=(https?://[^'\"]+)", page.read())
+if match is None:
+    raise SystemExit("browser launch page did not contain a URL")
+print(match.group(1))
+PY
+)
+else
+  launch_url=${target}
+fi
+printf '%s\n' "${launch_url}" >>"${SOT_TEST_BROWSER_LOG}"
+curl -fsS -c "${SOT_TEST_COOKIE_JAR}" "${launch_url}" >/dev/null
+base_url=${launch_url%%/_open/*}
+curl -fsS -b "${SOT_TEST_COOKIE_JAR}" "${base_url}/" >/dev/null
+SH
+chmod +x "${test_base}/bin/xdg-open"
+cat >"${test_base}/mirror-helper.sh" <<'SH'
+#!/bin/sh
+printf '%s\n' started >>"${SOT_TEST_MIRROR_MARKER}"
+exit 1
+SH
+chmod +x "${test_base}/mirror-helper.sh"
 web_port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
 export PRJ_ROOT="${test_root}" PRJ_CACHE="${test_base}/cache" SOT_STATE_DIR="${test_base}/state" NOTEDISCOVERY_SRC="${test_base}/source" NOTEDISCOVERY_PYTHON="${test_base}/bin/notes-python" PORT="${web_port}"
+export XDG_RUNTIME_DIR="${test_base}/runtime" SOT_VAULT_STATE_DIR="${test_base}/vault-state"
+export SOT_AGENT_MIRROR_SCRIPT="${test_base}/mirror-helper.sh" SOT_TEST_MIRROR_MARKER="${test_base}/mirror-started"
+export SOT_TEST_BROWSER_LOG="${test_base}/browser.log" SOT_TEST_COOKIE_JAR="${test_base}/browser-cookies"
+export PATH="${test_base}/bin:${PATH}"
 unset SOT_NOTES_URL
 cleanup() {
   "${app}" --stop >/dev/null 2>&1 || :
@@ -45,6 +80,121 @@ wait_url() {
     sleep 0.1
   done
 }
+
+# A desktop-login launch starts VaultService, its MCP broker, and index
+# preparation without launching a browser or creating an opened marker.
+"${app}" --open --headless >"${test_base}/headless.log" 2>&1 &
+headless=$!
+count=0
+until fd -t f '^session\.env$' "${XDG_RUNTIME_DIR}" >/dev/null 2>&1 &&
+  [ -f "${SOT_TEST_MIRROR_MARKER}" ] &&
+  [ -f "${SOT_VAULT_STATE_DIR}/mcp-client" ]; do
+  count=$((count + 1))
+  [ "${count}" -lt 150 ] || {
+    cat "${test_base}/headless.log" >&2
+    exit 1
+  }
+  sleep 0.1
+done
+session_file=$(fd -t f '^session\.env$' "${XDG_RUNTIME_DIR}" | head -n 1)
+private_address=$(awk -F= '$1 == "ADDRESS" {print $2; exit}' "${session_file}")
+private_url="http://${private_address}/"
+[ ! -e "${session_file%/*}/browser-opened" ] || {
+  printf '%s\n' 'headless launch incorrectly marked the browser as opened' >&2
+  exit 1
+}
+[ ! -e "${SOT_TEST_BROWSER_LOG}" ] || {
+  printf '%s\n' 'headless launch unexpectedly opened a browser' >&2
+  exit 1
+}
+unauthenticated=$(curl -s -o /dev/null -w '%{http_code}' "${private_url}")
+[ "${unauthenticated}" = 404 ] || {
+  printf 'unauthenticated private app response was %s\n' "${unauthenticated}" >&2
+  exit 1
+}
+private_token=$(awk -F= '$1 == "SESSION" {print $2; exit}' "${session_file}")
+invalid_bootstrap=$(curl -s -o /dev/null -w '%{http_code}' -d '' -H "Authorization: Bearer invalid" "${private_url}_open/issue")
+[ "${invalid_bootstrap}" = 404 ] || {
+  printf 'invalid bootstrap authorization returned %s\n' "${invalid_bootstrap}" >&2
+  exit 1
+}
+wrong_host=$(curl -s -o /dev/null -w '%{http_code}' -d '' -H 'Host: 127.0.0.1' -H "Authorization: Bearer ${private_token}" "${private_url}_open/issue")
+[ "${wrong_host}" = 404 ] || {
+  printf 'wrong-host bootstrap request returned %s\n' "${wrong_host}" >&2
+  exit 1
+}
+valid_bootstrap=$(curl -fsS -d '' -H "Authorization: Bearer ${private_token}" "${private_url}_open/issue")
+case ${valid_bootstrap} in
+"${private_url}"_open/*) ;;
+*)
+  printf 'private app returned an invalid authorized bootstrap: %s\n' "${valid_bootstrap}" >&2
+  exit 1
+  ;;
+esac
+
+# The first normal open after headless startup asks the running app for a fresh
+# one-use bootstrap. The fake browser redeems it and saves the session cookie.
+if ! "${app}" --open >"${test_base}/first-open.log" 2>&1; then
+  cat "${test_base}/first-open.log" >&2
+  exit 1
+fi
+count=0
+until [ -f "${SOT_TEST_COOKIE_JAR}" ] && [ -f "${session_file%/*}/browser-opened" ]; do
+  count=$((count + 1))
+  [ "${count}" -lt 150 ] || {
+    cat "${test_base}/first-open.log" >&2
+    exit 1
+  }
+  sleep 0.1
+done
+first_open_url=$(head -n 1 "${SOT_TEST_BROWSER_LOG}")
+case ${first_open_url} in
+"${private_url}"_open/*) ;;
+*)
+  printf 'first browser open did not use a bootstrap URL: %s\n' "${first_open_url}" >&2
+  exit 1
+  ;;
+esac
+private_home=$(curl -fsS -b "${SOT_TEST_COOKIE_JAR}" "${private_url}")
+printf '%s\n' "${private_home}" | rg -F 'Vault Search' >/dev/null
+private_vault=$(curl -fsS -b "${SOT_TEST_COOKIE_JAR}" "${private_url}vault")
+printf '%s\n' "${private_vault}" | rg -F 'Vault search needs attention' >/dev/null
+printf '%s\n' 'headless app starts private services and bootstraps its first browser: passed'
+
+# Repeated default open does not create another tab. Explicit --browser works
+# after cookie loss by requesting a new one-use token without restarting.
+"${app}" --open >"${test_base}/reuse-open.log" 2>&1
+kill -0 "${headless}"
+opener_count=$(wc -l <"${SOT_TEST_BROWSER_LOG}")
+[ "${opener_count}" -eq 1 ] || {
+  printf '%s\n' 'repeated default open created another browser tab' >&2
+  exit 1
+}
+rm -f "${SOT_TEST_COOKIE_JAR}"
+"${app}" --open --browser >"${test_base}/extra-browser.log" 2>&1
+kill -0 "${headless}"
+opened_url=$(tail -n 1 "${SOT_TEST_BROWSER_LOG}")
+case ${opened_url} in
+"${private_url}"_open/*) ;;
+*)
+  printf 'browser opened an invalid bootstrap URL: %s\n' "${opened_url}" >&2
+  exit 1
+  ;;
+esac
+if [ "${opened_url}" = "${first_open_url}" ]; then
+  printf '%s\n' 'explicit browser open reused the consumed bootstrap token' >&2
+  exit 1
+fi
+curl -fsS -b "${SOT_TEST_COOKIE_JAR}" "${private_url}" | rg -F 'Vault Search' >/dev/null
+session_address_after=$(awk -F= '$1 == "ADDRESS" {print $2; exit}' "${session_file}")
+[ "${session_address_after}" = "${private_address}" ] || {
+  printf '%s\n' 'opening the browser changed the authenticated session address' >&2
+  exit 1
+}
+printf '%s\n' 'browser opens without taking service ownership: passed'
+"${app}" --stop
+wait "${headless}" 2>/dev/null || :
+
 python3 -m http.server 8000 --bind 127.0.0.1 >"${test_base}/occupied.log" 2>&1 &
 occupier=$!
 # Either our listener or an existing listener occupies the default notes port.

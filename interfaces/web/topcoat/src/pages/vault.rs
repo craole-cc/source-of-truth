@@ -1,4 +1,11 @@
-use crate::__internal::prelude::*;
+use {
+  crate::__internal::prelude::*,
+  sot_web_shared::content::{
+    ConnectClient,
+    ConnectClientPhase,
+    LocalServicePhase,
+  },
+};
 export_module!(pages::vault);
 
 pub(crate) fn routes() -> Router {
@@ -6,6 +13,8 @@ pub(crate) fn routes() -> Router {
     .route(ROUTE, get(view).post(refresh))
     .route(CONNECT_ROUTE, get(connect_view))
     .route(CONNECT_VERIFY_ROUTE, axum::routing::post(verify_connection))
+    .route(CONNECT_CLIENT_ACTION_ROUTE, axum::routing::post(connect_client_action))
+    .route(CONNECT_ACTION_ROUTE, axum::routing::post(connect_service_action))
     .route(STATUS_ROUTE, get(index_status))
     .route(STATUS_SCRIPT_ROUTE, get(index_status_script))
     .route(
@@ -159,23 +168,67 @@ async fn render_search(
 }
 
 async fn connect_view(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Response {
-  render_connect(vault, None).await
+  render_connect(vault, None, None).await
 }
 
 async fn verify_connection(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Response {
   let result = vault.verify_connection().await;
-  render_connect(vault, Some(result)).await
+  render_connect(vault, Some(result), None).await
 }
 
-async fn render_connect(vault: Arc<dyn VaultSearch>, verification: Option<StdResult<String, String>>) -> Response {
+async fn connect_client_action(
+  Extension(vault): Extension<Arc<dyn VaultSearch>>,
+  axum::extract::Form(form): axum::extract::Form<HashMap<String, String>>,
+) -> Response {
+  let Some(client) = form.get("client").and_then(|value| ConnectClient::from_id(value)) else {
+    return StatusCode::BAD_REQUEST.into_response();
+  };
+  let install = match form.get("action").map(String::as_str) {
+    Some("install") if form.get("grant").map(String::as_str) == Some("yes") => true,
+    Some("install") => return StatusCode::FORBIDDEN.into_response(),
+    Some("remove") => false,
+    _ => return StatusCode::BAD_REQUEST.into_response(),
+  };
+  let outcome = vault.connect_client_action(client, install).await;
+  render_connect(vault, None, Some(outcome)).await
+}
+
+async fn connect_service_action(
+  Extension(vault): Extension<Arc<dyn VaultSearch>>,
+  axum::extract::Form(form): axum::extract::Form<HashMap<String, String>>,
+) -> Response {
+  let outcome = match form.get("action").map(String::as_str) {
+    Some("enable") => vault.local_service_action(true).await,
+    Some("disable") => vault.local_service_action(false).await,
+    _ => return StatusCode::BAD_REQUEST.into_response(),
+  };
+  render_connect(vault, None, Some(outcome)).await
+}
+
+// Keep the complete connection page in one view template so per-client policy remains visible together.
+#[allow(clippy::too_many_lines)]
+async fn render_connect(
+  vault: Arc<dyn VaultSearch>,
+  verification: Option<StdResult<String, String>>,
+  action_result: Option<StdResult<String, String>>,
+) -> Response {
   let command = vault.connection_command().await;
   let connection_error = vault.connection_error().await;
+  let clients = vault.connect_clients().await;
+  let service = vault.local_service_status().await;
   let (verification_message, verification_error) = match verification {
     Some(Ok(message)) => (Some(message), None),
     Some(Err(error)) => (None, Some(error)),
     None => (None, None),
   };
-  let (codex, pi, hermes, vscode) = client_configs(command.as_deref());
+  let (codex, pi, hermes, copilot) = client_configs(command.as_deref());
+  let action_message = action_result.as_ref().and_then(|result| result.as_ref().ok());
+  let action_error = action_result.as_ref().and_then(|result| result.as_ref().err());
+  let client_status = |client| clients.iter().find(|status| status.client == client);
+  let codex_status = client_status(ConnectClient::Codex);
+  let pi_status = client_status(ConnectClient::Pi);
+  let hermes_status = client_status(ConnectClient::Hermes);
+  let copilot_status = client_status(ConnectClient::Copilot);
   let context = Cx::default();
   let cx = &context;
   let document = layout(
@@ -198,12 +251,21 @@ async fn render_connect(vault: Arc<dyn VaultSearch>, verification: Option<StdRes
             <main class="vault-main vault-entry">
                 <h1>"Connect an app"</h1>
                 <p class="vault-description">
-                    "Use this local MCP connection to search and read the app-managed read-only vault. The same connection stays current when you refresh the index."
+                    "Connect an installed agent to search and read the app-managed read-only vault. The same connection stays current when you refresh the index."
                 </p>
                 if let Some(command) = command.as_deref() {
-                    <p class="vault-entry-path">"Stable command: " (command)</p>
-                    <form class="vault-connect-verify" method="post" action=(CONNECT_VERIFY_ROUTE)>
-                        <button class="vault-button" type="submit">"Verify connection"</button>
+                    <p class="vault-entry-path">
+                        "Stable command: "
+                        (command)
+                    </p>
+                    <form
+                        class="vault-connect-verify"
+                        method="post"
+                        action=(CONNECT_VERIFY_ROUTE)
+                    >
+                        <button class="vault-button" type="submit">
+                            "Verify connection"
+                        </button>
                     </form>
                 } else {
                     if let Some(error) = connection_error.as_deref() {
@@ -213,7 +275,9 @@ async fn render_connect(vault: Arc<dyn VaultSearch>, verification: Option<StdRes
                         </section>
                     } else {
                         <section class="vault-status" role="status">
-                            <p>"Open Vault Search first to prepare the local connection."</p>
+                            <p>
+                                "Open Vault Search first to prepare the local connection."
+                            </p>
                         </section>
                     }
                 }
@@ -226,25 +290,312 @@ async fn render_connect(vault: Arc<dyn VaultSearch>, verification: Option<StdRes
                         <p>(error)</p>
                     </section>
                 }
+                if let Some(message) = action_message {
+                    <p class="vault-notice" role="status">(message)</p>
+                }
+                if let Some(error) = action_error {
+                    <section class="vault-error" role="alert">
+                        <h2>"Could not update the connection"</h2>
+                        <p>(error)</p>
+                    </section>
+                }
+                <section class="vault-connect-service">
+                    <h2>"Start Vault Search at sign-in"</h2>
+                    <p>(service.detail.as_str())</p>
+                    if !matches!(
+                        service.phase,
+                        LocalServicePhase::Unsupported | LocalServicePhase::Failed,
+                    ) {
+                        <form
+                            class="vault-connect-verify"
+                            method="post"
+                            action=(CONNECT_ACTION_ROUTE)
+                        >
+                            if !service.enabled {
+                                <input type="hidden" name="action" value="enable">
+                                <button class="vault-button" type="submit">
+                                    "Enable autostart"
+                                </button>
+                            } else {
+                                <input type="hidden" name="action" value="disable">
+                                <button
+                                    class="vault-button vault-button-secondary"
+                                    type="submit"
+                                >
+                                    "Disable autostart"
+                                </button>
+                            }
+                        </form>
+                    }
+                </section>
                 <section class="vault-connect-client">
                     <h2>"Codex"</h2>
-                    <p>"Add this MCP server in Codex settings or merge it into ~/.codex/config.toml."</p>
-                    <pre class="vault-entry-content">(codex)</pre>
+                    <p>
+                        "User-level config, shared by Codex desktop, CLI, and IDE extension."
+                    </p>
+                    if let Some(status) = codex_status {
+                        <p class="vault-connect-state">(status.detail.as_str())</p>
+                        <p class="vault-entry-path">(status.config_path.as_str())</p>
+                        if matches!(status.phase, ConnectClientPhase::Ready) {
+                            <form
+                                class="vault-connect-install"
+                                method="post"
+                                action=(CONNECT_CLIENT_ACTION_ROUTE)
+                            >
+                                <input type="hidden" name="client" value="codex">
+                                <input type="hidden" name="action" value="install">
+                                <label>
+                                    <input
+                                        type="checkbox"
+                                        name="grant"
+                                        value="yes"
+                                        required=(true)
+                                    >
+                                    <span>
+                                        "Allow Codex to read all committed vault entries, including private entries."
+                                    </span>
+                                </label>
+                                <button
+                                    class="vault-button"
+                                    type="submit"
+                                    disabled=(command.is_none())
+                                >
+                                    "Connect Codex"
+                                </button>
+                            </form>
+                        } else if matches!(status.phase, ConnectClientPhase::Installed)
+                            && status.removable {
+                            <form
+                                class="vault-connect-install"
+                                method="post"
+                                action=(CONNECT_CLIENT_ACTION_ROUTE)
+                            >
+                                <input type="hidden" name="client" value="codex">
+                                <input type="hidden" name="action" value="remove">
+                                <button
+                                    class="vault-button vault-button-secondary"
+                                    type="submit"
+                                >
+                                    "Disconnect Codex"
+                                </button>
+                            </form>
+                        }
+                    }
+                    if codex_status.is_some_and(
+                        |status| matches!(status.phase, ConnectClientPhase::Conflict),
+                    ) {
+                        <p class="vault-connect-state">
+                            "The Codex server name is already used by another command. No setup snippet is shown so it cannot overwrite that entry. Rename or remove the existing entry yourself after reviewing its use."
+                        </p>
+                    } else {
+                        <p>
+                            "Manual setup: merge this entry into the user config above and preserve other MCP servers. Restart Codex after saving."
+                        </p>
+                        <pre class="vault-entry-content">(codex)</pre>
+                    }
                 </section>
                 <section class="vault-connect-client">
                     <h2>"Pi"</h2>
-                    <p>"Add under mcpServers in ~/.pi/agent/mcp.json, then run /reload in an active session."</p>
-                    <pre class="vault-entry-content">(pi)</pre>
+                    <p>
+                        "User-level config. Reload an active Pi session after connecting."
+                    </p>
+                    if let Some(status) = pi_status {
+                        <p class="vault-connect-state">(status.detail.as_str())</p>
+                        <p class="vault-entry-path">(status.config_path.as_str())</p>
+                        if matches!(status.phase, ConnectClientPhase::Ready) {
+                            <form
+                                class="vault-connect-install"
+                                method="post"
+                                action=(CONNECT_CLIENT_ACTION_ROUTE)
+                            >
+                                <input type="hidden" name="client" value="pi">
+                                <input type="hidden" name="action" value="install">
+                                <label>
+                                    <input
+                                        type="checkbox"
+                                        name="grant"
+                                        value="yes"
+                                        required=(true)
+                                    >
+                                    <span>
+                                        "Allow Pi to read all committed vault entries, including private entries."
+                                    </span>
+                                </label>
+                                <button
+                                    class="vault-button"
+                                    type="submit"
+                                    disabled=(command.is_none())
+                                >
+                                    "Connect Pi"
+                                </button>
+                            </form>
+                        } else if matches!(status.phase, ConnectClientPhase::Installed)
+                            && status.removable {
+                            <form
+                                class="vault-connect-install"
+                                method="post"
+                                action=(CONNECT_CLIENT_ACTION_ROUTE)
+                            >
+                                <input type="hidden" name="client" value="pi">
+                                <input type="hidden" name="action" value="remove">
+                                <button
+                                    class="vault-button vault-button-secondary"
+                                    type="submit"
+                                >
+                                    "Disconnect Pi"
+                                </button>
+                            </form>
+                        }
+                    }
+                    if pi_status.is_some_and(
+                        |status| matches!(status.phase, ConnectClientPhase::Conflict),
+                    ) {
+                        <p class="vault-connect-state">
+                            "The Pi server name is already used by another command. No setup snippet is shown so it cannot overwrite that entry. Rename or remove the existing entry yourself after reviewing its use."
+                        </p>
+                    } else {
+                        <p>
+                            "Manual setup: merge this entry under mcpServers in the user config above and preserve other MCP servers. Run /reload in an active Pi session."
+                        </p>
+                        <pre class="vault-entry-content">(pi)</pre>
+                    }
                 </section>
                 <section class="vault-connect-client">
                     <h2>"Hermes"</h2>
-                    <p>"Add under mcp_servers in ~/.hermes/config.yaml, then reload Hermes."</p>
-                    <pre class="vault-entry-content">(hermes)</pre>
+                    <p>
+                        "User-level config. Start a new session or reload MCP in Hermes after connecting."
+                    </p>
+                    if let Some(status) = hermes_status {
+                        <p class="vault-connect-state">(status.detail.as_str())</p>
+                        <p class="vault-entry-path">(status.config_path.as_str())</p>
+                        if matches!(status.phase, ConnectClientPhase::Ready) {
+                            <form
+                                class="vault-connect-install"
+                                method="post"
+                                action=(CONNECT_CLIENT_ACTION_ROUTE)
+                            >
+                                <input type="hidden" name="client" value="hermes">
+                                <input type="hidden" name="action" value="install">
+                                <label>
+                                    <input
+                                        type="checkbox"
+                                        name="grant"
+                                        value="yes"
+                                        required=(true)
+                                    >
+                                    <span>
+                                        "Allow Hermes to read all committed vault entries, including private entries."
+                                    </span>
+                                </label>
+                                <button
+                                    class="vault-button"
+                                    type="submit"
+                                    disabled=(command.is_none())
+                                >
+                                    "Connect Hermes"
+                                </button>
+                            </form>
+                        } else if matches!(status.phase, ConnectClientPhase::Installed)
+                            && status.removable {
+                            <form
+                                class="vault-connect-install"
+                                method="post"
+                                action=(CONNECT_CLIENT_ACTION_ROUTE)
+                            >
+                                <input type="hidden" name="client" value="hermes">
+                                <input type="hidden" name="action" value="remove">
+                                <button
+                                    class="vault-button vault-button-secondary"
+                                    type="submit"
+                                >
+                                    "Disconnect Hermes"
+                                </button>
+                            </form>
+                        }
+                    }
+                    if hermes_status.is_some_and(
+                        |status| matches!(status.phase, ConnectClientPhase::Conflict),
+                    ) {
+                        <p class="vault-connect-state">
+                            "The Hermes server name is already used by another command or has custom arguments. No setup snippet is shown so it cannot overwrite that entry. Rename or remove the existing entry yourself after reviewing its use."
+                        </p>
+                    } else {
+                        <p>
+                            "Manual setup: merge this entry under mcp_servers in the user config above and preserve other MCP servers. Start a new session or run /reload mcp."
+                        </p>
+                        <pre class="vault-entry-content">(hermes)</pre>
+                    }
                 </section>
                 <section class="vault-connect-client">
-                    <h2>"VS Code"</h2>
-                    <p>"Add to .vscode/mcp.json or your user MCP configuration."</p>
-                    <pre class="vault-entry-content">(vscode)</pre>
+                    <h2>"VS Code Copilot Global"</h2>
+                    <p>
+                        "This installs into Copilot’s global config for this account. The VS Code editor-managed MCP profile is separate."
+                    </p>
+                    <p>
+                        <a href="vscode://chat-customizations/open?page=mcp-servers">
+                            "Open VS Code MCP settings, then choose Global > Copilot Global"
+                        </a>
+                    </p>
+                    if let Some(status) = copilot_status {
+                        <p class="vault-connect-state">(status.detail.as_str())</p>
+                        <p class="vault-entry-path">(status.config_path.as_str())</p>
+                        if matches!(status.phase, ConnectClientPhase::Ready) {
+                            <form
+                                class="vault-connect-install"
+                                method="post"
+                                action=(CONNECT_CLIENT_ACTION_ROUTE)
+                            >
+                                <input type="hidden" name="client" value="copilot">
+                                <input type="hidden" name="action" value="install">
+                                <label>
+                                    <input
+                                        type="checkbox"
+                                        name="grant"
+                                        value="yes"
+                                        required=(true)
+                                    >
+                                    <span>
+                                        "Allow Copilot to read all committed vault entries, including private entries."
+                                    </span>
+                                </label>
+                                <button
+                                    class="vault-button"
+                                    type="submit"
+                                    disabled=(command.is_none())
+                                >
+                                    "Connect Copilot"
+                                </button>
+                            </form>
+                        } else if matches!(status.phase, ConnectClientPhase::Installed)
+                            && status.removable {
+                            <form
+                                class="vault-connect-install"
+                                method="post"
+                                action=(CONNECT_CLIENT_ACTION_ROUTE)
+                            >
+                                <input type="hidden" name="client" value="copilot">
+                                <input type="hidden" name="action" value="remove">
+                                <button
+                                    class="vault-button vault-button-secondary"
+                                    type="submit"
+                                >
+                                    "Disconnect Copilot"
+                                </button>
+                            </form>
+                        }
+                    }
+                    if copilot_status.is_some_and(
+                        |status| matches!(status.phase, ConnectClientPhase::Conflict),
+                    ) {
+                        <p class="vault-connect-state">
+                            "The Copilot Global server name is already used by another command or transport. No setup snippet is shown so it cannot overwrite that entry. Rename or remove the existing entry yourself after reviewing its use."
+                        </p>
+                    } else {
+                        <p>
+                            "Manual setup: merge this entry under mcpServers in Copilot Global, preserving other MCP servers. Restart or reload the Copilot session after saving."
+                        </p>
+                        <pre class="vault-entry-content">(copilot)</pre>
+                    }
                 </section>
             </main>
         </div>
@@ -265,10 +616,10 @@ fn client_configs(command: Option<&str>) -> (String, String, String, String) {
     "{{\n  \"mcpServers\": {{\n    \"source-of-truth\": {{\n      \"command\": {json_command},\n      \"args\": []\n    }}\n  }}\n}}"
   );
   let hermes = format!("mcp_servers:\n  source-of-truth:\n    command: {json_command}\n    args: []");
-  let vscode = format!(
-    "{{\n  \"servers\": {{\n    \"source-of-truth\": {{\n      \"type\": \"stdio\",\n      \"command\": {json_command},\n      \"args\": []\n    }}\n  }}\n}}"
+  let copilot = format!(
+    "{{\n  \"mcpServers\": {{\n    \"source-of-truth\": {{\n      \"type\": \"stdio\",\n      \"command\": {json_command},\n      \"args\": []\n    }}\n  }}\n}}"
   );
-  (codex, pi, hermes, vscode)
+  (codex, pi, hermes, copilot)
 }
 
 fn toml_string(value: &str) -> String {

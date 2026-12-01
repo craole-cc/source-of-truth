@@ -52,6 +52,25 @@ directory outside the checkout. Vault Search uses a separate local browser sessi
 Choose **Edit** on an entry to change its Markdown body. **Save** updates the working file and preserves its
 frontmatter. If the file changed after you opened it, the editor keeps your submitted text and reports the conflict.
 
+### Start at desktop sign-in
+
+On Linux with a per-user systemd manager, enable optional startup from **Connect an app** or run
+`.web --service enable`. This installs a user unit for this checkout and starts Vault Search quietly when the next
+desktop session begins. It uses the checkout's locked Nix development environment and does not open a browser. Use
+`.web --service status` to check the unit and `.web --service disable` to turn off future sign-in startup. Disabling
+does not stop an app that is already running; it stops with the desktop session as usual. A unit is scoped to its
+checkout and starts only with `graphical-session.target`.
+
+The service status command can return JSON for app integration:
+
+```sh
+.web --service status --json
+```
+
+It reports `supported`, `installed`, `enabled`, `active`, and the generated systemd `unit` name. `enabled` indicates
+desktop sign-in startup; `active` indicates that systemd is currently running the unit. Enabling from an open app
+affects the next desktop sign-in, so it does not interrupt the current browser session.
+
 The local app uses `xdg-open` on Linux. Vault Search needs Git, Bubblewrap, and an installed Basic Memory executable.
 The app can resolve `basic-memory` from `PATH` or `~/.local/bin`, and `SOT_BASIC_MEMORY` can provide an absolute path.
 The first build may download the embedding model. Set `SOT_MODEL_CACHE_SEED` to an existing model cache to prepare
@@ -59,10 +78,26 @@ the mirror offline.
 
 ### Connect an app
 
-Open **Connect an app** from the private Vault Search page. It shows a stable local MCP launcher and copy-ready setup
-for Codex, Pi, Hermes, and VS Code. Configure each client with that absolute command and an empty argument list. Use
-**Verify connection** to exercise MCP initialization, tool discovery, and search through the same launcher; when the
-probe finds a matching entry, verification also reads it.
+Open **Connect an app** from the private Vault Search page. The page shows each installed client's user-level
+configuration path and current state. Select **Connect** on a client, review the private-vault access grant, and accept
+it to install the read-only MCP connection. Codex and Pi are merged into their documented user-level config files;
+Hermes uses its native CLI. VS Code Copilot Global uses its account-level `mcp-config.json` file, separate from VS
+Code's editor-managed MCP profile. File-based updates merge only the named server entry and write atomically while
+keeping other settings. **Disconnect** removes only the connection managed by this page.
+
+The page checks each configuration before changing it. If that server name already belongs to another command, the
+page reports the conflict and leaves the configuration alone; it also hides the setup snippet to avoid suggesting an
+overwrite. Review and rename or remove the conflicting entry yourself before connecting. Invalid JSON or TOML and
+symlink configuration files are not changed. When a client CLI is unavailable and there is no conflict, use the
+displayed snippet and merge only its server entry into the listed user-level configuration file; keep other entries.
+File-based installers recheck that the configuration bytes still match the version they read immediately before the
+atomic replace. A separate process can still write in the very small interval between that recheck and replacement;
+these client formats provide no shared locking protocol, so avoid editing the same config concurrently with Connect.
+Hermes removal rechecks the exact command and arguments immediately before invoking its CLI, but an external edit can
+still race with that CLI operation.
+The VS Code settings link opens the MCP Servers section for manual setup. Use **Verify connection** to exercise MCP
+initialization, tool discovery, and search through the same
+launcher; when the probe finds a matching entry, verification also reads it.
 
 The stable launcher lives in the owner-only vault state directory. It requires Python 3 on `PATH` and connects to a
 short, owner-only Unix socket path under `/tmp`, derived from that state directory so the path remains stable if the
@@ -75,6 +110,15 @@ starts again. The default path is `$XDG_STATE_HOME/sot/vault/<checkout-id>/mcp-c
 
 Connect a client only if it is authorized to read all committed vault entries, including private entries. Keep its
 configuration local and do not check in machine-specific launcher paths.
+
+Codex uses `source_of_truth` under `mcp_servers` in `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`). Pi uses
+`source-of-truth` under `mcpServers` in `~/.pi/agent/mcp.json`. Hermes uses `source-of-truth` under `mcp_servers` in
+`~/.hermes/config.yaml` (or `$HERMES_HOME/config.yaml`). VS Code Copilot Global uses `source-of-truth` under
+`mcpServers` in `$COPILOT_HOME/mcp-config.json`, or `~/.copilot/mcp-config.json` when `COPILOT_HOME` is unset.
+
+After connecting, restart or reload the client so its active session discovers the new server. Pi supports `/reload`;
+Hermes supports `/reload mcp`. Disconnecting removes the saved connection, but the client may need a reload to drop an
+already-running process.
 
 ### Browser verification
 

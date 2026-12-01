@@ -16,6 +16,8 @@
   sot-web-topcoat.workspace = true
   thiserror.workspace = true
   tokio.workspace = true
+  toml.workspace = true
+  toml_edit.workspace = true
 
 [lints]
   workspace = true

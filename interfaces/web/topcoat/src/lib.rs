@@ -41,7 +41,10 @@ pub mod __internal {
       sot_macros::export_module,
       std::{
         fmt::Write as FmtWrite,
-        net::SocketAddr,
+        net::{
+          SocketAddr,
+          SocketAddrV4,
+        },
         sync::Mutex,
         time::{
           Duration,

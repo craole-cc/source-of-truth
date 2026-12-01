@@ -30,6 +30,12 @@ use {
     },
   },
   crate::__internal::prelude::*,
+  sot_web_shared::content::{
+    ConnectClient,
+    ConnectClientStatus,
+    LocalServicePhase,
+    LocalServiceStatus,
+  },
 };
 
 #[derive(Clone)]
@@ -539,6 +545,49 @@ impl VaultSearch for VaultService {
       tokio::task::spawn_blocking(move || verify_client(&client))
         .await
         .map_err(|error| format!("Vault connection verification failed: {error}"))?
+    })
+  }
+
+  fn connect_clients(&self) -> VaultFuture<'_, Vec<ConnectClientStatus>> {
+    Box::pin(async move {
+      let root = self.root.clone();
+      let launcher = self.broker_client.clone();
+      tokio::task::spawn_blocking(move || super::connect::client_statuses(&root, launcher.as_deref()))
+        .await
+        .unwrap_or_default()
+    })
+  }
+
+  fn connect_client_action(&self, client: ConnectClient, install: bool) -> VaultFuture<'_, StdResult<String, String>> {
+    Box::pin(async move {
+      let root = self.root.clone();
+      let launcher = self.broker_client.clone();
+      tokio::task::spawn_blocking(move || super::connect::client_action(&root, launcher.as_deref(), client, install))
+        .await
+        .map_err(|error| format!("client configuration task failed: {error}"))?
+    })
+  }
+
+  fn local_service_status(&self) -> VaultFuture<'_, LocalServiceStatus> {
+    Box::pin(async move {
+      let root = self.root.clone();
+      tokio::task::spawn_blocking(move || super::connect::service_status(&root))
+        .await
+        .unwrap_or_else(|_| LocalServiceStatus {
+          phase: LocalServicePhase::Unsupported,
+          enabled: false,
+          active: false,
+          detail: "Could not inspect desktop autostart.".into(),
+        })
+    })
+  }
+
+  fn local_service_action(&self, enable: bool) -> VaultFuture<'_, StdResult<String, String>> {
+    Box::pin(async move {
+      let root = self.root.clone();
+      tokio::task::spawn_blocking(move || super::connect::service_action(&root, enable))
+        .await
+        .map_err(|error| format!("desktop autostart task failed: {error}"))?
     })
   }
 }

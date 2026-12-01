@@ -3,6 +3,7 @@ use {
   sot_controller::prelude::{
     Report,
     controller_app_open,
+    controller_app_open_headless,
     controller_app_open_with_browser,
     controller_app_restart,
     controller_app_run,
@@ -16,7 +17,11 @@ enum Command {
   Run,
   Stop,
   Restart,
-  Open { restart: bool, browser: bool },
+  Open {
+    restart: bool,
+    browser: bool,
+    headless: bool,
+  },
   Help,
 }
 
@@ -27,14 +32,23 @@ fn parse() -> Report<Command> {
     Some("--open") => {
       let mut restart = false;
       let mut browser = false;
+      let mut headless = false;
       for argument in arguments {
         match argument.as_str() {
           "--restart" if !restart => restart = true,
           "--browser" if !browser => browser = true,
-          _ => return Err(miette!("usage: --open [--restart] [--browser]")),
+          "--headless" if !headless => headless = true,
+          _ => return Err(miette!("usage: --open [--restart] [--browser | --headless]")),
         }
       }
-      Ok(Command::Open { restart, browser })
+      if browser && headless {
+        return Err(miette!("--browser and --headless cannot be combined"));
+      }
+      Ok(Command::Open {
+        restart,
+        browser,
+        headless,
+      })
     }
     Some("--restart") => Ok(Command::Restart),
     Some("--help" | "-h") => Ok(Command::Help),
@@ -51,7 +65,7 @@ fn parse() -> Report<Command> {
 pub async fn main() -> Report<()> {
   match parse()? {
     Command::Help => {
-      println!("Usage: cargo run -- [--open [--restart] [--browser] | --restart | --stop | --help]");
+      println!("Usage: cargo run -- [--open [--restart] [--browser | --headless] | --restart | --stop | --help]");
     }
     Command::Stop => {
       controller_app_stop().await?;
@@ -59,9 +73,15 @@ pub async fn main() -> Report<()> {
     }
     Command::Run => controller_app_run().await?,
     Command::Restart => controller_app_restart().await?,
-    Command::Open { restart, browser } => {
+    Command::Open {
+      restart,
+      browser,
+      headless,
+    } => {
       if browser {
         controller_app_open_with_browser(restart).await?;
+      } else if headless {
+        controller_app_open_headless(restart).await?;
       } else {
         controller_app_open(restart).await?;
       }
