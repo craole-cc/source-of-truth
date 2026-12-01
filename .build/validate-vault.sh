@@ -29,7 +29,7 @@ find "${PRJ_ROOT}/library" \
 ENTRY_COUNT=0
 while IFS= read -r file; do
   ENTRY_COUNT=$((ENTRY_COUNT + 1))
-  awk -v path="${file}" -v ids_file="${IDS}" '
+  awk -v path="${file}" -v ids_file="${IDS}" -v prj_root="${PRJ_ROOT}" '
         function trim(value) {
             sub(/^[[:space:]]+/, "", value)
             sub(/[[:space:]]+$/, "", value)
@@ -168,11 +168,17 @@ while IFS= read -r file; do
                 violation("tags", "must be a bracketed list or non-empty block list")
             }
             if (present["visibility"]) {
-                if (path ~ /\/library\/public\// && fields["visibility"] != "public") {
-                    violation("visibility", "files under library/public/ must have visibility: public")
-                }
-                if (path ~ /\/library\/entries\// && fields["visibility"] == "public") {
-                    violation("visibility", "files under library/entries/ must not have visibility: public")
+                visibility = fields["visibility"]
+                rel = path
+                sub("^" prj_root "/library/", "", rel)
+                first = rel
+                sub("/.*", "", first)
+                if (first == "public" || first == "internal" || first == "private") {
+                    if (first != visibility) {
+                        violation("visibility", "file is in library/" first "/ but visibility is " visibility)
+                    }
+                } else {
+                    violation("visibility", "file is not under library/public/, library/internal/, or library/private/")
                 }
             }
         }
