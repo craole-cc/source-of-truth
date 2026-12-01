@@ -8,14 +8,69 @@ use {
   crate::__internal::prelude::*,
 };
 
-pub(super) fn read_entry(root: &Path, path: &str) -> StdResult<VaultEntry, String> {
-  let (directory, name) = open_parent(root, path)?;
+#[derive(Clone, Debug)]
+pub(super) struct VaultLocation {
+  pub(super) dir: PathBuf,
+  pub(super) git: PathBuf,
+  rel: String,
+}
+
+impl VaultLocation {
+  pub(super) fn resolve(root: &Path) -> StdResult<Self, String> {
+    let directory = env::var_os("SOT_VAULT_ROOT")
+      .filter(|value| !value.is_empty())
+      .map_or_else(|| root.join("library"), PathBuf::from);
+    let dir = directory
+      .canonicalize()
+      .map_err(|_| format!("The vault directory does not exist: {}", directory.display()))?;
+    let output = Command::new("git")
+      .args(["rev-parse", "--show-toplevel"])
+      .current_dir(&dir)
+      .output()
+      .map_err(|_| format!("The vault is not inside a git repository: {}", dir.display()))?;
+    if !output.status.success() {
+      return Err(format!("The vault is not inside a git repository: {}", dir.display()));
+    }
+    let git = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim())
+      .canonicalize()
+      .map_err(|_| format!("The vault is not inside a git repository: {}", dir.display()))?;
+    let rel = dir
+      .strip_prefix(&git)
+      .map_err(|_| format!("The vault is not inside a git repository: {}", dir.display()))?
+      .to_string_lossy()
+      .into_owned();
+    Ok(Self { dir, git, rel })
+  }
+
+  pub(super) fn fallback(root: &Path) -> Self {
+    Self {
+      dir: root.join("library"),
+      git: root.to_path_buf(),
+      rel: "library".into(),
+    }
+  }
+
+  fn pathspec(&self) -> &str {
+    if self.rel.is_empty() { "." } else { &self.rel }
+  }
+
+  fn strip<'a>(&self, git_path: &'a str) -> Option<&'a str> {
+    if self.rel.is_empty() {
+      Some(git_path)
+    } else {
+      git_path.strip_prefix(&self.rel)?.strip_prefix('/')
+    }
+  }
+}
+
+pub(super) fn read_entry(loc: &VaultLocation, path: &str) -> StdResult<VaultEntry, String> {
+  let (directory, name) = open_parent(loc, path)?;
   let (content, _) = read_file(&directory, name)?;
   Ok(entry(path, content))
 }
 
-pub(super) fn edit_entry(root: &Path, path: String) -> StdResult<VaultDraft, String> {
-  let (directory, name) = open_parent(root, &path)?;
+pub(super) fn edit_entry(loc: &VaultLocation, path: String) -> StdResult<VaultDraft, String> {
+  let (directory, name) = open_parent(loc, &path)?;
   let (content, _) = read_file(&directory, name)?;
   let (header, body) = split_markdown(&content);
   Ok(VaultDraft {
@@ -26,8 +81,13 @@ pub(super) fn edit_entry(root: &Path, path: String) -> StdResult<VaultDraft, Str
   })
 }
 
-pub(super) fn save_entry(root: &Path, path: &str, expected: &str, body: &str) -> StdResult<VaultEntry, VaultSaveError> {
-  let (directory, name) = open_parent(root, path).map_err(VaultSaveError::Failure)?;
+pub(super) fn save_entry(
+  loc: &VaultLocation,
+  path: &str,
+  expected: &str,
+  body: &str,
+) -> StdResult<VaultEntry, VaultSaveError> {
+  let (directory, name) = open_parent(loc, path).map_err(VaultSaveError::Failure)?;
   let (current, mode) = read_file(&directory, name).map_err(VaultSaveError::Failure)?;
   if revision(&current) != expected {
     return Err(VaultSaveError::Conflict);
@@ -57,16 +117,17 @@ pub(super) fn save_entry(root: &Path, path: &str, expected: &str, body: &str) ->
   Ok(entry(path, content))
 }
 
-fn open_parent<'a>(root: &Path, path: &'a str) -> StdResult<(File, &'a str), String> {
+fn open_parent<'a>(loc: &VaultLocation, path: &'a str) -> StdResult<(File, &'a str), String> {
   validate_vault_path(path)?;
   if path.split('/').any(|part| part.is_empty() || part.starts_with('.')) {
     return Err("The path must identify a visible Markdown entry in the vault.".into());
   }
   let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
-  let checkout = File::open(root).map_err(|error| format!("Could not open the checkout: {error}"))?;
+  let vault = File::open(&loc.dir).map_err(|error| format!("Could not open the vault directory: {error}"))?;
+  let parent = if parent.is_empty() { "." } else { parent };
   let directory = openat2(
-    &checkout,
-    Path::new("library").join(parent),
+    &vault,
+    Path::new(parent),
     OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
     Mode::empty(),
     ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS,
@@ -154,10 +215,10 @@ fn replace_file(
   )))
 }
 
-pub(super) fn overlay_paths(root: &Path, commit: Option<&str>) -> StdResult<HashSet<String>, String> {
+pub(super) fn overlay_paths(loc: &VaultLocation, commit: Option<&str>) -> StdResult<HashSet<String>, String> {
   let mut paths = if let Some(commit) = commit {
     git_paths(
-      root,
+      loc,
       &[
         "diff",
         "--no-ext-diff",
@@ -166,23 +227,23 @@ pub(super) fn overlay_paths(root: &Path, commit: Option<&str>) -> StdResult<Hash
         "-z",
         commit,
         "--",
-        "library",
+        loc.pathspec(),
       ],
     )?
   } else {
-    git_paths(root, &["ls-files", "--cached", "-z", "--", "library"])?
+    git_paths(loc, &["ls-files", "--cached", "-z", "--", loc.pathspec()])?
   };
   paths.extend(git_paths(
-    root,
-    &["ls-files", "--others", "--exclude-standard", "-z", "--", "library"],
+    loc,
+    &["ls-files", "--others", "--exclude-standard", "-z", "--", loc.pathspec()],
   )?);
   Ok(paths)
 }
 
-fn git_paths(root: &Path, arguments: &[&str]) -> StdResult<HashSet<String>, String> {
+fn git_paths(loc: &VaultLocation, arguments: &[&str]) -> StdResult<HashSet<String>, String> {
   let output = Command::new("git")
     .args(arguments)
-    .current_dir(root)
+    .current_dir(&loc.git)
     .output()
     .map_err(|error| format!("Could not list working vault files: {error}"))?;
   if !output.status.success() {
@@ -193,7 +254,7 @@ fn git_paths(root: &Path, arguments: &[&str]) -> StdResult<HashSet<String>, Stri
       .stdout
       .split(|byte| *byte == 0)
       .filter_map(|path| {
-        let path = str::from_utf8(path).ok()?.strip_prefix("library/")?;
+        let path = loc.strip(str::from_utf8(path).ok()?)?;
         validate_vault_path(path).ok()?;
         Some(path.to_owned())
       })
@@ -201,12 +262,12 @@ fn git_paths(root: &Path, arguments: &[&str]) -> StdResult<HashSet<String>, Stri
   )
 }
 
-pub(super) fn search_paths(root: &Path, paths: &HashSet<String>, query: &str) -> Vec<VaultSearchResult> {
+pub(super) fn search_paths(loc: &VaultLocation, paths: &HashSet<String>, query: &str) -> Vec<VaultSearchResult> {
   let query = query.trim().to_lowercase();
   let mut matches = paths
     .iter()
     .filter_map(|path| {
-      let note = read_entry(root, path).ok()?;
+      let note = read_entry(loc, path).ok()?;
       let (_, body) = split_markdown(&note.content);
       let title_match = note.title.to_lowercase().contains(&query);
       let snippet = body.lines().find(|line| line.to_lowercase().contains(&query));

@@ -22,6 +22,7 @@ use {
       snapshot_commit,
     },
     working::{
+      VaultLocation,
       edit_entry,
       overlay_paths,
       read_entry,
@@ -42,6 +43,7 @@ use {
 pub struct VaultService {
   state: Arc<Mutex<State>>,
   root: PathBuf,
+  vault: VaultLocation,
   state_dir: PathBuf,
   helper: PathBuf,
   basic_memory: OsString,
@@ -122,9 +124,16 @@ impl VaultService {
   /// Construct the service without waiting for setup. The first status query
   /// starts preparation, so unrelated pages do not trigger model downloads.
   pub fn new(root: PathBuf) -> Self {
-    let (root, state_dir, helper, state_lock, startup_error) = match setup_paths(&root) {
+    let (root, state_dir, helper, state_lock, mut startup_error) = match setup_paths(&root) {
       Ok((root, state_dir, helper, lock)) => (root, state_dir, helper, Some(lock), None),
       Err(error) => (root, PathBuf::new(), PathBuf::new(), None, Some(error)),
+    };
+    let vault = match VaultLocation::resolve(&root) {
+      Ok(vault) => vault,
+      Err(error) => {
+        startup_error.get_or_insert(error);
+        VaultLocation::fallback(&root)
+      }
     };
     let basic_memory = env::var_os("SOT_BASIC_MEMORY").unwrap_or_else(|| {
       if command_exists("basic-memory") {
@@ -173,6 +182,7 @@ impl VaultService {
         recent_search: None,
       })),
       root,
+      vault,
       state_dir,
       helper,
       basic_memory,
@@ -306,7 +316,8 @@ impl VaultService {
       .arg(&self.helper)
       .arg(&self.state_dir)
       .arg(&self.basic_memory)
-      .current_dir(&self.root);
+      .current_dir(&self.root)
+      .env("SOT_VAULT_ROOT", &self.vault.dir);
     let reused_seed = self.model_cache_seed.clone().or_else(|| self.previous_model_cache());
     if let Some(seed) = reused_seed.as_ref() {
       command.arg(seed);
@@ -376,8 +387,8 @@ impl VaultService {
   fn search_working(&self, query: &str, limit: usize) -> StdResult<Vec<VaultSearchResult>, String> {
     let indexed = self.search_index(query, limit);
     let commit = indexed.as_ref().map(|(commit, _)| commit.as_str());
-    let paths = overlay_paths(&self.root, commit)?;
-    let mut results = search_paths(&self.root, &paths, query);
+    let paths = overlay_paths(&self.vault, commit)?;
+    let mut results = search_paths(&self.vault, &paths, query);
     if let Some((_, indexed)) = indexed {
       results.extend(indexed.into_iter().filter(|entry| !paths.contains(&entry.path)));
     }
@@ -438,7 +449,7 @@ impl VaultService {
     let mut command = tokio::process::Command::new("git");
     command
       .args(["rev-parse", "HEAD"])
-      .current_dir(&self.root)
+      .current_dir(&self.vault.git)
       .kill_on_drop(true);
     let output = tokio::time::timeout(Duration::from_secs(5), command.output())
       .await
@@ -480,18 +491,18 @@ impl VaultSearch for VaultService {
   }
 
   fn read(&self, path: String) -> VaultFuture<'_, StdResult<VaultEntry, String>> {
-    let root = self.root.clone();
+    let vault = self.vault.clone();
     Box::pin(async move {
-      tokio::task::spawn_blocking(move || read_entry(&root, &path))
+      tokio::task::spawn_blocking(move || read_entry(&vault, &path))
         .await
         .map_err(|error| format!("vault read task failed: {error}"))?
     })
   }
 
   fn edit(&self, path: String) -> VaultFuture<'_, StdResult<VaultDraft, String>> {
-    let root = self.root.clone();
+    let vault = self.vault.clone();
     Box::pin(async move {
-      tokio::task::spawn_blocking(move || edit_entry(&root, path))
+      tokio::task::spawn_blocking(move || edit_entry(&vault, path))
         .await
         .map_err(|error| format!("vault edit task failed: {error}"))?
     })
@@ -503,14 +514,14 @@ impl VaultSearch for VaultService {
     revision: String,
     body: String,
   ) -> VaultFuture<'_, StdResult<VaultEntry, VaultSaveError>> {
-    let root = self.root.clone();
+    let vault = self.vault.clone();
     let edit_lock = Arc::clone(&self.edit_lock);
     Box::pin(async move {
       tokio::task::spawn_blocking(move || {
         let _guard = edit_lock
           .lock()
           .map_err(|_| VaultSaveError::Failure("Vault edit lock poisoned.".into()))?;
-        save_entry(&root, &path, &revision, &body)
+        save_entry(&vault, &path, &revision, &body)
       })
       .await
       .map_err(|error| VaultSaveError::Failure(format!("Vault save task failed: {error}")))?
