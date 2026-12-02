@@ -6,12 +6,13 @@ coordinates through.
 
 **How to read this document.** Phases run in order. Each is tagged **[Core]** (needed for the owner's own use) or
 **[Adoption]** (needed only for wider use). Phases 1-3 are carried over from the previous roadmap and are re-checked in
-Phase 4. Later phases are planned; vault provisioning has some implementation already. Items marked `[?]` are believed
-done but unverified.
+Phase 4. The owner has prioritized Phase 5 rules and deferred the remaining Phase 4 acceptance work to Phase 5d.
+Later phases are planned; vault provisioning has some implementation already. Items marked `[?]` are believed done
+but unverified.
 
 ## Known-Good State
 
-*Unknown until Phase 4 finishes.* Phase 4 replaces this line with a short statement of exactly what works today,
+*Unknown until Phase 5d finishes.* Phase 5d replaces this line with a short statement of exactly what works today,
 backed by evidence in `documentation/baseline.md`.
 
 ## Standing Rules
@@ -21,7 +22,7 @@ These apply to every phase. A box is not checked until its rules are met.
 - **Portability.** Every milestone's acceptance test passes from a fresh clone in a throwaway directory, with no
   dependence on the home directory, personal environment variables, or services already running. Anything
   machine-specific (paths, ports, credentials, tool locations) lives in configuration or environment variables, never
-  in code or scripts. Full new-machine tests (fresh VM or container, install from scratch) run at named gates: Phase 4,
+  in code or scripts. Full new-machine tests (fresh VM or container, install from scratch) run at named gates: Phase 5d,
   the end of Phase 7, before Phase 12, and before any public release.
 - **Evidence.** A checked box names its evidence: a command, a test, or a file. Compilation, HTTP checks, browser
   acceptance, and deployment are separate evidence.
@@ -130,8 +131,16 @@ The validator keeps enforcing that the top-level folder equals the entry's `visi
 
 ## Phase 4: Baseline and Verification [Core]
 
-Goal: know exactly what works. Nothing new is built until this passes, and every later phase starts from its
-"known-good" statement. Output: `documentation/baseline.md` and the Known-Good State section above.
+Goal: establish what works, with evidence in `documentation/baseline.md`. The owner has prioritized rules and deferred
+the incomplete acceptance work to Phase 5d, immediately after Phase 5. Phase 4 is not complete, and the Known-Good
+State remains unknown until that follow-up passes.
+
+- [x] CI job clones fresh and runs the checks on every push: `.github/workflows/fresh-clone.yml`;
+      [run 46985035936](https://github.com/craole-cc/source-of-truth/actions/runs/46985035936) passed on `02a5e6c`.
+
+## Phase 4 Follow-Up: Deferred To Phase 5d
+
+These unchecked acceptance gates move to Phase 5d; their evidence remains in `documentation/baseline.md`.
 
 - [ ] **Fresh clone.** Clone into an empty directory with no personal environment, run `nix develop`, `.check`,
       `.test --all`, and `nix flake check`. The audit passed `.check` and `nix flake check` in an isolated clone, but
@@ -155,8 +164,6 @@ Goal: know exactly what works. Nothing new is built until this passes, and every
 - [ ] Document client configuration and the broker lifecycle in `documentation/agent-access.md`.
 - [ ] Close the Phase 3 open items above, or move them to a named later phase.
 - [ ] Full new-machine test (fresh VM or container).
-- [x] CI job clones fresh and runs the checks on every push: `.github/workflows/fresh-clone.yml`;
-      [run 46970779433](https://github.com/craole-cc/source-of-truth/actions/runs/46970779433) passed on `1a3aec1`.
 - [ ] Write the Known-Good State statement.
 
 ## Phase 5: Rules and Skills [Core]
@@ -169,7 +176,7 @@ Agent-proposed rules and skills wait for Phase 8.
 ### 5a. Layout and schema
 
 - [ ] Move to the visibility-first layout (`memory/`, `rules/`, `skills/` inside each level). Update the validator,
-      mirror scripts, NoteDiscovery mount, tests, README, and schema in one change. Do this only after Phase 4 passes.
+      mirror scripts, NoteDiscovery mount, tests, README, and schema in one change.
 - [ ] Add entry types `rule` and `skill` to the schema, the id pattern, and the validator.
 - [ ] Rule frontmatter: `scope` (languages, paths, task types), `summary` (one line), `always` (true for the short
       core), `enforced_by` (tools that check it), `version`.
@@ -211,6 +218,12 @@ Agent-proposed rules and skills wait for Phase 8.
 - [ ] **Skill lifecycle:** versioning, deprecation, and a way to test a skill before agents rely on it.
 - [ ] Acceptance: the same skill is retrieved by two different agents; an agent with public-only scope never sees the
       private companion.
+
+### 5d. Deferred Baseline Acceptance
+
+After the rules and skills work, complete the unchecked [Phase 4 follow-up](#phase-4-follow-up-deferred-to-phase-5d),
+including the fresh-machine test, GitLab setup, client and browser acceptance, and the known-good statement. Preserve
+the evidence and remaining limits in `documentation/baseline.md`.
 
 ## Phase 6: Vault Decoupling and Provisioning [Core]
 
