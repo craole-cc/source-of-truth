@@ -91,12 +91,13 @@ The validator keeps enforcing that the top-level folder equals the entry's `visi
 
 - **Human UI:** NoteDiscovery, flake-built from pinned tag `v0.36.0`; mounts `library/public/`.
 - **Agent memory (read):** Basic Memory (MCP) over a prepared read-only mirror of the committed vault.
-- **Canonical store:** `library/` (Markdown, Git-backed, laid out by visibility, then type folders).
+- **Canonical store:** `library/` (Markdown, Git-backed, laid out by visibility, then area).
 - **`configuration` crate:** vault root, toolchain, app metadata.
 - **`controller` crate:** web server, NoteDiscovery, and the read-only agent broker.
 - **`interfaces/cli`, `interfaces/web`:** CLI entry point; Topcoat web app and shared content.
 - **`build/`:** flake modules and POSIX sh runners (check, test, validate, serve, commit, mirror).
-- **Rules today:** `documentation/rules/rust.md` (long, single file). `nix.md` and `shell.md` exist but are empty.
+- **Rules today:** scoped Rust entries and a Nix seed under `library/public/rules/`; the original Rust guide remains
+  in `documentation/rules/`. The Nix and shell guides there are empty.
 
 ## Foundations: Phases 1-3 (Carried Over, Re-Checked in Phase 4)
 
@@ -176,25 +177,30 @@ Agent-proposed rules and skills wait for Phase 8.
 ### 5a. Layout and schema
 
 - [ ] Move to the visibility-first layout (`memory/`, `rules/`, `skills/` inside each level). Update the validator,
-      mirror scripts, NoteDiscovery mount, tests, README, and schema in one change.
-- [ ] Add entry types `rule` and `skill` to the schema, the id pattern, and the validator.
-- [ ] Rule frontmatter: `scope` (languages, paths, task types), `summary` (one line), `always` (true for the short
-      core), `enforced_by` (tools that check it), `version`.
+      mirror scripts, NoteDiscovery mount, tests, README, and schema. The layout, setup scaffolding, validator and
+      documentation are in place; browser creation and the remaining migration acceptance are unverified.
+- [ ] Add entry types `rule` and `skill` to the schema, the id pattern, and the validator. `rule` is implemented;
+      `skill` remains open.
+- [x] Rule frontmatter: `scope` (languages, paths, task types), `summary` (one line), `always` (true for the short
+      core), `enforced_by` (tools that check it), `version`. See `documentation/schema.md` and
+      `tests/validate-vault.sh`; nested YAML validation has documented limits.
 - [ ] Skill frontmatter: `description` (when to use), `tools` needed, `agents` allowed, `secrets` named (never values),
       optional `companion` (id of a private skill), `version`, and `status` (draft, active, deprecated).
 - [ ] Validator rules: a public entry may reference a private one by id but never quote or embed it, and the reference
-      must not carry sensitive text (for example an address in the name). No secret-shaped strings anywhere.
+      must not carry sensitive text (for example an address in the name). Detection covers some private-key and
+      provider-token patterns; it is not a complete secrets scanner. No secrets belong in entries.
 
 ### 5b. Rules first
 
-- [ ] Split `documentation/rules/rust.md` into small scoped rules under `public/rules/rust/`, plus a short always-on
-      core. Candidate topics: entry points, error module, preludes, imports, code organization, readable code, record
-      integrity, documentation, testing, formatting and checks, and the project-specific macro support.
+- [x] Split `documentation/rules/rust.md` into scoped rules under `library/public/rules/rust/`, plus an always-on core.
+      The original guide remains for comparison; the macro rule requires project-aware delivery, which is not yet
+      enforced by its scope metadata.
 - [ ] Rules for the owner's habits: `main.rs`, `lib.rs`, and `mod.rs` hold no logic, only orchestration; each defines
       `__internal::prelude` and children import it; every crate has `error.rs` exporting exactly `Result`, `Error`, and
       `Report` (thiserror and miette).
 - [ ] `nix.md` and `shell.md` are empty today. Seed the Nix rules (for example, attrset field access like
-      `primary.name` over camelCase variables) and the shell rules from the owner, not from guesses.
+      `primary.name` over camelCase variables) and the shell rules from the owner, not from guesses. The Nix attrset
+      seed is in `library/public/rules/nix/`; the complete Nix and shell guides still need owner content.
 - [ ] Delivery: the repo's agent instructions say "load the rules for this task from SOT". Before the broker has an
       area filter, agents fetch rules with the existing search and read tools by tag and scope.
 - [ ] Broker area filter, so agents can list and fetch `rules` and `skills` by type, scope, and name.
