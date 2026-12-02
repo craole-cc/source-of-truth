@@ -120,14 +120,19 @@ fn setup_paths(root: &Path) -> StdResult<(PathBuf, PathBuf, PathBuf, Arc<File>),
 }
 
 impl VaultService {
+  /// Construct the service using the selected environment configuration.
+  pub fn new(root: PathBuf) -> Self {
+    Self::with_config(root, None)
+  }
+
   /// Construct the service without waiting for setup. The first status query
   /// starts preparation, so unrelated pages do not trigger model downloads.
-  pub fn new(root: PathBuf) -> Self {
+  pub fn with_config(root: PathBuf, config: Option<&Path>) -> Self {
     let (root, state_dir, helper, state_lock, mut startup_error) = match setup_paths(&root) {
       Ok((root, state_dir, helper, lock)) => (root, state_dir, helper, Some(lock), None),
       Err(error) => (root, PathBuf::new(), PathBuf::new(), None, Some(error)),
     };
-    let vault = match VaultLocation::resolve(&root) {
+    let vault = match VaultLocation::resolve(&root, config) {
       Ok(vault) => vault,
       Err(error) => {
         startup_error.get_or_insert(error);

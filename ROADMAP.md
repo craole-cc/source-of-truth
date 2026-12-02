@@ -1,0 +1,352 @@
+# SOT: Roadmap
+
+SOT is a Git-backed shared memory for humans and AI agents, growing into a durable home for rules, skills, tasks, and
+sessions. It is meant to run on your own server as the one place every agent and system reads from, writes to, and
+coordinates through.
+
+**How to read this document.** Phases run in order. Each is tagged **[Core]** (needed for the owner's own use) or
+**[Adoption]** (needed only for wider use). Phases 1-3 are carried over from the previous roadmap and are re-checked in
+Phase 4. Everything from Phase 5 on is planned and unstarted. Items marked `[?]` are believed done but unverified.
+
+## Known-Good State
+
+*Unknown until Phase 4 finishes.* Phase 4 replaces this line with a short statement of exactly what works today,
+backed by evidence in `documentation/baseline.md`.
+
+## Standing Rules
+
+These apply to every phase. A box is not checked until its rules are met.
+
+- **Portability.** Every milestone's acceptance test passes from a fresh clone in a throwaway directory, with no
+  dependence on the home directory, personal environment variables, or services already running. Anything
+  machine-specific (paths, ports, credentials, tool locations) lives in configuration or environment variables, never
+  in code or scripts. Full new-machine tests (fresh VM or container, install from scratch) run at named gates: Phase 4,
+  the end of Phase 7, before Phase 12, and before any public release.
+- **Evidence.** A checked box names its evidence: a command, a test, or a file. Compilation, HTTP checks, browser
+  acceptance, and deployment are separate evidence.
+- **Schema first.** Changes to entry types, frontmatter, or layout update `documentation/schema.md`, the validator, and
+  the tests in the same change.
+- **Cost-aware.** Anything delivered to a model (rules, skills, tool output) has a size budget. Prefer mechanical
+  enforcement (formatter, linter, validator) to text a model must read.
+- **No secrets in the vault.** Credentials, tokens, and keys never live in any vault entry, at any visibility.
+- **Docs ship with the change.** README, schema, and this roadmap stay accurate.
+
+## Decisions
+
+- **Visibility first, then area.** Visibility is a security boundary; type is a convention. The vault is
+  `{public,internal,private}/`, and inside each level are `memory/`, `rules/`, and `skills/`. Sharing is one question:
+  what is in `public/`. This replaces the earlier type-first idea.
+- **Memory, rules, skills, tasks, sessions are distinct.**
+  - **Memory:** facts, decisions, procedures, projects, people, preferences. Curated Markdown in Git.
+  - **Rules:** standing constraints that apply to everything an agent produces in a scope (for example, all Rust code
+    follows the Rust style). Delivered automatically, always in force.
+  - **Skills:** things an agent does when relevant (for example, check email). Fetched on demand.
+  - **Tasks:** units of work with a state machine, owner, dependencies, and a checkpoint per step. Mutable.
+  - **Sessions:** the append-only transcript of one agent's run.
+- **Rules are not skills.** A skill an agent may never fetch cannot stop you correcting its code by hand. Rules attach
+  by scope (language, path, task type) without the agent choosing to load them.
+- **Public may point to private, never contain it.** A public skill can name a private companion for sensitive
+  details. It can never embed private content, and the reference must not leak anything sensitive.
+- **Secrets stay out.** A skill names a secret; a secret store (sops-nix, already used on TheOracle) supplies it at run
+  time.
+- **Same repo, same MCP.** Rules and skills live in the vault and are served through the same broker with an area
+  filter. A separate repo is an option later: `public/` can be published on its own, and Git can extract paths with
+  history.
+- **The project uses itself.** SOT's own coding rules become the first vault content, and agents working on this repo
+  fetch them from the broker. A small sample vault shipped with the repo keeps a fresh clone working if the broker is
+  down.
+- **The task owns the checkpoints.** Each step is a durable checkpoint, written before the action (intent) and updated
+  after it (outcome). A session is the transcript; a resumed task runs in a new session.
+- **The runner writes checkpoints, never the model.** They are ordinary database writes and cost no tokens. Resuming
+  from a checkpoint usually saves tokens, because the agent restarts at the first unfinished step.
+- **Operational state stays out of the vault.** Tasks and sessions live in a libsql database outside `library/`. It can
+  be rebuilt or discarded; the vault cannot. Only decisions and facts worth keeping are promoted into the vault.
+- **Projects are not a layer.** A project is a vault entry; tasks carry its slug.
+- **Agents propose; humans merge.** Agents never write to the checked-out vault directly. Git is the audit log and the
+  undo.
+- **The vault location is configurable.** SOT works against an external vault (private repo, local path, server clone)
+  as its primary shape. `library/` here becomes a sample vault.
+- **Integrate the vault stack.** NoteDiscovery is the human UI and Basic Memory is the agent read index. SOT owns
+  rules, skills, orchestration, the write gate, and the operational store.
+- **Hosting agents and models comes last.** First, definitions (skills, agent roles) as vault entries. Later, hosting
+  and models as workers behind the same interface an outside agent uses. The test: if an agent inside SOT needs a
+  back door an outside agent lacks, the boundary has leaked.
+
+## Target Vault Layout
+
+```text
+<vault>/                      # SOT_VAULT_ROOT; library/ in this repo until decoupled
+├── public/                   # everything here is safe to publish
+│   ├── memory/{decisions,facts,people,preferences,procedures,projects}/
+│   ├── rules/{common,rust,nix,shell}/
+│   ├── skills/
+│   └── _templates/
+├── internal/                 # same shape; repository users and agents
+└── private/                  # same shape; never exposed to shared interfaces
+```
+
+The validator keeps enforcing that the top-level folder equals the entry's `visibility`.
+
+## Current Components
+
+- **Human UI:** NoteDiscovery, flake-built from pinned tag `v0.36.0`; mounts `library/public/`.
+- **Agent memory (read):** Basic Memory (MCP) over a prepared read-only mirror of the committed vault.
+- **Canonical store:** `library/` (Markdown, Git-backed, laid out by visibility, then type folders).
+- **`configuration` crate:** vault root, toolchain, app metadata.
+- **`controller` crate:** web server, NoteDiscovery, and the read-only agent broker.
+- **`interfaces/cli`, `interfaces/web`:** CLI entry point; Topcoat web app and shared content.
+- **`build/`:** flake modules and POSIX sh runners (check, test, validate, serve, commit, mirror).
+- **Rules today:** `documentation/rules/rust.md` (long, single file). `nix.md` and `shell.md` exist but are empty.
+
+## Foundations: Phases 1-3 (Carried Over, Re-Checked in Phase 4)
+
+**Phase 1: Canonical Store**
+
+- [x] Repository, MIT license, README, roadmap; Git-backed vault skeleton; dev toolchain (flake, treefmt,
+      `check.sh`, `PRJ_ROOT`).
+- [x] Schema (`documentation/schema.md`): six entry types (fact, preference, decision, project, person, procedure),
+      required frontmatter, visibility levels, lifecycle states, naming convention.
+- [x] Example entries; frontmatter validator `build/validate-vault.sh` wired into `check.sh`.
+- [x] Visibility contract documented; layout `library/{public,internal,private}`; type subfolders are convention.
+
+**Phase 2: Agent Read Access**
+
+- [x] Basic Memory indexes a prepared read-only mirror over stdio; mirror checksums stay unchanged.
+- [x] Local MCP connections verified for Claude Code, Codex, Hermes, and Pi; Cursor lists the tools.
+- [x] Concurrent writes tested within one MCP session on a disposable project (independent processes untested).
+- [x] Linux mirror workflow keeps index and temporary state outside `library/`.
+
+**Phase 3: Human UI**
+
+- [x] NoteDiscovery pinned to `v0.36.0` mounting `library/public/`; app orchestrates the web page and NoteDiscovery.
+- [x] Project shortcuts and shell regression suites; `.web`, `.watch`; outside-Nix runtime documented.
+- [x] Plain `.md` writes verified, including byte-preserving round trip and stale `base_hash` HTTP 409.
+- [x] Browser edit flow tested (create from template, edit, save, validate); authentication documented.
+- [x] Templates for all six entry types; `build/vault-commit.sh` validates, formats, and commits valid notes.
+- [ ] Try the browser edit flow with one real collaborator.
+- [ ] Development-browser acceptance: homepage during index preparation, `.watch` rebuild, reload, then search and
+      edit/save again. The 2026-11-30 run covered search, save, and session-preserving reload only.
+- [ ] Observe how often collaborators hit HTTP 409 before considering real-time collaboration.
+- Deferred: comments on documents; simultaneous multi-user editing; runtime fallback chain (Docker, Podman).
+
+## Phase 4: Baseline and Verification [Core]
+
+Goal: know exactly what works. Nothing new is built until this passes, and every later phase starts from its
+"known-good" statement. Output: `documentation/baseline.md` and the Known-Good State section above.
+
+- [ ] **Fresh clone.** Clone into an empty directory with no personal environment, run `nix develop`, `.check`,
+      `.test --all`, and `nix flake check`. Record commands and results.
+- [ ] **Re-verify every checked box** in Phases 1-3: mark each verified, failed, or unverifiable, with evidence.
+- [ ] **Vault setup A: new local vault, no remote.** Create, first commit lands, validator passes, broker reads it,
+      NoteDiscovery serves `public/`, and a restart keeps everything working.
+- [ ] **Vault setup B: new vault plus a remote repo** on GitHub (using `gh` or a Rust library) and on GitLab. The
+      first audit found no GitLab references and no repo-creation code, so treat both as *not implemented* until
+      shown otherwise. Same pass criteria as A, plus the repo exists remotely and the push succeeds.
+- [ ] **Vault setup C: attach an existing vault** (local path, or an existing repo clone). Same pass criteria as A.
+- [ ] **Shared Vault Memory (broker).** Only `bm_search` and `bm_read` are exposed; write tools are rejected; the
+      broker is owner-only and scoped to the active checkout. Codex, Pi, Hermes, and VS Code each search and read
+      through it. A synthetic committed note appears after refresh in all four. Verify startup during mirror
+      preparation, concurrent clients, refresh and restart, and stale or unsafe socket paths.
+- [ ] Document client configuration and the broker lifecycle in `documentation/agent-access.md`.
+- [ ] Close the Phase 3 open items above, or move them to a named later phase.
+- [ ] Full new-machine test (fresh VM or container).
+- [ ] CI job that clones fresh and runs the checks on every push.
+- [ ] Write the Known-Good State statement.
+
+## Phase 5: Rules and Skills [Core]
+
+Goal: stop correcting agent-written code by hand, then give every agent the same curated skills. Rules come first
+because they are the highest-value, lowest-risk item: Markdown plus a small schema addition, on machinery already
+trusted. Skills follow in the same milestone. Both are read-only for agents here; the owner authors them by hand.
+Agent-proposed rules and skills wait for Phase 8.
+
+### 5a. Layout and schema
+
+- [ ] Move to the visibility-first layout (`memory/`, `rules/`, `skills/` inside each level). Update the validator,
+      mirror scripts, NoteDiscovery mount, tests, README, and schema in one change. Do this only after Phase 4 passes.
+- [ ] Add entry types `rule` and `skill` to the schema, the id pattern, and the validator.
+- [ ] Rule frontmatter: `scope` (languages, paths, task types), `summary` (one line), `always` (true for the short
+      core), `enforced_by` (tools that check it), `version`.
+- [ ] Skill frontmatter: `description` (when to use), `tools` needed, `agents` allowed, `secrets` named (never values),
+      optional `companion` (id of a private skill), `version`, and `status` (draft, active, deprecated).
+- [ ] Validator rules: a public entry may reference a private one by id but never quote or embed it, and the reference
+      must not carry sensitive text (for example an address in the name). No secret-shaped strings anywhere.
+
+### 5b. Rules first
+
+- [ ] Split `documentation/rules/rust.md` into small scoped rules under `public/rules/rust/`, plus a short always-on
+      core. Candidate topics: entry points, error module, preludes, imports, code organization, readable code, record
+      integrity, documentation, testing, formatting and checks, and the project-specific macro support.
+- [ ] Rules for the owner's habits: `main.rs`, `lib.rs`, and `mod.rs` hold no logic, only orchestration; each defines
+      `__internal::prelude` and children import it; every crate has `error.rs` exporting exactly `Result`, `Error`, and
+      `Report` (thiserror and miette).
+- [ ] `nix.md` and `shell.md` are empty today. Seed the Nix rules (for example, attrset field access like
+      `primary.name` over camelCase variables) and the shell rules from the owner, not from guesses.
+- [ ] Delivery: the repo's agent instructions say "load the rules for this task from SOT". Before the broker has an
+      area filter, agents fetch rules with the existing search and read tools by tag and scope.
+- [ ] Broker area filter, so agents can list and fetch `rules` and `skills` by type, scope, and name.
+- [ ] **Token budget** for rules delivery: a size cap for the always-on core, summary-first delivery with full text on
+      demand, and stable, versioned blocks served byte for byte so prompt caching hits. Measure the real size.
+- [ ] **Enforce mechanically** wherever possible (rustfmt, clippy, the validator, a check that fails when `lib.rs`
+      contains function bodies or a crate lacks `error.rs`). Written rules cover only what tools cannot check.
+- [ ] Copy the three project rule sets into the sample vault so a fresh clone works without the broker.
+- [ ] **Acceptance test:** an agent writes a small crate and it matches the owner's style with zero manual
+      corrections. Count corrections before and after.
+- [ ] Last step, only after the vault copies are verified: remove `documentation/rules/`.
+
+### 5c. Skills
+
+- [ ] Hand-author a few real skills from the owner's existing ones, each split into a public method and a private
+      companion where it mixes both (for example "check email": public how-to, private accounts).
+- [ ] Serve skills through the broker with the same scopes as memory.
+- [ ] **Secrets rule:** skills name secrets, never hold them. Document how a secret store supplies them at run time.
+- [ ] **Identity and access, designed now:** each agent has an identity and one of read-only, propose-only, or trusted,
+      per visibility level. This decides who can see a private skill. Implementation lands in Phases 8-12.
+- [ ] **Skill lifecycle:** versioning, deprecation, and a way to test a skill before agents rely on it.
+- [ ] Acceptance: the same skill is retrieved by two different agents; an agent with public-only scope never sees the
+      private companion.
+
+## Phase 6: Vault Decoupling and Provisioning [Core]
+
+Goal: the vault can live anywhere, and creating one is a supported operation.
+
+- [ ] `SOT_VAULT_ROOT` is the single source for the vault location; no hardcoded `library/` assumptions in the
+      configuration crate, controller, `build/*.sh`, or tests.
+- [ ] `agent-mirror.sh`, `validate-vault.sh`, and `vault-commit.sh` operate on the vault's own Git root.
+- [ ] Move example entries and templates to a sample vault used by tests and demos.
+- [ ] Vault provisioning command: create a new local vault, create it with a remote on GitHub or GitLab, or attach an
+      existing one (setups A, B, C from Phase 4), each with its acceptance test.
+- [ ] Support two roots (memory vs skills and rules) only if sharing proves it is needed.
+- [ ] Document external-vault setups and update the README.
+
+## Phase 7: Checkpoint Layer [Core]
+
+Goal: every task is tracked move by move, so a crash at any point resumes safely without losing or repeating work.
+
+Worked example: a task to email five people. Checkpoints are: task received, plan made (the five recipients decided and
+saved once), then one per email. A crash after email three resumes at email four, and the plan is never re-decided.
+
+- [ ] Lifecycle checkpoints: received, planned, each step started and finished, then completed or failed.
+- [ ] Write-ahead step record: an intent row before the action, updated to done with the result afterward.
+- [ ] Idempotency key per step, stable across retries.
+- [ ] Ambiguous-step rule: a step left in intent after a crash is verified against the target system before any retry,
+      or sent to a human. Never blindly repeated.
+- [ ] Side-effect rule: tools that change the outside world declare themselves idempotent or verifiable; others cannot
+      run unattended.
+- [ ] **Approval state:** a "waiting for approval" step pauses until a human answers by web or phone (for example,
+      before sending real email).
+- [ ] The runner writes every checkpoint; the model never does.
+- [ ] Large outputs stored by reference with a short summary; the plan is saved once and reused on resume.
+- [ ] Acceptance test: the five-email task, killed at every step boundary, produces exactly five sends.
+- [ ] Gate: full new-machine test.
+
+## Phase 8: Agent Write Path [Core]
+
+Goal: agents add and revise memory, rules, and skills safely; humans stay in control of what becomes canonical.
+
+- [ ] Write-path design note: threat model, trust levels, and which scopes each identity may touch.
+- [ ] `propose_note`, `propose_edit`, and equivalents for rules and skills (MCP and HTTP), writing only to a proposal
+      branch or worktree, never the checked-out vault.
+- [ ] Commits authored as `sot-agent`, with agent, session, and task in the message trailer.
+- [ ] Schema validation on every proposal, with actionable errors.
+- [ ] Per-agent identity and scope enforcement: read-only, propose-only, or trusted-merge, per visibility level.
+- [ ] Review flow: list pending proposals, diff, approve, reject, or edit (CLI first, then web).
+- [ ] Merge policy and conflict handling for simultaneous proposals and edits made while one is open.
+- [ ] Supersede handling when an accepted proposal replaces an entry.
+- [ ] Tests: path escape, scope denial, schema failure, concurrent proposals, vault byte-identical until merge.
+
+## Phase 9: Operational Store [Core]
+
+Goal: durable, queryable state for tasks and sessions, outside the vault.
+
+- [ ] Storage decision recorded (libsql proposed, matching Lignum IQ); database lives outside the vault and is
+      gitignored.
+- [ ] Schema and migrations for `tasks`, `checkpoints`, `sessions`, `events`, `leases`, and `agents` (identity, role,
+      capabilities; room for Phase 15).
+- [ ] Checkpoint fields: task, ordinal, status (intent, done, failed, waiting), idempotency key, inputs, output
+      reference and summary, session, vault commit SHA.
+- [ ] Session event log is append-only; each event is committed before anything is shown to a client.
+- [ ] Task `project` slug is validated against vault `projects/` entries.
+- [ ] Promotion: a command turns a session summary or decision into a vault proposal (reuses Phase 8).
+- [ ] Retention policy for old sessions; export to plain files.
+- [ ] Rebuild test: delete the database and document exactly what can and cannot be recovered.
+
+## Phase 10: Durable Runner [Core]
+
+Goal: a harness any agent can attach to that survives crashes. Builds on Phases 7 and 9.
+
+- [ ] Worker protocol: register, claim a task with a lease, heartbeat, complete, fail, release.
+- [ ] Workers run steps through the runner, which writes the Phase 7 checkpoints; vault-writing steps record their
+      commit SHA and are idempotent on their key.
+- [ ] Resume at the first unfinished checkpoint, in a new session, after a crash or lease expiry.
+- [ ] Retries with backoff, cancellation, dependencies, priorities, and handoff between agents mid-task.
+- [ ] **Triggers:** scheduled and recurring tasks and event-driven starts ("check mail every morning").
+- [ ] **Budgets:** token and spend limits per task and per agent, with a stop or escalate action.
+- [ ] CLI (`sot task add|list|show|cancel|retry`, `sot session show`, `sot worker run`), also exposed over MCP and
+      HTTP.
+- [ ] Reference worker: attach a Pi agent (evaluate Pi Durable as the harness rather than rebuilding one).
+- [ ] Failure-injection tests: kill the worker at every checkpoint boundary, including between intent and outcome.
+
+## Phase 11: Observability and Tool Registry [Core]
+
+- [ ] A view of what ran, what failed, what it cost, and why; structured logs and health endpoints.
+- [ ] **Tool registry:** each tool's name, what it can touch, whether it is idempotent or verifiable, its required
+      scopes, and its secrets. Skills reference tools by registry name; the runner enforces the side-effect rule from it.
+- [ ] Queue depth, worker status, and per-task cost views.
+
+## Phase 12: Server Deployment [Core]
+
+- [ ] NixOS module (and optional container image) for the app, NoteDiscovery, broker, and runner.
+- [ ] Per-agent credentials and scopes, revocable tokens, authentication on every non-loopback endpoint.
+- [ ] TLS and reverse-proxy guidance; documented network exposure rules.
+- [ ] Vault repo on the server with a remote for backup.
+- [ ] **Backup of the operational database** (it is outside Git), with a restore test.
+- [ ] Restore test for the whole system: clone the app and the vault repo separately and bring up a new instance.
+- [ ] Backup schedule and off-site strategy documented.
+- [ ] Gate: full new-machine test.
+
+## Phase 13: Publishing and Sharing [Core, partly Adoption]
+
+- [ ] Publish `public/` (rules, skills, and memory) as its own repo or a one-way mirror; private content must never
+      ride along, enforced by the validator.
+- [ ] One-way publish from the vault to Google Docs; write the URL and Git commit hash back to `published`.
+- [ ] `reviewed_by` gate before first publish; no automatic import from the target suite.
+
+## Phase 14: Bring Your Own Models [Core, optional]
+
+- [ ] Model registry: local (for example Ollama) and remote providers behind one interface.
+- [ ] Models run as workers that claim tasks like any other agent; routing rules per task type.
+- [ ] Per-model scopes, so a local model can see `internal` while a remote one sees only `public`.
+
+## Phase 15: Agent, Swarm, and Harness Layer [Future]
+
+Goal: SOT hosts and coordinates agents, not only the memory they share. Scope is deliberately undecided; earlier
+phases leave room for it.
+
+- [ ] Agent definitions as vault entries: role, instructions, allowed tools, scopes, model preference.
+- [ ] Harness adapters (Pi, Codex, Claude Code, Hermes) as managed workers with a uniform lifecycle.
+- [ ] Swarm coordination: a lead agent decomposes a task, assigns subtasks, and merges results.
+- [ ] Shared and per-agent working memory, separate from curated vault memory.
+- [ ] Inter-agent messaging through tasks and session events, never direct calls.
+- [ ] Policies: concurrency limits, escalation to a human, approval gates for risky tools.
+- [ ] Evaluation: replay recorded sessions to compare agents, prompts, or models.
+- [ ] Decision record: build inside SOT, or a separate crate or project that uses SOT's API.
+
+## Phase 16: Scale and Stability [Adoption]
+
+Only needed if SOT is opened to many users. Not required for the owner's own use.
+
+- [ ] Multi-user accounts replacing the single shared password; per-tenant vaults.
+- [ ] Plugin and skill marketplace; licensing and contribution process for shared skills.
+- [ ] Security review and audit logging.
+- [ ] API versioning, migration rules, and a deprecation policy, so existing users are never broken.
+
+## Open Questions
+
+- Is trusted-merge ever acceptable, and for which visibility levels?
+- Which store runs on the server by default: one libsql file, or a separate service?
+- Do sessions need per-event access control, or is per-session enough?
+- Should the HTTP API and MCP server share a process with the controller or run separately?
+- How are agent identities issued and rotated?
+- Does Phase 15 live in this repository or a separate project that uses SOT's API?
+- Are project-specific rules (those that name the `tasks/` reference crate or `sot_macros`) public, or internal?

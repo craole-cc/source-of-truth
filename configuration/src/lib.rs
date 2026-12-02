@@ -31,6 +31,7 @@ pub use {
     expand_path,
     locate_vault,
     resolve_vault,
+    resolve_vault_with_config,
   },
 };
 
@@ -76,6 +77,10 @@ pub mod __internal {
           prelude::*,
         },
         prelude::*,
+      },
+      dirs::{
+        config_dir,
+        home_dir,
       },
       miette::Result as MietteResult,
       sot_macros::prelude::*,

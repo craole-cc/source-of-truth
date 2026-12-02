@@ -1,109 +1,179 @@
 # SOT: Source of Truth
 
-A cloneable, Git-backed Markdown vault starter for building a **single source of truth** for AI agent memory and human
-knowledge.
+A Git-backed shared memory for humans and AI agents, growing into a durable home for rules, skills, tasks, and sessions.
 
-SOT starts with the canonical storage layer: plain Markdown files with YAML frontmatter. Other tools and interfaces can
-build on top of those files. The landing page introduces the project; vault browsing, MCP integrations, and publishing
-workflows are planned as later layers.
+Plain Markdown files with YAML frontmatter are the canonical store. Everything else (search indexes, web interfaces,
+agent connections) is derived from those files and can be replaced. The long-term goal is a service you run on your own
+server, where every agent and system you use reads shared memory, follows the same rules, uses the same skills, and
+picks up tasks, with you curating what becomes canonical.
 
 ## Design Principles
 
 - **Files are authoritative.** Plain Markdown on disk is the source of truth.
-- **Git provides history.** Track changes and back up the vault to a private remote.
-- **Tools are replaceable.** Interfaces, indexes, and integrations are derived from the files, not separate sources of
-  truth.
+- **Git provides history.** Every change is a commit; Git is the audit log and the undo.
+- **Visibility is the boundary.** The vault is split into `public`, `internal`, and `private`. Whatever is in `public`
+  is safe to share; a public entry may point to a private one but never contain it.
+- **Tools are replaceable.** Interfaces, indexes, and integrations are derived from the files.
+- **Humans stay in control.** Agents propose changes; they do not rewrite the vault directly.
+- **Rules are enforced, not just stated.** Standing style rules are delivered to agents automatically and, where
+  possible, checked by the formatter, linter, or validator at no token cost.
+- **No secrets in the vault.** A skill names a secret; a secret store supplies it at run time.
+- **Operational state stays out of the vault.** Tasks and sessions live in a separate store and reach the vault only
+  as reviewed, promoted entries.
+- **Every move is checkpointed.** Tasks record intent before each action and the outcome after it, so a crash resumes at
+  the first unfinished step without losing or repeating work. The runner writes checkpoints, never the model.
+- **Portable by default.** Every milestone must pass from a fresh clone, with machine-specific values kept in
+  configuration.
 - **Start simple.** Clone the base and adapt it to your team and tools.
+
+## What It Is Becoming
+
+| Concern | Holds | Shape | Status |
+|---------|-------|-------|--------|
+| Memory | Facts, decisions, procedures, projects, people, preferences | Markdown in Git, curated | Built |
+| Rules | Standing constraints, such as a language style guide, scoped by language or path | Markdown in Git | Planned (first) |
+| Skills | Things an agent does when relevant, such as checking email | Markdown in Git | Planned |
+| Tasks | Units of work with status, owner, dependencies, and a checkpoint per step | Durable queue | Planned |
+| Sessions | One agent's run: prompts, tool calls, results | Append-only event log | Planned |
+
+A rule is always in force for its scope; a skill is fetched on demand. A task owns its checkpoints, and a session is
+the transcript of who ran what. A project is a vault entry that tasks point to by slug. A later layer for defining
+agents, coordinating swarms, and hosting harnesses is planned on top. See the [roadmap](ROADMAP.md).
+
+## Architecture
+
+| Layer | Component | Status |
+|-------|-----------|--------|
+| Canonical store | Markdown with YAML frontmatter, validated by schema | Built; being re-verified |
+| History and backup | Git and a private remote | Built |
+| Agent read access | Basic Memory over MCP, read-only mirror, local broker | Built; client acceptance in progress |
+| Human interface | NoteDiscovery for public notes, Topcoat web landing page | Built; collaborator trial pending |
+| Rules and skills | New entry types, visibility-first layout, broker area filter | Planned (Phase 5) |
+| Vault provisioning | Create or attach a vault, local or on GitHub or GitLab | Planned (Phase 6) |
+| Checkpoint layer | Write-ahead step records, idempotency keys, approvals | Planned (Phase 7) |
+| Agent write path | Proposals on a branch, human review and merge | Planned (Phase 8) |
+| Operational store | Tasks and sessions database outside the vault | Planned (Phase 9) |
+| Durable runner | Worker protocol, leases, triggers, budgets | Planned (Phase 10) |
+| Observability and tools | Run views, cost, tool registry | Planned (Phase 11) |
+| Server deployment | NixOS module, per-agent credentials, backup and restore | Planned (Phase 12) |
+| Publishing | Share `public/`; one-way publish to Google Docs | Planned (Phase 13) |
+| Own models, swarms, harnesses | Models and agents as managed workers | Future |
 
 ## Project Structure
 
+Current layout:
+
 ```text
 source-of-truth/          # repository root: tooling, docs, scripts
-├── library/              # the vault (canonical store)
-│   ├── public/           # content for shared interfaces (must be visibility: public)
-│   ├── internal/         # content for repository users and agents (must be visibility: internal)
-│   └── private/          # never exposed to shared interfaces (must be visibility: private)
-├── documentation/        # schema, roadmap
-├── build/               # check.sh, validate-vault.sh, env.sh, toolchain.sh
+├── library/              # the vault (canonical store); becomes a sample vault once decoupled
+│   ├── public/           # shared interfaces (entries must be visibility: public)
+│   ├── internal/         # repository users and agents (visibility: internal)
+│   └── private/          # never exposed to shared interfaces (visibility: private)
+├── documentation/        # schema, roadmap, agent access, NoteDiscovery, coding rules
+├── build/                # flake modules and POSIX sh runners (check, validate, serve, commit, ...)
 ├── configuration/        # shared config crate (vault root, toolchain, app metadata)
-├── controller/           # web and NoteDiscovery process lifecycle
+├── controller/           # web, NoteDiscovery, and agent broker lifecycle
 ├── interfaces/           # command-line entry point and web interface
 └── macros/               # shared Rust macros
 ```
 
-## Architecture
+Planned vault layout (Phase 5): visibility first, then area.
 
-| Layer | Component | Role |
-|-------|-----------|------|
-| Canonical store | Markdown files with YAML frontmatter | The single source of truth |
-| History and backup | Git and a private remote | Versioning and backup |
-| Agent access | MCP integration, planned | Read and write access for AI tools |
-| Human interface | Web landing page; vault interface planned | Introduce the project and eventually browse and edit the vault |
-| Publishing | Publishing workflow, planned | Publish selected vault content |
+```text
+<vault>/
+├── public/               # everything here is safe to publish
+│   ├── memory/           # decisions, facts, people, preferences, procedures, projects
+│   ├── rules/            # common, rust, nix, shell
+│   ├── skills/
+│   └── _templates/
+├── internal/             # same shape
+└── private/              # same shape
+```
 
 ## Quick Start
 
-1. Clone this repository as the starting point for your own vault.
-2. Customize the directory structure and conventions for your needs.
-3. Commit changes to Git and configure a private remote for backup.
-4. Connect your preferred agent tools or interfaces as those integrations become available.
+1. Clone this repository.
+2. Enter the development shell (see [Development](#development)).
+3. Run `.web` and open the app. Vault Search prepares a snapshot of the committed vault in the background.
+4. Add or edit notes from templates in `library/public/_templates/`, then commit with `build/vault-commit.sh`.
+5. Connect agent tools using [Agent Access](documentation/agent-access.md).
+
+To keep the vault in its own repository, point `SOT_VAULT_ROOT` at it. Full external-vault support and vault creation
+are roadmap milestones.
 
 ## Development
 
-Install Nix with flakes enabled, then run `nix develop`. With direnv installed,
-run `direnv allow` to load the same shell and generate project shortcuts. Run
-`.help` (or `sot-help`) to see the project, toolchain, and available commands.
-Rust and its components are pinned in `Cargo.toml`; update that metadata and
-`flake.lock` together when changing the toolchain.
+Install Nix with flakes enabled, then run `nix develop`. With direnv installed, run `direnv allow` to load the same
+shell and generate project shortcuts. Run `.help` (or `sot-help`) to see the project, toolchain, and available commands.
+Rust and its components are pinned in `Cargo.toml`; update that metadata and `flake.lock` together when changing the
+toolchain. Coding rules for contributors and agents are in [documentation/rules](documentation/rules/rust.md) and move
+into the vault in Phase 5.
 
-Run `.check` (or `sot-check`) from the development shell to test, lint, and check
-formatting, including Markdown with rumdl. `build/toolchain.sh describe` shows
-the selected toolchain; `build/toolchain.sh check` checks the active compiler
-and components. Run `.test` (or `sot-test`) to run the shell regression
-suites; these use local ports and are separate from `nix flake check`. Use
-`.test --rust` for workspace tests, `.test --all` for both, and add `--watch`
-to rerun the chosen tests when sources change.
+### Checks and tests
 
-build/validate-vault.sh enforces the entry schema on every Markdown file under library/. It runs as part of
-build/check.sh and prints vault: N entries valid on success. The schema is documented in documentation/schema.md.
+| Command | What it does |
+|---------|--------------|
+| `.check` | Tests, lint, and formatting checks, including Markdown with rumdl |
+| `.test` | Shell regression suites (use local ports; separate from `nix flake check`) |
+| `.test --rust` | Workspace tests |
+| `.test --all` | Both; add `--watch` to rerun on source changes |
+| `build/toolchain.sh describe` | Show the selected toolchain |
+| `build/toolchain.sh check` | Check the active compiler and components |
 
-Source `build/env.sh` to set `SOT_VAULT_ROOT` to this checkout's `library/`
-when it is not already set. The configuration crate also exposes the project
-name, environment prefix, and default vault path as generated constants.
+`build/validate-vault.sh` enforces the entry schema on every Markdown file under `library/`. It runs as part of
+`build/check.sh` and prints `vault: N entries valid` on success. The schema is in
+[documentation/schema.md](documentation/schema.md).
 
-Open `Source of Truth.desktop` from the checkout in your Linux file manager, or use `.web` (or `sot-web`). Choose
-**Vault Search** in the browser. Startup prepares a searchable snapshot of the committed vault in the background. Use
-**Refresh index** after committing changes. See
-[Agent Access](documentation/agent-access.md#vault-search-in-the-app) for local runtime and storage details.
+### Running the app
 
-`cargo run` or `.web --headless` serves the public app at `http://127.0.0.1:4261`. If that port is busy, the launcher
-chooses the next available port and prints its URL. Set `PORT` to require a specific port. `.web` starts or restarts the
-local app and opens a browser only on first use. An existing tab can reload at the printed Local address after a
-rebuild. Use `.web --browser` to deliberately open another tab, or `.web --stop` to stop the app. `.watch` and `.dev`
-restart the local app when source files change. Use `.watch --headless` to watch the public app. By default, the unified
-application also starts NoteDiscovery for the public notes link and stops it when the web server stops. An existing
-NoteDiscovery instance stays running. Set `SOT_NOTES_URL` to use another notes URL, or set it to an empty value to hide
-the link. The page content and CSS live in `interfaces/web/shared`; the Topcoat adapter is in `interfaces/web/topcoat`.
-The Nix shell supplies the Tailwind CLI used to generate the shared Tailwind stylesheet during the adapter build.
-Outside the Nix shell, the build uses `TAILWIND_CLI` or `tailwindcss` on `PATH`; if neither is available, Topcoat
-downloads its checksum-verified default CLI. The Rust application starts NoteDiscovery itself when a notes URL is not
-provided. The Nix development shell supplies `NOTEDISCOVERY_SRC` and `NOTEDISCOVERY_PYTHON`; outside it, set those
-variables to a NoteDiscovery installation and its Python environment. The unified launcher currently accepts loopback
-`HOST` values for NoteDiscovery.
+| Command | What it does |
+|---------|--------------|
+| `.web` (or `sot-web`) | Start or restart the local app; opens a browser only on first use |
+| `.web --browser` | Deliberately open another tab |
+| `.web --headless` | Serve the public app without opening a browser |
+| `.web --stop` | Stop the app |
+| `.watch`, `.dev` | Restart the app when source files change (`.watch --headless` for the public app) |
+| `.run` | Run the app (`--watch` enables watching) |
 
-Other shortcuts include `.run` (`--watch` enables watching), `.fmt`, `.lint`,
-`.fix`, `.clean --cargo`, `.status`, `.init`, and `.dump`. `.dump` prints tracked
-source files, excluding the vault. `.commit MESSAGE` stages all changes, commits,
-and pushes; `.mark MESSAGE` does the same only when the tree is dirty. Formatting
-and fixes do not create commits automatically. Run `.help` for all shortcuts.
-`PRJ_SCRIPTS` identifies the scripts directory; `PRJ_BUILDIR` is an alias. If
-both are set, `PRJ_SCRIPTS` takes precedence.
+The app serves at `http://127.0.0.1:4261`. If that port is busy, the launcher chooses the next available port and prints
+its URL; set `PORT` to require a specific one. After a rebuild, an existing tab can reload at the printed Local address.
+You can also open `Source of Truth.desktop` from your Linux file manager.
+
+- Choose **Vault Search** in the browser,
+- use **Refresh index** after committing changes.
+
+Runtime and storage details are in
+[Agent Access](documentation/agent-access.md#vault-search-in-the-app).
+
+### Configuration
+
+- `SOT_VAULT_ROOT`: vault location. Source `build/env.sh` to default it to this checkout's `library/`.
+- `PORT`: require a specific port.
+- `SOT_NOTES_URL`: use another notes URL, or set it empty to hide the link.
+- `NOTEDISCOVERY_SRC`, `NOTEDISCOVERY_PYTHON`: NoteDiscovery installation and Python environment. The Nix shell
+  supplies both; outside it, set them yourself. The launcher currently accepts loopback `HOST` values for NoteDiscovery.
+- `TAILWIND_CLI`: Tailwind CLI for the stylesheet build. The Nix shell supplies it; otherwise the build uses
+  `tailwindcss` on `PATH`, and Topcoat downloads a checksum-verified default if neither exists.
+- `PRJ_SCRIPTS` (alias `PRJ_BUILDIR`): the scripts directory. `PRJ_SCRIPTS` wins if both are set.
+
+By default the unified application also starts NoteDiscovery for the public notes link and stops it when the web
+server stops. An existing NoteDiscovery instance stays running. Page content and CSS live in `interfaces/web/shared`;
+the Topcoat adapter is in `interfaces/web/topcoat`. See [NoteDiscovery](documentation/notediscovery.md) for the
+outside-Nix runtime.
+
+### Other shortcuts
+
+`.fmt`, `.lint`, `.fix`, `.clean --cargo`, `.status`, `.init`, and `.dump` (prints tracked source files, excluding the
+vault). `.commit MESSAGE` stages all changes, commits, and pushes; `.mark MESSAGE` does the same only when the tree is
+dirty. Formatting and fixes never create commits automatically. Run `.help` for the full list.
 
 ## Status
 
-**Early-stage base.** This repository establishes the initial storage layer and conventions. A vault interface and
-additional integrations are planned. See [roadmap](./documentation/roadmap.md) for the milestones.
+**Early-stage, in active development.** The canonical store, schema validation, read-only agent access, and the human
+editing interface exist, and are being re-verified in a baseline pass (roadmap Phase 4). Next come rules and skills,
+vault decoupling, and the checkpoint layer; the agent write path, task and session store, durable runner, and server
+deployment follow. See the [roadmap](ROADMAP.md).
 
 ## License
 
-[MIT](./LICENSE)
+[MIT](LICENSE)

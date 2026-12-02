@@ -11,6 +11,7 @@ export_module!(pages::vault);
 pub(crate) fn routes() -> Router {
   Router::new()
     .route(ROUTE, get(view).post(refresh))
+    .route(SETUP_ROUTE, get(setup_view).post(setup_action))
     .route(CONNECT_ROUTE, get(connect_view))
     .route(CONNECT_VERIFY_ROUTE, axum::routing::post(verify_connection))
     .route(CONNECT_CLIENT_ACTION_ROUTE, axum::routing::post(connect_client_action))
@@ -59,6 +60,14 @@ async fn view(
   Extension(vault): Extension<Arc<dyn VaultSearch>>,
   axum::extract::Query(params): axum::extract::Query<HashMap<String, String>>,
 ) -> Response {
+  match vault.setup_status().await {
+    VaultSetupStatus::NotConfigured => return render_setup(None).await,
+    VaultSetupStatus::Failed { detail } => {
+      let status = vault.status().await;
+      return render_search(None, status, String::new(), Some(Err(detail)), FAILED_TITLE).await;
+    }
+    VaultSetupStatus::Configured { .. } => {}
+  }
   let status = vault.status().await;
   let query = params.get("q").cloned();
   let results = match query
@@ -79,6 +88,143 @@ async fn view(
     SEARCH_ERROR_TITLE,
   )
   .await
+}
+
+async fn setup_view(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Response {
+  match vault.setup_status().await {
+    VaultSetupStatus::NotConfigured => render_setup(None).await,
+    VaultSetupStatus::Configured { .. } => (StatusCode::SEE_OTHER, [(header::LOCATION, ROUTE)]).into_response(),
+    VaultSetupStatus::Failed { detail } => {
+      let status = vault.status().await;
+      render_search(None, status, String::new(), Some(Err(detail)), FAILED_TITLE).await
+    }
+  }
+}
+
+async fn setup_action(
+  Extension(vault): Extension<Arc<dyn VaultSearch>>,
+  axum::extract::Form(form): axum::extract::Form<HashMap<String, String>>,
+) -> Response {
+  match vault.setup_status().await {
+    VaultSetupStatus::NotConfigured => {}
+    VaultSetupStatus::Configured { .. } => {
+      return (StatusCode::CONFLICT, [(header::LOCATION, ROUTE)]).into_response();
+    }
+    VaultSetupStatus::Failed { detail } => {
+      let status = vault.status().await;
+      return render_search(None, status, String::new(), Some(Err(detail)), FAILED_TITLE).await;
+    }
+  }
+
+  let Some(name) = form.get("name").filter(|value| !value.trim().is_empty()) else {
+    return render_setup(Some("Enter a name for this vault.".into())).await;
+  };
+  let Some(path) = form.get("path").filter(|value| !value.trim().is_empty()) else {
+    return render_setup(Some("Enter a local folder for this vault.".into())).await;
+  };
+  let source = match form.get("source").map(String::as_str) {
+    Some("local") => VaultSetupSource::Local,
+    Some("clone") => match form.get("url").filter(|value| !value.trim().is_empty()) {
+      Some(url) => VaultSetupSource::Clone {
+        url: url.trim().to_owned(),
+      },
+      None => return render_setup(Some("Enter the repository URL to clone.".into())).await,
+    },
+    Some("github") => {
+      let Some(owner) = form.get("owner").filter(|value| !value.trim().is_empty()) else {
+        return render_setup(Some("Enter the GitHub owner or organization.".into())).await;
+      };
+      let Some(repository) = form.get("repository").filter(|value| !value.trim().is_empty()) else {
+        return render_setup(Some("Enter a repository name.".into())).await;
+      };
+      VaultSetupSource::GitHub {
+        owner: owner.trim().to_owned(),
+        repository: repository.trim().to_owned(),
+      }
+    }
+    Some("gitlab") => {
+      let Some(namespace) = form.get("namespace").filter(|value| !value.trim().is_empty()) else {
+        return render_setup(Some("Enter the GitLab namespace.".into())).await;
+      };
+      let Some(repository) = form.get("repository").filter(|value| !value.trim().is_empty()) else {
+        return render_setup(Some("Enter a repository name.".into())).await;
+      };
+      VaultSetupSource::GitLab {
+        namespace: namespace.trim().to_owned(),
+        repository: repository.trim().to_owned(),
+      }
+    }
+    _ => return render_setup(Some("Choose a vault source.".into())).await,
+  };
+
+  let request = VaultSetupRequest {
+    name: name.trim().to_owned(),
+    path: PathBuf::from(path.trim()),
+    source,
+  };
+  match vault.setup(request).await {
+    Ok(_) => (StatusCode::SEE_OTHER, [(header::LOCATION, ROUTE)]).into_response(),
+    Err(error) => render_setup(Some(error)).await,
+  }
+}
+
+fn setup_layout<'a>(message: Option<&'a str>, cx: &'a Cx) -> impl View + 'a {
+  layout(
+    cx,
+    "Set up your vault",
+    Some("Choose where your private knowledge base should live."),
+    ROUTE_STYLESHEET,
+    "vault-page",
+    view! {
+      <div class="vault-shell">
+        <header class="vault-header">
+          <a class="brand vault-brand" href="/" aria-label=(home_content::LABEL)>
+            <span class="brand-mark" aria-hidden="true">"✳"</span>
+            <span>(BRAND)</span>
+          </a>
+          <nav class="header-actions" aria-label="Local navigation">
+            <a href="/">(HOME_LINK)</a>
+          </nav>
+        </header>
+        <main class="vault-main vault-entry">
+          <h1>"Set up your vault"</h1>
+          <p class="vault-description">"Choose a local folder, clone a Git repository, or create a private remote."</p>
+          if let Some(message) = message {
+            <section class="vault-error" role="alert"><p>(message)</p></section>
+          }
+          <form class="vault-setup-form" method="post" action=(SETUP_ROUTE)>
+            <label for="vault-name">"Vault name"</label>
+            <input id="vault-name" name="name" required=(true) maxlength="80" autocomplete="off">
+            <label for="vault-path">"Local folder"</label>
+            <input id="vault-path" name="path" required=(true) autocomplete="off" placeholder="/home/you/knowledge">
+            <label for="vault-source">"Source"</label>
+            <select id="vault-source" name="source">
+              <option value="local">"Start a local Git repository"</option>
+              <option value="clone">"Clone an existing repository"</option>
+              <option value="github">"Create a private GitHub repository"</option>
+              <option value="gitlab">"Create a private GitLab repository"</option>
+            </select>
+            <label for="vault-url">"Existing repository URL (clone)"</label>
+            <input id="vault-url" name="url" type="text" autocomplete="off" placeholder="https://git.example.com/group/vault.git">
+            <label for="vault-owner">"GitHub owner or organization"</label>
+            <input id="vault-owner" name="owner" autocomplete="off">
+            <label for="vault-namespace">"GitLab namespace"</label>
+            <input id="vault-namespace" name="namespace" autocomplete="off">
+            <label for="vault-repository">"Repository name"</label>
+            <input id="vault-repository" name="repository" autocomplete="off">
+            <p class="vault-connect-state">"New GitHub and GitLab repositories are private. Remote creation uses GITHUB_TOKEN or GITLAB_TOKEN from the server environment and does not push your local vault content."</p>
+            <button class="vault-button" type="submit">"Set up vault"</button>
+          </form>
+        </main>
+      </div>
+    },
+  )
+}
+
+async fn render_setup(message: Option<String>) -> Response {
+  let context = Cx::default();
+  let cx = &context;
+  render_document(setup_layout(message.as_deref(), cx), cx, "vault setup").await
 }
 
 async fn refresh(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Response {
@@ -888,73 +1034,73 @@ fn editor_content<'a>(cx: &'a Cx, content: &EditorContent<'a>) -> impl View + 'a
     notes_available,
   } = *content;
   view! {
-    <div class="vault-shell">
-        <header class="vault-header">
-            <a class="brand vault-brand" href="/" aria-label=(home_content::LABEL)>
-                <span class="brand-mark" aria-hidden="true">"✳"</span>
-                <span>(BRAND)</span>
-            </a>
-            <nav class="header-actions" aria-label="Local navigation">
-                <a href="/">(HOME_LINK)</a>
-                if notes_available {
-                    <a href="/notes">(NOTES_LINK)</a>
-                }
-            </nav>
-        </header>
-        <main class="vault-main vault-entry">
-            <a class="vault-back" href=(back_link(search_query))>
-                "← "
-                (BACK_TO_RESULTS)
-            </a>
-            <p class="vault-kicker">"LOCAL EDITOR"</p>
-            if let Some(title) = title {
-                <h1>(title)</h1>
-            } else {
-                <h1>"Edit vault entry"</h1>
-            }
-            if let Some(path) = path {
-                <p class="vault-entry-path">(path)</p>
-            }
-            <p class="vault-description">
-                "Edit the Markdown body. Frontmatter and visibility settings are preserved."
-            </p>
-            if let Some(error) = error {
-                <section class="vault-error" role="alert">
-                    <h2>"Changes were not saved"</h2>
-                    <p>(error)</p>
-                    if let Some(path) = path {
-                        <a
-                            class="vault-reload-link"
-                            href=(edit_link(path, search_query))
-                        >
-                            "Discard this draft and load the latest version"
-                        </a>
-                    }
-                </section>
-            }
-            if let (Some(path), Some(body), Some(revision)) = (path, body, revision) {
-                <form class="vault-editor-form" method="post" action=(ENTRY_ROUTE)>
-                    <input type="hidden" name="path" value=(path)>
-                    <input type="hidden" name="q" value=(search_query)>
-                    <input type="hidden" name="revision" value=(revision)>
-                    <label for="vault-body">"Markdown body"</label>
-                    <textarea id="vault-body" name="body" rows="24" spellcheck="false">
-                        "\n"
-                        (body)
-                    </textarea>
-                    <div class="vault-editor-actions">
-                        <a class="vault-cancel" href=(entry_link(path, search_query))>
-                            "Cancel"
-                        </a>
-                        <button class="vault-button" type="submit">
-                            "Save changes"
-                        </button>
-                    </div>
-                </form>
-            }
-        </main>
-    </div>
-}
+      <div class="vault-shell">
+          <header class="vault-header">
+              <a class="brand vault-brand" href="/" aria-label=(home_content::LABEL)>
+                  <span class="brand-mark" aria-hidden="true">"✳"</span>
+                  <span>(BRAND)</span>
+              </a>
+              <nav class="header-actions" aria-label="Local navigation">
+                  <a href="/">(HOME_LINK)</a>
+                  if notes_available {
+                      <a href="/notes">(NOTES_LINK)</a>
+                  }
+              </nav>
+          </header>
+          <main class="vault-main vault-entry">
+              <a class="vault-back" href=(back_link(search_query))>
+                  "← "
+                  (BACK_TO_RESULTS)
+              </a>
+              <p class="vault-kicker">"LOCAL EDITOR"</p>
+              if let Some(title) = title {
+                  <h1>(title)</h1>
+              } else {
+                  <h1>"Edit vault entry"</h1>
+              }
+              if let Some(path) = path {
+                  <p class="vault-entry-path">(path)</p>
+              }
+              <p class="vault-description">
+                  "Edit the Markdown body. Frontmatter and visibility settings are preserved."
+              </p>
+              if let Some(error) = error {
+                  <section class="vault-error" role="alert">
+                      <h2>"Changes were not saved"</h2>
+                      <p>(error)</p>
+                      if let Some(path) = path {
+                          <a
+                              class="vault-reload-link"
+                              href=(edit_link(path, search_query))
+                          >
+                              "Discard this draft and load the latest version"
+                          </a>
+                      }
+                  </section>
+              }
+              if let (Some(path), Some(body), Some(revision)) = (path, body, revision) {
+                  <form class="vault-editor-form" method="post" action=(ENTRY_ROUTE)>
+                      <input type="hidden" name="path" value=(path)>
+                      <input type="hidden" name="q" value=(search_query)>
+                      <input type="hidden" name="revision" value=(revision)>
+                      <label for="vault-body">"Markdown body"</label>
+                      <textarea id="vault-body" name="body" rows="24" spellcheck="false">
+                          "\n"
+                          (body)
+                      </textarea>
+                      <div class="vault-editor-actions">
+                          <a class="vault-cancel" href=(entry_link(path, search_query))>
+                              "Cancel"
+                          </a>
+                          <button class="vault-button" type="submit">
+                              "Save changes"
+                          </button>
+                      </div>
+                  </form>
+              }
+          </main>
+      </div>
+  }
 }
 
 const fn search_waiting(status: &VaultStatus) -> bool {
@@ -963,21 +1109,21 @@ const fn search_waiting(status: &VaultStatus) -> bool {
 
 fn index_controls<'a>(status: &'a VaultStatus, cx: &'a Cx) -> Child<'a> {
   Child::new(view! {
-    (status_view(status, cx))
-    if status.ready || matches!(status.phase, VaultPhase::Failed) {
-        <form class="vault-refresh" method="post" action=(ROUTE)>
-            if status.ready {
-                <span>(status_caption(status, cx))</span>
-            }
-            <button
-                type="submit"
-                disabled=(matches!(status.phase, VaultPhase::Refreshing))
-            >
-                (refresh_label(status.ready))
-            </button>
-        </form>
-    }
-})
+      (status_view(status, cx))
+      if status.ready || matches!(status.phase, VaultPhase::Failed) {
+          <form class="vault-refresh" method="post" action=(ROUTE)>
+              if status.ready {
+                  <span>(status_caption(status, cx))</span>
+              }
+              <button
+                  type="submit"
+                  disabled=(matches!(status.phase, VaultPhase::Refreshing))
+              >
+                  (refresh_label(status.ready))
+              </button>
+          </form>
+      }
+  })
 }
 
 fn status_view<'a>(status: &'a VaultStatus, cx: &'a Cx) -> Child<'a> {
@@ -1109,4 +1255,230 @@ fn back_link(query: &str) -> String {
   serializer.append_pair("q", query);
   let query = serializer.finish();
   format!("{ROUTE}?{query}")
+}
+
+#[cfg(test)]
+mod tests {
+  use {
+    super::*,
+    axum::{
+      body::Body,
+      http::Request,
+    },
+    std::sync::Mutex,
+    tower::ServiceExt,
+  };
+
+  struct MockVault {
+    setup_status: VaultSetupStatus,
+    setup_requests: Mutex<Vec<VaultSetupRequest>>,
+  }
+
+  impl MockVault {
+    fn new(setup_status: VaultSetupStatus) -> Self {
+      Self {
+        setup_status,
+        setup_requests: Mutex::new(Vec::new()),
+      }
+    }
+  }
+
+  impl VaultSearch for MockVault {
+    fn setup_status(&self) -> VaultFuture<'_, VaultSetupStatus> {
+      let status = self.setup_status.clone();
+      Box::pin(async move { status })
+    }
+
+    fn setup(&self, request: VaultSetupRequest) -> VaultFuture<'_, StdResult<VaultSetupOutcome, String>> {
+      self.setup_requests.lock().expect("setup request lock").push(request);
+      Box::pin(async {
+        Ok(VaultSetupOutcome {
+          path: PathBuf::from("/vault"),
+          remote_url: None,
+        })
+      })
+    }
+
+    fn status(&self) -> VaultFuture<'_, VaultStatus> {
+      Box::pin(async {
+        VaultStatus {
+          phase: VaultPhase::Failed,
+          ready: false,
+          last_error: None,
+          source_commit: None,
+        }
+      })
+    }
+
+    fn search(&self, _query: String, _limit: usize) -> VaultFuture<'_, StdResult<Vec<VaultSearchResult>, String>> {
+      Box::pin(async { Ok(Vec::new()) })
+    }
+
+    fn read(&self, path: String) -> VaultFuture<'_, StdResult<VaultEntry, String>> {
+      Box::pin(async move {
+        Ok(VaultEntry {
+          title: String::new(),
+          path,
+          content: String::new(),
+        })
+      })
+    }
+
+    fn edit(&self, path: String) -> VaultFuture<'_, StdResult<VaultDraft, String>> {
+      Box::pin(async move {
+        Ok(VaultDraft {
+          title: String::new(),
+          path,
+          body: String::new(),
+          revision: String::new(),
+        })
+      })
+    }
+
+    fn save(
+      &self,
+      path: String,
+      _revision: String,
+      _body: String,
+    ) -> VaultFuture<'_, StdResult<VaultEntry, VaultSaveError>> {
+      Box::pin(async move {
+        Ok(VaultEntry {
+          title: String::new(),
+          path,
+          content: String::new(),
+        })
+      })
+    }
+
+    fn refresh(&self) -> VaultFuture<'_, StdResult<(), String>> {
+      Box::pin(async { Ok(()) })
+    }
+  }
+
+  fn app(vault: Arc<dyn VaultSearch>) -> Router {
+    routes().layer(Extension(None::<String>)).layer(Extension(vault))
+  }
+
+  async fn body_text(response: Response) -> String {
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+      .await
+      .expect("response body");
+    String::from_utf8(bytes.to_vec()).expect("HTML body")
+  }
+
+  async fn request(app: Router, method: &str, uri: &str, body: &str) -> Response {
+    app
+      .oneshot(
+        Request::builder()
+          .method(method)
+          .uri(uri)
+          .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+          .body(Body::from(body.to_owned()))
+          .expect("request"),
+      )
+      .await
+      .expect("router response")
+  }
+
+  #[tokio::test]
+  async fn missing_setup_status_shows_setup_form() {
+    let vault = Arc::new(MockVault::new(VaultSetupStatus::NotConfigured));
+    let response = request(app(vault), "GET", ROUTE, "").await;
+
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = body_text(response).await;
+    assert!(html.contains("Set up your vault"));
+    assert!(html.contains("name=\"source\""));
+    assert!(html.contains("Create a private GitHub repository"));
+    assert!(html.contains("Create a private GitLab repository"));
+  }
+
+  #[tokio::test]
+  async fn unrelated_setup_error_is_shown_without_setup_form() {
+    let vault = Arc::new(MockVault::new(VaultSetupStatus::Failed {
+      detail: "vault configuration could not be read".into(),
+    }));
+    let response = request(app(vault), "GET", ROUTE, "").await;
+
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = body_text(response).await;
+    assert!(html.contains("vault configuration could not be read"));
+    assert!(!html.contains("name=\"source\""));
+  }
+
+  #[tokio::test]
+  async fn valid_setup_forms_are_mapped_and_submitted() {
+    let cases = [
+      (
+        "name=Notes&path=%2Ftmp%2Fnotes&source=local",
+        VaultSetupRequest {
+          name: "Notes".into(),
+          path: PathBuf::from("/tmp/notes"),
+          source: VaultSetupSource::Local,
+        },
+      ),
+      (
+        "name=Notes&path=%2Ftmp%2Fnotes&source=clone&url=https%3A%2F%2Fexample.test%2Fnotes.git",
+        VaultSetupRequest {
+          name: "Notes".into(),
+          path: PathBuf::from("/tmp/notes"),
+          source: VaultSetupSource::Clone {
+            url: "https://example.test/notes.git".into(),
+          },
+        },
+      ),
+      (
+        "name=Notes&path=%2Ftmp%2Fnotes&source=github&owner=team&repository=notes",
+        VaultSetupRequest {
+          name: "Notes".into(),
+          path: PathBuf::from("/tmp/notes"),
+          source: VaultSetupSource::GitHub {
+            owner: "team".into(),
+            repository: "notes".into(),
+          },
+        },
+      ),
+      (
+        "name=Notes&path=%2Ftmp%2Fnotes&source=gitlab&namespace=team&repository=notes",
+        VaultSetupRequest {
+          name: "Notes".into(),
+          path: PathBuf::from("/tmp/notes"),
+          source: VaultSetupSource::GitLab {
+            namespace: "team".into(),
+            repository: "notes".into(),
+          },
+        },
+      ),
+    ];
+
+    for (body, expected) in cases {
+      let mock = Arc::new(MockVault::new(VaultSetupStatus::NotConfigured));
+      let vault: Arc<dyn VaultSearch> = mock.clone();
+      let response = request(app(vault), "POST", SETUP_ROUTE, body).await;
+
+      assert_eq!(response.status(), StatusCode::SEE_OTHER);
+      assert_eq!(response.headers()[header::LOCATION], ROUTE);
+      assert_eq!(*mock.setup_requests.lock().expect("setup request lock"), vec![expected]);
+    }
+  }
+
+  #[tokio::test]
+  async fn invalid_setup_form_reports_missing_provider_fields_without_invocation() {
+    let mock = Arc::new(MockVault::new(VaultSetupStatus::NotConfigured));
+    let response = request(
+      app(mock.clone()),
+      "POST",
+      SETUP_ROUTE,
+      "name=Notes&path=%2Ftmp%2Fnotes&source=github&repository=notes",
+    )
+    .await;
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(
+      body_text(response)
+        .await
+        .contains("Enter the GitHub owner or organization.")
+    );
+    assert!(mock.setup_requests.lock().expect("setup request lock").is_empty());
+  }
 }

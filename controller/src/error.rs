@@ -36,6 +36,34 @@ pub mod definitions {
     MissingBrowserLaunchUrl,
     #[error("invalid private browser session record at {}", .0.display())]
     InvalidDesktopSession(PathBuf),
+    #[error("invalid vault setup: {0}")]
+    InvalidVaultSetup(String),
+    #[error("vault setup target already exists and is not empty: {}", .0.display())]
+    VaultSetupTargetExists(PathBuf),
+    #[error("{command} failed while setting up vault at {}: {detail}", path.display())]
+    VaultSetupCommand {
+      command: &'static str,
+      path: PathBuf,
+      detail: String,
+    },
+    #[error("{provider} repository creation failed with HTTP status {status}")]
+    VaultSetupProvider { provider: &'static str, status: u16 },
+    #[error("{provider} may have created repository {remote_url}, but its response could not be read (HTTP {status})")]
+    VaultSetupProviderCreated {
+      provider: &'static str,
+      remote_url: String,
+      status: u16,
+    },
+    #[error("{provider} created repository {remote_url}, but local setup did not finish: {detail}")]
+    VaultSetupRemoteCreated {
+      provider: &'static str,
+      remote_url: String,
+      detail: String,
+    },
+    #[error("set {0} to create a hosted vault repository")]
+    VaultSetupMissingCredential(&'static str),
+    #[error("vault setup operation failed: {detail}")]
+    VaultSetupOperation { operation: &'static str, detail: String },
     #[error("could not start xdg-open for Source of Truth")]
     BrowserOpener(#[source] IOError),
     #[error("could not open Source of Truth in the browser ({0})")]

@@ -6,7 +6,7 @@ export_module!(app);
 /// # Errors
 /// Returns an error if startup, serving, or configuration fails.
 pub async fn run() -> Result<()> {
-  run_with_paths(resolve()?, None).await
+  run_with_paths(resolve()?, None, None).await
 }
 
 /// Stop the running application, including any notes process it owns.
@@ -30,21 +30,21 @@ pub fn is_running() -> bool {
 pub async fn restart() -> Result<()> {
   let paths = resolve()?;
   stop_with_paths(&paths).await?;
-  run_with_paths(paths, None).await
+  run_with_paths(paths, None, None).await
 }
 
 /// Start the local app and open a browser on first use, optionally restarting it first.
 /// # Errors
 /// Returns an error if stopping, startup, or serving fails.
 pub async fn open(restart: bool) -> Result<()> {
-  open_local(restart, LocalMode::Reuse).await
+  open_local(restart, LocalMode::Reuse, None).await
 }
 
 /// Start the local app and explicitly open a browser tab.
 /// # Errors
 /// Returns an error if stopping, startup, or serving fails.
 pub async fn open_with_browser(restart: bool) -> Result<()> {
-  open_local(restart, LocalMode::OpenBrowser).await
+  open_local(restart, LocalMode::OpenBrowser, None).await
 }
 
 /// Start the authenticated local app without opening a browser.
@@ -52,7 +52,35 @@ pub async fn open_with_browser(restart: bool) -> Result<()> {
 /// # Errors
 /// Returns an error if stopping, startup, serving, or configuration fails.
 pub async fn open_headless(restart: bool) -> Result<()> {
-  open_local(restart, LocalMode::Headless).await
+  open_local(restart, LocalMode::Headless, None).await
+}
+
+/// Start the app with an explicitly selected configuration file.
+///
+/// # Errors
+/// Returns an error if configuration, startup, or serving fails.
+pub async fn run_with_config(config: &Path, restart: bool) -> Result<()> {
+  let paths = resolve()?;
+  probe_vault_setup(&paths.root, Some(config))?;
+  if restart {
+    stop_with_paths(&paths).await?;
+  }
+  run_with_paths(paths, None, Some(config.to_path_buf())).await
+}
+
+/// Open the local app with an explicitly selected configuration file.
+///
+/// # Errors
+/// Returns an error if configuration, startup, or serving fails.
+pub async fn open_with_config(config: &Path, restart: bool, browser: bool, headless: bool) -> Result<()> {
+  let mode = if headless {
+    LocalMode::Headless
+  } else if browser {
+    LocalMode::OpenBrowser
+  } else {
+    LocalMode::Reuse
+  };
+  open_local(restart, mode, Some(config.to_path_buf())).await
 }
 
 enum LocalMode {
@@ -61,11 +89,17 @@ enum LocalMode {
   Headless,
 }
 
-async fn open_local(restart: bool, mode: LocalMode) -> Result<()> {
+async fn open_local(restart: bool, mode: LocalMode, config: Option<PathBuf>) -> Result<()> {
   let paths = resolve()?;
+  if let Some(path) = config.as_deref() {
+    probe_vault_setup(&paths.root, Some(path))?;
+  }
   if restart {
     stop_with_paths(&paths).await?;
   } else if supervisor::is_running(&paths.registry) {
+    if config.is_some() {
+      return Err(Error::AlreadyRunning);
+    }
     let (address, browser_opened, session) = DesktopSession::existing(&paths.root, &paths.run_dir)?;
     let stable_url = format!("http://{address}/");
     println!("Local Source of Truth (Vault Search): {stable_url}");
@@ -75,7 +109,7 @@ async fn open_local(restart: bool, mode: LocalMode) -> Result<()> {
     let url = local_web::request_open_url(address, &session).await?;
     return Desktop::open_existing(&url).await;
   }
-  run_with_paths(paths, Some(mode)).await
+  run_with_paths(paths, Some(mode), config).await
 }
 
 async fn stop_with_paths(paths: &Paths) -> Result<()> {
@@ -83,7 +117,7 @@ async fn stop_with_paths(paths: &Paths) -> Result<()> {
   stop_legacy(&paths.run_dir).await
 }
 
-async fn run_with_paths(paths: Paths, local_mode: Option<LocalMode>) -> Result<()> {
+async fn run_with_paths(paths: Paths, local_mode: Option<LocalMode>, config: Option<PathBuf>) -> Result<()> {
   let Paths {
     root,
     run_dir,
@@ -154,7 +188,7 @@ async fn run_with_paths(paths: Paths, local_mode: Option<LocalMode>) -> Result<(
   } else {
     let local = async {
       match local_mode {
-        Some(mode) => serve_desktop(root, &run_dir, url.clone(), mode).await,
+        Some(mode) => serve_desktop(root, &run_dir, url.clone(), mode, config.as_deref()).await,
         None => pending().await,
       }
     };
@@ -193,7 +227,13 @@ async fn finish_notes(owned: Option<Child>, notes_registry: &Path, notes_identit
   }
 }
 
-async fn serve_desktop(root: PathBuf, run_dir: &Path, notes_url: Option<String>, mode: LocalMode) -> Result<()> {
+async fn serve_desktop(
+  root: PathBuf,
+  run_dir: &Path,
+  notes_url: Option<String>,
+  mode: LocalMode,
+  config: Option<&Path>,
+) -> Result<()> {
   let DesktopSession {
     listener,
     credentials,
@@ -201,7 +241,7 @@ async fn serve_desktop(root: PathBuf, run_dir: &Path, notes_url: Option<String>,
   } = DesktopSession::bind(&root, run_dir).await?;
   let address = listener.local_addr()?;
   println!("Local Source of Truth (Vault Search): http://{address}/");
-  let vault = Arc::new(VaultService::new(root));
+  let vault = Arc::new(SetupService::new(root, config.map(Path::to_path_buf)));
   let _ = vault.status().await;
   let server = local_web::serve_on(listener, notes_url, vault, credentials.clone());
   let opened_credentials = credentials.clone();

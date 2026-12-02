@@ -163,12 +163,6 @@ help() {
   fi
 }
 
-if _defaults=$(sh "${PRJ_SCRIPTS}/toolchain.sh" env); then
-  eval "${_defaults}"
-  unset _defaults
-else
-  return 1
-fi
 if [ -z "${PRJ_PREFIX:-}" ]; then
   print --info "Project shortcuts require metadata from the Nix development shell" >&2
   return 0

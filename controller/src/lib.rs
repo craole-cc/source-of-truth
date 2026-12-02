@@ -22,6 +22,18 @@ pub mod __internal {
   pub mod prelude {
     pub(crate) use sot_macros::export_module;
     export_module!(crate, internal);
+    #[cfg(test)]
+    pub(crate) use std::{
+      fs::{
+        remove_dir_all,
+        write,
+      },
+      thread::JoinHandle,
+      time::{
+        SystemTime,
+        UNIX_EPOCH,
+      },
+    };
     pub(crate) use {
       crate::{
         desktop::{
@@ -55,10 +67,24 @@ pub mod __internal {
           existing_notes,
           stop_legacy,
         },
-        vault::VaultService,
+        vault::{
+          SetupService,
+          VaultService,
+          setup::{
+            VaultSetupRequest,
+            VaultSetupSource,
+            VaultSetupState,
+            normalize_vault_setup_path,
+            probe_vault_setup,
+            save_vault_config,
+            setup_vault,
+            validate_vault_config_name,
+          },
+        },
       },
       getrandom::getrandom,
       miette::Result as MietteResult,
+      reqwest::blocking::Client as HttpClient,
       rustix::{
         fs::{
           AtFlags,
@@ -83,7 +109,14 @@ pub mod __internal {
         Sha256,
       },
       sot_configuration::{
+        __internal::prelude::home_dir,
         Error as ConfigurationError,
+        VaultChoice,
+        VaultSource,
+        choose_vault,
+        config_path,
+        expand_path,
+        locate_vault,
         prelude::{
           APP_LOCK_FILE,
           APP_REGISTRY_FILE,
@@ -100,15 +133,27 @@ pub mod __internal {
         server_ports,
         workspace_root,
       },
-      sot_web_shared::prelude::{
-        VaultDraft,
-        VaultEntry,
-        VaultFuture,
-        VaultPhase,
-        VaultSaveError,
-        VaultSearch,
-        VaultSearchResult,
-        VaultStatus,
+      sot_web_shared::{
+        content::{
+          ConnectClient,
+          ConnectClientStatus,
+          LocalServicePhase,
+          LocalServiceStatus,
+          VaultSetupOutcome as WebVaultSetupOutcome,
+          VaultSetupRequest as WebVaultSetupRequest,
+          VaultSetupSource as WebVaultSetupSource,
+          VaultSetupStatus,
+        },
+        prelude::{
+          VaultDraft,
+          VaultEntry,
+          VaultFuture,
+          VaultPhase,
+          VaultSaveError,
+          VaultSearch,
+          VaultSearchResult,
+          VaultStatus,
+        },
       },
       sot_web_topcoat::{
         Error as WebError,
@@ -138,11 +183,13 @@ pub mod __internal {
           Permissions,
           create_dir_all,
           read,
+          read_dir,
           read_to_string,
           remove_dir,
           remove_file,
           rename,
           set_permissions,
+          symlink_metadata,
         },
         future::{
           Future,
@@ -182,6 +229,7 @@ pub mod __internal {
           id,
         },
         result::Result as StdResult,
+        str::from_utf8,
         sync::{
           Arc,
           Mutex,
@@ -206,7 +254,15 @@ pub mod __internal {
           Command as TokioCommand,
         },
         select,
+        sync::Mutex as AsyncMutex,
+        task::spawn_blocking,
         time::sleep,
+      },
+      toml_edit::{
+        DocumentMut,
+        Item,
+        Table,
+        value,
       },
     };
     #[cfg(unix)]
@@ -234,26 +290,41 @@ pub use __internal::prelude as _prelude;
 pub mod prelude {
   use crate::__internal::prelude::export_module;
   export_module!(crate, public);
-  pub use crate::{
-    app::{
-      is_running,
-      open,
-      open_headless,
-      open_with_browser,
-      restart,
-      run,
-      stop,
-    },
-    error::{
-      Error,
-      Report,
-      Result,
-      prelude::{
-        ControllerErrorError,
-        ControllerErrorReport,
-        ControllerErrorResult,
+  pub use {
+    crate::{
+      app::{
+        is_running,
+        open,
+        open_headless,
+        open_with_browser,
+        restart,
+        run,
+        stop,
+      },
+      error::{
+        Error,
+        Report,
+        Result,
+        prelude::{
+          ControllerErrorError,
+          ControllerErrorReport,
+          ControllerErrorResult,
+        },
+      },
+      vault::setup::{
+        VaultSetupOutcome as ControllerVaultSetupOutcome,
+        VaultSetupRequest as ControllerVaultSetupRequest,
+        VaultSetupSource as ControllerVaultSetupSource,
+        VaultSetupState as ControllerVaultSetupState,
+        normalize_vault_setup_path as controller_normalize_vault_setup_path,
+        probe_vault_setup as controller_probe_vault_setup,
+        save_vault_config as controller_save_vault_config,
+        selected_vault_path as controller_selected_vault_path,
+        setup_vault as controller_setup_vault,
+        validate_vault_config_name as controller_validate_vault_config_name,
       },
     },
+    sot_configuration::workspace_root as controller_workspace_root,
   };
 }
 

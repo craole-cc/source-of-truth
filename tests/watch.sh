@@ -17,7 +17,7 @@ case " $* " in
   *" --stop "*)
     [ ! -f "$PRJ_CACHE/run/web.env" ] || kill "$(awk -F= '$1 == "PID" {print $2}' "$PRJ_CACHE/run/web.env")" 2>/dev/null || :
     exit 0 ;;
-  *" --open --restart "*) ;;
+  *" --open "*) ;;
   *) printf '%s\n' 'watch: expected private app launch' >&2; exit 1 ;;
 esac
 python3 -m http.server "$PORT" --bind 127.0.0.1 &

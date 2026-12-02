@@ -22,5 +22,8 @@
   sot-configuration.workspace = true
   topcoat = { workspace = true, features = ["tailwind"] }
 
+[dev-dependencies]
+  tower = { version = "0.5", features = ["util"] }
+
 [lints]
   workspace = true

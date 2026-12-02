@@ -132,6 +132,8 @@ pub mod vault {
       .to_str()
       .ok_or_else(git_error)?
       .to_owned();
+    #[cfg(windows)]
+    let rel = rel.replace('\\', "/");
     Ok(VaultLocation {
       dir,
       git,
@@ -140,20 +142,52 @@ pub mod vault {
     })
   }
 
+  // The boolean records whether the user selected a specific file, which must exist.
+  fn select_config_path(
+    explicit: Option<&Path>,
+    env_file: Option<&Path>,
+    env_home: Option<&Path>,
+    platform_dir: Option<&Path>,
+  ) -> Option<(PathBuf, bool)> {
+    if let Some(path) = explicit {
+      return Some((path.to_path_buf(), true));
+    }
+    if let Some(path) = env_file.filter(|path| !path.as_os_str().is_empty()) {
+      return Some((path.to_path_buf(), true));
+    }
+    if let Some(path) = env_home.filter(|path| !path.as_os_str().is_empty()) {
+      return Some((path.join("config.toml"), false));
+    }
+    platform_dir.map(|path| (path.join("sot").join("config.toml"), false))
+  }
+
+  fn selected_config_path(explicit: Option<&Path>) -> Option<(PathBuf, bool)> {
+    let env_file = var_os("SOT_CONFIG").map(PathBuf::from);
+    let env_home = var_os("SOT_CONFIG_HOME").map(PathBuf::from);
+    let platform_dir = config_dir();
+    select_config_path(
+      explicit,
+      env_file.as_deref(),
+      env_home.as_deref(),
+      platform_dir.as_deref(),
+    )
+  }
+
   /// Returns the configured vault configuration path, if one is available.
-  ///
-  /// Returns `None` when no configuration path or home directory is available.
   #[must_use]
   pub fn config_path() -> Option<PathBuf> {
-    if let Some(path) = var_os("SOT_CONFIG").filter(|path| !path.is_empty()) {
-      return Some(PathBuf::from(path));
+    selected_config_path(None).map(|(path, _)| path)
+  }
+
+  fn read_config(selection: Option<(PathBuf, bool)>) -> Result<Option<String>> {
+    match selection {
+      Some((path, required)) => match read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound && !required => Ok(None),
+        Err(error) => Err(Error::Vault(format!("could not read the vault config: {error}"))),
+      },
+      None => Ok(None),
     }
-    if let Some(path) = var_os("XDG_CONFIG_HOME").filter(|path| !path.is_empty()) {
-      return Some(PathBuf::from(path).join("sot/config.toml"));
-    }
-    var_os("HOME")
-      .filter(|path| !path.is_empty())
-      .map(|path| PathBuf::from(path).join(".config/sot/config.toml"))
   }
 
   /// Resolves the configured vault and locates it in its Git repository.
@@ -162,16 +196,18 @@ pub mod vault {
   ///
   /// Returns an error if the configuration cannot be read or the vault cannot be selected or located.
   pub fn resolve_vault(root: &Path) -> Result<VaultLocation> {
+    resolve_vault_with_config(root, None)
+  }
+
+  /// Resolves a vault using an optional explicit configuration file.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if the configuration cannot be read or the vault cannot be selected or located.
+  pub fn resolve_vault_with_config(root: &Path, config_file: Option<&Path>) -> Result<VaultLocation> {
     let env_dir = var("SOT_VAULT_ROOT").ok();
-    let text = match config_path() {
-      Some(path) => match read_to_string(path) {
-        Ok(text) => Some(text),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(Error::Vault(format!("could not read the vault config: {error}"))),
-      },
-      None => None,
-    };
-    let home = var_os("HOME").map(PathBuf::from);
+    let text = read_config(selected_config_path(config_file))?;
+    let home = home_dir();
     locate_vault(&choose_vault(
       root,
       env_dir.as_deref(),
@@ -183,6 +219,40 @@ pub mod vault {
   #[cfg(test)]
   mod tests {
     use super::*;
+
+    #[test]
+    fn config_path_precedence() {
+      let explicit = Path::new("/explicit.toml");
+      let env_file = Path::new("/env.toml");
+      let env_home = Path::new("/home-config");
+      let platform = Path::new("/platform");
+      assert_eq!(
+        select_config_path(Some(explicit), Some(env_file), Some(env_home), Some(platform)),
+        Some((explicit.into(), true))
+      );
+      assert_eq!(
+        select_config_path(None, Some(env_file), Some(env_home), Some(platform)),
+        Some((env_file.into(), true))
+      );
+      assert_eq!(
+        select_config_path(None, Some(Path::new("")), Some(env_home), Some(platform)),
+        Some((env_home.join("config.toml"), false))
+      );
+      assert_eq!(
+        select_config_path(None, None, None, Some(platform)),
+        Some((platform.join("sot/config.toml"), false))
+      );
+      assert_eq!(select_config_path(None, None, None, None), None);
+    }
+
+    #[test]
+    fn missing_explicit_config_is_an_error() {
+      let dir = temporary_dir();
+      let missing = dir.join("missing.toml");
+      assert!(read_config(Some((missing.clone(), true))).is_err());
+      assert!(read_config(Some((missing, false))).unwrap().is_none());
+      std::fs::remove_dir_all(dir).unwrap();
+    }
 
     const CONFIG: &str = "default = 'personal'\n[vaults.personal]\npath = '/vault/personal'";
 

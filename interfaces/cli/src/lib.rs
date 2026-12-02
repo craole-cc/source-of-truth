@@ -1,22 +1,53 @@
-use {
-  miette::miette,
-  sot_controller::prelude::{
-    Report,
-    controller_app_open,
-    controller_app_open_headless,
-    controller_app_open_with_browser,
-    controller_app_restart,
-    controller_app_run,
-    controller_app_stop,
-  },
-  std::env::args,
-};
+pub mod __internal {
+  pub mod prelude {
+    pub use {
+      dirs::home_dir,
+      miette::miette,
+      sot_controller::prelude::{
+        ControllerVaultSetupOutcome as VaultSetupOutcome,
+        ControllerVaultSetupRequest as VaultSetupRequest,
+        ControllerVaultSetupSource as VaultSetupSource,
+        ControllerVaultSetupState as VaultSetupState,
+        Report,
+        controller_app_open,
+        controller_app_open_headless,
+        controller_app_open_with_browser,
+        controller_app_restart,
+        controller_app_run,
+        controller_app_stop,
+        controller_probe_vault_setup as probe_vault_setup,
+        controller_save_vault_config as save_vault_config,
+        controller_selected_vault_path as selected_vault_path,
+        controller_setup_vault as setup_vault,
+        controller_validate_vault_config_name as validate_vault_config_name,
+        controller_workspace_root,
+      },
+      std::{
+        env::args,
+        io::{
+          IsTerminal,
+          Write,
+          stdin,
+          stdout,
+        },
+        path::{
+          Path,
+          PathBuf,
+        },
+      },
+    };
+  }
+}
+
+use crate::__internal::prelude::*;
+mod setup;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Command {
   Run,
   Stop,
   Restart,
+  Setup,
   Open {
     restart: bool,
     browser: bool,
@@ -25,9 +56,24 @@ enum Command {
   Help,
 }
 
-fn parse() -> Report<Command> {
-  let mut arguments = args().skip(1);
-  match arguments.next().as_deref() {
+fn parse(arguments: impl IntoIterator<Item = String>) -> Report<(Command, Option<PathBuf>)> {
+  let mut input = arguments.into_iter();
+  let mut config = None;
+  let mut remaining = Vec::new();
+  while let Some(argument) = input.next() {
+    if argument == "-c" || argument == "--config" {
+      if config.is_some() {
+        return Err(miette!("config may only be specified once"));
+      }
+      config = Some(PathBuf::from(
+        input.next().ok_or_else(|| miette!("{argument} requires a path"))?,
+      ));
+    } else {
+      remaining.push(argument);
+    }
+  }
+  let mut arguments = remaining.into_iter();
+  let command = match arguments.next().as_deref() {
     Some("--stop") => Ok(Command::Stop),
     Some("--open") => {
       let mut restart = false;
@@ -51,34 +97,61 @@ fn parse() -> Report<Command> {
       })
     }
     Some("--restart") => Ok(Command::Restart),
+    Some("--setup") => {
+      if arguments.next().is_some() {
+        return Err(miette!("usage: --setup"));
+      }
+      Ok(Command::Setup)
+    }
     Some("--help" | "-h") => Ok(Command::Help),
     Some(other) => Err(miette!("unknown option: {other}")),
     None => Ok(Command::Run),
-  }
+  }?;
+  Ok((command, config))
 }
 
 /// Parse and execute the unified application's command-line arguments.
 ///
 /// # Errors
-///
 /// Returns an error for an unknown argument or a failed lifecycle operation.
 pub async fn main() -> Report<()> {
-  match parse()? {
+  let (command, config) = parse(args().skip(1))?;
+  match command {
     Command::Help => {
-      println!("Usage: cargo run -- [--open [--restart] [--browser | --headless] | --restart | --stop | --help]");
+      println!(
+        "Usage: cargo run -- [-c <file> | --config <file>] [--setup | --open [--restart] [--browser | --headless] | --restart | --stop | --help]"
+      );
     }
     Command::Stop => {
       controller_app_stop().await?;
       println!("Stopped Source of Truth");
     }
-    Command::Run => controller_app_run().await?,
-    Command::Restart => controller_app_restart().await?,
+    Command::Run => {
+      setup::setup_missing_vault(config.as_deref(), true).await?;
+      if let Some(path) = config.as_deref() {
+        sot_controller::app::run_with_config(path, false).await?;
+      } else {
+        controller_app_run().await?;
+      }
+    }
+    Command::Restart => {
+      setup::setup_missing_vault(config.as_deref(), true).await?;
+      if let Some(path) = config.as_deref() {
+        sot_controller::app::run_with_config(path, true).await?;
+      } else {
+        controller_app_restart().await?;
+      }
+    }
+    Command::Setup => setup::setup_command(config.as_deref()).await?,
     Command::Open {
       restart,
       browser,
       headless,
     } => {
-      if browser {
+      setup::setup_missing_vault(config.as_deref(), !headless).await?;
+      if let Some(path) = config.as_deref() {
+        sot_controller::app::open_with_config(path, restart, browser, headless).await?;
+      } else if browser {
         controller_app_open_with_browser(restart).await?;
       } else if headless {
         controller_app_open_headless(restart).await?;
@@ -88,4 +161,34 @@ pub async fn main() -> Report<()> {
     }
   }
   Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn accepts_config_before_or_after_command() {
+    for args in [
+      vec!["-c", "custom.toml", "--open", "--headless"],
+      vec!["--open", "--config", "custom.toml", "--headless"],
+    ] {
+      let (command, config) = parse(args.into_iter().map(String::from)).unwrap();
+      assert_eq!(
+        command,
+        Command::Open {
+          restart: false,
+          browser: false,
+          headless: true
+        }
+      );
+      assert_eq!(config.as_deref(), Some(Path::new("custom.toml")));
+    }
+  }
+
+  #[test]
+  fn rejects_missing_or_repeated_config() {
+    assert!(parse(std::iter::once(String::from("-c"))).is_err());
+    assert!(parse(["-c", "a", "--config", "b"].into_iter().map(String::from)).is_err());
+  }
 }

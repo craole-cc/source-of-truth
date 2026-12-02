@@ -12,6 +12,7 @@
   path = "../build/toolchain.rs"
 
 [dependencies]
+  dirs.workspace = true
   miette.workspace = true
   sot-macros.workspace = true
   thiserror.workspace = true

@@ -16,13 +16,16 @@ pub(super) struct VaultLocation {
 }
 
 impl VaultLocation {
-  pub(super) fn resolve(root: &Path) -> StdResult<Self, String> {
-    let directory = env::var_os("SOT_VAULT_ROOT")
-      .filter(|value| !value.is_empty())
-      .map_or_else(|| root.join("library"), PathBuf::from);
-    Self::resolve_at(&directory)
+  pub(super) fn resolve(root: &Path, config: Option<&Path>) -> StdResult<Self, String> {
+    let location = sot_configuration::resolve_vault_with_config(root, config).map_err(|error| error.to_string())?;
+    Ok(Self {
+      dir: location.dir,
+      git: location.git,
+      rel: location.rel,
+    })
   }
 
+  #[cfg(test)]
   fn resolve_at(directory: &Path) -> StdResult<Self, String> {
     let dir = directory
       .canonicalize()

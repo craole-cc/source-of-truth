@@ -7,7 +7,12 @@ mod broker;
 mod connect;
 mod mcp;
 mod service;
+pub mod setup;
+mod setup_service;
 mod snapshot;
 mod working;
 
-pub use service::VaultService;
+pub use {
+  service::VaultService,
+  setup_service::SetupService,
+};

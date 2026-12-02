@@ -1,5 +1,6 @@
 use std::{
   future::Future,
+  path::PathBuf,
   pin::Pin,
 };
 
@@ -20,6 +21,38 @@ pub struct VaultStatus {
   pub ready: bool,
   pub last_error: Option<String>,
   pub source_commit: Option<String>,
+}
+
+/// Where a new vault's files and Git history should come from.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum VaultSetupSource {
+  Local,
+  Clone { url: String },
+  GitHub { owner: String, repository: String },
+  GitLab { namespace: String, repository: String },
+}
+
+/// User-entered details for selecting or creating a vault.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VaultSetupRequest {
+  pub name: String,
+  pub path: PathBuf,
+  pub source: VaultSetupSource,
+}
+
+/// Result of preparing a vault and saving it as the selected configuration.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VaultSetupOutcome {
+  pub path: PathBuf,
+  pub remote_url: Option<String>,
+}
+
+/// Whether the local app has a configured vault, independently of index health.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum VaultSetupStatus {
+  NotConfigured,
+  Configured { path: PathBuf, remote_url: Option<String> },
+  Failed { detail: String },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -124,6 +157,18 @@ pub enum VaultSaveError {
 }
 
 pub trait VaultSearch: Send + Sync {
+  /// Reports vault configuration separately from indexing and search health.
+  fn setup_status(&self) -> VaultFuture<'_, VaultSetupStatus> {
+    Box::pin(async {
+      VaultSetupStatus::Failed {
+        detail: "Vault setup status is unavailable.".into(),
+      }
+    })
+  }
+  /// Prepares a local or remote vault and makes it the selected vault.
+  fn setup(&self, _request: VaultSetupRequest) -> VaultFuture<'_, Result<VaultSetupOutcome, String>> {
+    Box::pin(async { Err("Vault setup is unavailable.".into()) })
+  }
   fn status(&self) -> VaultFuture<'_, VaultStatus>;
   fn search(&self, query: String, limit: usize) -> VaultFuture<'_, Result<Vec<VaultSearchResult>, String>>;
   fn read(&self, path: String) -> VaultFuture<'_, Result<VaultEntry, String>>;

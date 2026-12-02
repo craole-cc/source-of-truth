@@ -30,25 +30,25 @@ pub fn layout_with_refresh<'a>(
   let child = Child::new(child);
   let browser_title = browser_title(title);
   view! {
-    <!DOCTYPE html>
-    <html lang="en">
-        <head>
-            <meta charset="utf-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1">
-            if let Some(description) = description {
-                <meta name="description" content=(description)>
-            }
-            if let Some(seconds) = refresh_seconds {
-                <meta http-equiv="refresh" content=(seconds.to_string())>
-            }
-            <title>(browser_title.as_str())</title>
-            <link rel="stylesheet" href=(ROUTE_STYLESHEET)>
-            <link rel="stylesheet" href=(stylesheet)>
-            <link rel="stylesheet" href=(ROUTE_TAILWIND)>
-        </head>
-        <body class=(body_class)>(child)</body>
-    </html>
-}
+      <!DOCTYPE html>
+      <html lang="en">
+          <head>
+              <meta charset="utf-8">
+              <meta name="viewport" content="width=device-width, initial-scale=1">
+              if let Some(description) = description {
+                  <meta name="description" content=(description)>
+              }
+              if let Some(seconds) = refresh_seconds {
+                  <meta http-equiv="refresh" content=(seconds.to_string())>
+              }
+              <title>(browser_title.as_str())</title>
+              <link rel="stylesheet" href=(ROUTE_STYLESHEET)>
+              <link rel="stylesheet" href=(stylesheet)>
+              <link rel="stylesheet" href=(ROUTE_TAILWIND)>
+          </head>
+          <body class=(body_class)>(child)</body>
+      </html>
+  }
 }
 
 pub(crate) fn browser_title(title: &str) -> String {

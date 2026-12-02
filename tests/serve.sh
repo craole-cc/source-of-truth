@@ -5,8 +5,10 @@ source_root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
 cd "${source_root}"
 test_base=$(mktemp -d)
 test_root="${test_base}/project with spaces"
-mkdir -p "${test_root}/library/public" "${test_root}/build" "${test_base}/source/backend" "${test_base}/source/frontend" "${test_base}/source/themes" "${test_base}/source/locales" "${test_base}/bin"
+mkdir -p "${test_root}/library/public" "${test_root}/custom-vault/public" "${test_root}/build" "${test_base}/source/backend" "${test_base}/source/frontend" "${test_base}/source/themes" "${test_base}/source/locales" "${test_base}/bin"
 cp "${source_root}/build/serve.sh" "${source_root}/build/notediscovery.sh" "${test_root}/build/"
+git -C "${test_root}" init -q
+git -C "${test_root}" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 mkdir -p "${test_base}/runtime"
 cargo build --locked -p sot-cli >/dev/null
 app="${CARGO_TARGET_DIR:-${source_root}/target}/debug/sot-cli"
@@ -48,12 +50,15 @@ SH
 chmod +x "${test_base}/bin/xdg-open"
 cat >"${test_base}/mirror-helper.sh" <<'SH'
 #!/bin/sh
-printf '%s\n' started >>"${SOT_TEST_MIRROR_MARKER}"
+printf '%s\n' "${SOT_VAULT_ROOT}" >>"${SOT_TEST_MIRROR_MARKER}"
 exit 1
 SH
 chmod +x "${test_base}/mirror-helper.sh"
 web_port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
 export PRJ_ROOT="${test_root}" PRJ_CACHE="${test_base}/cache" SOT_STATE_DIR="${test_base}/state" NOTEDISCOVERY_SRC="${test_base}/source" NOTEDISCOVERY_PYTHON="${test_base}/bin/notes-python" PORT="${web_port}"
+unset SOT_VAULT_ROOT
+config_file="${test_base}/vault.toml"
+printf "default = 'test'\n[vaults.test]\npath = '%s'\n" "${test_root}/custom-vault" >"${config_file}"
 export XDG_RUNTIME_DIR="${test_base}/runtime" SOT_VAULT_STATE_DIR="${test_base}/vault-state"
 export SOT_AGENT_MIRROR_SCRIPT="${test_base}/mirror-helper.sh" SOT_TEST_MIRROR_MARKER="${test_base}/mirror-started"
 export SOT_TEST_BROWSER_LOG="${test_base}/browser.log" SOT_TEST_COOKIE_JAR="${test_base}/browser-cookies"
@@ -83,7 +88,7 @@ wait_url() {
 
 # A desktop-login launch starts VaultService, its MCP broker, and index
 # preparation without launching a browser or creating an opened marker.
-"${app}" --open --headless >"${test_base}/headless.log" 2>&1 &
+"${app}" --config "${config_file}" --open --headless >"${test_base}/headless.log" 2>&1 &
 headless=$!
 count=0
 until fd -t f '^session\.env$' "${XDG_RUNTIME_DIR}" >/dev/null 2>&1 &&
@@ -96,6 +101,18 @@ until fd -t f '^session\.env$' "${XDG_RUNTIME_DIR}" >/dev/null 2>&1 &&
   }
   sleep 0.1
 done
+selected_vault=$(head -n 1 "${SOT_TEST_MIRROR_MARKER}")
+[ "${selected_vault}" = "${test_root}/custom-vault" ]
+if "${app}" --open --config "${config_file}" >"${test_base}/existing-config.log" 2>&1; then
+  printf '%s\n' 'explicit config unexpectedly reused a running app' >&2
+  exit 1
+fi
+rg -q 'already running' "${test_base}/existing-config.log"
+if "${app}" --config "${test_base}/missing.toml" --open >"${test_base}/missing-config.log" 2>&1; then
+  printf '%s\n' 'missing explicit config unexpectedly succeeded' >&2
+  exit 1
+fi
+rg -q 'could not read the vault config' "${test_base}/missing-config.log"
 session_file=$(fd -t f '^session\.env$' "${XDG_RUNTIME_DIR}" | head -n 1)
 private_address=$(awk -F= '$1 == "ADDRESS" {print $2; exit}' "${session_file}")
 private_url="http://${private_address}/"
@@ -327,3 +344,45 @@ if kill -0 "${notes_pid}" 2>/dev/null; then
   exit 1
 fi
 printf '%s\n' 'stop during notes startup: passed'
+
+# A missing configured vault can be created from the authenticated browser without a restart.
+setup_path="${test_base}/new-vault"
+setup_config="${test_base}/setup.toml"
+printf "default = 'new'\n[vaults.new]\npath = '%s'\n" "${setup_path}" >"${setup_config}"
+rm -f "${SOT_TEST_MIRROR_MARKER}" "${SOT_TEST_COOKIE_JAR}"
+rm -rf "${XDG_RUNTIME_DIR}"
+mkdir -p "${XDG_RUNTIME_DIR}"
+"${app}" --config "${setup_config}" --open --headless >"${test_base}/setup.log" 2>&1 &
+setup_app=$!
+count=0
+while :; do
+  session_file=$(fd -t f '^session\.env$' "${XDG_RUNTIME_DIR}" | head -n 1)
+  [ -n "${session_file}" ] && break
+  count=$((count + 1))
+  [ "${count}" -lt 150 ] || { cat "${test_base}/setup.log" >&2; exit 1; }
+  sleep 0.1
+done
+private_address=$(awk -F= '$1 == "ADDRESS" {print $2; exit}' "${session_file}")
+private_token=$(awk -F= '$1 == "SESSION" {print $2; exit}' "${session_file}")
+private_url="http://${private_address}"
+bootstrap=$(curl -fsS -X POST -H "Authorization: Bearer ${private_token}" "${private_url}/_open/issue")
+curl -fsS -c "${SOT_TEST_COOKIE_JAR}" "${bootstrap}" >/dev/null
+curl -fsS -b "${SOT_TEST_COOKIE_JAR}" "${private_url}/vault" | rg -F 'Set up your vault' >/dev/null
+setup_response=$(curl -s -o "${test_base}/setup-response" -w '%{http_code}' -b "${SOT_TEST_COOKIE_JAR}" \
+  -H "Origin: ${private_url}" --data-urlencode 'name=new' --data-urlencode "path=${setup_path}" \
+  --data-urlencode 'source=local' "${private_url}/vault/setup")
+[ "${setup_response}" = 303 ] || { cat "${test_base}/setup-response" >&2; exit 1; }
+git -C "${setup_path}" rev-parse --verify HEAD >/dev/null
+[ -d "${setup_path}/public" ] && [ -d "${setup_path}/internal" ] && [ -d "${setup_path}/private" ]
+count=0
+until [ -f "${SOT_TEST_MIRROR_MARKER}" ]; do
+  count=$((count + 1))
+  [ "${count}" -lt 150 ] || { cat "${test_base}/setup.log" >&2; exit 1; }
+  curl -fsS -b "${SOT_TEST_COOKIE_JAR}" "${private_url}/vault" >/dev/null
+  sleep 0.1
+done
+selected_vault=$(head -n 1 "${SOT_TEST_MIRROR_MARKER}")
+[ "${selected_vault}" = "${setup_path}" ]
+"${app}" --stop
+wait "${setup_app}" 2>/dev/null || :
+printf '%s\n' 'browser setup creates and activates a local vault: passed'

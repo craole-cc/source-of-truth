@@ -5,6 +5,7 @@
   license.workspace = true
 
 [dependencies]
+  dirs.workspace = true
   miette.workspace = true
   sot-controller.workspace = true
   tokio.workspace = true
