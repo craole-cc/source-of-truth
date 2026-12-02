@@ -134,24 +134,28 @@ Goal: know exactly what works. Nothing new is built until this passes, and every
 "known-good" statement. Output: `documentation/baseline.md` and the Known-Good State section above.
 
 - [ ] **Fresh clone.** Clone into an empty directory with no personal environment, run `nix develop`, `.check`,
-      `.test --all`, and `nix flake check`. Record commands and results.
-- [ ] **Re-verify every checked box** in Phases 1-3: mark each verified, failed, or unverifiable, with evidence.
-- [ ] **Vault setup A: new local vault, no remote.** Guided setup exists; its end-to-end path remains unverified until
-      the baseline run. Check that the first commit lands, the validator passes, the broker reads it, NoteDiscovery
-      serves `public/`, and a restart keeps everything working.
+      `.test --all`, and `nix flake check`. The audit passed `.check` and `nix flake check` in an isolated clone, but
+      `.test --all` could not initialize its user systemd manager there. See `documentation/baseline.md`.
+- [ ] **Re-verify every checked box** in Phases 1-3. The audit classifies each as verified, failed, or unverifiable in
+      `documentation/baseline.md`; reproduce or resolve the failed and unverifiable claims before Phase 4 passes.
+- [ ] **Vault setup A: new local vault, no remote.** CLI and headless web creation and initial commit were exercised;
+      complete each path's validation, broker read, NoteDiscovery public view, and restart acceptance as a whole.
 - [ ] **Vault setup B: new vault plus a remote repo.** Guided setup can create private GitHub and GitLab repositories;
-      mock-provider unit tests exist. Both paths remain unverified end to end until the baseline run with real tokens.
-      Apply the criteria from A, confirm the remote exists, and verify a separate push succeeds; setup does not push.
+      mock-provider unit tests exist. Real GitHub CLI and headless web creation and separate pushes succeeded; complete
+      their remaining acceptance checks. GitLab is deferred by the owner and remains unverified. Apply the criteria
+      from A, confirm the remote exists, and verify a separate push succeeds; setup does not push.
 - [ ] **Vault setup C: existing vault.** Cloning and selecting an existing local Git vault are supported, but both
-      end-to-end paths remain unverified until the baseline run. Apply the criteria from A.
+      complete end-to-end paths remain unverified. Apply the criteria from A.
 - [ ] **Shared Vault Memory (broker).** Only `bm_search` and `bm_read` are exposed; write tools are rejected; the
-      broker is owner-only and scoped to the active checkout. Codex, Pi, Hermes, and VS Code each search and read
-      through it. A synthetic committed note appears after refresh in all four. Verify startup during mirror
-      preparation, concurrent clients, refresh and restart, and stale or unsafe socket paths.
+      broker is owner-only and scoped to the active checkout. Codex, Pi, and VS Code searched and read through their
+      clients; a direct Hermes MCP client harness did so, but agent-driven Hermes calls remain unverified. Codex and Pi
+      read a synthetic note after refresh in new client processes; VS Code read it after an app restart. Complete the
+      four-client refresh matrix, startup during mirror preparation, concurrent refresh, and remaining socket checks.
 - [ ] Document client configuration and the broker lifecycle in `documentation/agent-access.md`.
 - [ ] Close the Phase 3 open items above, or move them to a named later phase.
 - [ ] Full new-machine test (fresh VM or container).
-- [ ] CI job that clones fresh and runs the checks on every push.
+- [x] CI job clones fresh and runs the checks on every push: `.github/workflows/fresh-clone.yml`;
+      [run 46970779433](https://github.com/craole-cc/source-of-truth/actions/runs/46970779433) passed on `1a3aec1`.
 - [ ] Write the Known-Good State statement.
 
 ## Phase 5: Rules and Skills [Core]
