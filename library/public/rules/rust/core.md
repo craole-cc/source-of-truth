@@ -12,10 +12,12 @@ tags: [rust, rules]
 scope: {languages: [rust]}
 summary: Load scoped rules for all Rust work.
 always: true
-version: 1
+version: 2
 ---
 
 Keep entry points focused on orchestration: rule-rust-entry-points.
+
+Rule IDs identify entries. Search for each ID and use the matching result's path when reading through the broker.
 
 Use one typed error module: rule-rust-error-module.
 

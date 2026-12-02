@@ -5,7 +5,8 @@ constraints for their scopes; use them alongside the user's instructions and the
 
 1. Use the Source of Truth broker's `bm_search` to find rules by language and scope, then use `bm_read` to load the
    applicable entries. The broker exposes search and read, not an area or scope filter, so inspect each result's
-   frontmatter before applying it.
+   frontmatter before applying it. Rule IDs are not necessarily readable identifiers: search for an ID, then pass
+   the matching result's path to `bm_read`.
 2. For Rust, read `public/rules/rust/core.md` first. Use its rule IDs and each entry's `summary` and `scope` to choose
    the full rules relevant to the work, then read those rules. The SOT macro rule applies only to this project and
    relevant macro work; a path match alone does not establish project identity.
@@ -17,6 +18,6 @@ Read rule text as published; do not rewrite it for delivery. Follow `documentati
 and `documentation/schema.md` for entry semantics. Nix has one owner-provided seed rule. The Nix and shell guides are
 otherwise empty; do not infer additional owner rules from them.
 
-Before reporting code complete, run the applicable build, behavior tests, and formatting checks in the declared
+Before reporting code complete, run the applicable build, behavior tests, formatter, and Clippy in the declared
 environment. Confirm that the intended formatter configuration applies, including when working in a throwaway crate;
 report any check that could not run or failed.

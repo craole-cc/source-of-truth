@@ -333,6 +333,18 @@ fixture or delivery gap and does not show that the agent ignored a provided form
 build attempts also encountered DNS and linker-environment failures; the later Nix check established the separate
 source compilation error above.
 
-The coordinator should make the intended formatter configuration available in the acceptance fixture, address rule
-delivery and enforcement gaps, then repeat the independent crate test and count corrections. Verify stable broker
-output and measure the token budget separately; successful rule retrieval alone does not satisfy either gate.
+### Second Independent Agent Attempt
+
+A second independent test used a fresh clone at `39cd3fb` and supplied the intended formatter configuration. The
+agent searched for rules through the broker and read the returned paths. Direct `bm_read` requests using rule IDs
+failed; search followed by path-based reads worked. The agent produced a disposable crate with no human edits; its
+`cargo build --offline`, `cargo test --offline` (three tests), and `cargo fmt --check` passed after it ran `cargo fmt`.
+
+The zero-correction acceptance gate remains open. An independent Clippy check failed on `double_must_use`. Review also
+found the required `error/core.rs` structure absent and `Report` missing from the internal prelude. The independent
+check ran `nix develop <clone> --command cargo clippy --offline --all-targets -- -D warnings` from the generated crate.
+These observations are separate from the first attempt's failed compilation and missing formatter fixture.
+
+The coordinator should address ID-based retrieval and the remaining rule delivery and enforcement gaps, then repeat
+the independent crate test and count corrections. Verify stable broker output and measure the token budget separately;
+successful rule retrieval alone does not satisfy either gate.

@@ -203,7 +203,8 @@ Agent-proposed rules and skills wait for Phase 8.
       seed is in `library/public/rules/nix/`; the complete Nix and shell guides still need owner content.
 - [ ] Delivery: the repo's agent instructions say "load the rules for this task from SOT". Before the broker has an
       area filter, agents fetch rules with the existing search and read tools by tag and scope. `AGENTS.md` provides
-      instructions and an isolated broker test retrieved rules; verify delivery and scope selection across agents.
+      instructions and isolated broker tests retrieved rules by path. Reading a rule by its ID failed in the second
+      trial; search followed by reading the returned path worked. Verify delivery and scope selection across agents.
 - [ ] Broker area filter, so agents can list and fetch `rules` and `skills` by type, scope, and name.
 - [ ] **Token budget** for rules delivery: a size cap for the always-on core, summary-first delivery with full text on
       demand, and stable, versioned blocks served byte for byte so prompt caching hits. Basic Memory normalized YAML in
@@ -213,7 +214,8 @@ Agent-proposed rules and skills wait for Phase 8.
 - [ ] Copy the three project rule sets into the sample vault so a fresh clone works without the broker.
 - [ ] **Acceptance test:** an agent writes a small crate and it matches the owner's style with zero manual
       corrections. The first isolated attempt failed compilation and had style and testing deviations; see
-      `documentation/baseline.md`. Supply the intended formatter configuration and repeat without correcting the output.
+      `documentation/baseline.md`. A second fresh-clone attempt built, tested, and formatted, but failed independent
+      Clippy and still had rule deviations. Correct delivery gaps and repeat without editing the generated output.
 - [ ] Last step, only after the vault copies are verified: remove `documentation/rules/`.
 
 ### 5c. Skills

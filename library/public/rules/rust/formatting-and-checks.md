@@ -13,7 +13,7 @@ scope: {languages: [rust]}
 summary: Follow the declared Rust formatter and report checks.
 always: false
 enforced_by: [rustfmt, clippy]
-version: 2
+version: 3
 ---
 
 The repository's `.rustfmt.toml` is authoritative for mechanical formatting:
@@ -25,7 +25,7 @@ rather than hand-normalising style differently.
 When a throwaway crate is outside the repository, copy the repository's `.rustfmt.toml` into that crate before running
 the pinned formatter. A successful `cargo fmt --check` without the intended configuration does not verify this style.
 
-Run focused tests and workspace Clippy as appropriate. Report actual commands
+Run focused tests and Clippy for the affected crate, plus workspace Clippy when applicable. Report actual commands
 and outcomes; compilation, HTTP checks, browser acceptance, and deployment are
 separate evidence. Contributors and coding agents should read this guide before
 new work and preserve the owner's existing changes.
