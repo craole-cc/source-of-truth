@@ -65,7 +65,7 @@
         core = pkgs.mkShell {
           packages =
             tools.treefmt.packages
-            ++ (with pkgs; [fd uv watchexec])
+            ++ (with pkgs; [curl fd git python3 ripgrep uv watchexec])
             ++ forLinux (with pkgs; [bubblewrap procps util-linux xdg-utils]);
         };
         rust = tools.rust.shell;
