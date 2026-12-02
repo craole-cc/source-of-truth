@@ -345,6 +345,13 @@ found the required `error/core.rs` structure absent and `Report` missing from th
 check ran `nix develop <clone> --command cargo clippy --offline --all-targets -- -D warnings` from the generated crate.
 These observations are separate from the first attempt's failed compilation and missing formatter fixture.
 
+### Third Independent Agent Attempt
+
+An independent trial at `2df9672` produced a disposable crate without human edits. The agent made its own corrections,
+and independent build, test, formatting, and Clippy checks passed. The crate still deviated from the error-module rule:
+`error.rs` exposed `PercentageError` and `PercentageResult` aliases and a public `prelude`, in addition to the three
+specified exports. The zero-correction acceptance gate therefore remains open despite the passing mechanical checks.
+
 The coordinator should address ID-based retrieval and the remaining rule delivery and enforcement gaps, then repeat
 the independent crate test and count corrections. Verify stable broker output and measure the token budget separately;
 successful rule retrieval alone does not satisfy either gate.

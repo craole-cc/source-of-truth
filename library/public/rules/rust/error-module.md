@@ -12,7 +12,7 @@ tags: [rust, rules]
 scope: {languages: [rust]}
 summary: Use one contextual error module per crate.
 always: false
-version: 3
+version: 4
 ---
 
 Give each crate its own `Error` and `Result` types, defined with `Report<T>` in `error/core.rs` and exported from
@@ -25,6 +25,13 @@ Each crate has `error.rs` exporting exactly `Result`, `Error`, and `Report` (thi
 Keep implementation modules and helper preludes private to the crate. Resolve re-exports from their actual module:
 inside a nested module, `self` refers to that nested module, not its parent. Check the intended public API and compile
 the crate before reporting it complete.
+
+To check the export names mechanically, run `cargo rustdoc --lib -- -Z unstable-options --output-format json
+--document-private-items` using the repository's pinned Rust toolchain. Then run the SOT checkout's
+`build/check-error-exports.py` with `target/doc/<crate_name>.json`, replacing hyphens in the crate name with
+underscores. For a non-default Cargo target directory, use its `doc/` directory. The check rejects public glob exports
+because it cannot verify their names reliably. It checks export names only, not their types, origins, or diagnostics.
+Run it for each new library crate; report failures and do not silently substitute a different toolchain.
 
 Each crate has one public error enum. Name it for what the crate operates on:
 internally `Error`, exported as `TaskError`, `BotError` and so on.

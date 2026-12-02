@@ -215,7 +215,8 @@ Agent-proposed rules and skills wait for Phase 8.
 - [ ] **Acceptance test:** an agent writes a small crate and it matches the owner's style with zero manual
       corrections. The first isolated attempt failed compilation and had style and testing deviations; see
       `documentation/baseline.md`. A second fresh-clone attempt built, tested, and formatted, but failed independent
-      Clippy and still had rule deviations. Correct delivery gaps and repeat without editing the generated output.
+      Clippy and still had rule deviations. A third passed independent build, test, formatting, and Clippy checks, but
+      its error module exported additional items. Resolve the deviation and repeat without editing the generated output.
 - [ ] Last step, only after the vault copies are verified: remove `documentation/rules/`.
 
 ### 5c. Skills
