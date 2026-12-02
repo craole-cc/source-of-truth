@@ -4,7 +4,7 @@ type: fact
 title: VS Code refresh canary
 created: 2026-12-02
 modified: 2026-12-02
-author: agent
+author: codex
 source_tool: codex
 visibility: internal
 lifecycle: active
