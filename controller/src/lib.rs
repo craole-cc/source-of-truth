@@ -127,7 +127,6 @@ pub mod __internal {
           NOTES_REGISTRY_FILE,
           NOTES_STARTUP_TIMEOUT_MS,
         },
-        public_notes_dir,
         runtime_dir,
         server_port_pinned,
         server_ports,
@@ -158,7 +157,6 @@ pub mod __internal {
       sot_web_topcoat::{
         Error as WebError,
         local as local_web,
-        serve_on,
       },
       std::{
         collections::{
@@ -210,6 +208,7 @@ pub mod __internal {
         },
         net::{
           Ipv4Addr,
+          SocketAddr,
           SocketAddrV4,
           TcpListener as StdListener,
           TcpStream,

@@ -157,9 +157,8 @@ const fn should_prompt_for_missing_vault(allow_prompt: bool, input: bool, output
 
 fn prompt(label: &str, default: Option<&str>) -> Report<String> {
   match default {
-    Some("") => print!("{label}: "),
+    None | Some("") => print!("{label}: "),
     Some(value) => print!("{label} [{value}]: "),
-    None => print!("{label}: "),
   }
   stdout()
     .flush()

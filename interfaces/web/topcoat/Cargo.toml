@@ -18,12 +18,12 @@
   tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync"] }
   topcoat.workspace = true
 
+[dev-dependencies]
+  tower = { version = "0.5", features = ["util"] }
+
 [build-dependencies]
   sot-configuration.workspace = true
   topcoat = { workspace = true, features = ["tailwind"] }
-
-[dev-dependencies]
-  tower = { version = "0.5", features = ["util"] }
 
 [lints]
   workspace = true

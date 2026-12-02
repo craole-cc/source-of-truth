@@ -125,39 +125,161 @@ async fn run_with_paths(paths: Paths, local_mode: Option<LocalMode>, config: Opt
     ..
   } = paths;
   let _lock = lock_application(&run_dir)?;
-  if registry.exists() {
-    if supervisor::is_running(&registry) {
-      return Err(Error::AlreadyRunning);
-    }
-    supervisor::stop(&registry).await?;
-  }
+  let (pid, app_identity, _registry_guard) = prepare_registry(&registry).await?;
   let mut sigterm = tokio_signal(SignalKind::terminate())?;
   let mut sigint = tokio_signal(SignalKind::interrupt())?;
-  let pid = id();
-  let app_identity = identity(pid).ok_or(Error::CannotIdentifyProcess { process: "app" })?;
-  write_registry(&registry, &format!("PID={pid}\nIDENTITY={app_identity}\n"))?;
-  let _registry_guard = RegistryGuard {
-    path: registry.clone(),
-    pid,
-  };
   let notes_registry = run_dir.join(NOTES_REGISTRY_FILE);
   let listener = bind_web_listener().await?;
-  let configured = var("SOT_NOTES_URL");
+  let selected_vault = probe_vault_setup(&root, config.as_deref())?;
+  let shutdown = async {
+    select! {
+      _ = sigterm.recv() => (),
+      _ = sigint.recv() => (),
+    }
+  };
+  let Some((url, mut owned)) = start_notes(&root, &registry, &notes_registry, &selected_vault, shutdown).await? else {
+    return Ok(());
+  };
+  let mut notes_identity = owned
+    .as_ref()
+    .and_then(Child::id)
+    .and_then(|id| identity(id).map(|token| (id, token)));
+  let notes_url = Arc::new(Mutex::new(url.clone()));
+  let address = listener.local_addr()?;
+  let published = publish_registries(
+    &registry,
+    &notes_registry,
+    address,
+    pid,
+    &app_identity,
+    notes_identity.as_ref(),
+    url.as_deref(),
+  );
+  let outcome = if let Err(error) = published {
+    Err(error)
+  } else {
+    let deferred_root = root.clone();
+    let deferred_registry = registry.clone();
+    let vault = Arc::new(SetupService::new(root.clone(), config.clone()));
+    let deferred_vault = vault.clone();
+    let deferred = wait_for_setup(deferred_root, deferred_registry, deferred_vault);
+    let mut deferred = Box::pin(deferred);
+    let mut waiting_for_notes =
+      matches!(selected_vault, VaultSetupState::Missing { .. }) && var("SOT_NOTES_URL").is_err();
+    let public = sot_web_topcoat::server::serve_on_dynamic(listener, notes_url.clone());
+    let local = async {
+      match local_mode {
+        Some(mode) => serve_desktop(root, &run_dir, notes_url.clone(), mode, vault).await,
+        None => pending().await,
+      }
+    };
+    tokio::pin!(public, local);
+    loop {
+      select! {
+        result = &mut public => break result.map_err(Into::into),
+        result = &mut local => break result,
+        _ = sigint.recv() => break Ok(()),
+        _ = sigterm.recv() => break Ok(()),
+        result = &mut deferred, if waiting_for_notes => {
+          waiting_for_notes = false;
+          match result {
+            Ok(Some((new_url, child))) => {
+              notes_identity = child.id().and_then(|id| identity(id).map(|token| (id, token)));
+              if let Err(error) = publish_registries(
+                &registry, &notes_registry, address, pid, &app_identity, notes_identity.as_ref(), Some(&new_url),
+              ) {
+                owned = Some(child);
+                break Err(error);
+              }
+              if let Ok(mut current) = notes_url.lock() {
+                *current = Some(new_url);
+              }
+              owned = Some(child);
+            }
+            Ok(None) => (),
+            Err(error) => eprintln!("Could not start NoteDiscovery after vault setup: {error}"),
+          }
+        },
+        result = async {
+          match owned.as_mut() {
+            Some(child) => child.wait().await,
+            None => pending().await,
+          }
+        } => break match result {
+          Ok(status) => Err(Error::NotesStopped(status)),
+          Err(source) => Err(Error::NotesWait(source)),
+        },
+      }
+    }
+  };
+  finish_notes(owned, &notes_registry, notes_identity).await;
+  outcome
+}
+
+async fn prepare_registry(registry: &Path) -> Result<(u32, String, RegistryGuard)> {
+  if registry.exists() {
+    if supervisor::is_running(registry) {
+      return Err(Error::AlreadyRunning);
+    }
+    supervisor::stop(registry).await?;
+  }
+  let pid = id();
+  let app_identity = identity(pid).ok_or(Error::CannotIdentifyProcess { process: "app" })?;
+  write_registry(registry, &format!("PID={pid}\nIDENTITY={app_identity}\n"))?;
+  Ok((
+    pid,
+    app_identity,
+    RegistryGuard {
+      path: registry.to_path_buf(),
+      pid,
+    },
+  ))
+}
+
+async fn wait_for_setup(root: PathBuf, registry: PathBuf, vault: Arc<SetupService>) -> Result<Option<(String, Child)>> {
+  loop {
+    if let VaultSetupStatus::Configured { path, .. } = vault.setup_status().await {
+      for attempt in 1..=3 {
+        match initialize_notes(&root, &path, &registry, pending()).await {
+          Err(error) if attempt < 3 => {
+            eprintln!("NoteDiscovery startup failed; retrying ({attempt}/3): {error}");
+            sleep(Duration::from_secs(1)).await;
+          }
+          result => return result,
+        }
+      }
+      unreachable!();
+    }
+    sleep(Duration::from_millis(250)).await;
+  }
+}
+
+async fn start_notes(
+  root: &Path,
+  registry: &Path,
+  notes_registry: &Path,
+  selected_vault: &VaultSetupState,
+  shutdown: impl Future<Output = ()>,
+) -> Result<Option<(Option<String>, Option<Child>)>> {
   let mut owned = None;
-  let url = match configured {
+  let url = match var("SOT_NOTES_URL") {
     Ok(url) => (!url.is_empty()).then_some(url),
     Err(VarError::NotPresent) => {
-      if let Some(url) = existing_notes(&notes_registry) {
+      if let VaultSetupState::Missing { .. } = selected_vault {
+        if supervisor::verified_group(&read_registry(notes_registry)).is_some() {
+          return Err(Error::ExistingNotesVaultMismatch);
+        }
+        None
+      } else if let VaultSetupState::Ready { path } = selected_vault
+        && let Some(url) = existing_notes(notes_registry, path)?
+      {
         Some(url)
       } else {
-        let shutdown = async {
-          select! {
-            _ = sigterm.recv() => (),
-            _ = sigint.recv() => (),
-          }
+        let VaultSetupState::Ready { path } = selected_vault else {
+          unreachable!()
         };
-        let Some((url, child)) = initialize_notes(&root, &registry, shutdown).await? else {
-          return Ok(());
+        let Some((url, child)) = initialize_notes(root, path, registry, shutdown).await? else {
+          return Ok(None);
         };
         owned = Some(child);
         Some(url)
@@ -170,46 +292,7 @@ async fn run_with_paths(paths: Paths, local_mode: Option<LocalMode>, config: Opt
       });
     }
   };
-  let notes_identity = owned
-    .as_ref()
-    .and_then(Child::id)
-    .and_then(|id| identity(id).map(|token| (id, token)));
-  let published = publish_registries(
-    &registry,
-    &notes_registry,
-    &listener,
-    pid,
-    &app_identity,
-    notes_identity.as_ref(),
-    url.as_deref(),
-  );
-  let outcome = if let Err(error) = published {
-    Err(error)
-  } else {
-    let local = async {
-      match local_mode {
-        Some(mode) => serve_desktop(root, &run_dir, url.clone(), mode, config.as_deref()).await,
-        None => pending().await,
-      }
-    };
-    select! {
-      result = serve_on(listener, url.clone()) => result.map_err(Into::into),
-      result = local => result,
-      _ = sigint.recv() => Ok(()),
-      _ = sigterm.recv() => Ok(()),
-      result = async {
-        match owned.as_mut() {
-          Some(child) => child.wait().await,
-          None => pending().await,
-        }
-      } => match result {
-        Ok(status) => Err(Error::NotesStopped(status)),
-        Err(source) => Err(Error::NotesWait(source)),
-      },
-    }
-  };
-  finish_notes(owned, &notes_registry, notes_identity).await;
-  outcome
+  Ok(Some((url, owned)))
 }
 
 async fn finish_notes(owned: Option<Child>, notes_registry: &Path, notes_identity: Option<(u32, String)>) {
@@ -230,9 +313,9 @@ async fn finish_notes(owned: Option<Child>, notes_registry: &Path, notes_identit
 async fn serve_desktop(
   root: PathBuf,
   run_dir: &Path,
-  notes_url: Option<String>,
+  notes_url: sot_web_topcoat::server::NotesUrl,
   mode: LocalMode,
-  config: Option<&Path>,
+  vault: Arc<SetupService>,
 ) -> Result<()> {
   let DesktopSession {
     listener,
@@ -241,9 +324,8 @@ async fn serve_desktop(
   } = DesktopSession::bind(&root, run_dir).await?;
   let address = listener.local_addr()?;
   println!("Local Source of Truth (Vault Search): http://{address}/");
-  let vault = Arc::new(SetupService::new(root, config.map(Path::to_path_buf)));
   let _ = vault.status().await;
-  let server = local_web::serve_on(listener, notes_url, vault, credentials.clone());
+  let server = local_web::serve_on_dynamic(listener, notes_url, vault, credentials.clone());
   let opened_credentials = credentials.clone();
   let opened_path = opened.clone();
   let mark_opened = async move {
@@ -303,13 +385,12 @@ async fn bind_web_listener() -> Result<TcpListener> {
 fn publish_registries(
   registry: &Path,
   notes_registry: &Path,
-  listener: &TcpListener,
+  address: SocketAddr,
   pid: u32,
   app_identity: &str,
   notes_identity: Option<&(u32, String)>,
   url: Option<&str>,
 ) -> Result<()> {
-  let address = listener.local_addr()?;
   let mut record = format!("PID={pid}\nIDENTITY={app_identity}\nURL=http://{address}/\n");
   if let Some((child_pid, child_identity)) = notes_identity {
     let cmd = command(*child_pid).ok_or(Error::CannotReadNotesCommand)?;

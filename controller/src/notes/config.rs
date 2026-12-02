@@ -73,11 +73,14 @@ fn authentication_secret(env_file: &Path, settings: &HashMap<String, String>) ->
   Ok(secret)
 }
 
-pub fn configure(root: &Path, state: &Path, port: u16) -> Result<(PathBuf, HashMap<String, String>)> {
+pub fn configure(root: &Path, vault: &Path, state: &Path, port: u16) -> Result<(PathBuf, HashMap<String, String>)> {
   let root = root
     .canonicalize()
     .map_err(|source| Error::file("could not resolve repository root", root, source))?;
-  let public_dir = public_notes_dir(&root);
+  let vault = vault
+    .canonicalize()
+    .map_err(|source| Error::file("could not resolve vault directory", vault, source))?;
+  let public_dir = vault.join("public");
   let notes = public_dir
     .canonicalize()
     .map_err(|source| Error::file("could not resolve public notes directory", &public_dir, source))?;
@@ -88,7 +91,7 @@ pub fn configure(root: &Path, state: &Path, port: u16) -> Result<(PathBuf, HashM
   let state = state
     .canonicalize()
     .map_err(|source| Error::file("could not resolve notes state directory", state, source))?;
-  if state.starts_with(&root) {
+  if state.starts_with(&root) || state.starts_with(&vault) {
     return Err(Error::NotesStateInsideRepository);
   }
   let plugins = state.join("plugins");
@@ -96,7 +99,7 @@ pub fn configure(root: &Path, state: &Path, port: u16) -> Result<(PathBuf, HashM
   let plugins = plugins
     .canonicalize()
     .map_err(|source| Error::file("could not resolve notes plugins directory", &plugins, source))?;
-  if plugins.starts_with(&root) {
+  if plugins.starts_with(&root) || plugins.starts_with(&vault) {
     return Err(Error::NotesPluginsInsideRepository);
   }
   let env_file = state.join("notediscovery.env");

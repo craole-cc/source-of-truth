@@ -2,6 +2,7 @@
 use sot_configuration::{
   __internal::prelude::*,
   toolchain::Toolchain,
+  vault::select_vault_with_config,
 };
 
 fn run() -> Result<()> {
@@ -11,19 +12,22 @@ fn run() -> Result<()> {
   let toolchain = Toolchain::load(root)?;
   match args().nth(1).as_deref() {
     Some("describe") => println!("{}", toolchain.describe()?),
-    Some("env") => {
-      let vault = root.join(DEFAULT_VAULT_ROOT);
-      let vault = vault
-        .to_str()
-        .ok_or(Error::MissingWorkspaceMetadata("Unicode vault path"))?;
-      let quoted = vault.replace('\'', "'\\''");
-      println!("if [ \"${{SOT_VAULT_ROOT+set}}\" != set ]; then export SOT_VAULT_ROOT='{quoted}'; fi");
+    Some("env") => println!("# Vault selection is resolved at runtime; no environment defaults to export."),
+    Some("vault-root") => {
+      let root = args().nth(2).map_or_else(|| root.to_path_buf(), PathBuf::from);
+      let config = args().nth(3).map(PathBuf::from);
+      let choice = select_vault_with_config(&root, config.as_deref())?;
+      println!("{}", choice.path.display());
     }
     Some("check") => {
       toolchain.check()?;
       println!("Rust toolchain matches {}", toolchain.channel());
     }
-    _ => return Err(Error::Toolchain("usage: toolchain {describe|env|check}".into())),
+    _ => {
+      return Err(Error::Toolchain(
+        "usage: toolchain {describe|env|check|vault-root [root [config]]}".into(),
+      ));
+    }
   }
   Ok(())
 }
@@ -34,7 +38,7 @@ fn run_report() -> Report<()> {
 
 fn main() {
   if let Err(report) = run_report() {
-    error!(report = ?report, "workspace toolchain failed");
+    eprintln!("{report:?}");
     exit(1);
   }
 }

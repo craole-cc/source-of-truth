@@ -201,8 +201,9 @@ rg -F 'vault-commit: handle template moves manually' "${repo}/template-move-outp
 assert_head_is "${before}"
 git reset --hard -q HEAD
 printf 'invalid\n' >library/public/invalid.md
+mkdir -p "${repo}/external/public"
 before=$(git rev-parse HEAD)
-if PRJ_ROOT="${repo}" build/vault-commit.sh >"${repo}/invalid-output"; then
+if PRJ_ROOT="${repo}" SOT_VAULT_ROOT="${repo}/external" build/vault-commit.sh >"${repo}/invalid-output"; then
   printf '%s\n' 'Expected invalid note to block commit' >&2
   exit 1
 fi

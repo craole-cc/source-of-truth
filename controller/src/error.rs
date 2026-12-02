@@ -76,6 +76,8 @@ pub mod definitions {
     MissingNotesUrl,
     #[error("invalid notes URL")]
     InvalidNotesUrl,
+    #[error("the running NoteDiscovery service cannot be verified for the selected vault; stop it before starting SOT")]
+    ExistingNotesVaultMismatch,
     #[error("refusing symlinked notes environment file")]
     SymlinkedNotesEnvironment,
     #[error("public notes directory must not be a symlink")]

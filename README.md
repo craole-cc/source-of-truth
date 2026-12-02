@@ -104,6 +104,10 @@ create a private GitHub or GitLab repository. Hosted setup adds the remote but d
 selected through configuration or `SOT_VAULT_ROOT`. These paths still need baseline acceptance testing, and full
 external-vault support remains a roadmap milestone.
 
+Run `build/validate-vault.sh` to validate the selected vault. It follows the app's configuration and
+`SOT_VAULT_ROOT` precedence; use `--config FILE` for an explicit configuration or `--vault-root PATH` to validate
+a specific directory directly. `build/vault-commit.sh` currently validates and commits this checkout's `library/`.
+
 ## Development
 
 Install Nix with flakes enabled, then run `nix develop`. With direnv installed, run `direnv allow` to load the same
@@ -150,7 +154,8 @@ Runtime and storage details are in
 
 ### Configuration
 
-- `SOT_VAULT_ROOT`: vault location. Source `build/env.sh` to default it to this checkout's `library/`.
+- `SOT_VAULT_ROOT`: vault location override. Without it, configuration selects the vault or defaults to this checkout's
+  `library/`.
 - `PORT`: require a specific port.
 - `SOT_NOTES_URL`: use another notes URL, or set it empty to hide the link.
 - `NOTEDISCOVERY_SRC`, `NOTEDISCOVERY_PYTHON`: NoteDiscovery installation and Python environment. The Nix shell

@@ -27,14 +27,28 @@ pub fn verified_group(reg: &HashMap<String, String>) -> Option<u32> {
   }
   Some(group)
 }
-pub fn existing_notes(path: &Path) -> Option<String> {
+pub fn existing_notes(path: &Path, vault: &Path) -> Result<Option<String>> {
   let reg = read_registry(path);
-  let port = reg.get("PORT")?.parse().ok()?;
-  verified_group(&reg)?;
+  let Some((group, port, url)) =
+    verified_group(&reg).and_then(|group| Some((group, reg.get("PORT")?.parse().ok()?, reg.get("URL")?.clone())))
+  else {
+    return Ok(None);
+  };
   if !is_listening(port) {
-    return None;
+    return Ok(None);
   }
-  Some(reg.get("URL")?.clone())
+  let selected = (|| {
+    let environment = read(format!("/proc/{group}/environ")).ok()?;
+    let notes_dir = environment
+      .split(|byte| *byte == 0)
+      .find_map(|entry| entry.strip_prefix(b"NOTES_DIR="))?;
+    Path::new(std::str::from_utf8(notes_dir).ok()?).canonicalize().ok()
+  })();
+  let expected = vault.canonicalize().ok().map(|path| path.join("public"));
+  if selected.is_none() || selected != expected {
+    return Err(Error::ExistingNotesVaultMismatch);
+  }
+  Ok(Some(url))
 }
 pub fn is_running(path: &Path) -> bool {
   matches(&read_registry(path), "PID", "IDENTITY").is_some()

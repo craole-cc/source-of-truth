@@ -1,26 +1,39 @@
 use crate::__internal::prelude::*;
 
+/// The current notes URL, shared with the process that manages `NoteDiscovery`.
+pub type NotesUrl = Arc<Mutex<Option<String>>>;
+
+async fn current_notes_url(State(notes): State<NotesUrl>, mut request: Request, next: Next) -> Response {
+  let url = notes.lock().ok().and_then(|value| value.clone());
+  request.extensions_mut().insert(url);
+  next.run(request).await
+}
+
 /// Builds the router for the authenticated, local-only browser session.
 ///
 /// This router is separate from [`router`], so the public server never exposes
 /// vault routes or receives a vault service.
-pub(crate) fn local_router(notes_url: Option<String>, vault: Arc<dyn VaultSearch>) -> Router {
+pub(crate) fn local_router(notes_url: NotesUrl, vault: Arc<dyn VaultSearch>) -> Router {
   Router::new()
     .route("/", get(home::local_view))
     .route(home::ROUTE_HOME_STYLESHEET, get(home::home_stylesheet))
     .merge(notes::routes())
     .merge(shared::routes())
     .merge(vault::routes())
-    .layer(Extension(notes_url))
+    .layer(from_fn_with_state(notes_url, current_notes_url))
     .layer(Extension(vault))
 }
 
 pub fn router(notes_url: Option<String>) -> Router {
+  dynamic_router(Arc::new(Mutex::new(notes_url)))
+}
+
+fn dynamic_router(notes_url: NotesUrl) -> Router {
   Router::new()
     .merge(home::routes())
     .merge(notes::routes())
     .merge(shared::routes())
-    .layer(Extension(notes_url))
+    .layer(from_fn_with_state(notes_url, current_notes_url))
 }
 
 /// Starts the Source of Truth web server on the configured port.
@@ -43,11 +56,19 @@ pub async fn serve() -> Result<()> {
 ///
 /// Returns an error if the listener address cannot be read or if serving fails.
 pub async fn serve_on(listener: TcpListener, notes_url: Option<String>) -> Result<()> {
+  serve_on_dynamic(listener, Arc::new(Mutex::new(notes_url))).await
+}
+
+/// Starts the public web server with a dynamically updated notes URL.
+///
+/// # Errors
+/// Returns an error if the listener address cannot be read or serving fails.
+pub async fn serve_on_dynamic(listener: TcpListener, notes_url: NotesUrl) -> Result<()> {
   println!(
     "Public Source of Truth (Notes): http://{}/",
     listener.local_addr().map_err(|source| Error::Serve { source })?
   );
-  axum::serve(listener, router(notes_url))
+  axum::serve(listener, dynamic_router(notes_url))
     .await
     .map_err(|source| Error::Serve { source })?;
   Ok(())

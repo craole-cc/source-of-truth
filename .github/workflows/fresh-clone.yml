@@ -1,0 +1,33 @@
+name: Fresh Clone Checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  fresh-clone:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+      - name: Prepare user systemd manager
+        run: |
+          sudo loginctl enable-linger "$(id -un)"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+      - name: Clone the checked-out commit
+        run: |
+          git clone --no-local "$GITHUB_WORKSPACE" "$RUNNER_TEMP/fresh-clone"
+          git -C "$RUNNER_TEMP/fresh-clone" checkout --detach "$(git rev-parse HEAD)"
+          mkdir -p "$RUNNER_TEMP/fresh-home"
+      - name: Run baseline checks
+        working-directory: ${{ runner.temp }}/fresh-clone
+        env:
+          HOME: ${{ runner.temp }}/fresh-home
+        run: |
+          nix develop --command bash -c 'source build/env.sh && .check'
+          nix develop --command bash -c 'source build/env.sh && .test --all'
+          nix flake check --no-write-lock-file

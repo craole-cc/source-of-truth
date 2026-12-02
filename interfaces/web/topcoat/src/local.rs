@@ -151,6 +151,19 @@ pub async fn serve_on(
   vault: Arc<dyn VaultSearch>,
   credentials: Credentials,
 ) -> Result<()> {
+  serve_on_dynamic(listener, Arc::new(Mutex::new(notes_url)), vault, credentials).await
+}
+
+/// Run the local application with a dynamically updated notes URL.
+///
+/// # Errors
+/// Returns an error if the listener is on the wrong address or serving fails.
+pub async fn serve_on_dynamic(
+  listener: TcpListener,
+  notes_url: crate::server::NotesUrl,
+  vault: Arc<dyn VaultSearch>,
+  credentials: Credentials,
+) -> Result<()> {
   let address = listener.local_addr().map_err(|source| Error::Serve { source })?;
   if address.ip() != credentials.address() {
     return Err(Error::Serve {

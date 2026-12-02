@@ -205,15 +205,19 @@ pub mod vault {
   ///
   /// Returns an error if the configuration cannot be read or the vault cannot be selected or located.
   pub fn resolve_vault_with_config(root: &Path, config_file: Option<&Path>) -> Result<VaultLocation> {
+    locate_vault(&select_vault_with_config(root, config_file)?)
+  }
+
+  /// Selects a vault using the same configuration precedence as the application.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if configuration cannot be read or the selected path is invalid.
+  pub fn select_vault_with_config(root: &Path, config_file: Option<&Path>) -> Result<VaultChoice> {
     let env_dir = var("SOT_VAULT_ROOT").ok();
     let text = read_config(selected_config_path(config_file))?;
     let home = home_dir();
-    locate_vault(&choose_vault(
-      root,
-      env_dir.as_deref(),
-      text.as_deref(),
-      home.as_deref(),
-    )?)
+    choose_vault(root, env_dir.as_deref(), text.as_deref(), home.as_deref())
   }
 
   #[cfg(test)]

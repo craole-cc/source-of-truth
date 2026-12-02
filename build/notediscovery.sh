@@ -27,25 +27,37 @@ case ${1:-} in
   serve_stop notediscovery
   exit 0
   ;;
---restart) serve_stop notediscovery ;;
+--restart) restart=1 ;;
 '') ;;
 *) fail 'usage: notediscovery.sh [--restart | --stop | --help]' ;;
 esac
 [ "$#" -le 1 ] || fail 'too many arguments'
-SERVE_URL=''
-SERVE_PID=''
-# This predicate intentionally returns failure when no managed server is running.
-# shellcheck disable=SC2310
-if serve_running notediscovery; then
-  printf 'already running: %s (pid %s)\n' "${SERVE_URL}" "${SERVE_PID}"
-  exit 0
-fi
-expected_notes_dir="${repo_root}/library/public"
+script_dir=$(CDPATH='' cd "$(dirname "$0")" && pwd -P)
+toolchain_root=$(dirname "${script_dir}")
+selected_root=$(PRJ_ROOT="${toolchain_root}" "${script_dir}/toolchain.sh" vault-root "${repo_root}") || fail 'cannot select vault'
+vault_root=$(CDPATH='' cd "${selected_root}" 2>/dev/null && pwd -P) || fail 'vault directory does not exist'
+expected_notes_dir="${vault_root}/public"
 notes_dir=$(CDPATH='' cd "${expected_notes_dir}" 2>/dev/null && pwd -P) || fail "public notes directory does not exist: ${expected_notes_dir}"
 case "${notes_dir}" in
 "${expected_notes_dir}") ;;
 *) fail "notes directory must resolve exactly to ${expected_notes_dir} (got ${notes_dir})" ;;
 esac
+
+SERVE_URL=''
+SERVE_PID=''
+# This predicate intentionally returns failure when no managed server is running.
+# shellcheck disable=SC2310
+if serve_running notediscovery; then
+  [ -r "/proc/${SERVE_GROUP}/environ" ] || fail 'cannot verify running notes service vault; stop it first'
+  running_notes=$(tr '\000' '\n' <"/proc/${SERVE_GROUP}/environ" | awk 'index($0, "NOTES_DIR=") == 1 { print substr($0, 11); exit }')
+  [ "${running_notes}" = "${notes_dir}" ] || fail 'running notes service uses a different vault; stop it first'
+  if [ "${restart:-0}" = 1 ]; then
+    serve_stop notediscovery
+  else
+    printf 'already running: %s (pid %s)\n' "${SERVE_URL}" "${SERVE_PID}"
+    exit 0
+  fi
+fi
 
 : "${NOTEDISCOVERY_SRC:?NOTEDISCOVERY_SRC must point to the NoteDiscovery source directory (containing backend/, frontend/, themes/, locales/)}"
 notediscovery_src=$(CDPATH='' cd "${NOTEDISCOVERY_SRC}" && pwd -P) || fail "cannot resolve NOTEDISCOVERY_SRC"
@@ -62,6 +74,7 @@ mkdir -p -- "${state_dir}"
 state_dir=$(CDPATH='' cd "${state_dir}" && pwd -P) || fail "cannot resolve SOT_STATE_DIR"
 case "${state_dir}/" in
 "${repo_root}/"*) fail "SOT_STATE_DIR must be outside the repository" ;;
+"${vault_root}/"*) fail "SOT_STATE_DIR must be outside the vault" ;;
 *) ;;
 esac
 chmod 700 "${state_dir}"
@@ -71,6 +84,7 @@ mkdir -p -- "${plugins_dir}"
 plugins_dir=$(CDPATH='' cd "${plugins_dir}" && pwd -P) || fail "cannot resolve plugins directory"
 case "${plugins_dir}/" in
 "${repo_root}/"*) fail "plugins directory must be outside the repository" ;;
+"${vault_root}/"*) fail "plugins directory must be outside the vault" ;;
 *) ;;
 esac
 chmod 700 "${plugins_dir}"

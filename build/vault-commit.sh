@@ -103,7 +103,7 @@ if [ -s "${tmp_dir}/warnings" ]; then
     printf '%s\n' 're-run with --include-moves to commit these'
   fi
 fi
-"${script_dir}/validate-vault.sh"
+"${script_dir}/validate-vault.sh" --vault-root "${PRJ_ROOT}/library"
 
 files="${tmp_dir}/files"
 : >"${files}"
@@ -229,7 +229,7 @@ xargs -0 sh -c '
     if ! cmp -s "$file" "$tmp_dir/note"; then mv "$tmp_dir/note" "$file"; fi
   done
 ' sh <"${files}"
-"${script_dir}/validate-vault.sh"
+"${script_dir}/validate-vault.sh" --vault-root "${PRJ_ROOT}/library"
 if [ -s "${tmp_dir}/add" ]; then
   git add -A --pathspec-from-file="${tmp_dir}/add" --pathspec-file-nul
 fi

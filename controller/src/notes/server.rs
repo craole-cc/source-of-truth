@@ -2,6 +2,7 @@ use crate::__internal::prelude::*;
 
 pub async fn initialize(
   root: &Path,
+  vault: &Path,
   registry: &Path,
   shutdown: impl Future<Output = ()>,
 ) -> Result<Option<(String, Child)>> {
@@ -30,14 +31,14 @@ pub async fn initialize(
       first: DEFAULT_NOTES_PORT,
       last: last_port,
     })?;
-  let (_, environment) = configure_notes(root, &state, port)?;
+  let (_, environment) = configure_notes(root, vault, &state, port)?;
   let python = var_os("NOTEDISCOVERY_PYTHON").unwrap_or_else(|| "python3".into());
   let mut command = TokioCommand::new(python);
   command
     .current_dir(src)
     .envs(environment)
     .env("PORT", port.to_string())
-    .env("NOTES_DIR", public_notes_dir(root))
+    .env("NOTES_DIR", vault.join("public"))
     .stdout(Stdio::inherit())
     .stderr(Stdio::inherit())
     .args([

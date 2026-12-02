@@ -7,6 +7,12 @@ test_base=$(mktemp -d)
 test_root="${test_base}/project with spaces"
 mkdir -p "${test_root}/library/public" "${test_root}/custom-vault/public" "${test_root}/build" "${test_base}/source/backend" "${test_base}/source/frontend" "${test_base}/source/themes" "${test_base}/source/locales" "${test_base}/bin"
 cp "${source_root}/build/serve.sh" "${source_root}/build/notediscovery.sh" "${test_root}/build/"
+cat >"${test_root}/build/toolchain.sh" <<'SH'
+#!/bin/sh
+PRJ_ROOT="${SOT_TEST_SOURCE_ROOT}" exec "${SOT_TEST_SOURCE_ROOT}/build/toolchain.sh" "$@"
+SH
+chmod +x "${test_root}/build/toolchain.sh"
+export SOT_TEST_SOURCE_ROOT="${source_root}"
 git -C "${test_root}" init -q
 git -C "${test_root}" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 mkdir -p "${test_base}/runtime"
@@ -14,6 +20,12 @@ cargo build --locked -p sot-cli >/dev/null
 app="${CARGO_TARGET_DIR:-${source_root}/target}/debug/sot-cli"
 cat >"${test_base}/bin/notes-python" <<'SH'
 #!/bin/sh
+printf '%s\n' "${NOTES_DIR}" >>"${SOT_TEST_NOTES_MARKER}"
+if [ -n "${SOT_TEST_FAIL_NOTES:-}" ]; then
+  printf '%s\n' attempt >>"${SOT_TEST_FAIL_NOTES}"
+  attempts=$(wc -l <"${SOT_TEST_FAIL_NOTES}")
+  [ "${attempts}" -ge 3 ] || exit 1
+fi
 while [ "$#" -gt 0 ]; do
   if [ "$1" = --port ]; then shift; port=$1; break; fi
   shift
@@ -62,6 +74,7 @@ printf "default = 'test'\n[vaults.test]\npath = '%s'\n" "${test_root}/custom-vau
 export XDG_RUNTIME_DIR="${test_base}/runtime" SOT_VAULT_STATE_DIR="${test_base}/vault-state"
 export SOT_AGENT_MIRROR_SCRIPT="${test_base}/mirror-helper.sh" SOT_TEST_MIRROR_MARKER="${test_base}/mirror-started"
 export SOT_TEST_BROWSER_LOG="${test_base}/browser.log" SOT_TEST_COOKIE_JAR="${test_base}/browser-cookies"
+export SOT_TEST_NOTES_MARKER="${test_base}/notes-paths"
 export PATH="${test_base}/bin:${PATH}"
 unset SOT_NOTES_URL
 cleanup() {
@@ -103,6 +116,8 @@ until fd -t f '^session\.env$' "${XDG_RUNTIME_DIR}" >/dev/null 2>&1 &&
 done
 selected_vault=$(head -n 1 "${SOT_TEST_MIRROR_MARKER}")
 [ "${selected_vault}" = "${test_root}/custom-vault" ]
+selected_notes=$(head -n 1 "${SOT_TEST_NOTES_MARKER}")
+[ "${selected_notes}" = "${test_root}/custom-vault/public" ]
 if "${app}" --open --config "${config_file}" >"${test_base}/existing-config.log" 2>&1; then
   printf '%s\n' 'explicit config unexpectedly reused a running app' >&2
   exit 1
@@ -261,6 +276,20 @@ until [ -f "${PRJ_CACHE}/run/notediscovery.env" ]; do
 done
 notes_url=$(awk -F= '$1 == "URL" {print substr($0,5)}' "${PRJ_CACHE}/run/notediscovery.env")
 wait_url "${notes_url}"
+if SOT_CONFIG="${config_file}" PRJ_SCRIPTS="${test_root}/build" sh "${test_root}/build/notediscovery.sh" >"${test_base}/wrong-standalone.log" 2>&1; then
+  printf '%s\n' 'standalone notes unexpectedly reused a different vault' >&2
+  exit 1
+fi
+rg -F 'running notes service uses a different vault' "${test_base}/wrong-standalone.log" >/dev/null
+if "${app}" --config "${config_file}" --open --headless >"${test_base}/wrong-notes.log" 2>&1; then
+  printf '%s\n' 'application unexpectedly reused notes for another vault' >&2
+  exit 1
+fi
+rg -F 'cannot be verified' "${test_base}/wrong-notes.log" >/dev/null || {
+  cat "${test_base}/wrong-notes.log" >&2
+  exit 1
+}
+wait_url "${notes_url}"
 "${app}" >"${test_base}/app.log" 2>&1 &
 first=$!
 wait_url "http://127.0.0.1:${web_port}/"
@@ -278,6 +307,25 @@ curl -fsS "http://127.0.0.1:${web_port}/notes" | rg -F 'src="https://example.org
 wait "${first}" 2>/dev/null || :
 printf '%s\n' 'explicit notes URL wins: passed'
 wait_url "${notes_url}"
+PRJ_SCRIPTS="${test_root}/build" sh "${test_root}/build/notediscovery.sh" --stop
+wait "${notes}" 2>/dev/null || :
+rm -f "${SOT_TEST_NOTES_MARKER}"
+(
+  unset PORT
+  SOT_CONFIG="${config_file}" PRJ_SCRIPTS="${test_root}/build" sh "${test_root}/build/notediscovery.sh"
+) >"${test_base}/notes-config.log" 2>&1 &
+notes=$!
+count=0
+until [ -f "${SOT_TEST_NOTES_MARKER}" ]; do
+  count=$((count + 1))
+  [ "${count}" -lt 150 ] || {
+    cat "${test_base}/notes-config.log" >&2
+    exit 1
+  }
+  sleep 0.1
+done
+selected_notes=$(head -n 1 "${SOT_TEST_NOTES_MARKER}")
+[ "${selected_notes}" = "${test_root}/custom-vault/public" ]
 PRJ_SCRIPTS="${test_root}/build" sh "${test_root}/build/notediscovery.sh" --stop
 wait "${notes}" 2>/dev/null || :
 SOT_NOTES_URL='' "${app}" >"${test_base}/app.log" 2>&1 &
@@ -349,17 +397,20 @@ printf '%s\n' 'stop during notes startup: passed'
 setup_path="${test_base}/new-vault"
 setup_config="${test_base}/setup.toml"
 printf "default = 'new'\n[vaults.new]\npath = '%s'\n" "${setup_path}" >"${setup_config}"
-rm -f "${SOT_TEST_MIRROR_MARKER}" "${SOT_TEST_COOKIE_JAR}"
+rm -f "${SOT_TEST_MIRROR_MARKER}" "${SOT_TEST_COOKIE_JAR}" "${SOT_TEST_NOTES_MARKER}"
 rm -rf "${XDG_RUNTIME_DIR}"
 mkdir -p "${XDG_RUNTIME_DIR}"
-"${app}" --config "${setup_config}" --open --headless >"${test_base}/setup.log" 2>&1 &
+SOT_TEST_FAIL_NOTES="${test_base}/notes-attempts" "${app}" --config "${setup_config}" --open --headless >"${test_base}/setup.log" 2>&1 &
 setup_app=$!
 count=0
 while :; do
   session_file=$(fd -t f '^session\.env$' "${XDG_RUNTIME_DIR}" | head -n 1)
   [ -n "${session_file}" ] && break
   count=$((count + 1))
-  [ "${count}" -lt 150 ] || { cat "${test_base}/setup.log" >&2; exit 1; }
+  [ "${count}" -lt 150 ] || {
+    cat "${test_base}/setup.log" >&2
+    exit 1
+  }
   sleep 0.1
 done
 private_address=$(awk -F= '$1 == "ADDRESS" {print $2; exit}' "${session_file}")
@@ -368,21 +419,41 @@ private_url="http://${private_address}"
 bootstrap=$(curl -fsS -X POST -H "Authorization: Bearer ${private_token}" "${private_url}/_open/issue")
 curl -fsS -c "${SOT_TEST_COOKIE_JAR}" "${bootstrap}" >/dev/null
 curl -fsS -b "${SOT_TEST_COOKIE_JAR}" "${private_url}/vault" | rg -F 'Set up your vault' >/dev/null
+[ ! -e "${SOT_TEST_NOTES_MARKER}" ]
 setup_response=$(curl -s -o "${test_base}/setup-response" -w '%{http_code}' -b "${SOT_TEST_COOKIE_JAR}" \
   -H "Origin: ${private_url}" --data-urlencode 'name=new' --data-urlencode "path=${setup_path}" \
   --data-urlencode 'source=local' "${private_url}/vault/setup")
-[ "${setup_response}" = 303 ] || { cat "${test_base}/setup-response" >&2; exit 1; }
+[ "${setup_response}" = 303 ] || {
+  cat "${test_base}/setup-response" >&2
+  exit 1
+}
 git -C "${setup_path}" rev-parse --verify HEAD >/dev/null
 [ -d "${setup_path}/public" ] && [ -d "${setup_path}/internal" ] && [ -d "${setup_path}/private" ]
 count=0
 until [ -f "${SOT_TEST_MIRROR_MARKER}" ]; do
   count=$((count + 1))
-  [ "${count}" -lt 150 ] || { cat "${test_base}/setup.log" >&2; exit 1; }
+  [ "${count}" -lt 150 ] || {
+    cat "${test_base}/setup.log" >&2
+    exit 1
+  }
   curl -fsS -b "${SOT_TEST_COOKIE_JAR}" "${private_url}/vault" >/dev/null
   sleep 0.1
 done
 selected_vault=$(head -n 1 "${SOT_TEST_MIRROR_MARKER}")
 [ "${selected_vault}" = "${setup_path}" ]
+count=0
+until [ -f "${SOT_TEST_NOTES_MARKER}" ] && curl -fsS -b "${SOT_TEST_COOKIE_JAR}" "${private_url}/notes" >/dev/null; do
+  count=$((count + 1))
+  [ "${count}" -lt 150 ] || {
+    cat "${test_base}/setup.log" >&2
+    exit 1
+  }
+  sleep 0.1
+done
+selected_notes=$(head -n 1 "${SOT_TEST_NOTES_MARKER}")
+[ "${selected_notes}" = "${setup_path}/public" ]
+attempts=$(wc -l <"${test_base}/notes-attempts")
+[ "${attempts}" -eq 3 ]
 "${app}" --stop
 wait "${setup_app}" 2>/dev/null || :
 printf '%s\n' 'browser setup creates and activates a local vault: passed'

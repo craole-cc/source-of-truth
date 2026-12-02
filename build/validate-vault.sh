@@ -1,11 +1,40 @@
 #!/bin/sh
-#DOC Validate the Markdown entry frontmatter in the canonical vault.
+#DOC Validate vault Markdown; use --config FILE or --vault-root PATH to select the vault.
 set -eu
 
 SCRIPT_DIR=$(CDPATH='' cd "$(dirname "$0")" && pwd -P)
 PRJ_ROOT=${PRJ_ROOT:-$(dirname "${SCRIPT_DIR}")}
 : "${PRJ_ROOT:?PRJ_ROOT is not set and could not be resolved}"
 PRJ_ROOT=$(CDPATH='' cd "${PRJ_ROOT}" && pwd -P)
+config_file=
+explicit_root=
+if [ "$#" -gt 0 ]; then
+  if [ "$#" -ne 2 ] || [ -z "$2" ]; then
+    printf 'usage: %s [--config FILE | --vault-root PATH]\n' "$0" >&2
+    exit 2
+  fi
+  case $1 in
+  --config) config_file=$2 ;;
+  --vault-root) explicit_root=$2 ;;
+  *)
+    printf 'usage: %s [--config FILE | --vault-root PATH]\n' "$0" >&2
+    exit 2
+    ;;
+  esac
+fi
+if [ -n "${explicit_root}" ]; then
+  VAULT_ROOT=${explicit_root}
+else
+  # Resolve through the same Rust configuration code as the application.
+  toolchain_root=$(dirname "${SCRIPT_DIR}")
+  vault_project_root=${PRJ_ROOT}
+  if [ -n "${config_file}" ]; then
+    VAULT_ROOT=$(PRJ_ROOT="${toolchain_root}" "${SCRIPT_DIR}/toolchain.sh" vault-root "${vault_project_root}" "${config_file}")
+  else
+    VAULT_ROOT=$(PRJ_ROOT="${toolchain_root}" "${SCRIPT_DIR}/toolchain.sh" vault-root "${vault_project_root}")
+  fi
+fi
+VAULT_ROOT=$(CDPATH='' cd "${VAULT_ROOT}" && pwd -P)
 
 TMP_BASE=${TMPDIR:-/tmp}
 TMP_DIR=${TMP_BASE}/validate-vault.$$
@@ -22,14 +51,14 @@ FILES=${TMP_DIR}/files
 : >"${VIOLATIONS}"
 : >"${IDS}"
 
-find "${PRJ_ROOT}/library" \
-  -type d \( -name .meta -o \( -name _templates -a -path "${PRJ_ROOT}/library/public/*" \) \) -prune -o \
+find "${VAULT_ROOT}" \
+  -type d \( -name .meta -o \( -name _templates -a -path "${VAULT_ROOT}/public/*" \) \) -prune -o \
   -type f -name '*.md' ! -name '.*' -print >"${FILES}"
 
 ENTRY_COUNT=0
 while IFS= read -r file; do
   ENTRY_COUNT=$((ENTRY_COUNT + 1))
-  awk -v path="${file}" -v ids_file="${IDS}" -v prj_root="${PRJ_ROOT}" '
+  awk -v path="${file}" -v ids_file="${IDS}" -v vault_root="${VAULT_ROOT}" '
         function trim(value) {
             sub(/^[[:space:]]+/, "", value)
             sub(/[[:space:]]+$/, "", value)
@@ -169,8 +198,7 @@ while IFS= read -r file; do
             }
             if (present["visibility"]) {
                 visibility = fields["visibility"]
-                rel = path
-                sub("^" prj_root "/library/", "", rel)
+                rel = substr(path, length(vault_root) + (vault_root == "/" ? 1 : 2))
                 first = rel
                 sub("/.*", "", first)
                 if (first == "public" || first == "internal" || first == "private") {

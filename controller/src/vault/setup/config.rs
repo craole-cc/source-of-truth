@@ -88,7 +88,7 @@ pub fn save_vault_config(config_file: Option<&Path>, name: &str, path: &Path) ->
       })?,
     None => DocumentMut::new(),
   };
-  if !document["vaults"].is_table() {
+  if !document.get("vaults").is_some_and(Item::is_table) {
     if document.get("vaults").is_some() {
       return Err(Error::InvalidVaultSetup(
         "the vaults config value must be a table".into(),
@@ -229,6 +229,20 @@ fn write_config_atomically(path: &Path, expected: Option<&[u8]>, contents: &[u8]
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn saves_config_without_a_vaults_table() {
+    let directory = TestDirectory::new();
+    let config = directory.0.join("config.toml");
+    let vault_path = directory.0.join("vault");
+    write(&config, "# Keep this comment.\n").expect("config should be created");
+
+    save_vault_config(Some(&config), "team", &vault_path).expect("vault config should save");
+    let saved = read_to_string(&config).expect("saved config should read");
+    assert!(saved.contains("# Keep this comment."));
+    assert!(saved.contains("[vaults.team]"));
+    assert!(saved.contains(&vault_path.display().to_string()));
+  }
 
   #[test]
   fn merges_config_and_preserves_existing_comments_and_values() {

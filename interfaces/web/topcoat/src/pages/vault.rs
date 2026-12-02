@@ -176,47 +176,73 @@ fn setup_layout<'a>(message: Option<&'a str>, cx: &'a Cx) -> impl View + 'a {
     ROUTE_STYLESHEET,
     "vault-page",
     view! {
-      <div class="vault-shell">
-        <header class="vault-header">
-          <a class="brand vault-brand" href="/" aria-label=(home_content::LABEL)>
-            <span class="brand-mark" aria-hidden="true">"✳"</span>
-            <span>(BRAND)</span>
-          </a>
-          <nav class="header-actions" aria-label="Local navigation">
-            <a href="/">(HOME_LINK)</a>
-          </nav>
-        </header>
-        <main class="vault-main vault-entry">
-          <h1>"Set up your vault"</h1>
-          <p class="vault-description">"Choose a local folder, clone a Git repository, or create a private remote."</p>
-          if let Some(message) = message {
-            <section class="vault-error" role="alert"><p>(message)</p></section>
-          }
-          <form class="vault-setup-form" method="post" action=(SETUP_ROUTE)>
-            <label for="vault-name">"Vault name"</label>
-            <input id="vault-name" name="name" required=(true) maxlength="80" autocomplete="off">
-            <label for="vault-path">"Local folder"</label>
-            <input id="vault-path" name="path" required=(true) autocomplete="off" placeholder="/home/you/knowledge">
-            <label for="vault-source">"Source"</label>
-            <select id="vault-source" name="source">
-              <option value="local">"Start a local Git repository"</option>
-              <option value="clone">"Clone an existing repository"</option>
-              <option value="github">"Create a private GitHub repository"</option>
-              <option value="gitlab">"Create a private GitLab repository"</option>
-            </select>
-            <label for="vault-url">"Existing repository URL (clone)"</label>
-            <input id="vault-url" name="url" type="text" autocomplete="off" placeholder="https://git.example.com/group/vault.git">
-            <label for="vault-owner">"GitHub owner or organization"</label>
-            <input id="vault-owner" name="owner" autocomplete="off">
-            <label for="vault-namespace">"GitLab namespace"</label>
-            <input id="vault-namespace" name="namespace" autocomplete="off">
-            <label for="vault-repository">"Repository name"</label>
-            <input id="vault-repository" name="repository" autocomplete="off">
-            <p class="vault-connect-state">"New GitHub and GitLab repositories are private. Remote creation uses GITHUB_TOKEN or GITLAB_TOKEN from the server environment and does not push your local vault content."</p>
-            <button class="vault-button" type="submit">"Set up vault"</button>
-          </form>
-        </main>
-      </div>
+        <div class="vault-shell">
+            <header class="vault-header">
+                <a class="brand vault-brand" href="/" aria-label=(home_content::LABEL)>
+                    <span class="brand-mark" aria-hidden="true">"✳"</span>
+                    <span>(BRAND)</span>
+                </a>
+                <nav class="header-actions" aria-label="Local navigation">
+                    <a href="/">(HOME_LINK)</a>
+                </nav>
+            </header>
+            <main class="vault-main vault-entry">
+                <h1>"Set up your vault"</h1>
+                <p class="vault-description">
+                    "Choose a local folder, clone a Git repository, or create a private remote."
+                </p>
+                if let Some(message) = message {
+                    <section class="vault-error" role="alert"><p>(message)</p></section>
+                }
+                <form class="vault-setup-form" method="post" action=(SETUP_ROUTE)>
+                    <label for="vault-name">"Vault name"</label>
+                    <input
+                        id="vault-name"
+                        name="name"
+                        required=(true)
+                        maxlength="80"
+                        autocomplete="off"
+                    >
+                    <label for="vault-path">"Local folder"</label>
+                    <input
+                        id="vault-path"
+                        name="path"
+                        required=(true)
+                        autocomplete="off"
+                        placeholder="/home/you/knowledge"
+                    >
+                    <label for="vault-source">"Source"</label>
+                    <select id="vault-source" name="source">
+                        <option value="local">"Start a local Git repository"</option>
+                        <option value="clone">"Clone an existing repository"</option>
+                        <option value="github">
+                            "Create a private GitHub repository"
+                        </option>
+                        <option value="gitlab">
+                            "Create a private GitLab repository"
+                        </option>
+                    </select>
+                    <label for="vault-url">"Existing repository URL (clone)"</label>
+                    <input
+                        id="vault-url"
+                        name="url"
+                        type="text"
+                        autocomplete="off"
+                        placeholder="https://git.example.com/group/vault.git"
+                    >
+                    <label for="vault-owner">"GitHub owner or organization"</label>
+                    <input id="vault-owner" name="owner" autocomplete="off">
+                    <label for="vault-namespace">"GitLab namespace"</label>
+                    <input id="vault-namespace" name="namespace" autocomplete="off">
+                    <label for="vault-repository">"Repository name"</label>
+                    <input id="vault-repository" name="repository" autocomplete="off">
+                    <p class="vault-connect-state">
+                        "New GitHub and GitLab repositories are private. Remote creation uses GITHUB_TOKEN or GITLAB_TOKEN from the server environment and does not push your local vault content."
+                    </p>
+                    <button class="vault-button" type="submit">"Set up vault"</button>
+                </form>
+            </main>
+        </div>
     },
   )
 }
@@ -1034,73 +1060,73 @@ fn editor_content<'a>(cx: &'a Cx, content: &EditorContent<'a>) -> impl View + 'a
     notes_available,
   } = *content;
   view! {
-      <div class="vault-shell">
-          <header class="vault-header">
-              <a class="brand vault-brand" href="/" aria-label=(home_content::LABEL)>
-                  <span class="brand-mark" aria-hidden="true">"✳"</span>
-                  <span>(BRAND)</span>
-              </a>
-              <nav class="header-actions" aria-label="Local navigation">
-                  <a href="/">(HOME_LINK)</a>
-                  if notes_available {
-                      <a href="/notes">(NOTES_LINK)</a>
-                  }
-              </nav>
-          </header>
-          <main class="vault-main vault-entry">
-              <a class="vault-back" href=(back_link(search_query))>
-                  "← "
-                  (BACK_TO_RESULTS)
-              </a>
-              <p class="vault-kicker">"LOCAL EDITOR"</p>
-              if let Some(title) = title {
-                  <h1>(title)</h1>
-              } else {
-                  <h1>"Edit vault entry"</h1>
-              }
-              if let Some(path) = path {
-                  <p class="vault-entry-path">(path)</p>
-              }
-              <p class="vault-description">
-                  "Edit the Markdown body. Frontmatter and visibility settings are preserved."
-              </p>
-              if let Some(error) = error {
-                  <section class="vault-error" role="alert">
-                      <h2>"Changes were not saved"</h2>
-                      <p>(error)</p>
-                      if let Some(path) = path {
-                          <a
-                              class="vault-reload-link"
-                              href=(edit_link(path, search_query))
-                          >
-                              "Discard this draft and load the latest version"
-                          </a>
-                      }
-                  </section>
-              }
-              if let (Some(path), Some(body), Some(revision)) = (path, body, revision) {
-                  <form class="vault-editor-form" method="post" action=(ENTRY_ROUTE)>
-                      <input type="hidden" name="path" value=(path)>
-                      <input type="hidden" name="q" value=(search_query)>
-                      <input type="hidden" name="revision" value=(revision)>
-                      <label for="vault-body">"Markdown body"</label>
-                      <textarea id="vault-body" name="body" rows="24" spellcheck="false">
-                          "\n"
-                          (body)
-                      </textarea>
-                      <div class="vault-editor-actions">
-                          <a class="vault-cancel" href=(entry_link(path, search_query))>
-                              "Cancel"
-                          </a>
-                          <button class="vault-button" type="submit">
-                              "Save changes"
-                          </button>
-                      </div>
-                  </form>
-              }
-          </main>
-      </div>
-  }
+    <div class="vault-shell">
+        <header class="vault-header">
+            <a class="brand vault-brand" href="/" aria-label=(home_content::LABEL)>
+                <span class="brand-mark" aria-hidden="true">"✳"</span>
+                <span>(BRAND)</span>
+            </a>
+            <nav class="header-actions" aria-label="Local navigation">
+                <a href="/">(HOME_LINK)</a>
+                if notes_available {
+                    <a href="/notes">(NOTES_LINK)</a>
+                }
+            </nav>
+        </header>
+        <main class="vault-main vault-entry">
+            <a class="vault-back" href=(back_link(search_query))>
+                "← "
+                (BACK_TO_RESULTS)
+            </a>
+            <p class="vault-kicker">"LOCAL EDITOR"</p>
+            if let Some(title) = title {
+                <h1>(title)</h1>
+            } else {
+                <h1>"Edit vault entry"</h1>
+            }
+            if let Some(path) = path {
+                <p class="vault-entry-path">(path)</p>
+            }
+            <p class="vault-description">
+                "Edit the Markdown body. Frontmatter and visibility settings are preserved."
+            </p>
+            if let Some(error) = error {
+                <section class="vault-error" role="alert">
+                    <h2>"Changes were not saved"</h2>
+                    <p>(error)</p>
+                    if let Some(path) = path {
+                        <a
+                            class="vault-reload-link"
+                            href=(edit_link(path, search_query))
+                        >
+                            "Discard this draft and load the latest version"
+                        </a>
+                    }
+                </section>
+            }
+            if let (Some(path), Some(body), Some(revision)) = (path, body, revision) {
+                <form class="vault-editor-form" method="post" action=(ENTRY_ROUTE)>
+                    <input type="hidden" name="path" value=(path)>
+                    <input type="hidden" name="q" value=(search_query)>
+                    <input type="hidden" name="revision" value=(revision)>
+                    <label for="vault-body">"Markdown body"</label>
+                    <textarea id="vault-body" name="body" rows="24" spellcheck="false">
+                        "\n"
+                        (body)
+                    </textarea>
+                    <div class="vault-editor-actions">
+                        <a class="vault-cancel" href=(entry_link(path, search_query))>
+                            "Cancel"
+                        </a>
+                        <button class="vault-button" type="submit">
+                            "Save changes"
+                        </button>
+                    </div>
+                </form>
+            }
+        </main>
+    </div>
+}
 }
 
 const fn search_waiting(status: &VaultStatus) -> bool {
@@ -1109,21 +1135,21 @@ const fn search_waiting(status: &VaultStatus) -> bool {
 
 fn index_controls<'a>(status: &'a VaultStatus, cx: &'a Cx) -> Child<'a> {
   Child::new(view! {
-      (status_view(status, cx))
-      if status.ready || matches!(status.phase, VaultPhase::Failed) {
-          <form class="vault-refresh" method="post" action=(ROUTE)>
-              if status.ready {
-                  <span>(status_caption(status, cx))</span>
-              }
-              <button
-                  type="submit"
-                  disabled=(matches!(status.phase, VaultPhase::Refreshing))
-              >
-                  (refresh_label(status.ready))
-              </button>
-          </form>
-      }
-  })
+    (status_view(status, cx))
+    if status.ready || matches!(status.phase, VaultPhase::Failed) {
+        <form class="vault-refresh" method="post" action=(ROUTE)>
+            if status.ready {
+                <span>(status_caption(status, cx))</span>
+            }
+            <button
+                type="submit"
+                disabled=(matches!(status.phase, VaultPhase::Refreshing))
+            >
+                (refresh_label(status.ready))
+            </button>
+        </form>
+    }
+})
 }
 
 fn status_view<'a>(status: &'a VaultStatus, cx: &'a Cx) -> Child<'a> {

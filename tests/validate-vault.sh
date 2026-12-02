@@ -1,9 +1,12 @@
 #!/bin/sh
 #DOC Verify template directories are skipped only inside the public vault and placement rule.
 set -eu
+unset SOT_VAULT_ROOT SOT_CONFIG
 
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT HUP INT TERM
+SOT_CONFIG_HOME="${root}/config"
+export SOT_CONFIG_HOME
 
 # Helper to create a valid entry
 write_entry() {
@@ -115,5 +118,42 @@ mkdir -p "${case7}/library/internal"
 write_entry "${case7}/library/internal/no-type-dir.md" "internal" "fact"
 PRJ_ROOT="${case7}" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
 printf '%s\n' 'entry with no type subdirectory: passed'
+
+# 8. an explicitly selected external vault is validated instead of the sample vault
+case8="${root}/case8"
+mkdir -p "${case8}/library/public" "${case8}/external.vault/public"
+printf 'invalid external entry\n' >"${case8}/external.vault/public/invalid.md"
+if PRJ_ROOT="${case8}" SOT_VAULT_ROOT="${case8}/external.vault" "$(dirname "$0")/../build/validate-vault.sh" >"${case8}/result"; then
+  printf '%s\n' 'Expected a violation in the selected external vault' >&2
+  exit 1
+fi
+rg -F 'external.vault/public/invalid.md' "${case8}/result"
+write_entry "${case8}/external.vault/public/invalid.md" "public" "fact"
+PRJ_ROOT="${case8}" SOT_VAULT_ROOT="${case8}/external.vault" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
+printf '%s\n' 'selected external vault: passed'
+
+printf "default = 'external'\n[vaults.external]\npath = '%s'\n" "${case8}/external.vault" >"${root}/config.toml"
+printf 'invalid external entry\n' >"${case8}/external.vault/public/invalid.md"
+if PRJ_ROOT="${case8}" SOT_CONFIG="${root}/config.toml" "$(dirname "$0")/../build/validate-vault.sh" >"${case8}/config-result"; then
+  printf '%s\n' 'Expected a violation in the configured external vault' >&2
+  exit 1
+fi
+rg -F 'external.vault/public/invalid.md' "${case8}/config-result"
+if PRJ_ROOT="${case8}" "$(dirname "$0")/../build/validate-vault.sh" --config "${root}/config.toml" >"${case8}/explicit-result"; then
+  printf '%s\n' 'Expected a violation in the explicitly configured vault' >&2
+  exit 1
+fi
+rg -F 'external.vault/public/invalid.md' "${case8}/explicit-result"
+if PRJ_ROOT="${case8}" "$(dirname "$0")/../build/validate-vault.sh" --config "${root}/missing.toml" >"${case8}/missing-result" 2>&1; then
+  printf '%s\n' 'Expected a missing explicit config to fail' >&2
+  exit 1
+fi
+rg -F 'could not read the vault config' "${case8}/missing-result"
+if PRJ_ROOT="${case8}" SOT_VAULT_ROOT="${case8}/external.vault" SOT_CONFIG="${root}/missing.toml" "$(dirname "$0")/../build/validate-vault.sh" >"${case8}/env-missing-result" 2>&1; then
+  printf '%s\n' 'Expected a missing config to fail even with SOT_VAULT_ROOT' >&2
+  exit 1
+fi
+rg -F 'could not read the vault config' "${case8}/env-missing-result"
+printf '%s\n' 'configured external vault: passed'
 
 printf '%s\n' 'all placement tests passed'
