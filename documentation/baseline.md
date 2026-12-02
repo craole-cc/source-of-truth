@@ -220,3 +220,28 @@ created with mode `700` before each app launch:
 
 These checks do not cover an unsafe parent directory owned by another user, every possible stale-path race, refresh
 while clients are actively querying, or the named client acceptance matrix.
+
+### Isolated Client And Container Availability
+
+With the disposable broker running against the same synthetic vault, Pi and Hermes were configured using separate
+fixture-only homes, then tested without touching their normal user configurations:
+
+- `PI_CODING_AGENT_DIR=<trial>/pi pi mcp list --json`, using the packaged Pi 1.6.0 executable directly, reported the
+  fixture server connected with exactly `bm_search` and `bm_read`. The normal `pi` wrapper names personal environment
+  files, so it was not used for this isolated run.
+- `HERMES_HOME=<trial>/hermes hermes mcp test sot-fixture` returned exit 0, connected to the fixture launcher, and
+  discovered the same two tools.
+- `CODEX_HOME=<trial>/codex codex mcp list` returned exit 0 and listed the configured fixture server as enabled. This
+  command did not establish a live connection or call a tool. Codex also warned that it would not create helper binaries
+  inside a temporary directory.
+
+The commands ran with a separate `HOME` and otherwise cleared environment apart from the required executable path and
+client configuration variables. They verify Pi and Hermes discovery, not model-backed calls, search/read in those
+clients, or refresh in those clients. VS Code was available but was not exercised. Codex, Pi, Hermes and VS Code
+search/read acceptance remains open; direct broker requests do not substitute for it.
+
+`podman info --format '{{.Host.Security.Rootless}}'` failed with `newuidmap` reporting `Operation not permitted`;
+repeating it with a disposable home and runtime directory and the `vfs` storage driver returned exit 125 with the same
+failure. `unshare --user --map-root-user sh -c 'id -u'` succeeded and printed `0`, but this alone is not a clean machine
+or a full container test. No `qemu-system-x86_64`, `virsh`, or `virt-install` executable was found on PATH. No fresh VM
+or container installation was performed.
