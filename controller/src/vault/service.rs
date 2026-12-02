@@ -61,9 +61,16 @@ struct State {
   status: VaultStatus,
   launcher: Option<PathBuf>,
   launcher_validated: bool,
-  work_running: bool,
+  work: RefreshWork,
   initial_started: bool,
   recent_search: Option<IndexedSearch>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RefreshWork {
+  Idle,
+  Running,
+  Pending,
 }
 
 struct IndexedSearch {
@@ -181,7 +188,7 @@ impl VaultService {
         },
         launcher: restored.map(|(launcher, _)| launcher),
         launcher_validated: false,
-        work_running: false,
+        work: RefreshWork::Idle,
         initial_started: false,
         recent_search: None,
       })),
@@ -210,10 +217,16 @@ impl VaultService {
         state.status.last_error = Some(error.clone());
         return Ok(());
       }
-      if state.work_running || (initial && state.initial_started) {
+      if state.work != RefreshWork::Idle {
+        if !initial {
+          state.work = RefreshWork::Pending;
+        }
         return Ok(());
       }
-      state.work_running = true;
+      if initial && state.initial_started {
+        return Ok(());
+      }
+      state.work = RefreshWork::Running;
       state.initial_started = true;
       state.status.phase = if state.launcher.is_some() {
         VaultPhase::Refreshing
@@ -225,13 +238,23 @@ impl VaultService {
     }
     let service = self.clone();
     tokio::spawn(async move {
-      let outcome = service.prepare_snapshot(initial).await;
-      let _ = tokio::task::spawn_blocking(move || service.finish_refresh(outcome)).await;
+      let mut first = initial;
+      loop {
+        let outcome = service.prepare_snapshot(first).await;
+        let next = service.clone();
+        if !tokio::task::spawn_blocking(move || next.finish_refresh(outcome))
+          .await
+          .unwrap_or(false)
+        {
+          break;
+        }
+        first = false;
+      }
     });
     Ok(())
   }
 
-  fn finish_refresh(&self, outcome: StdResult<Prepared, String>) {
+  fn finish_refresh(&self, outcome: StdResult<Prepared, String>) -> bool {
     let outcome = outcome.and_then(|prepared| self.install_snapshot(prepared, true));
     if let Ok(mut state) = self.state.lock() {
       if let Err(error) = outcome {
@@ -239,8 +262,19 @@ impl VaultService {
         state.status.ready = state.launcher_validated;
         state.status.last_error = Some(error);
       }
-      state.work_running = false;
+      if state.work == RefreshWork::Pending {
+        state.work = RefreshWork::Running;
+        state.status.phase = if state.launcher_validated {
+          VaultPhase::Refreshing
+        } else {
+          VaultPhase::SettingUp
+        };
+        state.status.last_error = None;
+        return true;
+      }
+      state.work = RefreshWork::Idle;
     }
+    false
   }
 
   fn install_snapshot(&self, prepared: Prepared, finished: bool) -> StdResult<(), String> {
@@ -257,7 +291,7 @@ impl VaultService {
     let retired = active.replace(session);
     state.launcher = Some(launcher.clone());
     state.launcher_validated = true;
-    state.status.phase = if finished {
+    state.status.phase = if finished && state.work != RefreshWork::Pending {
       VaultPhase::Ready
     } else {
       VaultPhase::Refreshing
@@ -740,4 +774,59 @@ async fn connect_snapshot(launcher: PathBuf) -> StdResult<McpSession, String> {
   })
   .await
   .map_err(|error| format!("Vault readiness check failed: {error}"))?
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn explicit_refresh_during_preparation_runs_again_after_the_current_attempt() {
+    let root = PathBuf::from("/nonexistent-sot-refresh-test");
+    let state = State {
+      status: VaultStatus {
+        phase: VaultPhase::SettingUp,
+        ready: false,
+        last_error: None,
+        source_commit: None,
+      },
+      launcher: None,
+      launcher_validated: false,
+      work: RefreshWork::Running,
+      initial_started: true,
+      recent_search: None,
+    };
+    let service = VaultService {
+      state: Arc::new(Mutex::new(state)),
+      vault: VaultLocation::fallback(&root),
+      root,
+      state_dir: PathBuf::new(),
+      helper: PathBuf::new(),
+      basic_memory: OsString::new(),
+      model_cache_seed: None,
+      startup_error: None,
+      broker_error: None,
+      session: Arc::new(Mutex::new(None)),
+      edit_lock: Arc::new(Mutex::new(())),
+      _state_lock: None,
+      _broker: None,
+      broker_client: None,
+    };
+
+    service.schedule_refresh(true).expect("status polling is allowed");
+    assert!(service.state.lock().unwrap().work == RefreshWork::Running);
+    service.schedule_refresh(false).expect("manual refresh is queued");
+    service.schedule_refresh(false).expect("multiple requests coalesce");
+    assert!(service.finish_refresh(Err("first attempt failed".into())));
+    {
+      let state = service.state.lock().unwrap();
+      assert!(state.work == RefreshWork::Running);
+      assert!(state.status.last_error.is_none());
+      drop(state);
+    }
+    assert!(!service.finish_refresh(Err("retry failed".into())));
+    let state = service.state.lock().unwrap();
+    assert!(state.work == RefreshWork::Idle);
+    assert_eq!(state.status.last_error.as_deref(), Some("retry failed"));
+  }
 }
