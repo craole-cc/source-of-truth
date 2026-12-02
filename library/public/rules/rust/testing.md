@@ -12,7 +12,7 @@ tags: [rust, rules]
 scope: {languages: [rust]}
 summary: Test behavior by concern with isolated fixtures.
 always: false
-version: 1
+version: 2
 ---
 
 The `tasks/` reference crate lives outside this repo.
@@ -26,6 +26,9 @@ Test public behavior and failure guarantees: round trips, duplicate protection,
 malformed records, deterministic listing, and concurrent publication. Keep small
 unit tests beside private helpers when appropriate. Never use personal records
 or the owner's actual store as automated fixtures.
+
+For a new operation, include tests for its meaningful success and failure behavior. Run them in the declared project
+environment and report failures; generating code without tests does not establish its behavior.
 
 Define each test target's shared imports as `pub mod prelude` in its `main.rs`: re-export `common::*`, the crate's
 public `prelude`, and the `std` items the tests share. Every file in the target, `common.rs` included, begins with

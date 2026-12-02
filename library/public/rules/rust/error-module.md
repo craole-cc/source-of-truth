@@ -12,7 +12,7 @@ tags: [rust, rules]
 scope: {languages: [rust]}
 summary: Use one contextual error module per crate.
 always: false
-version: 1
+version: 2
 ---
 
 Give each crate its own `Error` and `Result` types in `error.rs`. Define `Report<T>` beside them in each crate; use
@@ -22,6 +22,9 @@ Include useful context in error variants and preserve the underlying source when
 crate root.
 
 Each crate has `error.rs` exporting exactly `Result`, `Error`, and `Report` (thiserror and miette).
+Keep implementation modules and helper preludes private to the crate. Resolve re-exports from their actual module:
+inside a nested module, `self` refers to that nested module, not its parent. Check the intended public API and compile
+the crate before reporting it complete.
 
 Each crate has one public error enum. Name it for what the crate operates on:
 internally `Error`, exported as `TaskError`, `BotError` and so on.

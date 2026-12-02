@@ -313,3 +313,26 @@ passed on commit `1a3aec1`. This result applies to that commit; it does not esta
 
 The owner explicitly deferred the real GitLab provider test. GitLab repository creation, separate push, and full
 end-to-end acceptance remain unverified.
+
+## Rules Delivery And Agent Acceptance
+
+An isolated clone at `c7a6f1b` ran a real broker against the sample vault. `bm_search` found the Rust error rule, and
+`bm_read` returned the Rust core, error-module, and macro entries. A separate Codex agent fetched the core and ten
+applicable entries through the broker before creating a disposable Rust crate. Basic Memory normalized the returned
+YAML frontmatter; this test does not show that the broker delivers source bytes unchanged.
+
+The zero-correction acceptance test **failed**. Independent `cargo check --offline` in the project's Nix environment
+reported Rust error `E0432`: the generated `src/error.rs` referred to `self::core` from inside `prelude`, where `core`
+is a sibling rather than a child module. The generated error module also exposed additional public items beyond the
+specified `Error`, `Result`, and `Report`, and the crate contained no tests. No generated code was corrected during
+review.
+
+The agent ran `cargo fmt`, which changed its initial two-space indentation to the default four spaces. The disposable
+crate did not contain the repository's `.rustfmt.toml`, even though the agent had read the formatting rule. This is a
+fixture or delivery gap and does not show that the agent ignored a provided formatter configuration. The agent's own
+build attempts also encountered DNS and linker-environment failures; the later Nix check established the separate
+source compilation error above.
+
+The coordinator should make the intended formatter configuration available in the acceptance fixture, address rule
+delivery and enforcement gaps, then repeat the independent crate test and count corrections. Verify stable broker
+output and measure the token budget separately; successful rule retrieval alone does not satisfy either gate.

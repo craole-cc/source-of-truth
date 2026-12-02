@@ -16,3 +16,7 @@ constraints for their scopes; use them alongside the user's instructions and the
 Read rule text as published; do not rewrite it for delivery. Follow `documentation/agent-access.md` for broker setup
 and `documentation/schema.md` for entry semantics. Nix has one owner-provided seed rule. The Nix and shell guides are
 otherwise empty; do not infer additional owner rules from them.
+
+Before reporting code complete, run the applicable build, behavior tests, and formatting checks in the declared
+environment. Confirm that the intended formatter configuration applies, including when working in a throwaway crate;
+report any check that could not run or failed.
