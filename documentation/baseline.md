@@ -254,8 +254,9 @@ After a separate vault commit and broker refresh, a new isolated Codex process s
 `public/unique-refresh.md` successfully. This did not test one Codex session remaining open across the refresh.
 
 Pi 1.6.0, using a local Ollama `qwen3:4b-instruct` model and isolated configuration, called `bm_search` and `bm_read`
-for the original synthetic note. Both calls succeeded and returned its content. Pi refresh acceptance was not
-established. These runs did not change the normal client configurations or use personal vault entries.
+for the original synthetic note. Both calls succeeded and returned its content. A separate isolated Pi process also
+searched for and read a newly committed synthetic note after a broker refresh. This did not test a Pi session held open
+across refresh. These runs did not change the normal client configurations or use personal vault entries.
 
 On 2026-12-02, the owner tested VS Code Copilot against the `source-of-truth` MCP server. The supplied screenshot
 shows `bm_search` returning a matching vault entry and `bm_read` returning that entry. This verifies search and read
