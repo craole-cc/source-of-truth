@@ -18,6 +18,7 @@ services; an isolated user systemd manager was unavailable.
 | `nix develop --command bash -c 'source build/env.sh && .test --all'` | Failed, exit 1. Environment, serve, validator, vault-commit, and watch shell suites passed; `tests/web-service.sh` failed to initialize the user systemd manager (`Failed to lookup RuntimeDirectory path`). Rust workspace tests passed. |
 | `nix develop --command bash -c 'nix flake check'` | Failed, exit 1, in the treefmt formatting derivation. Its reported diff includes `tests/serve.sh`. |
 | `nix develop --command cargo build --locked -p sot-cli` | Passed. |
+| `nix develop --command bash -c 'source build/env.sh && sh tests/serve.sh'` | Passed. This suite uses fake NoteDiscovery and mirror components. |
 
 The workspace tests included setup provider mocks, local Git setup, clone, broker reconnection, and web setup form
 mapping. These are unit tests, not acceptance against real providers, browsers, or agent clients.
@@ -37,7 +38,7 @@ reproduced, not merely found in source or an older report.
 | 2: Claude Code, Codex, Hermes, Pi and Cursor connections | Unverifiable | No actual client was connected during this isolated audit. Earlier documentation is historical evidence only. |
 | 2: concurrent writes in one disposable MCP session | Unverifiable | No Basic Memory concurrent write test was run in this audit. |
 | 2: Linux mirror state outside library | Unverifiable | `build/agent-mirror.sh` configures separate mirror and process state, but its full live workflow was not rerun. |
-| 3: pinned NoteDiscovery and application integration | Unverifiable | `flake.lock` pins `v0.36.0` and the application integration is present; the live UI and mount were not exercised. |
+| 3: pinned NoteDiscovery and application integration | Verified | `flake.lock` pins `v0.36.0`; live headless app startup logged NoteDiscovery serving the clone’s `library/public/`. External-vault mounting failed as described below. |
 | 3: shortcuts, shell suites, outside-Nix docs | Failed | Five shell suites passed, but `tests/web-service.sh` failed without a user systemd manager. `.web` and `.watch` exist and `documentation/notediscovery.md` documents outside-Nix use. |
 | 3: Markdown round trip and stale hash 409 | Unverifiable | No live HTTP round trip or stale-hash request was run in this audit. |
 | 3: browser create, edit, save, validate; authentication | Unverifiable | Authentication is documented; browser acceptance was not run. |
@@ -53,9 +54,8 @@ complete onboarding.
 
 With a config initialized to `[vaults]`, the real CLI local path completed and saved its configuration. The Git log
 showed `Initialize vault`, and the three visibility directories existed. A second CLI run cloned that local repository
-and saved its own config; its `origin` pointed at the source. Neither run exercised the browser setup flow, broker read,
-NoteDiscovery public view, or restart. The web flow and existing-vault selection were not attempted in this audit;
-no attempt was made to establish whether they were blocked. These paths remain acceptance work.
+and saved its own config; its `origin` pointed at the source. Broker reads and the full restart acceptance remain
+unverified. The HTTP and existing-vault follow-up below does not establish browser interaction acceptance.
 
 To test the external-vault validator assumption, a synthetic invalid Markdown file was placed under the disposable
 local vault. From the fresh clone, `PRJ_ROOT=<clone> SOT_VAULT_ROOT=<local-vault> sh build/validate-vault.sh` returned
@@ -84,6 +84,32 @@ host `PATH`, `USER`, and Nix experimental features, as described above.
 Replace `<trial>` and `<clone>` with absolute paths in these commands. The temporary paths, configs and vaults are
 fixtures; do not use a personal vault for this reproduction.
 
+### Live Web And Existing-Vault Follow-Up
+
+A separate headless app run used a fresh temporary `HOME`, `PRJ_CACHE`, `SOT_STATE_DIR`, `SOT_VAULT_STATE_DIR`, and
+`XDG_RUNTIME_DIR`, with `SOT_VAULT_ROOT` unset. An explicit TOML config selected a missing external vault. The app was
+started with `nix develop --command ./target/debug/sot-cli --config <config> --open --headless`. The session file under
+the temporary runtime directory supplied the private address and session token. Using the same authenticated HTTP
+bootstrap as `tests/serve.sh` (`POST /_open/issue`, then a cookie jar), `GET /vault` displayed the setup form. A
+`POST /vault/setup` with `name=web`, the external path, `source=local`, and the matching `Origin` returned HTTP 303;
+`git -C <vault> log -1` showed `Initialize vault`, and the three visibility directories existed. The subsequent
+`GET /vault` returned HTTP 200 while the index was preparing. This exercised real HTTP handlers, not an interactive
+browser. The fresh-clone `tests/serve.sh` also passed its local web setup and configured-vault checks, using fake
+NoteDiscovery and mirror components.
+
+A further run with an explicit config selecting an existing external Git vault did not show the setup form. A synthetic
+uncommitted note in that vault was returned by the web working-copy fallback using
+`GET /vault?q=invalid+synthetic+note`. The vault index reported that Basic Memory could not be found in the isolated
+home; therefore no indexed read or broker search/read was demonstrated. The launcher existed. Sending newline-delimited
+JSON-RPC `tools/list` and a `tools/call` for `bm_write` through that launcher listed exactly `bm_search` and `bm_read`,
+then rejected the write. `stat` on the live broker socket reported mode `600` and the audit user's UID. It was not
+exercised from the four clients.
+
+The Nix-provided NoteDiscovery did start in both real app runs, but its log identified the clone's `library/public` as
+its notes directory, rather than the selected external vault's `public`. This does not meet the external-vault public
+view criterion. The app was stopped after each run; persistence across restart of a working index and public view was
+not tested.
+
 GitHub and GitLab were not run: both create real remote repositories and require explicit owner approval. A future run
 needs the provider account or namespace, an agreed throwaway repository name, a token authorized to create a private
 repository there, and separate Git push authentication. Verify minimum provider permissions at the time of the run.
@@ -96,12 +122,13 @@ complete audit of all external HTTP, Git, or logging behavior. No real tokens we
 
 `controller/src/vault/broker.rs` declares only `bm_search` and `bm_read`, rejects other tool calls, and sets the socket
 mode to `0600`. The workspace tests passed broker tests including read-tool project pinning and stdio reconnection after
-restart. These are implementation and unit-test evidence, not a live security or client acceptance test.
+restart. A live launcher test also listed those two tools, rejected `bm_write`, and showed socket mode `600` with the
+audit user as owner, as described above. This is not a complete security or client acceptance test.
 
-Codex, Pi, Hermes, and VS Code were not connected to this isolated broker. Search/read, a synthetic committed note
-appearing after refresh, concurrent clients, startup while preparing the mirror, actual socket permissions and unsafe
-socket path behavior remain to be verified in the running system. `documentation/agent-access.md` contains client
-configuration and lifecycle material, but its completeness against the current broker has not been accepted.
+Codex, Pi, Hermes, and VS Code were not connected to this isolated broker. Indexed search/read, a synthetic committed
+note appearing after refresh, concurrent clients, startup while preparing the mirror, and unsafe socket path behavior
+remain to be verified in the running system. `documentation/agent-access.md` contains client configuration and lifecycle
+material, but its completeness against the current broker has not been accepted.
 
 ## Literal Library Assumptions
 
@@ -118,9 +145,9 @@ before changing it: a default or fixture is not necessarily an external-vault bu
 ## Remaining Acceptance Work
 
 The owner and coordinator need to resolve or explicitly schedule the observed setup panic, Clippy error, formatting
-failure, external-vault validation gap, and systemd test prerequisite. Rerun all Phase 4 checks from a fresh clone,
-including a fresh VM or container. Complete both CLI and web acceptance for local, clone and existing-vault paths,
-then obtain explicit authorization and credentials for each hosted provider. Complete the live broker and four-client
-matrix, Phase 3 collaborator and development-browser items, and the client lifecycle documentation review. No
-`.github` workflow directory was present in this checkout; the fresh-clone CI gate remains open. Update the roadmap's
-Known-Good State only after the phase gates pass.
+failure, external-vault validation and NoteDiscovery mount gaps, missing isolated Basic Memory, and systemd test
+prerequisite. Rerun all Phase 4 checks from a fresh clone, including a fresh VM or container. Complete both CLI and web
+acceptance for local, clone and existing-vault paths, then obtain explicit authorization and credentials for each hosted
+provider. Complete the live broker and four-client matrix, Phase 3 collaborator and development-browser items, and the
+client lifecycle documentation review. No `.github` workflow directory was present in this checkout; the fresh-clone CI
+gate remains open. Update the roadmap's Known-Good State only after the phase gates pass.
