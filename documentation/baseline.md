@@ -259,8 +259,10 @@ searched for and read a newly committed synthetic note after a broker refresh. T
 across refresh. These runs did not change the normal client configurations or use personal vault entries.
 
 On 2026-12-02, the owner tested VS Code Copilot against the `source-of-truth` MCP server. The supplied screenshot
-shows `bm_search` returning a matching vault entry and `bm_read` returning that entry. This verifies search and read
-through the owner's VS Code client. A synthetic note after refresh was not tested in that client.
+shows `bm_search` returning a matching vault entry and `bm_read` returning that entry. A later screenshot shows both
+calls returning a newly committed synthetic note after SOT was restarted and its new index became ready. Before the
+restart the broker returned no match; the reason its older snapshot had not been refreshed was not established. This
+does not establish refresh in a running app without restarting it.
 
 An isolated harness using Hermes 0.23.0's MCP client implementation connected to the broker and called `bm_search`
 and `bm_read` successfully on a synthetic note. A separate model-driven Hermes chat produced no response or tool calls
