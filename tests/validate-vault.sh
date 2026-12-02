@@ -51,6 +51,34 @@ fi
 rg -F 'public/memory/_templates/entry.md' "${case1}/nested-result"
 printf '%s\n' 'validator template exemption: passed'
 
+# Hidden Markdown in public directories must still satisfy visibility checks.
+hidden_case="${root}/hidden"
+write_entry "${hidden_case}/library/public/memory/.private.md" "private" "fact"
+write_entry "${hidden_case}/library/public/memory/.meta/entry.md" "internal" "fact"
+if PRJ_ROOT="${hidden_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${hidden_case}/result"; then
+  printf '%s\n' 'Expected visibility violations in hidden public paths' >&2
+  exit 1
+fi
+rg -F 'public/memory/.private.md: visibility:' "${hidden_case}/result"
+rg -F 'public/memory/.meta/entry.md: visibility:' "${hidden_case}/result"
+printf '%s\n' 'hidden public entries: passed'
+
+# Public interfaces must not resolve symlinks into another visibility level.
+link_case="${root}/links"
+write_entry "${link_case}/library/private/memory/secret.md" "private" "fact"
+mkdir -p "${link_case}/library/public/memory" "${link_case}/library/public/_templates"
+ln -s "${link_case}/library/private/memory/secret.md" "${link_case}/library/public/memory/link.md"
+ln -s "${link_case}/library/private/memory" "${link_case}/library/public/memory/linked-dir"
+ln -s "${link_case}/library/private/memory/secret.md" "${link_case}/library/public/_templates/link.md"
+if PRJ_ROOT="${link_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${link_case}/result"; then
+  printf '%s\n' 'Expected public symlinks to be rejected' >&2
+  exit 1
+fi
+rg -F 'public/memory/link.md: visibility: symlinks are not allowed in public/' "${link_case}/result"
+rg -F 'public/memory/linked-dir: visibility: symlinks are not allowed in public/' "${link_case}/result"
+rg -F 'public/_templates/link.md: visibility: symlinks are not allowed in public/' "${link_case}/result"
+printf '%s\n' 'public symlinks: passed'
+
 # 2. matching directory passes: internal/facts with visibility: internal
 case2="${root}/case2"
 mkdir -p "${case2}/library/internal/memory/facts"

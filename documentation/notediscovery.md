@@ -97,7 +97,7 @@ The creation dialog has one name field: the name is both the title and filename.
 `library/public/memory/` may therefore contain spaces and capitals; the slug convention applies to entries created by
 agents and tools.
 
-The validator skips `_templates/` directories under `library/public/`; generated notes are validated normally. To review
+The validator skips `library/public/_templates/`; generated notes are validated normally. To review
 and commit changes, run `.vault-commit --dry-run`, then `.vault-commit`. The helper validates the
 whole vault first, previews rumdl fixes on the changed notes, updates their `modified` dates, validates again, and
 commits only those notes. The dry run lists notes rumdl would reformat. The helper stops if rumdl would change content

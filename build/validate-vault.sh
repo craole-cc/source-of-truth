@@ -51,9 +51,17 @@ FILES=${TMP_DIR}/files
 : >"${VIOLATIONS}"
 : >"${IDS}"
 
+# Public interfaces mount the whole tree. Refuse links rather than trusting
+# consumers to enforce the same visibility boundary when resolving targets.
+if [ -d "${VAULT_ROOT}/public" ]; then
+  find "${VAULT_ROOT}/public" -type l -print | while IFS= read -r link; do
+    printf '%s: visibility: symlinks are not allowed in public/\n' "${link}"
+  done >>"${VIOLATIONS}"
+fi
+
 find "${VAULT_ROOT}" \
-  -type d \( -name .meta -o -path "${VAULT_ROOT}/public/_templates" \) -prune -o \
-  -type f -name '*.md' ! -name '.*' -print >"${FILES}"
+  -type d \( -path "${VAULT_ROOT}/.meta" -o -path "${VAULT_ROOT}/public/_templates" \) -prune -o \
+  -type f -name '*.md' -print >"${FILES}"
 
 ENTRY_COUNT=0
 while IFS= read -r file; do
