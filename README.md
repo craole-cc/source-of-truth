@@ -77,7 +77,7 @@ source-of-truth/          # repository root: tooling, docs, scripts
 └── macros/               # shared Rust macros
 ```
 
-Planned vault layout (Phase 5): visibility first, then area.
+Vault layout: visibility first, then area. Rules are supported; skills are reserved for a later phase.
 
 ```text
 <vault>/
@@ -95,7 +95,8 @@ Planned vault layout (Phase 5): visibility first, then area.
 1. Clone this repository.
 2. Enter the development shell (see [Development](#development)).
 3. Run `.web` and open the app. Vault Search prepares a snapshot of the committed vault in the background.
-4. Add or edit notes from templates in `library/public/_templates/`, then commit with `build/vault-commit.sh`.
+4. Add or edit notes under `library/public/memory/` using templates in `library/public/_templates/`, then commit with
+   `build/vault-commit.sh`.
 5. Connect agent tools using [Agent Access](documentation/agent-access.md).
 
 Guided setup in the terminal and the missing-vault web flow can initialize a local Git vault, clone a repository, or

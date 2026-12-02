@@ -9,16 +9,17 @@ provides their history.
 
 ## Entry Types
 
-The Phase 1 set is closed. Adding a type requires editing this document.
+Adding a type requires editing this document and the validator.
 
 | Type | Definition | Typical directory |
 |------|------------|-------------------|
-| `fact` | A recorded assertion about the world. | `<visibility>/facts/` |
-| `preference` | A recorded choice or preferred way of working. | `<visibility>/preferences/` |
-| `decision` | A choice made with its context and rationale. | `<visibility>/decisions/` |
-| `project` | A body of work tracked as a project. | `<visibility>/projects/` |
-| `person` | A record about a person. | `<visibility>/people/` |
-| `procedure` | Steps for carrying out a task. | `<visibility>/procedures/` |
+| `fact` | A recorded assertion about the world. | `<visibility>/memory/facts/` |
+| `preference` | A recorded choice or preferred way of working. | `<visibility>/memory/preferences/` |
+| `decision` | A choice made with its context and rationale. | `<visibility>/memory/decisions/` |
+| `project` | A body of work tracked as a project. | `<visibility>/memory/projects/` |
+| `person` | A record about a person. | `<visibility>/memory/people/` |
+| `procedure` | Steps for carrying out a task. | `<visibility>/memory/procedures/` |
+| `rule` | A standing constraint for a defined scope. | `<visibility>/rules/` |
 
 ## Required Frontmatter Fields
 
@@ -28,7 +29,7 @@ Every entry has YAML frontmatter. Dates use `YYYY-MM-DD`; timestamps use RFC
 | Field | Type | Required | Allowed values and meaning |
 |-------|------|----------|----------------------------|
 | `id` | string | Yes | A stable `type-slug` identifier (for example, `decision-use-markdown`), lowercase and hyphen-separated; unique across the entire vault. |
-| `type` | string | Yes | One of the six entry types above. |
+| `type` | string | Yes | One of the seven entry types above. |
 | `title` | string | Yes | Human-readable title. |
 | `created` | date | Yes | Date the entry was created. |
 | `modified` | date | Yes | Date the entry was last changed. |
@@ -42,6 +43,14 @@ Every entry has YAML frontmatter. Dates use `YYYY-MM-DD`; timestamps use RFC
 | `expires` | date | No | Date after which the entry expires. |
 | `confidence` | number | No | Inclusive range 0-1; used for agent-inferred entries. |
 | `published` | array of mappings | No | Publication records; each contains `target` (string), `url` (URL string), `published_at` (RFC 3339 timestamp), and `source_version` (full 40-character Git commit hash at publish time). |
+
+## Rule Fields
+
+Rules require a non-empty one-line `summary`, a `scope` mapping, and a positive integer `version`. The scope may
+contain `languages`, `paths`, and `tasks` lists. The optional `always` boolean defaults to false, and `enforced_by`
+may list existing mechanical checks. Rules live under `<visibility>/rules/`; memory entries live under
+`<visibility>/memory/`. The current frontmatter validator checks required fields, basic scalar forms, and placement;
+it does not fully validate nested YAML structures or detect every secret. Never put secrets in entries.
 
 ## Visibility
 
@@ -59,9 +68,9 @@ access accordingly. See [Agent Access](agent-access.md).
 
 Repository access equals full visibility. The layout is `library/{public,internal,private}/`. The first path component
 under `library/` must equal the entry's `visibility` value. An entry with `visibility: public` must be under
-`library/public/`, and vice versa. The validator enforces this placement rule: top-level directory equals visibility.
-NoteDiscovery mounts `library/public/` only, so a mismatch could expose non-public content or hide public content
-from the web UI.
+`library/public/`, and vice versa. The validator enforces this placement rule: top-level directory equals visibility,
+and entries use the appropriate area. NoteDiscovery mounts `library/public/` only, so a mismatch could expose non-public
+content or hide public content from the web UI.
 
 ### Operations
 

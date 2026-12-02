@@ -32,8 +32,8 @@ EOF
 
 # 1. validator template exemption: _templates under public/ skipped, _templates under internal/ NOT skipped
 case1="${root}/case1"
-mkdir -p "${case1}/library/public/folder/_templates/nested" "${case1}/library/internal/_templates"
-printf 'invalid template\n' >"${case1}/library/public/folder/_templates/nested/template.md"
+mkdir -p "${case1}/library/public/_templates/nested" "${case1}/library/internal/_templates"
+printf 'invalid template\n' >"${case1}/library/public/_templates/nested/template.md"
 PRJ_ROOT="${case1}" "$(dirname "$0")/../build/validate-vault.sh"
 printf 'invalid entry\n' >"${case1}/library/internal/_templates/entry.md"
 if PRJ_ROOT="${case1}" "$(dirname "$0")/../build/validate-vault.sh" >"${case1}/result"; then
@@ -42,19 +42,26 @@ if PRJ_ROOT="${case1}" "$(dirname "$0")/../build/validate-vault.sh" >"${case1}/r
 fi
 rg -F 'frontmatter: file must begin with --- on the first line' "${case1}/result"
 rg -F 'entry.md' "${case1}/result"
+mkdir -p "${case1}/library/public/memory/_templates"
+printf 'invalid entry\n' >"${case1}/library/public/memory/_templates/entry.md"
+if PRJ_ROOT="${case1}" "$(dirname "$0")/../build/validate-vault.sh" >"${case1}/nested-result"; then
+  printf '%s\n' 'Expected a violation for a nested templates directory' >&2
+  exit 1
+fi
+rg -F 'public/memory/_templates/entry.md' "${case1}/nested-result"
 printf '%s\n' 'validator template exemption: passed'
 
 # 2. matching directory passes: internal/facts with visibility: internal
 case2="${root}/case2"
-mkdir -p "${case2}/library/internal/facts"
-write_entry "${case2}/library/internal/facts/matching.md" "internal" "fact"
+mkdir -p "${case2}/library/internal/memory/facts"
+write_entry "${case2}/library/internal/memory/facts/matching.md" "internal" "fact"
 PRJ_ROOT="${case2}" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
 printf '%s\n' 'matching directory: passed'
 
 # 3. public entry in internal/ fails
 case3="${root}/case3"
-mkdir -p "${case3}/library/internal/facts"
-write_entry "${case3}/library/internal/facts/public-in-internal.md" "public" "fact"
+mkdir -p "${case3}/library/internal/memory/facts"
+write_entry "${case3}/library/internal/memory/facts/public-in-internal.md" "public" "fact"
 if PRJ_ROOT="${case3}" "$(dirname "$0")/../build/validate-vault.sh" >"${case3}/result" 2>&1; then
   printf '%s\n' 'Expected violation for public entry in internal/' >&2
   exit 1
@@ -65,8 +72,8 @@ printf '%s\n' 'public entry in internal: passed'
 
 # 4. internal entry in public/ fails
 case4="${root}/case4"
-mkdir -p "${case4}/library/public/facts"
-write_entry "${case4}/library/public/facts/internal-in-public.md" "internal" "fact"
+mkdir -p "${case4}/library/public/memory/facts"
+write_entry "${case4}/library/public/memory/facts/internal-in-public.md" "internal" "fact"
 if PRJ_ROOT="${case4}" "$(dirname "$0")/../build/validate-vault.sh" >"${case4}/result" 2>&1; then
   printf '%s\n' 'Expected violation for internal entry in public/' >&2
   exit 1
@@ -77,8 +84,8 @@ printf '%s\n' 'internal entry in public: passed'
 
 # 5. private entry in internal/ fails
 case5="${root}/case5"
-mkdir -p "${case5}/library/internal/facts"
-write_entry "${case5}/library/internal/facts/private-in-internal.md" "private" "fact"
+mkdir -p "${case5}/library/internal/memory/facts"
+write_entry "${case5}/library/internal/memory/facts/private-in-internal.md" "private" "fact"
 if PRJ_ROOT="${case5}" "$(dirname "$0")/../build/validate-vault.sh" >"${case5}/result" 2>&1; then
   printf '%s\n' 'Expected violation for private entry in internal/' >&2
   exit 1
@@ -112,38 +119,41 @@ rg -F 'stray.md' "${case6}/result"
 rg -F 'file is not under library/public/, library/internal/, or library/private/' "${case6}/result"
 printf '%s\n' 'stray file at library root: passed'
 
-# 7. entry with no type subdirectory passes (type directories are not checked)
+# 7. entry directly under visibility is rejected
 case7="${root}/case7"
 mkdir -p "${case7}/library/internal"
 write_entry "${case7}/library/internal/no-type-dir.md" "internal" "fact"
-PRJ_ROOT="${case7}" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
-printf '%s\n' 'entry with no type subdirectory: passed'
+if PRJ_ROOT="${case7}" "$(dirname "$0")/../build/validate-vault.sh" >"${case7}/result"; then
+  printf '%s\n' 'Expected a placement violation' >&2
+  exit 1
+fi
+rg -F 'placement: entry must be under internal/memory/' "${case7}/result"
 
 # 8. an explicitly selected external vault is validated instead of the sample vault
 case8="${root}/case8"
-mkdir -p "${case8}/library/public" "${case8}/external.vault/public"
-printf 'invalid external entry\n' >"${case8}/external.vault/public/invalid.md"
+mkdir -p "${case8}/library/public" "${case8}/external.vault/public/memory"
+printf 'invalid external entry\n' >"${case8}/external.vault/public/memory/invalid.md"
 if PRJ_ROOT="${case8}" SOT_VAULT_ROOT="${case8}/external.vault" "$(dirname "$0")/../build/validate-vault.sh" >"${case8}/result"; then
   printf '%s\n' 'Expected a violation in the selected external vault' >&2
   exit 1
 fi
-rg -F 'external.vault/public/invalid.md' "${case8}/result"
-write_entry "${case8}/external.vault/public/invalid.md" "public" "fact"
+rg -F 'external.vault/public/memory/invalid.md' "${case8}/result"
+write_entry "${case8}/external.vault/public/memory/invalid.md" "public" "fact"
 PRJ_ROOT="${case8}" SOT_VAULT_ROOT="${case8}/external.vault" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
 printf '%s\n' 'selected external vault: passed'
 
 printf "default = 'external'\n[vaults.external]\npath = '%s'\n" "${case8}/external.vault" >"${root}/config.toml"
-printf 'invalid external entry\n' >"${case8}/external.vault/public/invalid.md"
+printf 'invalid external entry\n' >"${case8}/external.vault/public/memory/invalid.md"
 if PRJ_ROOT="${case8}" SOT_CONFIG="${root}/config.toml" "$(dirname "$0")/../build/validate-vault.sh" >"${case8}/config-result"; then
   printf '%s\n' 'Expected a violation in the configured external vault' >&2
   exit 1
 fi
-rg -F 'external.vault/public/invalid.md' "${case8}/config-result"
+rg -F 'external.vault/public/memory/invalid.md' "${case8}/config-result"
 if PRJ_ROOT="${case8}" "$(dirname "$0")/../build/validate-vault.sh" --config "${root}/config.toml" >"${case8}/explicit-result"; then
   printf '%s\n' 'Expected a violation in the explicitly configured vault' >&2
   exit 1
 fi
-rg -F 'external.vault/public/invalid.md' "${case8}/explicit-result"
+rg -F 'external.vault/public/memory/invalid.md' "${case8}/explicit-result"
 if PRJ_ROOT="${case8}" "$(dirname "$0")/../build/validate-vault.sh" --config "${root}/missing.toml" >"${case8}/missing-result" 2>&1; then
   printf '%s\n' 'Expected a missing explicit config to fail' >&2
   exit 1
@@ -155,5 +165,63 @@ if PRJ_ROOT="${case8}" SOT_VAULT_ROOT="${case8}/external.vault" SOT_CONFIG="${ro
 fi
 rg -F 'could not read the vault config' "${case8}/env-missing-result"
 printf '%s\n' 'configured external vault: passed'
+
+case9="${root}/case9"
+mkdir -p "${case9}/library/public/rules/rust"
+write_entry "${case9}/library/public/rules/rust/example.md" "public" "rule"
+python3 - "${case9}/library/public/rules/rust/example.md" <<'PY'
+import sys
+from pathlib import Path
+path = Path(sys.argv[1])
+text = path.read_text().replace('tags: [test]', 'tags: [test]\nscope: {languages: [rust]}\nsummary: Prefer readable code\nalways: false\nversion: 1')
+path.write_text(text)
+PY
+PRJ_ROOT="${case9}" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
+cp "${case9}/library/public/rules/rust/example.md" "${case9}/valid-rule"
+for invalid_scope in 'scope:' 'scope: {garbage}' 'scope: {languages: rust}' 'scope: {unknown: [rust]}' 'scope: {languages: [rust],}'; do
+  awk -v replacement="${invalid_scope}" '/^scope:/ { print replacement; next } { print }' "${case9}/valid-rule" >"${case9}/library/public/rules/rust/example.md"
+  if PRJ_ROOT="${case9}" "$(dirname "$0")/../build/validate-vault.sh" >"${case9}/result"; then
+    printf 'Expected invalid scope to fail: %s\n' "${invalid_scope}" >&2
+    exit 1
+  fi
+  rg -F 'scope: rule requires a mapping' "${case9}/result"
+done
+awk '/^scope:/ { print "scope:"; print "  languages:"; print "    - rust"; print "    - nix"; print "  paths: [controller/*]"; next } { print }' "${case9}/valid-rule" >"${case9}/library/public/rules/rust/example.md"
+PRJ_ROOT="${case9}" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
+awk '/^scope:/ { print "scope:"; print "  languages: rust"; next } { print }' "${case9}/valid-rule" >"${case9}/library/public/rules/rust/example.md"
+if PRJ_ROOT="${case9}" "$(dirname "$0")/../build/validate-vault.sh" >"${case9}/result"; then
+  printf '%s\n' 'Expected non-list nested scope to fail' >&2
+  exit 1
+fi
+rg -F 'scope: rule requires a mapping' "${case9}/result"
+awk '/^scope:/ { print; print "enforced_by: clippy"; next } { print }' "${case9}/valid-rule" >"${case9}/library/public/rules/rust/example.md"
+if PRJ_ROOT="${case9}" "$(dirname "$0")/../build/validate-vault.sh" >"${case9}/result"; then
+  printf '%s\n' 'Expected non-list enforced_by to fail' >&2
+  exit 1
+fi
+rg -F 'enforced_by: must be a list of tool names' "${case9}/result"
+cp "${case9}/valid-rule" "${case9}/library/public/rules/rust/example.md"
+sed -i '/^summary:/d' "${case9}/library/public/rules/rust/example.md"
+if PRJ_ROOT="${case9}" "$(dirname "$0")/../build/validate-vault.sh" >"${case9}/result"; then
+  printf '%s\n' 'Expected a missing rule summary violation' >&2
+  exit 1
+fi
+rg -F 'summary: rule requires a non-empty single-line summary' "${case9}/result"
+mkdir -p "${case9}/library/public/memory"
+mv "${case9}/library/public/rules/rust/example.md" "${case9}/library/public/memory/example.md"
+if PRJ_ROOT="${case9}" "$(dirname "$0")/../build/validate-vault.sh" >"${case9}/result"; then
+  printf '%s\n' 'Expected a rule placement violation' >&2
+  exit 1
+fi
+rg -F 'placement: entry must be under public/rules/' "${case9}/result"
+
+case10="${root}/case10"
+write_entry "${case10}/library/internal/memory/secret.md" "internal" "fact"
+printf '%s%s\n' 'ghp_' 'ABCDEFGHIJKLMNOPQRSTUVWX' >>"${case10}/library/internal/memory/secret.md"
+if PRJ_ROOT="${case10}" "$(dirname "$0")/../build/validate-vault.sh" >"${case10}/result"; then
+  printf '%s\n' 'Expected a potential secret violation' >&2
+  exit 1
+fi
+rg -F 'secrets: possible private key or provider token' "${case10}/result"
 
 printf '%s\n' 'all placement tests passed'

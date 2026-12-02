@@ -191,7 +191,20 @@ fn ensure_initial_commit(path: &Path) -> Result<()> {
 
 fn scaffold_vault(path: &Path) -> Result<Vec<PathBuf>> {
   let mut markers = Vec::new();
-  for directory in ["public", "internal", "private"] {
+  for directory in [
+    "public",
+    "internal",
+    "private",
+    "public/memory",
+    "public/rules",
+    "public/skills",
+    "internal/memory",
+    "internal/rules",
+    "internal/skills",
+    "private/memory",
+    "private/rules",
+    "private/skills",
+  ] {
     let folder = path.join(directory);
     create_dir_all(&folder)
       .map_err(|error| Error::file("could not create vault visibility directory", &folder, error))?;
@@ -258,6 +271,11 @@ mod tests {
     assert!(committed.contains("public/.gitkeep"));
     assert!(committed.contains("internal/.gitkeep"));
     assert!(committed.contains("private/.gitkeep"));
+    for visibility in ["public", "internal", "private"] {
+      for area in ["memory", "rules", "skills"] {
+        assert!(committed.contains(&format!("{visibility}/{area}/.gitkeep")));
+      }
+    }
     assert_eq!(
       String::from_utf8_lossy(&git_output(&vault, &["status", "--porcelain"]).stdout),
       ""

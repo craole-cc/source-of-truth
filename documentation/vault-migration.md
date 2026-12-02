@@ -1,0 +1,31 @@
+# Migrate an Existing Vault
+
+The rules layout places entries under a visibility and an area. Existing external vaults are not migrated by SOT.
+Their owner must review and move their contents before validating them with the new schema.
+
+1. Back up the vault, including untracked files, and check `git status` in its Git repository. Record its current
+   commit. Resolve or separately preserve existing changes before starting; a Git commit does not include untracked
+   files.
+2. Within each of `public/`, `internal/`, and `private/`, create `memory/`, `rules/`, and `skills/`. Keep each entry
+   in its existing visibility: moving a private or internal entry into `public/` exposes it to public interfaces.
+3. Move the six existing type directories (`facts`, `preferences`, `decisions`, `projects`, `people`, and `procedures`)
+   and any other memory entries into that visibility's `memory/` directory. For example, move
+   `internal/facts/example.md` to `internal/memory/facts/example.md`. Review conflicts rather than overwriting files;
+   use `git mv` for tracked files and preserve untracked entries explicitly.
+4. Keep public templates under `public/_templates/`; they are not memory entries and should not be moved into
+   `memory/`. Review any other templates, attachments, links, or integrations that refer to the old paths. Update
+   references where needed, preserving their visibility and checking that no private content enters `public/`.
+5. From the SOT checkout inside `nix develop`, validate the external vault using its absolute path:
+
+   ```sh
+   sh build/validate-vault.sh --vault-root /absolute/path/to/vault
+   ```
+
+   Resolve reported errors, review `git diff` and `git status` in the vault repository, and commit the intended
+   changes there. The validator checks placement and basic frontmatter; it is not a complete secrets scanner.
+6. Refresh the SOT index after the vault commit. Check a known entry through the broker and the public view through
+   NoteDiscovery. A moved note's path can change its Basic Memory identifier; update consumers that use explicit paths.
+
+The SOT `build/vault-commit.sh` helper currently operates on the app checkout's `library/public/`, not an external
+vault. Review and commit an external vault using its own Git repository. Push it only when you intend to publish its
+contents to that remote.

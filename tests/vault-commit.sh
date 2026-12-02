@@ -9,14 +9,14 @@ assert_head_is() {
   [ "${current_head}" = "$1" ]
 }
 source_dir=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
-mkdir -p "${repo}/build" "${repo}/library/public"
+mkdir -p "${repo}/build" "${repo}/library/public/memory"
 cp "${source_dir}/build/validate-vault.sh" "${source_dir}/build/vault-commit.sh" "${repo}/build/"
 cp "${source_dir}/.rumdl.toml" "${repo}/"
 cd "${repo}"
 git init -q
 git config user.name 'Vault test'
 git config user.email 'vault-test@example.invalid'
-cat >library/public/note.md <<'NOTE'
+cat >library/public/memory/note.md <<'NOTE'
 ---
 id: fact-vault-test
 type: fact
@@ -32,20 +32,20 @@ tags: []
 
 Original.
 NOTE
-sed 's/fact-vault-test/fact-independent/' library/public/note.md >library/public/independent.md
+sed 's/fact-vault-test/fact-independent/' library/public/memory/note.md >library/public/memory/independent.md
 printf 'before\n' >unrelated.txt
 git add .
 git commit -qm 'Initial test state'
-printf 'changed   \n\n| Item | Value |\n| --- | --- |\n| A | B |\n' >>library/public/note.md
-sed 's/fact-vault-test/fact-vault-test-new/' library/public/note.md >'library/public/Decision Test.md'
+printf 'changed   \n\n| Item | Value |\n| --- | --- |\n| A | B |\n' >>library/public/memory/note.md
+sed 's/fact-vault-test/fact-vault-test-new/' library/public/memory/note.md >'library/public/memory/Decision Test.md'
 printf 'unrelated staged\n' >>unrelated.txt
 git add unrelated.txt
 before=$(git rev-parse HEAD)
 PRJ_ROOT="${repo}" build/vault-commit.sh --dry-run >"${repo}/dry-run-output"
-rg -F 'vault-commit: would reformat library/public/Decision Test.md' "${repo}/dry-run-output"
-rg -q 'changed   $' 'library/public/Decision Test.md'
+rg -F 'vault-commit: would reformat library/public/memory/Decision Test.md' "${repo}/dry-run-output"
+rg -q 'changed   $' 'library/public/memory/Decision Test.md'
 assert_head_is "${before}"
-rg -q '^modified: 2020-01-01$' library/public/note.md
+rg -q '^modified: 2020-01-01$' library/public/memory/note.md
 mkdir -p "${repo}/fake-bin"
 cat >"${repo}/fake-bin/rumdl" <<'FAKE'
 #!/bin/sh
@@ -58,17 +58,17 @@ if PATH="${repo}/fake-bin:${PATH}" PRJ_ROOT="${repo}" build/vault-commit.sh >"${
 fi
 rg -F 'rumdl would change content beyond whitespace or table alignment' "${repo}/unsafe-output"
 assert_head_is "${before}"
-rg -q 'changed   $' 'library/public/Decision Test.md'
+rg -q 'changed   $' 'library/public/memory/Decision Test.md'
 PRJ_ROOT="${repo}" build/vault-commit.sh
-git show HEAD:library/public/note.md | rg -F "modified: ${today}"
-git cat-file -e 'HEAD:library/public/Decision Test.md'
-git show 'HEAD:library/public/Decision Test.md' | rg -q '^changed$'
+git show HEAD:library/public/memory/note.md | rg -F "modified: ${today}"
+git cat-file -e 'HEAD:library/public/memory/Decision Test.md'
+git show 'HEAD:library/public/memory/Decision Test.md' | rg -q '^changed$'
 committed_unrelated=$(git show HEAD:unrelated.txt) || exit 1
 [ "${committed_unrelated}" = 'before' ]
 git diff --cached --quiet -- unrelated.txt && exit 1
-git mv 'library/public/Decision Test.md' 'library/public/Renamed Note.md'
-rm library/public/note.md
-sed 's/fact-vault-test-new/fact-vault-test-untracked/' 'library/public/Renamed Note.md' >'library/public/New Note.md'
+git mv 'library/public/memory/Decision Test.md' 'library/public/memory/Renamed Note.md'
+rm library/public/memory/note.md
+sed 's/fact-vault-test-new/fact-vault-test-untracked/' 'library/public/memory/Renamed Note.md' >'library/public/memory/New Note.md'
 git status --porcelain=v1 -z -- library/public >"${repo}/status-before"
 before=$(git rev-parse HEAD)
 for mode in --dry-run normal; do
@@ -79,51 +79,51 @@ for mode in --dry-run normal; do
   fi
   rg -F 'not committed: deleted/renamed, handle manually:' "${repo}/warning-output"
   rg -Fx 're-run with --include-moves to commit these' "${repo}/warning-output"
-  rg -F 'library/public/Decision Test.md' "${repo}/warning-output"
-  rg -F 'library/public/Renamed Note.md' "${repo}/warning-output"
-  rg -F 'library/public/note.md' "${repo}/warning-output"
-  rg -F 'skipping untracked note while deletions or renames exist: library/public/New Note.md' "${repo}/warning-output"
+  rg -F 'library/public/memory/Decision Test.md' "${repo}/warning-output"
+  rg -F 'library/public/memory/Renamed Note.md' "${repo}/warning-output"
+  rg -F 'library/public/memory/note.md' "${repo}/warning-output"
+  rg -F 'skipping untracked note while deletions or renames exist: library/public/memory/New Note.md' "${repo}/warning-output"
   git status --porcelain=v1 -z -- library/public >"${repo}/status-after"
   cmp "${repo}/status-before" "${repo}/status-after"
   assert_head_is "${before}"
 done
-printf '\nIndependent change.\n' >>library/public/independent.md
+printf '\nIndependent change.\n' >>library/public/memory/independent.md
 PRJ_ROOT="${repo}" build/vault-commit.sh >"${repo}/independent-output"
 rg -F 'not committed: deleted/renamed, handle manually:' "${repo}/independent-output"
 git status --porcelain=v1 -z -- library/public >"${repo}/status-after"
 cmp "${repo}/status-before" "${repo}/status-after"
-git show HEAD:library/public/independent.md | rg -F 'Independent change.'
+git show HEAD:library/public/memory/independent.md | rg -F 'Independent change.'
 git reset --hard -q HEAD
-rm 'library/public/New Note.md'
-mv 'library/public/Decision Test.md' 'library/public/Unstaged Rename.md'
+rm 'library/public/memory/New Note.md'
+mv 'library/public/memory/Decision Test.md' 'library/public/memory/Unstaged Rename.md'
 git status --porcelain=v1 -z -- library/public >"${repo}/status-before"
 before=$(git rev-parse HEAD)
 PRJ_ROOT="${repo}" build/vault-commit.sh >"${repo}/unstaged-output"
-rg -F 'library/public/Decision Test.md' "${repo}/unstaged-output"
-rg -F 'skipping untracked note while deletions or renames exist: library/public/Unstaged Rename.md' "${repo}/unstaged-output"
+rg -F 'library/public/memory/Decision Test.md' "${repo}/unstaged-output"
+rg -F 'skipping untracked note while deletions or renames exist: library/public/memory/Unstaged Rename.md' "${repo}/unstaged-output"
 git status --porcelain=v1 -z -- library/public >"${repo}/status-after"
 cmp "${repo}/status-before" "${repo}/status-after"
 assert_head_is "${before}"
-mv 'library/public/Unstaged Rename.md' 'library/public/Decision Test.md'
-sed 's/^modified: .*/modified: 2001-01-01/' 'library/public/Decision Test.md' >"${repo}/old-note"
-cp "${repo}/old-note" 'library/public/Decision Test.md'
-git add -- 'library/public/Decision Test.md'
-git commit --only -qm 'Prepare old modification date' -- 'library/public/Decision Test.md'
-cp 'library/public/Decision Test.md' "${repo}/pure-rename-before"
-mv 'library/public/Decision Test.md' 'library/public/UI Renamed.md'
-rm library/public/note.md
-sed 's/fact-independent/fact-new-opt-in/' library/public/independent.md >'library/public/New Note.md'
+mv 'library/public/memory/Unstaged Rename.md' 'library/public/memory/Decision Test.md'
+sed 's/^modified: .*/modified: 2001-01-01/' 'library/public/memory/Decision Test.md' >"${repo}/old-note"
+cp "${repo}/old-note" 'library/public/memory/Decision Test.md'
+git add -- 'library/public/memory/Decision Test.md'
+git commit --only -qm 'Prepare old modification date' -- 'library/public/memory/Decision Test.md'
+cp 'library/public/memory/Decision Test.md' "${repo}/pure-rename-before"
+mv 'library/public/memory/Decision Test.md' 'library/public/memory/UI Renamed.md'
+rm library/public/memory/note.md
+sed 's/fact-independent/fact-new-opt-in/' library/public/memory/independent.md >'library/public/memory/New Note.md'
 printf 'staged outside public\n' >>unrelated.txt
 git add unrelated.txt
 git status --porcelain=v1 -z -- library/public >"${repo}/include-before"
 before=$(git rev-parse HEAD)
 PRJ_ROOT="${repo}" build/vault-commit.sh --include-moves --dry-run >"${repo}/include-dry"
-rg -F 'library/public/Decision Test.md' "${repo}/include-dry"
-rg -F 'library/public/UI Renamed.md' "${repo}/include-dry"
-rg -F 'library/public/note.md' "${repo}/include-dry"
-rg -F 'library/public/New Note.md' "${repo}/include-dry"
-printf '%s\n' '  library/public/Decision Test.md' '  library/public/UI Renamed.md' \
-  '  library/public/note.md' '  library/public/New Note.md' | sort >"${repo}/expected-paths"
+rg -F 'library/public/memory/Decision Test.md' "${repo}/include-dry"
+rg -F 'library/public/memory/UI Renamed.md' "${repo}/include-dry"
+rg -F 'library/public/memory/note.md' "${repo}/include-dry"
+rg -F 'library/public/memory/New Note.md' "${repo}/include-dry"
+printf '%s\n' '  library/public/memory/Decision Test.md' '  library/public/memory/UI Renamed.md' \
+  '  library/public/memory/note.md' '  library/public/memory/New Note.md' | sort >"${repo}/expected-paths"
 awk '/^vault-commit: paths to stage:$/ { section = 1; next }
      /^vault-commit: paths to commit / { section = 0 }
      section { print }' "${repo}/include-dry" | sort >"${repo}/stage-paths"
@@ -134,48 +134,48 @@ cmp "${repo}/expected-paths" "${repo}/stage-paths"
 cmp "${repo}/expected-paths" "${repo}/commit-paths"
 git status --porcelain=v1 -z -- library/public >"${repo}/include-after"
 cmp "${repo}/include-before" "${repo}/include-after"
-cmp "${repo}/pure-rename-before" 'library/public/UI Renamed.md'
+cmp "${repo}/pure-rename-before" 'library/public/memory/UI Renamed.md'
 assert_head_is "${before}"
 PRJ_ROOT="${repo}" build/vault-commit.sh --include-moves >"${repo}/include-output"
 git show --format= --name-status --find-renames HEAD
-git cat-file -e 'HEAD:library/public/UI Renamed.md'
-git cat-file -e 'HEAD:library/public/New Note.md'
-if git cat-file -e HEAD:library/public/note.md 2>/dev/null; then exit 1; fi
-cmp "${repo}/pure-rename-before" 'library/public/UI Renamed.md'
-git show 'HEAD:library/public/New Note.md' | rg -F "modified: ${today}"
+git cat-file -e 'HEAD:library/public/memory/UI Renamed.md'
+git cat-file -e 'HEAD:library/public/memory/New Note.md'
+if git cat-file -e HEAD:library/public/memory/note.md 2>/dev/null; then exit 1; fi
+cmp "${repo}/pure-rename-before" 'library/public/memory/UI Renamed.md'
+git show 'HEAD:library/public/memory/New Note.md' | rg -F "modified: ${today}"
 git diff --cached --quiet -- unrelated.txt && exit 1
-git mv 'library/public/UI Renamed.md' 'library/public/Staged Rename.md'
-cp 'library/public/Staged Rename.md' "${repo}/staged-rename-before"
+git mv 'library/public/memory/UI Renamed.md' 'library/public/memory/Staged Rename.md'
+cp 'library/public/memory/Staged Rename.md' "${repo}/staged-rename-before"
 PRJ_ROOT="${repo}" build/vault-commit.sh --dry-run --include-moves >"${repo}/staged-dry"
-rg -F 'library/public/Staged Rename.md' "${repo}/staged-dry"
+rg -F 'library/public/memory/Staged Rename.md' "${repo}/staged-dry"
 PRJ_ROOT="${repo}" build/vault-commit.sh --include-moves >"${repo}/staged-output"
-cmp "${repo}/staged-rename-before" 'library/public/Staged Rename.md'
-git cat-file -e 'HEAD:library/public/Staged Rename.md'
-git mv 'library/public/Staged Rename.md' 'library/public/Changed Rename.md'
-printf '\nChanged after rename.\n' >>'library/public/Changed Rename.md'
+cmp "${repo}/staged-rename-before" 'library/public/memory/Staged Rename.md'
+git cat-file -e 'HEAD:library/public/memory/Staged Rename.md'
+git mv 'library/public/memory/Staged Rename.md' 'library/public/memory/Changed Rename.md'
+printf '\nChanged after rename.\n' >>'library/public/memory/Changed Rename.md'
 PRJ_ROOT="${repo}" build/vault-commit.sh --include-moves >"${repo}/changed-rename-output"
-git show 'HEAD:library/public/Changed Rename.md' | rg -F "modified: ${today}"
-git show 'HEAD:library/public/Changed Rename.md' | rg -F 'Changed after rename.'
-git rm -q 'library/public/New Note.md'
+git show 'HEAD:library/public/memory/Changed Rename.md' | rg -F "modified: ${today}"
+git show 'HEAD:library/public/memory/Changed Rename.md' | rg -F 'Changed after rename.'
+git rm -q 'library/public/memory/New Note.md'
 PRJ_ROOT="${repo}" build/vault-commit.sh --include-moves >"${repo}/deletion-output"
-if git cat-file -e 'HEAD:library/public/New Note.md' 2>/dev/null; then exit 1; fi
-rg -F 'library/public/New Note.md' "${repo}/deletion-output"
-mv 'library/public/Changed Rename.md' 'library/public/Invalid Move.md'
-printf 'invalid\n' >'library/public/Invalid Note.md'
+if git cat-file -e 'HEAD:library/public/memory/New Note.md' 2>/dev/null; then exit 1; fi
+rg -F 'library/public/memory/New Note.md' "${repo}/deletion-output"
+mv 'library/public/memory/Changed Rename.md' 'library/public/memory/Invalid Move.md'
+printf 'invalid\n' >'library/public/memory/Invalid Note.md'
 git status --porcelain=v1 -z -- library/public >"${repo}/invalid-move-before"
 before=$(git rev-parse HEAD)
 if PRJ_ROOT="${repo}" build/vault-commit.sh --include-moves >"${repo}/invalid-move-output"; then
   printf '%s\n' 'Expected invalid note to block move commit' >&2
   exit 1
 fi
-rg -F 'library/public/Invalid Note.md: frontmatter:' "${repo}/invalid-move-output"
+rg -F 'library/public/memory/Invalid Note.md: frontmatter:' "${repo}/invalid-move-output"
 git status --porcelain=v1 -z -- library/public >"${repo}/invalid-move-after"
 cmp "${repo}/invalid-move-before" "${repo}/invalid-move-after"
 assert_head_is "${before}"
-rm 'library/public/Invalid Note.md'
-mv 'library/public/Invalid Move.md' 'library/public/Changed Rename.md'
+rm 'library/public/memory/Invalid Note.md'
+mv 'library/public/memory/Invalid Move.md' 'library/public/memory/Changed Rename.md'
 mkdir -p library/private
-git mv 'library/public/Changed Rename.md' 'library/private/Outside Rename.md'
+git mv 'library/public/memory/Changed Rename.md' 'library/private/Outside Rename.md'
 git status --porcelain=v1 -z -- library >"${repo}/cross-boundary-before"
 before=$(git rev-parse HEAD)
 if PRJ_ROOT="${repo}" build/vault-commit.sh --include-moves >"${repo}/cross-boundary-output" 2>&1; then
@@ -200,7 +200,7 @@ fi
 rg -F 'vault-commit: handle template moves manually' "${repo}/template-move-output"
 assert_head_is "${before}"
 git reset --hard -q HEAD
-printf 'invalid\n' >library/public/invalid.md
+printf 'invalid\n' >library/public/memory/invalid.md
 mkdir -p "${repo}/external/public"
 before=$(git rev-parse HEAD)
 if PRJ_ROOT="${repo}" SOT_VAULT_ROOT="${repo}/external" build/vault-commit.sh >"${repo}/invalid-output"; then
@@ -208,5 +208,5 @@ if PRJ_ROOT="${repo}" SOT_VAULT_ROOT="${repo}/external" build/vault-commit.sh >"
   exit 1
 fi
 assert_head_is "${before}"
-rg -F 'library/public/invalid.md: frontmatter:' "${repo}/invalid-output"
+rg -F 'library/public/memory/invalid.md: frontmatter:' "${repo}/invalid-output"
 printf '%s\n' 'vault commit helper: passed'

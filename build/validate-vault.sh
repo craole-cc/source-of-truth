@@ -52,7 +52,7 @@ FILES=${TMP_DIR}/files
 : >"${IDS}"
 
 find "${VAULT_ROOT}" \
-  -type d \( -name .meta -o \( -name _templates -a -path "${VAULT_ROOT}/public/*" \) \) -prune -o \
+  -type d \( -name .meta -o -path "${VAULT_ROOT}/public/_templates" \) -prune -o \
   -type f -name '*.md' ! -name '.*' -print >"${FILES}"
 
 ENTRY_COUNT=0
@@ -74,6 +74,41 @@ while IFS= read -r file; do
         function violation(field, reason) {
             printf "%s: %s: %s\n", path, field, reason
         }
+        function string_list(value, inner, n, parts, i, item) {
+            value = trim(value)
+            if (value !~ /^\[.*\]$/) return 0
+            inner = trim(substr(value, 2, length(value) - 2))
+            if (inner == "") return 1
+            n = split(inner, parts, ",")
+            for (i = 1; i <= n; i++) {
+                item = trim(parts[i])
+                if (item !~ /^[A-Za-z0-9_.*?\/!+@-]+$/ && item !~ /^"[^"\[\]{},]+"$/ && item !~ /^\047[^\047\[\]{},]+\047$/) return 0
+            }
+            return 1
+        }
+        function inline_scope(value, inner, item, name, list, comma) {
+            value = trim(value)
+            if (value !~ /^\{.*\}$/) return 0
+            inner = trim(substr(value, 2, length(value) - 2))
+            while (inner != "") {
+                if (match(inner, /^(languages|paths|tasks)[[:space:]]*:[[:space:]]*\[[^][]*\]/) != 1) return 0
+                item = substr(inner, 1, RLENGTH)
+                name = item
+                sub(/:.*/, "", name)
+                name = trim(name)
+                if (scope_names[name]++) return 0
+                list = item
+                sub(/^[^:]*:/, "", list)
+                if (!string_list(list)) return 0
+                inner = trim(substr(inner, RLENGTH + 1))
+                if (inner != "") {
+                    if (substr(inner, 1, 1) != ",") return 0
+                    inner = trim(substr(inner, 2))
+                    if (inner == "") return 0
+                }
+            }
+            return 1
+        }
         BEGIN {
             required[1] = "id"
             required[2] = "type"
@@ -87,6 +122,7 @@ while IFS= read -r file; do
             required[10] = "tags"
             types["fact"] = types["preference"] = types["decision"] = 1
             types["project"] = types["person"] = types["procedure"] = 1
+            types["rule"] = 1
             visibilities["private"] = visibilities["internal"] = visibilities["public"] = 1
             lifecycles["draft"] = lifecycles["active"] = 1
             lifecycles["superseded"] = lifecycles["expired"] = 1
@@ -97,6 +133,9 @@ while IFS= read -r file; do
         {
             line = $0
             sub(/\r$/, "", line)
+            if (line ~ /-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----/ || line ~ /gh[pousr]_[A-Za-z0-9_]{20,}/ || line ~ /glpat-[A-Za-z0-9_-]{20,}/) {
+                violation("secrets", "possible private key or provider token")
+            }
             if (NR == 1 && line != "---") {
                 violation("frontmatter", "file must begin with --- on the first line")
                 bad_header = 1
@@ -125,6 +164,14 @@ while IFS= read -r file; do
                 } else {
                     fields[key] = scalar(value)
                     present[key] = 1
+                    block_key = key
+                    if (key == "scope") {
+                        scope_list = 0
+                        scope_valid = (trim(value) == "" ? 0 : inline_scope(value))
+                    }
+                    if (key == "enforced_by") {
+                        enforced_valid = (trim(value) == "" ? 0 : string_list(value))
+                    }
                     if (key == "tags") {
                         tag_raw = trim(value)
                         if (tag_raw ~ /^\[.*\]$/) {
@@ -138,9 +185,37 @@ while IFS= read -r file; do
                     }
                 }
             } else if (line ~ /^[[:space:]]+/) {
+                if (block_key == "scope") {
+                    if (fields["scope"] != "") scope_bad = 1
+                    else if (line ~ /^  (languages|paths|tasks):[[:space:]]*\[[^][]*\][[:space:]]*$/) {
+                        if (scope_waiting) scope_bad = 1
+                        scope_list = 0
+                        scope_line = line
+                        sub(/^  /, "", scope_line)
+                        scope_name = scope_line
+                        sub(/:.*/, "", scope_name)
+                        sub(/^[^:]*:/, "", scope_line)
+                        if (scope_names[scope_name]++ || !string_list(scope_line)) scope_bad = 1
+                        scope_valid = 1
+                    } else if (line ~ /^  (languages|paths|tasks):[[:space:]]*$/) {
+                        if (scope_waiting) scope_bad = 1
+                        scope_name = line
+                        sub(/^  /, "", scope_name)
+                        sub(/:.*/, "", scope_name)
+                        if (scope_names[scope_name]++) scope_bad = 1
+                        scope_waiting = 1
+                        scope_list = 1
+                        scope_valid = 1
+                    } else if (line ~ /^    -[[:space:]]+[^[:space:]].*$/ && scope_list) {
+                        scope_waiting = 0
+                    } else scope_bad = 1
+                } else if (block_key == "enforced_by") {
+                    if (fields["enforced_by"] != "" || line !~ /^  -[[:space:]]+[^[:space:]].*$/) enforced_bad = 1
+                    else enforced_valid = 1
+                }
                 if (tags_block && line ~ /^[[:space:]]+-([[:space:]].*)?$/) {
                     tag_items++
-                } else if (line !~ /^[[:space:]]+-([[:space:]].*)?$/ && line !~ /^[[:space:]]+[A-Za-z_][A-Za-z0-9_-]*:[[:space:]].*$/) {
+                } else if (block_key != "scope" && block_key != "enforced_by" && line !~ /^[[:space:]]+-([[:space:]].*)?$/ && line !~ /^[[:space:]]+[A-Za-z_][A-Za-z0-9_-]*:[[:space:]].*$/) {
                     violation("frontmatter", "invalid YAML-like block line: " line)
                 }
             } else {
@@ -166,14 +241,24 @@ while IFS= read -r file; do
             }
             if (present["id"]) {
                 id = fields["id"]
-                if (id !~ /^(fact|preference|decision|project|person|procedure)-[a-z0-9-]+$/) {
-                    violation("id", "must match (fact|preference|decision|project|person|procedure)-[a-z0-9-]+")
+                if (id !~ /^(fact|preference|decision|project|person|procedure|rule)-[a-z0-9-]+$/) {
+                    violation("id", "must match (fact|preference|decision|project|person|procedure|rule)-[a-z0-9-]+")
                 } else {
                     printf "%s\t%s\n", id, path >> ids_file
                 }
             }
             if (present["type"] && !types[fields["type"]]) {
-                violation("type", "must be fact, preference, decision, project, person, or procedure")
+                violation("type", "must be fact, preference, decision, project, person, procedure, or rule")
+            }
+            if (present["id"] && present["type"] && index(fields["id"], fields["type"] "-") != 1) {
+                violation("id", "must start with the entry type followed by a hyphen")
+            }
+            if (fields["type"] == "rule") {
+                if (!present["summary"] || fields["summary"] == "" || fields["summary"] ~ /^[>|]/) violation("summary", "rule requires a non-empty single-line summary")
+                if (!present["version"] || fields["version"] !~ /^[1-9][0-9]*$/) violation("version", "rule requires a positive integer version")
+                if (!present["scope"] || !scope_valid || scope_bad || scope_waiting) violation("scope", "rule requires a mapping of scope names to string lists")
+                if (present["always"] && fields["always"] != "true" && fields["always"] != "false") violation("always", "must be true or false")
+                if (present["enforced_by"] && (!enforced_valid || enforced_bad)) violation("enforced_by", "must be a list of tool names")
             }
             if (present["visibility"] && !visibilities[fields["visibility"]]) {
                 violation("visibility", "must be private, internal, or public")
@@ -205,6 +290,11 @@ while IFS= read -r file; do
                     if (first != visibility) {
                         violation("visibility", "file is in library/" first "/ but visibility is " visibility)
                     }
+                    rest = substr(rel, length(first) + 2)
+                    area = rest
+                    sub("/.*", "", area)
+                    expected = (fields["type"] == "rule" ? "rules" : "memory")
+                    if (area != expected || rest !~ /\//) violation("placement", "entry must be under " first "/" expected "/")
                 } else {
                     violation("visibility", "file is not under library/public/, library/internal/, or library/private/")
                 }
