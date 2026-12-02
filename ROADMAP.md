@@ -6,7 +6,8 @@ coordinates through.
 
 **How to read this document.** Phases run in order. Each is tagged **[Core]** (needed for the owner's own use) or
 **[Adoption]** (needed only for wider use). Phases 1-3 are carried over from the previous roadmap and are re-checked in
-Phase 4. Everything from Phase 5 on is planned and unstarted. Items marked `[?]` are believed done but unverified.
+Phase 4. Later phases are planned; vault provisioning has some implementation already. Items marked `[?]` are believed
+done but unverified.
 
 ## Known-Good State
 
@@ -74,16 +75,14 @@ These apply to every phase. A box is not checked until its rules are met.
 
 ## Target Vault Layout
 
-```text
-<vault>/                      # SOT_VAULT_ROOT; library/ in this repo until decoupled
-├── public/                   # everything here is safe to publish
-│   ├── memory/{decisions,facts,people,preferences,procedures,projects}/
-│   ├── rules/{common,rust,nix,shell}/
-│   ├── skills/
-│   └── _templates/
-├── internal/                 # same shape; repository users and agents
-└── private/                  # same shape; never exposed to shared interfaces
-```
+    <vault>/                      # SOT_VAULT_ROOT; library/ in this repo until decoupled
+    ├── public/                   # everything here is safe to publish
+    │   ├── memory/{decisions,facts,people,preferences,procedures,projects}/
+    │   ├── rules/{common,rust,nix,shell}/
+    │   ├── skills/
+    │   └── _templates/
+    ├── internal/                 # same shape; repository users and agents
+    └── private/                  # same shape; never exposed to shared interfaces
 
 The validator keeps enforcing that the top-level folder equals the entry's `visibility`.
 
@@ -100,7 +99,7 @@ The validator keeps enforcing that the top-level folder equals the entry's `visi
 
 ## Foundations: Phases 1-3 (Carried Over, Re-Checked in Phase 4)
 
-**Phase 1: Canonical Store**
+### Phase 1: Canonical Store
 
 - [x] Repository, MIT license, README, roadmap; Git-backed vault skeleton; dev toolchain (flake, treefmt,
       `check.sh`, `PRJ_ROOT`).
@@ -109,14 +108,14 @@ The validator keeps enforcing that the top-level folder equals the entry's `visi
 - [x] Example entries; frontmatter validator `build/validate-vault.sh` wired into `check.sh`.
 - [x] Visibility contract documented; layout `library/{public,internal,private}`; type subfolders are convention.
 
-**Phase 2: Agent Read Access**
+### Phase 2: Agent Read Access
 
 - [x] Basic Memory indexes a prepared read-only mirror over stdio; mirror checksums stay unchanged.
 - [x] Local MCP connections verified for Claude Code, Codex, Hermes, and Pi; Cursor lists the tools.
 - [x] Concurrent writes tested within one MCP session on a disposable project (independent processes untested).
 - [x] Linux mirror workflow keeps index and temporary state outside `library/`.
 
-**Phase 3: Human UI**
+### Phase 3: Human UI
 
 - [x] NoteDiscovery pinned to `v0.36.0` mounting `library/public/`; app orchestrates the web page and NoteDiscovery.
 - [x] Project shortcuts and shell regression suites; `.web`, `.watch`; outside-Nix runtime documented.
@@ -137,12 +136,14 @@ Goal: know exactly what works. Nothing new is built until this passes, and every
 - [ ] **Fresh clone.** Clone into an empty directory with no personal environment, run `nix develop`, `.check`,
       `.test --all`, and `nix flake check`. Record commands and results.
 - [ ] **Re-verify every checked box** in Phases 1-3: mark each verified, failed, or unverifiable, with evidence.
-- [ ] **Vault setup A: new local vault, no remote.** Create, first commit lands, validator passes, broker reads it,
-      NoteDiscovery serves `public/`, and a restart keeps everything working.
-- [ ] **Vault setup B: new vault plus a remote repo** on GitHub (using `gh` or a Rust library) and on GitLab. The
-      first audit found no GitLab references and no repo-creation code, so treat both as *not implemented* until
-      shown otherwise. Same pass criteria as A, plus the repo exists remotely and the push succeeds.
-- [ ] **Vault setup C: attach an existing vault** (local path, or an existing repo clone). Same pass criteria as A.
+- [ ] **Vault setup A: new local vault, no remote.** Guided setup exists; its end-to-end path remains unverified until
+      the baseline run. Check that the first commit lands, the validator passes, the broker reads it, NoteDiscovery
+      serves `public/`, and a restart keeps everything working.
+- [ ] **Vault setup B: new vault plus a remote repo.** Guided setup can create private GitHub and GitLab repositories;
+      mock-provider unit tests exist. Both paths remain unverified end to end until the baseline run with real tokens.
+      Apply the criteria from A, confirm the remote exists, and verify a separate push succeeds; setup does not push.
+- [ ] **Vault setup C: existing vault.** Cloning and selecting an existing local Git vault are supported, but both
+      end-to-end paths remain unverified until the baseline run. Apply the criteria from A.
 - [ ] **Shared Vault Memory (broker).** Only `bm_search` and `bm_read` are exposed; write tools are rejected; the
       broker is owner-only and scoped to the active checkout. Codex, Pi, Hermes, and VS Code each search and read
       through it. A synthetic committed note appears after refresh in all four. Verify startup during mirror
@@ -214,8 +215,9 @@ Goal: the vault can live anywhere, and creating one is a supported operation.
       configuration crate, controller, `build/*.sh`, or tests.
 - [ ] `agent-mirror.sh`, `validate-vault.sh`, and `vault-commit.sh` operate on the vault's own Git root.
 - [ ] Move example entries and templates to a sample vault used by tests and demos.
-- [ ] Vault provisioning command: create a new local vault, create it with a remote on GitHub or GitLab, or attach an
-      existing one (setups A, B, C from Phase 4), each with its acceptance test.
+- [ ] Vault provisioning: guided terminal and missing-vault web setup exist for local creation, cloning, and private
+      GitHub or GitLab creation; an existing local Git vault can also be selected. Add acceptance tests for setups A,
+      B, and C, complete the `SOT_VAULT_ROOT` work above, and address gaps found in the baseline run.
 - [ ] Support two roots (memory vs skills and rules) only if sharing proves it is needed.
 - [ ] Document external-vault setups and update the README.
 
@@ -291,7 +293,8 @@ Goal: a harness any agent can attach to that survives crashes. Builds on Phases 
 
 - [ ] A view of what ran, what failed, what it cost, and why; structured logs and health endpoints.
 - [ ] **Tool registry:** each tool's name, what it can touch, whether it is idempotent or verifiable, its required
-      scopes, and its secrets. Skills reference tools by registry name; the runner enforces the side-effect rule from it.
+      scopes, and its secrets. Skills reference tools by registry name; the runner enforces the side-effect rule
+      from it.
 - [ ] Queue depth, worker status, and per-task cost views.
 
 ## Phase 12: Server Deployment [Core]

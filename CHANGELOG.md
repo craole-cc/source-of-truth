@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   process-group cleanup.
 - Add the Rust application orchestrator in [`interfaces/cli/src/main.rs`](interfaces/cli/src/main.rs), serving the
   landing page and starting NoteDiscovery for public notes. Public-note links are available in the
-  [web interface](interfaces/web/shared/src/home.rs).
+  [web interface](interfaces/web/shared/src/content/home.rs).
 - Add shell regression suites under [tests/](tests/):
   - [environment initialization](tests/environment.sh)
   - [server lifecycle](tests/serve.sh)
@@ -68,7 +68,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Example entries under `library/entries/` (one per type).
 - Frontmatter validator (`build/validate-vault.sh`) enforcing schema, id format, uniqueness, and placement rules.
 - Development flake with Rust toolchain, treefmt, and formatting/linting tools.
-- [`README.md`](README.md), [`LICENSE`](LICENSE) (MIT), and the [roadmap](documentation/roadmap.md).
+- [`README.md`](README.md), [`LICENSE`](LICENSE) (MIT), and the [roadmap](ROADMAP.md).
 - Web landing page (`interfaces/web/`) with Topcoat adapter.
 - NoteDiscovery integration (flake-built, pinned to v0.36.0) mounting `library/public/`.
 - Basic Memory integration planning (MCP server).

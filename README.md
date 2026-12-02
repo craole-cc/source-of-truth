@@ -31,7 +31,7 @@ picks up tasks, with you curating what becomes canonical.
 | Concern | Holds | Shape | Status |
 |---------|-------|-------|--------|
 | Memory | Facts, decisions, procedures, projects, people, preferences | Markdown in Git, curated | Built |
-| Rules | Standing constraints, such as a language style guide, scoped by language or path | Markdown in Git | Planned (first) |
+| Rules | Standing constraints scoped by language or path | Markdown in Git | Planned (first) |
 | Skills | Things an agent does when relevant, such as checking email | Markdown in Git | Planned |
 | Tasks | Units of work with status, owner, dependencies, and a checkpoint per step | Durable queue | Planned |
 | Sessions | One agent's run: prompts, tool calls, results | Append-only event log | Planned |
@@ -49,7 +49,7 @@ agents, coordinating swarms, and hosting harnesses is planned on top. See the [r
 | Agent read access | Basic Memory over MCP, read-only mirror, local broker | Built; client acceptance in progress |
 | Human interface | NoteDiscovery for public notes, Topcoat web landing page | Built; collaborator trial pending |
 | Rules and skills | New entry types, visibility-first layout, broker area filter | Planned (Phase 5) |
-| Vault provisioning | Create or attach a vault, local or on GitHub or GitLab | Planned (Phase 6) |
+| Vault provisioning | Guided local, clone, GitHub, and GitLab setup | Built; acceptance and decoupling pending |
 | Checkpoint layer | Write-ahead step records, idempotency keys, approvals | Planned (Phase 7) |
 | Agent write path | Proposals on a branch, human review and merge | Planned (Phase 8) |
 | Operational store | Tasks and sessions database outside the vault | Planned (Phase 9) |
@@ -69,7 +69,7 @@ source-of-truth/          # repository root: tooling, docs, scripts
 │   ├── public/           # shared interfaces (entries must be visibility: public)
 │   ├── internal/         # repository users and agents (visibility: internal)
 │   └── private/          # never exposed to shared interfaces (visibility: private)
-├── documentation/        # schema, roadmap, agent access, NoteDiscovery, coding rules
+├── documentation/        # schema, agent access, NoteDiscovery, coding rules
 ├── build/                # flake modules and POSIX sh runners (check, validate, serve, commit, ...)
 ├── configuration/        # shared config crate (vault root, toolchain, app metadata)
 ├── controller/           # web, NoteDiscovery, and agent broker lifecycle
@@ -98,8 +98,11 @@ Planned vault layout (Phase 5): visibility first, then area.
 4. Add or edit notes from templates in `library/public/_templates/`, then commit with `build/vault-commit.sh`.
 5. Connect agent tools using [Agent Access](documentation/agent-access.md).
 
-To keep the vault in its own repository, point `SOT_VAULT_ROOT` at it. Full external-vault support and vault creation
-are roadmap milestones.
+Guided setup in the terminal and the missing-vault web flow can initialize a local Git vault, clone a repository, or
+create a private GitHub or GitLab repository. Hosted setup adds the remote but does not push vault content. Set
+`GITHUB_TOKEN` for GitHub or `GITLAB_TOKEN` (or `GITLAB_PRIVATE_TOKEN`) for GitLab. An existing local Git vault can be
+selected through configuration or `SOT_VAULT_ROOT`. These paths still need baseline acceptance testing, and full
+external-vault support remains a roadmap milestone.
 
 ## Development
 
