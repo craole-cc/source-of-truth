@@ -5,8 +5,9 @@ implementation and tests in focused modules. A binary can import its `main` func
 
 ## Errors
 
-Give each crate its own `Error` and `Result` types in `error.rs`. Define `Report<T>` beside them when binaries or
-framework adapters need a diagnostic result. Use `thiserror` for error definitions and `miette` for diagnostics.
+Give each crate its own `Error` and `Result` types in `error.rs`. Define `Report<T>` beside them in each crate. Use
+diagnostic reports at binary and framework adapter boundaries. Use `thiserror` for error definitions and `miette` for
+diagnostics.
 Include useful context in error variants and preserve the underlying source when available. Re-export the types at the
 crate root.
 
@@ -201,15 +202,13 @@ Filesystem errors carry the affected path and operation context. Convert errors
 at boundaries without throwing away useful causes inside the reusable crate.
 Use descriptive variants instead of a generic string for every failure.
 
-Each crate defines `pub type Result<T> = StdResult<T, Error>;` in `error/core.rs`
-beside the enum, so signatures read `Result<T>` and never repeat the error type.
-`__internal::prelude` exposes `Result` and `StdResult`; use `StdResult` on the
-rare function that needs a different error type. The public `prelude` exposes a
-descriptive alias, such as `TaskResult` or `BotResult`. Library operations
-return the typed `Result`. For binaries and framework adapters, define
-`pub type Report<T> = MietteResult<T>;` beside `Error` and `Result` and convert
-to `Report` at the boundary. Keep diagnostic reports out of library operation
-signatures and use named variants for failures those operations can produce.
+Each crate defines `pub type Result<T> = StdResult<T, Error>;` in `error/core.rs` beside the enum, so signatures read
+`Result<T>` and never repeat the error type. `__internal::prelude` exposes `Result` and `StdResult`; use `StdResult` on
+the rare function that needs a different error type. The public `prelude` exposes a descriptive alias, such as
+`TaskResult` or `BotResult`. Library operations return the typed `Result`. Define
+`pub type Report<T> = MietteResult<T>;` beside `Error` and `Result` in each crate. For binaries and framework adapters,
+convert to `Report` at the boundary. Keep diagnostic reports out of library operation signatures and use named variants
+for failures those operations can produce.
 
 ### Preserve Record Integrity
 
