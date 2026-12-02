@@ -151,3 +151,44 @@ acceptance for local, clone and existing-vault paths, then obtain explicit autho
 provider. Complete the live broker and four-client matrix, Phase 3 collaborator and development-browser items, and the
 client lifecycle documentation review. No `.github` workflow directory was present in this checkout; the fresh-clone CI
 gate remains open. Update the roadmap's Known-Good State only after the phase gates pass.
+
+## Follow-Up At 339c6a3
+
+On 2026-12-02, a fresh `git clone --no-local` of commit `339c6a30f4a53130d1baf74e01d534d2f2eefcf2` was tested on
+x86-64 Linux in a new `/tmp` directory. Each command ran inside an `env -i` environment with a new empty `HOME`, the
+host `USER` and `PATH`, and `NIX_CONFIG='experimental-features = nix-command flakes'`. The shared host Nix store and
+PATH remained available; this is not the required fresh VM or container. The earlier results above describe the older
+commit and remain historical, rather than current claims.
+
+| Command | Result |
+|---------|--------|
+| `nix develop --command bash -c 'printf "development shell started\\n"'` | Passed. |
+| `nix develop --command bash -c 'source build/env.sh && .check'` | Passed: workspace tests, Clippy, formatting and validation completed; six entries valid. |
+| `nix develop --command bash -c 'source build/env.sh && .test --all'` | Failed, exit 1. Five shell suites and Rust workspace tests passed. `tests/web-service.sh` failed to initialize the user systemd manager: `Failed to lookup RuntimeDirectory path` and `Failed to initialize manager`. |
+| `nix develop --command bash -c 'nix flake check'` | Passed for the host system; Nix reported that incompatible `aarch64-darwin` and `aarch64-linux` checks were omitted. |
+| `nix develop --command cargo build --locked -p sot-cli` | Passed. |
+
+The local CLI setup was repeated through a pseudo-terminal with an empty existing TOML config and an isolated
+`SOT_VAULT_ROOT`: `nix develop --command ./target/debug/sot-cli --config <empty-config> --setup`. Choosing local setup
+and accepting the suggested path and name completed and saved configuration without the previous panic.
+
+A disposable external Git vault was created with a committed synthetic note at `public/canary.md`. Setting
+`PRJ_ROOT=<clone> SOT_VAULT_ROOT=<external-vault>` and running
+`nix develop --command sh build/validate-vault.sh` rejected both that intentionally nonconforming note and a second
+invalid synthetic note as missing frontmatter, exit 1. This verifies the validator inspected the external vault for this
+case. An initial attempt outside the Nix shell failed to link with the host Rust toolchain and did not test validation.
+
+For the live test, the app was started with an explicit configuration selecting the external vault, isolated home,
+cache, state and runtime directories, and `SOT_VAULT_ROOT` unset:
+`nix develop --command ./target/debug/sot-cli --config <config> --open --headless`. The host's installed Basic Memory
+1.0.0 executable was supplied as `SOT_BASIC_MEMORY`; its configuration and caches were generated in disposable state,
+not the personal Basic Memory store. No personal client configuration was modified. The first run still reported index
+preparation at 30 seconds; on a later run using the same disposable state, the page reached its ready state.
+
+Real NoteDiscovery logged `<external-vault>/public` as its notes directory, logged one indexed note, and returned HTTP
+200 at its local root. This corrects the earlier observed wrong-directory behavior for this selected-vault case; no
+interactive browser edit or restart acceptance was performed. Through the generated broker launcher, JSON-RPC
+`tools/call` for `bm_search` with query `marmalade nebula` returned the committed synthetic note, and `bm_read` with
+identifier `public/canary.md` returned its content. These are live broker requests, not Codex, Pi, Hermes or VS Code
+client acceptance. Refresh after a new commit, concurrent clients, unsafe socket paths, and all four client checks
+remain open. Hosted provider setup still requires specific authorization.
