@@ -246,6 +246,21 @@ failure. `unshare --user --map-root-user sh -c 'id -u'` succeeded and printed `0
 or a full container test. No `qemu-system-x86_64`, `virsh`, or `virt-install` executable was found on PATH. No fresh VM
 or container installation was performed.
 
+### Codex And Pi Search And Read
+
+On 2026-12-02, isolated client configurations connected to a broker serving a disposable synthetic vault. Actual
+Codex CLI tool calls searched for `marmalade nebula` and read `public/canary.md`; both returned the synthetic note.
+After a separate vault commit and broker refresh, a new isolated Codex process searched for `amber otters` and read
+`public/unique-refresh.md` successfully. This did not test one Codex session remaining open across the refresh.
+
+Pi 1.6.0, using a local Ollama `qwen3:4b-instruct` model and isolated configuration, called `bm_search` and `bm_read`
+for the original synthetic note. Both calls succeeded and returned its content. Pi refresh acceptance was not
+established. These runs did not change the normal client configurations or use personal vault entries.
+
+VS Code search and read remain unverified. The available VS Code installation did not list a Copilot Chat extension,
+and this session could not control its native desktop. A usable interactive client or an integration harness that
+actually invokes VS Code's MCP client is still required.
+
 ### GitHub Provider Acceptance
 
 With explicit authorization, the real CLI created the private throwaway repository
