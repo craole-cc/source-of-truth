@@ -245,3 +245,35 @@ repeating it with a disposable home and runtime directory and the `vfs` storage 
 failure. `unshare --user --map-root-user sh -c 'id -u'` succeeded and printed `0`, but this alone is not a clean machine
 or a full container test. No `qemu-system-x86_64`, `virsh`, or `virt-install` executable was found on PATH. No fresh VM
 or container installation was performed.
+
+### GitHub Provider Acceptance
+
+With explicit authorization, the real CLI created the private throwaway repository
+[`craole-cc/sot-phase4-audit-1796245975-1835482`](https://github.com/craole-cc/sot-phase4-audit-1796245975-1835482)
+using a token passed only in the process environment. An isolated empty config was used. GitHub reported the repository
+as private and without a default branch before the separate push. The local `Initialize vault` commit was
+`7e6ef4846afb1d2b17939ad7186e6357302afafa`. A separate `git push -u origin HEAD`, using a temporary command-line
+`gh auth git-credential` helper, succeeded; the remote branch SHA matched the local initial commit. The saved HTTPS
+remote contained no credential. The configured-vault validator passed with zero entries.
+
+A compliant synthetic public note was then committed locally without pushing it. With an isolated home and state,
+`nix develop -c ... sot-cli --config <config> --open --headless` started real NoteDiscovery, which logged that it served
+the external vault's `public/`, indexed one note, and returned HTTP 200. The live broker `bm_read` returned that
+synthetic note. After stopping and restarting the app with the same state, NoteDiscovery again logged the external
+public directory and one note, and the broker again returned the note. The synthetic commit was not pushed.
+
+A separate authenticated headless web setup submitted `source=github`, owner and repository to `POST /vault/setup`,
+which returned HTTP 303. It created another private throwaway repository,
+[`craole-cc/sot-phase4-audit-web-1796245975-1835482`](https://github.com/craole-cc/sot-phase4-audit-web-1796245975-1835482),
+and a local initial commit. GitHub showed no default branch before a separate authenticated Git push, which succeeded.
+NoteDiscovery logged this second vault's `public/` directory. The web test exercised HTTP handlers, not an interactive
+browser or a full repeat of all broker and restart checks. Both hosted repositories and isolated local directories
+remain for owner review and cleanup; no provider credentials were written to vault config or remote URLs.
+
+### Hosted CI And GitLab Status
+
+The hosted fresh-clone CI [run 46970779433](https://github.com/craole-cc/source-of-truth/actions/runs/46970779433)
+passed on commit `1a3aec1`. This result applies to that commit; it does not establish the result for later commits.
+
+The owner explicitly deferred the real GitLab provider test. GitLab repository creation, separate push, and full
+end-to-end acceptance remain unverified.
