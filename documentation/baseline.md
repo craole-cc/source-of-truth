@@ -1,0 +1,126 @@
+# Phase 4 Baseline Audit
+
+Audit date: 2026-12-02. Tested commit: `889fcbd8bdce1e1d57915e9b6dfa6a79c0f1cea6`.
+Phase 4 has **not passed**. The observations below are a partial baseline, not a known-good state.
+
+## Environment And Commands
+
+The audit cloned the local repository with `git clone --no-local` into an empty directory under `/tmp`. The host was
+x86-64 Linux. Commands below ran in the clone using `env -i`, a new empty `HOME`, the host `USER` and `PATH`, and
+`NIX_CONFIG='experimental-features = nix-command flakes'`. The host Nix store and inherited PATH were available, so
+this is not a fresh machine or a complete proof of independence from the host. The shell tests create disposable local
+services; an isolated user systemd manager was unavailable.
+
+| Command | Result |
+|---------|--------|
+| `nix develop --command bash -c 'printf "nix develop entered successfully\\n"'` | Passed. |
+| `nix develop --command bash -c 'source build/env.sh && .check'` | Failed, exit 101. Workspace Rust tests passed; Clippy then reported `match_same_arms` at `interfaces/cli/src/setup.rs:160`. Formatting and vault validation stages did not run. |
+| `nix develop --command bash -c 'source build/env.sh && .test --all'` | Failed, exit 1. Environment, serve, validator, vault-commit, and watch shell suites passed; `tests/web-service.sh` failed to initialize the user systemd manager (`Failed to lookup RuntimeDirectory path`). Rust workspace tests passed. |
+| `nix develop --command bash -c 'nix flake check'` | Failed, exit 1, in the treefmt formatting derivation. Its reported diff includes `tests/serve.sh`. |
+| `nix develop --command cargo build --locked -p sot-cli` | Passed. |
+
+The workspace tests included setup provider mocks, local Git setup, clone, broker reconnection, and web setup form
+mapping. These are unit tests, not acceptance against real providers, browsers, or agent clients.
+
+## Foundation Claims
+
+Each row corresponds to one checked box in `ROADMAP.md`. A composite box is verified only if all of its claims were
+reproduced, not merely found in source or an older report.
+
+| Phase And Claim | Status | Evidence And Gap |
+|-----------------|--------|------------------|
+| 1: repository, license, vault skeleton, toolchain | Verified | Root README, LICENSE, flake, treefmt and `build/env.sh` exist; the fresh clone entered `nix develop`. |
+| 1: six-type schema and required fields | Verified | `documentation/schema.md` and `build/validate-vault.sh` specify the six types, fields, visibility, lifecycle and naming; validator regression suite passed. |
+| 1: examples and validator in check | Verified | Six example entries exist; `build/check.sh` invokes `build/validate-vault.sh`, and validator regression suite passed. The invocation in `.check` was not reached. |
+| 1: visibility contract and directories | Verified | `documentation/schema.md`, `library/{public,internal,private}`, and the passing `tests/validate-vault.sh` cover placement; type folders are conventions. |
+| 2: Basic Memory mirror, stdio, unchanged checksums | Unverifiable | `documentation/agent-access.md` records a historical trial; this audit did not reproduce the Basic Memory index, stdio session or checksums. |
+| 2: Claude Code, Codex, Hermes, Pi and Cursor connections | Unverifiable | No actual client was connected during this isolated audit. Earlier documentation is historical evidence only. |
+| 2: concurrent writes in one disposable MCP session | Unverifiable | No Basic Memory concurrent write test was run in this audit. |
+| 2: Linux mirror state outside library | Unverifiable | `build/agent-mirror.sh` configures separate mirror and process state, but its full live workflow was not rerun. |
+| 3: pinned NoteDiscovery and application integration | Unverifiable | `flake.lock` pins `v0.36.0` and the application integration is present; the live UI and mount were not exercised. |
+| 3: shortcuts, shell suites, outside-Nix docs | Failed | Five shell suites passed, but `tests/web-service.sh` failed without a user systemd manager. `.web` and `.watch` exist and `documentation/notediscovery.md` documents outside-Nix use. |
+| 3: Markdown round trip and stale hash 409 | Unverifiable | No live HTTP round trip or stale-hash request was run in this audit. |
+| 3: browser create, edit, save, validate; authentication | Unverifiable | Authentication is documented; browser acceptance was not run. |
+| 3: six templates and vault commit | Verified | Six template files exist under `library/public/_templates/`; `tests/vault-commit.sh` passed in the fresh-clone shell suite. |
+
+## Vault Setup
+
+The real CLI was built in the isolated clone and run through a pseudo-terminal with a temporary `HOME`, explicit
+`SOT_VAULT_ROOT`, and a temporary config. With an existing empty TOML config, selecting local setup created a vault and
+its initial commit, then panicked at `controller/src/vault/setup/config.rs:91` (`index not found`) while saving the
+configuration. An explicit nonexistent config was rejected before setup. This leaves a repository behind and does not
+complete onboarding.
+
+With a config initialized to `[vaults]`, the real CLI local path completed and saved its configuration. The Git log
+showed `Initialize vault`, and the three visibility directories existed. A second CLI run cloned that local repository
+and saved its own config; its `origin` pointed at the source. Neither run exercised the browser setup flow, broker read,
+NoteDiscovery public view, or restart. The web flow and existing-vault selection were not attempted in this audit;
+no attempt was made to establish whether they were blocked. These paths remain acceptance work.
+
+To test the external-vault validator assumption, a synthetic invalid Markdown file was placed under the disposable
+local vault. From the fresh clone, `PRJ_ROOT=<clone> SOT_VAULT_ROOT=<local-vault> sh build/validate-vault.sh` returned
+`vault: 6 entries valid` and exit 0: it checked the clone's `library/`, not the invalid external vault. This is a failed
+external-vault validation acceptance criterion, not proof that the external note is valid.
+
+The setup results can be reproduced from a fresh clone with a disposable directory `trial` outside the clone and an
+empty `trial/home`. Build with `nix develop --command cargo build --locked -p sot-cli`. From the clone, run each command
+in an interactive terminal; the CLI rejects non-terminal input. The audit used an otherwise empty environment with the
+host `PATH`, `USER`, and Nix experimental features, as described above.
+
+1. Create an empty `trial/empty.toml`. Set `SOT_VAULT_ROOT` to the absolute path `trial/local` and run
+   `nix develop --command ./target/debug/sot-cli --config <trial>/empty.toml --setup`. Select local setup and accept
+   the default path and name. The audit observed the panic, then confirmed the commit with
+   `git -C <trial>/local log -1 --oneline`.
+2. Create `trial/local2.toml` containing `[vaults]`. Repeat the command with the config path changed to
+   `trial/local2.toml` and `SOT_VAULT_ROOT` set to `trial/local2`. Select local setup and accept both defaults.
+   Inspect the saved config and the Git log.
+3. Create `trial/clone-vault.toml` containing `[vaults]`. Run the same CLI with that config and `SOT_VAULT_ROOT` set
+   to `trial/cloned-vault`. Choose clone, accept the destination and name, then enter the absolute path
+   `trial/local2` as the source. Inspect `git -C <trial>/cloned-vault remote get-url origin`.
+4. Write `invalid synthetic note` to `trial/local2/public/invalid.md`. From the clone, run
+   `PRJ_ROOT=<clone> SOT_VAULT_ROOT=<trial>/local2 sh build/validate-vault.sh`. The audit observed exit 0 and six
+   entries reported valid, although the external synthetic file has no frontmatter.
+
+Replace `<trial>` and `<clone>` with absolute paths in these commands. The temporary paths, configs and vaults are
+fixtures; do not use a personal vault for this reproduction.
+
+GitHub and GitLab were not run: both create real remote repositories and require explicit owner approval. A future run
+needs the provider account or namespace, an agreed throwaway repository name, a token authorized to create a private
+repository there, and separate Git push authentication. Verify minimum provider permissions at the time of the run.
+Setup does not push content. `controller/src/vault/setup/mod.rs` reads `GITHUB_TOKEN`; `provider.rs` reads
+`GITLAB_TOKEN` or `GITLAB_PRIVATE_TOKEN` and sends tokens in HTTP authentication headers. Provider errors record status,
+and remote URLs are validated against embedded HTTPS credentials before being saved; this code inspection is not a
+complete audit of all external HTTP, Git, or logging behavior. No real tokens were used or recorded.
+
+## Broker And Clients
+
+`controller/src/vault/broker.rs` declares only `bm_search` and `bm_read`, rejects other tool calls, and sets the socket
+mode to `0600`. The workspace tests passed broker tests including read-tool project pinning and stdio reconnection after
+restart. These are implementation and unit-test evidence, not a live security or client acceptance test.
+
+Codex, Pi, Hermes, and VS Code were not connected to this isolated broker. Search/read, a synthetic committed note
+appearing after refresh, concurrent clients, startup while preparing the mirror, actual socket permissions and unsafe
+socket path behavior remain to be verified in the running system. `documentation/agent-access.md` contains client
+configuration and lifecycle material, but its completeness against the current broker has not been accepted.
+
+## Literal Library Assumptions
+
+The inventory command was `rg -l library build tests -g '*.sh'` and `rg -l library --glob '*.rs'`. Inspect each use
+before changing it: a default or fixture is not necessarily an external-vault bug.
+
+- Scripts: `build/agent-mirror.sh`, `build/dump.sh`, `build/notediscovery.sh`, `build/validate-vault.sh`, and
+  `build/vault-commit.sh`. The mirror also uses `library` as an internal mirror name; the validator and commit script
+  contain literal repository paths.
+- Tests: `tests/serve.sh`, `tests/validate-vault.sh`, and `tests/vault-commit.sh` create or inspect `library/` fixtures.
+- Rust: `controller/src/vault/working.rs` includes a `library` fallback. The search also finds
+  `configuration/src/toolchain.rs`, where `library` is part of the Rust toolchain source path, not a vault assumption.
+
+## Remaining Acceptance Work
+
+The owner and coordinator need to resolve or explicitly schedule the observed setup panic, Clippy error, formatting
+failure, external-vault validation gap, and systemd test prerequisite. Rerun all Phase 4 checks from a fresh clone,
+including a fresh VM or container. Complete both CLI and web acceptance for local, clone and existing-vault paths,
+then obtain explicit authorization and credentials for each hosted provider. Complete the live broker and four-client
+matrix, Phase 3 collaborator and development-browser items, and the client lifecycle documentation review. No
+`.github` workflow directory was present in this checkout; the fresh-clone CI gate remains open. Update the roadmap's
+Known-Good State only after the phase gates pass.
