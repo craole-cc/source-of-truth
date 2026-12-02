@@ -257,9 +257,9 @@ Pi 1.6.0, using a local Ollama `qwen3:4b-instruct` model and isolated configurat
 for the original synthetic note. Both calls succeeded and returned its content. Pi refresh acceptance was not
 established. These runs did not change the normal client configurations or use personal vault entries.
 
-VS Code search and read remain unverified. The available VS Code installation did not list a Copilot Chat extension,
-and this session could not control its native desktop. A usable interactive client or an integration harness that
-actually invokes VS Code's MCP client is still required.
+On 2026-12-02, the owner tested VS Code Copilot against the `source-of-truth` MCP server. The supplied screenshot
+shows `bm_search` returning a matching vault entry and `bm_read` returning that entry. This verifies search and read
+through the owner's VS Code client. A synthetic note after refresh was not tested in that client.
 
 ### GitHub Provider Acceptance
 
