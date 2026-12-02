@@ -192,3 +192,31 @@ interactive browser edit or restart acceptance was performed. Through the genera
 identifier `public/canary.md` returned its content. These are live broker requests, not Codex, Pi, Hermes or VS Code
 client acceptance. Refresh after a new commit, concurrent clients, unsafe socket paths, and all four client checks
 remain open. Hosted provider setup still requires specific authorization.
+
+### Broker Refresh And Safety Follow-Up
+
+Using the same disposable external vault and isolated Basic Memory state at commit `339c6a3`, the headless app was
+started with `nix develop --command ./target/debug/sot-cli --config <config> --open --headless`. The initial broker
+`bm_read` returned the committed `public/canary.md`. Eight separate generated-launcher processes issued `bm_read` for
+that note concurrently; all eight returned its synthetic content. This exercises concurrent launcher requests, not the
+four named client applications or a concurrent refresh.
+
+A second synthetic note, `public/refresh.md`, was committed to the disposable vault with `git add` and `git commit`.
+After authenticating to the private app as in the previous web follow-up, `curl -X POST <private-url>/vault` with the
+session cookie and matching `Origin` returned HTTP 303. Polling `bm_read` through the existing launcher returned the new
+note after the refresh. The app was stopped and started again with the same vault state and a fresh runtime directory;
+the launcher file's SHA-256 was unchanged, and both the original and refreshed note were readable after restart. This
+was a sequential restart; a request held open across the restart was not tested.
+
+Broker socket handling was tested with three separate disposable state directories. The socket path was derived as
+`/tmp/sot-mcp-<uid>-<first-24-hex-digits-of-sha256(state-directory)>/broker.sock`, and the parent directory was
+created with mode `700` before each app launch:
+
+- A regular file at `broker.sock` caused the app log to report `refusing to replace a non-socket MCP broker path`;
+  the file and its synthetic contents were preserved.
+- A symlink at `broker.sock` produced the same refusal; the symlink and target contents were preserved.
+- A Unix socket bound and closed by a disposable Python process was left at the path. App startup created the broker
+  launcher over this stale socket; this test did not issue a tool request through that particular broker instance.
+
+These checks do not cover an unsafe parent directory owned by another user, every possible stale-path race, refresh
+while clients are actively querying, or the named client acceptance matrix.
