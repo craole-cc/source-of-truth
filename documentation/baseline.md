@@ -261,6 +261,10 @@ On 2026-12-02, the owner tested VS Code Copilot against the `source-of-truth` MC
 shows `bm_search` returning a matching vault entry and `bm_read` returning that entry. This verifies search and read
 through the owner's VS Code client. A synthetic note after refresh was not tested in that client.
 
+An isolated harness using Hermes 0.23.0's MCP client implementation connected to the broker and called `bm_search`
+and `bm_read` successfully on a synthetic note. A separate model-driven Hermes chat produced no response or tool calls
+during the observation period and was stopped. Agent-driven calls and refresh through Hermes remain unverified.
+
 ### GitHub Provider Acceptance
 
 With explicit authorization, the real CLI created the private throwaway repository
