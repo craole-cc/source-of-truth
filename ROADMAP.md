@@ -149,8 +149,9 @@ Goal: know exactly what works. Nothing new is built until this passes, and every
 - [ ] **Shared Vault Memory (broker).** Only `bm_search` and `bm_read` are exposed; write tools are rejected; the
       broker is owner-only and scoped to the active checkout. Codex, Pi, and VS Code searched and read through their
       clients; a direct Hermes MCP client harness did so, but agent-driven Hermes calls remain unverified. Codex and Pi
-      read a synthetic note after refresh in new client processes; VS Code read it after an app restart. Complete the
-      four-client refresh matrix, startup during mirror preparation, concurrent refresh, and remaining socket checks.
+      read a synthetic note after refresh in new client processes; VS Code read it after an app restart. A persistent
+      broker client saw a new commit after in-place refresh, including a request queued during index preparation; see
+      `documentation/baseline.md`. Complete the four-client refresh matrix and remaining socket checks.
 - [ ] Document client configuration and the broker lifecycle in `documentation/agent-access.md`.
 - [ ] Close the Phase 3 open items above, or move them to a named later phase.
 - [ ] Full new-machine test (fresh VM or container).

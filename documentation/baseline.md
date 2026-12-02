@@ -266,7 +266,21 @@ does not establish refresh in a running app without restarting it.
 
 An isolated harness using Hermes 0.23.0's MCP client implementation connected to the broker and called `bm_search`
 and `bm_read` successfully on a synthetic note. A separate model-driven Hermes chat produced no response or tool calls
-during the observation period and was stopped. Agent-driven calls and refresh through Hermes remain unverified.
+during the observation period and was stopped. A later isolated retry reached the local Ollama endpoint but again
+produced no response or tool calls before timeout; the cause was not established. Agent-driven calls and refresh
+through Hermes remain unverified.
+
+### Persistent Client And Queued Refresh Follow-Up
+
+The fix committed as `612a6f8` was tested before commit using the same code and disposable synthetic vaults. A
+persistent generated launcher read an initial note, then read a newly committed note after `POST /vault` refreshed the
+running app; the new snapshot matched the committed vault revision. This was a broker launcher, not a named client.
+
+In a separate integration run with real Basic Memory, a wrapper held the first completed index preparation while a
+second synthetic note was committed. A refresh requested during that preparation was queued. After the wrapper was
+released, the second snapshot matched the new vault revision and the broker read the new note. The automated state
+regression and full `.check` passed. These tests do not establish the cause of the earlier owner's stale VS Code
+snapshot or demonstrate an in-place refresh through VS Code.
 
 ### GitHub Provider Acceptance
 
