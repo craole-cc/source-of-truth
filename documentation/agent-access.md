@@ -101,16 +101,18 @@ launcher; when the probe finds a matching entry, verification also reads it.
 
 The stable launcher lives in the owner-only vault state directory. It requires Python 3 on `PATH` and connects to a
 short, owner-only Unix socket path under `/tmp`, derived from that state directory so the path remains stable if the
-app's temporary directory changes between restarts. The broker exposes `bm_search`, `bm_read`, and `sot_rules_select`;
-all three are marked read-only. Its stdio launcher stays stable while the app swaps the active mirror during
-**Refresh index**. Existing client processes send each request through the broker, so they use the refreshed snapshot
-without a client restart. If the app restarts, clients can reconnect through the same launcher path while the broker
-starts again. The default path is `$XDG_STATE_HOME/sot/vault/<checkout-id>/mcp-client` or
+app's temporary directory changes between restarts. The broker exposes `bm_search`, `bm_read`, `sot_rules_select`, and
+`sot_skills_select`; all four are marked read-only. Its stdio launcher stays stable while the app swaps the active
+mirror during **Refresh index**. Existing client processes send each request through the broker, so they use the
+refreshed snapshot without a client restart. If the app restarts, clients can reconnect through the same launcher path
+while the broker starts again. The default path is `$XDG_STATE_HOME/sot/vault/<checkout-id>/mcp-client` or
 `~/.local/state/sot/vault/<checkout-id>/mcp-client`; `SOT_VAULT_STATE_DIR` selects a dedicated state directory.
 
 `bm_read` keeps its normal Basic Memory response by default. Pass `exact_source: true` with an `identifier` path
-returned by `bm_search` or `sot_rules_select` to read an original UTF-8 rule from the current archived snapshot. This
-mode is limited to Markdown files under `public/rules/`, `internal/rules/`, or `private/rules/`. Its `content` text
+returned by `bm_search` or a selection tool to read an original UTF-8 entry from the current archived snapshot. This
+mode is limited to Markdown files under `public/rules/`, `internal/rules/`, `private/rules/`, or `public/skills/`.
+Public skill reads must also pass the `expected_snapshot_commit` returned by `sot_skills_select`; rule reads retain
+their existing optional pin behavior. Its `content` text
 preserves the source bytes, including frontmatter formatting and line endings; `structuredContent` supplies
 `snapshot_commit` and `source_sha256` so clients can identify the exact version and verify the returned bytes. The
 broker rejects symlinks and limits entries to 2,000,000 bytes. The mirror helper extracts a second copy from the same
@@ -130,6 +132,16 @@ and trusted legacy project map by absolute paths under the SOT checkout; the des
 `PRJ_ROOT`, and the Nix development environment provides Python 3. This is the current checkout-based app layout; a
 future packaged app must include these resources. Ordinary `bm_search` results and non-exact reads remain unpinned and
 can span refreshes.
+
+`sot_skills_select` takes no arguments and returns bounded summaries for active skills under `public/skills/` only.
+Its results include the snapshot commit; pass that value to `bm_read` with `exact_source: true` to fetch a returned
+skill's original Markdown. The selector omits skill bodies and companion references. It scans a bounded tree, rejects
+malformed active metadata and known secret-like values in titles and descriptions, returns at most 50 entries, and
+fails closed if the summary response exceeds its byte limit. Draft and deprecated skills are not listed. The endpoint
+does not offer internal or private skill access and does not accept a caller-selected visibility. The broker still runs
+under the owning user's identity: existing `bm_search` and ordinary `bm_read` keep their full-vault owner boundary.
+Per-agent identity and visibility authorization remain future work; this public-only endpoint does not establish that
+boundary for the other tools.
 
 The always-on rules budget check resolves the selected vault with the same configuration as vault validation, sums the
 UTF-8 source bytes and `o200k_base` tokens of every rule whose frontmatter says `always: true`, and fails above 2,048

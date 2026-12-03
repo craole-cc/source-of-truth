@@ -96,7 +96,7 @@ while IFS= read -r file; do
             }
             return 1
         }
-        function quoted_skill_item(item, quote, i, character, next_character) {
+        function quoted_skill_item(item, quote, i, character, next_character, digits, escaped) {
             item = trim(item)
             if (length(item) < 2) return 0
             quote = substr(item, 1, 1)
@@ -105,11 +105,21 @@ while IFS= read -r file; do
                 character = substr(item, i, 1)
                 next_character = substr(item, i + 1, 1)
                 if (quote == "\"" && character == "\\") {
+                    if (i + 1 >= length(item)) return 0
                     i++
-                    continue
+                    character = substr(item, i, 1)
+                    if (character ~ /^[0abtnvfre "/\\N_LP]$/) continue
+                    if (character == "x" || character == "u" || character == "U") {
+                        digits = (character == "x" ? 2 : (character == "u" ? 4 : 8))
+                        escaped = substr(item, i + 1, digits)
+                        if (length(escaped) != digits || escaped !~ /^[0-9A-Fa-f]+$/) return 0
+                        i += digits
+                        continue
+                    }
+                    return 0
                 }
                 if (quote == "\047" && character == "\047") {
-                    if (next_character == "\047") {
+                    if (next_character == "\047" && i + 1 < length(item)) {
                         i++
                         continue
                     }
@@ -121,12 +131,23 @@ while IFS= read -r file; do
         }
         function skill_string_item(item, lower_item) {
             item = trim(item)
-            if (substr(item, 1, 1) == "\047" || substr(item, 1, 1) == "\"") return quoted_skill_item(item)
+            if (substr(item, 1, 1) == "\047" || substr(item, 1, 1) == "\"") {
+                return quoted_skill_item(item) && length(item) > 2
+            }
             if (item !~ /^[A-Za-z0-9_.*?\/!+@-]+$/) return 0
             lower_item = tolower(item)
             if (lower_item ~ /^(null|true|false|yes|no|on|off|y|n|~)$/) return 0
             if (lower_item ~ /^[-+]?[0-9][0-9_]*$/ || lower_item ~ /^[-+]?0[b][01_]+$/ || lower_item ~ /^[-+]?0[o][0-7_]+$/ || lower_item ~ /^[-+]?0[x][0-9a-f_]+$/) return 0
             if (lower_item ~ /^[-+]?([0-9][0-9_]*\.[0-9_]*|\.[0-9][0-9_]*)([eE][-+]?[0-9]+)?$/ || lower_item ~ /^[-+]?[0-9][0-9_]*[eE][-+]?[0-9]+$/ || lower_item ~ /^[-+]?\.(inf|nan)$/) return 0
+            return 1
+        }
+        function summary_string(value, lower_value) {
+            value = trim(value)
+            if (substr(value, 1, 1) == "\047" || substr(value, 1, 1) == "\"") return quoted_skill_item(value)
+            lower_value = tolower(value)
+            if (value ~ /^[\[{]/ || lower_value ~ /^(null|true|false|yes|no|on|off|y|n|~)$/) return 0
+            if (lower_value ~ /^[-+]?[0-9][0-9_]*$/ || lower_value ~ /^[-+]?0[b][01_]+$/ || lower_value ~ /^[-+]?0[o][0-7_]+$/ || lower_value ~ /^[-+]?0[x][0-9a-f_]+$/) return 0
+            if (lower_value ~ /^[-+]?([0-9][0-9_]*\.[0-9_]*|\.[0-9][0-9_]*)([eE][-+]?[0-9]+)?$/ || lower_value ~ /^[-+]?[0-9][0-9_]*[eE][-+]?[0-9]+$/ || lower_value ~ /^[-+]?\.(inf|nan)$/) return 0
             return 1
         }
         function skill_string_list(value, inner, item, quote, i, character, next_character) {
@@ -252,6 +273,7 @@ while IFS= read -r file; do
                     violation("frontmatter", "invalid key/value line: " line)
                 } else {
                     fields[key] = scalar(value)
+                    raw_fields[key] = trim(value)
                     present[key] = 1
                     block_key = key
                     if (key == "scope") {
@@ -371,7 +393,8 @@ while IFS= read -r file; do
                 if (present["enforced_by"] && (!enforced_valid || enforced_bad)) violation("enforced_by", "must be a list of tool names")
             }
             if (fields["type"] == "skill") {
-                if (!present["description"] || fields["description"] == "" || fields["description"] ~ /^[>|]/) violation("description", "skill requires a non-empty single-line description")
+                if (present["title"] && !summary_string(raw_fields["title"])) violation("title", "must be a YAML string")
+                if (!present["description"] || fields["description"] == "" || fields["description"] ~ /^[>|]/ || !summary_string(raw_fields["description"])) violation("description", "skill requires a non-empty single-line description")
                 for (i = 1; i <= 3; i++) {
                     key = (i == 1 ? "tools" : (i == 2 ? "agents" : "secrets"))
                     if (!present[key] || !list_valid[key] || list_bad[key]) violation(key, "skill requires a string list")

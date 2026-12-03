@@ -1,0 +1,381 @@
+import importlib.util
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("select_skills", ROOT / "build/select-skills.py")
+assert SPEC and SPEC.loader
+SELECT_SKILLS = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(SELECT_SKILLS)
+
+
+def write_skill(
+    vault: Path,
+    visibility: str,
+    name: str,
+    status: str = "active",
+    extra: str = "",
+    declared_visibility: str | None = None,
+    lifecycle: str = "active",
+) -> Path:
+    entry = vault / visibility / "skills" / f"{name}.md"
+    entry.parent.mkdir(parents=True, exist_ok=True)
+    tags = "" if "tags:" in extra else "tags: []\n"
+    entry.write_text(
+        "---\n"
+        f"id: skill-{name}\n"
+        "type: skill\n"
+        f"title: {name.title()} Skill\n"
+        "created: 2026-12-03\n"
+        "modified: 2026-12-03\n"
+        "author: manual\n"
+        "source_tool: manual\n"
+        f"visibility: {declared_visibility or visibility}\n"
+        f"lifecycle: {lifecycle}\n"
+        f"status: {status}\n"
+        "description: Synthetic instructions for a test.\n"
+        "tools: [gmail.read]\n"
+        "agents: [codex]\n"
+        "secrets: [GMAIL_TOKEN]\n"
+        "version: 1\n"
+        f"{tags}"
+        f"{extra}"
+        "---\n\nSynthetic body.\n",
+        encoding="utf-8",
+    )
+    return entry
+
+
+class SkillSelectionTests(unittest.TestCase):
+    def test_returns_only_sorted_active_public_summaries(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            write_skill(vault, "public", "zebra")
+            write_skill(vault, "public", "draft", status="draft")
+            write_skill(vault, "public", "superseded", lifecycle="superseded")
+            write_skill(vault, "public", "alpha", extra="companion: skill-private-account\n")
+            write_skill(vault, "internal", "staff")
+            write_skill(vault, "private", "account")
+
+            selected = SELECT_SKILLS.select_skills(vault)
+
+            self.assertEqual([skill["id"] for skill in selected], ["skill-alpha", "skill-zebra"])
+            self.assertEqual([skill["path"] for skill in selected], [
+                "public/skills/alpha.md",
+                "public/skills/zebra.md",
+            ])
+            self.assertNotIn("companion", selected[0])
+            self.assertNotIn("Synthetic body", str(selected))
+            self.assertFalse(any("staff" in skill["path"] or "account" in skill["path"] for skill in selected))
+
+    def test_malformed_active_metadata_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            entry = write_skill(vault, "public", "invalid")
+            entry.write_text(entry.read_text(encoding="utf-8").replace("version: 1", "version: 0"), encoding="utf-8")
+
+            with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "invalid version"):
+                SELECT_SKILLS.select_skills(vault)
+
+    def test_unknown_lifecycle_or_status_fails_closed(self) -> None:
+        for field, value in (("status", "ready"), ("lifecycle", "current")):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as directory:
+                vault = Path(directory)
+                entry = write_skill(vault, "public", "invalid")
+                entry.write_text(
+                    entry.read_text(encoding="utf-8").replace(f"{field}: active", f"{field}: {value}"),
+                    encoding="utf-8",
+                )
+
+                with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "invalid status|invalid lifecycle"):
+                    SELECT_SKILLS.select_skills(vault)
+
+    def test_required_skill_lists_and_string_types_are_checked(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            missing = write_skill(vault, "public", "missing")
+            missing.write_text(missing.read_text(encoding="utf-8").replace("tools: [gmail.read]\n", ""), encoding="utf-8")
+            with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "requires tools, agents, and secrets"):
+                SELECT_SKILLS.select_skills(vault)
+
+    def test_non_string_summary_metadata_is_rejected_by_selector_and_validator(self) -> None:
+        for field in ("title", "description"):
+            for value in ("0x10", "1e2", ".inf", "null", "[one, two]", "{name: value}"):
+                with self.subTest(field=field, value=value), tempfile.TemporaryDirectory() as directory:
+                    vault = Path(directory)
+                    entry = write_skill(vault, "public", "numeric")
+                    original = "Numeric Skill" if field == "title" else "Synthetic instructions for a test."
+                    entry.write_text(
+                        entry.read_text(encoding="utf-8").replace(f"{field}: {original}", f"{field}: {value}"),
+                        encoding="utf-8",
+                    )
+
+                    with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "YAML strings"):
+                        SELECT_SKILLS.select_skills(vault)
+
+                    validated = subprocess.run(
+                        ["sh", str(ROOT / "build/validate-vault.sh"), "--vault-root", str(vault)],
+                        env={**os.environ, "PRJ_ROOT": str(ROOT)},
+                        capture_output=True,
+                        check=False,
+                        text=True,
+                    )
+                    self.assertNotEqual(validated.returncode, 0, validated.stdout + validated.stderr)
+                    self.assertIn(f"{field}:", validated.stdout + validated.stderr)
+
+    def test_malformed_quoted_summaries_are_rejected_by_both_parsers(self) -> None:
+        for field in ("title", "description"):
+            malformed = (
+                '"Synthetic title" "suffix"',
+                "'Synthetic title' 'suffix'",
+                '"Unclosed summary',
+                '"Unknown \\q escape"',
+                '"Terminal escape\\',
+                "'owner'''s method'",
+                "'Check mail''",
+            )
+            for value in malformed:
+                with self.subTest(field=field, value=value), tempfile.TemporaryDirectory() as directory:
+                    vault = Path(directory)
+                    entry = write_skill(vault, "public", "malformed-summary")
+                    valid = "Malformed-Summary Skill" if field == "title" else "Synthetic instructions for a test."
+                    entry.write_text(
+                        entry.read_text(encoding="utf-8").replace(f"{field}: {valid}", f"{field}: {value}"),
+                        encoding="utf-8",
+                    )
+
+                    with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "must be YAML strings"):
+                        SELECT_SKILLS.select_skills(vault)
+
+                    validated = subprocess.run(
+                        ["sh", str(ROOT / "build/validate-vault.sh"), "--vault-root", str(vault)],
+                        env={**os.environ, "PRJ_ROOT": str(ROOT)},
+                        capture_output=True,
+                        check=False,
+                        text=True,
+                    )
+                    self.assertNotEqual(validated.returncode, 0, validated.stdout + validated.stderr)
+                    self.assertIn(f"{field}:", validated.stdout + validated.stderr)
+
+    def test_plain_summary_may_end_with_a_quote_character(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            entry = write_skill(vault, "public", "quoted-prose")
+            entry.write_text(
+                entry.read_text(encoding="utf-8").replace(
+                    "Synthetic instructions for a test.", 'Read the page called "Inbox"'
+                ),
+                encoding="utf-8",
+            )
+
+            selected = SELECT_SKILLS.select_skills(vault)
+            self.assertEqual(selected[0]["description"], 'Read the page called "Inbox"')
+
+            validated = subprocess.run(
+                ["sh", str(ROOT / "build/validate-vault.sh"), "--vault-root", str(vault)],
+                env={**os.environ, "PRJ_ROOT": str(ROOT)},
+                capture_output=True,
+                check=False,
+                text=True,
+            )
+            self.assertEqual(validated.returncode, 0, validated.stdout + validated.stderr)
+
+    def test_empty_quoted_skill_list_items_are_rejected_in_flow_and_block_forms(self) -> None:
+        for value in ('tools: [""]\n', "tools:\n  - ''\n"):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as directory:
+                vault = Path(directory)
+                entry = write_skill(vault, "public", "empty-item")
+                entry.write_text(
+                    entry.read_text(encoding="utf-8").replace("tools: [gmail.read]\n", value),
+                    encoding="utf-8",
+                )
+
+                with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "must not be empty"):
+                    SELECT_SKILLS.select_skills(vault)
+
+                validated = subprocess.run(
+                    ["sh", str(ROOT / "build/validate-vault.sh"), "--vault-root", str(vault)],
+                    env={**os.environ, "PRJ_ROOT": str(ROOT)},
+                    capture_output=True,
+                    check=False,
+                    text=True,
+                )
+                self.assertNotEqual(validated.returncode, 0, validated.stdout + validated.stderr)
+                self.assertIn("tools:", validated.stdout + validated.stderr)
+
+    def test_indented_continuation_after_inline_skill_list_is_rejected_by_both_parsers(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            entry = write_skill(vault, "public", "continued-list")
+            entry.write_text(
+                entry.read_text(encoding="utf-8").replace(
+                    "tools: [gmail.read]\n", "tools: [gmail.read]\n  - browser.shell\n"
+                ),
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "list has an unsupported line"):
+                SELECT_SKILLS.select_skills(vault)
+
+            validated = subprocess.run(
+                ["sh", str(ROOT / "build/validate-vault.sh"), "--vault-root", str(vault)],
+                env={**os.environ, "PRJ_ROOT": str(ROOT)},
+                capture_output=True,
+                check=False,
+                text=True,
+            )
+            self.assertNotEqual(validated.returncode, 0, validated.stdout + validated.stderr)
+            self.assertIn("tools:", validated.stdout + validated.stderr)
+
+    def test_yaml_hex_escapes_in_quoted_lists_match_validator(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            entry = write_skill(vault, "public", "escaped")
+            entry.write_text(
+                entry.read_text(encoding="utf-8").replace("tools: [gmail.read]", 'tools: ["browser\\x2Eshell"]'),
+                encoding="utf-8",
+            )
+
+            validated = subprocess.run(
+                ["sh", str(ROOT / "build/validate-vault.sh"), "--vault-root", str(vault)],
+                env={**os.environ, "PRJ_ROOT": str(ROOT)},
+                capture_output=True,
+                check=False,
+                text=True,
+            )
+            self.assertEqual(validated.returncode, 0, validated.stdout + validated.stderr)
+            self.assertEqual(
+                [skill["id"] for skill in SELECT_SKILLS.select_skills(vault)],
+                ["skill-escaped"],
+            )
+
+    def test_adjacent_double_quoted_list_strings_are_rejected_by_both_parsers(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            entry = write_skill(vault, "public", "malformed-quotes")
+            entry.write_text(
+                entry.read_text(encoding="utf-8").replace(
+                    "tools: [gmail.read]", 'tools: ["browser""shell"]'
+                ),
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "invalid double-quoted string"):
+                SELECT_SKILLS.select_skills(vault)
+
+            validated = subprocess.run(
+                ["sh", str(ROOT / "build/validate-vault.sh"), "--vault-root", str(vault)],
+                env={**os.environ, "PRJ_ROOT": str(ROOT)},
+                capture_output=True,
+                check=False,
+                text=True,
+            )
+            self.assertNotEqual(validated.returncode, 0, validated.stdout + validated.stderr)
+            self.assertIn("tools: skill requires a string list", validated.stdout + validated.stderr)
+
+    def test_yaml_numeric_list_values_are_rejected_like_the_validator(self) -> None:
+        for value in ("0x10", "1e2", ".inf"):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as directory:
+                vault = Path(directory)
+                entry = write_skill(vault, "public", "numeric")
+                entry.write_text(
+                    entry.read_text(encoding="utf-8").replace("tools: [gmail.read]", f"tools: [{value}]"),
+                    encoding="utf-8",
+                )
+
+                with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "must be quoted"):
+                    SELECT_SKILLS.select_skills(vault)
+
+    def test_tags_and_published_indented_blocks_are_ignored_like_the_validator(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            write_skill(
+                vault,
+                "public",
+                "with-blocks",
+                extra=(
+                    "published:\n"
+                    "  - target: docs\n"
+                    "    url: https://example.invalid/skill\n"
+                    "    published_at: 2026-12-03T00:00:00Z\n"
+                    f"    source_version: {'a' * 40}\n"
+                    "tags:\n"
+                    "  - rust\n"
+                ),
+            )
+
+            validated = subprocess.run(
+                ["sh", str(ROOT / "build/validate-vault.sh"), "--vault-root", str(vault)],
+                env={**os.environ, "PRJ_ROOT": str(ROOT)},
+                capture_output=True,
+                check=False,
+                text=True,
+            )
+            self.assertEqual(validated.returncode, 0, validated.stdout + validated.stderr)
+            selected = SELECT_SKILLS.select_skills(vault)
+
+            self.assertEqual([skill["id"] for skill in selected], ["skill-with-blocks"])
+
+    def test_visibility_must_match_the_public_skill_path(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            write_skill(vault, "public", "mismatch", declared_visibility="private")
+
+            with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "does not match public/skills placement"):
+                SELECT_SKILLS.select_skills(vault)
+
+    def test_large_skill_body_does_not_exceed_the_frontmatter_limit(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            entry = write_skill(vault, "public", "large-body")
+            with entry.open("a", encoding="utf-8") as source_file:
+                source_file.write("x" * 70_000)
+
+            selected = SELECT_SKILLS.select_skills(vault)
+
+            self.assertEqual([skill["id"] for skill in selected], ["skill-large-body"])
+
+    def test_secret_like_public_summary_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            entry = write_skill(vault, "public", "invalid")
+            entry.write_text(
+                entry.read_text(encoding="utf-8").replace(
+                    "Synthetic instructions for a test.", "ghp_" + "x" * 24
+                ),
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "secret-like"):
+                SELECT_SKILLS.select_skills(vault)
+
+    def test_symlinked_skill_path_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            outside = Path(directory).parent / f"{Path(directory).name}-outside.md"
+            outside.write_text("---\nid: skill-outside\ntype: skill\n---\n", encoding="utf-8")
+            linked = vault / "public/skills/linked.md"
+            linked.parent.mkdir(parents=True)
+            linked.symlink_to(outside)
+            try:
+                with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "symlink"):
+                    SELECT_SKILLS.select_skills(vault)
+            finally:
+                outside.unlink(missing_ok=True)
+
+    def test_more_than_fifty_entries_returns_no_partial_list(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            for index in range(51):
+                write_skill(vault, "public", f"skill-{index:02}")
+
+            with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "no partial list"):
+                SELECT_SKILLS.select_skills(vault)
+
+
+if __name__ == "__main__":
+    unittest.main()

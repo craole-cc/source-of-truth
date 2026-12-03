@@ -26,7 +26,7 @@ if [ "${test_watch}" = true ]; then
     printf '%s\n' 'test: watchexec is required' >&2
     exit 1
   }
-  exec watchexec --restart --shell=none --debounce 300ms --exts rs,toml,lock,css,sh \
+  exec watchexec --restart --shell=none --debounce 300ms --exts rs,toml,lock,css,sh,py \
     --watch tests --watch "${PRJ_SCRIPTS}" --watch controller --watch interfaces --watch configuration --watch macros \
     --watch Cargo.toml --watch Cargo.lock \
     -- "${PRJ_SCRIPTS}/test.sh" "${test_mode}"
