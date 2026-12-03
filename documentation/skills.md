@@ -1,4 +1,4 @@
-# Skill Secret Handoff
+# Skill Access And Secret Handoff
 
 This document records the current broker behavior and the requirements for a future skill runtime. It does not define
 a provider integration or claim that secret delivery is implemented. The proposed requirements below need owner review
@@ -38,5 +38,46 @@ do not prove that every provider, tool, or agent is incapable of exposing a valu
 ## Ownership And Status
 
 The secret-store and runtime owners must select the provider interface and identity policy before implementing
-injection. The current broker remains retrieval-only. Per-agent visibility and secret authorization belong to the
-later identity and access design; see the [roadmap](../ROADMAP.md#phase-5-rules-and-skills-core).
+injection. The current broker remains retrieval-only. The design below is proposed for owner review; it is not an
+implemented access boundary.
+
+## Proposed Identity And Access Design
+
+An agent identity identifies an authenticated client or workload, not a model name, a skill's `agents` field, or a
+caller-supplied label. A trusted owner-managed authority would bind credentials to identities and maintain grants
+outside the vault. The broker must authenticate the connection before accepting requests and derive the identity from
+that connection. Missing, invalid, expired, or revoked credentials must fail closed. Credential provisioning,
+rotation, revocation, transport, and the authority's storage are decisions for the owner before implementation.
+
+For each visibility level, a grant would select one of these capabilities. No grant means no access to that level;
+grants are explicit rather than inherited from another level.
+
+| Capability | Proposed authority |
+| --- | --- |
+| Read-only | Search and read authorized entries. |
+| Propose-only | Read authorized entries and submit proposed changes for human review. |
+| Trusted | Read and submit proposals with any additional operational privileges separately granted by the owner. This does not authorize merging vault changes. |
+
+All agent changes remain proposals; a human reviews and merges them. The owner must define any additional trusted
+operations explicitly before implementing them. A grant to read a skill does not grant access to its companion, a
+secret, an external tool, or a task. The skill's `agents` metadata can further restrict eligibility, but cannot grant
+authority. A public companion reference must itself contain no sensitive information; an unauthorized request for the
+companion must reveal neither its content nor private metadata. A project slug supplied for rule selection is scope
+context, not proof of identity or authorization.
+
+Authorization must cover every route to data, including search, ordinary and exact reads, selectors, errors, indexes,
+mirrors, cached results, and refreshes. Filtering only a selector is insufficient. The enforcement point must prevent
+direct access to backing files and state by less-privileged clients; a process running as the vault owner is not
+isolated from that owner's files by a broker policy alone. Existing full-vault connections require migration or
+isolation before treating any client as public-only. Revocation must apply to subsequent requests, including existing
+sessions, and refresh must not widen a session's access.
+
+Before deployment, the implementation owner must test each capability at each visibility level with synthetic entries
+and distinct identities. Tests must exercise all retrieval routes, direct backing-store access, denied and malformed
+credentials, revocation during a session, refresh, and attempts to read a private companion through a public skill.
+They must also verify that proposals cannot write or merge the checked-out vault, and that denied responses and logs do
+not reveal private content. These tests establish only the implemented deployment boundary.
+
+The owner must choose the identity authority, credential lifecycle, trusted operations, and deployment isolation model
+before implementation. Phases 8–12 own implementation; until then, connect only clients authorized for the current
+full-vault owner boundary. See the [roadmap](../ROADMAP.md#phase-5-rules-and-skills-core).
