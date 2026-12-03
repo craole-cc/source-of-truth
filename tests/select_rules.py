@@ -1,4 +1,5 @@
 import importlib.util
+import hashlib
 import json
 import tempfile
 import unittest
@@ -29,6 +30,40 @@ def write_rule(vault: Path, name: str, scope: str, path: str = "src/main.rs") ->
 
 
 class RuleSelectionTests(unittest.TestCase):
+    def test_imported_dots_guides_keep_source_bytes_and_project_scope(self) -> None:
+        expected = {
+            "nix/dots-index.md": "0de8ac69fc3152e959f6119b021b87e02013325519abf58e2241c7c5d47c0282",
+            "nix/dots-shared.md": "2efb4208be53d03197acf442f2da1b104c7b4772fe5c3adc1cc705772d345c0c",
+            "nix/dots-libraries.md": "5d516dd4015454e4ffc04075da224e720773f4cbf8ac93510ff33bb44a02b6ad",
+            "nix/dots-modules.md": "eac5266460e9b81cac8ccebf94c892f5c13f491812146cde05d4b2c42bedea29",
+            "nix/dots-api.md": "9b464a67b9e8911113cbd9865eb66922d662f3046efe21bfff4e3a5cb0eb75ea",
+            "shell/dots-style.md": "2fdc9b6a9815d3c15113527957c407fa4741c6184ca38439bf029ca4e14095f1",
+        }
+        for relative, digest in expected.items():
+            with self.subTest(rule=relative):
+                source = (ROOT / "library/public/rules" / relative).read_bytes()
+                _, separator, body = source.partition(b"\n---\n\n")
+                self.assertTrue(separator)
+                self.assertEqual(hashlib.sha256(body).hexdigest(), digest)
+
+        vault = ROOT / "library"
+        for path, scoped_rule in (
+            ("Libraries/nix/example.nix", "rule-nix-dots-libraries"),
+            ("Modules/nix/default.nix", "rule-nix-dots-modules"),
+            ("API/nix/lib.nix", "rule-nix-dots-api"),
+        ):
+            with self.subTest(path=path):
+                selected = SELECT_RULES.select_rules(vault, "dots", "nix", path, None, {})
+                other = SELECT_RULES.select_rules(vault, "other-project", "nix", path, None, {})
+                self.assertIn(scoped_rule, [rule["id"] for rule in selected])
+                self.assertNotIn(scoped_rule, [rule["id"] for rule in other])
+                self.assertIn("rule-nix-dots-shared", [rule["id"] for rule in selected])
+                self.assertFalse(any(rule["id"].startswith("rule-nix-dots-") for rule in other))
+        shell = SELECT_RULES.select_rules(vault, "dots", "shell", "build/check.sh", None, {})
+        other_shell = SELECT_RULES.select_rules(vault, "other-project", "shell", "build/check.sh", None, {})
+        self.assertIn("rule-shell-dots-style", [rule["id"] for rule in shell])
+        self.assertNotIn("rule-shell-dots-style", [rule["id"] for rule in other_shell])
+
     def test_project_scoped_path_rule_requires_exact_project(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             vault = Path(directory)
