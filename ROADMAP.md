@@ -156,12 +156,12 @@ These unchecked acceptance gates move to Phase 5d; their evidence remains in `do
       from A, confirm the remote exists, and verify a separate push succeeds; setup does not push.
 - [ ] **Vault setup C: existing vault.** Cloning and selecting an existing local Git vault are supported, but both
       complete end-to-end paths remain unverified. Apply the criteria from A.
-- [ ] **Shared Vault Memory (broker).** Only `bm_search` and `bm_read` are exposed; write tools are rejected; the
-      broker is owner-only and scoped to the active checkout. Codex, Pi, and VS Code searched and read through their
-      clients; a direct Hermes MCP client harness did so, but agent-driven Hermes calls remain unverified. Codex and Pi
-      read a synthetic note after refresh in new client processes; VS Code read it after an app restart. A persistent
-      broker client saw a new commit after in-place refresh, including a request queued during index preparation; see
-      `documentation/baseline.md`. Complete the four-client refresh matrix and remaining socket checks.
+- [ ] **Shared Vault Memory (broker).** `bm_search`, `bm_read`, and `sot_rules_select` are exposed; write tools are
+      rejected; the broker is owner-only and scoped to the active checkout. Codex, Pi, and VS Code searched and read
+      through their clients; a direct Hermes MCP client harness did so, but agent-driven Hermes calls remain unverified.
+      Codex and Pi read a synthetic note after refresh in new client processes; VS Code read it after an app restart. A
+      persistent broker client saw a new commit after in-place refresh, including a request queued during index
+      preparation; see `documentation/baseline.md`. Complete the four-client refresh matrix and remaining socket checks.
 - [ ] Document client configuration and the broker lifecycle in `documentation/agent-access.md`.
 - [ ] Close the Phase 3 open items above, or move them to a named later phase.
 - [ ] Full new-machine test (fresh VM or container).
