@@ -161,7 +161,7 @@ async fn dispatch(request: Value, session: Arc<Mutex<Option<McpSession>>>, launc
     })),
     "tools/list" => Ok(json!({"tools": [
       {"name":"bm_search","description":"Search the read-only Source of Truth vault.","inputSchema":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
-      {"name":"bm_read","description":"Read an entry from the read-only Source of Truth vault.","inputSchema":{"type":"object","properties":{"identifier":{"type":"string"}},"required":["identifier"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}}
+      {"name":"bm_read","description":"Read an entry from the read-only Source of Truth vault. Set exact_source=true to return the original Markdown bytes from the active archive snapshot, with its commit and SHA-256.","inputSchema":{"type":"object","properties":{"identifier":{"type":"string"},"exact_source":{"type":"boolean","description":"Return exact UTF-8 source from the active archived vault snapshot, with version metadata."}},"required":["identifier"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}}
     ]})),
     "tools/call" => {
       let params = request.get("params").cloned().unwrap_or_default();
@@ -170,9 +170,14 @@ async fn dispatch(request: Value, session: Arc<Mutex<Option<McpSession>>>, launc
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_owned();
+      let exact_source =
+        name == "bm_read" && params.pointer("/arguments/exact_source").and_then(Value::as_bool) == Some(true);
       let arguments = fixed_project_arguments(&name, params.get("arguments").cloned().unwrap_or_default());
       if matches!(name.as_str(), "bm_search" | "bm_read") {
         tokio::task::spawn_blocking(move || {
+          if exact_source {
+            return call_exact_source(&session, &launcher, &arguments);
+          }
           let session = session
             .lock()
             .map_err(|_| "Vault MCP session lock poisoned".to_owned())?;
@@ -191,6 +196,103 @@ async fn dispatch(request: Value, session: Arc<Mutex<Option<McpSession>>>, launc
     Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
     Err(message) => json!({"jsonrpc":"2.0","id":id,"error":{"code":-32000,"message":message}}),
   })
+}
+
+fn call_exact_source(
+  session: &Mutex<Option<McpSession>>,
+  launcher_pointer: &Path,
+  arguments: &Value,
+) -> StdResult<Value, String> {
+  // Refresh retires old generations only after replacing the session under
+  // this same lock, so an in-flight exact read can finish from its generation.
+  let _active = session
+    .lock()
+    .map_err(|_| "Vault MCP session lock poisoned".to_owned())?;
+  let pointer_metadata = fs::symlink_metadata(launcher_pointer)
+    .map_err(|_| "Vault Search is still preparing its read-only index.".to_owned())?;
+  if pointer_metadata.file_type().is_symlink() || !pointer_metadata.is_file() {
+    return Err("The active read-only vault pointer is invalid.".into());
+  }
+  let launcher =
+    read_to_string(launcher_pointer).map_err(|_| "Vault Search is still preparing its read-only index.".to_owned())?;
+  let launcher = PathBuf::from(launcher);
+  let state_dir = launcher_pointer
+    .parent()
+    .ok_or_else(|| "The active read-only vault state path is invalid.".to_owned())?;
+  read_exact_source(state_dir, &launcher, arguments)
+}
+
+fn read_exact_source(state_dir: &Path, launcher: &Path, arguments: &Value) -> StdResult<Value, String> {
+  let identifier = arguments
+    .get("identifier")
+    .and_then(Value::as_str)
+    .ok_or_else(|| "exact_source requires an entry path from bm_search".to_owned())?;
+  super::snapshot::validate_vault_path(identifier)?;
+  if !is_rule_path(identifier) {
+    return Err("exact_source is limited to Markdown entries under a visibility-level rules directory.".into());
+  }
+  let commit = super::snapshot::snapshot_commit(state_dir, launcher)
+    .ok_or_else(|| "The active read-only vault snapshot is invalid.".to_owned())?;
+  let generation = launcher
+    .parent()
+    .ok_or_else(|| "The active read-only vault snapshot path is invalid.".to_owned())?;
+  let source_root = generation.join("source/library");
+  let source_path = source_root.join(identifier);
+  for base in [&generation.join("source"), &source_root] {
+    let metadata = fs::symlink_metadata(base)
+      .map_err(|_| "The requested path is not present in the active archived vault.".to_owned())?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+      return Err("The archived vault path contains a symlink or a non-directory component.".into());
+    }
+  }
+  let mut component_path = source_root.clone();
+  let mut components = Path::new(identifier).components().peekable();
+  while let Some(component) = components.next() {
+    component_path.push(component.as_os_str());
+    let metadata = fs::symlink_metadata(&component_path)
+      .map_err(|_| "The requested path is not present in the active archived vault.".to_owned())?;
+    let is_last = components.peek().is_none();
+    if metadata.file_type().is_symlink() || (is_last && !metadata.is_file()) || (!is_last && !metadata.is_dir()) {
+      return Err("The requested archived entry path contains a symlink or a non-regular component.".into());
+    }
+    if is_last && metadata.len() > super::MAX_ENTRY_BYTES as u64 {
+      return Err("The requested archived entry exceeds the size limit.".into());
+    }
+  }
+  let root = source_root
+    .canonicalize()
+    .map_err(|error| format!("could not resolve archived vault root: {error}"))?;
+  let metadata = fs::symlink_metadata(&source_path)
+    .map_err(|_| "The requested path is not present in the active archived vault.".to_owned())?;
+  if !metadata.is_file() || metadata.len() > super::MAX_ENTRY_BYTES as u64 {
+    return Err("The requested archived entry is not a regular Markdown file within the size limit.".into());
+  }
+  let canonical = source_path
+    .canonicalize()
+    .map_err(|error| format!("could not resolve archived entry path: {error}"))?;
+  if !canonical.starts_with(&root) {
+    return Err("The requested path escapes the active archived vault.".into());
+  }
+  let bytes = fs::read(&canonical).map_err(|error| format!("could not read archived entry: {error}"))?;
+  if bytes.len() > super::MAX_ENTRY_BYTES {
+    return Err("The requested archived entry exceeds the size limit.".into());
+  }
+  let source = String::from_utf8(bytes.clone())
+    .map_err(|_| "The requested archived entry is not valid UTF-8 Markdown.".to_owned())?;
+  let digest = Sha256::digest(&bytes);
+  let mut sha256 = String::with_capacity(64);
+  for byte in digest {
+    write!(&mut sha256, "{byte:02x}").expect("writing to a string cannot fail");
+  }
+  Ok(json!({
+    "content": [{"type":"text","text":source}],
+    "structuredContent": {"source_sha256":sha256,"snapshot_commit":commit}
+  }))
+}
+
+fn is_rule_path(identifier: &str) -> bool {
+  matches!(identifier.split('/').next(), Some("public" | "internal" | "private"))
+    && identifier.split('/').nth(1) == Some("rules")
 }
 
 fn call_active_tool(
@@ -247,6 +349,9 @@ fn fixed_project_arguments(name: &str, mut arguments: Value) -> Value {
     && let Some(arguments) = arguments.as_object_mut()
   {
     arguments.insert("project".into(), Value::from("sot-fixtures"));
+    if name == "bm_read" {
+      arguments.remove("exact_source");
+    }
   }
   arguments
 }
@@ -267,6 +372,182 @@ mod tests {
       let arguments = fixed_project_arguments(name, json!({"project":"other-project","query":"hello"}));
       assert_eq!(arguments.get("project").and_then(Value::as_str), Some("sot-fixtures"));
     }
+  }
+
+  #[test]
+  fn exact_source_returns_archived_bytes_with_snapshot_version() {
+    let (state_dir, launcher, source_path) = temp_snapshot();
+    let source = b"---\r\nid: rule-example\r\n---\r\nKeep these bytes.\r\n";
+    fs::write(&source_path, source).expect("write archived source");
+    let result = read_exact_source(
+      &state_dir,
+      &launcher,
+      &json!({"identifier":"public/rules/example.md","exact_source":true}),
+    )
+    .expect("exact source is readable");
+    assert_eq!(
+      result.pointer("/content/0/text").and_then(Value::as_str),
+      Some(std::str::from_utf8(source).unwrap())
+    );
+    assert_eq!(
+      result
+        .pointer("/structuredContent/snapshot_commit")
+        .and_then(Value::as_str),
+      Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    );
+    assert_eq!(
+      result
+        .pointer("/structuredContent/source_sha256")
+        .and_then(Value::as_str),
+      Some("845f2a446d403e69bda4b6d1d541be8db6f22ebcd107e5ee286b0552a9467f50"),
+      "digest should identify the exact archived source bytes"
+    );
+    fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
+  }
+
+  #[test]
+  fn exact_source_rejects_paths_outside_the_archived_vault() {
+    let (state_dir, launcher, _) = temp_snapshot();
+    let result = read_exact_source(
+      &state_dir,
+      &launcher,
+      &json!({"identifier":"../outside.md","exact_source":true}),
+    );
+    assert!(result.is_err());
+    fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
+  }
+
+  #[test]
+  fn exact_source_fails_closed_for_snapshots_without_pristine_source() {
+    let (state_dir, launcher, _) = temp_snapshot();
+    fs::remove_dir_all(launcher.parent().expect("snapshot generation").join("source"))
+      .expect("remove pristine source from old-snapshot fixture");
+    let result = read_exact_source(
+      &state_dir,
+      &launcher,
+      &json!({"identifier":"public/rules/example.md","exact_source":true}),
+    );
+    assert!(result.is_err());
+    fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
+  }
+
+  #[test]
+  fn exact_source_is_limited_to_rules_entries() {
+    let (state_dir, launcher, _) = temp_snapshot();
+    let result = read_exact_source(
+      &state_dir,
+      &launcher,
+      &json!({"identifier":"public/memory/example.md","exact_source":true}),
+    );
+    assert!(result.is_err());
+    fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn exact_source_rejects_symlinked_entries() {
+    let (state_dir, launcher, source_path) = temp_snapshot();
+    let outside = state_dir.join("outside.md");
+    fs::write(&outside, "outside").expect("write outside file");
+    std::os::unix::fs::symlink(&outside, &source_path).expect("create entry symlink");
+    let result = read_exact_source(
+      &state_dir,
+      &launcher,
+      &json!({"identifier":"public/rules/example.md","exact_source":true}),
+    );
+    assert!(result.is_err());
+    fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
+  }
+
+  fn temp_snapshot() -> (PathBuf, PathBuf, PathBuf) {
+    let state_dir = temp_state_dir();
+    let generation = state_dir.join("source-of-truth-memory.fixture");
+    let source_path = generation.join("source/library/public/rules/example.md");
+    fs::create_dir_all(source_path.parent().expect("source parent")).expect("create mirror fixture");
+    let launcher = generation.join("serve-mcp.sh");
+    fs::write(&launcher, "#!/bin/sh\n").expect("write launcher fixture");
+    fs::write(generation.join("snapshot.commit"), format!("{}\n", "a".repeat(40))).expect("write commit fixture");
+    (state_dir, launcher, source_path)
+  }
+
+  #[tokio::test]
+  async fn dispatch_routes_exact_source_and_keeps_default_read_passthrough() {
+    let (state_dir, launcher, source_path) = temp_snapshot();
+    let source = b"---\r\nid: rule-example\r\n---\r\nExact source.\r\n";
+    fs::write(&source_path, source).expect("write archived source");
+    let launcher_source = r#"#!/usr/bin/env python3
+import json, sys
+for line in sys.stdin:
+    request = json.loads(line)
+    request_id = request.get("id")
+    if request_id is None:
+        continue
+    method = request.get("method")
+    if method == "initialize":
+        result = {"protocolVersion":"2024-11-05"}
+    elif method == "tools/list":
+        result = {"tools":[{"name":"bm_search"},{"name":"bm_read"}]}
+    elif method == "tools/call":
+        result = {"content":[{"type":"text","text":json.dumps(request["params"]["arguments"], sort_keys=True)}]}
+    else:
+        result = {}
+    print(json.dumps({"jsonrpc":"2.0","id":request_id,"result":result}), flush=True)
+"#;
+    fs::write(&launcher, launcher_source).expect("write isolated Basic Memory fixture");
+    set_permissions(&launcher, Permissions::from_mode(0o700)).expect("make fixture launcher executable");
+    let pointer = state_dir.join("current-launcher");
+    fs::write(&pointer, launcher.as_os_str().as_encoded_bytes()).expect("write active launcher pointer");
+    let session = Arc::new(Mutex::new(None));
+
+    let exact = dispatch(
+      json!({
+        "jsonrpc":"2.0",
+        "id":1,
+        "method":"tools/call",
+        "params":{"name":"bm_read","arguments":{"identifier":"public/rules/example.md","exact_source":true}}
+      }),
+      Arc::clone(&session),
+      pointer.clone(),
+    )
+    .await
+    .expect("exact-source request returns a response");
+    assert_eq!(exact.get("id").and_then(Value::as_u64), Some(1));
+    assert_eq!(
+      exact.pointer("/result/content/0/text").and_then(Value::as_str),
+      Some(std::str::from_utf8(source).unwrap())
+    );
+    assert_eq!(
+      exact
+        .pointer("/result/structuredContent/source_sha256")
+        .and_then(Value::as_str),
+      Some("5e5886f34d1e1b02e6d061e0f380e88d76b9a709819c7ea0b57fda1a44c765e2")
+    );
+
+    let standard = dispatch(
+      json!({
+        "jsonrpc":"2.0",
+        "id":2,
+        "method":"tools/call",
+        "params":{"name":"bm_read","arguments":{"identifier":"public/rules/example.md","exact_source":false}}
+      }),
+      Arc::clone(&session),
+      pointer,
+    )
+    .await
+    .expect("default bm_read request returns a response");
+    assert_eq!(standard.get("id").and_then(Value::as_u64), Some(2));
+    assert_eq!(
+      serde_json::from_str::<Value>(
+        standard
+          .pointer("/result/content/0/text")
+          .and_then(Value::as_str)
+          .expect("Basic Memory text")
+      )
+      .expect("forwarded arguments are JSON"),
+      json!({"identifier":"public/rules/example.md","project":"sot-fixtures"})
+    );
+    drop(session);
+    fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
   }
 
   #[tokio::test]
@@ -364,7 +645,9 @@ mod tests {
   }
 
   fn temp_state_dir() -> PathBuf {
-    let path = temp_dir().join(format!("sot broker test {}", id()));
+    static NEXT_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = temp_dir().join(format!("sot broker test {} {id}", std::process::id()));
     fs::create_dir(&path).expect("create isolated test state");
     set_permissions(&path, Permissions::from_mode(0o700)).expect("secure isolated test state");
     path

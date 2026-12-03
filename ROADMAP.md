@@ -208,7 +208,8 @@ Agent-proposed rules and skills wait for Phase 8.
 - [ ] Broker area filter, so agents can list and fetch `rules` and `skills` by type, scope, and name.
 - [ ] **Token budget** for rules delivery: a size cap for the always-on core, summary-first delivery with full text on
       demand, and stable, versioned blocks served byte for byte so prompt caching hits. Basic Memory normalized YAML in
-      the isolated delivery test, so byte-for-byte delivery remains unverified. Measure the real token size.
+      the isolated delivery test. The broker's opt-in exact-source mode preserved one rule byte for byte in a live
+      test; measure the real token size and verify the remaining delivery and caching requirements.
 - [ ] **Enforce mechanically** wherever possible (rustfmt, clippy, the validator, a check that fails when `lib.rs`
       contains function bodies or a crate lacks `error.rs`). Written rules cover only what tools cannot check.
 - [ ] Copy the three project rule sets into the sample vault so a fresh clone works without the broker.

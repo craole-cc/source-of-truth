@@ -146,12 +146,13 @@ fi
 umask 077
 run_root=$(mktemp -d "${parent}/source-of-truth-memory.XXXXXXXX")
 mirror=${run_root}/mirror
+source_library=${run_root}/source/library
 prep_home=${run_root}/prep-home
 serve_home=${run_root}/serve-home
 prep_config=${run_root}/prep-config
 serve_config=${run_root}/serve-config
 model_cache=${run_root}/model-cache
-mkdir -p "${mirror}" "${prep_home}" "${serve_home}" "${prep_config}" "${serve_config}" \
+mkdir -p "${mirror}/library" "${source_library}" "${prep_home}" "${serve_home}" "${prep_config}" "${serve_config}" \
   "${run_root}/prep-cache" "${run_root}/serve-cache" "${model_cache}" "${run_root}/tmp"
 printf '%s\n' "${snapshot}" >"${run_root}/snapshot.commit"
 if [ -n "${cache_seed}" ]; then
@@ -170,10 +171,15 @@ if [ -n "${cache_seed}" ]; then
 fi
 
 git -C "${vault_git}" archive --format=tar --output="${run_root}/tmp/library.tar" "${vault_tree}"
-mkdir -p "${mirror}/library"
+tar -xf "${run_root}/tmp/library.tar" -C "${source_library}"
 tar -xf "${run_root}/tmp/library.tar" -C "${mirror}/library"
 rm "${run_root}/tmp/library.tar"
 mirror_library=${mirror}/library
+
+# Keep a pristine copy for byte-exact reads. Basic Memory preparation mutates
+# its own project copy (for example, by adding permalinks to Markdown files).
+find "${run_root}/source" -type f -exec chmod 0444 {} \;
+find "${run_root}/source" -type d -exec chmod 0555 {} \;
 
 # Preparation can write permalinks to the disposable copy and download the
 # embedding model. The checkout stays hidden even during this writable phase.
@@ -185,6 +191,7 @@ prepare_basic_memory() {
     --tmpfs "${repo}" \
     --tmpfs "${vault_hide}" \
     --bind "${run_root}" "${run_root}" \
+    --ro-bind "${run_root}/source" "${run_root}/source" \
     --unshare-pid \
     --die-with-parent \
     --new-session \
@@ -289,6 +296,7 @@ chmod 0700 "${launcher}"
 
 printf '\nRead-only Basic Memory mirror prepared.\n'
 printf 'Snapshot: %s\n' "${mirror_library}"
+printf 'Pristine source snapshot: %s\n' "${source_library}"
 printf 'Source commit: %s\n' "${snapshot}"
 printf 'Serving config/database directory: %s\n' "${serve_config}"
 printf 'Project: sot-fixtures\n'

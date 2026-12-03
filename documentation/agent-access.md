@@ -108,6 +108,22 @@ without a client restart. If the app restarts, clients can reconnect through the
 starts again. The default path is `$XDG_STATE_HOME/sot/vault/<checkout-id>/mcp-client` or
 `~/.local/state/sot/vault/<checkout-id>/mcp-client`; `SOT_VAULT_STATE_DIR` selects a dedicated state directory.
 
+`bm_read` keeps its normal Basic Memory response by default. Pass `exact_source: true` with an `identifier` path
+returned by `bm_search` to read an original UTF-8 rule from the current archived snapshot. This mode is limited to
+Markdown files under `public/rules/`, `internal/rules/`, or `private/rules/`. Its `content` text preserves the source
+bytes, including frontmatter formatting and line endings; `structuredContent` supplies `snapshot_commit` and
+`source_sha256` so clients can identify the exact version and verify the returned bytes. The broker rejects symlinks
+and limits entries to 2,000,000 bytes. The mirror helper extracts a second copy from the same pinned Git archive into
+`source/library/`; Basic Memory indexes its separate `mirror/library/` copy, which it may normalize during
+preparation. The pristine source copy is read-only mounted during preparation and remains separate from the index.
+Snapshots created before this copy was added do not support `exact_source`; the broker fails closed for those
+snapshots, while ordinary `bm_read` remains available. File permissions are an accidental-write guard, not a security
+boundary against the owning user or root. During refresh, the launcher pointer switches atomically before the active
+Basic Memory session is replaced.
+The exact-source result identifies its archived source snapshot. `bm_search` does not currently return a snapshot
+commit, so clients cannot mechanically establish that a search result and a later exact-source read came from the
+same generation; a refresh between the calls can make them differ.
+
 Connect a client only if it is authorized to read all committed vault entries, including private entries. Keep its
 configuration local and do not check in machine-specific launcher paths.
 
