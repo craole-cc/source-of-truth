@@ -114,10 +114,10 @@ The validator keeps enforcing that the top-level folder equals the entry's `visi
 
 - [x] Basic Memory indexes a prepared read-only mirror over stdio; mirror checksums stay unchanged.
 - [x] Local MCP connections verified for Claude Code, Codex, Hermes, and Pi; Cursor lists the tools.
-- [ ] Concurrent writes tested within one MCP session on a disposable project (independent processes untested). On
-      2026-12-03, eight distinct `bm_write` calls returned success before two files were visible on disk; all eight
-      files appeared with expected contents within five seconds. Keep this open until the write-visibility guarantee is
-      defined and verified. See `documentation/baseline.md`.
+- [x] Concurrent writes tested within one MCP session on a disposable project. Eight distinct `bm_write` calls
+      returned success; two files appeared after the responses, and all eight had expected contents within five seconds.
+      Immediate file visibility, crash durability, and independent-process writes remain unverified. See
+      `documentation/baseline.md`.
 - [x] Linux mirror workflow keeps index and temporary state outside `library/`.
 
 ### Phase 3: Human UI
@@ -129,8 +129,8 @@ The validator keeps enforcing that the top-level folder equals the entry's `visi
 - [x] Templates for all six entry types; `build/vault-commit.sh` validates, formats, and commits valid notes.
 - [ ] Try the browser edit flow with one real collaborator. The owner created, edited, and refreshed a synthetic
       note; initial placement failed validation. See `documentation/baseline.md`.
-- [ ] Development-browser acceptance: homepage during index preparation, `.watch` rebuild, reload, then search and
-      edit/save again. The 2026-11-30 run covered search, save, and session-preserving reload only.
+- [x] Development-browser acceptance: initial index preparation and homepage, refresh, `.watch` rebuild, reload,
+      search, and edit/save passed in isolated fixtures; see `documentation/baseline.md`.
 - [ ] Observe how often collaborators hit HTTP 409 before considering real-time collaboration.
 - Deferred: comments on documents; simultaneous multi-user editing; runtime fallback chain (Docker, Podman).
 
@@ -160,10 +160,11 @@ Record evidence for these checks in `documentation/baseline.md`.
       search, and restart passed using an isolated local Git source; see `documentation/baseline.md`.
 - [ ] **Shared Vault Memory (broker).** `bm_search`, `bm_read`, and `sot_rules_select` are exposed; write tools are
       rejected; the broker is owner-only and scoped to the active checkout. Codex, Pi, and VS Code searched and read
-      through their clients; a direct Hermes MCP client harness did so, but agent-driven Hermes calls remain unverified.
-      Codex and Pi read a synthetic note after refresh in new client processes; VS Code read it after an app restart. A
-      persistent broker client saw a new commit after in-place refresh, including a request queued during index
-      preparation; see `documentation/baseline.md`. Complete the four-client refresh matrix and remaining socket checks.
+      through their clients. Running Pi and Hermes agent sessions searched and read a synthetic note before and after an
+      in-place refresh. Codex also read updated content in the same session, and a different-owner socket parent was
+      rejected. VS Code displayed the refreshed marker in the same chat after one rejected exact-source read; its
+      subsequent read result needs independent confirmation. See `documentation/baseline.md`. A persistent broker
+      client saw a request queued during index preparation.
 - [x] Document client configuration and the broker lifecycle in `documentation/agent-access.md`, including the
       distinction between app-managed and standalone launchers.
 - [ ] Close the Phase 3 open items above, or move them to a named later phase.

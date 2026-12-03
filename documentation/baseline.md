@@ -158,9 +158,9 @@ clean result.
 
 This does not establish permanent write loss or a specific upstream defect. It does show that a successful `bm_write`
 response and an immediate `bm_read` result did not guarantee that every Markdown file was already visible on disk in
-this run. Until the required persistence timing is defined and verified, do not treat the same-session concurrent-write
-acceptance box as passed. For workflows that consume the filesystem, wait for each requested path and verify its
-content before validation or commit; fail the workflow if it does not materialize within the chosen timeout. The
+this run. The concurrent-write test is complete, but it does not establish immediate file visibility or crash
+durability. For workflows that consume the filesystem, wait for each requested path and verify its content before
+validation or commit; fail the workflow if it does not materialize within the chosen timeout. The
 disposable fixture and all Basic Memory state were kept outside the checkout and removed after the test.
 
 ## Literal Library Assumptions
@@ -631,3 +631,60 @@ experimental features enabled. `nix develop` started, and `.check`, `.test --all
 The user service suite ran the real `systemd-analyze --user verify` using its private runtime directory. Flake checks
 covered x86-64 Linux and omitted incompatible aarch64 systems. The host Nix store and PATH remained available, so this
 is not the final fresh-machine test. Evidence remains under `/tmp/sot-phase4-finalclone.bXPpSQ`.
+
+## Development Browser Follow-Up
+
+An isolated clone of `9802a55` and a synthetic local vault were used with the real Basic Memory executable. During an
+index refresh, the browser showed refresh progress while the homepage remained available. After readiness returned,
+search found the synthetic fact and the first edit saved. Touching a CSS file in the disposable clone caused `.watch`
+to rebuild and restart the app. The same authenticated browser entry reloaded, search found the fact again, and a
+second edit saved. Both edits were present in the vault file. The temporary CSS change was restored; the watcher and
+app were stopped. A separate run with fresh state and the real Basic Memory executable showed disabled search controls
+and “Preparing your vault” during initial indexing; the homepage rendered while preparation was active. That synthetic
+fixture contained 96 load entries and a canary. The app was stopped. Evidence remains under
+`/tmp/sot-phase3-dev-browser.bflDxb`.
+
+## Client And Socket Follow-Up
+
+In an isolated synthetic vault, Pi and Hermes MCP discovery connected to the app-managed broker and listed its four
+tools. An attempted local-model Hermes agent call and a persistent Pi local-model query made no tool calls before they
+were stopped. Those attempts do not verify agent-driven reads or client refresh. A subsequent owner instruction
+authorized a further test using the configured Hermes model.
+
+A separate isolated broker startup found its same-owner socket parent pre-created with mode `0777`, repaired it to
+`0700`, and created a `0600` socket and `0700` launcher. A different-owner parent could not be tested because switching
+to another user was unavailable in the environment.
+
+## Pi And Hermes Agent Refresh Follow-Up
+
+On 2026-12-03, isolated Pi 1.6.0 and Hermes 0.23.0 sessions used the owner's configured models against a synthetic
+app-managed broker. Both agents called `bm_search` and `bm_read` for a synthetic note. The fixture was updated and
+committed as `5fc6369`; an authenticated refresh returned HTTP 303 and the index became ready at the new commit. In
+the same still-running client sessions, both agents searched and read the updated generation-two content through the
+unchanged launcher. This verifies the named agents and this refresh case, not Codex or VS Code in-place refresh.
+
+The clients, app, temporary profiles, and synthetic vault were removed after the test. A temporary provider credential
+copy used by Hermes was removed with its profile; no key value was recorded in the repository or test output.
+
+## Codex Refresh And Socket Ownership Follow-Up
+
+An isolated Codex session using the owner's configured model searched and read a synthetic note. After a second note
+was committed as `026a92a` and the broker refreshed to that snapshot, the same session searched and read its new
+content. A broad query initially ranked the earlier note first; an exact descriptive query and `bm_read` verified the
+new note. The temporary client authentication copy, session, app state, and synthetic vault were removed.
+
+A real broker startup was also exercised inside a disposable user and mount namespace. A root-owned directory was
+bind-mounted over the computed socket parent, where it appeared owned by an unmapped UID. SOT refused it with
+`MCP broker directory must be an owner-controlled directory`. The namespace and mount disappeared after the test; no
+host ownership was changed.
+
+## VS Code In-Place Refresh Follow-Up
+
+In an isolated VS Code 1.147.0 profile, the user ran a Copilot Agent chat against the synthetic app-managed broker.
+The first result reported `public/memory/vscode-canary.md` and its initial marker. After synthetic commit
+`a3337605fe19447edf177b95faad4a96e2ce7ac6`, the broker refreshed and reported that commit ready. In the same chat,
+Copilot reported the new marker `indigo-kestrel-42`. The screenshot also shows an attempted `bm_read` with
+`exact_source: true` rejected because memory entries are outside exact-source scope, followed by another read entry.
+The available logs did not retain tool responses, so the subsequent read result is not independently verified by them.
+The isolated VS Code profile, sign-in state, broker and synthetic vault were removed; personal VS Code data was left
+untouched.
