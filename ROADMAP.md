@@ -156,13 +156,13 @@ Record evidence for these checks in `documentation/baseline.md`.
       Setup does not push.
 - [x] **Vault setup C: existing vault.** CLI and headless web cloning, selection, validation, broker reads, public
       search, and restart passed using an isolated local Git source; see `documentation/baseline.md`.
-- [ ] **Shared Vault Memory (broker).** `bm_search`, `bm_read`, and `sot_rules_select` are exposed; write tools are
+- [x] **Shared Vault Memory (broker).** `bm_search`, `bm_read`, and `sot_rules_select` are exposed; write tools are
       rejected; the broker is owner-only and scoped to the active checkout. Codex, Pi, and VS Code searched and read
       through their clients. Running Pi and Hermes agent sessions searched and read a synthetic note before and after an
       in-place refresh. Codex also read updated content in the same session, and a different-owner socket parent was
-      rejected. VS Code displayed the refreshed marker in the same chat after one rejected exact-source read; its
-      subsequent read result needs independent confirmation. See `documentation/baseline.md`. A persistent broker
-      client saw a request queued during index preparation.
+      rejected. In a separate VS Code refresh trial, the owner confirmed the updated marker in the ordinary `bm_read`
+      tool output in the same chat. See `documentation/baseline.md`. A persistent broker client saw a request queued
+      during index preparation.
 - [x] Document client configuration and the broker lifecycle in `documentation/agent-access.md`, including the
       distinction between app-managed and standalone launchers.
 - [x] Move the separate collaborator and HTTP 409 frequency observations to Phase 16; the owner chose this scope on

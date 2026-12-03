@@ -710,7 +710,7 @@ Claude Code 2.1.330, using isolated configuration and a disposable synthetic Bas
 local MCP server connected. The project was registered without waiting for indexing; this verifies connection health,
 not search, read, or model interaction. The fixture and client state were removed. Cursor and `cursor-agent` were not
 found in the executable paths checked, so Cursor tool listing remains unverified in this audit. The Phase 2 client
-re-verification box therefore remains open, as does the independently unconfirmed VS Code read after refresh.
+re-verification box therefore remains open. The VS Code read was repeated in the follow-up below.
 
 The earlier intermittent `ETXTBSY` occurred while the broker restart test spawned its initial generated launcher,
 before the restart. A separate disposable Linux test reproduced the same error when a forked child retained a writable
@@ -720,3 +720,17 @@ repository failure. The later passing repetitions do not establish its cause.
 The owner moved the separate human collaborator browser test and real-world HTTP 409 frequency observation to Phase 16
 on 2026-12-03. The owner also chose to leave Cursor re-verification open. Phase 4 remains incomplete; the full
 fresh-machine gate must follow the remaining acceptance work.
+
+## VS Code Read Confirmation
+
+On 2026-12-03, the owner used an isolated VS Code workspace and Copilot Agent chat against a synthetic app-managed
+broker. The chat searched for `public/memory/canary.md` and reported the initial marker `silver-marmot-17`. An
+`exact_source` read was rejected because the entry is memory, and the chat then made an ordinary `bm_read`. The
+synthetic vault was updated and committed as `761f53030dc7865c16d6593c75eae5ae5178da92`; an authenticated refresh
+returned HTTP 303, and the broker reported the new snapshot ready. A direct broker read returned `amber-heron-82`.
+
+Without restarting the VS Code chat, the owner requested an ordinary `bm_read` for the same path. The screenshot
+showed the tool's entry frontmatter and Copilot's response with the updated marker. The owner then scrolled the tool
+output and confirmed that it too showed `Updated marker: amber-heron-82`. The screenshot did not itself show the body
+inside the scrolled tool-output box, so that detail rests on the owner's confirmation. This verifies the read through
+the retained chat for this synthetic refresh; it does not resolve Cursor re-verification or the fresh-machine gate.
