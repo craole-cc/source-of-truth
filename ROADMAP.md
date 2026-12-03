@@ -198,11 +198,12 @@ Agent-proposed rules and skills wait for Phase 8.
 - [ ] Rules for the owner's habits: `main.rs`, `lib.rs`, and `mod.rs` hold no logic, only orchestration; each defines
       `__internal::prelude` and children import it; every crate has `error.rs` exporting exactly `Result`, `Error`, and
       `Report` (thiserror and miette).
-- [ ] `nix.md` and `shell.md` are empty today. Seed the Nix rules (for example, attrset field access like
+- [x] `nix.md` and `shell.md` are empty today. Seed the Nix rules (for example, attrset field access like
       `primary.name` over camelCase variables) and the shell rules from the owner, not from guesses. The Nix attrset
       seed is in `library/public/rules/nix/`. The owner's existing `.dots` Nix and shell guides are copied into the
       sample vault with `dots` project scope and passed isolated broker selection and exact-read tests; general SOT
-      Nix and shell guides remain empty. See `documentation/baseline.md`.
+      Nix and shell guides remain empty; separating reusable global guidance from project-specific rules is deferred
+      to Phase 6. See `documentation/baseline.md`.
 - [ ] Delivery: the repo's agent instructions say "load the rules for this task from SOT". The broker selects scoped
       rule summaries and provides snapshot-pinned source reads; search and read remain available. Reading a rule by its
       ID failed in the second trial; search followed by reading the returned path worked. Verify delivery and scope
@@ -211,13 +212,15 @@ Agent-proposed rules and skills wait for Phase 8.
       summaries and snapshot-pinned reads have a live broker test; skill selection remains open.
 - [ ] **Token budget** for rules delivery: a size cap for the always-on core, summary-first delivery with full text on
       demand, and stable, versioned blocks served byte for byte so prompt caching hits. Basic Memory normalized YAML in
-      the isolated delivery test. A live broker test covers scoped summaries and exact-source reads; the Rust core is
-      217 tokens with `tiktoken` 0.12.0 and `o200k_base`, and `.check` caps always-on source at 2,048 bytes. Verify
-      the remaining model-specific budgeting and caching requirements.
+      the isolated delivery test. A live broker test covers scoped summaries and exact-source reads. `.check` limits
+      always-on source to 2,048 bytes and 512 `o200k_base` tokens using a pinned offline vocabulary; the Rust core is
+      217 tokens. This does not include prompt framing or prove provider cache hits; verify caching separately.
 - [ ] **Enforce mechanically** wherever possible (rustfmt, clippy, the validator, a check that fails when `lib.rs`
       contains function bodies or a crate lacks `error.rs`). Opt-in rustdoc checks cover these library shapes and
       prelude exports for the selected configuration; review binary `main` bodies and remaining unchecked rules.
-- [ ] Copy the three project rule sets into the sample vault so a fresh clone works without the broker.
+- [x] Supply Rust and the owner's `.dots` Nix and shell rule sets in the sample vault for a fresh clone. The ninth Rust
+      trial and the isolated `.dots` guide delivery test used fresh clones; see `documentation/baseline.md` and
+      `tests/select_rules.py`.
 - [x] **Acceptance test:** an agent writes a small crate and it matches the owner's style with zero manual
       corrections. The first isolated attempt failed compilation and had style and testing deviations; see
       `documentation/baseline.md`. A second fresh-clone attempt built, tested, and formatted, but failed independent
@@ -229,7 +232,8 @@ Agent-proposed rules and skills wait for Phase 8.
       exposed a module helper prelude. An eighth passed the checks but missed the shared test helper convention;
       its single-item re-exports follow the pinned formatter. A ninth passed independent checks and source review
       without human corrections. See `documentation/baseline.md`.
-- [ ] Last step, only after the vault copies are verified: remove `documentation/rules/`.
+- [ ] Remove `documentation/rules/` only after the Phase 6 global-versus-project review confirms that its content and
+      any intended general Nix and shell guidance are represented in the vault.
 
 ### 5c. Skills
 
@@ -261,6 +265,8 @@ Goal: the vault can live anywhere, and creating one is a supported operation.
       GitHub or GitLab creation; an existing local Git vault can also be selected. Add acceptance tests for setups A,
       B, and C, complete the `SOT_VAULT_ROOT` work above, and address gaps found in the baseline run.
 - [ ] Support two roots (memory vs skills and rules) only if sharing proves it is needed.
+- [ ] With the owner, separate reusable global rules from project-specific guidance without broadening a rule's scope
+      by assumption. Keep the imported `.dots` guides project-scoped until that review is complete.
 - [ ] Document external-vault setups and update the README.
 
 ## Phase 7: Checkpoint Layer [Core]

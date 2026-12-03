@@ -473,6 +473,14 @@ the same 3,867 bytes and SHA-256, matching the committed file. The same read mat
 byte identity for that rule and snapshot across repeated reads and a restart; it does not establish provider prompt
 cache hits or fresh-machine portability. The disposable app state was removed after the test.
 
+### Always-On Token Budget
+
+The selected-vault budget check limits the combined source to 2,048 bytes and 512 `o200k_base` tokens. In the declared
+Nix environment, the current Rust core measured 854 bytes and 217 tokens. The tokenizer package and vocabulary are
+pinned; missing or hash-mismatched vocabulary fails before tokenizer import. A separate `bwrap --unshare-net` run of
+the checker passed with the pinned local vocabulary. The count excludes message framing and applies only to this
+encoding; it does not prove provider cache hits.
+
 ### Dots Guide Delivery
 
 A fresh clone at `ff1ccc8` ran an isolated app and broker against its committed sample vault. Rule selection for the
