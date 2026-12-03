@@ -146,9 +146,9 @@ now. Run the fresh-machine test last, after the other checks; the Known-Good Sta
 
 Record evidence for these checks in `documentation/baseline.md`.
 
-- [ ] **Fresh clone.** Clone into an empty directory with no personal environment, run `nix develop`, `.check`,
-      `.test --all`, and `nix flake check`. The audit passed `.check` and `nix flake check` in an isolated clone, but
-      `.test --all` could not initialize its user systemd manager there. See `documentation/baseline.md`.
+- [x] **Fresh clone.** An isolated clone of `9802a55` with an empty home passed `nix develop`, `.check`, `.test --all`,
+      and `nix flake check` for the host system. The Nix store and host PATH remained available; see
+      `documentation/baseline.md`.
 - [ ] **Re-verify every checked box** in Phases 1-3. The audit classifies each as verified, failed, or unverifiable in
       `documentation/baseline.md`; reproduce or resolve the failed and unverifiable claims before Phase 4 passes.
 - [x] **Vault setup A: new local vault, no remote.** CLI and headless web creation, validation, broker read, public

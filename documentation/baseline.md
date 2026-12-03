@@ -623,3 +623,11 @@ fact in local-only commit `8493b41`; no GitHub request or push was made in this 
 entry. NoteDiscovery public search and the broker search/read returned the fact before and after app restart.
 Authenticated Vault Search also returned the fact. All test services were stopped. Together with the earlier hosted
 creation and separate-push evidence, this completes the GitHub web path for the checks listed in Phase 4 setup B.
+
+## Fresh Clone At 9802a55
+
+A `git clone --no-local` of `9802a55` ran with `env -i`, a new empty `HOME`, host `USER` and `PATH`, and Nix
+experimental features enabled. `nix develop` started, and `.check`, `.test --all`, and `nix flake check` passed.
+The user service suite ran the real `systemd-analyze --user verify` using its private runtime directory. Flake checks
+covered x86-64 Linux and omitted incompatible aarch64 systems. The host Nix store and PATH remained available, so this
+is not the final fresh-machine test. Evidence remains under `/tmp/sot-phase4-finalclone.bXPpSQ`.
