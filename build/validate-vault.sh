@@ -47,9 +47,11 @@ trap 'rm -rf "$TMP_DIR"' 0 HUP INT TERM
 
 VIOLATIONS=${TMP_DIR}/violations
 IDS=${TMP_DIR}/ids
+ENTRIES=${TMP_DIR}/entries
 FILES=${TMP_DIR}/files
 : >"${VIOLATIONS}"
 : >"${IDS}"
+: >"${ENTRIES}"
 
 # Public interfaces mount the whole tree. Refuse links rather than trusting
 # consumers to enforce the same visibility boundary when resolving targets.
@@ -66,7 +68,7 @@ find "${VAULT_ROOT}" \
 ENTRY_COUNT=0
 while IFS= read -r file; do
   ENTRY_COUNT=$((ENTRY_COUNT + 1))
-  awk -v path="${file}" -v ids_file="${IDS}" -v vault_root="${VAULT_ROOT}" '
+  awk -v path="${file}" -v ids_file="${IDS}" -v entries_file="${ENTRIES}" -v vault_root="${VAULT_ROOT}" '
         function trim(value) {
             sub(/^[[:space:]]+/, "", value)
             sub(/[[:space:]]+$/, "", value)
@@ -93,6 +95,72 @@ while IFS= read -r file; do
                 if (item !~ /^[A-Za-z0-9_.*?\/!+@-]+$/ && item !~ /^"[^"\[\]{},]+"$/ && item !~ /^\047[^\047\[\]{},]+\047$/) return 0
             }
             return 1
+        }
+        function quoted_skill_item(item, quote, i, character, next_character) {
+            item = trim(item)
+            if (length(item) < 2) return 0
+            quote = substr(item, 1, 1)
+            if ((quote != "\047" && quote != "\"") || substr(item, length(item), 1) != quote) return 0
+            for (i = 2; i < length(item); i++) {
+                character = substr(item, i, 1)
+                next_character = substr(item, i + 1, 1)
+                if (quote == "\"" && character == "\\") {
+                    i++
+                    continue
+                }
+                if (quote == "\047" && character == "\047") {
+                    if (next_character == "\047") {
+                        i++
+                        continue
+                    }
+                    return 0
+                }
+                if (quote == "\"" && character == "\"") return 0
+            }
+            return 1
+        }
+        function skill_string_item(item, lower_item) {
+            item = trim(item)
+            if (substr(item, 1, 1) == "\047" || substr(item, 1, 1) == "\"") return quoted_skill_item(item)
+            if (item !~ /^[A-Za-z0-9_.*?\/!+@-]+$/) return 0
+            lower_item = tolower(item)
+            if (lower_item ~ /^(null|true|false|yes|no|on|off|y|n|~)$/) return 0
+            if (lower_item ~ /^[-+]?[0-9][0-9_]*$/ || lower_item ~ /^[-+]?0[b][01_]+$/ || lower_item ~ /^[-+]?0[o][0-7_]+$/ || lower_item ~ /^[-+]?0[x][0-9a-f_]+$/) return 0
+            if (lower_item ~ /^[-+]?([0-9][0-9_]*\.[0-9_]*|\.[0-9][0-9_]*)([eE][-+]?[0-9]+)?$/ || lower_item ~ /^[-+]?[0-9][0-9_]*[eE][-+]?[0-9]+$/ || lower_item ~ /^[-+]?\.(inf|nan)$/) return 0
+            return 1
+        }
+        function skill_string_list(value, inner, item, quote, i, character, next_character) {
+            value = trim(value)
+            if (value !~ /^\[.*\]$/) return 0
+            inner = trim(substr(value, 2, length(value) - 2))
+            if (inner == "") return 1
+            item = ""
+            quote = ""
+            for (i = 1; i <= length(inner); i++) {
+                character = substr(inner, i, 1)
+                next_character = substr(inner, i + 1, 1)
+                if (quote != "") {
+                    item = item character
+                    if (quote == "\"" && character == "\\") {
+                        item = item next_character
+                        i++
+                        continue
+                    }
+                    if (quote == "\047" && character == "\047" && next_character == "\047") {
+                        item = item next_character
+                        i++
+                        continue
+                    }
+                    if (character == quote) quote = ""
+                } else if (character == "\047" || character == "\"") {
+                    quote = character
+                    item = item character
+                } else if (character == ",") {
+                    if (!skill_string_item(item)) return 0
+                    item = ""
+                } else item = item character
+            }
+            return (quote == "" && skill_string_item(item))
         }
         function project_slug_list(value, inner, n, parts, i, item) {
             value = trim(value)
@@ -143,7 +211,7 @@ while IFS= read -r file; do
             required[10] = "tags"
             types["fact"] = types["preference"] = types["decision"] = 1
             types["project"] = types["person"] = types["procedure"] = 1
-            types["rule"] = 1
+            types["rule"] = types["skill"] = 1
             visibilities["private"] = visibilities["internal"] = visibilities["public"] = 1
             lifecycles["draft"] = lifecycles["active"] = 1
             lifecycles["superseded"] = lifecycles["expired"] = 1
@@ -193,6 +261,10 @@ while IFS= read -r file; do
                     if (key == "enforced_by") {
                         enforced_valid = (trim(value) == "" ? 0 : string_list(value))
                     }
+                    if (key == "tools" || key == "agents" || key == "secrets") {
+                        list_valid[key] = (trim(value) == "" ? 0 : skill_string_list(value))
+                        if (trim(value) == "") list_block[key] = 1
+                    }
                     if (key == "tags") {
                         tag_raw = trim(value)
                         if (tag_raw ~ /^\[.*\]$/) {
@@ -239,6 +311,14 @@ while IFS= read -r file; do
                 } else if (block_key == "enforced_by") {
                     if (fields["enforced_by"] != "" || line !~ /^  -[[:space:]]+[^[:space:]].*$/) enforced_bad = 1
                     else enforced_valid = 1
+                } else if (block_key == "tools" || block_key == "agents" || block_key == "secrets") {
+                    if (!list_block[block_key] || line !~ /^  -[[:space:]]+[^[:space:]].*$/) list_bad[block_key] = 1
+                    else {
+                        list_item = line
+                        sub(/^  -[[:space:]]+/, "", list_item)
+                        if (!skill_string_item(list_item)) list_bad[block_key] = 1
+                        else list_valid[block_key] = 1
+                    }
                 }
                 if (tags_block && line ~ /^[[:space:]]+-([[:space:]].*)?$/) {
                     tag_items++
@@ -268,14 +348,17 @@ while IFS= read -r file; do
             }
             if (present["id"]) {
                 id = fields["id"]
-                if (id !~ /^(fact|preference|decision|project|person|procedure|rule)-[a-z0-9-]+$/) {
-                    violation("id", "must match (fact|preference|decision|project|person|procedure|rule)-[a-z0-9-]+")
+                if (id !~ /^(fact|preference|decision|project|person|procedure|rule|skill)-[a-z0-9-]+$/) {
+                    violation("id", "must match (fact|preference|decision|project|person|procedure|rule|skill)-[a-z0-9-]+")
+                } else if (fields["type"] == "skill" && id !~ /^skill-[a-z0-9]+(-[a-z0-9]+)*$/) {
+                    violation("id", "skill IDs must use a lowercase hyphen-separated slug")
                 } else {
                     printf "%s\t%s\n", id, path >> ids_file
+                    printf "%s\t%s\t%s\t%s\t%s\n", id, fields["type"], fields["visibility"], fields["companion"], path >> entries_file
                 }
             }
             if (present["type"] && !types[fields["type"]]) {
-                violation("type", "must be fact, preference, decision, project, person, procedure, or rule")
+                violation("type", "must be fact, preference, decision, project, person, procedure, rule, or skill")
             }
             if (present["id"] && present["type"] && index(fields["id"], fields["type"] "-") != 1) {
                 violation("id", "must start with the entry type followed by a hyphen")
@@ -286,6 +369,18 @@ while IFS= read -r file; do
                 if (!present["scope"] || !scope_valid || scope_bad || scope_waiting) violation("scope", "rule requires a mapping of scope names to string lists")
                 if (present["always"] && fields["always"] != "true" && fields["always"] != "false") violation("always", "must be true or false")
                 if (present["enforced_by"] && (!enforced_valid || enforced_bad)) violation("enforced_by", "must be a list of tool names")
+            }
+            if (fields["type"] == "skill") {
+                if (!present["description"] || fields["description"] == "" || fields["description"] ~ /^[>|]/) violation("description", "skill requires a non-empty single-line description")
+                for (i = 1; i <= 3; i++) {
+                    key = (i == 1 ? "tools" : (i == 2 ? "agents" : "secrets"))
+                    if (!present[key] || !list_valid[key] || list_bad[key]) violation(key, "skill requires a string list")
+                }
+                if (!present["version"] || fields["version"] !~ /^[1-9][0-9]*$/) violation("version", "skill requires a positive integer version")
+                if (!present["status"] || (fields["status"] != "draft" && fields["status"] != "active" && fields["status"] != "deprecated")) violation("status", "must be draft, active, or deprecated")
+                if (present["companion"] && fields["companion"] !~ /^skill-[a-z0-9]+(-[a-z0-9]+)*$/) violation("companion", "must be the ID of a private skill")
+            } else if (present["companion"]) {
+                violation("companion", "is only valid for skill entries")
             }
             if (present["visibility"] && !visibilities[fields["visibility"]]) {
                 violation("visibility", "must be private, internal, or public")
@@ -320,7 +415,7 @@ while IFS= read -r file; do
                     rest = substr(rel, length(first) + 2)
                     area = rest
                     sub("/.*", "", area)
-                    expected = (fields["type"] == "rule" ? "rules" : "memory")
+                    expected = (fields["type"] == "rule" ? "rules" : (fields["type"] == "skill" ? "skills" : "memory"))
                     if (area != expected || rest !~ /\//) violation("placement", "entry must be under " first "/" expected "/")
                 } else {
                     violation("visibility", "file is not under library/public/, library/internal/, or library/private/")
@@ -329,6 +424,25 @@ while IFS= read -r file; do
         }
     ' "${file}" >>"${VIOLATIONS}"
 done <"${FILES}"
+
+awk -F '\t' '
+    NF >= 5 {
+        id = $1
+        entry_type[id] = $2
+        visibility[id] = $3
+    }
+    END {
+        while ((getline line < ARGV[1]) > 0) {
+            split(line, fields, "\t")
+            if (fields[4] != "") {
+                if ((fields[4] in entry_type) && (entry_type[fields[4]] != "skill" || visibility[fields[4]] != "private")) {
+                    printf "%s: companion: %s must identify a private skill\n", fields[5], fields[4]
+                }
+            }
+        }
+        close(ARGV[1])
+    }
+' "${ENTRIES}" >>"${VIOLATIONS}"
 
 awk -F '\t' '
     NF >= 2 {

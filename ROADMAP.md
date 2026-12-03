@@ -179,13 +179,15 @@ Agent-proposed rules and skills wait for Phase 8.
 - [ ] Move to the visibility-first layout (`memory/`, `rules/`, `skills/` inside each level). Update the validator,
       mirror scripts, NoteDiscovery mount, tests, README, and schema. The layout, setup scaffolding, validator and
       documentation are in place; browser creation and the remaining migration acceptance are unverified.
-- [ ] Add entry types `rule` and `skill` to the schema, the id pattern, and the validator. `rule` is implemented;
-      `skill` remains open.
+- [x] Add entry types `rule` and `skill` to the schema, the id pattern, and the validator. See
+      `documentation/schema.md` and `tests/validate-vault.sh`.
 - [x] Rule frontmatter: `scope` (languages, paths, task types), `summary` (one line), `always` (true for the short
       core), `enforced_by` (tools that check it), `version`. See `documentation/schema.md` and
       `tests/validate-vault.sh`; nested YAML validation has documented limits.
-- [ ] Skill frontmatter: `description` (when to use), `tools` needed, `agents` allowed, `secrets` named (never values),
-      optional `companion` (id of a private skill), `version`, and `status` (draft, active, deprecated).
+- [x] Skill frontmatter: `description` (when to use), `tools` needed, `agents` allowed, `secrets` named (never values),
+      optional `companion` (id of a private skill), `version`, and `status` (draft, active, deprecated). The validator
+      checks supported metadata shapes and resolved companion visibility; it cannot prove arbitrary names are not
+      secrets or detect quoted private content. See `documentation/schema.md` and `tests/validate-vault.sh`.
 - [ ] Validator rules: a public entry may reference a private one by id but never quote or embed it, and the reference
       must not carry sensitive text (for example an address in the name). Detection covers some private-key and
       provider-token patterns; it is not a complete secrets scanner. No secrets belong in entries.

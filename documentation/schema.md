@@ -20,6 +20,7 @@ Adding a type requires editing this document and the validator.
 | `person` | A record about a person. | `<visibility>/memory/people/` |
 | `procedure` | Steps for carrying out a task. | `<visibility>/memory/procedures/` |
 | `rule` | A standing constraint for a defined scope. | `<visibility>/rules/` |
+| `skill` | Reusable instructions for an agent capability. | `<visibility>/skills/` |
 
 ## Required Frontmatter Fields
 
@@ -56,6 +57,19 @@ The optional `always` boolean defaults to false, and `enforced_by` may list exis
 under `<visibility>/rules/`; memory entries live under `<visibility>/memory/`. The frontmatter validator checks
 supported scope shapes and placement, but does not fully validate nested YAML structures or detect every secret. Never
 put secrets in entries. See [Rule Selection](rule-selection.md) for the executable matching behavior.
+
+## Skill Fields
+
+Skills require a non-empty one-line `description`, string lists for `tools`, `agents`, and `secrets`, a positive
+integer `version`, and a `status` of `draft`, `active`, or `deprecated`. The `secrets` list names environment variables
+or secret-store keys only; it must not contain secret values. A skill may set `companion` to the ID of a private skill.
+When that target is present in the selected vault, the validator requires its type to be `skill` and its visibility to
+be `private`. An unresolved ID is allowed so a public-only vault can retain the reference without carrying private
+content; this means validation of a partial vault cannot prove the target exists or is private. A reference does not
+make private content public. The validator checks entry metadata and some known credential patterns; it does not
+determine whether public prose paraphrases or quotes private content, cannot reliably distinguish arbitrary secret names
+from secret values, and does not detect every secret. YAML null, boolean, and numeric scalars in skill string lists must
+be quoted to remain strings. Never put secrets in entries. Skills live under `<visibility>/skills/`.
 
 ## Visibility
 

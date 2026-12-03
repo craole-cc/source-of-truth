@@ -30,6 +30,55 @@ tags: [test]
 EOF
 }
 
+write_skill() {
+  file=$1
+  visibility=$2
+  id=$3
+  companion=${4:-}
+  mkdir -p "$(dirname "${file}")"
+  cat >"${file}" <<EOF
+---
+id: ${id}
+type: skill
+title: Test Skill
+created: 2026-11-28
+modified: 2026-11-28
+author: manual
+source_tool: manual
+visibility: ${visibility}
+lifecycle: active
+tags: [test]
+description: Use for synthetic validation tests.
+tools: [shell]
+agents: [codex]
+secrets: [TEST_TOKEN]
+version: 1
+status: active
+EOF
+  if [ -n "${companion}" ]; then
+    printf 'companion: %s\n' "${companion}" >>"${file}"
+  fi
+  printf '%s\n' '---' 'Synthetic skill content.' >>"${file}"
+}
+
+set_skill_list() {
+  skill_file=$1
+  skill_field=$2
+  skill_value=$3
+  skill_form=$4
+  awk -v field="${skill_field}" -v value="${skill_value}" -v form="${skill_form}" '
+    $0 ~ "^" field ":" {
+      if (form == "block") {
+        print field ":"
+        print "  - " value
+      } else print field ": [" value "]"
+      next
+    }
+    { print }
+  ' "${skill_file}" >"${skill_file}.tmp"
+  mv "${skill_file}.tmp" "${skill_file}"
+}
+
 # 1. validator template exemption: _templates under public/ skipped, _templates under internal/ NOT skipped
 case1="${root}/case1"
 mkdir -p "${case1}/library/public/_templates/nested" "${case1}/library/internal/_templates"
@@ -83,7 +132,26 @@ printf '%s\n' 'public symlinks: passed'
 case2="${root}/case2"
 mkdir -p "${case2}/library/internal/memory/facts"
 write_entry "${case2}/library/internal/memory/facts/matching.md" "internal" "fact"
+sed -i 's/id: fact-test-entry/id: fact-example--legacy/' "${case2}/library/internal/memory/facts/matching.md"
 PRJ_ROOT="${case2}" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
+python3 - "${case2}/library/internal/memory/facts/matching.md" <<'PY'
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+text = text.replace(
+    "tags: [test]\n",
+    "tags: [test]\n"
+    "tools: [null, true, 17]\n"
+    "agents:\n"
+    "  - false\n"
+    "secrets: [17]\n",
+)
+path.write_text(text, encoding="utf-8")
+PY
+PRJ_ROOT="${case2}" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
+printf '%s\n' 'legacy IDs and non-skill list fields: passed'
 printf '%s\n' 'matching directory: passed'
 
 # 3. public entry in internal/ fails
@@ -251,5 +319,96 @@ if PRJ_ROOT="${case10}" "$(dirname "$0")/../build/validate-vault.sh" >"${case10}
   exit 1
 fi
 rg -F 'secrets: possible private key or provider token' "${case10}/result"
+
+# Skill metadata and private companion references are validated using a synthetic vault.
+skill_case="${root}/skills"
+write_skill "${skill_case}/library/private/skills/private-companion.md" private skill-private-companion
+write_skill "${skill_case}/library/public/skills/public-skill.md" public skill-public-example skill-private-companion
+PRJ_ROOT="${skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
+printf '%s\n' 'valid private skill companion: passed'
+
+public_only_skill_case="${root}/public-only-skills"
+write_skill "${public_only_skill_case}/library/public/skills/public-skill.md" public skill-public-only skill-private-companion
+PRJ_ROOT="${public_only_skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
+printf '%s\n' 'unresolved companion in public-only vault: passed'
+
+skill_scalar_case="${root}/skill-scalars"
+write_skill "${skill_scalar_case}/library/public/skills/inline-null.md" public skill-inline-null
+set_skill_list "${skill_scalar_case}/library/public/skills/inline-null.md" tools null inline
+write_skill "${skill_scalar_case}/library/public/skills/inline-true.md" public skill-inline-true
+set_skill_list "${skill_scalar_case}/library/public/skills/inline-true.md" agents true inline
+write_skill "${skill_scalar_case}/library/public/skills/inline-number.md" public skill-inline-number
+set_skill_list "${skill_scalar_case}/library/public/skills/inline-number.md" secrets 17 inline
+write_skill "${skill_scalar_case}/library/public/skills/block-null.md" public skill-block-null
+set_skill_list "${skill_scalar_case}/library/public/skills/block-null.md" tools null block
+write_skill "${skill_scalar_case}/library/public/skills/block-true.md" public skill-block-true
+set_skill_list "${skill_scalar_case}/library/public/skills/block-true.md" agents true block
+write_skill "${skill_scalar_case}/library/public/skills/block-number.md" public skill-block-number
+set_skill_list "${skill_scalar_case}/library/public/skills/block-number.md" secrets 17 block
+write_skill "${skill_scalar_case}/library/public/skills/quoted-scalars.md" public skill-quoted-scalars
+set_skill_list "${skill_scalar_case}/library/public/skills/quoted-scalars.md" tools '"null", '\''true'\'', "17"' inline
+write_skill "${skill_scalar_case}/library/public/skills/quoted-comma-inline.md" public skill-quoted-comma-inline
+set_skill_list "${skill_scalar_case}/library/public/skills/quoted-comma-inline.md" tools '"browser, shell", "another, tool"' inline
+write_skill "${skill_scalar_case}/library/public/skills/quoted-block-scalars.md" public skill-quoted-block-scalars
+set_skill_list "${skill_scalar_case}/library/public/skills/quoted-block-scalars.md" tools '"null"' block
+set_skill_list "${skill_scalar_case}/library/public/skills/quoted-block-scalars.md" agents "'true'" block
+set_skill_list "${skill_scalar_case}/library/public/skills/quoted-block-scalars.md" secrets '"17"' block
+write_skill "${skill_scalar_case}/library/public/skills/quoted-comma-block.md" public skill-quoted-comma-block
+set_skill_list "${skill_scalar_case}/library/public/skills/quoted-comma-block.md" tools '"browser, shell"' block
+write_skill "${skill_scalar_case}/library/public/skills/invalid-double-hyphen.md" public skill-example--legacy
+if PRJ_ROOT="${skill_scalar_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${skill_scalar_case}/result"; then
+  printf '%s\n' 'Expected unquoted YAML scalars to fail string-list validation' >&2
+  exit 1
+fi
+if ! rg -F 'skill requires a string list' "${skill_scalar_case}/result" >/dev/null; then
+  printf '%s\n' 'Expected unquoted YAML scalars to fail string-list validation' >&2
+  exit 1
+fi
+if rg -F 'quoted-' "${skill_scalar_case}/result"; then
+  printf '%s\n' 'Expected quoted YAML values, including commas, to remain strings' >&2
+  exit 1
+fi
+rg -F 'inline-null.md: tools: skill requires a string list' "${skill_scalar_case}/result"
+rg -F 'inline-true.md: agents: skill requires a string list' "${skill_scalar_case}/result"
+rg -F 'inline-number.md: secrets: skill requires a string list' "${skill_scalar_case}/result"
+rg -F 'block-null.md: tools: skill requires a string list' "${skill_scalar_case}/result"
+rg -F 'block-true.md: agents: skill requires a string list' "${skill_scalar_case}/result"
+rg -F 'block-number.md: secrets: skill requires a string list' "${skill_scalar_case}/result"
+rg -F 'invalid-double-hyphen.md: id: skill IDs must use a lowercase hyphen-separated slug' "${skill_scalar_case}/result"
+printf '%s\n' 'skill string-list scalar types: passed'
+
+write_skill "${skill_case}/library/internal/skills/internal-companion.md" internal skill-internal-companion
+write_skill "${skill_case}/library/public/skills/wrong-visibility.md" public skill-wrong-visibility skill-internal-companion
+if PRJ_ROOT="${skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${skill_case}/result"; then
+  printf '%s\n' 'Expected a non-private companion to fail' >&2
+  exit 1
+fi
+rg -F 'companion: skill-internal-companion must identify a private skill' "${skill_case}/result"
+rm "${skill_case}/library/public/skills/wrong-visibility.md"
+
+write_skill "${skill_case}/library/public/skills/invalid-name.md" public skill-invalid-name 'person@example.com'
+if PRJ_ROOT="${skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${skill_case}/result"; then
+  printf '%s\n' 'Expected a sensitive companion value to fail its ID shape' >&2
+  exit 1
+fi
+rg -F 'companion: must be the ID of a private skill' "${skill_case}/result"
+rm "${skill_case}/library/public/skills/invalid-name.md"
+
+sed -i '/^description:/d; /^tools:/d; /^status:/d' "${skill_case}/library/public/skills/public-skill.md"
+if PRJ_ROOT="${skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${skill_case}/result"; then
+  printf '%s\n' 'Expected missing skill fields to fail' >&2
+  exit 1
+fi
+rg -F 'description: skill requires a non-empty single-line description' "${skill_case}/result"
+rg -F 'tools: skill requires a string list' "${skill_case}/result"
+rg -F 'status: must be draft, active, or deprecated' "${skill_case}/result"
+
+mkdir -p "${skill_case}/library/private/memory"
+mv "${skill_case}/library/private/skills/private-companion.md" "${skill_case}/library/private/memory/private-companion.md"
+if PRJ_ROOT="${skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${skill_case}/result"; then
+  printf '%s\n' 'Expected a skill entry under memory/ to fail placement' >&2
+  exit 1
+fi
+rg -F 'placement: entry must be under private/skills/' "${skill_case}/result"
 
 printf '%s\n' 'all placement tests passed'
