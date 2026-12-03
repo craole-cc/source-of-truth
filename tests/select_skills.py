@@ -56,7 +56,9 @@ class SkillSelectionTests(unittest.TestCase):
             vault = Path(directory)
             write_skill(vault, "public", "zebra")
             write_skill(vault, "public", "draft", status="draft")
+            write_skill(vault, "public", "deprecated", status="deprecated")
             write_skill(vault, "public", "superseded", lifecycle="superseded")
+            write_skill(vault, "public", "expired", lifecycle="expired")
             write_skill(vault, "public", "alpha", extra="companion: skill-private-account\n")
             write_skill(vault, "internal", "staff")
             write_skill(vault, "private", "account")
@@ -71,6 +73,24 @@ class SkillSelectionTests(unittest.TestCase):
             self.assertNotIn("companion", selected[0])
             self.assertNotIn("Synthetic body", str(selected))
             self.assertFalse(any("staff" in skill["path"] or "account" in skill["path"] for skill in selected))
+
+    def test_active_summary_tracks_version_revisions(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            entry = write_skill(vault, "public", "versioned")
+
+            first_summary = SELECT_SKILLS.select_skills(vault)[0]
+            entry.write_text(
+                entry.read_text(encoding="utf-8").replace("version: 1", "version: 2"),
+                encoding="utf-8",
+            )
+            second_summary = SELECT_SKILLS.select_skills(vault)[0]
+
+            self.assertEqual(first_summary["id"], second_summary["id"])
+            self.assertEqual(first_summary["path"], second_summary["path"])
+            self.assertEqual(first_summary["version"], "1")
+            self.assertEqual(second_summary["version"], "2")
+            self.assertNotEqual(first_summary, second_summary)
 
     def test_malformed_active_metadata_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

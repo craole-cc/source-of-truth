@@ -16,6 +16,27 @@ selected skill through snapshot-pinned `bm_read`. It does not resolve secret ide
 or inject values into an agent or tool. A skill listing or read therefore grants no secret access. The broker runs
 under the owning user's identity; these tools do not provide per-agent secret authorization.
 
+## Proposed Skill Lifecycle
+
+The skill schema has both the general `lifecycle` field and the skill-specific `status` field. The current selector
+lists and permits exact reads only when both fields are `active`; drafts, deprecated skills, superseded entries, and
+expired entries are omitted. Keep `lifecycle` for the record's general state and `status` for whether a skill is offered
+for use: use `draft` while preparing a skill, `active` when a human has approved it for use, and `deprecated` when it
+should no longer be offered. Changing `status` does not change the record's `lifecycle` automatically.
+
+Start a skill at version `1`. Increase its positive integer `version` for every committed change to its instructions or
+operational metadata, including `tools`, `agents`, `secrets`, or `companion`. Keep the stable skill ID across revisions.
+Treat the version as a revision counter; it does not promise compatibility or follow semantic versioning. A
+snapshot-pinned read identifies the exact source the agent selected, while the version tells a person which reviewed
+revision they have.
+
+Agents may prepare or revise proposals, but only a human reviews and merges canonical vault changes. Before setting a
+proposed skill to `active`, the human should run its documented checks against synthetic fixtures: fake accounts and
+data, no real credentials, and no external or irreversible side effects. Keep the expected outcomes with the skill's
+review evidence and rerun the checks after each version change. These checks establish only the exercised fixture path;
+they do not establish live provider access, agent authorization, or safe behavior in every environment. The current
+selector and broker do not execute skills or provide this test harness.
+
 ## Proposed Requirements For A Future Runtime
 
 Before a runtime supplies secrets to a skill, its owner must choose and document the provider interface, identity

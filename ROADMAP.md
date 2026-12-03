@@ -258,7 +258,9 @@ Agent-proposed rules and skills wait for Phase 8.
 - [ ] **Identity and access, designed now:** each agent has an identity and one of read-only, propose-only, or trusted,
       per visibility level. A proposed design and open owner decisions are in `documentation/skills.md`; it is not yet
       accepted or implemented. This decides who can see a private skill. Implementation lands in Phases 8-12.
-- [ ] **Skill lifecycle:** versioning, deprecation, and a way to test a skill before agents rely on it.
+- [ ] **Skill lifecycle:** versioning, deprecation, and a way to test a skill before agents rely on it. A proposed
+      review and revision process is in `documentation/skills.md`; selector tests cover inactive states and versions.
+      Owner acceptance and real-skill behavioral checks remain open.
 - [ ] Acceptance: the same skill is retrieved by two different agents; an agent with public-only scope never sees the
       private companion.
 
