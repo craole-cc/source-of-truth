@@ -35,6 +35,7 @@ write_skill() {
   visibility=$2
   id=$3
   companion=${4:-}
+  body=${5:-Synthetic skill content.}
   mkdir -p "$(dirname "${file}")"
   cat >"${file}" <<EOF
 ---
@@ -58,7 +59,7 @@ EOF
   if [ -n "${companion}" ]; then
     printf 'companion: %s\n' "${companion}" >>"${file}"
   fi
-  printf '%s\n' '---' 'Synthetic skill content.' >>"${file}"
+  printf '%s\n' '---' "${body}" >>"${file}"
 }
 
 set_skill_list() {
@@ -326,6 +327,72 @@ write_skill "${skill_case}/library/private/skills/private-companion.md" private 
 write_skill "${skill_case}/library/public/skills/public-skill.md" public skill-public-example skill-private-companion
 PRJ_ROOT="${skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
 printf '%s\n' 'valid private skill companion: passed'
+
+private_body='This synthetic private companion body is deliberately substantial enough to exercise the exact full-body disclosure check.
+It spans two lines so the validator tests internal newlines as well as line-ending normalization.'
+write_skill "${skill_case}/library/private/skills/private-companion.md" private skill-private-companion "" "${private_body}"
+write_skill "${skill_case}/library/public/skills/public-skill.md" public skill-public-example skill-private-companion "Public instructions. ${private_body} Additional public instructions."
+if PRJ_ROOT="${skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${skill_case}/result"; then
+  printf '%s\n' 'Expected an exact private companion body in a public skill to fail' >&2
+  exit 1
+fi
+rg -F 'public/skills/public-skill.md: companion: body contains a full private companion body' "${skill_case}/result" >/dev/null
+if rg -F "${private_body}" "${skill_case}/result" >/dev/null; then
+  printf '%s\n' 'Validator output must not include private companion text' >&2
+  exit 1
+fi
+printf '%s\n' 'exact private companion body disclosure: passed'
+
+write_skill "${skill_case}/library/public/skills/public-skill.md" public skill-public-example skill-private-companion "Public instructions. This synthetic private companion body is deliberately substantial enough to exercise an exact full-body disclosure check. Additional public instructions."
+PRJ_ROOT="${skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
+printf '%s\n' 'near-match companion body: passed'
+
+chunk_skill_case="${root}/chunked-skill-body"
+chunk_prefix=$(python3 -c 'import sys; print("P" * (8192 - len(sys.argv[1].encode()) // 2))' "${private_body}")
+write_skill "${chunk_skill_case}/library/private/skills/private-companion.md" private skill-private-companion "" "${private_body}"
+write_skill "${chunk_skill_case}/library/public/skills/public-skill.md" public skill-public-example skill-private-companion "${chunk_prefix}${private_body}"
+if PRJ_ROOT="${chunk_skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${chunk_skill_case}/result"; then
+  printf '%s\n' 'Expected a private body spanning a scan chunk to fail' >&2
+  exit 1
+fi
+rg -F 'public/skills/public-skill.md: companion: body contains a full private companion body' "${chunk_skill_case}/result" >/dev/null
+if rg -F "${private_body}" "${chunk_skill_case}/result" >/dev/null; then
+  printf '%s\n' 'Chunked match output must not include private companion text' >&2
+  exit 1
+fi
+printf '%s\n' 'companion body across scan chunk: passed'
+
+crlf_skill_case="${root}/crlf-skill-body"
+write_skill "${crlf_skill_case}/library/private/skills/private-companion.md" private skill-private-companion "" "${private_body}"
+python3 - "${crlf_skill_case}/library/private/skills/private-companion.md" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+PY
+write_skill "${crlf_skill_case}/library/public/skills/public-skill.md" public skill-public-example skill-private-companion "${private_body}"
+if PRJ_ROOT="${crlf_skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${crlf_skill_case}/result"; then
+  printf '%s\n' 'Expected a line-ending-normalized private body match to fail' >&2
+  exit 1
+fi
+rg -F 'public/skills/public-skill.md: companion: body contains a full private companion body' "${crlf_skill_case}/result" >/dev/null
+printf '%s\n' 'companion body line-ending normalization: passed'
+
+oversized_skill_case="${root}/oversized-skill-body"
+oversized_body=$(python3 -c 'print("x" * 65_530 + "OVERSIZE-CANARY")')
+write_skill "${oversized_skill_case}/library/private/skills/private-companion.md" private skill-private-companion "" "${oversized_body}"
+write_skill "${oversized_skill_case}/library/public/skills/public-skill.md" public skill-public-only skill-private-companion
+if PRJ_ROOT="${oversized_skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${oversized_skill_case}/result"; then
+  printf '%s\n' 'Expected an oversized resolved private body to fail closed' >&2
+  exit 1
+fi
+rg -F 'public/skills/public-skill.md: companion: private body exceeds the 65536-byte exact-copy check limit' "${oversized_skill_case}/result" >/dev/null
+if rg -F 'OVERSIZE-CANARY' "${oversized_skill_case}/result" >/dev/null; then
+  printf '%s\n' 'Oversized private body text must not appear in validator output' >&2
+  exit 1
+fi
+printf '%s\n' 'oversized companion body fails closed: passed'
 
 public_only_skill_case="${root}/public-only-skills"
 write_skill "${public_only_skill_case}/library/public/skills/public-skill.md" public skill-public-only skill-private-companion

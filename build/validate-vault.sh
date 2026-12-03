@@ -467,6 +467,8 @@ awk -F '\t' '
     }
 ' "${ENTRIES}" >>"${VIOLATIONS}"
 
+python3 "${SCRIPT_DIR}/check-skill-companion-bodies.py" "${ENTRIES}" >>"${VIOLATIONS}"
+
 awk -F '\t' '
     NF >= 2 {
         if ($1 in first_path) {

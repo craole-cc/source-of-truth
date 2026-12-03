@@ -197,10 +197,11 @@ Agent-proposed rules and skills wait for Phase 8.
 - [x] Skill frontmatter: `description` (when to use), `tools` needed, `agents` allowed, `secrets` named (never values),
       optional `companion` (id of a private skill), `version`, and `status` (draft, active, deprecated). The validator
       checks supported metadata shapes and resolved companion visibility; it cannot prove arbitrary names are not
-      secrets or detect quoted private content. See `documentation/schema.md` and `tests/validate-vault.sh`.
+      secrets or detect all quoted private content. See `documentation/schema.md` and `tests/validate-vault.sh`.
 - [ ] Validator rules: a public entry may reference a private one by id but never quote or embed it, and the reference
-      must not carry sensitive text (for example an address in the name). Detection covers some private-key and
-      provider-token patterns; it is not a complete secrets scanner. No secrets belong in entries.
+      must not carry sensitive text (for example an address in the name). The validator catches exact full-body copies
+      for some resolved companions and some private-key and provider-token patterns; it cannot detect all private
+      content or secrets. See `documentation/schema.md`. No secrets belong in entries.
 
 ### 5b. Rules first
 

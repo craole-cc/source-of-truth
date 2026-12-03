@@ -67,11 +67,17 @@ values at runtime; see [Skill Secret Handoff](skills.md) for current behavior an
 may set `companion` to the ID of a private skill.
 When that target is present in the selected vault, the validator requires its type to be `skill` and its visibility to
 be `private`. An unresolved ID is allowed so a public-only vault can retain the reference without carrying private
-content; this means validation of a partial vault cannot prove the target exists or is private. A reference does not
-make private content public. The validator checks entry metadata and some known credential patterns; it does not
-determine whether public prose paraphrases or quotes private content, cannot reliably distinguish arbitrary secret names
-from secret values, and does not detect every secret. YAML null, boolean, and numeric scalars in skill string lists must
-be quoted to remain strings. Never put secrets in entries. Skills live under `<visibility>/skills/`.
+content; this means validation of a partial vault cannot prove the target exists or is private. When the private skill
+is present, validation rejects a public skill whose body contains the companion's exact full body after line-ending
+normalization and removal of surrounding line breaks. Comparison applies when a resolved private body contains at least
+80 normalized UTF-8 bytes and no more than 65,536 bytes as stored; a public skill that references a larger private body
+fails validation with a generic diagnostic. The public body is scanned in bounded chunks. Empty and shorter private
+bodies remain valid but are not compared. The check does not print private text. It does not detect partial quotations,
+paraphrases, reordered or edited text, or content in public skills without a resolved companion. A reference does not
+make private content public. The validator checks entry metadata and some known credential patterns; it cannot reliably
+distinguish arbitrary secret names from secret values or detect every secret. YAML null, boolean, and numeric scalars in
+skill string lists must be quoted to remain strings. Never put secrets in entries. Skills live under
+`<visibility>/skills/`.
 
 ## Visibility
 
