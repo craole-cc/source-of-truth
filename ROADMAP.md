@@ -127,11 +127,9 @@ The validator keeps enforcing that the top-level folder equals the entry's `visi
 - [x] Plain `.md` writes verified, including byte-preserving round trip and stale `base_hash` HTTP 409.
 - [x] Browser edit flow tested (create from template, edit, save, validate); authentication documented.
 - [x] Templates for all six entry types; `build/vault-commit.sh` validates, formats, and commits valid notes.
-- [ ] Try the browser edit flow with one real collaborator. The owner created, edited, and refreshed a synthetic
-      note; initial placement failed validation. See `documentation/baseline.md`.
 - [x] Development-browser acceptance: initial index preparation and homepage, refresh, `.watch` rebuild, reload,
       search, and edit/save passed in isolated fixtures; see `documentation/baseline.md`.
-- [ ] Observe how often collaborators hit HTTP 409 before considering real-time collaboration.
+- Collaborator browser acceptance and observation of HTTP 409 frequency are tracked in Phase 16.
 - Deferred: comments on documents; simultaneous multi-user editing; runtime fallback chain (Docker, Podman).
 
 ## Phase 4: Baseline and Verification [Core]
@@ -167,7 +165,8 @@ Record evidence for these checks in `documentation/baseline.md`.
       client saw a request queued during index preparation.
 - [x] Document client configuration and the broker lifecycle in `documentation/agent-access.md`, including the
       distinction between app-managed and standalone launchers.
-- [ ] Close the Phase 3 open items above, or move them to a named later phase.
+- [x] Move the separate collaborator and HTTP 409 frequency observations to Phase 16; the owner chose this scope on
+      2026-12-03. The single stale-hash behavior test is recorded in `documentation/baseline.md`.
 
 ### Phase 4 Final Testing Gate
 
@@ -399,6 +398,8 @@ phases leave room for it.
 
 Only needed if SOT is opened to many users. Not required for the owner's own use.
 
+- [ ] Have a separate human collaborator complete the browser create, edit, save, and validate flow.
+- [ ] Observe how often collaborators encounter HTTP 409 before considering real-time collaboration.
 - [ ] Multi-user accounts replacing the single shared password; per-tenant vaults.
 - [ ] Plugin and skill marketplace; licensing and contribution process for shared skills.
 - [ ] Security review and audit logging.

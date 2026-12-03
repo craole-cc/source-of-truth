@@ -25,8 +25,9 @@ mapping. These are unit tests, not acceptance against real providers, browsers, 
 
 ## Foundation Claims
 
-Each row corresponds to one checked box in `ROADMAP.md`. A composite box is verified only if all of its claims were
-reproduced, not merely found in source or an older report.
+These rows record the initial audit at `889fcbd`; later results are reconciled in the current follow-up at the end of
+this document. A composite box is verified only if all of its claims were reproduced, not merely found in source or an
+older report.
 
 | Phase And Claim | Status | Evidence And Gap |
 |-----------------|--------|------------------|
@@ -688,3 +689,34 @@ Copilot reported the new marker `indigo-kestrel-42`. The screenshot also shows a
 The available logs did not retain tool responses, so the subsequent read result is not independently verified by them.
 The isolated VS Code profile, sign-in state, broker and synthetic vault were removed; personal VS Code data was left
 untouched.
+
+## Phase 4 Acceptance Reconciliation
+
+On 2026-12-03, later evidence resolved several gaps in the initial foundation audit. The standalone mirror follow-up
+reproduced indexing, stdio search and read, source and mirror checksums, and separate state. Its eight same-session
+writes all materialized with the expected content within five seconds; immediate visibility and crash durability are
+not established. The fresh clone at `9802a55` passed `.check`, `.test --all`, and `nix flake check` in the declared
+environment. The development-browser and template-placement follow-ups exercised creation, editing, validation,
+refresh, and watch behavior on isolated fixtures. Earlier sections retain their original observations and limitations.
+
+At checkout `5f192bc`, the real pinned NoteDiscovery server ran against an isolated synthetic vault with a private
+home and state directory. A loopback POST created a Markdown note and a GET returned its content; Unicode and trailing
+spaces matched the bytes on disk. An update using the returned hash succeeded and again matched the file. A subsequent
+update using the original stale `base_hash` returned HTTP 409 and left the updated bytes unchanged. Authentication was
+disabled for this loopback fixture. The server was stopped and the fixture removed. This single deliberate conflict
+does not measure how often collaborators encounter conflicts.
+
+Claude Code 2.1.330, using isolated configuration and a disposable synthetic Basic Memory 1.0.0 project, reported the
+local MCP server connected. The project was registered without waiting for indexing; this verifies connection health,
+not search, read, or model interaction. The fixture and client state were removed. Cursor and `cursor-agent` were not
+found in the executable paths checked, so Cursor tool listing remains unverified in this audit. The Phase 2 client
+re-verification box therefore remains open, as does the independently unconfirmed VS Code read after refresh.
+
+The earlier intermittent `ETXTBSY` occurred while the broker restart test spawned its initial generated launcher,
+before the restart. A separate disposable Linux test reproduced the same error when a forked child retained a writable
+descriptor to an executable after the parent closed it. This is a plausible mechanism, not a demonstrated cause of the
+repository failure. The later passing repetitions do not establish its cause.
+
+The owner moved the separate human collaborator browser test and real-world HTTP 409 frequency observation to Phase 16
+on 2026-12-03. The owner also chose to leave Cursor re-verification open. Phase 4 remains incomplete; the full
+fresh-machine gate must follow the remaining acceptance work.
