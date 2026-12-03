@@ -201,7 +201,8 @@ Agent-proposed rules and skills wait for Phase 8.
 - [ ] `nix.md` and `shell.md` are empty today. Seed the Nix rules (for example, attrset field access like
       `primary.name` over camelCase variables) and the shell rules from the owner, not from guesses. The Nix attrset
       seed is in `library/public/rules/nix/`. The owner's existing `.dots` Nix and shell guides are copied into the
-      sample vault with `dots` project scope; general SOT Nix and shell guides remain empty.
+      sample vault with `dots` project scope and passed isolated broker selection and exact-read tests; general SOT
+      Nix and shell guides remain empty. See `documentation/baseline.md`.
 - [ ] Delivery: the repo's agent instructions say "load the rules for this task from SOT". The broker selects scoped
       rule summaries and provides snapshot-pinned source reads; search and read remain available. Reading a rule by its
       ID failed in the second trial; search followed by reading the returned path worked. Verify delivery and scope

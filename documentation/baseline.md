@@ -472,3 +472,12 @@ the same path in an unrelated project, excluding the SOT macro rule there. Two p
 the same 3,867 bytes and SHA-256, matching the committed file. The same read matched after an app restart. This verifies
 byte identity for that rule and snapshot across repeated reads and a restart; it does not establish provider prompt
 cache hits or fresh-machine portability. The disposable app state was removed after the test.
+
+### Dots Guide Delivery
+
+A fresh clone at `ff1ccc8` ran an isolated app and broker against its committed sample vault. Rule selection for the
+explicit `dots` project returned the shared and index Nix entries and the relevant API, library, and module entries
+for their paths, plus the shell guide for shell work. The same paths under `other-project` excluded all six `dots`
+entries. Snapshot-pinned exact reads of all six matched their committed Markdown bytes and SHA-256 values. This tests
+the sample vault and broker delivery; it does not update a selected external vault or establish fresh-machine
+portability.
