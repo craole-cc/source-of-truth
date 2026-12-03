@@ -124,7 +124,8 @@ The validator keeps enforcing that the top-level folder equals the entry's `visi
 - [x] Plain `.md` writes verified, including byte-preserving round trip and stale `base_hash` HTTP 409.
 - [x] Browser edit flow tested (create from template, edit, save, validate); authentication documented.
 - [x] Templates for all six entry types; `build/vault-commit.sh` validates, formats, and commits valid notes.
-- [ ] Try the browser edit flow with one real collaborator.
+- [ ] Try the browser edit flow with one real collaborator. The owner created, edited, and refreshed a synthetic
+      note; initial placement failed validation. See `documentation/baseline.md`.
 - [ ] Development-browser acceptance: homepage during index preparation, `.watch` rebuild, reload, then search and
       edit/save again. The 2026-11-30 run covered search, save, and session-preserving reload only.
 - [ ] Observe how often collaborators hit HTTP 409 before considering real-time collaboration.
@@ -164,7 +165,7 @@ These unchecked acceptance gates move to Phase 5d; their evidence remains in `do
       preparation; see `documentation/baseline.md`. Complete the four-client refresh matrix and remaining socket checks.
 - [ ] Document client configuration and the broker lifecycle in `documentation/agent-access.md`.
 - [ ] Close the Phase 3 open items above, or move them to a named later phase.
-- [ ] Full new-machine test (fresh VM or container).
+- [ ] Full new-machine test (fresh VM or container), parked until the other acceptance work is complete.
 - [ ] Write the Known-Good State statement.
 
 ## Phase 5: Rules and Skills [Core]

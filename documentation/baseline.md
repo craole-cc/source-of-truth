@@ -502,3 +502,16 @@ private visibility made selection fail closed and its exact read was rejected. E
 
 This tests the owner-scoped endpoint with synthetic data. It does not establish per-agent public-only access or the
 two-agent acceptance gate. Phase 4 acceptance, GitLab, and fresh-machine testing remain deferred to Phase 5d.
+
+## Human Browser Edit Follow-Up
+
+On 2026-12-03, the owner used NoteDiscovery in a disposable local vault containing the sample library. The owner
+created a procedure from a template, added a sentence, and reported that it remained after refreshing the browser.
+The saved Markdown contained the sentence. The editor created the note directly under `public/`; vault validation
+rejected it because a procedure belongs under `public/memory/`. After the agent moved the file into that directory,
+`SOT_VAULT_ROOT=<disposable-vault> nix develop --command sh build/validate-vault.sh` passed with 26 valid entries.
+
+This shows a human create, edit, save, and refresh on a local fixture. It does not establish that a separate
+collaborator completed the flow or that the editor automatically places a new procedure where the validator expects
+it. Investigate the placement flow and test it with a separate collaborator before closing the remaining Phase 3
+acceptance item.
