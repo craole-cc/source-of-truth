@@ -222,7 +222,8 @@ Agent-proposed rules and skills wait for Phase 8.
       Clippy and still had rule deviations. A third passed independent build, test, formatting, and Clippy checks, but
       its error module exported additional items. A fourth worker trial passed those checks and the error-export
       checker, but source review found prelude deviations. A fifth passed both checkers, but omitted the required
-      consumer API-path tests. See `documentation/baseline.md`; repeat without editing the generated output.
+      consumer API-path tests. A sixth passed those tests and the checkers, but lost an error source and bypassed the
+      imports rule. See `documentation/baseline.md`; repeat without editing the generated output.
 - [ ] Last step, only after the vault copies are verified: remove `documentation/rules/`.
 
 ### 5c. Skills

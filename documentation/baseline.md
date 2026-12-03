@@ -410,3 +410,15 @@ Selecting Rust rules for `source-of-truth` and `macros/procedural/src/lib.rs` re
 SOT-specific macro rule. The same path for `unrelated-project` excluded that rule. An exact read pinned to the
 selection's returned snapshot commit succeeded; a mismatched commit was rejected. The app was stopped and the
 disposable smoke state removed. This covers rule summaries and pinned reads, not skill filtering or prompt-cache hits.
+
+### Sixth Independent Worker Trial
+
+An independent worker used a fresh clone at `329c44f` and an isolated app-managed broker to load the Rust core and
+ten scoped rules. It created a byte-limit parser without human edits and corrected its own checker failures. An
+independent rerun passed build, six integration tests covering the module and prelude paths, the copied repository
+formatter configuration, Clippy, rustdoc generation, and the error-export, public-prelude, and entrypoint checkers.
+
+Source review found rule violations those checks did not detect: `std::fmt::Error` bypasses the crate-root prelude,
+and the parser discards an available integer-parse source error. Its public prelude also lacks contextual error and
+report aliases. The zero-correction gate remains open. No generated source was changed during review. The temporary
+directory `/tmp/sot-rust-trial-sixth/data/` retains the source, broker exchanges, report, and logs.
