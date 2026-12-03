@@ -130,6 +130,39 @@ note appearing after refresh, concurrent clients, startup while preparing the mi
 remain to be verified in the running system. `documentation/agent-access.md` contains client configuration and lifecycle
 material, but its completeness against the current broker has not been accepted.
 
+### Phase 2 Standalone Mirror And Same-Session Writes Follow-Up
+
+On 2026-12-03, `build/agent-mirror.sh` ran with the installed Basic Memory 1.0.0 executable against a one-note synthetic
+Git vault at commit `50d1b5508a0ddbe0a3e9c12d4f41c2fc737632f9`. The command was
+`SOT_VAULT_ROOT=<fixture>/vault sh build/agent-mirror.sh <fixture>/mirrors /home/craole/.local/share/uv/tools/basic-memory/bin/basic-memory`.
+Basic Memory indexed one note with zero failures and generated a stdio launcher in the isolated output directory.
+Through that launcher, an MCP session negotiated protocol `2024-11-05`; `bm_search` for `cedar compass` returned
+`public/memory/facts/phase-two-canary.md`, and `bm_read` returned its body. The original fixture and pristine source
+copy both had SHA-256 `8b5143dd123b8a1d7b8c597361f80a787dfa5b50138a84581d4f8aaee6877d2b`. Basic Memory normalized its
+separate mirror copy by adding a permalink; that prepared copy's SHA-256 was
+`a715ac40571e9a3e03639d6f19db3cd6e48ae9471e152da1dcdea584d1b42d23` before and after the read-only stdio search/read. All
+homes, databases, caches, and fixtures were under `/var/tmp`; no personal Basic Memory store or client config was used.
+This reproduces the standalone helper's mirror, stdio, and source-preservation path with synthetic content.
+
+A separate writable synthetic project tested concurrent writes in one Basic Memory stdio MCP session. The installed
+executable reported `Basic Memory version: 1.0.0`; the MCP initialize response negotiated protocol `2024-11-05`.
+Eight `tools/call` requests for `bm_write` were sent with distinct identifiers and unrelated topics before responses
+were read. All eight responses had `isError=false` and reported `Created` with the requested path and a checksum.
+Immediately afterward, only six Markdown files existed under the project: `topic-02.md` and `topic-04.md` through
+`topic-08.md`. The returned identifiers `concurrent/topic-01.md` and `concurrent/topic-03.md` were checked with
+`bm_read` in a new session; Basic Memory returned both bodies while those files were still absent on disk. Five seconds
+after the original write responses, all eight files existed at their returned paths and their titles and bodies matched
+the requests. An earlier batch of near-identical notes also showed an immediate mismatch but produced Basic Memory
+similar-note warnings, so it is not independent evidence of a concurrency defect. The unrelated-topic batch is the
+clean result.
+
+This does not establish permanent write loss or a specific upstream defect. It does show that a successful `bm_write`
+response and an immediate `bm_read` result did not guarantee that every Markdown file was already visible on disk in
+this run. Until the required persistence timing is defined and verified, do not treat the same-session concurrent-write
+acceptance box as passed. For workflows that consume the filesystem, wait for each requested path and verify its
+content before validation or commit; fail the workflow if it does not materialize within the chosen timeout. The
+disposable fixture and all Basic Memory state were kept outside the checkout and removed after the test.
+
 ## Literal Library Assumptions
 
 The inventory command was `rg -l library build tests -g '*.sh'` and `rg -l library --glob '*.rs'`. Inspect each use
@@ -142,15 +175,21 @@ before changing it: a default or fixture is not necessarily an external-vault bu
 - Rust: `controller/src/vault/working.rs` includes a `library` fallback. The search also finds
   `configuration/src/toolchain.rs`, where `library` is part of the Rust toolchain source path, not a vault assumption.
 
-## Remaining Acceptance Work
+## Remaining Acceptance Work At Initial Audit (2026-12-02)
+
+This section records the open items and checkout state observed in the initial audit of commit
+`889fcbd8bdce1e1d57915e9b6dfa6a79c0f1cea6`. It predates the dated follow-ups later in this file. Read those follow-ups
+as additional evidence; they may supersede an earlier observation, but do not by themselves close a composite roadmap
+gate. The statement below that no `.github` workflow was present describes that initial checkout only.
 
 The owner and coordinator need to resolve or explicitly schedule the observed setup panic, Clippy error, formatting
 failure, external-vault validation and NoteDiscovery mount gaps, missing isolated Basic Memory, and systemd test
 prerequisite. Rerun all Phase 4 checks from a fresh clone, including a fresh VM or container. Complete both CLI and web
 acceptance for local, clone and existing-vault paths, then obtain explicit authorization and credentials for each hosted
 provider. Complete the live broker and four-client matrix, Phase 3 collaborator and development-browser items, and the
-client lifecycle documentation review. No `.github` workflow directory was present in this checkout; the fresh-clone CI
-gate remains open. Update the roadmap's Known-Good State only after the phase gates pass.
+client lifecycle documentation review. At that audit point, no `.github` workflow directory was present in the tested
+checkout, and the fresh-clone CI gate remained open. Update the roadmap's Known-Good State only after the phase gates
+pass.
 
 ## Follow-Up At 339c6a3
 
@@ -501,7 +540,8 @@ private visibility made selection fail closed and its exact read was rejected. E
 `bm_read` found and read a synthetic note. The app was stopped after the test; personal configuration was unchanged.
 
 This tests the owner-scoped endpoint with synthetic data. It does not establish per-agent public-only access or the
-two-agent acceptance gate. Phase 4 acceptance, GitLab, and fresh-machine testing remain deferred to Phase 5d.
+two-agent acceptance gate. At the time of this smoke, Phase 4 acceptance, GitLab, and fresh-machine testing were
+deferred to Phase 5d; later follow-ups record the reprioritization and GitLab results.
 
 ## Human Browser Edit Follow-Up
 
@@ -559,3 +599,27 @@ was not pushed. Both app processes were stopped.
 The private [CLI project](https://gitlab.com/craole/sot-phase5d-gitlab-20261203181542-506170) and
 [web project](https://gitlab.com/craole/sot-phase5d-gitlab-web-20261203182255-516179) remain for owner review and
 cleanup. Evidence remains under `/tmp/sot-gitlab-acceptance.wZHutt`. No credential was saved in vault configuration.
+
+## Phase 4 Local And Existing-Vault Follow-Up
+
+On 2026-12-03, isolated CLI and headless web runs created local vaults and cloned an existing local Git vault under
+`/tmp/sot-phase4-paths.kMvOWH`. Each setup saved a configuration selecting its vault; cloned commits and origins
+matched the source. Each selected vault validated with one synthetic public fact. The real broker searched and read
+the relevant fact, NoteDiscovery public search returned it, and the app served it after restart. Each live service was
+stopped after its test. An initial 20-second local broker readiness limit was insufficient; a later run became ready
+after about 30 seconds, and the reused state restarted more quickly. One concurrent Nix evaluation encountered a cache
+lock; the public search succeeded on retry.
+
+A fresh clone of `eec0824` with an empty home passed `.check` and `nix flake check` for the host system. Its original
+`.test --all` failed because the user unit verifier had no runtime directory. With the test fix copied into that clone,
+`.test --all` passed using the real verifier and a private runtime directory. The clone used the host Nix store and
+PATH, so this does not satisfy the final fresh-machine gate. The parallel broker restart test previously reported
+`ETXTBSY`; five later controller-suite runs and 100 focused repetitions passed, without establishing its root cause.
+
+## GitHub Web Vault Follow-Up
+
+The earlier GitHub web-created vault at `/tmp/sot-phase4-webgithub-y3ukPThj` was retested with a synthetic public
+fact in local-only commit `8493b41`; no GitHub request or push was made in this follow-up. Validation passed with one
+entry. NoteDiscovery public search and the broker search/read returned the fact before and after app restart.
+Authenticated Vault Search also returned the fact. All test services were stopped. Together with the earlier hosted
+creation and separate-push evidence, this completes the GitHub web path for the checks listed in Phase 4 setup B.

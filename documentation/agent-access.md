@@ -108,6 +108,10 @@ refreshed snapshot without a client restart. If the app restarts, clients can re
 while the broker starts again. The default path is `$XDG_STATE_HOME/sot/vault/<checkout-id>/mcp-client` or
 `~/.local/state/sot/vault/<checkout-id>/mcp-client`; `SOT_VAULT_STATE_DIR` selects a dedicated state directory.
 
+This stable-launcher lifecycle applies to the broker installed by **Connect an app**. The standalone
+`build/agent-mirror.sh` workflow below creates a separate launcher for one frozen snapshot; refreshing that standalone
+mirror means preparing a new snapshot and updating the client's launcher path. These are separate connection modes.
+
 `bm_read` keeps its normal Basic Memory response by default. Pass `exact_source: true` with an `identifier` path
 returned by `bm_search` or a selection tool to read an original UTF-8 entry from the current archived snapshot. This
 mode is limited to Markdown files under `public/rules/`, `internal/rules/`, `private/rules/`, or `public/skills/`.
@@ -200,8 +204,9 @@ launcher selects the `sot-fixtures` project, hides the checkout, mounts the mirr
 for the Basic Memory process. The database, configuration, homes, caches, and temporary files live outside the mirror.
 
 Run the helper again after committing vault changes to prepare a new snapshot, then point the client to the new
-launcher. Anyone with access to the mirror or its index may read committed private entries. Keep both under your
-control and connect only clients authorized to receive those entries.
+launcher. This standalone launcher does not use the app-managed broker or its **Refresh index** action. Anyone with
+access to the mirror or its index may read committed private entries. Keep both under your control and connect only
+clients authorized to receive those entries.
 
 ## Fixture-Only Client Connections
 

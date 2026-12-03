@@ -6,13 +6,13 @@ coordinates through.
 
 **How to read this document.** Phases run in order. Each is tagged **[Core]** (needed for the owner's own use) or
 **[Adoption]** (needed only for wider use). Phases 1-3 are carried over from the previous roadmap and are re-checked in
-Phase 4. The owner has prioritized Phase 5 rules and deferred the remaining Phase 4 acceptance work to Phase 5d.
+Phase 4. The owner has reprioritized the remaining Phase 4 acceptance work, with fresh-machine testing last.
 Later phases are planned; vault provisioning has some implementation already. Items marked `[?]` are believed done
 but unverified.
 
 ## Known-Good State
 
-*Unknown until Phase 5d finishes.* Phase 5d replaces this line with a short statement of exactly what works today,
+*Unknown until Phase 4 finishes.* Phase 4 replaces this line with a short statement of exactly what works today,
 backed by evidence in `documentation/baseline.md`.
 
 ## Standing Rules
@@ -21,9 +21,9 @@ These apply to every phase. A box is not checked until its rules are met.
 
 - **Portability.** Every milestone's acceptance test passes from a fresh clone in a throwaway directory, with no
   dependence on the home directory, personal environment variables, or services already running. Anything
-  machine-specific (paths, ports, credentials, tool locations) lives in configuration or environment variables, never
-  in code or scripts. Full new-machine tests (fresh VM or container, install from scratch) run at named gates: Phase 5d,
-  the end of Phase 7, before Phase 12, and before any public release.
+  machine-specific (paths, ports, credentials, tool locations) lives in configuration or environment variables, never in
+  code or scripts. Full new-machine tests (fresh VM or container, install from scratch) run at named gates: the end of
+  Phase 4, the end of Phase 7, before Phase 12, and before any public release.
 - **Evidence.** A checked box names its evidence: a command, a test, or a file. Compilation, HTTP checks, browser
   acceptance, and deployment are separate evidence.
 - **Schema first.** Changes to entry types, frontmatter, or layout update `documentation/schema.md`, the validator, and
@@ -114,7 +114,10 @@ The validator keeps enforcing that the top-level folder equals the entry's `visi
 
 - [x] Basic Memory indexes a prepared read-only mirror over stdio; mirror checksums stay unchanged.
 - [x] Local MCP connections verified for Claude Code, Codex, Hermes, and Pi; Cursor lists the tools.
-- [x] Concurrent writes tested within one MCP session on a disposable project (independent processes untested).
+- [ ] Concurrent writes tested within one MCP session on a disposable project (independent processes untested). On
+      2026-12-03, eight distinct `bm_write` calls returned success before two files were visible on disk; all eight
+      files appeared with expected contents within five seconds. Keep this open until the write-visibility guarantee is
+      defined and verified. See `documentation/baseline.md`.
 - [x] Linux mirror workflow keeps index and temporary state outside `library/`.
 
 ### Phase 3: Human UI
@@ -133,40 +136,44 @@ The validator keeps enforcing that the top-level folder equals the entry's `visi
 
 ## Phase 4: Baseline and Verification [Core]
 
-Goal: establish what works, with evidence in `documentation/baseline.md`. The owner has prioritized rules and deferred
-the incomplete acceptance work to Phase 5d, immediately after Phase 5. Phase 4 is not complete, and the Known-Good
-State remains unknown until that follow-up passes.
+Goal: establish what works, with evidence in `documentation/baseline.md`. Complete the remaining acceptance work
+now. Run the fresh-machine test last, after the other checks; the Known-Good State remains unknown until it passes.
 
 - [x] CI job clones fresh and runs the checks on every push: `.github/workflows/fresh-clone.yml`;
       [run 46985035936](https://github.com/craole-cc/source-of-truth/actions/runs/46985035936) passed on `02a5e6c`.
 
-## Phase 4 Follow-Up: Deferred To Phase 5d
+### Phase 4 Acceptance
 
-These unchecked acceptance gates move to Phase 5d; their evidence remains in `documentation/baseline.md`.
+Record evidence for these checks in `documentation/baseline.md`.
 
 - [ ] **Fresh clone.** Clone into an empty directory with no personal environment, run `nix develop`, `.check`,
       `.test --all`, and `nix flake check`. The audit passed `.check` and `nix flake check` in an isolated clone, but
       `.test --all` could not initialize its user systemd manager there. See `documentation/baseline.md`.
 - [ ] **Re-verify every checked box** in Phases 1-3. The audit classifies each as verified, failed, or unverifiable in
       `documentation/baseline.md`; reproduce or resolve the failed and unverifiable claims before Phase 4 passes.
-- [ ] **Vault setup A: new local vault, no remote.** CLI and headless web creation and initial commit were exercised;
-      complete each path's validation, broker read, NoteDiscovery public view, and restart acceptance as a whole.
-- [ ] **Vault setup B: new vault plus a remote repo.** Guided setup can create private GitHub and GitLab repositories;
-      mock-provider unit tests exist. Real GitHub CLI and headless web creation and separate pushes succeeded; complete
-      their remaining acceptance checks. Real GitLab CLI and headless web creation, separate pushes, broker reads,
-      public search, and restarts passed with isolated fixtures; see `documentation/baseline.md`. Setup does not push.
-- [ ] **Vault setup C: existing vault.** Cloning and selecting an existing local Git vault are supported, but both
-      complete end-to-end paths remain unverified. Apply the criteria from A.
+- [x] **Vault setup A: new local vault, no remote.** CLI and headless web creation, validation, broker read, public
+      search, and restart passed using isolated synthetic vaults; see `documentation/baseline.md`.
+- [x] **Vault setup B: new vault plus a remote repo.** GitHub and GitLab CLI and headless web creation, separate
+      pushes, broker reads, public search, and restarts passed with isolated fixtures; see `documentation/baseline.md`.
+      Setup does not push.
+- [x] **Vault setup C: existing vault.** CLI and headless web cloning, selection, validation, broker reads, public
+      search, and restart passed using an isolated local Git source; see `documentation/baseline.md`.
 - [ ] **Shared Vault Memory (broker).** `bm_search`, `bm_read`, and `sot_rules_select` are exposed; write tools are
       rejected; the broker is owner-only and scoped to the active checkout. Codex, Pi, and VS Code searched and read
       through their clients; a direct Hermes MCP client harness did so, but agent-driven Hermes calls remain unverified.
       Codex and Pi read a synthetic note after refresh in new client processes; VS Code read it after an app restart. A
       persistent broker client saw a new commit after in-place refresh, including a request queued during index
       preparation; see `documentation/baseline.md`. Complete the four-client refresh matrix and remaining socket checks.
-- [ ] Document client configuration and the broker lifecycle in `documentation/agent-access.md`.
+- [x] Document client configuration and the broker lifecycle in `documentation/agent-access.md`, including the
+      distinction between app-managed and standalone launchers.
 - [ ] Close the Phase 3 open items above, or move them to a named later phase.
-- [ ] Full new-machine test (fresh VM or container), parked until the other acceptance work is complete.
-- [ ] Write the Known-Good State statement.
+
+### Phase 4 Final Testing Gate
+
+After the other Phase 4 acceptance work is complete:
+
+- [ ] Run the full new-machine test in a fresh VM or container.
+- [ ] Write the Known-Good State statement from the verified evidence.
 
 ## Phase 5: Rules and Skills [Core]
 
@@ -252,11 +259,10 @@ Agent-proposed rules and skills wait for Phase 8.
 - [ ] Acceptance: the same skill is retrieved by two different agents; an agent with public-only scope never sees the
       private companion.
 
-### 5d. Deferred Baseline Acceptance
+### 5d. Baseline Acceptance
 
-After the rules and skills work, complete the unchecked [Phase 4 follow-up](#phase-4-follow-up-deferred-to-phase-5d),
-including the fresh-machine test, GitLab setup, client and browser acceptance, and the known-good statement. Preserve
-the evidence and remaining limits in `documentation/baseline.md`.
+Phase 4 acceptance is now tracked under [Phase 4](#phase-4-baseline-and-verification-core). Preserve its evidence and
+remaining limits in `documentation/baseline.md`.
 
 ## Phase 6: Vault Decoupling and Provisioning [Core]
 

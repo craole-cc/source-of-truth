@@ -100,7 +100,12 @@ unit_file=${XDG_CONFIG_HOME}/systemd/user/${unit}
   exit 1
 }
 if command -v systemd-analyze >/dev/null 2>&1; then
-  systemd-analyze --user verify "${unit_file}"
+  # The offline verifier creates a test manager that requires a runtime directory.
+  test_runtime=${test_base}/runtime
+  mkdir -m 700 "${test_runtime}"
+  XDG_RUNTIME_DIR="${test_runtime}" systemd-analyze --user verify "${unit_file}"
+else
+  printf '%s\n' 'web-service: systemd-analyze unavailable. Skipping user unit verification.'
 fi
 rg -q '^PartOf=graphical-session.target$' "${unit_file}"
 rg -q '^WantedBy=graphical-session.target$' "${unit_file}"
