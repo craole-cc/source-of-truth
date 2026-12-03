@@ -141,7 +141,8 @@ fails closed if the summary response exceeds its byte limit. Draft and deprecate
 does not offer internal or private skill access and does not accept a caller-selected visibility. The broker still runs
 under the owning user's identity: existing `bm_search` and ordinary `bm_read` keep their full-vault owner boundary.
 Per-agent identity and visibility authorization remain future work; this public-only endpoint does not establish that
-boundary for the other tools.
+boundary for the other tools. Skill reads return source only and do not resolve or inject the skill's named secrets;
+see [Skill Secret Handoff](skills.md) for the current boundary and future runtime requirements.
 
 The always-on rules budget check resolves the selected vault with the same configuration as vault validation, sums the
 UTF-8 source bytes and `o200k_base` tokens of every rule whose frontmatter says `always: true`, and fails above 2,048

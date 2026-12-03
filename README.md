@@ -17,7 +17,8 @@ picks up tasks, with you curating what becomes canonical.
 - **Humans stay in control.** Agents propose changes; they do not rewrite the vault directly.
 - **Rules are enforced, not just stated.** Standing style rules are delivered to agents automatically and, where
   possible, checked by the formatter, linter, or validator at no token cost.
-- **No secrets in the vault.** A skill names a secret; a secret store supplies it at run time.
+- **No secrets in the vault.** A skill may name secret identifiers; the current broker only retrieves skill source.
+  Runtime secret resolution is not implemented. See the [skill secret handoff contract](documentation/skills.md).
 - **Operational state stays out of the vault.** Tasks and sessions live in a separate store and reach the vault only
   as reviewed, promoted entries.
 - **Every move is checkpointed.** Tasks record intent before each action and the outcome after it, so a crash resumes at

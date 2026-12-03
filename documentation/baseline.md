@@ -489,3 +489,16 @@ for their paths, plus the shell guide for shell work. The same paths under `othe
 entries. Snapshot-pinned exact reads of all six matched their committed Markdown bytes and SHA-256 values. This tests
 the sample vault and broker delivery; it does not update a selected external vault or establish fresh-machine
 portability.
+
+## Synthetic Skill Broker Smoke
+
+After skill delivery was committed as `00b15d5`, a disposable vault and isolated home, configuration, cache, and state
+were used with the installed Basic Memory 1.0.0 executable. The owner-scoped broker selected a synthetic active public
+skill and omitted a draft. Its snapshot-pinned exact read returned all 327 source bytes and the matching SHA-256
+`92d6fc445538b9a02ae547c18a8a975eac226c0eb4dda49394cee289e4b2ccba`. Exact reads rejected a draft, a private
+skill, and a mismatched snapshot commit. In a separate synthetic snapshot, a skill under `public/skills/` declaring
+private visibility made selection fail closed and its exact read was rejected. Existing `bm_search` and ordinary
+`bm_read` found and read a synthetic note. The app was stopped after the test; personal configuration was unchanged.
+
+This tests the owner-scoped endpoint with synthetic data. It does not establish per-agent public-only access or the
+two-agent acceptance gate. Phase 4 acceptance, GitLab, and fresh-machine testing remain deferred to Phase 5d.

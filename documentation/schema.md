@@ -62,7 +62,9 @@ put secrets in entries. See [Rule Selection](rule-selection.md) for the executab
 
 Skills require a non-empty one-line `description`, string lists for `tools`, `agents`, and `secrets`, a positive
 integer `version`, and a `status` of `draft`, `active`, or `deprecated`. The `secrets` list names environment variables
-or secret-store keys only; it must not contain secret values. A skill may set `companion` to the ID of a private skill.
+or secret-store keys only; it must not contain secret values. The broker does not resolve these identifiers or inject
+values at runtime; see [Skill Secret Handoff](skills.md) for current behavior and future runtime requirements. A skill
+may set `companion` to the ID of a private skill.
 When that target is present in the selected vault, the validator requires its type to be `skill` and its visibility to
 be `private`. An unresolved ID is allowed so a public-only vault can retain the reference without carrying private
 content; this means validation of a partial vault cannot prove the target exists or is private. A reference does not

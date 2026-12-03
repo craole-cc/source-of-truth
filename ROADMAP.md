@@ -242,7 +242,9 @@ Agent-proposed rules and skills wait for Phase 8.
 - [ ] Hand-author a few real skills from the owner's existing ones, each split into a public method and a private
       companion where it mixes both (for example "check email": public how-to, private accounts).
 - [ ] Serve skills through the broker with the same scopes as memory.
-- [ ] **Secrets rule:** skills name secrets, never hold them. Document how a secret store supplies them at run time.
+- [ ] **Secrets rule:** skills name secrets, never hold them. The current broker retrieves skill source but does not
+      resolve or inject secrets. [Skill Secret Handoff](documentation/skills.md) records this boundary and the
+      requirements for a future runtime; provider integration and runtime delivery remain unimplemented.
 - [ ] **Identity and access, designed now:** each agent has an identity and one of read-only, propose-only, or trusted,
       per visibility level. This decides who can see a private skill. Implementation lands in Phases 8-12.
 - [ ] **Skill lifecycle:** versioning, deprecation, and a way to test a skill before agents rely on it.
