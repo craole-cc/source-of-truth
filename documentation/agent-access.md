@@ -131,23 +131,15 @@ and trusted legacy project map by absolute paths under the SOT checkout; the des
 future packaged app must include these resources. Ordinary `bm_search` results and non-exact reads remain unpinned and
 can span refreshes.
 
-The always-on rules size check resolves the selected vault with the same configuration as vault validation, sums the
-UTF-8 source bytes of every rule whose frontmatter says `always: true`, and fails above 2,048 bytes. This is a
-source-size cap, not a token count or a universal token upper bound: tokenizers can
-add special tokens and use different encodings. For a reproducible reference measurement, the current 854-byte Rust
-core encodes to 217 tokens with `tiktoken==0.12.0` and `o200k_base`:
-
-```sh
-uv run --with 'tiktoken==0.12.0' python -c 'from pathlib import Path; import tiktoken; text = Path("library/public/rules/rust/core.md").read_text(encoding="utf-8"); print(len(tiktoken.get_encoding("o200k_base").encode(text)))'
-```
-
-The check itself uses only Python's standard library and does not fetch a tokenizer or vocabulary. The separate
-measurement command may download the pinned package and encoding data on first use; its result applies only to that
-encoding and full source file. It does not include MCP framing or a client's prompt wrapper. Rule summaries are
-delivered first; fetch selected bodies with `exact_source: true` and the matching `expected_snapshot_commit`. The exact
-response carries a snapshot commit and SHA-256. Byte-identical source is necessary for prompt-cache reuse, but the
-broker does not prove that cache reuse occurred. General search and non-exact reads can span snapshots, as described
-above.
+The always-on rules budget check resolves the selected vault with the same configuration as vault validation, sums the
+UTF-8 source bytes and `o200k_base` tokens of every rule whose frontmatter says `always: true`, and fails above 2,048
+bytes or 512 tokens. The repository development environment pins `tiktoken==0.12.0` and its vocabulary by SHA-256;
+checks fail closed if the local vocabulary is unavailable or differs from that hash. The token count describes this
+encoding only. It does not estimate framing, other tokenizers, provider-specific cache behaviour, or total prompt size.
+For reference, the current 854-byte Rust core encodes to 217 tokens. Rule summaries are delivered first; fetch selected
+bodies with `exact_source: true` and the matching `expected_snapshot_commit`. The exact response carries a snapshot
+commit and SHA-256. Byte-identical source is necessary for prompt-cache reuse, but the broker does not prove that cache
+reuse occurred. General search and non-exact reads can span snapshots, as described above.
 
 Connect a client only if it is authorized to read all committed vault entries, including private entries. Keep its
 configuration local and do not check in machine-specific launcher paths.

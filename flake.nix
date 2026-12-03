@@ -30,6 +30,15 @@
       pkgs = import inputs.nixpkgs {inherit system;};
       lib = import ./build/lib.nix {inherit pkgs;};
       inherit (lib.lists) forLinux;
+      ruleTokenizer = pkgs.python3.withPackages (pythonPackages: [pythonPackages.tiktoken]);
+      ruleTokenizerData = pkgs.fetchurl {
+        url = "https://openaipublic.blob.core.windows.net/encodings/o200k_base.tiktoken";
+        hash = "sha256-RGqVOMtsNI41FhINfAiwn1fDZJXirP/+WaW/iwz7Gi0=";
+      };
+      ruleTokenizerCache = pkgs.runCommand "sot-rule-tokenizer-cache" {} ''
+        mkdir -p "$out"
+        ln -s ${ruleTokenizerData} "$out/fb374d419588a4632f3f557e76b4b70aebbca790"
+      '';
 
       tools = {
         notediscovery = import ./build/notediscovery.nix {
@@ -65,8 +74,12 @@
         core = pkgs.mkShell {
           packages =
             tools.treefmt.packages
-            ++ (with pkgs; [curl fd git python3 ripgrep uv watchexec])
+            ++ (with pkgs; [curl fd git ripgrep uv watchexec])
+            ++ [ruleTokenizer]
             ++ forLinux (with pkgs; [bubblewrap procps util-linux xdg-utils]);
+          shellHook = ''
+            export TIKTOKEN_CACHE_DIR=${ruleTokenizerCache}
+          '';
         };
         rust = tools.rust.shell;
         default = rust;
