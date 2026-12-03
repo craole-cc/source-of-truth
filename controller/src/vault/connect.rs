@@ -569,23 +569,29 @@ fn verify_hermes_launcher(launcher: &Path) -> StdResult<(), String> {
       &receiver,
       &json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}),
     )?;
-    let names: HashSet<&str> = tools
-      .pointer("/result/tools")
-      .and_then(Value::as_array)
-      .ok_or_else(|| "read-only vault launcher did not return a tool list".to_owned())?
-      .iter()
-      .filter_map(|tool| tool.get("name").and_then(Value::as_str))
-      .collect();
-    if names.len() != 2 || !names.contains("bm_search") || !names.contains("bm_read") {
-      return Err("read-only vault launcher must expose only bm_search and bm_read".into());
-    }
-    Ok(())
+    validate_broker_tool_list(&tools)
   })();
   drop(stdin);
   let _ = process.kill();
   let _ = process.wait();
   let _ = reader.join();
   outcome
+}
+
+pub(super) fn validate_broker_tool_list(response: &Value) -> StdResult<(), String> {
+  let tools = response
+    .pointer("/result/tools")
+    .and_then(Value::as_array)
+    .ok_or_else(|| "The read-only vault launcher did not return a tool list.".to_owned())?;
+  let expected = HashSet::from(["bm_search", "bm_read", "sot_rules_select"]);
+  let names: HashSet<&str> = tools
+    .iter()
+    .filter_map(|tool| tool.get("name").and_then(Value::as_str))
+    .collect();
+  if tools.len() != expected.len() || names != expected {
+    return Err("The read-only vault launcher must expose only bm_search, bm_read, and sot_rules_select.".into());
+  }
+  Ok(())
 }
 
 fn hermes_launcher_exchange(
@@ -1101,6 +1107,70 @@ mod tests {
     ));
     fs::create_dir(&path).unwrap();
     path
+  }
+
+  #[tokio::test]
+  async fn connection_checks_accept_the_app_broker() {
+    let state_dir = temp_dir();
+    let upstream = state_dir.join("mock-basic-memory");
+    fs::write(
+      &upstream,
+      r#"#!/usr/bin/env python3
+import json
+import sys
+
+for line in sys.stdin:
+    request = json.loads(line)
+    if "id" not in request:
+        continue
+    method = request["method"]
+    if method == "initialize":
+        result = {"protocolVersion": "2024-11-05"}
+    elif method == "tools/list":
+        result = {"tools": [{"name": "bm_search"}, {"name": "bm_read"}]}
+    elif request["params"]["name"] == "bm_search":
+        result = {"structuredContent": {"results": [{"path": "public/rules/example.md"}]}}
+    else:
+        result = {"content": [{"type": "text", "text": "Example rule."}]}
+    print(json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}), flush=True)
+"#,
+    )
+    .expect("write isolated Basic Memory fixture");
+    fs::set_permissions(&upstream, Permissions::from_mode(0o700)).expect("make fixture executable");
+    fs::write(
+      state_dir.join("current-launcher"),
+      upstream.as_os_str().as_encoded_bytes(),
+    )
+    .expect("point the broker at the Basic Memory fixture");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let session = Arc::new(Mutex::new(None));
+    let (broker, client) = super::super::broker::Broker::start(&state_dir, &root, session).expect("start app broker");
+
+    let (hermes, app) = tokio::task::spawn_blocking(move || {
+      (
+        verify_hermes_launcher(&client),
+        super::super::service::verify_client(&client),
+      )
+    })
+    .await
+    .expect("connection check task completes");
+    drop(broker);
+    fs::remove_dir_all(state_dir).expect("remove isolated connection state");
+
+    hermes.expect("Hermes accepts the app-managed broker");
+    assert!(
+      app
+        .expect("app connection check succeeds")
+        .contains("search and read both worked")
+    );
+  }
+
+  #[test]
+  fn connection_check_rejects_an_unapproved_tool() {
+    let tools = json!({"result":{"tools":[
+      {"name":"bm_search"},{"name":"bm_read"},{"name":"sot_rules_select"},{"name":"bm_write"}
+    ]}});
+    assert!(validate_broker_tool_list(&tools).is_err());
   }
 
   #[test]

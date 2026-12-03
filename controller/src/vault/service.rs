@@ -3,6 +3,7 @@ use {
     MAX_QUERY_BYTES,
     MAX_RESULTS,
     broker::Broker,
+    connect::validate_broker_tool_list,
     mcp::{
       McpSession,
       parse_search_results,
@@ -660,7 +661,7 @@ fn start_broker(
   }
 }
 
-fn verify_client(client: &Path) -> StdResult<String, String> {
+pub(super) fn verify_client(client: &Path) -> StdResult<String, String> {
   let mut process = Command::new(client)
     .env("SOT_MCP_CONNECT_TIMEOUT", "5")
     .stdin(Stdio::piped())
@@ -699,16 +700,7 @@ fn verify_client(client: &Path) -> StdResult<String, String> {
       &mut stdout,
       &json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}),
     )?;
-    let names: HashSet<&str> = tools
-      .pointer("/result/tools")
-      .and_then(Value::as_array)
-      .ok_or_else(|| "MCP launcher did not return its read-only tool list".to_owned())?
-      .iter()
-      .filter_map(|tool| tool.get("name").and_then(Value::as_str))
-      .collect();
-    if !names.contains("bm_search") || !names.contains("bm_read") || names.len() != 2 {
-      return Err("MCP launcher must expose only bm_search and bm_read".into());
-    }
+    validate_broker_tool_list(&tools)?;
     let search = broker_exchange(
       &mut stdin,
       &mut stdout,
