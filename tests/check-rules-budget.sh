@@ -48,4 +48,33 @@ if python3 "${checker}" --library "${library}" >"${test_base}/invalid" 2>&1; the
 fi
 rg -F 'must be one canonical' "${test_base}/invalid" >/dev/null
 
+# The production wrapper must use the application's selected vault, including
+# configured external paths and the environment override's precedence.
+configured=${test_base}/configured
+override=${test_base}/override
+mkdir -p "${configured}/public/rules/rust" "${override}/public/rules/rust"
+python3 - "${configured}/public/rules/rust/core.md" <<'PY'
+from pathlib import Path
+import sys
+
+Path(sys.argv[1]).write_text('---\nalways: true\n---\n' + 'x' * 2049 + '\n')
+PY
+printf '%s\n' '---' 'always: true' '---' 'short' >"${override}/public/rules/rust/core.md"
+printf "default = 'external'\n[vaults.external]\npath = '%s'\n" "${configured}" >"${test_base}/config.toml"
+if env -u SOT_VAULT_ROOT PRJ_ROOT="${source_root}" SOT_CONFIG="${test_base}/config.toml" \
+  "${source_root}/build/check-rules-budget.sh" >"${test_base}/configured-result" 2>&1; then
+  printf '%s\n' 'Expected the configured external vault to exceed the budget.' >&2
+  exit 1
+fi
+rg -F "${configured}/public/rules/rust/core.md" "${test_base}/configured-result" >/dev/null
+PRJ_ROOT="${source_root}" SOT_CONFIG="${test_base}/config.toml" SOT_VAULT_ROOT="${override}" \
+  "${source_root}/build/check-rules-budget.sh" >"${test_base}/override-result"
+rg -F 'always-on rules:' "${test_base}/override-result" >/dev/null
+if PRJ_ROOT="${source_root}" SOT_CONFIG="${test_base}/missing.toml" SOT_VAULT_ROOT="${override}" \
+  "${source_root}/build/check-rules-budget.sh" >"${test_base}/missing-result" 2>&1; then
+  printf '%s\n' 'Expected a missing config to fail even with a vault override.' >&2
+  exit 1
+fi
+rg -F 'could not read the vault config' "${test_base}/missing-result" >/dev/null
+
 printf '%s\n' 'always-on rules budget and metadata: passed'

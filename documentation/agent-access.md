@@ -131,8 +131,9 @@ and trusted legacy project map by absolute paths under the SOT checkout; the des
 future packaged app must include these resources. Ordinary `bm_search` results and non-exact reads remain unpinned and
 can span refreshes.
 
-The always-on rules size check sums the UTF-8 source bytes of every rule whose frontmatter says `always: true` and
-fails above 2,048 bytes. This is a source-size cap, not a token count or a universal token upper bound: tokenizers can
+The always-on rules size check resolves the selected vault with the same configuration as vault validation, sums the
+UTF-8 source bytes of every rule whose frontmatter says `always: true`, and fails above 2,048 bytes. This is a
+source-size cap, not a token count or a universal token upper bound: tokenizers can
 add special tokens and use different encodings. For a reproducible reference measurement, the current 854-byte Rust
 core encodes to 217 tokens with `tiktoken==0.12.0` and `o200k_base`:
 

@@ -10,4 +10,4 @@ cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 nix fmt -- --fail-on-change
 "${PRJ_SCRIPTS}/validate-vault.sh"
-python3 "${PRJ_SCRIPTS}/check-rules-budget.py"
+"${PRJ_SCRIPTS}/check-rules-budget.sh"
