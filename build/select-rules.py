@@ -41,30 +41,17 @@ def string_list(value: str) -> list[str]:
     contents = value[1:-1].strip()
     if not contents:
         return []
-    items: list[str] = []
-    start = 0
-    quote: str | None = None
-    for index, character in enumerate(contents):
-        if character in "\"'":
-            if quote == character:
-                quote = None
-            elif quote is None:
-                quote = character
-        elif character == "," and quote is None:
-            items.append(scalar(contents[start:index]))
-            start = index + 1
-    items.append(scalar(contents[start:]))
-    if any(not item for item in items):
-        raise RuleError("scope values cannot contain empty items")
-    raw_items = split_fields(contents)
-    for raw in raw_items:
-        raw = raw.strip()
-        if raw.startswith(("\"", "'")):
-            if len(raw) < 2 or raw[-1] != raw[0] or any(character in raw[1:-1] for character in "[]{}"):
-                raise RuleError("scope contains an unsupported quoted scalar")
-        elif not re.fullmatch(r"[A-Za-z0-9_.*?/!+@-]+", raw):
-            raise RuleError("scope contains an unsupported scalar")
-    return items
+    return [scope_item(item) for item in split_fields(contents)]
+
+
+def scope_item(value: str) -> str:
+    raw = value.strip()
+    if raw.startswith(("\"", "'")):
+        if len(raw) < 3 or raw[-1] != raw[0] or any(character in raw[1:-1] for character in "[]{}" + raw[0]):
+            raise RuleError("scope contains an unsupported quoted scalar")
+    elif not re.fullmatch(r"[A-Za-z0-9_.*?/!+@,-]+", raw):
+        raise RuleError("scope contains an unsupported scalar")
+    return scalar(raw)
 
 
 def split_fields(value: str) -> list[str]:
@@ -95,6 +82,7 @@ def split_fields(value: str) -> list[str]:
 
 
 def parse_scope(lines: list[str]) -> dict[str, object]:
+    lines = [line for line in lines if line.strip() and not line.lstrip().startswith("#")]
     scope_line = next((line for line in lines if line.startswith("scope:")), None)
     if scope_line is None:
         raise RuleError("rule has no scope")
@@ -116,7 +104,7 @@ def parse_scope(lines: list[str]) -> dict[str, object]:
     if value:
         raise RuleError("scope must be an inline mapping or an indented mapping")
     index = lines.index(scope_line) + 1
-    while index < len(lines) and lines[index].startswith("  "):
+    while index < len(lines) and lines[index][0].isspace():
         line = lines[index]
         match = re.fullmatch(r"  ([a-z_]+):(?:[ \t]*(.*))?", line)
         if not match:
@@ -133,15 +121,17 @@ def parse_scope(lines: list[str]) -> dict[str, object]:
             values: list[str] = []
             index += 1
             while index < len(lines) and lines[index].startswith("    - "):
-                values.append(string_list(f"[{lines[index][6:]}]")[0])
+                values.append(scope_item(lines[index][6:]))
                 index += 1
-            if any(not item for item in values):
-                raise RuleError("scope values cannot contain empty items")
+            if not values:
+                raise RuleError("scope dimension is missing its list")
             if key == "projects" and any(not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", item) for item in values):
                 raise RuleError("scope.projects must contain lowercase project slugs")
             scope[key] = values
             continue
         index += 1
+    if not scope:
+        raise RuleError("scope is missing its mapping")
     return scope
 
 
@@ -165,11 +155,14 @@ def frontmatter(path: Path) -> tuple[dict[str, str], list[str]]:
     header = text.splitlines()[1:]
     fields: dict[str, str] = {}
     for line in header:
-        if not line or line[0].isspace():
+        if not line.strip() or line.lstrip().startswith("#") or line[0].isspace():
             continue
         key, delimiter, value = line.partition(":")
-        if delimiter:
-            fields[key] = scalar(value)
+        if not delimiter or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", key):
+            raise RuleError("invalid top-level frontmatter key")
+        if key in fields:
+            raise RuleError(f"duplicate frontmatter key: {key}")
+        fields[key] = scalar(value)
     return fields, header
 
 

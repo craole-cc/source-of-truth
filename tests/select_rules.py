@@ -108,6 +108,44 @@ class RuleSelectionTests(unittest.TestCase):
 
             self.assertEqual([rule["id"] for rule in selected], ["rule-block"])
 
+    def test_blank_lines_preserve_block_scope_and_list_items(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            write_rule(vault, "spaced", "\n  languages: [rust]\n\n  projects:\n    - source-of-truth\n\n    - another-project")
+
+            for project in ("source-of-truth", "another-project"):
+                selected = SELECT_RULES.select_rules(vault, project, "rust", None, None, {})
+                self.assertEqual([rule["id"] for rule in selected], ["rule-spaced"])
+            unrelated = SELECT_RULES.select_rules(vault, "unrelated-project", "rust", None, None, {})
+            self.assertEqual(unrelated, [])
+
+    def test_duplicate_top_level_scope_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            write_rule(vault, "duplicate", "{languages: [rust]}\nscope: {projects: [source-of-truth]}")
+
+            with self.assertRaisesRegex(SELECT_RULES.RuleError, "duplicate frontmatter key: scope"):
+                SELECT_RULES.select_rules(vault, "unrelated-project", "rust", None, None, {})
+
+    def test_commas_in_block_list_items_are_literal(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            write_rule(vault, "comma", "\n  paths:\n    - src/example,local.rs")
+
+            selected = SELECT_RULES.select_rules(vault, "project", None, "src/example,local.rs", None, {})
+            self.assertEqual([rule["id"] for rule in selected], ["rule-comma"])
+            prefix = SELECT_RULES.select_rules(vault, "project", None, "src/example", None, {})
+            self.assertEqual(prefix, [])
+
+    def test_malformed_block_scope_fails_closed(self) -> None:
+        for scope in ("", "\n projects: [source-of-truth]"):
+            with self.subTest(scope=scope), tempfile.TemporaryDirectory() as directory:
+                vault = Path(directory)
+                write_rule(vault, "invalid", scope)
+
+                with self.assertRaises(SELECT_RULES.RuleError):
+                    SELECT_RULES.select_rules(vault, "unrelated-project", "rust", None, None, {})
+
     def test_invalid_project_slug_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             vault = Path(directory)
