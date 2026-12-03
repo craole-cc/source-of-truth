@@ -422,3 +422,15 @@ Source review found rule violations those checks did not detect: `std::fmt::Erro
 and the parser discards an available integer-parse source error. Its public prelude also lacks contextual error and
 report aliases. The zero-correction gate remains open. No generated source was changed during review. The temporary
 directory `/tmp/sot-rust-trial-sixth/data/` retains the source, broker exchanges, report, and logs.
+
+### Seventh Independent Worker Trial
+
+A fresh worker used an isolated app-managed broker and clone at `2e11919`, read the Rust core first, selected scoped
+rules, and fetched their exact source pinned to the same snapshot. Its quantity parser retained the underlying parse
+error and included API-path and behavior tests. Independent checks passed build, three integration tests, formatting,
+Clippy including `map_err_ignore`, rustdoc, and all three Rust checkers. The worker corrected its own prelude alias;
+no human edited the output.
+
+The acceptance gate remains open. Independent source review found undocumented public error fields and a publicly
+exposed module helper prelude, contrary to the documentation and restricted-visibility rules. The pinned compiler's
+`missing_docs` lint independently reported the fields. The preserved temporary trial is `/tmp/sot-seventh.h8EFyxQp/`.
