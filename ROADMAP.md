@@ -187,7 +187,8 @@ Agent-proposed rules and skills wait for Phase 8.
 
 - [ ] Move to the visibility-first layout (`memory/`, `rules/`, `skills/` inside each level). Update the validator,
       mirror scripts, NoteDiscovery mount, tests, README, and schema. The layout, setup scaffolding, validator and
-      documentation are in place; browser creation and the remaining migration acceptance are unverified.
+      documentation are in place. Browser template creation under `public/memory/` passed on a synthetic vault; see
+      `documentation/baseline.md`. Migration acceptance remains open.
 - [x] Add entry types `rule` and `skill` to the schema, the id pattern, and the validator. See
       `documentation/schema.md` and `tests/validate-vault.sh`.
 - [x] Rule frontmatter: `scope` (languages, paths, task types), `summary` (one line), `always` (true for the short

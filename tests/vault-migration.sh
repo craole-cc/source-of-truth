@@ -1,0 +1,84 @@
+#!/bin/sh
+#DOC Verify the documented external-vault migration contract
+set -eu
+unset SOT_VAULT_ROOT SOT_CONFIG
+
+root=$(mktemp -d)
+trap 'rm -rf "${root}"' EXIT HUP INT TERM
+vault="${root}/external-vault"
+original="${root}/original"
+mkdir -p "${original}"
+
+write_entry() {
+  file=$1
+  id=$2
+  type=$3
+  title=$4
+  visibility=$5
+  mkdir -p "$(dirname "${file}")"
+  cat >"${file}" <<EOF_ENTRY
+---
+id: ${id}
+type: ${type}
+title: ${title}
+created: 2026-12-03
+modified: 2026-12-03
+author: manual
+source_tool: manual
+visibility: ${visibility}
+lifecycle: active
+tags: [migration, synthetic]
+---
+
+Synthetic migration fixture for ${id}.
+EOF_ENTRY
+}
+
+write_entry "${vault}/public/facts/public-fact.md" fact-public fact 'Public Fact' public
+write_entry "${vault}/internal/procedures/internal-procedure.md" procedure-internal procedure 'Internal Procedure' internal
+write_entry "${vault}/private/people/private-person.md" person-private person 'Private Person' private
+mkdir -p "${vault}/public/_templates"
+printf '%s\n' '---' 'Synthetic public template with an unexpanded {{placeholder}}.' >"${vault}/public/_templates/fact.md"
+
+git -C "${vault}" init -q
+git -C "${vault}" -c user.name='SOT Migration Test' -c user.email='migration@example.invalid' add \
+  public/facts/public-fact.md internal/procedures/internal-procedure.md private/people/private-person.md
+git -C "${vault}" -c user.name='SOT Migration Test' -c user.email='migration@example.invalid' commit -qm 'Create synthetic legacy vault'
+
+write_entry "${vault}/internal/facts/untracked-fact.md" fact-untracked fact 'Untracked Fact' internal
+
+cp "${vault}/public/facts/public-fact.md" "${original}/public-fact.md"
+cp "${vault}/internal/procedures/internal-procedure.md" "${original}/internal-procedure.md"
+cp "${vault}/private/people/private-person.md" "${original}/private-person.md"
+cp "${vault}/internal/facts/untracked-fact.md" "${original}/untracked-fact.md"
+cp "${vault}/public/_templates/fact.md" "${original}/fact-template.md"
+
+if sh "$(dirname "$0")/../build/validate-vault.sh" --vault-root "${vault}" >"${root}/legacy-result" 2>&1; then
+  printf '%s\n' 'Expected the legacy type-first layout to fail validation' >&2
+  exit 1
+fi
+rg -F 'public/facts/public-fact.md: placement:' "${root}/legacy-result"
+rg -F 'internal/procedures/internal-procedure.md: placement:' "${root}/legacy-result"
+rg -F 'private/people/private-person.md: placement:' "${root}/legacy-result"
+
+for visibility in public internal private; do
+  mkdir -p "${vault}/${visibility}/memory" "${vault}/${visibility}/rules" "${vault}/${visibility}/skills"
+done
+mkdir -p "${vault}/public/memory/facts" "${vault}/internal/memory/procedures" "${vault}/private/memory/people"
+mkdir -p "${vault}/internal/memory/facts"
+git -C "${vault}" mv public/facts/public-fact.md public/memory/facts/public-fact.md
+git -C "${vault}" mv internal/procedures/internal-procedure.md internal/memory/procedures/internal-procedure.md
+git -C "${vault}" mv private/people/private-person.md private/memory/people/private-person.md
+mv "${vault}/internal/facts/untracked-fact.md" "${vault}/internal/memory/facts/untracked-fact.md"
+
+cmp "${original}/public-fact.md" "${vault}/public/memory/facts/public-fact.md"
+cmp "${original}/internal-procedure.md" "${vault}/internal/memory/procedures/internal-procedure.md"
+cmp "${original}/private-person.md" "${vault}/private/memory/people/private-person.md"
+cmp "${original}/untracked-fact.md" "${vault}/internal/memory/facts/untracked-fact.md"
+cmp "${original}/fact-template.md" "${vault}/public/_templates/fact.md"
+git -C "${vault}" status --short --untracked-files=all >"${root}/migration-status"
+rg -F '?? internal/memory/facts/untracked-fact.md' "${root}/migration-status"
+rg -F '?? public/_templates/fact.md' "${root}/migration-status"
+
+sh "$(dirname "$0")/../build/validate-vault.sh" --vault-root "${vault}"
+printf '%s\n' 'external-vault migration regression: passed'

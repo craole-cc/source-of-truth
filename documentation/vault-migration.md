@@ -15,6 +15,8 @@ Their owner must review and move their contents before validating them with the 
 4. Keep public templates under `public/_templates/`; they are not memory entries and should not be moved into
    `memory/`. Review any other templates, attachments, links, or integrations that refer to the old paths. Update
    references where needed, preserving their visibility and checking that no private content enters `public/`.
+   The validator treats Markdown outside `public/_templates/` as entries, except under the vault root's `.meta/`;
+   other Markdown templates must satisfy the entry schema or be kept outside the vault. Public symlinks are rejected.
 5. From the SOT checkout inside `nix develop`, validate the external vault using its absolute path:
 
    ```sh

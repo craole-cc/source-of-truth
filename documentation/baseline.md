@@ -582,6 +582,19 @@ test used `nix develop -c sh build/notediscovery.sh`. Direct `nix run .#notedisc
 `/nix/store/toolchain.sh`. After the launcher fix, an isolated run with a fresh Cargo target started, served the
 selected synthetic vault and stopped successfully. Cargo downloads were pre-cached; this is not a fresh-machine test.
 
+## Visibility-First Migration Fixture
+
+On 2026-12-03, `nix develop --command sh tests/vault-migration.sh` passed against a temporary external Git vault. The
+validator rejected three legacy entries in public, internal, and private type directories. The fixture moved those
+tracked entries into their respective `memory/` directories, preserved a separate untracked entry and public template,
+compared their bytes before and after, and confirmed that the untracked paths remained untracked. Validation then
+accepted four entries. The fixture was removed after the test.
+
+This exercises selected manual migration steps, not collision resolution, link updates, index refresh, broker reads,
+or the public view after migration. It does not migrate or validate an owner's existing vault. The migration acceptance
+gate remains open; the owner must review and migrate each existing vault as described in
+`documentation/vault-migration.md`.
+
 ## GitLab Hosted Setup Follow-Up
 
 On 2026-12-03, isolated CLI and headless web setup runs used `craole` and a `glab` OAuth credential supplied only to
