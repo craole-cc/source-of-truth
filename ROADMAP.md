@@ -213,7 +213,8 @@ Agent-proposed rules and skills wait for Phase 8.
       217 tokens with `tiktoken` 0.12.0 and `o200k_base`, and `.check` caps always-on source at 2,048 bytes. Verify
       the remaining model-specific budgeting and caching requirements.
 - [ ] **Enforce mechanically** wherever possible (rustfmt, clippy, the validator, a check that fails when `lib.rs`
-      contains function bodies or a crate lacks `error.rs`). Written rules cover only what tools cannot check.
+      contains function bodies or a crate lacks `error.rs`). Opt-in rustdoc checks cover these library shapes and
+      prelude exports for the selected configuration; review binary `main` bodies and remaining unchecked rules.
 - [ ] Copy the three project rule sets into the sample vault so a fresh clone works without the broker.
 - [ ] **Acceptance test:** an agent writes a small crate and it matches the owner's style with zero manual
       corrections. The first isolated attempt failed compilation and had style and testing deviations; see

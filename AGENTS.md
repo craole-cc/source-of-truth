@@ -26,8 +26,9 @@ Before reporting code complete, run the applicable build, behavior tests, format
 environment. Confirm that the intended formatter configuration applies, including when working in a throwaway crate;
 report any check that could not run or failed.
 
-For a new Rust library crate, generate rustdoc JSON with private items using the pinned toolchain and run both
-`build/check-error-exports.py` and `build/check-rust-public-prelude.py` against it. Review any import exception against
-the published rule and give its reason; a checker cannot establish whether the exception is justified. Include tests
+For a new Rust library crate, generate rustdoc JSON with private items using the pinned toolchain and run
+`build/check-error-exports.py`, `build/check-rust-public-prelude.py`, and `build/check-rust-entry-points.py` against it.
+Review any import exception against the published rule and give its reason; a checker cannot establish whether the
+exception is justified. Include tests
 that exercise the intended module, internal-prelude, public-prelude, and crate-root API paths as the testing rule
 requires; unit tests that only call private implementation paths do not establish those exports.
