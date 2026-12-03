@@ -113,7 +113,8 @@ The validator keeps enforcing that the top-level folder equals the entry's `visi
 ### Phase 2: Agent Read Access
 
 - [x] Basic Memory indexes a prepared read-only mirror over stdio; mirror checksums stay unchanged.
-- [x] Local MCP connections verified for Claude Code, Codex, Hermes, and Pi; Cursor lists the tools.
+- [x] Local MCP connections verified for Claude Code, Codex, Hermes, and Pi. Cursor listed tools in an earlier trial;
+      its re-verification is deferred to Phase 16.
 - [x] Concurrent writes tested within one MCP session on a disposable project. Eight distinct `bm_write` calls
       returned success; two files appeared after the responses, and all eight had expected contents within five seconds.
       Immediate file visibility, crash durability, and independent-process writes remain unverified. See
@@ -147,8 +148,8 @@ Record evidence for these checks in `documentation/baseline.md`.
 - [x] **Fresh clone.** An isolated clone of `9802a55` with an empty home passed `nix develop`, `.check`, `.test --all`,
       and `nix flake check` for the host system. The Nix store and host PATH remained available; see
       `documentation/baseline.md`.
-- [ ] **Re-verify every checked box** in Phases 1-3. The audit classifies each as verified, failed, or unverifiable in
-      `documentation/baseline.md`; reproduce or resolve the failed and unverifiable claims before Phase 4 passes.
+- [x] **Re-verify checked boxes** in Phases 1-3, except Cursor tool listing, which the owner deferred to Phase 16.
+      The initial audit and later follow-ups are in `documentation/baseline.md`.
 - [x] **Vault setup A: new local vault, no remote.** CLI and headless web creation, validation, broker read, public
       search, and restart passed using isolated synthetic vaults; see `documentation/baseline.md`.
 - [x] **Vault setup B: new vault plus a remote repo.** GitHub and GitLab CLI and headless web creation, separate
@@ -400,6 +401,7 @@ Only needed if SOT is opened to many users. Not required for the owner's own use
 
 - [ ] Have a separate human collaborator complete the browser create, edit, save, and validate flow.
 - [ ] Observe how often collaborators encounter HTTP 409 before considering real-time collaboration.
+- [ ] Re-verify Cursor's MCP tool listing when Cursor is available; its earlier connection is historical evidence.
 - [ ] Multi-user accounts replacing the single shared password; per-tenant vaults.
 - [ ] Plugin and skill marketplace; licensing and contribution process for shared skills.
 - [ ] Security review and audit logging.

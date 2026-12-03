@@ -734,3 +734,10 @@ showed the tool's entry frontmatter and Copilot's response with the updated mark
 output and confirmed that it too showed `Updated marker: amber-heron-82`. The screenshot did not itself show the body
 inside the scrolled tool-output box, so that detail rests on the owner's confirmation. This verifies the read through
 the retained chat for this synthetic refresh; it does not resolve Cursor re-verification or the fresh-machine gate.
+
+## Cursor Deferral
+
+On 2026-12-03, the owner deferred Cursor MCP tool-listing re-verification. Cursor was unavailable in this environment;
+the earlier listing in `documentation/agent-access.md` remains historical evidence, not a new verification. The check
+is tracked in Phase 16. Cursor's pricing page lists MCPs under its paid Individual plan; its Hobby plan is free. The
+remaining Phase 4 gate is the full fresh-machine test, followed by a Known-Good State statement if it passes.
