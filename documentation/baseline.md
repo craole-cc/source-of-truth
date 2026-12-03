@@ -389,3 +389,24 @@ core and a normal `bm_read` succeeded. An initial exact-source attempt failed: B
 preparation copy. After retaining a separate pristine archive, `bm_read` with `exact_source: true` returned 854 bytes
 identical to `git show 9f9eed4:library/public/rules/rust/core.md`. Its reported snapshot commit and SHA-256 matched
 independent calculations. This is one live rule read, not a token-budget measurement or proof of cache behavior.
+
+### Fifth Independent Worker Trial
+
+An independent worker used a fresh clone at `740ab8b` and read the Rust core and nine scoped rules through an
+isolated app-managed broker. It produced a grid-size parser without human edits, correcting its own compilation and
+checker failures. An independent rerun passed build, five unit tests, the copied repository formatter configuration,
+Clippy, rustdoc generation, and both error-export and prelude checkers without exceptions. The crate's contextual
+root error aliases are consistent with the error-module rule.
+
+The acceptance test remains open: the tests exercise implementation paths from unit modules but do not check the
+intended module, internal-prelude, public-prelude, and crate-root API paths required by the testing rule. No generated
+source was changed during review. The temporary trial directory `/tmp/sot-acceptance-independent.khjJvB/` retains the
+crate, broker exchanges, report, and check logs. Repeat the trial with consumer API-path tests.
+
+### Broker Rule Selection Follow-Up
+
+A live isolated app and broker used Basic Memory 1.0.0 against the committed sample-vault snapshot at `740ab8b`.
+Selecting Rust rules for `source-of-truth` and `macros/procedural/src/lib.rs` returned 12 summaries, including the
+SOT-specific macro rule. The same path for `unrelated-project` excluded that rule. An exact read pinned to the
+selection's returned snapshot commit succeeded; a mismatched commit was rejected. The app was stopped and the
+disposable smoke state removed. This covers rule summaries and pinned reads, not skill filtering or prompt-cache hits.

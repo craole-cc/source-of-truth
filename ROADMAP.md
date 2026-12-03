@@ -205,11 +205,13 @@ Agent-proposed rules and skills wait for Phase 8.
       area filter, agents fetch rules with the existing search and read tools by tag and scope. `AGENTS.md` provides
       instructions and isolated broker tests retrieved rules by path. Reading a rule by its ID failed in the second
       trial; search followed by reading the returned path worked. Verify delivery and scope selection across agents.
-- [ ] Broker area filter, so agents can list and fetch `rules` and `skills` by type, scope, and name.
+- [ ] Broker area filter, so agents can list and fetch `rules` and `skills` by type, scope, and name. Scoped rule
+      summaries and snapshot-pinned reads have a live broker test; skill selection remains open.
 - [ ] **Token budget** for rules delivery: a size cap for the always-on core, summary-first delivery with full text on
       demand, and stable, versioned blocks served byte for byte so prompt caching hits. Basic Memory normalized YAML in
-      the isolated delivery test. The broker's opt-in exact-source mode preserved one rule byte for byte in a live
-      test; measure the real token size and verify the remaining delivery and caching requirements.
+      the isolated delivery test. A live broker test covers scoped summaries and exact-source reads; the Rust core is
+      217 tokens with `tiktoken` 0.12.0 and `o200k_base`, and `.check` caps always-on source at 2,048 bytes. Verify
+      the remaining model-specific budgeting and caching requirements.
 - [ ] **Enforce mechanically** wherever possible (rustfmt, clippy, the validator, a check that fails when `lib.rs`
       contains function bodies or a crate lacks `error.rs`). Written rules cover only what tools cannot check.
 - [ ] Copy the three project rule sets into the sample vault so a fresh clone works without the broker.
@@ -218,8 +220,8 @@ Agent-proposed rules and skills wait for Phase 8.
       `documentation/baseline.md`. A second fresh-clone attempt built, tested, and formatted, but failed independent
       Clippy and still had rule deviations. A third passed independent build, test, formatting, and Clippy checks, but
       its error module exported additional items. A fourth worker trial passed those checks and the error-export
-      checker, but source review found prelude deviations. See `documentation/baseline.md`; resolve the
-      deviations and repeat without editing the generated output.
+      checker, but source review found prelude deviations. A fifth passed both checkers, but omitted the required
+      consumer API-path tests. See `documentation/baseline.md`; repeat without editing the generated output.
 - [ ] Last step, only after the vault copies are verified: remove `documentation/rules/`.
 
 ### 5c. Skills
