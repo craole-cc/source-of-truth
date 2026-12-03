@@ -25,8 +25,11 @@ Their owner must review and move their contents before validating them with the 
 
    Resolve reported errors, review `git diff` and `git status` in the vault repository, and commit the intended
    changes there. The validator checks placement and basic frontmatter; it is not a complete secrets scanner.
-6. Refresh the SOT index after the vault commit. Check a known entry through the broker and the public view through
-   NoteDiscovery. A moved note's path can change its Basic Memory identifier; update consumers that use explicit paths.
+6. Refresh the SOT index after the vault commit and check a known moved entry through the broker. Restart the app, then
+   check the public view and search through NoteDiscovery. In an isolated trial, NoteDiscovery's existing search index
+   did not find a note moved externally until restart; refreshing the SOT index alone did not establish that the public
+   search index was rebuilt. A moved note's path can change its Basic Memory identifier; update consumers that use
+   explicit paths.
 
 The SOT `build/vault-commit.sh` helper currently operates on the app checkout's `library/public/`, not an external
 vault. Review and commit an external vault using its own Git repository. Push it only when you intend to publish its

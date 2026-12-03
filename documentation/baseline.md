@@ -595,6 +595,21 @@ or the public view after migration. It does not migrate or validate an owner's e
 gate remains open; the owner must review and migrate each existing vault as described in
 `documentation/vault-migration.md`.
 
+### Migrated Vault Refresh Follow-Up
+
+On 2026-12-03, a separate isolated app-managed trial started with a synthetic legacy vault at commit
+`a6e1287bc1942a4c7cf7e85c9c28fe935901e8f8`. Broker search found the public canary; NoteDiscovery search returned it
+and omitted a synthetic private marker. After moving entries, validation accepted three entries and the fixture was
+committed as `df16c23f90211d52fd7bf4fb9dc34181204a4d17`. An authenticated index refresh returned HTTP 303. The same
+broker launcher path and hash remained unchanged, and that launcher found and read the moved public entry.
+
+After app restart, NoteDiscovery search returned the canary at `memory/facts/public-canary.md`, relative to its public
+mount, with the private marker absent from that response. The trial harness's final assertion expected a `public/`
+prefix and failed, so this was not a fully passing automated acceptance test. In an earlier attempt, the running
+NoteDiscovery search returned no result for the externally moved canary before restart. The trial stopped its app and
+removed its temporary vault and state. It did not exercise link updates, conflict resolution, or an owner's vault; the
+broader migration acceptance remains open.
+
 ## GitLab Hosted Setup Follow-Up
 
 On 2026-12-03, isolated CLI and headless web setup runs used `craole` and a `glab` OAuth credential supplied only to
