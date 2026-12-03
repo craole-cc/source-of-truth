@@ -200,11 +200,12 @@ Agent-proposed rules and skills wait for Phase 8.
       `Report` (thiserror and miette).
 - [ ] `nix.md` and `shell.md` are empty today. Seed the Nix rules (for example, attrset field access like
       `primary.name` over camelCase variables) and the shell rules from the owner, not from guesses. The Nix attrset
-      seed is in `library/public/rules/nix/`; the complete Nix and shell guides still need owner content.
-- [ ] Delivery: the repo's agent instructions say "load the rules for this task from SOT". Before the broker has an
-      area filter, agents fetch rules with the existing search and read tools by tag and scope. `AGENTS.md` provides
-      instructions and isolated broker tests retrieved rules by path. Reading a rule by its ID failed in the second
-      trial; search followed by reading the returned path worked. Verify delivery and scope selection across agents.
+      seed is in `library/public/rules/nix/`. The owner's existing `.dots` Nix and shell guides are copied into the
+      sample vault with `dots` project scope; general SOT Nix and shell guides remain empty.
+- [ ] Delivery: the repo's agent instructions say "load the rules for this task from SOT". The broker selects scoped
+      rule summaries and provides snapshot-pinned source reads; search and read remain available. Reading a rule by its
+      ID failed in the second trial; search followed by reading the returned path worked. Verify delivery and scope
+      selection across agents.
 - [ ] Broker area filter, so agents can list and fetch `rules` and `skills` by type, scope, and name. Scoped rule
       summaries and snapshot-pinned reads have a live broker test; skill selection remains open.
 - [ ] **Token budget** for rules delivery: a size cap for the always-on core, summary-first delivery with full text on

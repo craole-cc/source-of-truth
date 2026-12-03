@@ -464,3 +464,11 @@ and generated source remain temporarily at `/tmp/sot-ninth.l8L5OKi3/`.
 The pinned formatter was also independently tested with `pub use {self::core::parse};`: it emitted
 `pub use self::core::parse;`. The formatting rule makes that formatter authoritative, so that output is accepted
 despite the imports rule's general grouping instruction.
+
+### Repeated Broker Source Delivery
+
+An independent isolated app and broker at `a4ee1a1` returned 12 Rust rule summaries for the SOT macro path and 11 for
+the same path in an unrelated project, excluding the SOT macro rule there. Two pinned reads of the macro rule returned
+the same 3,867 bytes and SHA-256, matching the committed file. The same read matched after an app restart. This verifies
+byte identity for that rule and snapshot across repeated reads and a restart; it does not establish provider prompt
+cache hits or fresh-machine portability. The disposable app state was removed after the test.
