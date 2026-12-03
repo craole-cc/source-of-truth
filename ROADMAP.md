@@ -218,7 +218,7 @@ Agent-proposed rules and skills wait for Phase 8.
       `documentation/baseline.md`. A second fresh-clone attempt built, tested, and formatted, but failed independent
       Clippy and still had rule deviations. A third passed independent build, test, formatting, and Clippy checks, but
       its error module exported additional items. A fourth worker trial passed those checks and the error-export
-      checker, but source review found import and prelude deviations. See `documentation/baseline.md`; resolve the
+      checker, but source review found prelude deviations. See `documentation/baseline.md`; resolve the
       deviations and repeat without editing the generated output.
 - [ ] Last step, only after the vault copies are verified: remove `documentation/rules/`.
 

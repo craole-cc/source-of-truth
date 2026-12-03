@@ -374,12 +374,13 @@ environment passed build, four behavior and API tests, formatting with a byte-id
 with warnings denied, and the rustdoc error-export checker. The checker found exactly `Error`, `Report`, and `Result` in
 the error module.
 
-The zero-correction gate remains open. Source review found that `error/core.rs` imports names from `crate::error`
-instead of starting with the crate internal prelude, and `ports.rs` likewise does not start with that import as the
-imports rule directs. The `ports` public prelude exports `parse_port` without the owning module's contextual name,
-and the crate root re-exports the underlying items directly rather than re-exporting its public prelude as the prelude
-rule directs. No generated source was changed during review. The retained trial at `/tmp/sot-fresh-trial.nnBGre/`
-contains the crate, broker exchanges, report, and check logs; it is temporary evidence, not a durable repository file.
+The zero-correction gate remains open. The `ports` public prelude exports `parse_port` without the owning module's
+contextual name, and the crate root directly re-exports that function without forwarding its public prelude. A later
+review corrected the earlier import finding: `error/core.rs` uses its module's private prelude to avoid importing its
+own definitions, consistent with the imports rule's dependency-cycle exception. The root error type exports are
+explicitly required by the error-module rule. No generated source was changed during review. The retained trial at
+`/tmp/sot-fresh-trial.nnBGre/` contains the crate, broker exchanges, report, and check logs; it is temporary evidence,
+not a durable repository file.
 
 ### Exact Rule Source Follow-Up
 
