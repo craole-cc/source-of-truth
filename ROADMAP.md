@@ -216,7 +216,7 @@ Agent-proposed rules and skills wait for Phase 8.
       contains function bodies or a crate lacks `error.rs`). Opt-in rustdoc checks cover these library shapes and
       prelude exports for the selected configuration; review binary `main` bodies and remaining unchecked rules.
 - [ ] Copy the three project rule sets into the sample vault so a fresh clone works without the broker.
-- [ ] **Acceptance test:** an agent writes a small crate and it matches the owner's style with zero manual
+- [x] **Acceptance test:** an agent writes a small crate and it matches the owner's style with zero manual
       corrections. The first isolated attempt failed compilation and had style and testing deviations; see
       `documentation/baseline.md`. A second fresh-clone attempt built, tested, and formatted, but failed independent
       Clippy and still had rule deviations. A third passed independent build, test, formatting, and Clippy checks, but
@@ -224,8 +224,9 @@ Agent-proposed rules and skills wait for Phase 8.
       checker, but source review found prelude deviations. A fifth passed both checkers, but omitted the required
       consumer API-path tests. A sixth passed those tests and the checkers, but lost an error source and bypassed the
       imports rule. A seventh preserved the source error and tested API paths, but had undocumented public fields and
-      exposed a module helper prelude. An eighth passed the checks but missed grouped re-exports and the shared test
-      helper convention. See `documentation/baseline.md`; repeat without editing the generated output.
+      exposed a module helper prelude. An eighth passed the checks but missed the shared test helper convention;
+      its single-item re-exports follow the pinned formatter. A ninth passed independent checks and source review
+      without human corrections. See `documentation/baseline.md`.
 - [ ] Last step, only after the vault copies are verified: remove `documentation/rules/`.
 
 ### 5c. Skills

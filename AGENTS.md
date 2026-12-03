@@ -36,5 +36,6 @@ error source can be lost. Review implementation files for qualified dependency p
 and check the public prelude's contextual error, report, and result names. See `documentation/rust-path-review.md` for
 a supplemental Clippy check. Run `cargo rustc --lib -- -D missing_docs` to check public documentation. Keep module
 helper preludes crate-private and exercise their paths in crate-local tests.
-For the Rust imports and testing rules, also review grouped single-item imports and re-exports, and the test target's
-shared `common` helper and prelude. These details are not covered by the rustdoc checkers.
+For the Rust testing rule, also review the test target's shared `common` helper and prelude. The imports rule calls for
+grouped imports and re-exports; the authoritative pinned formatter collapses single-item groups, so accept its output.
+These details are not covered by the rustdoc checkers.

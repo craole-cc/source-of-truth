@@ -443,6 +443,24 @@ module helper crate-private, and covered behavior and API paths. Independent bui
 `map_err_ignore`, `missing_docs`, rustdoc, and all three checkers passed. The worker added narrow unused-import
 allowances for its scoped prelude; no human edited the output.
 
-The acceptance gate remains open on two literal conventions not covered by the checkers: some single-item re-exports
-are not grouped, and the integration target does not define the testing rule's shared `common` helper and re-export.
-These are style findings, not observed behavior failures. The temporary trial is `/tmp/sot-eighth.EekhUceq/`.
+The integration target does not define the testing rule's shared `common` helper and re-export. This is a style
+finding, not an observed behavior failure. The earlier review also flagged single-item re-exports as ungrouped; a
+later trial showed that the authoritative pinned rustfmt collapses those groups, so that finding was incorrect. The
+temporary trial is `/tmp/sot-eighth.EekhUceq/`.
+
+### Ninth Independent Worker Trial
+
+A fresh worker used an isolated app-managed broker and clone at `5d96a7a`. It read the core first, selected the
+applicable rules, and read their exact source pinned to that snapshot. It created a positive-quantity parser with
+typed errors, a preserved and tested parse-error source, crate-private module helper, shared test helper, and tests
+for the intended API paths. It corrected its own work; no human edited the generated crate.
+
+An independent rerun in the declared Nix environment passed the build, one crate-local test and three integration
+tests, the byte-identical repository formatter configuration, Clippy with warnings denied and `map_err_ignore`,
+`missing_docs`, rustdoc, and all three Rust checkers. Independent source review found no definite rule violation.
+The acceptance test passes for this small library; it does not establish other Phase 5 or Phase 5d gates. Evidence
+and generated source remain temporarily at `/tmp/sot-ninth.l8L5OKi3/`.
+
+The pinned formatter was also independently tested with `pub use {self::core::parse};`: it emitted
+`pub use self::core::parse;`. The formatting rule makes that formatter authoritative, so that output is accepted
+despite the imports rule's general grouping instruction.
