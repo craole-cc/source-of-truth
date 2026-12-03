@@ -29,6 +29,8 @@ report any check that could not run or failed.
 For a new Rust library crate, generate rustdoc JSON with private items using the pinned toolchain and run
 `build/check-error-exports.py`, `build/check-rust-public-prelude.py`, and `build/check-rust-entry-points.py` against it.
 Review any import exception against the published rule and give its reason; a checker cannot establish whether the
-exception is justified. Include tests
-that exercise the intended module, internal-prelude, public-prelude, and crate-root API paths as the testing rule
-requires; unit tests that only call private implementation paths do not establish those exports.
+exception is justified. Include tests that exercise the intended module, internal-prelude, public-prelude, and
+crate-root API paths as the testing rule requires. Run Clippy with `-D clippy::map_err_ignore` and test that available
+underlying errors remain accessible as sources. Review justified exceptions; the lint does not detect every way an
+error source can be lost. Review implementation files for qualified dependency paths that bypass the crate prelude,
+and check the public prelude's contextual error, report, and result names.
