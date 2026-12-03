@@ -21,3 +21,7 @@ otherwise empty; do not infer additional owner rules from them.
 Before reporting code complete, run the applicable build, behavior tests, formatter, and Clippy in the declared
 environment. Confirm that the intended formatter configuration applies, including when working in a throwaway crate;
 report any check that could not run or failed.
+
+For a new Rust library crate, generate rustdoc JSON with private items using the pinned toolchain and run both
+`build/check-error-exports.py` and `build/check-rust-public-prelude.py` against it. Review any import exception against
+the published rule and give its reason; a checker cannot establish whether the exception is justified.
