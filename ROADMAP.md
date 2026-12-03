@@ -153,8 +153,8 @@ These unchecked acceptance gates move to Phase 5d; their evidence remains in `do
       complete each path's validation, broker read, NoteDiscovery public view, and restart acceptance as a whole.
 - [ ] **Vault setup B: new vault plus a remote repo.** Guided setup can create private GitHub and GitLab repositories;
       mock-provider unit tests exist. Real GitHub CLI and headless web creation and separate pushes succeeded; complete
-      their remaining acceptance checks. GitLab is deferred by the owner and remains unverified. Apply the criteria
-      from A, confirm the remote exists, and verify a separate push succeeds; setup does not push.
+      their remaining acceptance checks. Real GitLab CLI and headless web creation, separate pushes, broker reads,
+      public search, and restarts passed with isolated fixtures; see `documentation/baseline.md`. Setup does not push.
 - [ ] **Vault setup C: existing vault.** Cloning and selecting an existing local Git vault are supported, but both
       complete end-to-end paths remain unverified. Apply the criteria from A.
 - [ ] **Shared Vault Memory (broker).** `bm_search`, `bm_read`, and `sot_rules_select` are exposed; write tools are

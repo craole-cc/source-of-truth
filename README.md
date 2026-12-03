@@ -102,9 +102,10 @@ Vault layout: visibility first, then area. Rules are supported; skills are reser
 
 Guided setup in the terminal and the missing-vault web flow can initialize a local Git vault, clone a repository, or
 create a private GitHub or GitLab repository. Hosted setup adds the remote but does not push vault content. Set
-`GITHUB_TOKEN` for GitHub or `GITLAB_TOKEN` (or `GITLAB_PRIVATE_TOKEN`) for GitLab. An existing local Git vault can be
-selected through configuration or `SOT_VAULT_ROOT`. These paths still need baseline acceptance testing, and full
-external-vault support remains a roadmap milestone.
+`GITHUB_TOKEN` for GitHub or `GITLAB_TOKEN` (or `GITLAB_PRIVATE_TOKEN`) for GitLab. GitLab accepts OAuth and access
+tokens with the `api` scope and project-creation permission through the `Authorization: Bearer` header. An existing
+local Git vault can be selected through configuration or `SOT_VAULT_ROOT`. These paths still need baseline acceptance
+testing, and full external-vault support remains a roadmap milestone.
 
 Run `build/validate-vault.sh` to validate the selected vault. It follows the app's configuration and
 `SOT_VAULT_ROOT` precedence; use `--config FILE` for an explicit configuration or `--vault-root PATH` to validate

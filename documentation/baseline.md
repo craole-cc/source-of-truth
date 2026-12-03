@@ -540,3 +540,22 @@ template creation method and checks the destination, request, drawing isolation,
 test used `nix develop -c sh build/notediscovery.sh`. Direct `nix run .#notediscovery` initially failed looking for
 `/nix/store/toolchain.sh`. After the launcher fix, an isolated run with a fresh Cargo target started, served the
 selected synthetic vault and stopped successfully. Cargo downloads were pre-cached; this is not a fresh-machine test.
+
+## GitLab Hosted Setup Follow-Up
+
+On 2026-12-03, isolated CLI and headless web setup runs used `craole` and a `glab` OAuth credential supplied only to
+the setup process. SOT used bearer authentication. Each created a private GitLab project and initialized a local vault
+with a credential-free HTTPS origin. Each remote had no branches before a separate push using a command-local Git
+credential helper. The CLI project's initial commit `c64d79b49082bf2d294dd303c78a388706ed04b9` and the web project's
+initial commit `dbd8ffd8e2ef730acf190942f2f2e0290012fe74` matched their respective remote branches after push.
+
+Both initial vaults passed validation. In the CLI-created vault, a synthetic public fact was committed locally without
+pushing it. The isolated broker searched and read it, NoteDiscovery public search returned it, and the broker read and
+public search worked again after app restart. The headless web setup returned HTTP 303; its created vault was validated
+and pushed. A second local-only synthetic fact in the web-created vault also passed broker search/read, public search,
+and authenticated page checks before and after restart. Its local commit `e36e77ce1e5b3b10d009d3dde402010506369557`
+was not pushed. Both app processes were stopped.
+
+The private [CLI project](https://gitlab.com/craole/sot-phase5d-gitlab-20261203181542-506170) and
+[web project](https://gitlab.com/craole/sot-phase5d-gitlab-web-20261203182255-516179) remain for owner review and
+cleanup. Evidence remains under `/tmp/sot-gitlab-acceptance.wZHutt`. No credential was saved in vault configuration.

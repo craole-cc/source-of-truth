@@ -99,7 +99,7 @@ fn create_gitlab_repository_at(base_url: &str, namespace: &str, repository: &str
   let client = http_client()?;
   let namespace_response = client
     .get(format!("{base_url}/namespaces/{}", url_encode(namespace)))
-    .header("PRIVATE-TOKEN", token)
+    .bearer_auth(token)
     .send()
     .map_err(|error| {
       provider_error(
@@ -122,7 +122,7 @@ fn create_gitlab_repository_at(base_url: &str, namespace: &str, repository: &str
     .ok_or_else(|| provider_error("GitLab namespace lookup", 0))?;
   let response = client
     .post(format!("{base_url}/projects"))
-    .header("PRIVATE-TOKEN", token)
+    .bearer_auth(token)
     .json(&json!({ "name": repository, "path": repository, "namespace_id": namespace_id, "visibility": "private" }))
     .send()
     .map_err(|error| provider_error("GitLab", error.status().map_or(0, |status| status.as_u16())))?;
@@ -227,7 +227,19 @@ mod tests {
       "unexpected namespace request: {}",
       requests[0]
     );
+    assert!(
+      requests[0]
+        .to_ascii_lowercase()
+        .contains("authorization: bearer test-token")
+    );
     assert!(requests[1].contains("POST /api/v4/projects "));
+    assert!(
+      requests[1]
+        .to_ascii_lowercase()
+        .contains("authorization: bearer test-token")
+    );
+    assert!(!requests[0].to_ascii_lowercase().contains("private-token:"));
+    assert!(!requests[1].to_ascii_lowercase().contains("private-token:"));
     assert!(requests[1].contains(r#""namespace_id":42"#));
     assert!(requests[1].contains(r#""visibility":"private"#));
   }
