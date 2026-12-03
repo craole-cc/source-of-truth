@@ -15,6 +15,7 @@ fi
 : "${PRJ_ROOT:?PRJ_ROOT must point to the SOT repository root, or run from a Git checkout}"
 repo_root=$(CDPATH='' cd "${PRJ_ROOT}" && pwd -P) || fail "cannot resolve PRJ_ROOT"
 : "${PRJ_SCRIPTS:=${PRJ_BUILDIR:-${repo_root}/build}}"
+PRJ_SCRIPTS=$(CDPATH='' cd "${PRJ_SCRIPTS}" && pwd -P) || fail 'cannot resolve PRJ_SCRIPTS'
 export PRJ_SCRIPTS
 # shellcheck disable=SC1091
 . "${PRJ_SCRIPTS}/serve.sh"
@@ -32,9 +33,7 @@ case ${1:-} in
 *) fail 'usage: notediscovery.sh [--restart | --stop | --help]' ;;
 esac
 [ "$#" -le 1 ] || fail 'too many arguments'
-script_dir=$(CDPATH='' cd "$(dirname "$0")" && pwd -P)
-toolchain_root=$(dirname "${script_dir}")
-selected_root=$(PRJ_ROOT="${toolchain_root}" "${script_dir}/toolchain.sh" vault-root "${repo_root}") || fail 'cannot select vault'
+selected_root=$(PRJ_ROOT="${repo_root}" "${PRJ_SCRIPTS}/toolchain.sh" vault-root "${repo_root}") || fail 'cannot select vault'
 vault_root=$(CDPATH='' cd "${selected_root}" 2>/dev/null && pwd -P) || fail 'vault directory does not exist'
 expected_notes_dir="${vault_root}/public"
 notes_dir=$(CDPATH='' cd "${expected_notes_dir}" 2>/dev/null && pwd -P) || fail "public notes directory does not exist: ${expected_notes_dir}"

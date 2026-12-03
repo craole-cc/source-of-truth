@@ -2,6 +2,7 @@
   lib,
   pkgs,
   inputs,
+  rust,
   source ? inputs.notediscovery or {},
   system,
   pythonVersion ? null,
@@ -88,6 +89,27 @@
         --replace-fail \
           'config_path = Path(__file__).parent.parent / "config.yaml"' \
           'config_path = Path(os.environ.get("NOTEDISCOVERY_CONFIG", Path(__file__).parent.parent / "config.yaml"))'
+
+      python3 - <<'PY'
+      from pathlib import Path
+
+      frontend = Path("frontend/app.js")
+      source = frontend.read_text()
+      original = (
+          "                const targetFolder = this.inferredNewItemTargetFolder();\n"
+          "                \n"
+          "                // If we have a target folder, create note in that folder"
+      )
+      replacement = original.replace(
+          "this.inferredNewItemTargetFolder();",
+          "this.inferredNewItemTargetFolder() || 'memory';",
+          1,
+      )
+      if source.count(original) != 1:
+          raise SystemExit("expected exactly one NoteDiscovery template-placement patch site")
+      frontend.write_text(source.replace(original, replacement, 1))
+      PY
+
     '';
 
     postInstall = let
@@ -97,6 +119,8 @@
       cp -R frontend themes locales "$out/${sitePackages}/"
       cp -R ${vendor} "$out/${sitePackages}/frontend/vendor"
       install -m 0444 config.yaml VERSION "$out/${sitePackages}/"
+      chmod u+w "$out/${sitePackages}/VERSION"
+      printf '%s\n' '${versions.notediscovery}+sot1' >"$out/${sitePackages}/VERSION"
     '';
 
     pythonImportsCheck = ["backend"];
@@ -109,7 +133,9 @@
 
   launcher = pkgs.writeShellApplication {
     name = "notediscovery";
-    runtimeInputs = [pkgs.coreutils pkgs.git] ++ pkgs.lib.optionals pkgs.stdenv.isLinux [pkgs.procps pkgs.util-linux];
+    runtimeInputs =
+      [rust python pkgs.stdenv.cc pkgs.bash pkgs.coreutils pkgs.gawk pkgs.git]
+      ++ pkgs.lib.optionals pkgs.stdenv.isLinux [pkgs.procps pkgs.util-linux];
     text = ''
       export NOTEDISCOVERY_PYTHON="${python}/bin/python"
       export NOTEDISCOVERY_SRC="${package}/${base.sitePackages}"
@@ -121,7 +147,68 @@
     program = "${launcher}/bin/notediscovery";
     meta.description = "Serve the SOT public vault with NoteDiscovery";
   };
+  placementCheck =
+    pkgs.runCommand "notediscovery-template-placement-check" {
+      nativeBuildInputs = [pkgs.nodejs];
+    } ''
+      node --input-type=module - ${package}/${base.sitePackages}/frontend/app.js ${package}/${base.sitePackages}/VERSION <<'NODE'
+      import assert from "node:assert/strict";
+      import { readFileSync } from "node:fs";
+
+      const source = readFileSync(process.argv[2], "utf8");
+      const version = readFileSync(process.argv[3], "utf8").trim();
+      assert.equal(version, "${versions.notediscovery}+sot1", "SOT patch must invalidate browser and service-worker caches");
+
+      const methodStart = source.indexOf("async createNoteFromTemplate() {");
+      const methodEnd = source.indexOf("// Clear all tag filters", methodStart);
+      assert.ok(methodStart >= 0 && methodEnd > methodStart, "template creation method must exist");
+      const methodSource = source.slice(methodStart, source.lastIndexOf("},", methodEnd)) + "}";
+      const createNoteFromTemplate = new Function(
+        "return ({" + methodSource + "}).createNoteFromTemplate;",
+      )();
+
+      async function submittedPathFor(targetFolder) {
+        let submittedPath;
+        let loadedPath;
+        const app = {
+          selectedTemplate: "procedure",
+          newTemplateNoteName: "Placement Test",
+          inferredNewItemTargetFolder: () => targetFolder,
+          notePathTaken: () => false,
+          _optimisticAddNote: () => {},
+          _rebuildTreeAfterMutation: () => {},
+          expandedFolders: new Set(),
+          toast: () => {},
+          t: key => key,
+          async loadNote(path) { loadedPath = path; },
+          focusEditorForNewNote: () => {},
+          loadTagsDebounced: () => {},
+        };
+        global.fetch = async (url, request) => {
+          assert.equal(url, "/api/templates/create-note");
+          assert.equal(request.method, "POST");
+          submittedPath = JSON.parse(request.body).notePath;
+          return { ok: true, async json() { return { path: submittedPath }; } };
+        };
+        global.localStorage = { setItem() {} };
+        global.FilenameValidator = { validateFilename: () => ({ valid: true, sanitized: "Placement Test" }) };
+        await createNoteFromTemplate.call(app);
+        assert.equal(loadedPath, submittedPath, "the created note should open at its submitted path");
+        return submittedPath;
+      }
+
+      assert.equal(await submittedPathFor(""), "memory/Placement Test.md");
+      assert.equal(await submittedPathFor("memory/procedures"), "memory/procedures/Placement Test.md");
+      assert.equal(await submittedPathFor("custom-folder"), "custom-folder/Placement Test.md");
+      assert.equal(
+        source.split("const targetFolder = this.inferredNewItemTargetFolder();").length - 1,
+        1,
+        "the unrelated drawing flow must retain its original folder logic",
+      );
+      NODE
+      touch "$out"
+    '';
 in {
-  inherit app dependencies package python source;
+  inherit app dependencies package placementCheck python source;
   version = versions.notediscovery;
 }

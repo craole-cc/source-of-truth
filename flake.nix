@@ -43,6 +43,7 @@
       tools = {
         notediscovery = import ./build/notediscovery.nix {
           inherit lib pkgs system inputs;
+          rust = tools.rust.package;
         };
 
         rust = import ./build/rust.nix {
@@ -84,11 +85,17 @@
         rust = tools.rust.shell;
         default = rust;
       in {inherit core rust default;};
+      checks =
+        tools.treefmt.checks
+        // {
+          notediscovery-template-placement = tools.notediscovery.placementCheck;
+        };
       apps = {
         notediscovery = tools.notediscovery.app;
       };
     in {
-      inherit (tools.treefmt) formatter checks;
+      inherit (tools.treefmt) formatter;
+      inherit checks;
       inherit devShells packages apps;
     });
 }

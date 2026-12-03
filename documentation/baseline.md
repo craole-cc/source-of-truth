@@ -515,3 +515,28 @@ This shows a human create, edit, save, and refresh on a local fixture. It does n
 collaborator completed the flow or that the editor automatically places a new procedure where the validator expects
 it. Investigate the placement flow and test it with a separate collaborator before closing the remaining Phase 3
 acceptance item.
+
+## Two-Account Synthetic Vault Collaboration
+
+On 2026-12-03, an isolated private GitHub repository was created under `Craole`. The owner account invited
+`cole-bassed`, which accepted the invitation. Both accounts cloned and pushed using temporary credentials without
+changing the saved GitHub configuration. Craole added a synthetic fact and pushed commit
+`150bdedfc068844eebab798541742cdc8981b928`; cole-bassed cloned it, added another synthetic fact, and pushed
+`378189ce8a92f195318d97666340fee82d3b0f45`. After Craole pulled, both clones had the same final commit and clean
+worktrees. Each validated the sample vault and both notes in the Nix environment: 27 entries passed. This tests GitHub
+access and sequential exchange of synthetic vault entries; the edits were performed by an agent using the two accounts,
+not by two independent human collaborators in the browser.
+
+The private repository `Craole/sot-collab-smoke-1796318642-6550` retains the evidence. A second empty private test
+repository, `Craole/sot-collab-smoke-1796318587-2897`, also remains. GitHub rejected deletion with HTTP 403 using the
+available credentials. The owner can remove both after reviewing the evidence.
+
+## Template Placement Follow-Up
+
+The patched NoteDiscovery package defaults template creation from the global root menu to `public/memory/`. In an
+isolated synthetic vault, the real browser created a procedure from that menu and another from the memory folder's menu;
+both landed in `public/memory/` and validation passed with three entries. An automated package check invokes the actual
+template creation method and checks the destination, request, drawing isolation, and changed cache version. The browser
+test used `nix develop -c sh build/notediscovery.sh`. Direct `nix run .#notediscovery` initially failed looking for
+`/nix/store/toolchain.sh`. After the launcher fix, an isolated run with a fresh Cargo target started, served the
+selected synthetic vault and stopped successfully. Cargo downloads were pre-cached; this is not a fresh-machine test.

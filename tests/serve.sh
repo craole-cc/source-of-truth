@@ -310,9 +310,14 @@ wait_url "${notes_url}"
 PRJ_SCRIPTS="${test_root}/build" sh "${test_root}/build/notediscovery.sh" --stop
 wait "${notes}" 2>/dev/null || :
 rm -f "${SOT_TEST_NOTES_MARKER}"
+external_scripts="${test_base}/scripts with spaces"
+mkdir "${external_scripts}"
+cp "${source_root}/build/serve.sh" "${source_root}/build/toolchain.sh" "${external_scripts}/"
 (
   unset PORT
-  SOT_CONFIG="${config_file}" PRJ_SCRIPTS="${test_root}/build" sh "${test_root}/build/notediscovery.sh"
+  cd "${test_base}"
+  SOT_CONFIG="${config_file}" PRJ_ROOT="${source_root}" PRJ_SCRIPTS='scripts with spaces' \
+    sh "${test_root}/build/notediscovery.sh"
 ) >"${test_base}/notes-config.log" 2>&1 &
 notes=$!
 count=0
@@ -326,8 +331,9 @@ until [ -f "${SOT_TEST_NOTES_MARKER}" ]; do
 done
 selected_notes=$(head -n 1 "${SOT_TEST_NOTES_MARKER}")
 [ "${selected_notes}" = "${test_root}/custom-vault/public" ]
-PRJ_SCRIPTS="${test_root}/build" sh "${test_root}/build/notediscovery.sh" --stop
+PRJ_ROOT="${source_root}" PRJ_SCRIPTS="${external_scripts}" sh "${test_root}/build/notediscovery.sh" --stop
 wait "${notes}" 2>/dev/null || :
+printf '%s\n' 'standalone notes selects the configured vault with external scripts: passed'
 SOT_NOTES_URL='' "${app}" >"${test_base}/app.log" 2>&1 &
 first=$!
 wait_url "http://127.0.0.1:${web_port}/"

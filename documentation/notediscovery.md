@@ -21,6 +21,11 @@ runner starts `uvicorn backend.main:app` and points it at a generated configurat
 runner does not use upstream `run.py`, which creates writable directories relative to its working directory. Docker is
 not required or supported by this repository.
 
+The Nix package applies an SOT frontend patch that defaults template-created notes to `memory/` when no folder is
+selected, and uses the app version `0.36.0+sot1` to invalidate browser and service-worker caches. Running the runner
+outside Nix with an upstream checkout does not apply this patch; select the destination folder before creating a note
+from a template, or apply the equivalent change to that checkout.
+
 After `direnv allow`, run `.notediscovery` (or `sot-notediscovery`) from the
 development shell and open `http://127.0.0.1:8000`. Run `.help` to list all
 project shortcuts. A second launch prints the running URL; use
@@ -37,8 +42,10 @@ store.
 
 ### Running outside Nix
 
-The runner script `build/notediscovery.sh` is self-contained and can be executed against a git checkout plus a
-uv-managed virtual environment, without Nix. Set the following environment variables:
+Run `build/notediscovery.sh` from a Source of Truth checkout with a uv-managed NoteDiscovery environment. Put Cargo,
+the Rust toolchain declared in the workspace `Cargo.toml`, and a linker on `PATH`. The runner uses `cargo run --locked`
+to resolve the selected vault. Cargo needs a writable build directory. Set `CARGO_TARGET_DIR` to a writable path if
+the checkout's default `target/` directory is read-only. Set the following environment variables:
 
 - `PRJ_ROOT`: repository root (as usual, sourced via `build/env.sh`)
 - `NOTEDISCOVERY_SRC`: path to the NoteDiscovery source directory containing `backend/`, `frontend/`, `themes/`,
@@ -56,7 +63,7 @@ uv pip install -e .
 export NOTEDISCOVERY_SRC=$(pwd)
 export NOTEDISCOVERY_PYTHON=$(uv python find)
 export PRJ_ROOT=/path/to/sot
-build/notediscovery.sh
+"$PRJ_ROOT/build/notediscovery.sh"
 ```
 
 ## Configuration surface
@@ -86,8 +93,10 @@ state env file, never in the repository or Nix store. The password gates the bro
 Owners of existing external vaults should follow [Migrate an Existing Vault](vault-migration.md) before validating
 against the new layout.
 
-In the folder tree, choose the `memory` folder as the target before selecting **New from Template** and the entry type.
-Notes created at the public root do not meet the vault layout and must be moved into `memory/` before validation.
+When **New from Template** is opened without a selected folder, SOT creates the note under `memory/`. To choose another
+destination, open the `+` menu on that folder's row, then choose **New from Template**. The global Files `+` menu has no
+folder context, so its template action defaults to `memory/`. Notes saved at the public root do not meet the vault
+layout and must be moved into `memory/` before validation.
 The templates in `library/public/_templates/` supply public,
 draft frontmatter and use the note name as the title. Avoid quotes and colons in titles: upstream substitutes the name
 without YAML escaping. The timestamp-based ID can collide when two notes of the same type are created in one second;
