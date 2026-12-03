@@ -355,3 +355,36 @@ specified exports. The zero-correction acceptance gate therefore remains open de
 The coordinator should address ID-based retrieval and the remaining rule delivery and enforcement gaps, then repeat
 the independent crate test and count corrections. Verify stable broker output and measure the token budget separately;
 successful rule retrieval alone does not satisfy either gate.
+
+### Fourth Attempt Interrupted Before Generation
+
+An isolated fourth attempt used a clean clone at `9f9eed4`. Its agent event log recorded an account usage-limit error
+immediately after the turn started. The agent produced no Rust source, and no build, behavior, formatting, Clippy, or
+public API checks ran. The attempt does not count as an acceptance result. No trial process remained during the
+follow-up inspection; the isolated copy of the agent credential was removed, and the fixture and event log were kept.
+The coordinator must repeat the trial after agent access is available and review the generated output without editing
+it.
+
+### Fresh Independent Worker Trial
+
+A separate worker used a clean clone at `9f9eed4`, an isolated app-managed SOT broker, and a disposable Rust port
+parser. It read the core first, searched for its rule IDs, and read the ten applicable scoped rules through the broker.
+The worker produced the crate without human edits and ran the formatter itself. An independent rerun in the clone's Nix
+environment passed build, four behavior and API tests, formatting with a byte-identical copy of `.rustfmt.toml`, Clippy
+with warnings denied, and the rustdoc error-export checker. The checker found exactly `Error`, `Report`, and `Result` in
+the error module.
+
+The zero-correction gate remains open. Source review found that `error/core.rs` imports names from `crate::error`
+instead of starting with the crate internal prelude, and `ports.rs` likewise does not start with that import as the
+imports rule directs. The `ports` public prelude exports `parse_port` without the owning module's contextual name,
+and the crate root re-exports the underlying items directly rather than re-exporting its public prelude as the prelude
+rule directs. No generated source was changed during review. The retained trial at `/tmp/sot-fresh-trial.nnBGre/`
+contains the crate, broker exchanges, report, and check logs; it is temporary evidence, not a durable repository file.
+
+### Exact Rule Source Follow-Up
+
+An isolated app and broker used Basic Memory 1.0.0 and a sample-vault snapshot at `9f9eed4`. Search found the Rust
+core and a normal `bm_read` succeeded. An initial exact-source attempt failed: Basic Memory had added frontmatter to its
+preparation copy. After retaining a separate pristine archive, `bm_read` with `exact_source: true` returned 854 bytes
+identical to `git show 9f9eed4:library/public/rules/rust/core.md`. Its reported snapshot commit and SHA-256 matched
+independent calculations. This is one live rule read, not a token-budget measurement or proof of cache behavior.

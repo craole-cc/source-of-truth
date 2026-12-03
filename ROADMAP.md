@@ -217,7 +217,9 @@ Agent-proposed rules and skills wait for Phase 8.
       corrections. The first isolated attempt failed compilation and had style and testing deviations; see
       `documentation/baseline.md`. A second fresh-clone attempt built, tested, and formatted, but failed independent
       Clippy and still had rule deviations. A third passed independent build, test, formatting, and Clippy checks, but
-      its error module exported additional items. Resolve the deviation and repeat without editing the generated output.
+      its error module exported additional items. A fourth worker trial passed those checks and the error-export
+      checker, but source review found import and prelude deviations. See `documentation/baseline.md`; resolve the
+      deviations and repeat without editing the generated output.
 - [ ] Last step, only after the vault copies are verified: remove `documentation/rules/`.
 
 ### 5c. Skills
