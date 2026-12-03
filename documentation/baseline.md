@@ -434,3 +434,15 @@ no human edited the output.
 The acceptance gate remains open. Independent source review found undocumented public error fields and a publicly
 exposed module helper prelude, contrary to the documentation and restricted-visibility rules. The pinned compiler's
 `missing_docs` lint independently reported the fields. The preserved temporary trial is `/tmp/sot-seventh.h8EFyxQp/`.
+
+### Eighth Independent Worker Trial
+
+A fresh worker used an isolated broker and clone at `f3011f3`. It read the core first and fetched scoped rules from the
+same pinned snapshot. Its duration parser preserved its underlying parse error, documented public fields, kept the
+module helper crate-private, and covered behavior and API paths. Independent build, four tests, formatting, Clippy with
+`map_err_ignore`, `missing_docs`, rustdoc, and all three checkers passed. The worker added narrow unused-import
+allowances for its scoped prelude; no human edited the output.
+
+The acceptance gate remains open on two literal conventions not covered by the checkers: some single-item re-exports
+are not grouped, and the integration target does not define the testing rule's shared `common` helper and re-export.
+These are style findings, not observed behavior failures. The temporary trial is `/tmp/sot-eighth.EekhUceq/`.
