@@ -94,12 +94,25 @@ while IFS= read -r file; do
             }
             return 1
         }
+        function project_slug_list(value, inner, n, parts, i, item) {
+            value = trim(value)
+            if (value !~ /^\[.*\]$/) return 0
+            inner = trim(substr(value, 2, length(value) - 2))
+            if (inner == "") return 1
+            n = split(inner, parts, ",")
+            for (i = 1; i <= n; i++) {
+                item = trim(parts[i])
+                if (item ~ /^".*"$/ || item ~ /^\047.*\047$/) item = substr(item, 2, length(item) - 2)
+                if (item !~ /^[a-z0-9]+(-[a-z0-9]+)*$/) return 0
+            }
+            return 1
+        }
         function inline_scope(value, inner, item, name, list, comma) {
             value = trim(value)
             if (value !~ /^\{.*\}$/) return 0
             inner = trim(substr(value, 2, length(value) - 2))
             while (inner != "") {
-                if (match(inner, /^(languages|paths|tasks)[[:space:]]*:[[:space:]]*\[[^][]*\]/) != 1) return 0
+                if (match(inner, /^(languages|paths|tasks|projects)[[:space:]]*:[[:space:]]*\[[^][]*\]/) != 1) return 0
                 item = substr(inner, 1, RLENGTH)
                 name = item
                 sub(/:.*/, "", name)
@@ -107,7 +120,7 @@ while IFS= read -r file; do
                 if (scope_names[name]++) return 0
                 list = item
                 sub(/^[^:]*:/, "", list)
-                if (!string_list(list)) return 0
+                if (name == "projects" ? !project_slug_list(list) : !string_list(list)) return 0
                 inner = trim(substr(inner, RLENGTH + 1))
                 if (inner != "") {
                     if (substr(inner, 1, 1) != ",") return 0
@@ -195,7 +208,7 @@ while IFS= read -r file; do
             } else if (line ~ /^[[:space:]]+/) {
                 if (block_key == "scope") {
                     if (fields["scope"] != "") scope_bad = 1
-                    else if (line ~ /^  (languages|paths|tasks):[[:space:]]*\[[^][]*\][[:space:]]*$/) {
+                    else if (line ~ /^  (languages|paths|tasks|projects):[[:space:]]*\[[^][]*\][[:space:]]*$/) {
                         if (scope_waiting) scope_bad = 1
                         scope_list = 0
                         scope_line = line
@@ -203,9 +216,9 @@ while IFS= read -r file; do
                         scope_name = scope_line
                         sub(/:.*/, "", scope_name)
                         sub(/^[^:]*:/, "", scope_line)
-                        if (scope_names[scope_name]++ || !string_list(scope_line)) scope_bad = 1
+                        if (scope_names[scope_name]++ || (scope_name == "projects" ? !project_slug_list(scope_line) : !string_list(scope_line))) scope_bad = 1
                         scope_valid = 1
-                    } else if (line ~ /^  (languages|paths|tasks):[[:space:]]*$/) {
+                    } else if (line ~ /^  (languages|paths|tasks|projects):[[:space:]]*$/) {
                         if (scope_waiting) scope_bad = 1
                         scope_name = line
                         sub(/^  /, "", scope_name)
@@ -215,6 +228,12 @@ while IFS= read -r file; do
                         scope_list = 1
                         scope_valid = 1
                     } else if (line ~ /^    -[[:space:]]+[^[:space:]].*$/ && scope_list) {
+                        if (scope_name == "projects") {
+                            scope_item = line
+                            sub(/^    -[[:space:]]+/, "", scope_item)
+                            scope_item = scalar(scope_item)
+                            if (scope_item !~ /^[a-z0-9]+(-[a-z0-9]+)*$/) scope_bad = 1
+                        }
                         scope_waiting = 0
                     } else scope_bad = 1
                 } else if (block_key == "enforced_by") {

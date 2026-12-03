@@ -201,12 +201,12 @@ python3 - "${case9}/library/public/rules/rust/example.md" <<'PY'
 import sys
 from pathlib import Path
 path = Path(sys.argv[1])
-text = path.read_text().replace('tags: [test]', 'tags: [test]\nscope: {languages: [rust]}\nsummary: Prefer readable code\nalways: false\nversion: 1')
+text = path.read_text().replace('tags: [test]', 'tags: [test]\nscope: {languages: [rust], projects: [source-of-truth, example-project]}\nsummary: Prefer readable code\nalways: false\nversion: 1')
 path.write_text(text)
 PY
 PRJ_ROOT="${case9}" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
 cp "${case9}/library/public/rules/rust/example.md" "${case9}/valid-rule"
-for invalid_scope in 'scope:' 'scope: {garbage}' 'scope: {languages: rust}' 'scope: {unknown: [rust]}' 'scope: {languages: [rust],}'; do
+for invalid_scope in 'scope:' 'scope: {garbage}' 'scope: {languages: rust}' 'scope: {unknown: [rust]}' 'scope: {languages: [rust],}' 'scope: {projects: source-of-truth}' 'scope: {projects: [SourceOfTruth]}'; do
   awk -v replacement="${invalid_scope}" '/^scope:/ { print replacement; next } { print }' "${case9}/valid-rule" >"${case9}/library/public/rules/rust/example.md"
   if PRJ_ROOT="${case9}" "$(dirname "$0")/../build/validate-vault.sh" >"${case9}/result"; then
     printf 'Expected invalid scope to fail: %s\n' "${invalid_scope}" >&2

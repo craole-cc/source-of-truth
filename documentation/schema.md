@@ -47,10 +47,15 @@ Every entry has YAML frontmatter. Dates use `YYYY-MM-DD`; timestamps use RFC
 ## Rule Fields
 
 Rules require a non-empty one-line `summary`, a `scope` mapping, and a positive integer `version`. The scope may
-contain `languages`, `paths`, and `tasks` lists. The optional `always` boolean defaults to false, and `enforced_by`
-may list existing mechanical checks. Rules live under `<visibility>/rules/`; memory entries live under
-`<visibility>/memory/`. The current frontmatter validator checks required fields, basic scalar forms, and placement;
-it does not fully validate nested YAML structures or detect every secret. Never put secrets in entries.
+contain `languages`, `paths`, `tasks`, and `projects` string lists. A `projects` list contains stable lowercase,
+hyphen-separated project slugs and matches only an explicitly supplied project identity. Rules without `projects`
+remain applicable across projects when their other dimensions match. A trusted project map can add project restrictions
+to legacy rules while their metadata is being migrated. All supplied scope dimensions must match; values within each
+list are alternatives. A missing task, language, or path context does not match a rule that declares that dimension.
+The optional `always` boolean defaults to false, and `enforced_by` may list existing mechanical checks. Rules live
+under `<visibility>/rules/`; memory entries live under `<visibility>/memory/`. The frontmatter validator checks
+supported scope shapes and placement, but does not fully validate nested YAML structures or detect every secret. Never
+put secrets in entries. See [Rule Selection](rule-selection.md) for the executable matching behavior.
 
 ## Visibility
 
