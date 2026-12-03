@@ -124,6 +124,22 @@ The exact-source result identifies its archived source snapshot. `bm_search` doe
 commit, so clients cannot mechanically establish that a search result and a later exact-source read came from the
 same generation; a refresh between the calls can make them differ.
 
+The always-on rules size check sums the UTF-8 source bytes of every rule whose frontmatter says `always: true` and
+fails above 2,048 bytes. This is a source-size cap, not a token count or a universal token upper bound: tokenizers can
+add special tokens and use different encodings. For a reproducible reference measurement, the current 854-byte Rust
+core encodes to 217 tokens with `tiktoken==0.12.0` and `o200k_base`:
+
+```sh
+uv run --with 'tiktoken==0.12.0' python -c 'from pathlib import Path; import tiktoken; text = Path("library/public/rules/rust/core.md").read_text(encoding="utf-8"); print(len(tiktoken.get_encoding("o200k_base").encode(text)))'
+```
+
+The check itself uses only Python's standard library and does not fetch a tokenizer or vocabulary. The separate
+measurement command may download the pinned package and encoding data on first use; its result applies only to that
+encoding and full source file. It does not include MCP framing or a client's prompt wrapper. Fetch rules with
+`exact_source: true` when source identity matters: the response carries a snapshot commit and SHA-256. Byte-identical
+source is necessary for prompt-cache reuse, but the broker does not yet provide summary-first rule delivery or prove
+that cache reuse occurred. Search and exact-source reads can also span snapshots, as described above.
+
 Connect a client only if it is authorized to read all committed vault entries, including private entries. Keep its
 configuration local and do not check in machine-specific launcher paths.
 
