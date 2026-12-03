@@ -33,4 +33,6 @@ exception is justified. Include tests that exercise the intended module, interna
 crate-root API paths as the testing rule requires. Run Clippy with `-D clippy::map_err_ignore` and test that available
 underlying errors remain accessible as sources. Review justified exceptions; the lint does not detect every way an
 error source can be lost. Review implementation files for qualified dependency paths that bypass the crate prelude,
-and check the public prelude's contextual error, report, and result names.
+and check the public prelude's contextual error, report, and result names. See `documentation/rust-path-review.md` for
+a supplemental Clippy check. Run `cargo rustc --lib -- -D missing_docs` to check public documentation. Keep module
+helper preludes crate-private and exercise their paths in crate-local tests.
