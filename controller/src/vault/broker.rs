@@ -9,6 +9,7 @@ use {
 };
 
 const MAX_REQUEST_BYTES: usize = 3 * 1024 * 1024;
+const MAX_RULE_SELECTION_RESULT_BYTES: usize = 8_192;
 
 pub(super) struct Broker {
   task: tokio::task::JoinHandle<()>,
@@ -257,8 +258,30 @@ async fn dispatch(
     _ => Err(format!("Unsupported MCP method: {method}")),
   };
   Some(match result {
+    Ok(result)
+      if method == "tools/call"
+        && request.pointer("/params/name").and_then(Value::as_str) == Some("sot_rules_select") =>
+    {
+      bounded_rule_selection_response(&id, &result)
+    }
     Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
     Err(message) => json!({"jsonrpc":"2.0","id":id,"error":{"code":-32000,"message":message}}),
+  })
+}
+
+fn bounded_rule_selection_response(id: &Value, result: &Value) -> Value {
+  let serialized_size = serde_json::to_vec(result).map_or(usize::MAX, |serialized| serialized.len());
+  if serialized_size <= MAX_RULE_SELECTION_RESULT_BYTES {
+    return json!({"jsonrpc":"2.0","id":id,"result":result});
+  }
+
+  json!({
+    "jsonrpc":"2.0",
+    "id":id,
+    "error":{
+      "code":-32000,
+      "message":"Rule selection result exceeds the 8192-byte limit; no matching rules were omitted. Narrow the language, path, or task scope only if that still selects every rule needed for the work; otherwise the current result cannot be delivered within this limit."
+    }
   })
 }
 
@@ -702,7 +725,7 @@ for line in sys.stdin:
   #[allow(clippy::too_many_lines)]
   async fn rule_selection_returns_summary_then_snapshot_pinned_source() {
     let (state_dir, launcher, source_path) = temp_snapshot();
-    let source = b"---\nid: rule-example\ntype: rule\nlifecycle: active\nscope: {languages: [rust], projects: [source-of-truth]}\nsummary: Summary only\n---\n\nFull rule body.\n";
+    let source = "---\nid: rule-example\ntype: rule\nlifecycle: active\nscope: {languages: [rust], projects: [source-of-truth]}\nsummary: Summary only é\n---\n\nFull rule body.\n".as_bytes();
     fs::write(&source_path, source).expect("write archived rule");
     let source_root = launcher.parent().expect("snapshot generation").join("source/library");
     let malformed_memory = source_root.join("public/memory/facts/malformed.md");
@@ -713,10 +736,11 @@ for line in sys.stdin:
     let (selector, project_map) = selector_resources();
     let session = Arc::new(Mutex::new(None));
 
+    let request_id = Value::String("x".repeat(10_000));
     let selected = dispatch(
       json!({
         "jsonrpc":"2.0",
-        "id":1,
+        "id":request_id.clone(),
         "method":"tools/call",
         "params":{"name":"sot_rules_select","arguments":{"project":"source-of-truth","language":"rust"}}
       }),
@@ -727,6 +751,7 @@ for line in sys.stdin:
     )
     .await
     .expect("selection returns a response");
+    assert_eq!(selected.get("id"), Some(&request_id));
     assert_eq!(
       selected
         .pointer("/result/structuredContent/snapshot_commit")
@@ -743,7 +768,7 @@ for line in sys.stdin:
       .pointer("/result/content/0/text")
       .and_then(Value::as_str)
       .expect("summary text is present");
-    assert!(summary_content.contains("Summary only"));
+    assert!(summary_content.contains("Summary only é"));
     assert!(!summary_content.contains("Full rule body"));
 
     let exact = dispatch(
@@ -806,6 +831,53 @@ for line in sys.stdin:
         .and_then(Value::as_str)
         .is_some_and(|message| message.contains("requires exact_source"))
     );
+    fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
+  }
+
+  #[tokio::test]
+  async fn oversized_unicode_rule_selection_returns_an_error_without_partial_results() {
+    let (state_dir, launcher, source_path) = temp_snapshot();
+    let rules_dir = source_path.parent().expect("rules directory");
+    for index in 0..10 {
+      let path = rules_dir.join(format!("large-{index}.md"));
+      let summary = "é".repeat(256);
+      let source = format!(
+        "---\nid: rule-large-{index}\ntype: rule\nlifecycle: active\nscope: {{languages: [rust]}}\nsummary: {summary}\n---\n\nSynthetic rule.\n"
+      );
+      fs::write(path, source).expect("write oversized selection rule");
+    }
+    let pointer = state_dir.join("current-launcher");
+    fs::write(&pointer, launcher.as_os_str().as_encoded_bytes()).expect("write active launcher pointer");
+    let (selector, project_map) = selector_resources();
+    let session = Arc::new(Mutex::new(None));
+
+    let response = dispatch(
+      json!({
+        "jsonrpc":"2.0",
+        "id":1,
+        "method":"tools/call",
+        "params":{"name":"sot_rules_select","arguments":{"project":"source-of-truth","language":"rust"}}
+      }),
+      Arc::clone(&session),
+      pointer,
+      selector,
+      project_map,
+    )
+    .await
+    .expect("selection returns a JSON-RPC error response");
+
+    assert!(response.get("result").is_none());
+    assert_eq!(response.pointer("/error/code").and_then(Value::as_i64), Some(-32000));
+    let message = response
+      .pointer("/error/message")
+      .and_then(Value::as_str)
+      .expect("error message");
+    assert!(message.contains("8192-byte limit"));
+    assert!(message.contains("no matching rules were omitted"));
+    assert!(message.contains("only if that still selects every rule needed"));
+    let serialized_response = serde_json::to_vec(&response).expect("serialize JSON-RPC response");
+    assert!(std::str::from_utf8(&serialized_response).is_ok());
+
     fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
   }
 

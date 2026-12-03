@@ -24,10 +24,13 @@ slugs in `scope.projects` compare exactly. Rules without `projects` remain gener
 New project-specific rules should declare `scope.projects` directly. Conflicts between the registry and rule metadata
 stop selection. Path patterns match `*` within one path component and `**` across path separators.
 
-The tool returns at most 50 summaries. If more than 50 match, it returns an error and no partial list; narrow the
-language, path, or task scope and retry. It scans no more than 2,048 filesystem entries, reads at most 64 KiB of each
-frontmatter, rejects symlinks, and stops after five seconds. Summaries over 512 UTF-8 bytes and malformed active rules
-fail closed. These limits keep summary delivery bounded while leaving the archived source untouched.
+The tool returns at most 50 summaries and caps the serialized MCP `result` value at 8,192 UTF-8 bytes. The measured
+value includes both the human-readable summary text and structured rule summaries, but excludes the JSON-RPC envelope
+and request ID. If either limit is exceeded, the broker returns an error with no partial list; narrow the language,
+path, or task scope only when that still selects every rule needed for the work. It scans no more than 2,048 filesystem
+entries, reads at most 64 KiB of each frontmatter, rejects symlinks, and stops after five seconds. Summaries over 512
+UTF-8 bytes and malformed active rules fail closed. These limits keep summary delivery bounded while leaving the
+archived source untouched.
 
 For each returned path, load the original Markdown source with `bm_read`:
 
