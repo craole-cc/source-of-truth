@@ -11,6 +11,16 @@ from pathlib import Path
 
 
 SCOPE_KEYS = {"languages", "paths", "tasks", "projects"}
+MAX_FRONTMATTER_BYTES = 65_536
+MAX_RULE_TREE_ENTRIES = 2_048
+MAX_RESULTS = 50
+MAX_SUMMARY_BYTES = 512
+MAX_RULE_ID_BYTES = 256
+SECRET_PATTERNS = (
+    re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
+    re.compile(r"gh[pousr]_[A-Za-z0-9_]{20,}"),
+    re.compile(r"glpat-[A-Za-z0-9_-]{20,}"),
+)
 
 
 class RuleError(Exception):
@@ -139,19 +149,20 @@ def frontmatter(path: Path) -> tuple[dict[str, str], list[str]]:
     try:
         if path.is_symlink():
             raise RuleError("refusing to read a symlinked rule entry")
-        text = path.read_text(encoding="utf-8")
+        with path.open("rb") as source_file:
+            raw = source_file.read(MAX_FRONTMATTER_BYTES)
     except (OSError, UnicodeError) as error:
         raise RuleError(f"cannot read rule: {error}") from error
-    if not text.startswith("---\n"):
+    if not (raw.startswith(b"---\n") or raw.startswith(b"---\r\n")):
         raise RuleError("entry is missing frontmatter")
-    lines = text.splitlines()
+    closing = re.search(rb"\r?\n---\r?\n", raw)
+    if closing is None:
+        raise RuleError("frontmatter exceeds the 65536-byte limit or is unterminated")
     try:
-        closing = lines.index("---", 1)
-    except ValueError as error:
-        raise RuleError("entry has unterminated frontmatter") from error
-    if closing == 1:
-        raise RuleError("entry has unterminated frontmatter")
-    header = lines[1:closing]
+        text = raw[: closing.start()].decode("utf-8")
+    except UnicodeError as error:
+        raise RuleError("rule frontmatter is not valid UTF-8") from error
+    header = text.splitlines()[1:]
     fields: dict[str, str] = {}
     for line in header:
         if not line or line[0].isspace():
@@ -175,6 +186,16 @@ def rule_matches(
         return False, fields
     scope = parse_scope(lines)
     projects = scope.get("projects")
+    rule_id = fields.get("id", "")
+    if not re.fullmatch(r"rule-[a-z0-9-]+", rule_id) or len(rule_id.encode("utf-8")) > MAX_RULE_ID_BYTES:
+        raise RuleError("active rule has an invalid or oversized ID")
+    summary = fields.get("summary", "")
+    if not summary or "\n" in summary or "\r" in summary or any(ord(character) < 32 for character in summary):
+        raise RuleError("active rule has a missing or invalid summary")
+    if len(summary.encode("utf-8")) > MAX_SUMMARY_BYTES:
+        raise RuleError("active rule summary exceeds the 512-byte delivery limit")
+    if any(pattern.search(summary) for pattern in SECRET_PATTERNS):
+        raise RuleError("active rule summary contains a disallowed secret-like value")
     mapped_project = project_map.get(fields.get("id", ""))
     if projects is not None and mapped_project is not None and mapped_project not in projects:
         raise RuleError(f"project map conflicts with scope.projects for {fields.get('id', '(unknown rule)')}")
@@ -225,11 +246,13 @@ def select_rules(
     source_path: str | None,
     task: str | None,
     project_map: dict[str, str],
+    limit: int = MAX_RESULTS,
 ) -> list[dict[str, str]]:
     rules: list[dict[str, str]] = []
     if vault.is_symlink():
         raise RuleError("vault root must not be a symlink")
     paths: list[Path] = []
+    visited = 0
     for visibility in ("public", "internal", "private"):
         base = vault / visibility / "rules"
         if base.is_symlink():
@@ -237,6 +260,9 @@ def select_rules(
         if not base.is_dir():
             continue
         for path in base.rglob("*"):
+            visited += 1
+            if visited > MAX_RULE_TREE_ENTRIES:
+                raise RuleError(f"rules tree exceeds the {MAX_RULE_TREE_ENTRIES}-entry scan limit")
             if path.is_symlink():
                 raise RuleError(f"refusing to read a symlinked vault entry: {path.relative_to(vault)}")
             if not path.is_file() or path.suffix != ".md":
@@ -247,8 +273,13 @@ def select_rules(
     for path in sorted(paths):
         matches, fields = rule_matches(path, project, language, source_path, task, project_map)
         if matches:
-            rules.append({"id": fields.get("id", ""), "path": path.relative_to(vault).as_posix(), "summary": fields.get("summary", "")})
-    return rules
+            entry_path = path.relative_to(vault).as_posix()
+            if len(entry_path.encode("utf-8")) > 1024:
+                raise RuleError("rule path exceeds the 1024-byte limit")
+            rules.append({"id": fields["id"], "path": entry_path, "summary": fields["summary"]})
+            if len(rules) > limit:
+                break
+    return rules[:limit]
 
 
 def main() -> int:
@@ -264,7 +295,10 @@ def main() -> int:
     parser.add_argument("--language", help="language for the current task")
     parser.add_argument("--path", dest="source_path", help="project-relative source path")
     parser.add_argument("--task", help="task type or tag")
+    parser.add_argument("--limit", type=int, default=MAX_RESULTS, help="maximum matching summaries (1-51)")
     arguments = parser.parse_args()
+    if not 1 <= arguments.limit <= MAX_RESULTS + 1:
+        parser.error("--limit must be between 1 and 51")
     if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", arguments.project):
         parser.error("--project must be a lowercase hyphen-separated slug")
     if arguments.vault_root.is_symlink():
@@ -290,7 +324,15 @@ def main() -> int:
             for rule_id, project_slug in project_map.items()
         ):
             raise RuleError("project map must map rule IDs to lowercase project slugs")
-        rules = select_rules(vault, arguments.project, arguments.language, arguments.source_path, arguments.task, project_map)
+        rules = select_rules(
+            vault,
+            arguments.project,
+            arguments.language,
+            arguments.source_path,
+            arguments.task,
+            project_map,
+            arguments.limit,
+        )
     except (OSError, UnicodeError, json.JSONDecodeError) as error:
         print(f"select-rules: cannot read project map: {error}", file=sys.stderr)
         return 1

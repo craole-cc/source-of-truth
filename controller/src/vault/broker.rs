@@ -1,7 +1,10 @@
 //! Keeps external stdio clients attached to the active read-only vault session.
 
 use {
-  super::mcp::McpSession,
+  super::{
+    mcp::McpSession,
+    rules::select_summaries,
+  },
   crate::__internal::prelude::*,
 };
 
@@ -13,7 +16,16 @@ pub(super) struct Broker {
 }
 
 impl Broker {
-  pub(super) fn start(state_dir: &Path, session: Arc<Mutex<Option<McpSession>>>) -> StdResult<(Self, PathBuf), String> {
+  pub(super) fn start(
+    state_dir: &Path,
+    root: &Path,
+    session: Arc<Mutex<Option<McpSession>>>,
+  ) -> StdResult<(Self, PathBuf), String> {
+    let root = root
+      .canonicalize()
+      .map_err(|error| format!("could not resolve selector resource root: {error}"))?;
+    let selector = trusted_resource(&root, "build/select-rules.py");
+    let project_map = trusted_resource(&root, "build/rule-projects.json");
     let socket = socket_path(state_dir)?;
     let client = state_dir.join("mcp-client");
     remove_stale_socket(&socket)?;
@@ -23,9 +35,22 @@ impl Broker {
       .map_err(|error| format!("could not secure MCP broker socket: {error}"))?;
     write_client(&client, &socket)?;
     let launcher_pointer = state_dir.join("current-launcher");
-    let task = tokio::spawn(run(listener, session, launcher_pointer));
+    let task = tokio::spawn(run(listener, session, launcher_pointer, selector, project_map));
     Ok((Self { task, socket }, client))
   }
+}
+
+fn trusted_resource(root: &Path, relative: &str) -> Option<PathBuf> {
+  let path = root.join(relative);
+  let metadata = fs::symlink_metadata(&path).ok()?;
+  if metadata.file_type().is_symlink() || !metadata.is_file() {
+    return None;
+  }
+  let canonical = path.canonicalize().ok()?;
+  if !canonical.starts_with(root) {
+    return None;
+  }
+  Some(canonical)
 }
 
 fn socket_path(state_dir: &Path) -> StdResult<PathBuf, String> {
@@ -107,14 +132,22 @@ fn write_client(client: &Path, socket: &Path) -> StdResult<(), String> {
   fs::rename(&temporary, client).map_err(|error| format!("could not activate MCP client launcher: {error}"))
 }
 
-async fn run(listener: UnixListener, session: Arc<Mutex<Option<McpSession>>>, launcher: PathBuf) {
+async fn run(
+  listener: UnixListener,
+  session: Arc<Mutex<Option<McpSession>>>,
+  launcher: PathBuf,
+  selector: Option<PathBuf>,
+  project_map: Option<PathBuf>,
+) {
   loop {
     match listener.accept().await {
       Ok((stream, _)) => {
         let session = Arc::clone(&session);
         let launcher = launcher.clone();
+        let selector = selector.clone();
+        let project_map = project_map.clone();
         tokio::spawn(async move {
-          let _ = handle(stream, session, launcher).await;
+          let _ = handle(stream, session, launcher, selector, project_map).await;
         });
       }
       Err(error) => eprintln!("MCP broker accept failed: {error}"),
@@ -126,6 +159,8 @@ async fn handle(
   mut stream: UnixStream,
   session: Arc<Mutex<Option<McpSession>>>,
   launcher: PathBuf,
+  selector: Option<PathBuf>,
+  project_map: Option<PathBuf>,
 ) -> StdResult<(), String> {
   let mut request = Vec::new();
   let read = TokioBufReader::new((&mut stream).take((MAX_REQUEST_BYTES + 1) as u64))
@@ -136,7 +171,7 @@ async fn handle(
     return Err("MCP broker request exceeded the maximum size".into());
   }
   let response = match serde_json::from_slice::<Value>(&request) {
-    Ok(request) => dispatch(request, session, launcher).await,
+    Ok(request) => dispatch(request, session, launcher, selector, project_map).await,
     Err(_) => Some(json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Invalid JSON"}})),
   };
   if let Some(response) = response {
@@ -150,7 +185,13 @@ async fn handle(
   Ok(())
 }
 
-async fn dispatch(request: Value, session: Arc<Mutex<Option<McpSession>>>, launcher: PathBuf) -> Option<Value> {
+async fn dispatch(
+  request: Value,
+  session: Arc<Mutex<Option<McpSession>>>,
+  launcher: PathBuf,
+  selector: Option<PathBuf>,
+  project_map: Option<PathBuf>,
+) -> Option<Value> {
   let id = request.get("id")?.clone();
   let method = request.get("method").and_then(Value::as_str).unwrap_or_default();
   let result = match method {
@@ -161,7 +202,8 @@ async fn dispatch(request: Value, session: Arc<Mutex<Option<McpSession>>>, launc
     })),
     "tools/list" => Ok(json!({"tools": [
       {"name":"bm_search","description":"Search the read-only Source of Truth vault.","inputSchema":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
-      {"name":"bm_read","description":"Read an entry from the read-only Source of Truth vault. Set exact_source=true to return the original Markdown bytes from the active archive snapshot, with its commit and SHA-256.","inputSchema":{"type":"object","properties":{"identifier":{"type":"string"},"exact_source":{"type":"boolean","description":"Return exact UTF-8 source from the active archived vault snapshot, with version metadata."}},"required":["identifier"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}}
+      {"name":"bm_read","description":"Read an entry from the read-only Source of Truth vault. Set exact_source=true to return the original Markdown bytes from the active archive snapshot, with its commit and SHA-256.","inputSchema":{"type":"object","properties":{"identifier":{"type":"string"},"exact_source":{"type":"boolean","description":"Return exact UTF-8 source from the active archived vault snapshot, with version metadata."},"expected_snapshot_commit":{"type":"string","description":"Reject the read if the active archived snapshot differs from the commit returned by sot_rules_select."}},"required":["identifier"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
+      {"name":"sot_rules_select","description":"Select scoped rule summaries from the active read-only vault snapshot. Full rule text is read separately with bm_read exact_source=true and expected_snapshot_commit.","inputSchema":{"type":"object","properties":{"project":{"type":"string","description":"Explicit stable project slug from trusted task/workspace context; never inferred from paths."},"language":{"type":"string"},"path":{"type":"string","description":"Project-relative POSIX source path."},"task":{"type":"string"}},"required":["project"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}}
     ]})),
     "tools/call" => {
       let params = request.get("params").cloned().unwrap_or_default();
@@ -172,8 +214,23 @@ async fn dispatch(request: Value, session: Arc<Mutex<Option<McpSession>>>, launc
         .to_owned();
       let exact_source =
         name == "bm_read" && params.pointer("/arguments/exact_source").and_then(Value::as_bool) == Some(true);
+      let expected_snapshot = name == "bm_read" && params.pointer("/arguments/expected_snapshot_commit").is_some();
       let arguments = fixed_project_arguments(&name, params.get("arguments").cloned().unwrap_or_default());
-      if matches!(name.as_str(), "bm_search" | "bm_read") {
+      if name == "sot_rules_select" {
+        tokio::task::spawn_blocking(move || {
+          call_rules_select(
+            &session,
+            &launcher,
+            selector.as_deref(),
+            project_map.as_deref(),
+            &arguments,
+          )
+        })
+        .await
+        .unwrap_or_else(|_| Err("Rule selection did not complete.".to_owned()))
+      } else if name == "bm_read" && expected_snapshot && !exact_source {
+        Err("expected_snapshot_commit requires exact_source: true".to_owned())
+      } else if matches!(name.as_str(), "bm_search" | "bm_read") {
         tokio::task::spawn_blocking(move || {
           if exact_source {
             return call_exact_source(&session, &launcher, &arguments);
@@ -181,12 +238,19 @@ async fn dispatch(request: Value, session: Arc<Mutex<Option<McpSession>>>, launc
           let session = session
             .lock()
             .map_err(|_| "Vault MCP session lock poisoned".to_owned())?;
+          let mut arguments = arguments;
+          if name == "bm_read"
+            && let Some(arguments) = arguments.as_object_mut()
+          {
+            arguments.remove("exact_source");
+            arguments.remove("expected_snapshot_commit");
+          }
           call_active_tool(session, &launcher, &name, &arguments)
         })
         .await
         .unwrap_or_else(|error| Err(format!("MCP tool request failed: {error}")))
       } else {
-        Err("Only bm_search and bm_read are exposed by the read-only vault connection.".to_owned())
+        Err("Only bm_search, bm_read, and sot_rules_select are exposed by the read-only vault connection.".to_owned())
       }
     }
     "ping" => Ok(json!({})),
@@ -233,6 +297,14 @@ fn read_exact_source(state_dir: &Path, launcher: &Path, arguments: &Value) -> St
   }
   let commit = super::snapshot::snapshot_commit(state_dir, launcher)
     .ok_or_else(|| "The active read-only vault snapshot is invalid.".to_owned())?;
+  if let Some(expected) = arguments.get("expected_snapshot_commit") {
+    let expected = expected
+      .as_str()
+      .ok_or_else(|| "expected_snapshot_commit must be a snapshot commit string".to_owned())?;
+    if expected != commit {
+      return Err("The active snapshot changed after rule selection; select rules again.".into());
+    }
+  }
   let generation = launcher
     .parent()
     .ok_or_else(|| "The active read-only vault snapshot path is invalid.".to_owned())?;
@@ -288,6 +360,46 @@ fn read_exact_source(state_dir: &Path, launcher: &Path, arguments: &Value) -> St
     "content": [{"type":"text","text":source}],
     "structuredContent": {"source_sha256":sha256,"snapshot_commit":commit}
   }))
+}
+
+fn call_rules_select(
+  session: &Mutex<Option<McpSession>>,
+  launcher_pointer: &Path,
+  selector: Option<&Path>,
+  project_map: Option<&Path>,
+  arguments: &Value,
+) -> StdResult<Value, String> {
+  let _active = session
+    .lock()
+    .map_err(|_| "Vault MCP session lock poisoned".to_owned())?;
+  let pointer_metadata = fs::symlink_metadata(launcher_pointer)
+    .map_err(|_| "Vault Search is still preparing its read-only index.".to_owned())?;
+  if pointer_metadata.file_type().is_symlink() || !pointer_metadata.is_file() {
+    return Err("The active read-only vault pointer is invalid.".into());
+  }
+  let launcher = PathBuf::from(
+    read_to_string(launcher_pointer).map_err(|_| "Vault Search is still preparing its read-only index.".to_owned())?,
+  );
+  let state_dir = launcher_pointer
+    .parent()
+    .ok_or_else(|| "The active read-only vault state path is invalid.".to_owned())?;
+  let commit = super::snapshot::snapshot_commit(state_dir, &launcher)
+    .ok_or_else(|| "The active read-only vault snapshot is invalid.".to_owned())?;
+  let generation = launcher
+    .parent()
+    .ok_or_else(|| "The active read-only vault snapshot path is invalid.".to_owned())?;
+  let source_root = generation.join("source/library");
+  for path in [generation.join("source"), source_root.clone()] {
+    let metadata = fs::symlink_metadata(&path)
+      .map_err(|_| "The active snapshot has no pristine source tree for rule selection.".to_owned())?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+      return Err("The active snapshot's pristine source tree is invalid.".into());
+    }
+  }
+  let (Some(selector), Some(project_map)) = (selector, project_map) else {
+    return Err("Rule selection resources are unavailable in this app installation.".into());
+  };
+  select_summaries(&source_root, selector, project_map, arguments, &commit)
 }
 
 fn is_rule_path(identifier: &str) -> bool {
@@ -349,9 +461,6 @@ fn fixed_project_arguments(name: &str, mut arguments: Value) -> Value {
     && let Some(arguments) = arguments.as_object_mut()
   {
     arguments.insert("project".into(), Value::from("sot-fixtures"));
-    if name == "bm_read" {
-      arguments.remove("exact_source");
-    }
   }
   arguments
 }
@@ -402,6 +511,19 @@ mod tests {
       Some("845f2a446d403e69bda4b6d1d541be8db6f22ebcd107e5ee286b0552a9467f50"),
       "digest should identify the exact archived source bytes"
     );
+    fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
+  }
+
+  #[test]
+  fn exact_source_rejects_a_changed_snapshot_commit() {
+    let (state_dir, launcher, source_path) = temp_snapshot();
+    fs::write(&source_path, "---\nid: rule-example\n---\nRule text.\n").expect("write archived source");
+    let result = read_exact_source(
+      &state_dir,
+      &launcher,
+      &json!({"identifier":"public/rules/example.md","expected_snapshot_commit":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}),
+    );
+    assert!(result.is_err_and(|message| message.contains("select rules again")));
     fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
   }
 
@@ -498,6 +620,7 @@ for line in sys.stdin:
     let pointer = state_dir.join("current-launcher");
     fs::write(&pointer, launcher.as_os_str().as_encoded_bytes()).expect("write active launcher pointer");
     let session = Arc::new(Mutex::new(None));
+    let (selector, project_map) = selector_resources();
 
     let exact = dispatch(
       json!({
@@ -508,6 +631,8 @@ for line in sys.stdin:
       }),
       Arc::clone(&session),
       pointer.clone(),
+      selector.clone(),
+      project_map.clone(),
     )
     .await
     .expect("exact-source request returns a response");
@@ -531,7 +656,9 @@ for line in sys.stdin:
         "params":{"name":"bm_read","arguments":{"identifier":"public/rules/example.md","exact_source":false}}
       }),
       Arc::clone(&session),
-      pointer,
+      pointer.clone(),
+      selector.clone(),
+      project_map.clone(),
     )
     .await
     .expect("default bm_read request returns a response");
@@ -546,15 +673,161 @@ for line in sys.stdin:
       .expect("forwarded arguments are JSON"),
       json!({"identifier":"public/rules/example.md","project":"sot-fixtures"})
     );
+
+    let mismatch = dispatch(
+      json!({
+        "jsonrpc":"2.0",
+        "id":3,
+        "method":"tools/call",
+        "params":{"name":"bm_read","arguments":{"identifier":"public/rules/example.md","exact_source":true,"expected_snapshot_commit":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}
+      }),
+      Arc::clone(&session),
+      pointer.clone(),
+      selector.clone(),
+      project_map.clone(),
+    )
+    .await
+    .expect("snapshot mismatch returns an error response");
+    assert!(
+      mismatch
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .is_some_and(|message| message.contains("snapshot changed"))
+    );
     drop(session);
     fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
+  }
+
+  #[tokio::test]
+  #[allow(clippy::too_many_lines)]
+  async fn rule_selection_returns_summary_then_snapshot_pinned_source() {
+    let (state_dir, launcher, source_path) = temp_snapshot();
+    let source = b"---\nid: rule-example\ntype: rule\nlifecycle: active\nscope: {languages: [rust], projects: [source-of-truth]}\nsummary: Summary only\n---\n\nFull rule body.\n";
+    fs::write(&source_path, source).expect("write archived rule");
+    let source_root = launcher.parent().expect("snapshot generation").join("source/library");
+    let malformed_memory = source_root.join("public/memory/facts/malformed.md");
+    fs::create_dir_all(malformed_memory.parent().expect("memory parent")).expect("create memory fixture");
+    fs::write(&malformed_memory, "not rule metadata").expect("write unrelated malformed memory");
+    let pointer = state_dir.join("current-launcher");
+    fs::write(&pointer, launcher.as_os_str().as_encoded_bytes()).expect("write active launcher pointer");
+    let (selector, project_map) = selector_resources();
+    let session = Arc::new(Mutex::new(None));
+
+    let selected = dispatch(
+      json!({
+        "jsonrpc":"2.0",
+        "id":1,
+        "method":"tools/call",
+        "params":{"name":"sot_rules_select","arguments":{"project":"source-of-truth","language":"rust"}}
+      }),
+      Arc::clone(&session),
+      pointer.clone(),
+      selector.clone(),
+      project_map.clone(),
+    )
+    .await
+    .expect("selection returns a response");
+    assert_eq!(
+      selected
+        .pointer("/result/structuredContent/snapshot_commit")
+        .and_then(Value::as_str),
+      Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    );
+    assert_eq!(
+      selected
+        .pointer("/result/structuredContent/rules/0/id")
+        .and_then(Value::as_str),
+      Some("rule-example")
+    );
+    let summary_content = selected
+      .pointer("/result/content/0/text")
+      .and_then(Value::as_str)
+      .expect("summary text is present");
+    assert!(summary_content.contains("Summary only"));
+    assert!(!summary_content.contains("Full rule body"));
+
+    let exact = dispatch(
+      json!({
+        "jsonrpc":"2.0",
+        "id":2,
+        "method":"tools/call",
+        "params":{"name":"bm_read","arguments":{"identifier":"public/rules/example.md","exact_source":true,"expected_snapshot_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
+      }),
+      Arc::clone(&session),
+      pointer.clone(),
+      selector.clone(),
+      project_map.clone(),
+    )
+    .await
+    .expect("pinned exact read returns a response");
+    assert_eq!(
+      exact.pointer("/result/content/0/text").and_then(Value::as_str),
+      Some(std::str::from_utf8(source).expect("source is UTF-8"))
+    );
+
+    let mismatch = dispatch(
+      json!({
+        "jsonrpc":"2.0",
+        "id":3,
+        "method":"tools/call",
+        "params":{"name":"bm_read","arguments":{"identifier":"public/rules/example.md","exact_source":true,"expected_snapshot_commit":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}
+      }),
+      Arc::clone(&session),
+      pointer.clone(),
+      selector.clone(),
+      project_map.clone(),
+    )
+    .await
+    .expect("snapshot mismatch returns an error response");
+    assert!(
+      mismatch
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .is_some_and(|message| message.contains("snapshot changed"))
+    );
+
+    let misplaced_pin = dispatch(
+      json!({
+        "jsonrpc":"2.0",
+        "id":4,
+        "method":"tools/call",
+        "params":{"name":"bm_read","arguments":{"identifier":"public/rules/example.md","exact_source":false,"expected_snapshot_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
+      }),
+      Arc::clone(&session),
+      pointer.clone(),
+      selector.clone(),
+      project_map.clone(),
+    )
+    .await
+    .expect("misplaced snapshot pin returns an error response");
+    assert!(
+      misplaced_pin
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .is_some_and(|message| message.contains("requires exact_source"))
+    );
+    fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
+  }
+
+  #[tokio::test]
+  async fn broker_starts_without_optional_selector_resources() {
+    let state_dir = temp_state_dir();
+    let root = state_dir.join("checkout-without-selector");
+    fs::create_dir(&root).expect("create isolated fake checkout");
+    let session = Arc::new(Mutex::new(None));
+    let (broker, _client) =
+      Broker::start(&state_dir, &root, session).expect("broker should start without selector resources");
+    assert!(fs::metadata(&broker.socket).is_ok());
+    drop(broker);
+    fs::remove_dir_all(state_dir).expect("remove isolated fake state");
   }
 
   #[tokio::test]
   async fn existing_stdio_client_reconnects_after_broker_restart() {
     let state_dir = temp_state_dir();
     let session = Arc::new(Mutex::new(None));
-    let (broker, client) = Broker::start(&state_dir, Arc::clone(&session)).expect("initial broker starts");
+    let root = repository_root();
+    let (broker, client) = Broker::start(&state_dir, &root, Arc::clone(&session)).expect("initial broker starts");
     assert!(broker.socket.to_string_lossy().starts_with("/tmp/sot-mcp-"));
     assert_eq!(
       fs::metadata(&broker.socket)
@@ -603,7 +876,7 @@ for line in sys.stdin:
     drop(broker);
     tokio::task::yield_now().await;
     let (restarted, restarted_client) =
-      Broker::start(&state_dir, session).expect("broker restarts in same state directory");
+      Broker::start(&state_dir, &root, session).expect("broker restarts in same state directory");
     assert_eq!(
       client, restarted_client,
       "client launcher path stays stable across app restarts"
@@ -622,7 +895,7 @@ for line in sys.stdin:
       .iter()
       .filter_map(|tool| tool.get("name").and_then(Value::as_str))
       .collect();
-    assert_eq!(names, ["bm_search", "bm_read"]);
+    assert_eq!(names, ["bm_search", "bm_read", "sot_rules_select"]);
     input
       .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"bm_write\",\"arguments\":{}}}\n")
       .await
@@ -634,7 +907,7 @@ for line in sys.stdin:
       response
         .pointer("/error/message")
         .and_then(Value::as_str)
-        .is_some_and(|message| message.contains("Only bm_search and bm_read"))
+        .is_some_and(|message| message.contains("Only bm_search, bm_read, and sot_rules_select"))
     );
 
     drop(input);
@@ -651,5 +924,20 @@ for line in sys.stdin:
     fs::create_dir(&path).expect("create isolated test state");
     set_permissions(&path, Permissions::from_mode(0o700)).expect("secure isolated test state");
     path
+  }
+
+  fn repository_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+      .join("..")
+      .canonicalize()
+      .expect("resolve repository root")
+  }
+
+  fn selector_resources() -> (Option<PathBuf>, Option<PathBuf>) {
+    let root = repository_root();
+    (
+      Some(root.join("build/select-rules.py")),
+      Some(root.join("build/rule-projects.json")),
+    )
   }
 }

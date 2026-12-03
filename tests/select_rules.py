@@ -116,6 +116,15 @@ class RuleSelectionTests(unittest.TestCase):
             with self.assertRaisesRegex(SELECT_RULES.RuleError, "lowercase project slugs"):
                 SELECT_RULES.select_rules(vault, "source-of-truth", None, None, None, {})
 
+    def test_secret_like_summary_is_not_delivered(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            entry = write_rule(vault, "secret", "{languages: [rust]}")
+            entry.write_text(entry.read_text().replace("summary: Test rule", "summary: ghp_ABCDEFGHIJKLMNOPQRSTUVWX"))
+
+            with self.assertRaisesRegex(SELECT_RULES.RuleError, "secret-like"):
+                SELECT_RULES.select_rules(vault, "project", "rust", None, None, {})
+
     def test_single_star_does_not_cross_a_path_separator(self) -> None:
         self.assertTrue(SELECT_RULES.path_glob_matches("src/main.rs", "src/*.rs"))
         self.assertFalse(SELECT_RULES.path_glob_matches("src/nested/main.rs", "src/*.rs"))

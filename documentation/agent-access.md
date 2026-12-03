@@ -101,28 +101,35 @@ launcher; when the probe finds a matching entry, verification also reads it.
 
 The stable launcher lives in the owner-only vault state directory. It requires Python 3 on `PATH` and connects to a
 short, owner-only Unix socket path under `/tmp`, derived from that state directory so the path remains stable if the
-app's temporary directory changes between restarts. The broker exposes exactly `bm_search` and
-`bm_read`; both are marked read-only. Its stdio launcher stays stable while the app swaps the active mirror during
+app's temporary directory changes between restarts. The broker exposes `bm_search`, `bm_read`, and `sot_rules_select`;
+all three are marked read-only. Its stdio launcher stays stable while the app swaps the active mirror during
 **Refresh index**. Existing client processes send each request through the broker, so they use the refreshed snapshot
 without a client restart. If the app restarts, clients can reconnect through the same launcher path while the broker
 starts again. The default path is `$XDG_STATE_HOME/sot/vault/<checkout-id>/mcp-client` or
 `~/.local/state/sot/vault/<checkout-id>/mcp-client`; `SOT_VAULT_STATE_DIR` selects a dedicated state directory.
 
 `bm_read` keeps its normal Basic Memory response by default. Pass `exact_source: true` with an `identifier` path
-returned by `bm_search` to read an original UTF-8 rule from the current archived snapshot. This mode is limited to
-Markdown files under `public/rules/`, `internal/rules/`, or `private/rules/`. Its `content` text preserves the source
-bytes, including frontmatter formatting and line endings; `structuredContent` supplies `snapshot_commit` and
-`source_sha256` so clients can identify the exact version and verify the returned bytes. The broker rejects symlinks
-and limits entries to 2,000,000 bytes. The mirror helper extracts a second copy from the same pinned Git archive into
-`source/library/`; Basic Memory indexes its separate `mirror/library/` copy, which it may normalize during
-preparation. The pristine source copy is read-only mounted during preparation and remains separate from the index.
-Snapshots created before this copy was added do not support `exact_source`; the broker fails closed for those
+returned by `bm_search` or `sot_rules_select` to read an original UTF-8 rule from the current archived snapshot. This
+mode is limited to Markdown files under `public/rules/`, `internal/rules/`, or `private/rules/`. Its `content` text
+preserves the source bytes, including frontmatter formatting and line endings; `structuredContent` supplies
+`snapshot_commit` and `source_sha256` so clients can identify the exact version and verify the returned bytes. The
+broker rejects symlinks and limits entries to 2,000,000 bytes. The mirror helper extracts a second copy from the same
+pinned Git archive into `source/library/`; Basic Memory indexes its separate `mirror/library/` copy, which it may
+normalize during preparation. The pristine source copy is read-only mounted during preparation and remains separate from
+the index. Snapshots created before this copy was added do not support `exact_source`; the broker fails closed for those
 snapshots, while ordinary `bm_read` remains available. File permissions are an accidental-write guard, not a security
 boundary against the owning user or root. During refresh, the launcher pointer switches atomically before the active
-Basic Memory session is replaced.
-The exact-source result identifies its archived source snapshot. `bm_search` does not currently return a snapshot
-commit, so clients cannot mechanically establish that a search result and a later exact-source read came from the
-same generation; a refresh between the calls can make them differ.
+Basic Memory session is replaced. The exact-source result identifies its archived source snapshot. `bm_search` does not
+currently return a snapshot commit. For rules, `sot_rules_select` returns summaries and paths from the pristine archived
+source tree with a `snapshot_commit`; pass that commit as `expected_snapshot_commit` to `bm_read` with
+`exact_source: true`. The read fails if refresh changed the active snapshot, so the client can select again. Selection
+requires an explicit project slug, applies language, path, task, and project scopes together, scans only `rules/`
+directories, and returns summaries without rule bodies. It is capped at 50 results and fails closed when more rules
+match. The selector has a five-second time limit and bounded source/output sizes. It uses the checked-in Python selector
+and trusted legacy project map by absolute paths under the SOT checkout; the desktop and service launchers set
+`PRJ_ROOT`, and the Nix development environment provides Python 3. This is the current checkout-based app layout; a
+future packaged app must include these resources. Ordinary `bm_search` results and non-exact reads remain unpinned and
+can span refreshes.
 
 The always-on rules size check sums the UTF-8 source bytes of every rule whose frontmatter says `always: true` and
 fails above 2,048 bytes. This is a source-size cap, not a token count or a universal token upper bound: tokenizers can
@@ -135,10 +142,11 @@ uv run --with 'tiktoken==0.12.0' python -c 'from pathlib import Path; import tik
 
 The check itself uses only Python's standard library and does not fetch a tokenizer or vocabulary. The separate
 measurement command may download the pinned package and encoding data on first use; its result applies only to that
-encoding and full source file. It does not include MCP framing or a client's prompt wrapper. Fetch rules with
-`exact_source: true` when source identity matters: the response carries a snapshot commit and SHA-256. Byte-identical
-source is necessary for prompt-cache reuse, but the broker does not yet provide summary-first rule delivery or prove
-that cache reuse occurred. Search and exact-source reads can also span snapshots, as described above.
+encoding and full source file. It does not include MCP framing or a client's prompt wrapper. Rule summaries are
+delivered first; fetch selected bodies with `exact_source: true` and the matching `expected_snapshot_commit`. The exact
+response carries a snapshot commit and SHA-256. Byte-identical source is necessary for prompt-cache reuse, but the
+broker does not prove that cache reuse occurred. General search and non-exact reads can span snapshots, as described
+above.
 
 Connect a client only if it is authorized to read all committed vault entries, including private entries. Keep its
 configuration local and do not check in machine-specific launcher paths.

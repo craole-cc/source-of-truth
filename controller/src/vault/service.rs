@@ -158,7 +158,8 @@ impl VaultService {
     });
     let model_cache_seed = env::var_os("SOT_MODEL_CACHE_SEED").map(PathBuf::from);
     let session = Arc::new(Mutex::new(None));
-    let (broker, broker_client, broker_error) = start_broker(&state_dir, startup_error.is_none(), Arc::clone(&session));
+    let (broker, broker_client, broker_error) =
+      start_broker(&root, &state_dir, startup_error.is_none(), Arc::clone(&session));
     let restored = restore_snapshot(&state_dir);
     let initial_status = match restored.as_ref() {
       Some((_, commit)) => VaultStatus {
@@ -642,6 +643,7 @@ impl VaultSearch for VaultService {
 }
 
 fn start_broker(
+  root: &Path,
   state_dir: &Path,
   enabled: bool,
   session: Arc<Mutex<Option<McpSession>>>,
@@ -649,7 +651,7 @@ fn start_broker(
   if !enabled {
     return (None, None, None);
   }
-  match Broker::start(state_dir, session) {
+  match Broker::start(state_dir, root, session) {
     Ok((broker, client)) => (Some(Arc::new(broker)), Some(client), None),
     Err(error) => {
       eprintln!("Could not start the read-only vault connection broker: {error}");

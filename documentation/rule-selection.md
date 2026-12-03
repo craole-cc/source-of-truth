@@ -1,42 +1,45 @@
 # Rule Selection
 
-`build/select-rules.py` is a local selector. It selects active rule entries from a vault checkout for one task context
-and returns rule IDs, summaries, and vault-relative paths. It is not exposed through the MCP broker, so it does not
-filter broker responses automatically. When using a live broker, search for each selected rule ID and pass the matching
-result's path to `bm_read`. The selector does not infer project identity from a filesystem path, repository name, or
-rule content.
+Use the broker's `sot_rules_select` tool to select active rule summaries from the same pinned, pristine source snapshot
+used by `bm_read exact_source`. The selector reads only `<visibility>/rules/` entries from the archived vault. It does
+not search Basic Memory's normalized mirror or the current checkout. Its result contains matching rule IDs, paths, and
+one-line summaries, plus the `snapshot_commit` used for selection. Rule bodies are delivered separately through
+`bm_read`.
 
-Always pass the project slug supplied by trusted task or workspace configuration:
-
-```sh
-python3 build/select-rules.py \
-  --vault-root /path/to/vault \
-  --project source-of-truth \
-  --language rust \
-  --path macros/procedural/src/lib.rs
-```
-
-The project slug is required and comes from trusted task or workspace configuration. A rule with `scope.projects`
-matches only when the supplied slug is an exact member. Scope dimensions are combined with AND; entries in one dimension
-are alternatives. If a rule declares a language, path, or task scope and the corresponding context argument is absent,
-that rule does not match. `*` matches within one path component; `**` crosses path separators.
-
-Path-scoped rules without `projects` remain generic. A trusted registry at `build/rule-projects.json` supplies project
-restrictions for legacy rules whose metadata predates project identity. `rule-rust-prelude-macros` is explicitly mapped
-to `source-of-truth` there, so the selector excludes it for other project identities without inferring its intent from
-the rule text or path. New project-specific rules should declare `scope.projects` directly. Conflicts between the
-registry and `scope.projects` stop selection. The selector never edits rule entries.
-
-The output is JSON, for example:
+Pass the project slug supplied by trusted task or workspace context. Do not derive it from the filesystem path,
+repository name, or rule content:
 
 ```json
-[
-  {
-    "id": "rule-rust-prelude-macros",
-    "path": "public/rules/rust/prelude-macros.md",
-    "summary": "Use SOT macro support for the export tree."
-  }
-]
+{
+  "project": "source-of-truth",
+  "language": "rust",
+  "path": "macros/procedural/src/lib.rs"
+}
 ```
 
-Invalid scopes stop selection with an error so callers do not silently receive a partial rule set.
+The `project` field is required. `language`, `path`, and `task` are optional, but a rule that declares a dimension only
+matches when that context is supplied. Dimensions combine with AND; values within one list are alternatives. Project
+slugs in `scope.projects` compare exactly. Rules without `projects` remain generic across projects. The trusted
+`build/rule-projects.json` map confines legacy project-specific rules whose scope metadata predates project identity.
+New project-specific rules should declare `scope.projects` directly. Conflicts between the registry and rule metadata
+stop selection. Path patterns match `*` within one path component and `**` across path separators.
+
+The tool returns at most 50 summaries. If more than 50 match, it returns an error and no partial list; narrow the
+language, path, or task scope and retry. It scans no more than 2,048 filesystem entries, reads at most 64 KiB of each
+frontmatter, rejects symlinks, and stops after five seconds. Summaries over 512 UTF-8 bytes and malformed active rules
+fail closed. These limits keep summary delivery bounded while leaving the archived source untouched.
+
+For each returned path, load the original Markdown source with `bm_read`:
+
+```json
+{
+  "identifier": "public/rules/rust/prelude-macros.md",
+  "exact_source": true,
+  "expected_snapshot_commit": "<snapshot_commit from sot_rules_select>"
+}
+```
+
+The exact read includes the source SHA-256. If the active snapshot changes after selection, the read fails; run
+`sot_rules_select` again and use the new commit. The local `build/select-rules.py` script implements the matching for
+the checkout-based app, but external agents should use the broker tool so selection remains bound to the archived
+snapshot and its visibility boundary.

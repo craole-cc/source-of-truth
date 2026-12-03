@@ -4,13 +4,17 @@ Before changing code, load the rules for the task's languages from Source of Tru
 constraints for their scopes; use them alongside the user's instructions and the repository's existing conventions.
 
 1. Use the Source of Truth broker's `bm_search` to find rules by language and scope, then use `bm_read` to load the
-   applicable entries. The broker exposes search and read, not an area or scope filter, so inspect each result's
-   frontmatter before applying it. Rule IDs are not necessarily readable identifiers: search for an ID, then pass
-   the matching result's path to `bm_read`.
-2. For Rust, read `public/rules/rust/core.md` first. Use its rule IDs and each entry's `summary` and `scope` to choose
-   the full rules relevant to the work, then read those rules. The SOT macro rule applies only to this project and
-   relevant macro work; a path match alone does not establish project identity.
-3. If the broker is unavailable or its index does not contain a needed rule, read the corresponding files under
+   applicable entries. Inspect each result's frontmatter before applying it. Rule IDs are not necessarily readable
+   identifiers: pass the matching result's path to `bm_read`.
+2. The broker also offers `sot_rules_select` for summary-first scoped selection. Use it only with the explicit project
+   slug from trusted task or workspace context; do not infer project identity from paths. It returns summaries and
+   paths from one archived vault snapshot. For each selected rule, call `bm_read` with `exact_source: true` and the
+   returned `snapshot_commit` as `expected_snapshot_commit`. If the read reports that the snapshot changed, select
+   again. Selection fails rather than returning a partial list when more than 50 rules match.
+3. For Rust, read `public/rules/rust/core.md` first. Use its rule IDs and each entry's `summary` and `scope` to choose
+   the full rules relevant to the work. The SOT macro rule applies only to this project and relevant macro work; a path
+   match alone does not establish project identity.
+4. If the broker is unavailable or its index does not contain a needed rule, read the corresponding files under
    `library/public/rules/` in this checkout. The checkout is the sample vault for a fresh clone. Do not change the
    selected vault, connection settings, or index to work around a missing rule without the owner's direction.
 
@@ -24,4 +28,6 @@ report any check that could not run or failed.
 
 For a new Rust library crate, generate rustdoc JSON with private items using the pinned toolchain and run both
 `build/check-error-exports.py` and `build/check-rust-public-prelude.py` against it. Review any import exception against
-the published rule and give its reason; a checker cannot establish whether the exception is justified.
+the published rule and give its reason; a checker cannot establish whether the exception is justified. Include tests
+that exercise the intended module, internal-prelude, public-prelude, and crate-root API paths as the testing rule
+requires; unit tests that only call private implementation paths do not establish those exports.
