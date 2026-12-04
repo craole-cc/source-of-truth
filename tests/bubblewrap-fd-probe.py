@@ -14,7 +14,57 @@ def run(argv, *, pass_fds=()):
     return subprocess.run(argv, pass_fds=pass_fds, capture_output=True, text=True, timeout=20, check=False)
 
 
+def check_descriptor_replacement_and_inheritance(root):
+    original = root / "descriptor-original"
+    replacement = root / "descriptor-replacement"
+    original.mkdir()
+    replacement.mkdir()
+    (original / "marker").write_text("original-synthetic\n", encoding="utf-8")
+    (replacement / "marker").write_text("replacement-synthetic\n", encoding="utf-8")
+
+    original_fd = os.open(original, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    fd = fcntl.fcntl(original_fd, fcntl.F_DUPFD_CLOEXEC, 100)
+    os.close(original_fd)
+    try:
+        replacement_fd = os.open(replacement, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        try:
+            os.dup2(replacement_fd, fd, inheritable=False)
+        finally:
+            os.close(replacement_fd)
+
+        child = (
+            "import os, sys; fd = int(sys.argv[1]); "
+            "marker = os.open('marker', os.O_RDONLY, dir_fd=fd); "
+            "value = os.read(marker, 128).decode(); os.close(marker); "
+            "sys.exit(0 if value == 'replacement-synthetic\\n' else 1)"
+        )
+        inherited = run([sys.executable, "-c", child, str(fd)], pass_fds=(fd,))
+        if inherited.returncode:
+            raise RuntimeError("explicitly inherited descriptor did not expose its replacement object")
+        os.set_inheritable(fd, False)
+
+        closed_child = (
+            "import errno, os, sys\n"
+            "fd = int(sys.argv[1])\n"
+            "try:\n"
+            "    os.fstat(fd)\n"
+            "except OSError as error:\n"
+            "    sys.exit(0 if error.errno == errno.EBADF else 1)\n"
+            "sys.exit(1)\n"
+        )
+        closed = run([sys.executable, "-c", closed_child, str(fd)])
+        if closed.returncode:
+            raise RuntimeError("descriptor without explicit inheritance remained open in the child")
+    finally:
+        os.close(fd)
+
+    print("PASS: descriptor reuse exposes the replacement; pass_fds inherits it and default exec closes it")
+
+
 def main():
+    with tempfile.TemporaryDirectory(prefix="sot-fd-synthetic-") as directory:
+        check_descriptor_replacement_and_inheritance(Path(directory))
+
     bwrap = shutil.which("bwrap")
     shell = shutil.which("bash")
     if not sys.platform.startswith("linux") or not bwrap or not shell:
