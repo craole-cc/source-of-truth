@@ -185,6 +185,12 @@ The trials used synthetic protocol responses rather than the live SOT broker, lo
 homes. Temporary client, fixture, and build state were removed. This establishes the observed materialization and Pi
 tool read, not two-agent sidecar retrieval, private identity isolation, or Codex or VS Code acceptance.
 
+A follow-up Codex trial materialized a synthetic skill into an isolated `CODEX_HOME/skills` directory. A local Ollama
+model attempt timed out after 60 seconds without discovery or retrieval evidence. A namespaced model-name attempt
+failed during model lookup. Temporary state was removed. A separate Hermes diagnostic found that its small local model
+was rejected for insufficient context, while bounded requests to the larger local model timed out even for a trivial
+prompt. These observations do not establish a skill delivery defect or client acceptance.
+
 ### Cross-Agent Public Skill Retrieval Attempt
 
 On 2026-12-03, a disposable Git fixture with one public skill bundle, a Markdown sidecar, and synthetic internal and
