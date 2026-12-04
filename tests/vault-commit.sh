@@ -11,7 +11,8 @@ assert_head_is() {
 source_dir=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
 mkdir -p "${repo}/build" "${repo}/library/public/memory"
 cp "${source_dir}/build/validate-vault.sh" "${source_dir}/build/vault-commit.sh" \
-  "${source_dir}/build/check-skill-companion-bodies.py" "${repo}/build/"
+  "${source_dir}/build/check-skill-companion-bodies.py" \
+  "${source_dir}/build/validate-skill-bundles.py" "${repo}/build/"
 cp "${source_dir}/.rumdl.toml" "${repo}/"
 cd "${repo}"
 git init -q

@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import sys
+import os
+import stat
 from pathlib import Path
 from typing import BinaryIO, Iterator
 
@@ -12,6 +14,9 @@ MIN_COMPANION_BODY_BYTES = 80
 MAX_BODY_BYTES = 65_536
 MAX_FRONTMATTER_BYTES = 65_536
 PUBLIC_SCAN_BYTES = 8_192
+MAX_BUNDLE_FILES = 512
+MAX_BUNDLE_BYTES = 16 * 1024 * 1024
+MAX_BUNDLE_DEPTH = 16
 
 
 class BodyCheckError(Exception):
@@ -77,19 +82,109 @@ def normalized_chunk(chunk: bytes, pending_cr: bool) -> tuple[bytes, bool]:
 def public_contains(path: Path, needle: bytes) -> bool:
     try:
         with open_body(path) as source:
-            overlap = b""
-            pending_cr = False
-            while chunk := source.read(PUBLIC_SCAN_BYTES):
-                normalized, pending_cr = normalized_chunk(chunk, pending_cr)
-                window = overlap + normalized
-                if needle in window:
-                    return True
-                overlap = window[-(len(needle) - 1) :]
-            if pending_cr and needle in overlap + b"\n":
-                return True
-            return False
+            return stream_contains(source, needle)
     except OSError as error:
         raise BodyCheckError from error
+
+
+def stream_contains(source: BinaryIO, needle: bytes, maximum_bytes: int | None = None) -> bool:
+    overlap = b""
+    pending_cr = False
+    bytes_read = 0
+    while chunk := source.read(
+        min(PUBLIC_SCAN_BYTES, maximum_bytes - bytes_read + 1)
+        if maximum_bytes is not None
+        else PUBLIC_SCAN_BYTES
+    ):
+        bytes_read += len(chunk)
+        if maximum_bytes is not None and bytes_read > maximum_bytes:
+            raise BodyCheckError
+        normalized, pending_cr = normalized_chunk(chunk, pending_cr)
+        window = overlap + normalized
+        if needle in window:
+            return True
+        overlap = window[-(len(needle) - 1) :]
+    if maximum_bytes is not None and bytes_read != maximum_bytes:
+        raise BodyCheckError
+    return bool(pending_cr and needle in overlap + b"\n")
+
+
+def bundle_sidecars_contain(skill_path: Path, needle: bytes) -> bool:
+    if skill_path.name != "SKILL.md" or skill_path.parent.parent.name != "skills":
+        return False
+    try:
+        root_fd = os.open(
+            skill_path.parent,
+            os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+        )
+    except OSError as error:
+        raise BodyCheckError from error
+
+    total_bytes = 0
+    file_count = 0
+
+    def walk(directory_fd: int, depth: int, is_root: bool = False) -> bool:
+        nonlocal total_bytes, file_count
+        if depth > MAX_BUNDLE_DEPTH:
+            raise BodyCheckError
+        try:
+            names = sorted(os.listdir(directory_fd))
+        except OSError as error:
+            raise BodyCheckError from error
+        for name in names:
+            if is_root and name == "SKILL.md":
+                continue
+            try:
+                info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+            except OSError as error:
+                raise BodyCheckError from error
+            if stat.S_ISLNK(info.st_mode):
+                raise BodyCheckError
+            if stat.S_ISDIR(info.st_mode):
+                try:
+                    child_fd = os.open(
+                        name,
+                        os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+                        dir_fd=directory_fd,
+                    )
+                except OSError as error:
+                    raise BodyCheckError from error
+                try:
+                    if walk(child_fd, depth + 1):
+                        return True
+                finally:
+                    os.close(child_fd)
+                continue
+            if not stat.S_ISREG(info.st_mode):
+                raise BodyCheckError
+            file_count += 1
+            if file_count > MAX_BUNDLE_FILES or info.st_size > MAX_BUNDLE_BYTES - total_bytes:
+                raise BodyCheckError
+            try:
+                file_fd = os.open(
+                    name,
+                    os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0),
+                    dir_fd=directory_fd,
+                )
+            except OSError as error:
+                raise BodyCheckError from error
+            try:
+                if not stat.S_ISREG(os.fstat(file_fd).st_mode):
+                    raise BodyCheckError
+                with os.fdopen(file_fd, "rb", closefd=False) as source:
+                    if stream_contains(source, needle, info.st_size):
+                        return True
+                    total_bytes += info.st_size
+            except OSError as error:
+                raise BodyCheckError from error
+            finally:
+                os.close(file_fd)
+        return False
+
+    try:
+        return walk(root_fd, 0, True)
+    finally:
+        os.close(root_fd)
 
 
 def entry_records(path: Path) -> Iterator[tuple[str, str, str, str, Path]]:
@@ -135,6 +230,8 @@ def main() -> int:
 
         try:
             found = public_contains(public_path, private_content)
+            if not found:
+                found = bundle_sidecars_contain(public_path, private_content)
         except BodyCheckError:
             print(f"{public_path}: companion: could not safely inspect the public body")
             continue

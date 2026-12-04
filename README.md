@@ -110,8 +110,8 @@ testing, and full external-vault support remains a roadmap milestone.
 Run `build/validate-vault.sh` to validate the selected vault. It follows the app's configuration and
 `SOT_VAULT_ROOT` precedence; use `--config FILE` for an explicit configuration or `--vault-root PATH` to validate
 a specific directory directly. `build/vault-commit.sh` currently validates and commits this checkout's `library/`.
-The validator requires Python 3 and the adjacent `build/check-skill-companion-bodies.py`; keep both files together
-when using the script outside this checkout.
+The validator requires Python 3 and the adjacent `build/check-skill-companion-bodies.py` and
+`build/validate-skill-bundles.py`; keep all three files together when using the script outside this checkout.
 
 ## Development
 

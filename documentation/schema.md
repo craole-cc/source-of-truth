@@ -68,16 +68,41 @@ may set `companion` to the ID of a private skill.
 When that target is present in the selected vault, the validator requires its type to be `skill` and its visibility to
 be `private`. An unresolved ID is allowed so a public-only vault can retain the reference without carrying private
 content; this means validation of a partial vault cannot prove the target exists or is private. When the private skill
-is present, validation rejects a public skill whose body contains the companion's exact full body after line-ending
-normalization and removal of surrounding line breaks. Comparison applies when a resolved private body contains at least
-80 normalized UTF-8 bytes and no more than 65,536 bytes as stored; a public skill that references a larger private body
-fails validation with a generic diagnostic. The public body is scanned in bounded chunks. Empty and shorter private
-bodies remain valid but are not compared. The check does not print private text. It does not detect partial quotations,
-paraphrases, reordered or edited text, or content in public skills without a resolved companion. A reference does not
-make private content public. The validator checks entry metadata and some known credential patterns; it cannot reliably
-distinguish arbitrary secret names from secret values or detect every secret. YAML null, boolean, and numeric scalars in
-skill string lists must be quoted to remain strings. Never put secrets in entries. Skills live under
+is present, validation rejects a public skill whose body or bundle sidecar contains the companion's exact full body
+after line-ending normalization and removal of surrounding line breaks. Comparison applies when a resolved private body
+contains at least 80 normalized UTF-8 bytes and no more than 65,536 bytes as stored; a public skill that references a
+larger private body fails validation with a generic diagnostic. Public files are scanned in bounded chunks. Empty and
+shorter private bodies remain valid but are not compared. The check does not print private text. It does not detect
+partial quotations, paraphrases, reordered or edited text, or content in public skills without a resolved companion. A
+reference does not make private content public. The validator checks entry metadata and some known credential patterns;
+it cannot reliably distinguish arbitrary secret names from secret values or detect every secret. YAML null, boolean, and
+numeric scalars in skill string lists must be quoted to remain strings. Never put secrets in entries. Skills live under
 `<visibility>/skills/`.
+
+### Skill Bundles
+
+The validator accepts a bundle at `<visibility>/skills/<name>/SKILL.md` alongside legacy standalone skill files. The
+bundle directory and frontmatter `name` must use the Agent Skills lowercase name format and match exactly. The
+frontmatter contains `name`, `description`, and `metadata.sot`; the `sot` value is a single-quoted YAML string
+containing JSON for a SOT skill record. The supported required record fields are the skill fields listed above and the
+common required entry fields. Supported optional record fields are `companion`, `supersedes`, `superseded_by`,
+`expires`, `confidence`, and `published`. Unknown SOT record keys are rejected. Publication records are checked for
+their required keys and string values; `url` must be an absolute URL, `published_at` must be RFC 3339, and
+`source_version` must be a 40-character lowercase Git hash. These checks validate syntax and do not test URL
+reachability.
+The top-level Agent Skills `description` supplies the skill description. Supported
+Agent Skills frontmatter fields are `name`, `description`, `license`, `compatibility`, `allowed-tools`, `argument-hint`,
+`user-invocable`, `disable-model-invocation`, `context`, and the `metadata.sot` mapping. This is a documented subset,
+not full arbitrary YAML or full Agent Skills frontmatter support.
+
+Sidecars are validated as regular files under the bundle, not as separate vault entries. The validator rejects symlinks,
+special files, unsafe, percent-encoded, or non-NFC path components, nested `SKILL.md` files, bundle and standalone name
+collisions, more than 512 files, more than 16 MiB of total file data, paths deeper than 16 components, paths over
+1,024 UTF-8 bytes,
+frontmatter over 65,536 bytes, and scans over five seconds. Known credential patterns are checked in every file without
+printing matched content. The current `sot_skills_select` selector still returns only standalone skill entries; bundle
+manifests and sidecar reads are not yet provided by the broker. This validation slice does not establish bundle
+delivery or validate arbitrary YAML forms beyond the documented subset.
 
 ## Visibility
 

@@ -292,7 +292,9 @@ def select_skills(vault_root: Path) -> list[dict[str, str]]:
 
     paths: list[Path] = []
     visited = 0
-    for path in public_skills.rglob("*"):
+    # Bundles remain valid vault entries, but this selector serves only the
+    # legacy standalone format until the manifest resource API is available.
+    for path in public_skills.iterdir():
         visited += 1
         if visited > MAX_TREE_ENTRIES:
             raise SkillError(f"public skills tree exceeds the {MAX_TREE_ENTRIES}-entry scan limit")

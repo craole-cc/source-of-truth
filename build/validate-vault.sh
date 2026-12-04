@@ -49,9 +49,11 @@ VIOLATIONS=${TMP_DIR}/violations
 IDS=${TMP_DIR}/ids
 ENTRIES=${TMP_DIR}/entries
 FILES=${TMP_DIR}/files
+BUNDLE_RECORDS=${TMP_DIR}/bundle-records
 : >"${VIOLATIONS}"
 : >"${IDS}"
 : >"${ENTRIES}"
+: >"${BUNDLE_RECORDS}"
 
 # Public interfaces mount the whole tree. Refuse links rather than trusting
 # consumers to enforce the same visibility boundary when resolving targets.
@@ -62,10 +64,18 @@ if [ -d "${VAULT_ROOT}/public" ]; then
 fi
 
 find "${VAULT_ROOT}" \
-  -type d \( -path "${VAULT_ROOT}/.meta" -o -path "${VAULT_ROOT}/public/_templates" \) -prune -o \
+  -type d \( -path "${VAULT_ROOT}/.meta" -o -path "${VAULT_ROOT}/public/_templates" \
+  -o -path "${VAULT_ROOT}/public/skills/*" -o -path "${VAULT_ROOT}/internal/skills/*" \
+  -o -path "${VAULT_ROOT}/private/skills/*" \) -prune -o \
   -type f -name '*.md' -print >"${FILES}"
 
-ENTRY_COUNT=0
+if ! python3 "${SCRIPT_DIR}/validate-skill-bundles.py" "${VAULT_ROOT}" "${BUNDLE_RECORDS}" >>"${VIOLATIONS}"; then
+  printf '%s\n' 'skill bundle validation failed: helper could not complete' >>"${VIOLATIONS}"
+fi
+cat "${BUNDLE_RECORDS}" >>"${ENTRIES}"
+awk -F '\t' 'NF >= 5 { printf "%s\t%s\n", $1, $5 }' "${BUNDLE_RECORDS}" >>"${IDS}"
+
+ENTRY_COUNT=$(wc -l <"${BUNDLE_RECORDS}" | tr -d '[:space:]')
 while IFS= read -r file; do
   ENTRY_COUNT=$((ENTRY_COUNT + 1))
   awk -v path="${file}" -v ids_file="${IDS}" -v entries_file="${ENTRIES}" -v vault_root="${VAULT_ROOT}" '

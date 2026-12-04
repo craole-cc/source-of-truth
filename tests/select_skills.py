@@ -60,6 +60,10 @@ class SkillSelectionTests(unittest.TestCase):
             write_skill(vault, "public", "superseded", lifecycle="superseded")
             write_skill(vault, "public", "expired", lifecycle="expired")
             write_skill(vault, "public", "alpha", extra="companion: skill-private-account\n")
+            bundle = vault / "public" / "skills" / "beta-bundle"
+            (bundle / "references").mkdir(parents=True)
+            (bundle / "SKILL.md").write_text("not a standalone SOT entry\n", encoding="utf-8")
+            (bundle / "references" / "index.md").write_text("sidecar Markdown\n", encoding="utf-8")
             write_skill(vault, "internal", "staff")
             write_skill(vault, "private", "account")
 
@@ -72,6 +76,7 @@ class SkillSelectionTests(unittest.TestCase):
             ])
             self.assertNotIn("companion", selected[0])
             self.assertNotIn("Synthetic body", str(selected))
+            self.assertFalse(any("beta-bundle" in skill["path"] for skill in selected))
             self.assertFalse(any("staff" in skill["path"] or "account" in skill["path"] for skill in selected))
 
     def test_active_summary_tracks_version_revisions(self) -> None:
