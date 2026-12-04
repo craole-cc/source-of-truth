@@ -60,24 +60,27 @@ put secrets in entries. See [Rule Selection](rule-selection.md) for the executab
 
 ## Skill Fields
 
-Skills require a non-empty one-line `description`, string lists for `tools`, `agents`, and `secrets`, a positive
-integer `version`, and a `status` of `draft`, `active`, or `deprecated`. The `secrets` list names environment variables
-or secret-store keys only; it must not contain secret values. The broker does not resolve these identifiers or inject
+Skills require a non-empty one-line `description`, string lists for `tools`, `agents`, and `secrets`, a positive integer
+`version`, and a `status` of `draft`, `active`, or `deprecated`. The `secrets` list names environment variables or
+secret-store keys only; it must not contain secret values. The broker does not resolve these identifiers or inject
 values at runtime; see [Skill Secret Handoff](skills.md) for current behavior and future runtime requirements. A skill
-may set `companion` to the ID of a private skill.
-When that target is present in the selected vault, the validator requires its type to be `skill` and its visibility to
-be `private`. An unresolved ID is allowed so a public-only vault can retain the reference without carrying private
-content; this means validation of a partial vault cannot prove the target exists or is private. When the private skill
-is present, validation rejects a public skill whose body or bundle sidecar contains the companion's exact full body
-after line-ending normalization and removal of surrounding line breaks. Comparison applies when a resolved private body
-contains at least 80 normalized UTF-8 bytes and no more than 65,536 bytes as stored; a public skill that references a
-larger private body fails validation with a generic diagnostic. Public files are scanned in bounded chunks. Empty and
-shorter private bodies remain valid but are not compared. The check does not print private text. It does not detect
-partial quotations, paraphrases, reordered or edited text, or content in public skills without a resolved companion. A
-reference does not make private content public. The validator checks entry metadata and some known credential patterns;
-it cannot reliably distinguish arbitrary secret names from secret values or detect every secret. YAML null, boolean, and
-numeric scalars in skill string lists must be quoted to remain strings. Never put secrets in entries. Skills live under
-`<visibility>/skills/`.
+may set `companion` to the ID of a private skill. When that target is present in the selected vault, the validator
+requires its type to be `skill` and its visibility to be `private`. An unresolved ID is allowed so a public-only vault
+can retain the reference without carrying private content; this means validation of a partial vault cannot prove the
+target exists or is private. When the private skill is present, validation rejects a public skill whose body or bundle
+sidecar contains the companion's exact full body after line-ending normalization and removal of surrounding line breaks.
+It also reports an exact contiguous excerpt of at least 160 normalized bytes for owner review. Comparison applies when a
+resolved private body contains at least 80 normalized bytes and no more than 65,536 bytes as stored; a public skill that
+references a larger private body fails validation with a generic diagnostic. Public files are scanned in bounded chunks,
+with matching work linear in the scanned bytes and bounded by the private-body size limit. Empty and shorter private
+bodies remain valid but are not compared. Bodies from 80 through 159 bytes can still trigger the full-body rule. The
+check does not print private text. Generic shared boilerplate can trigger an excerpt report; review the public and
+private entries, then move common instructions into a separately public source or remove the disclosure before
+validation. It does not detect excerpts shorter than 160 bytes, paraphrases, reordered or edited text, or content in
+public skills without a resolved companion. A reference does not make private content public. The validator checks entry
+metadata and some known credential patterns; it cannot reliably distinguish arbitrary secret names from secret values or
+detect every secret. YAML null, boolean, and numeric scalars in skill string lists must be quoted to remain strings.
+Never put secrets in entries. Skills live under `<visibility>/skills/`.
 
 ### Skill Bundles
 

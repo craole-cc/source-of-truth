@@ -445,6 +445,35 @@ write_skill "${skill_case}/library/public/skills/public-skill.md" public skill-p
 PRJ_ROOT="${skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
 printf '%s\n' 'near-match companion body: passed'
 
+excerpt_skill_case="${root}/private-companion-excerpt"
+private_excerpt=$(python3 -c 'import sys; print(sys.argv[1].encode()[12:172].decode())' "${private_body}")
+excerpt_prefix=$(python3 -c 'print("P" * 8188)')
+write_skill "${excerpt_skill_case}/library/private/skills/private-companion.md" private skill-private-companion "" "${private_body}"
+write_skill "${excerpt_skill_case}/library/public/skills/public-skill.md" public skill-public-example skill-private-companion "${excerpt_prefix}${private_excerpt}"
+if PRJ_ROOT="${excerpt_skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${excerpt_skill_case}/result"; then
+  printf '%s\n' 'Expected an exact private companion excerpt across a scan chunk to fail' >&2
+  exit 1
+fi
+rg -F 'public/skills/public-skill.md: companion: possible exact private companion excerpt of at least 160 bytes; owner review required' \
+  "${excerpt_skill_case}/result" >/dev/null
+if python3 - "${excerpt_skill_case}/result" "${private_excerpt}" <<'PY'; then
+from pathlib import Path
+import sys
+
+raise SystemExit(int(sys.argv[2].encode() not in Path(sys.argv[1]).read_bytes()))
+PY
+  printf '%s\n' 'Excerpt validator output must not include private text' >&2
+  exit 1
+fi
+printf '%s\n' 'private companion excerpt across scan chunk: passed'
+
+short_excerpt_case="${root}/short-private-companion-excerpt"
+short_excerpt=$(python3 -c 'import sys; print(sys.argv[1].encode()[:159].decode())' "${private_body}")
+write_skill "${short_excerpt_case}/library/private/skills/private-companion.md" private skill-private-companion "" "${private_body}"
+write_skill "${short_excerpt_case}/library/public/skills/public-skill.md" public skill-public-example skill-private-companion "${short_excerpt}"
+PRJ_ROOT="${short_excerpt_case}" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
+printf '%s\n' 'short companion excerpt below threshold: passed'
+
 chunk_skill_case="${root}/chunked-skill-body"
 chunk_prefix=$(python3 -c 'import sys; print("P" * (8192 - len(sys.argv[1].encode()) // 2))' "${private_body}")
 write_skill "${chunk_skill_case}/library/private/skills/private-companion.md" private skill-private-companion "" "${private_body}"

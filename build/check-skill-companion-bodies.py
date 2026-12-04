@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reject an exact full private companion body copied into a public skill."""
+"""Reject exact full bodies and substantial excerpts copied from private companions."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from typing import BinaryIO, Iterator
 
 
 MIN_COMPANION_BODY_BYTES = 80
+MIN_COMPANION_EXCERPT_BYTES = 160
 MAX_BODY_BYTES = 65_536
 MAX_FRONTMATTER_BYTES = 65_536
 PUBLIC_SCAN_BYTES = 8_192
@@ -79,18 +80,81 @@ def normalized_chunk(chunk: bytes, pending_cr: bool) -> tuple[bytes, bool]:
     return chunk.replace(b"\r\n", b"\n").replace(b"\r", b"\n"), pending_cr
 
 
-def public_contains(path: Path, needle: bytes) -> bool:
+class PrivateExcerptMatcher:
+    """Match any substring of a private body using a bounded suffix automaton."""
+
+    def __init__(self, private_content: bytes) -> None:
+        self.transitions: list[dict[int, int]] = [{}]
+        self.links = [-1]
+        self.lengths = [0]
+        self.last = 0
+        for byte in private_content:
+            self._extend(byte)
+
+    def _extend(self, byte: int) -> None:
+        current = len(self.transitions)
+        self.transitions.append({})
+        self.links.append(0)
+        self.lengths.append(self.lengths[self.last] + 1)
+        previous = self.last
+        while previous >= 0 and byte not in self.transitions[previous]:
+            self.transitions[previous][byte] = current
+            previous = self.links[previous]
+        if previous < 0:
+            self.links[current] = 0
+        else:
+            target = self.transitions[previous][byte]
+            if self.lengths[previous] + 1 == self.lengths[target]:
+                self.links[current] = target
+            else:
+                clone = len(self.transitions)
+                self.transitions.append(self.transitions[target].copy())
+                self.links.append(self.links[target])
+                self.lengths.append(self.lengths[previous] + 1)
+                while previous >= 0 and self.transitions[previous].get(byte) == target:
+                    self.transitions[previous][byte] = clone
+                    previous = self.links[previous]
+                self.links[target] = clone
+                self.links[current] = clone
+        self.last = current
+
+    def advance(self, state: int, length: int, chunk: bytes) -> tuple[int, int, bool]:
+        for byte in chunk:
+            while state and byte not in self.transitions[state]:
+                state = self.links[state]
+                length = self.lengths[state]
+            target = self.transitions[state].get(byte)
+            if target is None:
+                state = 0
+                length = 0
+            else:
+                state = target
+                length += 1
+            if length >= MIN_COMPANION_EXCERPT_BYTES:
+                return state, length, True
+        return state, length, False
+
+
+def public_match(path: Path, needle: bytes, matcher: PrivateExcerptMatcher) -> str | None:
     try:
         with open_body(path) as source:
-            return stream_contains(source, needle)
+            return stream_companion_match(source, needle, matcher)
     except OSError as error:
         raise BodyCheckError from error
 
 
-def stream_contains(source: BinaryIO, needle: bytes, maximum_bytes: int | None = None) -> bool:
+def stream_companion_match(
+    source: BinaryIO,
+    needle: bytes,
+    matcher: PrivateExcerptMatcher,
+    maximum_bytes: int | None = None,
+) -> str | None:
     overlap = b""
     pending_cr = False
     bytes_read = 0
+    state = 0
+    match_length = 0
+    found_excerpt = False
     while chunk := source.read(
         min(PUBLIC_SCAN_BYTES, maximum_bytes - bytes_read + 1)
         if maximum_bytes is not None
@@ -102,16 +166,23 @@ def stream_contains(source: BinaryIO, needle: bytes, maximum_bytes: int | None =
         normalized, pending_cr = normalized_chunk(chunk, pending_cr)
         window = overlap + normalized
         if needle in window:
-            return True
+            return "full"
         overlap = window[-(len(needle) - 1) :]
+        state, match_length, found = matcher.advance(state, match_length, normalized)
+        found_excerpt = found_excerpt or found
     if maximum_bytes is not None and bytes_read != maximum_bytes:
         raise BodyCheckError
-    return bool(pending_cr and needle in overlap + b"\n")
+    if pending_cr:
+        if needle in overlap + b"\n":
+            return "full"
+        _, _, found = matcher.advance(state, match_length, b"\n")
+        found_excerpt = found_excerpt or found
+    return "excerpt" if found_excerpt else None
 
 
-def bundle_sidecars_contain(skill_path: Path, needle: bytes) -> bool:
+def bundle_sidecars_match(skill_path: Path, needle: bytes, matcher: PrivateExcerptMatcher) -> str | None:
     if skill_path.name != "SKILL.md" or skill_path.parent.parent.name != "skills":
-        return False
+        return None
     try:
         root_fd = os.open(
             skill_path.parent,
@@ -123,7 +194,7 @@ def bundle_sidecars_contain(skill_path: Path, needle: bytes) -> bool:
     total_bytes = 0
     file_count = 0
 
-    def walk(directory_fd: int, depth: int, is_root: bool = False) -> bool:
+    def walk(directory_fd: int, depth: int, is_root: bool = False) -> str | None:
         nonlocal total_bytes, file_count
         if depth > MAX_BUNDLE_DEPTH:
             raise BodyCheckError
@@ -150,8 +221,9 @@ def bundle_sidecars_contain(skill_path: Path, needle: bytes) -> bool:
                 except OSError as error:
                     raise BodyCheckError from error
                 try:
-                    if walk(child_fd, depth + 1):
-                        return True
+                    match = walk(child_fd, depth + 1)
+                    if match:
+                        return match
                 finally:
                     os.close(child_fd)
                 continue
@@ -172,14 +244,15 @@ def bundle_sidecars_contain(skill_path: Path, needle: bytes) -> bool:
                 if not stat.S_ISREG(os.fstat(file_fd).st_mode):
                     raise BodyCheckError
                 with os.fdopen(file_fd, "rb", closefd=False) as source:
-                    if stream_contains(source, needle, info.st_size):
-                        return True
+                    match = stream_companion_match(source, needle, matcher, info.st_size)
+                    if match:
+                        return match
                     total_bytes += info.st_size
             except OSError as error:
                 raise BodyCheckError from error
             finally:
                 os.close(file_fd)
-        return False
+        return None
 
     try:
         return walk(root_fd, 0, True)
@@ -227,17 +300,21 @@ def main() -> int:
             continue
         if len(private_content) < MIN_COMPANION_BODY_BYTES:
             continue
+        matcher = PrivateExcerptMatcher(private_content)
 
         try:
-            found = public_contains(public_path, private_content)
-            if not found:
-                found = bundle_sidecars_contain(public_path, private_content)
+            match = public_match(public_path, private_content, matcher)
+            if not match:
+                match = bundle_sidecars_match(public_path, private_content, matcher)
         except BodyCheckError:
             print(f"{public_path}: companion: could not safely inspect the public body")
             continue
-        if found:
+        if match == "full":
+            print(f"{public_path}: companion: body contains a full private companion body")
+        elif match == "excerpt":
             print(
-                f"{public_path}: companion: body contains a full private companion body"
+                f"{public_path}: companion: possible exact private companion excerpt of at least "
+                f"{MIN_COMPANION_EXCERPT_BYTES} bytes; owner review required"
             )
     return 0
 
