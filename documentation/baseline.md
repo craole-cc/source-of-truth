@@ -240,6 +240,21 @@ of same-user identity or host-secret isolation. Before integrating a constructor
 provenance and test the actual serving command, public mirror, separate writable state, mount aliases, and namespace
 canaries on supported hosts.
 
+### Descriptor-Backed Mount Probe
+
+On 2026-12-04, Bubblewrap 0.13.1 on this host accepted `--ro-bind-fd` for an inherited descriptor to a synthetic
+directory. The probe opened the directory, renamed it, created a replacement at the old path, and passed the open
+descriptor to Bubblewrap. The mounted marker came from the original directory, and the final sandboxed shell did not
+have that descriptor open. A nonexistent descriptor and an uninherited high-numbered descriptor failed. A separate
+private user and mount namespace successfully created a bind alias of a synthetic directory; the alias disappeared
+when the namespace exited. Temporary fixtures were removed.
+
+One uninherited low-numbered descriptor did not fail at the mount step: Bubblewrap appeared to reuse descriptor 3
+internally. A future launcher must explicitly manage descriptor inheritance and identity, not assume a closed number
+will remain invalid. These point-in-time probes do not establish alias detection, race resistance, a portable runtime
+closure, host-secret isolation, or a public broker boundary. The implementation owner must design and test those
+properties before integration.
+
 ### Materialized Skill Client Follow-Up
 
 At the materializer implementation commit, isolated Pi and Hermes trials each used `sot-cli --materialize-skill` with a
