@@ -150,8 +150,10 @@ archive_tree=${vault_tree}
 if [ "${public_only}" = true ]; then
   if [ -n "${vault_rel}" ]; then
     archive_tree="${snapshot}:${vault_rel}/public"
+    archive_attr_path="${vault_rel}/public"
   else
     archive_tree="${snapshot}:public"
+    archive_attr_path=public
   fi
   if ! git -C "${vault_git}" cat-file -e "${archive_tree}" 2>/dev/null; then
     printf 'Error: selected vault has no committed public/ directory: %s\n' "${vault_root}" >&2
@@ -168,6 +170,69 @@ if git -C "${vault_git}" ls-tree -r "${archive_tree}" | awk '$1 == "120000" { fo
     printf 'Error: tracked symlinks exist in the vault; refusing to create mirror.\n' >&2
   fi
   exit 1
+fi
+
+if [ "${public_only}" = true ]; then
+  if git -C "${vault_git}" ls-tree -r "${archive_tree}" | awk '$1 == "160000" { found = 1 } END { exit !found }'; then
+    printf 'Error: tracked gitlinks exist in the committed public/ tree; refusing to create mirror.\n' >&2
+    exit 1
+  fi
+
+  # Read attributes from the pinned commit, not the checkout. Keep info/global
+  # attributes active so any effective export transformation fails closed.
+  if python3 - "${vault_git}" "${snapshot}" "${archive_attr_path}" <<'PY'; then
+import subprocess
+import sys
+import os
+
+repository, snapshot, public_path = sys.argv[1:]
+literal_path = ":(literal)" + public_path
+
+try:
+  paths = subprocess.run(
+    ["git", "-C", repository, "ls-tree", "-r", "-t", "-z", "--full-tree", "--name-only", snapshot, "--", literal_path],
+    check=True,
+    stdout=subprocess.PIPE,
+    stderr=subprocess.PIPE,
+  ).stdout.split(b"\0")
+  paths = {path for path in paths if path}
+  paths.add(os.fsencode(public_path))
+  result = subprocess.run(
+    ["git", "-C", repository, "check-attr", "--source=" + snapshot, "-z", "--stdin", "export-ignore", "export-subst"],
+    check=True,
+    input=b"\0".join(sorted(paths)) + (b"\0" if paths else b""),
+    stdout=subprocess.PIPE,
+    stderr=subprocess.PIPE,
+  ).stdout.split(b"\0")
+except (OSError, subprocess.CalledProcessError) as error:
+  detail = error.stderr.decode("utf-8", "replace").strip() if isinstance(error, subprocess.CalledProcessError) else str(error)
+  print("Could not verify committed public archive attributes: " + detail, file=sys.stderr)
+  sys.exit(1)
+
+if result and result[-1] == b"":
+  result.pop()
+if len(result) % 3:
+  print("Git returned malformed NUL-delimited public archive attributes.", file=sys.stderr)
+  sys.exit(1)
+
+for _, attribute, value in zip(result[::3], result[1::3], result[2::3]):
+  if attribute in (b"export-ignore", b"export-subst") and value not in (b"unset", b"unspecified"):
+    print("export-ignore or export-subst affects the committed public tree.", file=sys.stderr)
+    sys.exit(2)
+PY
+    :
+  else
+    status=$?
+    case "${status}" in
+    2)
+      printf 'Error: export-ignore or export-subst affects the committed public tree; refusing to create mirror.\n' >&2
+      ;;
+    *)
+      printf 'Error: Git could not verify committed public archive attributes; refusing to create mirror.\n' >&2
+      ;;
+    esac
+    exit 1
+  fi
 fi
 
 umask 077

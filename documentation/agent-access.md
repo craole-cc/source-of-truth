@@ -198,9 +198,9 @@ and reused one Basic Memory process.
 
 ## Prepare a Read-Only Mirror
 
-Run the helper on Linux with Bubblewrap, Git, and an installed Basic Memory executable. Choose an existing, private
-output directory outside the checkout. The optional third argument seeds FastEmbed from an existing external model
-cache. Without a seed, preparation may download the embedding model.
+Run the helper on Linux with Bubblewrap, Git, Python 3, and an installed Basic Memory executable. Choose an existing,
+private output directory outside the checkout. The optional third argument seeds FastEmbed from an existing external
+model cache. Without a seed, preparation may download the embedding model.
 
 ```sh
 sh build/agent-mirror.sh /path/to/private/state /path/to/basic-memory /path/to/fastembed-cache
@@ -220,9 +220,17 @@ sh build/agent-mirror.sh --public-only /path/to/private/state /path/to/basic-mem
 
 This archives only committed entries beneath the selected vault's `public/` directory, preserving that `public/`
 prefix in both the pristine source and indexed mirror. The default remains the full selected vault. Public-only mode
-fails if the committed directory is missing or contains a tracked symlink. Untracked files are not included in either
-mode. State is newly isolated per run outside the archive. An optional model-cache seed is copied separately and is
-trusted input; its contents are not filtered by `--public-only` and do not form part of the vault snapshot.
+fails if the committed directory is missing or contains a tracked symlink or submodule. It also rejects any effective
+`export-ignore` or `export-subst` attribute on a committed public tree entry, including directories, because Git
+archive would otherwise omit or rewrite source paths. The check reads versioned attributes from the pinned commit;
+working-tree `.gitattributes` edits do not change the result. Repository `info/attributes` and global or system
+attributes remain effective during the check, so a matching override causes the helper to refuse the archive. Git
+versions without `check-attr --source` support fail closed. Untracked files are not included in either mode. State is
+newly isolated per run outside the archive. An optional model-cache seed is copied separately and is trusted input;
+its contents are not filtered by `--public-only` and do not form part of the vault snapshot. This is a preparation-time
+preflight, not a race-free source-integrity guarantee: another process with the same user access could change Git
+attribute/configuration or object state between the check and archive creation. The preflight does not bind the
+resulting source bytes to the recorded commit.
 
 This is a standalone Basic Memory workflow only. It does not configure or constrain the app-managed broker, and it is
 not an identity boundary: the same host user can still read the source vault and any supplied cache seed directly.
