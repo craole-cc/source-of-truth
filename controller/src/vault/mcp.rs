@@ -45,6 +45,10 @@ impl McpSession {
         )
         .env("SOT_MCP_CONNECT_TIMEOUT", "5");
     }
+    Self::connect_command(command, deadline)
+  }
+
+  fn connect_command(mut command: Command, deadline: Option<Instant>) -> StdResult<Self, String> {
     let child = command
       .stdin(Stdio::piped())
       .stdout(Stdio::piped())
