@@ -83,6 +83,28 @@ of `/` still lets a process read host files. Do not claim that host secrets are 
 view has been implemented and tested. The public broker also remains within the same-user trust boundary described
 above.
 
+### Mount Alias Investigation
+
+One candidate for a restricted Linux launcher is to open each source directory without following symlinks, retain its
+descriptor, and inspect its mount ID and `/proc/self/mountinfo` inside the same private mount namespace. The launcher
+could compare filesystem-relative paths on supported filesystems, reject equal or ancestor-related runtime, vault,
+checkout, mirror, and state roots, and pass the retained descriptors to Bubblewrap. It must also account for mounts
+nested beneath each root and reject missing, ambiguous, malformed, or unsupported topology. Destination mounts must
+not overlap in ways that hide an earlier mount. These are proposed checks, not implemented guarantees.
+
+This approach depends on a stable private mount namespace and trusted filesystem types whose mount records accurately
+represent ancestry. It also assumes trusted runtime contents and no same-user actor changing the directories or
+process. Overlay, FUSE, network, and other filesystem views may expose the same content through different devices or
+mount roots; different mount IDs do not prove separation. Mountinfo is a point-in-time view and opening descriptors,
+reading topology, and later directory changes are not one atomic operation. Reject configurations whose filesystem
+or mount behavior cannot be established; do not treat mountinfo alone as host-secret or agent isolation.
+
+Before integration, the implementation owner should test a synthetic topology model against equal, ancestor,
+descendant, bind-alias, nested-mount, escaped-path, malformed-record, and unsupported-filesystem cases. Real-kernel
+fixtures should exercise descriptor inheritance and replacement, mount changes, and failure paths. A private
+namespace probe demonstrated a synthetic bind alias on this host, but did not test a validator or prove these
+assumptions; see [the baseline](baseline.md#descriptor-backed-mount-probe).
+
 ## Public Scope On Every Request
 
 Represent the scope as an explicit, immutable value such as `PublicOnly`, assigned only by the standalone public
