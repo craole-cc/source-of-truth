@@ -7,6 +7,7 @@ import fcntl
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -99,6 +100,16 @@ def check_runtime(bwrap: str, closure: list[Path], root: Path) -> int:
     (public / "public-canary.txt").write_text("synthetic-public-canary\n", encoding="utf-8")
     hidden.write_text("synthetic-outside-canary\n", encoding="utf-8")
 
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.settimeout(2)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    port = listener.getsockname()[1]
+    control = socket.create_connection(("127.0.0.1", port), timeout=2)
+    accepted, _ = listener.accept()
+    control.close()
+    accepted.close()
+
     opened_public_fd = os.open(public, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
     try:
         public_fd = fcntl.fcntl(opened_public_fd, fcntl.F_DUPFD_CLOEXEC, 128)
@@ -107,7 +118,7 @@ def check_runtime(bwrap: str, closure: list[Path], root: Path) -> int:
     try:
         script = "\n".join(
             (
-                "import errno, os, pathlib, sys",
+                "import errno, os, pathlib, socket, sys",
                 "allowed = {'SOT_SYNTHETIC_EXPECTED', 'PWD', 'PYTHONNOUSERSITE', 'LC_CTYPE'}",
                 "assert set(os.environ) <= allowed, list(os.environ)",
                 "assert 'SOT_HOST_ENV_CANARY' not in os.environ",
@@ -125,6 +136,17 @@ def check_runtime(bwrap: str, closure: list[Path], root: Path) -> int:
                 "pathlib.Path('/state/write-check').write_text('writable synthetic state')",
                 "pathlib.Path('/tmp/write-check').write_text('writable synthetic tmp')",
                 "assert os.stat('/proc/self/ns/net').st_ino != int(sys.argv[2]), 'network namespace was not unshared'",
+                "probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)",
+                "probe.settimeout(2)",
+                "try:",
+                "    probe.connect(('127.0.0.1', int(sys.argv[4])))",
+                "except OSError as error:",
+                "    if error.errno not in (errno.ENETUNREACH, errno.EHOSTUNREACH, errno.ECONNREFUSED):",
+                "        raise",
+                "else:",
+                "    raise AssertionError('host loopback listener is reachable in the serving namespace')",
+                "finally:",
+                "    probe.close()",
                 "try:",
                 "    os.fstat(int(sys.argv[3]))",
                 "except OSError as error:",
@@ -134,7 +156,14 @@ def check_runtime(bwrap: str, closure: list[Path], root: Path) -> int:
             )
         )
         host_net_inode = os.stat("/proc/self/ns/net").st_ino
-        argv = sandbox_args(bwrap, closure, state, public_fd) + ["-c", script, str(hidden), str(host_net_inode), str(public_fd)]
+        argv = sandbox_args(bwrap, closure, state, public_fd) + [
+            "-c",
+            script,
+            str(hidden),
+            str(host_net_inode),
+            str(public_fd),
+            str(port),
+        ]
         child_env = dict(os.environ)
         child_env["SOT_HOST_ENV_CANARY"] = "must-not-pass"
         result = run(argv, pass_fds=(public_fd,), env=child_env)
@@ -148,10 +177,12 @@ def check_runtime(bwrap: str, closure: list[Path], root: Path) -> int:
             raise RuntimeError("read-only public fixture changed during the serving probe")
     finally:
         os.close(public_fd)
+        listener.close()
 
     print(f"PASS: interpreter closure contains {len(closure)} explicit Nix store paths")
     print("PASS: synthetic public input is read-only and visible; outside canary and host /etc are absent")
     print("PASS: environment is cleared; isolated state and tmp are writable")
+    print("PASS: host positive control reached its loopback listener; the serving namespace cannot reach it")
     print("PASS: network namespace differs from the host and the public mount descriptor is closed in the child")
     return 0
 
