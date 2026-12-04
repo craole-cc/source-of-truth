@@ -215,11 +215,22 @@ python3 -c 'import json,sys; r=[json.loads(x) for x in open(sys.argv[1]) if x.st
 Run these commands inside `nix develop`. Project creation succeeded without indexing; initialization and tool listing
 returned success with 12 tools. An earlier narrower library-path attempt failed first on `libstdc++.so.6`, then on
 `libz.so.1`; the host nix-ld library directory supplied the dependencies needed for this limited probe. The temporary
-state was removed. No indexing, search, serving from a read-only mirror, private-vault content, or adversarial canary
-tests were exercised. The UV Python tree, tool directory, and Nix store remain broadly readable inside this view.
-This is not standalone broker acceptance or evidence of same-user identity or host-secret isolation. Before integrating
-a constructor, establish its runtime closure and provenance and test the actual serving command, public mirror,
-separate writable state, mount aliases, and namespace canaries on supported hosts.
+state was removed. That initial probe did not exercise indexing, search, or serving from a read-only mirror.
+
+A separate follow-up used the same host runtime mounts, cleared environment, and network namespace with a synthetic
+note, an empty offline model cache, and separate preparation and serving state. Preparation mounted the mirror writable;
+a fresh serving database indexed it with the mirror mounted read-only. Each full-text phase reported one note indexed
+and zero failures, and the mirror's SHA-256 was unchanged during serving preparation. Both project-add commands exited
+nonzero because the unavailable embedding model caused vector indexing to fail. The Basic Memory MCP server then
+initialized, returned the synthetic note in a text-mode `bm_search`, and returned its body and preparation-added
+permalink through `bm_read`. Both responses reported `isError: false`. Temporary state was removed. This follow-up
+shows only those operations on this host, not complete indexing or a portable runtime closure.
+
+Neither probe used private-vault content or exercised adversarial namespace canaries. The UV Python tree, tool
+directory, and Nix store remain broadly readable inside this view. This is not standalone broker acceptance or evidence
+of same-user identity or host-secret isolation. Before integrating a constructor, establish its runtime closure and
+provenance and test the actual serving command, public mirror, separate writable state, mount aliases, and namespace
+canaries on supported hosts.
 
 ### Materialized Skill Client Follow-Up
 
