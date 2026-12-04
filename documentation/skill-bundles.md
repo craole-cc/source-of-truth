@@ -158,7 +158,11 @@ be group or other writable. The destination directory name must match the skill 
 resource URI uses one snapshot commit and skill name, all paths fit the documented materializer subset, and every
 resource's size and SHA-256 match the manifest. It writes all verified bytes into a private same-parent staging
 directory, then publishes with a no-replace rename. A failure leaves an existing destination unchanged and removes the
-staging directory when its parent identity is unchanged.
+staging directory when its parent identity is unchanged. MCP initialization, manifest requests, and resource reads
+share one 60-second cooperative deadline. Each MCP exchange also has a 15-second limit, and stdin writes wait with a
+bounded poll. The command checks the overall deadline between resource operations and before publication; once an
+expired deadline is observed, it stops further MCP work and returns without publishing. This is not a hard wall-clock
+completion guarantee: process startup, filesystem operations, and cleanup are not preemptible.
 
 This first file-materializer slice accepts ASCII, non-hidden relative resource path components only. It does not edit
 client configuration, switch an active skills directory, or isolate the broker connection by agent identity. The

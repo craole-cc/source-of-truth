@@ -11,8 +11,8 @@ work is completed; do not mark acceptance from a partial check.
 | Rule delivery and enforcement | Partial | Scoped selection and the ninth Rust trial are recorded in the baseline. Cross-agent delivery and remaining mechanical checks are open. |
 | Skill bundle validation and broker delivery | Implemented, acceptance open | Bundle validation and snapshot-pinned broker wire tests are in the repository. Real client sidecar delivery remains unverified. |
 | Public-only standalone mirror | Tested, identity open | Synthetic and real Basic Memory trials are recorded in the baseline. Same-user access is not an identity boundary. |
-| Skill materialization | Implemented, acceptance open | Synthetic broker materialization and cleanup tests, CLI build, `.check`, and shell suites pass. Strict `map_err_ignore` Clippy is blocked by two existing procedural-macro diagnostics. Native client activation remains unverified. |
-| Owner skill proposals | In progress | Seven private draft proposals and the Hermes provenance inventory are outside the vault in the owner's private review packet. Bundle and provenance review remain. |
+| Skill materialization | Implemented, acceptance open | Synthetic broker materialization, bounded MCP request and cleanup tests, CLI build, `.check`, and shell suites pass. Strict `map_err_ignore` Clippy is blocked by two existing procedural-macro diagnostics. Native client activation remains unverified. |
+| Owner skill proposals | In progress | Seven private draft proposals, a review matrix, and the Hermes provenance inventory are outside the vault in the owner's private review packet. Bundle and provenance review remain. |
 | Lifecycle, identity and secrets | Partial | Proposed requirements are in [skills](skills.md). Runtime enforcement and real-skill behavior are not established. |
 | Cross-agent acceptance | Open | Pi discovered a materialized synthetic skill and read its sidecar; Hermes and Codex model attempts timed out. See the baseline. Verify the same skill across clients and establish a real public-only boundary before claiming private companion isolation. |
 

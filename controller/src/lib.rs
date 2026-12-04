@@ -90,19 +90,31 @@ pub mod __internal {
       miette::Result as MietteResult,
       reqwest::blocking::Client as HttpClient,
       rustix::{
+        event::{
+          PollFd,
+          PollFlags,
+          poll,
+        },
         fs::{
           AtFlags,
           Mode,
           OFlags,
           RenameFlags,
           ResolveFlags,
+          fcntl_getfl,
+          fcntl_setfl,
           mkdirat,
           openat,
           openat2,
           renameat_with,
           unlinkat,
         },
+        io::{
+          Errno,
+          write as write_fd,
+        },
         process::geteuid,
+        time::Timespec,
       },
       serde_json::{
         self,
@@ -243,7 +255,10 @@ pub mod __internal {
           Mutex,
         },
         thread,
-        time::Duration,
+        time::{
+          Duration,
+          Instant,
+        },
       },
       tokio::{
         io::{

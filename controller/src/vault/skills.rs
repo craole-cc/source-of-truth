@@ -25,6 +25,7 @@ const MAX_BUNDLE_FILES: usize = 512;
 const MAX_BUNDLE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_BUNDLE_DEPTH: usize = 16;
 const MAX_MATERIALIZER_MANIFEST_BYTES: usize = 4_000_000;
+const MAX_SKILL_MATERIALIZATION_TIME: Duration = Duration::from_secs(60);
 
 pub(super) fn select_summaries(vault_root: &Path, selector: &Path, snapshot_commit: &str) -> StdResult<Value, String> {
   let mut command = Command::new("python3");
@@ -165,6 +166,7 @@ pub(super) fn materialize_public_skill_bundle(
   requested_name: &str,
   destination: &Path,
 ) -> StdResult<PathBuf, String> {
+  let deadline = Instant::now() + MAX_SKILL_MATERIALIZATION_TIME;
   if !valid_skill_name(requested_name) || !destination.is_absolute() {
     return Err("skill name or destination path is invalid".into());
   }
@@ -172,8 +174,9 @@ pub(super) fn materialize_public_skill_bundle(
     return Err("destination directory name must match the selected skill".into());
   }
   let parent = open_materialization_parent(destination)?;
-  let resources = fetch_public_skill_resources(launcher, requested_name)?;
-  publish_materialized_resources(&parent, requested_name, resources)?;
+  let resources = fetch_public_skill_resources(launcher, requested_name, deadline)?;
+  ensure_materialization_deadline(deadline)?;
+  publish_materialized_resources(&parent, requested_name, resources, deadline)?;
   Ok(destination.to_path_buf())
 }
 
@@ -208,9 +211,13 @@ fn open_materialization_parent(destination: &Path) -> StdResult<File, String> {
   Ok(parent)
 }
 
-fn fetch_public_skill_resources(launcher: &Path, requested_name: &str) -> StdResult<Vec<(String, Vec<u8>)>, String> {
-  let session = McpSession::connect_isolated(launcher)?;
-  let listing = broker_result(&session, "skills/list", &json!({}))?;
+fn fetch_public_skill_resources(
+  launcher: &Path,
+  requested_name: &str,
+  deadline: Instant,
+) -> StdResult<Vec<(String, Vec<u8>)>, String> {
+  let session = McpSession::connect_isolated(launcher, deadline)?;
+  let listing = broker_result(&session, "skills/list", &json!({}), deadline)?;
   validate_materializer_manifest_size(&listing)?;
   if listing.get("resultType").and_then(Value::as_str) != Some("complete") {
     return Err("broker did not return a complete public skill manifest".into());
@@ -234,7 +241,7 @@ fn fetch_public_skill_resources(launcher: &Path, requested_name: &str) -> StdRes
   }
   validate_public_active_metadata(entry, requested_name)?;
 
-  let fetched = broker_result(&session, "skills/get", &json!({"uri":skill_uri}))?;
+  let fetched = broker_result(&session, "skills/get", &json!({"uri":skill_uri}), deadline)?;
   validate_materializer_manifest_size(&fetched)?;
   if fetched.get("skill") != Some(entry) {
     return Err("broker skill detail does not match the listed snapshot manifest".into());
@@ -282,7 +289,7 @@ fn fetch_public_skill_resources(launcher: &Path, requested_name: &str) -> StdRes
       return Err("skill bundle exceeds the 16 MiB materialization limit".into());
     }
 
-    let response = broker_result(&session, "resources/read", &json!({"uri":uri}))?;
+    let response = broker_result(&session, "resources/read", &json!({"uri":uri}), deadline)?;
     let contents = response
       .get("contents")
       .and_then(Value::as_array)
@@ -315,6 +322,7 @@ fn publish_materialized_resources(
   parent: &File,
   requested_name: &str,
   resources: Vec<(String, Vec<u8>)>,
+  deadline: Instant,
 ) -> StdResult<(), String> {
   let mut random = [0_u8; 16];
   getrandom(&mut random).map_err(|_| "could not allocate a private staging directory".to_owned())?;
@@ -340,11 +348,14 @@ fn publish_materialized_resources(
     .map_err(|_| "could not open the private skill staging directory".to_owned())?,
   );
   for (relative_path, bytes) in resources {
+    ensure_materialization_deadline(deadline)?;
     write_materialized_resource(&stage, &relative_path, &bytes)?;
   }
+  ensure_materialization_deadline(deadline)?;
   stage
     .sync_all()
     .map_err(|_| "could not sync the completed skill bundle".to_owned())?;
+  ensure_materialization_deadline(deadline)?;
   renameat_with(
     parent,
     stage_name.as_str(),
@@ -417,8 +428,8 @@ fn remove_materialization_directory(directory: &File) -> StdResult<(), String> {
   Ok(())
 }
 
-fn broker_result(session: &McpSession, method: &str, params: &Value) -> StdResult<Value, String> {
-  let response = session.request_method(method, params)?;
+fn broker_result(session: &McpSession, method: &str, params: &Value, deadline: Instant) -> StdResult<Value, String> {
+  let response = session.request_method_before(method, params, deadline)?;
   if response.get("error").is_some() {
     return Err("public skill broker request failed".into());
   }
@@ -426,6 +437,13 @@ fn broker_result(session: &McpSession, method: &str, params: &Value) -> StdResul
     .get("result")
     .cloned()
     .ok_or_else(|| "public skill broker returned no result".into())
+}
+
+fn ensure_materialization_deadline(deadline: Instant) -> StdResult<(), String> {
+  if Instant::now() >= deadline {
+    return Err("public skill materialization exceeded its overall deadline".into());
+  }
+  Ok(())
 }
 
 fn validate_public_active_metadata(entry: &Value, name: &str) -> StdResult<(), String> {
@@ -1368,6 +1386,107 @@ mod tests {
   fn materializer_rejects_oversized_manifest_responses() {
     let oversized = json!({"padding":"x".repeat(MAX_MATERIALIZER_MANIFEST_BYTES + 1)});
     assert!(validate_materializer_manifest_size(&oversized).is_err());
+  }
+
+  #[test]
+  fn materializer_overall_deadline_stops_sequential_mcp_requests_and_kills_launcher() {
+    let base = temp_dir().join(format!(
+      "sot-skill-deadline-{}-{}",
+      id(),
+      SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock is after UNIX epoch")
+        .as_nanos()
+    ));
+    create_dir_all(&base).expect("create slow launcher fixture");
+    let launcher = base.join("slow-launcher.py");
+    let pid_path = base.join("launcher.pid");
+    let calls_path = base.join("calls.log");
+    let script = r#"#!/usr/bin/env python3
+import hashlib, json, os, sys, time
+pid_path = __PID_PATH__
+calls_path = __CALLS_PATH__
+with open(pid_path, "w", encoding="utf-8") as output:
+    output.write(str(os.getpid()))
+name = "sample-bundle"
+commit = "c" * 40
+sot = {"id":"skill-sample-bundle","type":"skill","title":"Slow fixture","created":"2026-12-03","modified":"2026-12-03","author":"manual","source_tool":"manual","visibility":"public","lifecycle":"active","tags":[],"version":1,"status":"active","tools":[],"agents":[],"secrets":[]}
+sot_text = json.dumps(sot, separators=(",", ":"))
+root = ("---\nname: sample-bundle\ndescription: Slow synthetic fixture.\nmetadata:\n  sot: '" + sot_text + "'\n---\nRead the reference.\n").encode()
+root_uri = f"skill://{commit}/{name}/SKILL.md"
+resource_bytes = {root_uri:root}
+for index in range(20):
+    uri = f"skill://{commit}/{name}/references/guide-{index}.md"
+    resource_bytes[uri] = f"Synthetic reference {index}.\n".encode()
+manifest_resources = [{"uri":uri,"digest":"sha256:"+hashlib.sha256(data).hexdigest(),"size":len(data)} for uri, data in resource_bytes.items()]
+entry = {"uri":root_uri,"frontmatter":{"name":name,"description":"Slow synthetic fixture.","metadata":{"sot":sot_text}},"resources":manifest_resources}
+for line in sys.stdin:
+    try:
+        request = json.loads(line)
+    except Exception:
+        continue
+    if "id" not in request:
+        continue
+    method = request.get("method")
+    params = request.get("params", {})
+    with open(calls_path, "a", encoding="utf-8") as output:
+        output.write(method + "\n")
+    time.sleep(0.05)
+    if method == "initialize":
+        result = {"protocolVersion":"2024-11-05","capabilities":{"tools":{"listChanged":False},"resources":{"listChanged":False}},"serverInfo":{"name":"slow-fixture","version":"1"}}
+    elif method == "tools/list":
+        result = {"tools":[{"name":"bm_search"},{"name":"bm_read"}]}
+    elif method == "skills/list":
+        result = {"resultType":"complete","skills":[entry]}
+    elif method == "skills/get":
+        result = {"skill":entry} if params.get("uri") == root_uri else None
+    elif method == "resources/read":
+        resource_uri = params.get("uri")
+        result = {"contents":[{"uri":resource_uri,"text":resource_bytes[resource_uri].decode()}]} if resource_uri in resource_bytes else None
+    else:
+        result = None
+    response = {"jsonrpc":"2.0","id":request["id"]}
+    if result is None:
+        response["error"] = {"code":-32601,"message":"unsupported synthetic request"}
+    else:
+        response["result"] = result
+    print(json.dumps(response, separators=(",", ":")), flush=True)
+"#
+    .replace(
+      "__PID_PATH__",
+      &serde_json::to_string(pid_path.to_str().expect("fixture path is UTF-8")).expect("encode pid path"),
+    )
+    .replace(
+      "__CALLS_PATH__",
+      &serde_json::to_string(calls_path.to_str().expect("fixture path is UTF-8")).expect("encode call log path"),
+    );
+    write(&launcher, script).expect("write slow launcher");
+    set_permissions(&launcher, Permissions::from_mode(0o700)).expect("make slow launcher executable");
+
+    let started = Instant::now();
+    let result = fetch_public_skill_resources(&launcher, "sample-bundle", Instant::now() + Duration::from_millis(700));
+    let elapsed = started.elapsed();
+    let pid = read_to_string(&pid_path).expect("slow launcher wrote its process ID");
+    let call_count = read_to_string(&calls_path)
+      .expect("slow launcher recorded requests")
+      .lines()
+      .count();
+    let process_remains = Path::new(&format!("/proc/{pid}")).exists();
+    remove_dir_all(&base).expect("remove slow launcher fixture");
+
+    assert!(
+      result.is_err_and(|error| error.contains("overall deadline")),
+      "slow sequential MCP requests must hit the overall deadline"
+    );
+    assert!(elapsed < Duration::from_secs(2), "deadline returned after {elapsed:?}");
+    assert!(
+      call_count >= 5,
+      "deadline test should cover sequential MCP requests: {call_count}"
+    );
+    assert!(
+      !process_remains,
+      "slow MCP launcher must be terminated and reaped after timeout"
+    );
   }
 
   #[test]

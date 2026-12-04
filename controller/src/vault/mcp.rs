@@ -20,17 +20,21 @@ struct SessionIo {
 
 impl McpSession {
   pub(super) fn connect(launcher: &Path) -> StdResult<Self, String> {
-    Self::connect_with_environment(launcher, false)
+    Self::connect_with_environment(launcher, false, None)
   }
 
-  pub(super) fn connect_isolated(launcher: &Path) -> StdResult<Self, String> {
+  pub(super) fn connect_isolated(launcher: &Path, deadline: Instant) -> StdResult<Self, String> {
     if !launcher.is_absolute() {
       return Err("skill broker launcher path must be absolute".into());
     }
-    Self::connect_with_environment(launcher, true)
+    Self::connect_with_environment(launcher, true, Some(deadline))
   }
 
-  fn connect_with_environment(launcher: &Path, isolate_environment: bool) -> StdResult<Self, String> {
+  fn connect_with_environment(
+    launcher: &Path,
+    isolate_environment: bool,
+    deadline: Option<Instant>,
+  ) -> StdResult<Self, String> {
     let mut command = Command::new(launcher);
     if isolate_environment {
       command
@@ -49,6 +53,9 @@ impl McpSession {
       .map_err(|error| format!("could not start isolated Basic Memory MCP server: {error}"))?;
     let child = ChildGuard::new(child);
     let stdin = child.take_stdin()?;
+    let flags = fcntl_getfl(&stdin).map_err(|error| format!("could not inspect MCP stdin flags: {error}"))?;
+    fcntl_setfl(&stdin, flags | OFlags::NONBLOCK)
+      .map_err(|error| format!("could not make MCP stdin nonblocking: {error}"))?;
     let stdout = child.take_stdout()?;
     let (sender, responses) = std::sync::mpsc::sync_channel(1);
     thread::spawn(move || read_responses(stdout, &sender));
@@ -60,18 +67,25 @@ impl McpSession {
         next_id: 1,
       }),
     };
-    let initialized = session.exchange(
-      &json!({"jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"source-of-truth","version":"0.1.0"}}}),
-      MCP_TIMEOUT,
-    ).map_err(|error| format!("MCP initialize failed: {error}"))?;
+    let initialized = session
+      .exchange_with_deadline(
+        &json!({"jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"source-of-truth","version":"0.1.0"}}}),
+        MCP_TIMEOUT,
+        deadline,
+      )
+      .map_err(|error| format!("MCP initialize failed: {error}"))?;
     if initialized.get("error").is_some() {
       return Err("Basic Memory MCP initialization failed".into());
     }
     session
-      .notify_initialized()
+      .notify_initialized(deadline)
       .map_err(|error| format!("MCP initialized notification failed: {error}"))?;
     let tools = session
-      .exchange(&json!({"jsonrpc":"2.0","method":"tools/list","params":{}}), MCP_TIMEOUT)
+      .exchange_with_deadline(
+        &json!({"jsonrpc":"2.0","method":"tools/list","params":{}}),
+        MCP_TIMEOUT,
+        deadline,
+      )
       .map_err(|error| format!("MCP tools/list failed: {error}"))?;
     let tool_list = tools
       .pointer("/result/tools")
@@ -88,9 +102,18 @@ impl McpSession {
     Ok(session)
   }
 
-  pub(super) fn request_method(&self, method: &str, params: &Value) -> StdResult<Value, String> {
+  pub(super) fn request_method_before(
+    &self,
+    method: &str,
+    params: &Value,
+    deadline: Instant,
+  ) -> StdResult<Value, String> {
     self
-      .exchange(&json!({"jsonrpc":"2.0","method":method,"params":params}), MCP_TIMEOUT)
+      .exchange_with_deadline(
+        &json!({"jsonrpc":"2.0","method":method,"params":params}),
+        MCP_TIMEOUT,
+        Some(deadline),
+      )
       .map_err(|error| format!("MCP {method} failed: {error}"))
   }
 
@@ -131,15 +154,34 @@ impl McpSession {
     Ok(result.get("result").cloned().unwrap_or(result))
   }
 
-  fn notify_initialized(&self) -> StdResult<(), String> {
-    let mut io = self.io.lock().map_err(|_| "MCP session lock poisoned".to_owned())?;
-    io.stdin
-      .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")
-      .and_then(|()| io.stdin.flush())
-      .map_err(|error| format!("could not initialize Basic Memory MCP session: {error}"))
+  fn notify_initialized(&self, overall_deadline: Option<Instant>) -> StdResult<(), String> {
+    let request_deadline = Instant::now() + MCP_TIMEOUT;
+    let deadline = overall_deadline.map_or(request_deadline, |overall| overall.min(request_deadline));
+    let io = self.io.lock().map_err(|_| "MCP session lock poisoned".to_owned())?;
+    self.write_line(
+      &io,
+      b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n",
+      deadline,
+      request_deadline,
+      overall_deadline,
+    )
   }
 
   fn exchange(&self, message: &Value, timeout: Duration) -> StdResult<Value, String> {
+    self.exchange_with_deadline(message, timeout, None)
+  }
+
+  fn exchange_with_deadline(
+    &self,
+    message: &Value,
+    timeout: Duration,
+    overall_deadline: Option<Instant>,
+  ) -> StdResult<Value, String> {
+    let request_deadline = Instant::now() + timeout;
+    let deadline = overall_deadline.map_or(request_deadline, |overall| overall.min(request_deadline));
+    if Instant::now() >= deadline {
+      return Err(timeout_error(overall_deadline, request_deadline));
+    }
     let mut io = self.io.lock().map_err(|_| "MCP session lock poisoned".to_owned())?;
     let id = io.next_id;
     io.next_id += 1;
@@ -149,16 +191,12 @@ impl McpSession {
     }
     let mut line = serde_json::to_vec(&request).map_err(|error| format!("could not encode MCP request: {error}"))?;
     line.push(b'\n');
-    io.stdin
-      .write_all(&line)
-      .and_then(|()| io.stdin.flush())
-      .map_err(|error| format!("could not write MCP request: {error}"))?;
+    self.write_line(&io, &line, deadline, request_deadline, overall_deadline)?;
     let mut total_bytes = 0usize;
-    let deadline = std::time::Instant::now() + timeout;
     loop {
-      let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+      let remaining = deadline.saturating_duration_since(Instant::now());
       let response_line = io.responses.recv_timeout(remaining).map_err(|error| match error {
-        std::sync::mpsc::RecvTimeoutError::Timeout => "Basic Memory MCP response timed out".to_owned(),
+        std::sync::mpsc::RecvTimeoutError::Timeout => timeout_error(overall_deadline, request_deadline),
         std::sync::mpsc::RecvTimeoutError::Disconnected => "Basic Memory MCP closed before replying".to_owned(),
       })??;
       total_bytes = total_bytes.saturating_add(response_line.len());
@@ -169,10 +207,72 @@ impl McpSession {
         continue;
       };
       if response.get("id").and_then(Value::as_u64) == Some(id) {
+        if overall_deadline.is_some_and(|overall| Instant::now() >= overall) {
+          return Err("public skill materialization exceeded its overall deadline".into());
+        }
         drop(io);
         return Ok(response);
       }
     }
+  }
+
+  fn write_line(
+    &self,
+    io: &SessionIo,
+    line: &[u8],
+    deadline: Instant,
+    request_deadline: Instant,
+    overall_deadline: Option<Instant>,
+  ) -> StdResult<(), String> {
+    let mut offset = 0;
+    while offset < line.len() {
+      if Instant::now() >= deadline {
+        self.child.kill();
+        return Err(format!(
+          "MCP request write timed out: {}",
+          write_timeout_error(overall_deadline, request_deadline)
+        ));
+      }
+      match write_fd(&io.stdin, &line[offset..]) {
+        Ok(0) => return Err("MCP request stdin accepted a zero-byte write".into()),
+        Ok(written) => offset += written,
+        Err(Errno::AGAIN) => {
+          let remaining = deadline.saturating_duration_since(Instant::now());
+          let timeout = Timespec::try_from(remaining).map_err(|error| format!("invalid MCP write timeout: {error}"))?;
+          let mut descriptors = [PollFd::new(&io.stdin, PollFlags::OUT)];
+          match poll(&mut descriptors, Some(&timeout)) {
+            Ok(0) => {
+              self.child.kill();
+              return Err(format!(
+                "MCP request write timed out: {}",
+                write_timeout_error(overall_deadline, request_deadline)
+              ));
+            }
+            Ok(_) | Err(Errno::INTR) => {}
+            Err(error) => return Err(format!("could not wait for MCP stdin: {error}")),
+          }
+        }
+        Err(Errno::INTR) => {}
+        Err(error) => return Err(format!("could not write MCP request: {error}")),
+      }
+    }
+    Ok(())
+  }
+}
+
+fn timeout_error(overall_deadline: Option<Instant>, request_deadline: Instant) -> String {
+  if overall_deadline.is_some_and(|overall| overall <= request_deadline) {
+    "public skill materialization exceeded its overall deadline".into()
+  } else {
+    "Basic Memory MCP response timed out".into()
+  }
+}
+
+fn write_timeout_error(overall_deadline: Option<Instant>, request_deadline: Instant) -> String {
+  if overall_deadline.is_some_and(|overall| overall <= request_deadline) {
+    "public skill materialization exceeded its overall deadline".into()
+  } else {
+    "Basic Memory MCP request write timed out".into()
   }
 }
 
@@ -317,4 +417,79 @@ pub(super) fn parse_search_results(response: &Value, limit: usize) -> StdResult<
       })
       .collect(),
   )
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn mcp_request_write_deadline_handles_a_stalled_stdin_reader() {
+    let base = temp_dir().join(format!(
+      "sot-mcp-stalled-reader-{}-{}",
+      id(),
+      SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock is after UNIX epoch")
+        .as_nanos()
+    ));
+    create_dir_all(&base).expect("create stalled reader fixture");
+    let launcher = base.join("stalled-reader.py");
+    let pid_path = base.join("launcher.pid");
+    let script = r#"#!/usr/bin/env python3
+import json, os, sys, time
+pid_path = __PID_PATH__
+with open(pid_path, "w", encoding="utf-8") as output:
+    output.write(str(os.getpid()))
+for line in sys.stdin:
+    try:
+        request = json.loads(line)
+    except Exception:
+        continue
+    if "id" not in request:
+        continue
+    if request.get("method") == "initialize":
+        result = {"protocolVersion":"2024-11-05","capabilities":{},"serverInfo":{"name":"stalled-fixture","version":"1"}}
+    elif request.get("method") == "tools/list":
+        result = {"tools":[{"name":"bm_search"},{"name":"bm_read"}]}
+        print(json.dumps({"jsonrpc":"2.0","id":request["id"],"result":result}), flush=True)
+        break
+    else:
+        result = {}
+    print(json.dumps({"jsonrpc":"2.0","id":request["id"],"result":result}), flush=True)
+time.sleep(30)
+"#
+    .replace(
+      "__PID_PATH__",
+      &serde_json::to_string(pid_path.to_str().expect("fixture path is UTF-8")).expect("encode pid path"),
+    );
+    write(&launcher, script).expect("write stalled reader launcher");
+    set_permissions(&launcher, Permissions::from_mode(0o700)).expect("make launcher executable");
+
+    let session = McpSession::connect_isolated(&launcher, Instant::now() + Duration::from_secs(5))
+      .expect("connect stalled reader fixture");
+    let pid = read_to_string(&pid_path).expect("launcher wrote its process ID");
+    let started = Instant::now();
+    let result = session.exchange(
+      &json!({"jsonrpc":"2.0","method":"probe","params":{"padding":"x".repeat(8 * 1024 * 1024)}}),
+      Duration::from_millis(250),
+    );
+    let elapsed = started.elapsed();
+    let error = result.unwrap_err();
+    assert!(
+      error.contains("MCP request write timed out"),
+      "unexpected error: {error}"
+    );
+    assert!(
+      !error.contains("response timed out"),
+      "write timeout was misreported: {error}"
+    );
+    assert!(elapsed < Duration::from_secs(2), "write took {elapsed:?}");
+    drop(session);
+    assert!(
+      !Path::new(&format!("/proc/{pid}")).exists(),
+      "launcher still exists after cleanup"
+    );
+    remove_dir_all(&base).expect("remove stalled reader fixture");
+  }
 }
