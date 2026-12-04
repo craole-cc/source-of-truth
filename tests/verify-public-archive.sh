@@ -56,6 +56,8 @@ break.md" 'newline fixture'
   write_fixture "${fixture_vault}/public/-leading.md" 'leading dash fixture'
   write_fixture "${fixture_vault}/public/colon:name.md" 'colon fixture'
   write_fixture "${fixture_vault}/public/café.md" 'unicode fixture'
+  write_fixture "${fixture_vault}/public/alternate.MARKDOWN" 'markdown fixture'
+  write_fixture "${fixture_vault}/public/asset.bin" 'binary fixture'
   write_fixture "${fixture_vault}/public/executable.md" 'executable fixture'
   chmod 0755 "${fixture_vault}/public/executable.md"
   write_fixture "${fixture_vault}/internal/internal.md" 'internal marker'
@@ -76,7 +78,31 @@ break.md" 'newline fixture'
 
   # Preparation may normalize bytes, but must preserve paths and entry types.
   printf '%s\n' 'normalized synthetic content' >"${mirror_root}/public/space name.md"
+  printf '%s\n' 'normalized alternate Markdown' >"${mirror_root}/public/alternate.MARKDOWN"
   python3 "${script}" "${fixture_repo}" "${commit}" "${vault_path}" "${source_root}" "${mirror_root}" --prepared-shape
+  printf '%s\n' 'Xinary fixture' >"${mirror_root}/public/asset.bin"
+  expect_failure python3 "${script}" "${fixture_repo}" "${commit}" "${vault_path}" "${source_root}" "${mirror_root}" --prepared-shape
+  rg -F 'prepared non-Markdown file bytes differ' "${root}/failure.out" >/dev/null
+  python3 - "${mirror_root}/public/asset.bin" <<'PY'
+from pathlib import Path
+import sys
+Path(sys.argv[1]).write_bytes(b'x' * 65)
+PY
+  expect_failure python3 "${script}" "${fixture_repo}" "${commit}" "${vault_path}" "${source_root}" "${mirror_root}" \
+    --prepared-shape --max-file-bytes 64
+  rg -F 'prepared asset exceeds the per-file byte limit' "${root}/failure.out" >/dev/null
+  cp "${source_root}/public/asset.bin" "${mirror_root}/public/asset.bin"
+  source_total_bytes=$(
+    python3 - "${source_root}" <<'PY'
+import os
+import sys
+print(sum(os.stat(os.path.join(directory, name)).st_size
+          for directory, _, files in os.walk(sys.argv[1]) for name in files))
+PY
+  )
+  expect_failure python3 "${script}" "${fixture_repo}" "${commit}" "${vault_path}" "${source_root}" "${mirror_root}" \
+    --prepared-shape --max-total-bytes "${source_total_bytes}"
+  rg -F 'prepared assets exceed the total byte limit' "${root}/failure.out" >/dev/null
   source_path_bytes=$(
     python3 - "${source_root}" <<'PY'
 import os

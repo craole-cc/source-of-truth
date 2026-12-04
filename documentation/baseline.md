@@ -178,8 +178,8 @@ The public-only mirror helper now rechecks its pristine source against the pinne
 and compares source and prepared mirror paths and entry types before building the serving index. Synthetic regression
 tests accept changed mirror bytes and reject renamed or extra paths, type changes, symlinks, and hard links; a helper
 fixture confirms an added file stops the run before serving index preparation. These checks do not establish that
-prepared file contents match the source or that normalization is limited to permalink changes. They are point-in-time
-checks and do not protect against later same-user mutation.
+prepared Markdown contents match the source or that normalization is limited to permalink changes. They are
+point-in-time checks and do not protect against later same-user mutation.
 
 On 2026-12-04, the updated `build/agent-mirror.sh --public-only` ran in `nix develop` with Basic Memory 1.0.0 against
 one committed synthetic public fact in a temporary external Git vault. It used an empty temporary home and fresh cache
@@ -188,6 +188,13 @@ writable preparation indexed one note with zero failures, the new path/type chec
 index also indexed one note with zero failures. The temporary vault, caches, and state were removed. This confirms
 compatibility for that fixture only. The helper's read-only host-root bind and repository masks do not establish
 host-secret or agent identity isolation.
+
+The prepared-mirror check also compares non-Markdown bytes directly, with per-file and total byte limits. Synthetic
+tests reject a same-size changed asset and an oversized prepared asset while allowing changed Markdown bytes. A separate
+real Basic Memory 1.0.0 public-only run with a fresh cache and five synthetic files passed the check for two unchanged
+non-Markdown assets; the other three files used Markdown extensions. The run used temporary state and no credentials,
+and the state was removed. This is compatibility evidence for that fixture, not verification of Markdown content or
+an identity boundary.
 
 ### Basic Memory Normalization Samples
 

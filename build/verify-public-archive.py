@@ -323,6 +323,56 @@ def tree_shape(root: Path, max_entries: int, path_budget: list[int], deadline: f
             os.close(directory_fd)
 
 
+def verify_prepared_assets(
+    source_root: Path, mirror_root: Path, shape: set[tuple[bytes, bytes]], limits: dict[str, int], deadline: float
+) -> int:
+    source_fd = open_directory(source_root)
+    try:
+        mirror_fd = open_directory(mirror_root)
+        try:
+            count = 0
+            for path, kind in sorted(shape):
+                remaining(deadline)
+                if kind != b"file" or path.lower().endswith((b".md", b".markdown")):
+                    continue
+                source_file, source_metadata = open_relative_file(source_fd, relative_components(path))
+                try:
+                    mirror_file, mirror_metadata = open_relative_file(mirror_fd, relative_components(path))
+                    try:
+                        for metadata in (source_metadata, mirror_metadata):
+                            if metadata.st_size < 0 or metadata.st_size > limits["max_file_bytes"]:
+                                fail("prepared asset exceeds the per-file byte limit")
+                            limits["total_bytes"] += metadata.st_size
+                            if limits["total_bytes"] > limits["max_total_bytes"]:
+                                fail("prepared assets exceed the total byte limit")
+                        if source_metadata.st_size != mirror_metadata.st_size:
+                            fail("prepared non-Markdown file bytes differ from the pristine source")
+                        while True:
+                            remaining(deadline)
+                            original = os.read(source_file, CHUNK_BYTES)
+                            prepared = os.read(mirror_file, CHUNK_BYTES)
+                            if original != prepared:
+                                fail("prepared non-Markdown file bytes differ from the pristine source")
+                            if not original:
+                                break
+                        for fd, before in ((source_file, source_metadata), (mirror_file, mirror_metadata)):
+                            after = os.fstat(fd)
+                            if (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (
+                                after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns
+                            ):
+                                fail("prepared asset changed while being verified")
+                        count += 1
+                    finally:
+                        os.close(mirror_file)
+                finally:
+                    os.close(source_file)
+            return count
+        finally:
+            os.close(mirror_fd)
+    finally:
+        os.close(source_fd)
+
+
 def verify_root(
     root: Path,
     git_repository: str,
@@ -444,7 +494,8 @@ def run(args: argparse.Namespace) -> None:
         mirror_shape = tree_shape(Path(args.mirror_root), args.max_entries, path_budget, deadline)
         if source_shape != mirror_shape:
             fail("prepared mirror paths and entry types differ from the pristine source")
-        print(f"verified prepared mirror shape against {source_files} pinned public files; content not checked")
+        assets = verify_prepared_assets(Path(args.source_root), Path(args.mirror_root), source_shape, limits, deadline)
+        print(f"verified prepared mirror shape and {assets} non-Markdown files against {source_files} pinned public files; Markdown content not checked")
         return
     mirror_files, mirror_entries = verify_root(
         Path(args.mirror_root), repository, args.commit, args.vault_path, object_format, limits, deadline
@@ -464,7 +515,7 @@ def main() -> int:
     parser.add_argument("vault_path", help="repository-relative selected vault path; use '.' for repository root")
     parser.add_argument("source_root", help="absolute pristine source/library directory")
     parser.add_argument("mirror_root", help="absolute mirror/library directory")
-    parser.add_argument("--prepared-shape", action="store_true", help="verify prepared mirror paths and types only")
+    parser.add_argument("--prepared-shape", action="store_true", help="verify prepared paths, types and non-Markdown bytes")
     parser.add_argument("--max-entries", type=int, default=DEFAULT_MAX_ENTRIES)
     parser.add_argument("--max-file-bytes", type=int, default=DEFAULT_MAX_FILE_BYTES)
     parser.add_argument("--max-total-bytes", type=int, default=DEFAULT_MAX_TOTAL_BYTES)
