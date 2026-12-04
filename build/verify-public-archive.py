@@ -19,6 +19,7 @@ CHUNK_BYTES = 64 * 1024
 DEFAULT_MAX_ENTRIES = 100_000
 DEFAULT_MAX_FILE_BYTES = 256 * 1024 * 1024
 DEFAULT_MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024
+DEFAULT_MAX_SHAPE_PATH_BYTES = 64 * 1024 * 1024
 DEFAULT_TIMEOUT_SECONDS = 120.0
 MAX_PATH_BYTES = 32 * 1024
 MAX_DEPTH = 128
@@ -278,6 +279,50 @@ def count_tree_entries(root_fd: int, max_entries: int, deadline: float) -> tuple
             os.close(directory_fd)
 
 
+def tree_shape(root: Path, max_entries: int, path_budget: list[int], deadline: float) -> set[tuple[bytes, bytes]]:
+    root_fd = open_directory(root)
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    stack: list[tuple[int, Iterator[os.DirEntry[str]], bytes, int]] = []
+    shape: set[tuple[bytes, bytes]] = set()
+    try:
+        stack.append((root_fd, os.scandir(root_fd), b"", 0))
+        while stack:
+            remaining(deadline)
+            directory_fd, entries, prefix, depth = stack[-1]
+            try:
+                entry = next(entries)
+            except StopIteration:
+                entries.close()
+                os.close(directory_fd)
+                stack.pop()
+                continue
+            name = os.fsencode(entry.name)
+            path = prefix + b"/" + name if prefix else name
+            relative_components(path)
+            path_budget[0] -= len(path)
+            if path_budget[0] < 0:
+                fail("prepared public tree exceeds the aggregate path byte limit")
+            metadata = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+            if stat.S_ISDIR(metadata.st_mode):
+                kind = b"directory"
+                if depth >= MAX_DEPTH:
+                    fail("prepared public tree exceeds the depth limit")
+                child_fd = os.open(name, flags, dir_fd=directory_fd)
+                stack.append((child_fd, os.scandir(child_fd), path, depth + 1))
+            elif stat.S_ISREG(metadata.st_mode) and metadata.st_nlink == 1:
+                kind = b"file"
+            else:
+                fail("prepared public tree contains a symlink, hard link, or non-regular entry")
+            shape.add((path, kind))
+            if len(shape) > max_entries:
+                fail("prepared public tree exceeds the entry limit")
+        return shape
+    finally:
+        for directory_fd, entries, _, _ in stack:
+            entries.close()
+            os.close(directory_fd)
+
+
 def verify_root(
     root: Path,
     git_repository: str,
@@ -368,7 +413,8 @@ def verify_root(
 
 
 def run(args: argparse.Namespace) -> None:
-    if args.max_entries < 1 or args.max_file_bytes < 1 or args.max_total_bytes < 1 or args.timeout_seconds <= 0:
+    if (args.max_entries < 1 or args.max_file_bytes < 1 or args.max_total_bytes < 1
+            or args.max_shape_path_bytes < 1 or args.timeout_seconds <= 0):
         fail("verification limits must be positive")
     if not Path(args.source_root).is_absolute() or not Path(args.mirror_root).is_absolute():
         fail("source and mirror roots must be absolute paths")
@@ -392,6 +438,14 @@ def run(args: argparse.Namespace) -> None:
     source_files, source_entries = verify_root(
         Path(args.source_root), repository, args.commit, args.vault_path, object_format, limits, deadline
     )
+    if args.prepared_shape:
+        path_budget = [args.max_shape_path_bytes]
+        source_shape = tree_shape(Path(args.source_root), args.max_entries, path_budget, deadline)
+        mirror_shape = tree_shape(Path(args.mirror_root), args.max_entries, path_budget, deadline)
+        if source_shape != mirror_shape:
+            fail("prepared mirror paths and entry types differ from the pristine source")
+        print(f"verified prepared mirror shape against {source_files} pinned public files; content not checked")
+        return
     mirror_files, mirror_entries = verify_root(
         Path(args.mirror_root), repository, args.commit, args.vault_path, object_format, limits, deadline
     )
@@ -410,9 +464,11 @@ def main() -> int:
     parser.add_argument("vault_path", help="repository-relative selected vault path; use '.' for repository root")
     parser.add_argument("source_root", help="absolute pristine source/library directory")
     parser.add_argument("mirror_root", help="absolute mirror/library directory")
+    parser.add_argument("--prepared-shape", action="store_true", help="verify prepared mirror paths and types only")
     parser.add_argument("--max-entries", type=int, default=DEFAULT_MAX_ENTRIES)
     parser.add_argument("--max-file-bytes", type=int, default=DEFAULT_MAX_FILE_BYTES)
     parser.add_argument("--max-total-bytes", type=int, default=DEFAULT_MAX_TOTAL_BYTES)
+    parser.add_argument("--max-shape-path-bytes", type=int, default=DEFAULT_MAX_SHAPE_PATH_BYTES)
     parser.add_argument("--timeout-seconds", type=float, default=DEFAULT_TIMEOUT_SECONDS)
     args = parser.parse_args()
     try:

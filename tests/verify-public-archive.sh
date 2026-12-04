@@ -74,6 +74,43 @@ break.md" 'newline fixture'
   tar -xf "${root}/archive-${format}.tar" -C "${mirror_root}"
   python3 "${script}" "${fixture_repo}" "${commit}" "${vault_path}" "${source_root}" "${mirror_root}"
 
+  # Preparation may normalize bytes, but must preserve paths and entry types.
+  printf '%s\n' 'normalized synthetic content' >"${mirror_root}/public/space name.md"
+  python3 "${script}" "${fixture_repo}" "${commit}" "${vault_path}" "${source_root}" "${mirror_root}" --prepared-shape
+  source_path_bytes=$(
+    python3 - "${source_root}" <<'PY'
+import os
+import sys
+
+root = os.fsencode(sys.argv[1])
+total = 0
+for directory, folders, files in os.walk(root):
+    for name in folders + files:
+        total += len(os.path.relpath(os.path.join(directory, name), root))
+print(total)
+PY
+  )
+  expect_failure python3 "${script}" "${fixture_repo}" "${commit}" "${vault_path}" "${source_root}" "${mirror_root}" \
+    --prepared-shape --max-shape-path-bytes "${source_path_bytes}"
+  rg -F 'aggregate path byte limit' "${root}/failure.out" >/dev/null
+  mv "${mirror_root}/public/space name.md" "${mirror_root}/public/renamed.md"
+  expect_failure python3 "${script}" "${fixture_repo}" "${commit}" "${vault_path}" "${source_root}" "${mirror_root}" --prepared-shape
+  mv "${mirror_root}/public/renamed.md" "${mirror_root}/public/space name.md"
+  mkdir "${mirror_root}/public/extra-directory"
+  expect_failure python3 "${script}" "${fixture_repo}" "${commit}" "${vault_path}" "${source_root}" "${mirror_root}" --prepared-shape
+  rmdir "${mirror_root}/public/extra-directory"
+  ln -s "space name.md" "${mirror_root}/public/extra-link"
+  expect_failure python3 "${script}" "${fixture_repo}" "${commit}" "${vault_path}" "${source_root}" "${mirror_root}" --prepared-shape
+  rm "${mirror_root}/public/extra-link"
+  ln "${mirror_root}/public/space name.md" "${root}/outside-prepared-hardlink"
+  expect_failure python3 "${script}" "${fixture_repo}" "${commit}" "${vault_path}" "${source_root}" "${mirror_root}" --prepared-shape
+  rm "${root}/outside-prepared-hardlink"
+  rm "${mirror_root}/public/space name.md"
+  mkdir "${mirror_root}/public/space name.md"
+  expect_failure python3 "${script}" "${fixture_repo}" "${commit}" "${vault_path}" "${source_root}" "${mirror_root}" --prepared-shape
+  rmdir "${mirror_root}/public/space name.md"
+  tar -xf "${root}/archive-${format}.tar" -C "${mirror_root}"
+
   # A replacement ref must not change the pinned commit or blob resolution.
   write_fixture "${fixture_vault}/public/space name.md" 'replacement-only content'
   git -C "${fixture_repo}" add "${vault_pathspec}/public/space name.md"

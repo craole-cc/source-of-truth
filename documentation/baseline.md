@@ -172,6 +172,23 @@ for one synthetic standalone snapshot using real Bubblewrap and Basic Memory. It
 boundary, app-managed broker behaviour, two-agent review, general secret or private-reference detection, or acceptance
 in Codex, Pi, Hermes, and VS Code.
 
+### Prepared Public Mirror Shape Check
+
+The public-only mirror helper now rechecks its pristine source against the pinned Git blobs after writable preparation
+and compares source and prepared mirror paths and entry types before building the serving index. Synthetic regression
+tests accept changed mirror bytes and reject renamed or extra paths, type changes, symlinks, and hard links; a helper
+fixture confirms an added file stops the run before serving index preparation. These checks do not establish that
+prepared file contents match the source or that normalization is limited to permalink changes. They are point-in-time
+checks and do not protect against later same-user mutation.
+
+On 2026-12-04, the updated `build/agent-mirror.sh --public-only` ran in `nix develop` with Basic Memory 1.0.0 against
+one committed synthetic public fact in a temporary external Git vault. It used an empty temporary home and fresh cache
+with a cleared inherited environment; Basic Memory downloaded its public embedding model without credentials. The
+writable preparation indexed one note with zero failures, the new path/type check passed, and the separate serving
+index also indexed one note with zero failures. The temporary vault, caches, and state were removed. This confirms
+compatibility for that fixture only. The helper's read-only host-root bind and repository masks do not establish
+host-secret or agent identity isolation.
+
 ### Basic Memory Runtime Namespace Probe
 
 On 2026-12-04, a disposable probe on this NixOS host launched installed Basic Memory 1.0.0 with a filesystem view

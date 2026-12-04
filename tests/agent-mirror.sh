@@ -144,6 +144,9 @@ if [ "${1-}" = project ] && [ "${2-}" = add ]; then
       exit 1
     }
   fi
+  if [ "${FAKE_ADD_EXTRA:-false}" = true ] && [ "${BASIC_MEMORY_CONFIG_DIR##*/}" = prep-config ]; then
+    printf '%s\n' 'unexpected file' >"${library}/public/extra.md"
+  fi
 fi
 EOF_MEMORY
 chmod 0700 "${fake_bin}/git" "${fake_bin}/bwrap" "${fake_bin}/basic-memory"
@@ -240,6 +243,17 @@ run_mirror() {
 
 run_mirror full "${root}/output-full"
 run_mirror public "${root}/output-public"
+
+mkdir -p "${root}/output-prepared-extra"
+: >"${FAKE_CONFIG_LOG}"
+if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_ADD_EXTRA=true SOT_VAULT_ROOT="${vault}" \
+  sh "${script}" --public-only "${root}/output-prepared-extra" "${fake_bin}/basic-memory" >"${root}/extra-output" 2>&1; then
+  printf '%s\n' 'Expected prepared mirror shape verification to fail' >&2
+  exit 1
+fi
+rg -F 'prepared mirror paths and entry types differ' "${root}/extra-output" >/dev/null
+extra_config_count=$(wc -l <"${FAKE_CONFIG_LOG}")
+[ "${extra_config_count}" -eq 1 ]
 
 # A Git replace ref cannot substitute another commit or its public blob into
 # the snapshot selected by --public-only.

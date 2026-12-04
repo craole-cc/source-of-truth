@@ -325,6 +325,11 @@ prepare_basic_memory prep project add sot-fixtures "${mirror_library}" --local
 prepare_basic_memory serve config set auto_update false
 prepare_basic_memory serve config set index_changes false
 
+if [ "${public_only}" = true ]; then
+  python3 "${script_dir}/verify-public-archive.py" \
+    "${vault_git}" "${snapshot}" "${vault_rel:-.}" "${source_library}" "${mirror_library}" --prepared-shape
+fi
+
 # Freeze the source snapshot before a fresh database observes it. chmod is a
 # guard against accidental writes by ordinary processes, not a security boundary
 # against the owning user or root.
