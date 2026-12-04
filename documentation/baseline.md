@@ -172,6 +172,55 @@ for one synthetic standalone snapshot using real Bubblewrap and Basic Memory. It
 boundary, app-managed broker behaviour, two-agent review, general secret or private-reference detection, or acceptance
 in Codex, Pi, Hermes, and VS Code.
 
+### Basic Memory Runtime Namespace Probe
+
+On 2026-12-04, a disposable probe on this NixOS host launched installed Basic Memory 1.0.0 with a filesystem view
+assembled by Bubblewrap instead of binding the host root. Its UV-installed Python interpreter and tool environment
+were mounted read-only at their existing paths, as were `/nix/store`, `/lib64`, and the host's nix-ld library
+directory. A temporary synthetic project and all writable state were mounted at `/state`; the environment was cleared
+and populated only with local configuration, cache, and loader variables. `--unshare-net` requested a separate network
+namespace; this probe did not test all possible network access or establish absolute network isolation.
+
+The following captures the tested commands. Set `UV_ROOT` to the installed UV data directory, and use a host with the
+same NixOS nix-ld layout, Bubblewrap, GNU `timeout`, Python 3, and Basic Memory 1.0.0. The UV interpreter symlinks must
+resolve inside the mounted `python` directory. The Nix store and library directory reflect that particular host, so
+these commands are not a portable runtime closure or a guaranteed setup for another installation.
+
+```bash
+probe_dir=$(mktemp -d)
+trap 'rm -rf "$probe_dir"' EXIT
+mkdir -p "$probe_dir"/{home,config,cache,vault}
+printf '# Synthetic Canary\n\nDisposable public probe.\n' > "$probe_dir/vault/canary.md"
+args=(--ro-bind /nix/store /nix/store --ro-bind /lib64 /lib64
+  --ro-bind /run/current-system/sw/share/nix-ld/lib /runtime-libs
+  --ro-bind "$UV_ROOT/tools/basic-memory" "$UV_ROOT/tools/basic-memory"
+  --ro-bind "$UV_ROOT/python" "$UV_ROOT/python"
+  --bind "$probe_dir" /state --proc /proc --dev /dev --tmpfs /tmp
+  --unshare-net --die-with-parent --clearenv
+  --setenv HOME /state/home --setenv BASIC_MEMORY_CONFIG_DIR /state/config
+  --setenv XDG_CACHE_HOME /state/cache --setenv BASIC_MEMORY_FORCE_LOCAL true
+  --setenv BASIC_MEMORY_CLOUD_MODE 0 --setenv BASIC_MEMORY_AUTO_UPDATE false
+  --setenv NIX_LD /runtime-libs/ld.so --setenv NIX_LD_LIBRARY_PATH /runtime-libs
+  --chdir /state)
+bm="$UV_ROOT/tools/basic-memory/bin/basic-memory"
+bwrap "${args[@]}" -- "$bm" project add synthetic /state/vault --default --no-wait
+printf '%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"probe","version":"1"}}}' \
+  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' |
+  timeout 30s bwrap "${args[@]}" -- "$bm" mcp --project synthetic > "$probe_dir/result"
+python3 -c 'import json,sys; r=[json.loads(x) for x in open(sys.argv[1]) if x.startswith("{")]; print([(x.get("id"), bool(x.get("result")), bool(x.get("error"))) for x in r]); print(len(next(x["result"]["tools"] for x in r if x.get("id")==2)))' "$probe_dir/result"
+```
+
+Run these commands inside `nix develop`. Project creation succeeded without indexing; initialization and tool listing
+returned success with 12 tools. An earlier narrower library-path attempt failed first on `libstdc++.so.6`, then on
+`libz.so.1`; the host nix-ld library directory supplied the dependencies needed for this limited probe. The temporary
+state was removed. No indexing, search, serving from a read-only mirror, private-vault content, or adversarial canary
+tests were exercised. The UV Python tree, tool directory, and Nix store remain broadly readable inside this view.
+This is not standalone broker acceptance or evidence of same-user identity or host-secret isolation. Before integrating
+a constructor, establish its runtime closure and provenance and test the actual serving command, public mirror,
+separate writable state, mount aliases, and namespace canaries on supported hosts.
+
 ### Materialized Skill Client Follow-Up
 
 At the materializer implementation commit, isolated Pi and Hermes trials each used `sot-cli --materialize-skill` with a
