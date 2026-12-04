@@ -14,6 +14,110 @@ use {
 };
 
 const MAX_REQUEST_BYTES: usize = 3 * 1024 * 1024;
+
+#[derive(Clone)]
+struct ResolvedSnapshot {
+  state_dir: PathBuf,
+  launcher: PathBuf,
+  source_root: PathBuf,
+  commit: String,
+}
+
+#[derive(Clone)]
+struct SnapshotContext {
+  launcher_pointer: Option<PathBuf>,
+  explicit_snapshot: Option<ResolvedSnapshot>,
+}
+
+impl SnapshotContext {
+  const fn active_pointer(pointer: PathBuf) -> Self {
+    Self {
+      launcher_pointer: Some(pointer),
+      explicit_snapshot: None,
+    }
+  }
+
+  fn resolve(&self, source_error: &str) -> StdResult<ResolvedSnapshot, String> {
+    if let Some(snapshot) = &self.explicit_snapshot {
+      snapshot.validate(source_error)?;
+      return Ok(snapshot.clone());
+    }
+    let pointer = self
+      .launcher_pointer
+      .as_deref()
+      .ok_or_else(|| "The active read-only vault pointer is invalid.".to_owned())?;
+    ResolvedSnapshot::from_pointer(pointer, source_error)
+  }
+
+  fn launcher_for_connect(&self) -> StdResult<PathBuf, String> {
+    if let Some(snapshot) = &self.explicit_snapshot {
+      snapshot.validate("The explicit snapshot has no source tree.")?;
+      return Ok(snapshot.launcher.clone());
+    }
+    let pointer = self
+      .launcher_pointer
+      .as_deref()
+      .ok_or_else(|| "The active read-only vault pointer is invalid.".to_owned())?;
+    let launcher =
+      read_to_string(pointer).map_err(|_| "Vault Search is still preparing its read-only index.".to_owned())?;
+    let launcher = PathBuf::from(launcher);
+    if !launcher.is_absolute() {
+      return Err("The active read-only vault launcher path is invalid.".into());
+    }
+    Ok(launcher)
+  }
+}
+
+impl ResolvedSnapshot {
+  fn from_pointer(pointer: &Path, source_error: &str) -> StdResult<Self, String> {
+    let pointer_metadata =
+      fs::symlink_metadata(pointer).map_err(|_| "Vault Search is still preparing its read-only index.".to_owned())?;
+    if pointer_metadata.file_type().is_symlink() || !pointer_metadata.is_file() {
+      return Err("The active read-only vault pointer is invalid.".into());
+    }
+    let launcher = PathBuf::from(
+      read_to_string(pointer).map_err(|_| "Vault Search is still preparing its read-only index.".to_owned())?,
+    );
+    let state_dir = pointer
+      .parent()
+      .ok_or_else(|| "The active read-only vault state path is invalid.".to_owned())?;
+    Self::from_generation(state_dir, &launcher, source_error)
+  }
+
+  fn from_generation(state_dir: &Path, launcher: &Path, source_error: &str) -> StdResult<Self, String> {
+    let commit = super::snapshot::snapshot_commit(state_dir, launcher)
+      .ok_or_else(|| "The active read-only vault snapshot is invalid.".to_owned())?;
+    let generation = launcher
+      .parent()
+      .ok_or_else(|| "The active read-only vault snapshot path is invalid.".to_owned())?;
+    let source_root = generation.join("source/library");
+    for path in [generation.join("source"), source_root.clone()] {
+      let metadata = fs::symlink_metadata(&path).map_err(|_| source_error.to_owned())?;
+      if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err("The active snapshot's pristine source tree is invalid.".into());
+      }
+    }
+    Ok(Self {
+      state_dir: state_dir.to_path_buf(),
+      launcher: launcher.to_path_buf(),
+      source_root,
+      commit,
+    })
+  }
+
+  fn validate(&self, source_error: &str) -> StdResult<(), String> {
+    let current = Self::from_generation(&self.state_dir, &self.launcher, source_error)?;
+    if current.commit != self.commit || current.source_root != self.source_root {
+      return Err("The active read-only vault snapshot is invalid.".into());
+    }
+    Ok(())
+  }
+
+  fn current_commit(&self) -> Option<String> {
+    super::snapshot::snapshot_commit(&self.state_dir, &self.launcher)
+  }
+}
+
 pub(super) struct Broker {
   task: tokio::task::JoinHandle<()>,
   socket: PathBuf,
@@ -208,6 +312,25 @@ async fn dispatch(
   skills_selector: Option<PathBuf>,
   project_map: Option<PathBuf>,
 ) -> Option<Value> {
+  dispatch_with_snapshot_context(
+    request,
+    session,
+    SnapshotContext::active_pointer(launcher),
+    selector,
+    skills_selector,
+    project_map,
+  )
+  .await
+}
+
+async fn dispatch_with_snapshot_context(
+  request: Value,
+  session: Arc<Mutex<Option<McpSession>>>,
+  snapshot: SnapshotContext,
+  selector: Option<PathBuf>,
+  skills_selector: Option<PathBuf>,
+  project_map: Option<PathBuf>,
+) -> Option<Value> {
   let id = request.get("id")?.clone();
   let method = request.get("method").and_then(Value::as_str).unwrap_or_default();
   let result = match method {
@@ -225,7 +348,7 @@ async fn dispatch(
         method,
         request.get("params").cloned().unwrap_or_else(|| json!({})),
         session,
-        launcher,
+        snapshot.clone(),
         skills_selector,
       )
       .await
@@ -240,7 +363,7 @@ async fn dispatch(
       dispatch_tool_request(
         request.get("params").cloned().unwrap_or_default(),
         session,
-        launcher,
+        snapshot,
         selector,
         skills_selector,
         project_map,
@@ -282,7 +405,7 @@ async fn dispatch_skill_protocol_request(
   method: &str,
   params: Value,
   session: Arc<Mutex<Option<McpSession>>>,
-  launcher: PathBuf,
+  snapshot: SnapshotContext,
   skills_selector: Option<PathBuf>,
 ) -> StdResult<Value, String> {
   let requested_uri = params.get("uri").and_then(Value::as_str).map(str::to_owned);
@@ -298,7 +421,7 @@ async fn dispatch_skill_protocol_request(
   tokio::task::spawn_blocking(move || {
     call_skill_protocol(
       &session,
-      &launcher,
+      &snapshot,
       skills_selector.as_deref(),
       &method,
       requested_uri.as_deref(),
@@ -311,7 +434,7 @@ async fn dispatch_skill_protocol_request(
 async fn dispatch_tool_request(
   params: Value,
   session: Arc<Mutex<Option<McpSession>>>,
-  launcher: PathBuf,
+  snapshot: SnapshotContext,
   selector: Option<PathBuf>,
   skills_selector: Option<PathBuf>,
   project_map: Option<PathBuf>,
@@ -330,10 +453,11 @@ async fn dispatch_tool_request(
     .is_some_and(is_public_skill_path);
   if name == "sot_rules_select" {
     let arguments = fixed_project_arguments(&name, params.get("arguments").cloned().unwrap_or_default());
+    let snapshot = snapshot.clone();
     tokio::task::spawn_blocking(move || {
       call_rules_select(
         &session,
-        &launcher,
+        &snapshot,
         selector.as_deref(),
         project_map.as_deref(),
         &arguments,
@@ -342,8 +466,9 @@ async fn dispatch_tool_request(
     .await
     .unwrap_or_else(|_| Err("Rule selection did not complete.".to_owned()))
   } else if name == "sot_skills_select" {
+    let snapshot = snapshot.clone();
     tokio::task::spawn_blocking(move || {
-      call_skills_select(&session, &launcher, skills_selector.as_deref(), params.get("arguments"))
+      call_skills_select(&session, &snapshot, skills_selector.as_deref(), params.get("arguments"))
     })
     .await
     .unwrap_or_else(|_| Err("Skill selection did not complete.".to_owned()))
@@ -356,9 +481,9 @@ async fn dispatch_tool_request(
     tokio::task::spawn_blocking(move || {
       if exact_source {
         if public_skill_source {
-          return call_exact_skill_source(&session, &launcher, &arguments, skills_selector.as_deref());
+          return call_exact_skill_source(&session, &snapshot, &arguments, skills_selector.as_deref());
         }
-        return call_exact_source(&session, &launcher, &arguments);
+        return call_exact_source(&session, &snapshot, &arguments);
       }
       let session = session
         .lock()
@@ -370,7 +495,7 @@ async fn dispatch_tool_request(
         arguments.remove("exact_source");
         arguments.remove("expected_snapshot_commit");
       }
-      call_active_tool(session, &launcher, &name, &arguments)
+      call_active_tool(session, &snapshot, &name, &arguments)
     })
     .await
     .unwrap_or_else(|error| Err(format!("MCP tool request failed: {error}")))
@@ -384,7 +509,7 @@ async fn dispatch_tool_request(
 
 fn call_skill_protocol(
   session: &Mutex<Option<McpSession>>,
-  launcher_pointer: &Path,
+  context: &SnapshotContext,
   selector: Option<&Path>,
   method: &str,
   requested_uri: Option<&str>,
@@ -392,34 +517,11 @@ fn call_skill_protocol(
   let _active = session
     .lock()
     .map_err(|_| "Vault MCP session lock poisoned".to_owned())?;
-  let pointer_metadata = fs::symlink_metadata(launcher_pointer)
-    .map_err(|_| "Vault Search is still preparing its read-only index.".to_owned())?;
-  if pointer_metadata.file_type().is_symlink() || !pointer_metadata.is_file() {
-    return Err("The active read-only vault pointer is invalid.".into());
-  }
-  let launcher = PathBuf::from(
-    read_to_string(launcher_pointer).map_err(|_| "Vault Search is still preparing its read-only index.".to_owned())?,
-  );
-  let state_dir = launcher_pointer
-    .parent()
-    .ok_or_else(|| "The active read-only vault state path is invalid.".to_owned())?;
-  let commit = super::snapshot::snapshot_commit(state_dir, &launcher)
-    .ok_or_else(|| "The active read-only vault snapshot is invalid.".to_owned())?;
-  let generation = launcher
-    .parent()
-    .ok_or_else(|| "The active read-only vault snapshot path is invalid.".to_owned())?;
-  let source_root = generation.join("source/library");
-  for path in [generation.join("source"), source_root.clone()] {
-    let metadata = fs::symlink_metadata(&path)
-      .map_err(|_| "The active snapshot has no pristine source tree for skill delivery.".to_owned())?;
-    if metadata.file_type().is_symlink() || !metadata.is_dir() {
-      return Err("The active snapshot's pristine source tree is invalid.".into());
-    }
-  }
+  let snapshot = context.resolve("The active snapshot has no pristine source tree for skill delivery.")?;
   let selector =
     selector.ok_or_else(|| "Skill selection resources are unavailable in this app installation.".to_owned())?;
-  let result = skill_protocol_result(&source_root, selector, &commit, method, requested_uri)?;
-  if super::snapshot::snapshot_commit(state_dir, &launcher).as_deref() != Some(commit.as_str()) {
+  let result = skill_protocol_result(&snapshot.source_root, selector, &snapshot.commit, method, requested_uri)?;
+  if snapshot.current_commit().as_deref() != Some(snapshot.commit.as_str()) {
     return Err("stale snapshot: active vault snapshot changed while serving the skill resource".into());
   }
   Ok(result)
@@ -459,7 +561,7 @@ fn bounded_skill_selection_response(id: &Value, result: &Value) -> Value {
 
 fn call_exact_source(
   session: &Mutex<Option<McpSession>>,
-  launcher_pointer: &Path,
+  context: &SnapshotContext,
   arguments: &Value,
 ) -> StdResult<Value, String> {
   // Refresh retires old generations only after replacing the session under
@@ -467,56 +569,30 @@ fn call_exact_source(
   let _active = session
     .lock()
     .map_err(|_| "Vault MCP session lock poisoned".to_owned())?;
-  let pointer_metadata = fs::symlink_metadata(launcher_pointer)
-    .map_err(|_| "Vault Search is still preparing its read-only index.".to_owned())?;
-  if pointer_metadata.file_type().is_symlink() || !pointer_metadata.is_file() {
-    return Err("The active read-only vault pointer is invalid.".into());
-  }
-  let launcher =
-    read_to_string(launcher_pointer).map_err(|_| "Vault Search is still preparing its read-only index.".to_owned())?;
-  let launcher = PathBuf::from(launcher);
-  let state_dir = launcher_pointer
-    .parent()
-    .ok_or_else(|| "The active read-only vault state path is invalid.".to_owned())?;
-  read_exact_source(state_dir, &launcher, arguments)
+  let snapshot = context.resolve("The requested path is not present in the active archived vault.")?;
+  read_exact_source_snapshot(&snapshot, arguments)
 }
 
 fn call_exact_skill_source(
   session: &Mutex<Option<McpSession>>,
-  launcher_pointer: &Path,
+  context: &SnapshotContext,
   arguments: &Value,
   selector: Option<&Path>,
 ) -> StdResult<Value, String> {
   let _active = session
     .lock()
     .map_err(|_| "Vault MCP session lock poisoned".to_owned())?;
-  let pointer_metadata = fs::symlink_metadata(launcher_pointer)
-    .map_err(|_| "Vault Search is still preparing its read-only index.".to_owned())?;
-  if pointer_metadata.file_type().is_symlink() || !pointer_metadata.is_file() {
-    return Err("The active read-only vault pointer is invalid.".into());
-  }
-  let launcher = PathBuf::from(
-    read_to_string(launcher_pointer).map_err(|_| "Vault Search is still preparing its read-only index.".to_owned())?,
-  );
-  let state_dir = launcher_pointer
-    .parent()
-    .ok_or_else(|| "The active read-only vault state path is invalid.".to_owned())?;
-  let commit = super::snapshot::snapshot_commit(state_dir, &launcher)
-    .ok_or_else(|| "The active read-only vault snapshot is invalid.".to_owned())?;
+  let snapshot = context.resolve("The active snapshot has no pristine source tree for skill delivery.")?;
   let expected = arguments
     .get("expected_snapshot_commit")
     .and_then(Value::as_str)
     .ok_or_else(|| "public skill exact_source requires expected_snapshot_commit from sot_skills_select".to_owned())?;
-  if expected != commit {
+  if expected != snapshot.commit {
     return Err("The active snapshot changed after selection; select again.".into());
   }
   let selector =
     selector.ok_or_else(|| "Skill selection resources are unavailable in this app installation.".to_owned())?;
-  let generation = launcher
-    .parent()
-    .ok_or_else(|| "The active read-only vault snapshot path is invalid.".to_owned())?;
-  let source_root = generation.join("source/library");
-  let selection = select_skill_summaries(&source_root, selector, &commit)?;
+  let selection = select_skill_summaries(&snapshot.source_root, selector, &snapshot.commit)?;
   let identifier = arguments
     .get("identifier")
     .and_then(Value::as_str)
@@ -532,10 +608,23 @@ fn call_exact_skill_source(
   if !selected {
     return Err("requested path is not an active public skill".into());
   }
-  read_exact_source(state_dir, &launcher, arguments)
+  read_exact_source_snapshot(&snapshot, arguments)
 }
 
+#[cfg(test)]
 fn read_exact_source(state_dir: &Path, launcher: &Path, arguments: &Value) -> StdResult<Value, String> {
+  let snapshot = ResolvedSnapshot::from_generation(
+    state_dir,
+    launcher,
+    "The requested path is not present in the active archived vault.",
+  )?;
+  read_exact_source_snapshot(&snapshot, arguments)
+}
+
+fn read_exact_source_snapshot(snapshot: &ResolvedSnapshot, arguments: &Value) -> StdResult<Value, String> {
+  if snapshot.current_commit().as_deref() != Some(snapshot.commit.as_str()) {
+    return Err("The active read-only vault snapshot is invalid.".into());
+  }
   let identifier = arguments
     .get("identifier")
     .and_then(Value::as_str)
@@ -544,22 +633,21 @@ fn read_exact_source(state_dir: &Path, launcher: &Path, arguments: &Value) -> St
   if !is_exact_source_path(identifier) {
     return Err("exact_source is limited to Markdown entries under visibility-level rules or public skills.".into());
   }
-  let commit = super::snapshot::snapshot_commit(state_dir, launcher)
-    .ok_or_else(|| "The active read-only vault snapshot is invalid.".to_owned())?;
   if let Some(expected) = arguments.get("expected_snapshot_commit") {
     let expected = expected
       .as_str()
       .ok_or_else(|| "expected_snapshot_commit must be a snapshot commit string".to_owned())?;
-    if expected != commit {
+    if expected != snapshot.commit {
       return Err("The active snapshot changed after selection; select again.".into());
     }
   }
-  let generation = launcher
+  let generation = snapshot
+    .launcher
     .parent()
     .ok_or_else(|| "The active read-only vault snapshot path is invalid.".to_owned())?;
-  let source_root = generation.join("source/library");
+  let source_root = &snapshot.source_root;
   let source_path = source_root.join(identifier);
-  for base in [&generation.join("source"), &source_root] {
+  for base in [generation.join("source"), source_root.clone()] {
     let metadata = fs::symlink_metadata(base)
       .map_err(|_| "The requested path is not present in the active archived vault.".to_owned())?;
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
@@ -607,13 +695,13 @@ fn read_exact_source(state_dir: &Path, launcher: &Path, arguments: &Value) -> St
   }
   Ok(json!({
     "content": [{"type":"text","text":source}],
-    "structuredContent": {"source_sha256":sha256,"snapshot_commit":commit}
+    "structuredContent": {"source_sha256":sha256,"snapshot_commit":snapshot.commit}
   }))
 }
 
 fn call_rules_select(
   session: &Mutex<Option<McpSession>>,
-  launcher_pointer: &Path,
+  context: &SnapshotContext,
   selector: Option<&Path>,
   project_map: Option<&Path>,
   arguments: &Value,
@@ -621,39 +709,22 @@ fn call_rules_select(
   let _active = session
     .lock()
     .map_err(|_| "Vault MCP session lock poisoned".to_owned())?;
-  let pointer_metadata = fs::symlink_metadata(launcher_pointer)
-    .map_err(|_| "Vault Search is still preparing its read-only index.".to_owned())?;
-  if pointer_metadata.file_type().is_symlink() || !pointer_metadata.is_file() {
-    return Err("The active read-only vault pointer is invalid.".into());
-  }
-  let launcher = PathBuf::from(
-    read_to_string(launcher_pointer).map_err(|_| "Vault Search is still preparing its read-only index.".to_owned())?,
-  );
-  let state_dir = launcher_pointer
-    .parent()
-    .ok_or_else(|| "The active read-only vault state path is invalid.".to_owned())?;
-  let commit = super::snapshot::snapshot_commit(state_dir, &launcher)
-    .ok_or_else(|| "The active read-only vault snapshot is invalid.".to_owned())?;
-  let generation = launcher
-    .parent()
-    .ok_or_else(|| "The active read-only vault snapshot path is invalid.".to_owned())?;
-  let source_root = generation.join("source/library");
-  for path in [generation.join("source"), source_root.clone()] {
-    let metadata = fs::symlink_metadata(&path)
-      .map_err(|_| "The active snapshot has no pristine source tree for rule selection.".to_owned())?;
-    if metadata.file_type().is_symlink() || !metadata.is_dir() {
-      return Err("The active snapshot's pristine source tree is invalid.".into());
-    }
-  }
+  let snapshot = context.resolve("The active snapshot has no pristine source tree for rule selection.")?;
   let (Some(selector), Some(project_map)) = (selector, project_map) else {
     return Err("Rule selection resources are unavailable in this app installation.".into());
   };
-  select_summaries(&source_root, selector, project_map, arguments, &commit)
+  select_summaries(
+    &snapshot.source_root,
+    selector,
+    project_map,
+    arguments,
+    &snapshot.commit,
+  )
 }
 
 fn call_skills_select(
   session: &Mutex<Option<McpSession>>,
-  launcher_pointer: &Path,
+  context: &SnapshotContext,
   selector: Option<&Path>,
   arguments: Option<&Value>,
 ) -> StdResult<Value, String> {
@@ -663,33 +734,10 @@ fn call_skills_select(
   let _active = session
     .lock()
     .map_err(|_| "Vault MCP session lock poisoned".to_owned())?;
-  let pointer_metadata = fs::symlink_metadata(launcher_pointer)
-    .map_err(|_| "Vault Search is still preparing its read-only index.".to_owned())?;
-  if pointer_metadata.file_type().is_symlink() || !pointer_metadata.is_file() {
-    return Err("The active read-only vault pointer is invalid.".into());
-  }
-  let launcher =
-    read_to_string(launcher_pointer).map_err(|_| "Vault Search is still preparing its read-only index.".to_owned())?;
-  let state_dir = launcher_pointer
-    .parent()
-    .ok_or_else(|| "The active read-only vault state path is invalid.".to_owned())?;
-  let launcher = PathBuf::from(launcher);
-  let commit = super::snapshot::snapshot_commit(state_dir, &launcher)
-    .ok_or_else(|| "The active read-only vault snapshot is invalid.".to_owned())?;
-  let generation = launcher
-    .parent()
-    .ok_or_else(|| "The active read-only vault snapshot path is invalid.".to_owned())?;
-  let source_root = generation.join("source/library");
-  for path in [generation.join("source"), source_root.clone()] {
-    let metadata = fs::symlink_metadata(&path)
-      .map_err(|_| "The active snapshot has no pristine source tree for skill selection.".to_owned())?;
-    if metadata.file_type().is_symlink() || !metadata.is_dir() {
-      return Err("The active snapshot's pristine source tree is invalid.".into());
-    }
-  }
+  let snapshot = context.resolve("The active snapshot has no pristine source tree for skill selection.")?;
   let selector =
     selector.ok_or_else(|| "Skill selection resources are unavailable in this app installation.".to_owned())?;
-  select_skill_summaries(&source_root, selector, &commit)
+  select_skill_summaries(&snapshot.source_root, selector, &snapshot.commit)
 }
 
 fn is_rule_path(identifier: &str) -> bool {
@@ -707,12 +755,12 @@ fn is_public_skill_path(identifier: &str) -> bool {
 
 fn call_active_tool(
   mut active: std::sync::MutexGuard<'_, Option<McpSession>>,
-  launcher_pointer: &Path,
+  context: &SnapshotContext,
   name: &str,
   arguments: &Value,
 ) -> StdResult<Value, String> {
   if active.is_none() {
-    *active = Some(connect_current(launcher_pointer)?);
+    *active = Some(connect_to_snapshot(context)?);
   }
   let result = active
     .as_ref()
@@ -722,7 +770,7 @@ fn call_active_tool(
     && transport_error(error)
   {
     *active = None;
-    *active = Some(connect_current(launcher_pointer)?);
+    *active = Some(connect_to_snapshot(context)?);
     return active
       .as_ref()
       .expect("active MCP session was just reconnected")
@@ -731,13 +779,8 @@ fn call_active_tool(
   result
 }
 
-fn connect_current(launcher_pointer: &Path) -> StdResult<McpSession, String> {
-  let launcher =
-    read_to_string(launcher_pointer).map_err(|_| "Vault Search is still preparing its read-only index.".to_owned())?;
-  let launcher = PathBuf::from(launcher);
-  if !launcher.is_absolute() {
-    return Err("The active read-only vault launcher path is invalid.".into());
-  }
+fn connect_to_snapshot(context: &SnapshotContext) -> StdResult<McpSession, String> {
+  let launcher = context.launcher_for_connect()?;
   McpSession::connect(&launcher)
 }
 
@@ -2001,6 +2044,106 @@ for line in sys.stdin:
     let pointer = state_dir.join("current-launcher");
     fs::write(&pointer, launcher.as_os_str().as_encoded_bytes()).expect("write active launcher pointer");
     (state_dir, pointer, public_source.to_vec())
+  }
+
+  #[tokio::test]
+  async fn explicit_snapshot_context_selects_public_skills_without_a_pointer() {
+    let (state_dir, pointer, public_source) = public_skill_snapshot();
+    let launcher = PathBuf::from(read_to_string(&pointer).expect("read active launcher"));
+    fs::remove_file(&pointer).expect("remove active pointer");
+    let source_root = launcher.parent().expect("snapshot generation").join("source/library");
+    fs::remove_dir_all(source_root.join("internal")).expect("remove internal entries");
+    fs::remove_dir_all(source_root.join("private")).expect("remove private entries");
+    let snapshot =
+      ResolvedSnapshot::from_generation(&state_dir, &launcher, "The explicit snapshot has no source tree.")
+        .expect("resolve explicit snapshot");
+    let context = SnapshotContext {
+      launcher_pointer: None,
+      explicit_snapshot: Some(snapshot),
+    };
+    let (selector, skills_selector, project_map) = selector_resources();
+    let session = Arc::new(Mutex::new(None));
+
+    let selected = dispatch_with_snapshot_context(
+      json!({
+        "jsonrpc":"2.0",
+        "id":1,
+        "method":"tools/call",
+        "params":{"name":"sot_skills_select","arguments":{}}
+      }),
+      Arc::clone(&session),
+      context.clone(),
+      selector.clone(),
+      skills_selector.clone(),
+      project_map.clone(),
+    )
+    .await
+    .expect("selection returns a response");
+    assert_eq!(
+      selected
+        .pointer("/result/structuredContent/snapshot_commit")
+        .and_then(Value::as_str),
+      Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    );
+    assert_eq!(
+      selected
+        .pointer("/result/structuredContent/skills/0/id")
+        .and_then(Value::as_str),
+      Some("skill-check-email")
+    );
+    assert_eq!(
+      selected
+        .pointer("/result/structuredContent/skills")
+        .and_then(Value::as_array)
+        .map(Vec::len),
+      Some(1)
+    );
+
+    let exact = dispatch_with_snapshot_context(
+      json!({
+        "jsonrpc":"2.0",
+        "id":2,
+        "method":"tools/call",
+        "params":{"name":"bm_read","arguments":{
+          "identifier":"public/skills/check-email.md",
+          "exact_source":true,
+          "expected_snapshot_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }}
+      }),
+      Arc::clone(&session),
+      context,
+      selector,
+      skills_selector,
+      project_map,
+    )
+    .await
+    .expect("exact read returns a response");
+    assert_eq!(
+      exact.pointer("/result/content/0/text").and_then(Value::as_str),
+      Some(std::str::from_utf8(&public_source).expect("source is UTF-8"))
+    );
+    assert!(!pointer.exists());
+    fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
+  }
+
+  #[test]
+  fn explicit_snapshot_reconnect_revalidates_its_generation() {
+    let (state_dir, launcher, _) = temp_snapshot();
+    let snapshot =
+      ResolvedSnapshot::from_generation(&state_dir, &launcher, "The explicit snapshot has no source tree.")
+        .expect("resolve explicit snapshot");
+    let context = SnapshotContext {
+      launcher_pointer: None,
+      explicit_snapshot: Some(snapshot),
+    };
+    fs::write(
+      launcher.parent().expect("snapshot generation").join("snapshot.commit"),
+      format!("{}\n", "b".repeat(40)),
+    )
+    .expect("change snapshot generation");
+
+    assert!(context.launcher_for_connect().is_err());
+    fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
   }
 
   #[tokio::test]
