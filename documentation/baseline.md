@@ -255,6 +255,11 @@ will remain invalid. These point-in-time probes do not establish alias detection
 closure, host-secret isolation, or a public broker boundary. The implementation owner must design and test those
 properties before integration.
 
+The reproducible synthetic probe `nix develop --command python3 tests/bubblewrap-fd-probe.py` passed on this host. It
+repeated the rename, descriptor closure, uninherited high-descriptor rejection, and private bind-alias checks. It
+reports a skip when its Linux/Nix runtime or namespace prerequisites are unavailable; the alias check can skip
+separately. It is an explicit probe and is not part of the shell suite.
+
 ### Materialized Skill Client Follow-Up
 
 At the materializer implementation commit, isolated Pi and Hermes trials each used `sot-cli --materialize-skill` with a

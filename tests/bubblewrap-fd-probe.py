@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Exercise descriptor-backed mounts on a disposable Linux/Nix fixture."""
+
+import fcntl
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+def run(argv, *, pass_fds=()):
+    return subprocess.run(argv, pass_fds=pass_fds, capture_output=True, text=True, timeout=20, check=False)
+
+
+def main():
+    bwrap = shutil.which("bwrap")
+    shell = shutil.which("bash")
+    if not sys.platform.startswith("linux") or not bwrap or not shell:
+        print("SKIP: Linux, Bubblewrap and Bash are required")
+        return 77
+    shell = os.path.realpath(shell)
+    if not shell.startswith("/nix/store/") or not Path("/nix/store").is_dir():
+        print("SKIP: this probe requires a Bash runtime under /nix/store")
+        return 77
+    if "--ro-bind-fd" not in run([bwrap, "--help"]).stdout:
+        print("SKIP: Bubblewrap lacks --ro-bind-fd")
+        return 77
+
+    base = [bwrap, "--unshare-all", "--die-with-parent", "--ro-bind", "/nix/store", "/nix/store",
+            "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
+    preflight = run(base + ["--", shell, "-c", ":"])
+    if preflight.returncode:
+        print("SKIP: Bubblewrap namespace preflight failed: " + preflight.stderr.strip())
+        return 77
+
+    with tempfile.TemporaryDirectory(prefix="sot-bwrap-fd-") as directory:
+        root = Path(directory)
+        source = root / "source"
+        source.mkdir()
+        (source / "marker").write_text("original-synthetic\n", encoding="utf-8")
+        opened = os.open(source, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        try:
+            fd = fcntl.fcntl(opened, fcntl.F_DUPFD_CLOEXEC, 100)
+        finally:
+            os.close(opened)
+        try:
+            source.rename(root / "renamed")
+            source.mkdir()
+            (source / "marker").write_text("replacement-synthetic\n", encoding="utf-8")
+            check = (f'IFS= read -r marker < /data/marker; [ "$marker" = original-synthetic ] || exit 1; '
+                     f'[ ! -e /proc/self/fd/{fd} ] || exit 2')
+            result = run(base + ["--ro-bind-fd", str(fd), "/data", "--", shell, "-c", check], pass_fds=(fd,))
+            if result.returncode:
+                raise RuntimeError(f"pinned mount or descriptor closure failed: {result.stderr.strip()}")
+            missing = run(base + ["--ro-bind-fd", str(fd), "/data", "--", shell, "-c", ":"])
+            if missing.returncode == 0 or f"/proc/self/fd/{fd}" not in missing.stderr:
+                raise RuntimeError("uninherited descriptor was not rejected as a missing source")
+        finally:
+            os.close(fd)
+        print("PASS: renamed source remains pinned; descriptor closed in child; uninherited descriptor rejected")
+
+        unshare = shutil.which("unshare")
+        mount = shutil.which("mount")
+        if not unshare or not mount:
+            print("SKIP: private bind-alias probe requires unshare and mount")
+            return 0
+        alias = root / "alias"
+        alias.mkdir()
+        script = ('"$1" --bind "$2" "$3" || exit 90; '
+                  'IFS= read -r marker < "$3/marker" && [ "$marker" = original-synthetic ] || exit 91')
+        result = run([unshare, "--user", "--map-root-user", "--mount", "--propagation", "private", shell,
+                      "-c", script, "probe", mount, str(root / "renamed"), str(alias)])
+        if result.returncode == 91:
+            raise RuntimeError("private bind alias did not expose the expected synthetic marker")
+        if result.returncode:
+            print("SKIP: private bind-alias probe unavailable: " + result.stderr.strip())
+        else:
+            print("PASS: synthetic bind alias created in private namespace")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, subprocess.TimeoutExpired, RuntimeError) as error:
+        print(f"FAIL: {error}", file=sys.stderr)
+        sys.exit(1)
