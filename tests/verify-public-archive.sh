@@ -32,6 +32,15 @@ verify() {
   python3 "${script}" "${repo}" "${commit}" "${vault_path}" "${source_root}" "${mirror_root}" "$@"
 }
 
+verify_fixture() {
+  fixture_repo=$1
+  commit=$2
+  source_root=$3
+  mirror_root=$4
+  shift 4
+  python3 "${script}" "${fixture_repo}" "${commit}" "${vault_path}" "${source_root}" "${mirror_root}" "$@"
+}
+
 expect_failure() {
   if "$@" >"${root}/failure.out" 2>&1; then
     printf '%s\n' 'Expected public archive verifier failure' >&2
@@ -79,7 +88,202 @@ break.md" 'newline fixture' 'synthetic/line-break'
     "${commit}:${vault_path}/public"
   tar -xf "${root}/archive-${format}.tar" -C "${source_root}"
   tar -xf "${root}/archive-${format}.tar" -C "${mirror_root}"
-  python3 "${script}" "${fixture_repo}" "${commit}" "${vault_path}" "${source_root}" "${mirror_root}"
+  verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}"
+
+  # The manifest is a canonical claim that must match trusted Git inputs; it is not itself an authority.
+  manifest_path="${run_root}/public.manifest.json"
+  status_before="${root}/status-before-${format}"
+  status_after="${root}/status-after-${format}"
+  git -C "${fixture_repo}" status --porcelain --untracked-files=all >"${status_before}"
+  verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" --manifest-out "${manifest_path}"
+  verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" --verify-manifest "${manifest_path}"
+  cp "${manifest_path}" "${run_root}/manifest-original.json"
+  wrong_repo="${root}/wrong-repository-${format}"
+  mkdir -p "${wrong_repo}"
+  git -C "${wrong_repo}" init -q --object-format="${format}"
+  GIT_DIR="${wrong_repo}/.git" \
+    GIT_WORK_TREE="${wrong_repo}" \
+    GIT_OBJECT_DIRECTORY="${wrong_repo}/.git/objects" \
+    GIT_ALTERNATE_OBJECT_DIRECTORIES="${wrong_repo}/.git/objects" \
+    GIT_CONFIG_COUNT=1 \
+    GIT_CONFIG_KEY_0=core.repositoryformatversion \
+    GIT_CONFIG_VALUE_0=999 \
+    verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
+    --verify-manifest "${manifest_path}"
+
+  repo_subdirectory="${fixture_repo}/${vault_path}"
+  expect_failure verify_fixture "${repo_subdirectory}" "${commit}" "${source_root}" "${mirror_root}" \
+    --manifest-out "${fixture_repo}/manifest-from-subdirectory.json"
+  fixture_repo="${root}/repo-${format}"
+  [ ! -e "${fixture_repo}/manifest-from-subdirectory.json" ]
+  trailing_repo="${root}/repository-ending-space-${format} "
+  git clone --local -q "${fixture_repo}" "${trailing_repo}"
+  expect_failure verify_fixture "${trailing_repo}/${vault_path}" "${commit}" "${source_root}" "${mirror_root}" \
+    --manifest-out "${trailing_repo}/manifest-trailing-space-root.json"
+  fixture_repo="${root}/repo-${format}"
+  [ ! -e "${trailing_repo}/manifest-trailing-space-root.json" ]
+  bare_repo="${root}/bare-repository-${format}"
+  git clone --bare -q "${fixture_repo}" "${bare_repo}"
+  expect_failure verify_fixture "${bare_repo}" "${commit}" "${source_root}" "${mirror_root}" \
+    --manifest-out "${bare_repo}/manifest.json"
+  fixture_repo="${root}/repo-${format}"
+  [ ! -e "${bare_repo}/manifest.json" ]
+
+  python3 - "${run_root}/manifest-original.json" "${run_root}" <<'PY'
+import base64
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+original = json.loads(Path(sys.argv[1]).read_bytes())
+output = Path(sys.argv[2])
+
+def write_tampered(name, change):
+    payload = json.loads(json.dumps(original["payload"]))
+    change(payload)
+    canonical = lambda value: (json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
+    document = {"payload": payload, "sha256": hashlib.sha256(canonical(payload)).hexdigest()}
+    (output / f"manifest-{name}.json").write_bytes(canonical(document))
+
+write_tampered("commit", lambda payload: payload.__setitem__("commit", "0" * len(payload["commit"])))
+write_tampered("tree", lambda payload: payload.__setitem__("public_tree_id", "0" * len(payload["public_tree_id"])))
+write_tampered("vault", lambda payload: payload.__setitem__("vault_path", "different-vault"))
+write_tampered("format", lambda payload: payload.__setitem__("object_format", "sha256" if payload["object_format"] == "sha1" else "sha1"))
+
+def change_entry(name, field, value):
+    write_tampered(name, lambda payload: payload["entries"][0].__setitem__(field, value))
+
+change_entry("path", "path_base64", base64.b64encode(b"public/not-the-same-file").decode("ascii"))
+change_entry("mode", "mode", "100755" if original["payload"]["entries"][0]["mode"] == "100644" else "100644")
+change_entry("kind", "kind", "tree" if original["payload"]["entries"][0]["kind"] == "blob" else "blob")
+change_entry("object", "object_id", "0" * len(original["payload"]["entries"][0]["object_id"]))
+write_tampered("missing", lambda payload: payload["entries"].pop())
+def append_extra(payload):
+    entry = payload["entries"][-1].copy()
+    entry["path_base64"] = base64.b64encode(b"public/zz-uncommitted-extra").decode("ascii")
+    payload["entries"].append(entry)
+    payload["entries"].sort(key=lambda item: base64.b64decode(item["path_base64"]))
+write_tampered("extra", append_extra)
+def append_entries(payload, count):
+    for index in range(count):
+        entry = payload["entries"][-1].copy()
+        entry["path_base64"] = base64.b64encode(f"public/zz-limit-extra-{index}".encode()).decode("ascii")
+        payload["entries"].append(entry)
+    payload["entries"].sort(key=lambda item: base64.b64decode(item["path_base64"]))
+write_tampered("entry-limit", lambda payload: append_entries(payload, 2))
+write_tampered("entry-preflight", lambda payload: append_entries(payload, 5000))
+
+entries_count = len(original["payload"]["entries"])
+(output / "manifest-entry-count").write_text(str(entries_count), encoding="ascii")
+
+duplicate = b'{"payload":{},"payload":{},"sha256":"' + b"0" * 64 + b'"}\n'
+(output / "manifest-duplicate.json").write_bytes(duplicate)
+PY
+  for tampered in commit tree vault format path mode kind object missing extra duplicate; do
+    expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
+      --verify-manifest "${run_root}/manifest-${tampered}.json"
+  done
+  expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
+    --verify-manifest "${manifest_path}" --max-manifest-bytes 1
+  manifest_byte_count=$(wc -c <"${manifest_path}")
+  read_limit=$((manifest_byte_count - 1))
+  expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
+    --verify-manifest "${manifest_path}" --max-manifest-bytes "${read_limit}"
+  entry_count=$(cat "${run_root}/manifest-entry-count")
+  tight_entry_limit=$((entry_count + 1))
+  verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" --prepared-shape \
+    --manifest-out "${run_root}/manifest-tight-limit.json" --max-entries "${tight_entry_limit}"
+  expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
+    --verify-manifest "${manifest_path}" --max-entries "$((entry_count - 1))"
+  expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" --prepared-shape \
+    --verify-manifest "${run_root}/manifest-entry-limit.json" --max-entries "${tight_entry_limit}"
+  expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" --prepared-shape \
+    --verify-manifest "${run_root}/manifest-entry-preflight.json" --max-entries "${tight_entry_limit}"
+  python3 - "${run_root}/manifest-oversized.json" "${run_root}/manifest-array-preflight.json" <<'PY_MANIFEST_BOUNDS'
+from pathlib import Path
+import sys
+Path(sys.argv[1]).write_bytes(b" " * 1025)
+Path(sys.argv[2]).write_bytes(b"{\"payload\":[" + b"0," * 5000 + b"0],\"sha256\":\"\"}\n")
+PY_MANIFEST_BOUNDS
+  expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
+    --verify-manifest "${run_root}/manifest-oversized.json" --max-manifest-bytes 1024
+  expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" --prepared-shape \
+    --verify-manifest "${run_root}/manifest-array-preflight.json" --max-entries "${tight_entry_limit}"
+  mkdir "${run_root}/manifest-input-directory"
+  expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
+    --verify-manifest "${run_root}/manifest-input-directory"
+  ln "${manifest_path}" "${run_root}/manifest-hardlink.json"
+  expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
+    --verify-manifest "${run_root}/manifest-hardlink.json"
+  rm "${run_root}/manifest-hardlink.json"
+  mkfifo "${run_root}/manifest-fifo"
+  expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
+    --verify-manifest "${run_root}/manifest-fifo"
+  expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
+    --manifest-out "${run_root}/manifest-too-small.json" --max-manifest-bytes 1
+  [ ! -e "${run_root}/manifest-too-small.json" ]
+  for protected_output in \
+    "${fixture_repo}/manifest-inside.json" \
+    "${fixture_repo}/.git/manifest-inside.json" \
+    "${source_root}/manifest-inside.json" \
+    "${mirror_root}/manifest-inside.json"; do
+    expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
+      --manifest-out "${protected_output}"
+    [ ! -e "${protected_output}" ]
+  done
+  python3 - "${script}" "${run_root}" "${fixture_repo}" "${source_root}" "${mirror_root}" <<'PY_MOUNT_BOUNDARY'
+import importlib.util
+import os
+from pathlib import Path
+import sys
+
+script, run_root, repository, source_root, mirror_root = sys.argv[1:]
+spec = importlib.util.spec_from_file_location("public_archive_verifier", script)
+module = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = module
+spec.loader.exec_module(module)
+boundary = Path(run_root) / "simulated-mount-boundary"
+boundary.mkdir()
+out = boundary / "manifest.json"
+real_mount_id = module.directory_mount_id
+
+def synthetic_mount_id(fd):
+    actual = os.readlink(f"/proc/self/fd/{fd}")
+    return "output-mount" if actual == str(boundary) else "other-mount"
+
+module.directory_mount_id = synthetic_mount_id
+try:
+    try:
+        module.write_manifest(str(out), b"{}\n", [repository, source_root, mirror_root])
+    except module.VerificationError as error:
+        if "mount boundary" not in str(error):
+            raise
+    else:
+        raise SystemExit("synthetic mount boundary was not rejected")
+finally:
+    module.directory_mount_id = real_mount_id
+if out.exists():
+    raise SystemExit("manifest was created despite synthetic mount boundary")
+PY_MOUNT_BOUNDARY
+  ln -s "${source_root}" "${run_root}/source-alias"
+  expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
+    --manifest-out "${run_root}/source-alias/alias-manifest.json"
+  [ ! -e "${source_root}/alias-manifest.json" ]
+
+  printf '%s\n' 'manifest sentinel' >"${run_root}/manifest-existing.json"
+  cp "${run_root}/manifest-existing.json" "${run_root}/manifest-existing.expected"
+  expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
+    --manifest-out "${run_root}/manifest-existing.json"
+  cmp "${run_root}/manifest-existing.json" "${run_root}/manifest-existing.expected"
+  printf '%s\n' 'manifest symlink target' >"${run_root}/manifest-symlink-target"
+  cp "${run_root}/manifest-symlink-target" "${run_root}/manifest-symlink.expected"
+  ln -s "${run_root}/manifest-symlink-target" "${run_root}/manifest-symlink.json"
+  expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
+    --manifest-out "${run_root}/manifest-symlink.json"
+  cmp "${run_root}/manifest-symlink-target" "${run_root}/manifest-symlink.expected"
+  git -C "${fixture_repo}" status --porcelain --untracked-files=all >"${status_after}"
+  cmp "${status_before}" "${status_after}"
 
   # A supported note may gain only its path-derived permalink and lose one final LF.
   printf '%s\n' '---' 'title: Supported' 'permalink: sot-fixtures/public/supported' '---' '' 'Supported body' \
@@ -210,8 +414,8 @@ PY
   git -C "${fixture_repo}" -c user.name='Archive Test' -c user.email=archive@example.invalid commit -qm 'Replacement tree'
   replacement_commit=$(git -C "${fixture_repo}" rev-parse HEAD)
   git -C "${fixture_repo}" replace "${commit}" "${replacement_commit}"
-  GIT_NO_REPLACE_OBJECTS=0 python3 "${script}" "${fixture_repo}" "${commit}" "${vault_path}" \
-    "${source_root}" "${mirror_root}"
+  GIT_NO_REPLACE_OBJECTS=0 verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
+    --verify-manifest "${manifest_path}"
   git -C "${fixture_repo}" replace -d "${commit}" >/dev/null
 
   # A hard link could make the later source chmod change another path's mode.

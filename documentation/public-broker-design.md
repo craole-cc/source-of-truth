@@ -50,6 +50,14 @@ or authentic. Integrity checks establish correspondence to the selected commit, 
 If the broker cannot access the object database or another trusted manifest source, describe its check as a local
 consistency check and do not claim that it authenticates content to the commit.
 
+The archive verifier can generate a canonical manifest with `--manifest-out` and recheck an untrusted manifest with
+`--verify-manifest`, using the explicitly supplied repository, commit and vault path. Its checksum detects accidental
+changes; complete comparison with Git supplies the content correspondence. Manifest output requires a non-bare
+worktree, Linux proc mount metadata and an output parent outside the repository, Git metadata, source and mirror.
+It rejects symlinked components and any mount boundary in the output ancestry. Callers must keep that ancestry stable
+during the operation; the point-in-time checks cannot prevent a later same-user rename or remount. The broker does not
+yet consume this manifest. Before using it for request scope, bind it to the verified generation and dedicated session.
+
 ## Basic Memory Mirror And Session
 
 Keep two trees extracted from the same pinned public archive:

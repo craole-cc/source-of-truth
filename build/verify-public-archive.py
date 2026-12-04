@@ -4,8 +4,11 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import hashlib
 import importlib.util
+import json
 import os
 import selectors
 import stat
@@ -23,8 +26,12 @@ DEFAULT_MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024
 DEFAULT_MAX_SHAPE_PATH_BYTES = 64 * 1024 * 1024
 DEFAULT_TIMEOUT_SECONDS = 120.0
 DEFAULT_MAX_MARKDOWN_CONTRACT_BYTES = 16 * 1024 * 1024
+DEFAULT_MAX_MANIFEST_BYTES = 16 * 1024 * 1024
+MAX_MANIFEST_BYTES = 32 * 1024 * 1024
+MAX_MANIFEST_ENTRIES = 100_000
 MAX_PATH_BYTES = 32 * 1024
 MAX_DEPTH = 128
+MANIFEST_SCHEMA = "sot-public-tree-manifest-v1"
 
 
 class VerificationError(Exception):
@@ -42,9 +49,19 @@ def remaining(deadline: float) -> float:
     return value
 
 
-def git_output(repository: str, arguments: list[str], deadline: float) -> bytes:
-    environment = os.environ.copy()
+def git_environment() -> dict[str, str]:
+    # Repository/object/config selection must come from the explicit -C path and
+    # the repository itself, never inherited GIT_* environment overrides.
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     environment["GIT_NO_REPLACE_OBJECTS"] = "1"
+    environment["GIT_TERMINAL_PROMPT"] = "0"
+    environment["GIT_NO_LAZY_FETCH"] = "1"
+    environment["GIT_ALLOW_PROTOCOL"] = ""
+    return environment
+
+
+def git_output(repository: str, arguments: list[str], deadline: float) -> bytes:
+    environment = git_environment()
     try:
         result = subprocess.run(
             ["git", "-C", repository, *arguments],
@@ -59,12 +76,25 @@ def git_output(repository: str, arguments: list[str], deadline: float) -> bytes:
     except (OSError, subprocess.CalledProcessError) as error:
         detail = error.stderr.decode("utf-8", "replace").strip() if isinstance(error, subprocess.CalledProcessError) else str(error)
         fail(f"Git verification command failed: {detail}")
-    return result.stdout.strip()
+    output = result.stdout
+    return output[:-1] if output.endswith(b"\n") else output
+
+
+def git_path_output(output: bytes, label: str) -> str:
+    # Git path-producing rev-parse commands are newline terminated. Preserve
+    # spaces exactly, but reject embedded line breaks and C-quoted output rather
+    # than guessing how to reconstruct a filesystem path.
+    if b"\n" in output or b"\r" in output or (output.startswith(b'"') and output.endswith(b'"')):
+        fail(f"Git returned ambiguous {label} path output")
+    return os.fsdecode(output)
+
+
+def canonical_json(value: object) -> bytes:
+    return (json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
 
 
 def nul_records(repository: str, arguments: list[str], deadline: float) -> Iterator[bytes]:
-    environment = os.environ.copy()
-    environment["GIT_NO_REPLACE_OBJECTS"] = "1"
+    environment = git_environment()
     try:
         process = subprocess.Popen(
             ["git", "-C", repository, *arguments],
@@ -134,6 +164,139 @@ def open_directory(path: Path) -> int:
     except BaseException:
         os.close(fd)
         raise
+
+
+def directory_mount_id(fd: int) -> str:
+    try:
+        with open(f"/proc/self/fdinfo/{fd}", encoding="ascii") as metadata:
+            for line in metadata:
+                if line.startswith("mnt_id:"):
+                    return line.split(":", 1)[1].strip()
+    except OSError as error:
+        fail(f"could not establish manifest output mount identity: {error}")
+    fail("could not establish manifest output mount identity")
+
+
+def ensure_output_parent_outside(parent_fd: int, protected_roots: list[str]) -> None:
+    current_fd = os.dup(parent_fd)
+    protected_fds: list[int] = []
+    try:
+        protected_ids = set()
+        for root in protected_roots:
+            fd = open_directory(Path(root).resolve(strict=True))
+            protected_fds.append(fd)
+            metadata = os.fstat(fd)
+            protected_ids.add((metadata.st_dev, metadata.st_ino))
+
+        while True:
+            metadata = os.fstat(current_fd)
+            if (metadata.st_dev, metadata.st_ino) in protected_ids:
+                fail("manifest output must be outside the repository, source, and mirror roots")
+            current_mount_id = directory_mount_id(current_fd)
+            parent = os.open(b"..", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=current_fd)
+            try:
+                parent_metadata = os.fstat(parent)
+                if directory_mount_id(parent) != current_mount_id:
+                    fail("manifest output ancestry crosses a mount boundary")
+                if (parent_metadata.st_dev, parent_metadata.st_ino) == (metadata.st_dev, metadata.st_ino):
+                    break
+            except BaseException:
+                os.close(parent)
+                raise
+            os.close(current_fd)
+            current_fd = parent
+    finally:
+        os.close(current_fd)
+        for fd in protected_fds:
+            os.close(fd)
+
+
+def manifest_path(path: str) -> tuple[Path, int, bytes]:
+    absolute = Path(os.path.abspath(path))
+    if absolute.name in ("", ".", ".."):
+        fail("manifest path must name a file")
+    parent_fd = open_directory(absolute.parent)
+    return absolute, parent_fd, os.fsencode(absolute.name)
+
+
+def read_manifest(path: str, max_bytes: int) -> bytes:
+    absolute, parent_fd, name = manifest_path(path)
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK, dir_fd=parent_fd)
+    except OSError as error:
+        os.close(parent_fd)
+        fail(f"could not open manifest {absolute}: {error}")
+    try:
+        before = os.fstat(fd)
+        if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+            fail("manifest must be a regular file without hard links")
+        if before.st_size < 0 or before.st_size > max_bytes:
+            fail("manifest exceeds the byte limit")
+        data = bytearray()
+        while True:
+            chunk = os.read(fd, min(CHUNK_BYTES, max_bytes + 1 - len(data)))
+            if not chunk:
+                break
+            data.extend(chunk)
+            if len(data) > max_bytes:
+                fail("manifest exceeds the byte limit")
+        after = os.fstat(fd)
+        if (
+            len(data) != before.st_size
+            or (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns)
+            != (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)
+        ):
+            fail("manifest changed while being read")
+        return bytes(data)
+    finally:
+        os.close(fd)
+        os.close(parent_fd)
+
+
+def write_manifest(path: str, data: bytes, protected_roots: list[str]) -> None:
+    absolute, parent_fd, name = manifest_path(path)
+    fd = -1
+    identity: tuple[int, int] | None = None
+    complete = False
+    try:
+        ensure_output_parent_outside(parent_fd, protected_roots)
+        fd = os.open(
+            name,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+            0o600,
+            dir_fd=parent_fd,
+        )
+        metadata = os.fstat(fd)
+        identity = (metadata.st_dev, metadata.st_ino)
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+            fail("new manifest output is not a regular file")
+        offset = 0
+        while offset < len(data):
+            written = os.write(fd, data[offset:])
+            if written <= 0:
+                fail("manifest output could not be fully written")
+            offset += written
+        os.fsync(fd)
+        # Recheck through the held parent FD before treating output as complete.
+        # This detects observable concurrent relocation during creation; callers
+        # must keep the directory tree stable for the duration of the operation.
+        ensure_output_parent_outside(parent_fd, protected_roots)
+        complete = True
+    except FileExistsError:
+        fail(f"manifest output already exists: {absolute}")
+    except OSError as error:
+        fail(f"could not write manifest {absolute}: {error}")
+    finally:
+        if fd >= 0:
+            os.close(fd)
+        if not complete and identity is not None:
+            try:
+                current = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+                if (current.st_dev, current.st_ino) == identity:
+                    os.unlink(name, dir_fd=parent_fd)
+            except OSError:
+                pass
+        os.close(parent_fd)
 
 
 def relative_components(path: bytes) -> tuple[bytes, ...]:
@@ -479,7 +642,8 @@ def verify_root(
     object_format: str,
     limits: dict[str, int],
     deadline: float,
-) -> tuple[int, int]:
+    manifest_entries: list[tuple[bytes, bytes, bytes, bytes]] | None = None,
+) -> tuple[int, int, bytes]:
     root_fd = open_directory(root)
     try:
         names: list[bytes] = []
@@ -522,6 +686,7 @@ def verify_root(
     records = nul_records(git_repository, ["ls-tree", "-r", "-t", "-z", public_tree_id.decode("ascii")], deadline)
     expected_files = 0
     expected_directories = 1
+    manifest_estimated_bytes = 0
     try:
         for record in records:
             remaining(deadline)
@@ -538,6 +703,13 @@ def verify_root(
                 expected_directories += 1
                 directory_fd = open_relative_directory(public_fd, components)
                 os.close(directory_fd)
+                if manifest_entries is not None:
+                    manifest_estimated_bytes += len(base64.b64encode(path)) + len(mode) + len(kind) + len(object_id) + 64
+                    if len(manifest_entries) >= MAX_MANIFEST_ENTRIES:
+                        fail("public manifest exceeds the hard entry limit")
+                    if manifest_estimated_bytes > limits["max_manifest_bytes"]:
+                        fail("public manifest exceeds the byte limit")
+                    manifest_entries.append((path, mode, kind, object_id))
                 continue
             if kind != b"blob" or mode not in (b"100644", b"100755"):
                 fail(f"pinned public tree contains unsupported Git mode {mode.decode('ascii', 'replace')}")
@@ -545,6 +717,13 @@ def verify_root(
             if expected_files > limits["max_entries"]:
                 fail("pinned public tree exceeds the file entry limit")
             verify_file(public_fd, path, mode, object_id, object_format, limits, deadline)
+            if manifest_entries is not None:
+                manifest_estimated_bytes += len(base64.b64encode(path)) + len(mode) + len(kind) + len(object_id) + 64
+                if len(manifest_entries) >= MAX_MANIFEST_ENTRIES:
+                    fail("public manifest exceeds the hard entry limit")
+                if manifest_estimated_bytes > limits["max_manifest_bytes"]:
+                    fail("public manifest exceeds the byte limit")
+                manifest_entries.append((path, mode, kind, object_id))
     finally:
         os.close(public_fd)
 
@@ -557,20 +736,177 @@ def verify_root(
         fail(f"{root} contains missing or extra files")
     if actual_entries != expected_files + expected_directories:
         fail(f"{root} contains missing or extra directories")
-    return expected_files, actual_entries
+    return expected_files, actual_entries, public_tree_id
+
+
+def manifest_payload(
+    commit: str,
+    vault_path: str,
+    object_format: str,
+    public_tree_id: bytes,
+    entries: list[tuple[bytes, bytes, bytes, bytes]],
+) -> dict[str, object]:
+    serialized_entries = [
+        {
+            "path_base64": base64.b64encode(path).decode("ascii"),
+            "mode": mode.decode("ascii"),
+            "kind": kind.decode("ascii"),
+            "object_id": object_id.decode("ascii"),
+        }
+        for path, mode, kind, object_id in sorted(entries, key=lambda entry: entry[0])
+    ]
+    return {
+        "schema": MANIFEST_SCHEMA,
+        "object_format": object_format,
+        "commit": commit,
+        "vault_path": vault_path,
+        "public_tree_id": public_tree_id.decode("ascii"),
+        "entries": serialized_entries,
+    }
+
+
+def manifest_document(payload: dict[str, object], max_bytes: int) -> bytes:
+    # This checksum detects serialization changes; the supplied Git inputs establish the expected content.
+    payload_bytes = canonical_json(payload)
+    document = {"payload": payload, "sha256": hashlib.sha256(payload_bytes).hexdigest()}
+    data = canonical_json(document)
+    if len(data) > max_bytes:
+        fail("public manifest exceeds the byte limit")
+    return data
+
+
+def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            fail("manifest contains a duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def parse_manifest(data: bytes, max_bytes: int, max_entries: int) -> dict[str, object]:
+    if len(data) > min(max_bytes, MAX_MANIFEST_BYTES):
+        fail("manifest exceeds the byte limit")
+    # Count JSON structure before json.loads materializes arrays, scalars, or
+    # objects. Quotes and escaped quotes are tracked so delimiter characters in
+    # strings do not affect the bound. Valid canonical entries use fewer than 16
+    # structural tokens each; false positives fail closed.
+    entry_limit = min(max_entries, MAX_MANIFEST_ENTRIES)
+    structural_tokens = 0
+    in_string = False
+    escaped = False
+    for byte in data:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif byte == ord("\\"):
+                escaped = True
+            elif byte == ord('"'):
+                in_string = False
+        elif byte == ord('"'):
+            in_string = True
+        elif byte in b"{}[],:":
+            structural_tokens += 1
+            if structural_tokens > entry_limit * 16 + 64:
+                fail("manifest exceeds the entry or value limit")
+    if data.count(b'"path_base64"') > entry_limit:
+        fail("manifest exceeds the entry limit")
+    try:
+        document = json.loads(
+            data,
+            object_pairs_hook=_unique_object,
+            parse_constant=lambda _: fail("manifest contains a non-JSON numeric value"),
+        )
+    except VerificationError:
+        raise
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError) as error:
+        fail(f"manifest is not valid bounded JSON: {error}")
+    if type(document) is not dict or set(document) != {"payload", "sha256"}:
+        fail("manifest envelope has an invalid shape")
+    payload = document["payload"]
+    digest = document["sha256"]
+    if type(payload) is not dict or type(digest) is not str or len(digest) != 64:
+        fail("manifest envelope has invalid fields")
+    if set(payload) != {"schema", "object_format", "commit", "vault_path", "public_tree_id", "entries"}:
+        fail("manifest payload has an invalid shape")
+    for name in ("schema", "object_format", "commit", "vault_path", "public_tree_id"):
+        if type(payload.get(name)) is not str:
+            fail(f"manifest {name} must be a string")
+    entries = payload["entries"]
+    if type(entries) is not list or len(entries) > min(max_entries, MAX_MANIFEST_ENTRIES):
+        fail("manifest entries are invalid or exceed the entry limit")
+    if any(character not in "0123456789abcdef" for character in digest):
+        fail("manifest digest is malformed")
+    if hashlib.sha256(canonical_json(payload)).hexdigest() != digest:
+        fail("manifest digest does not match its canonical payload")
+    if canonical_json(document) != data:
+        fail("manifest is not in canonical JSON form")
+    previous_path: bytes | None = None
+    for entry in entries:
+        if type(entry) is not dict or set(entry) != {"path_base64", "mode", "kind", "object_id"}:
+            fail("manifest entry has an invalid shape")
+        if any(type(entry.get(name)) is not str for name in ("path_base64", "mode", "kind", "object_id")):
+            fail("manifest entry fields must be strings")
+        try:
+            path = base64.b64decode(entry["path_base64"], validate=True)
+        except (ValueError, binascii.Error):
+            fail("manifest path is not valid base64")
+        if base64.b64encode(path).decode("ascii") != entry["path_base64"]:
+            fail("manifest path base64 is not canonical")
+        relative_components(path)
+        if previous_path is not None and path <= previous_path:
+            fail("manifest entries are not uniquely sorted by raw path bytes")
+        previous_path = path
+    return document
+
+
+def verify_manifest(
+    path: str,
+    expected_payload: dict[str, object],
+    max_bytes: int,
+    max_entries: int,
+    deadline: float,
+) -> None:
+    remaining(deadline)
+    document = parse_manifest(read_manifest(path, max_bytes), max_bytes, max_entries)
+    remaining(deadline)
+    if document["payload"] != expected_payload:
+        fail("manifest does not match the trusted Git commit and complete public tree")
+    remaining(deadline)
 
 
 def run(args: argparse.Namespace) -> None:
+    manifest_mode = bool(args.manifest_out or args.verify_manifest)
+    if manifest_mode and (args.max_manifest_bytes > MAX_MANIFEST_BYTES or args.max_entries > MAX_MANIFEST_ENTRIES):
+        fail("manifest limits exceed the supported hard cap")
     if (args.max_entries < 1 or args.max_file_bytes < 1 or args.max_total_bytes < 1
             or args.max_markdown_contract_bytes < 1
-            or args.max_shape_path_bytes < 1 or args.timeout_seconds <= 0):
+            or args.max_shape_path_bytes < 1 or args.max_manifest_bytes < 1 or args.timeout_seconds <= 0):
         fail("verification limits must be positive")
+    if args.manifest_out and args.verify_manifest:
+        fail("--manifest-out and --verify-manifest are mutually exclusive")
     if not Path(args.source_root).is_absolute() or not Path(args.mirror_root).is_absolute():
         fail("source and mirror roots must be absolute paths")
     start = time.monotonic()
     deadline = start + args.timeout_seconds
     repository = str(Path(args.repository).resolve(strict=True))
     object_format = git_output(repository, ["rev-parse", "--show-object-format"], deadline).decode("ascii")
+    manifest_protected_roots = [repository, args.source_root, args.mirror_root]
+    if args.manifest_out:
+        try:
+            worktree_root = git_path_output(
+                git_output(repository, ["rev-parse", "--show-toplevel"], deadline), "work-tree root"
+            )
+        except VerificationError:
+            fail("manifest output requires a non-bare Git work tree")
+        git_dir = git_path_output(
+            git_output(repository, ["rev-parse", "--absolute-git-dir"], deadline), "Git directory"
+        )
+        common_dir = git_path_output(
+            git_output(repository, ["rev-parse", "--path-format=absolute", "--git-common-dir"], deadline),
+            "Git common directory",
+        )
+        manifest_protected_roots.extend([worktree_root, git_dir, common_dir])
     if object_format not in ("sha1", "sha256"):
         fail(f"unsupported Git object format: {object_format}")
     expected_oid_hex_length = 40 if object_format == "sha1" else 64
@@ -583,10 +919,19 @@ def run(args: argparse.Namespace) -> None:
         "max_entries": args.max_entries,
         "max_file_bytes": args.max_file_bytes,
         "max_total_bytes": args.max_total_bytes,
+        "max_manifest_bytes": args.max_manifest_bytes,
     }
-    source_files, source_entries = verify_root(
-        Path(args.source_root), repository, args.commit, args.vault_path, object_format, limits, deadline
+    manifest_entries: list[tuple[bytes, bytes, bytes, bytes]] | None = (
+        [] if args.manifest_out or args.verify_manifest else None
     )
+    source_files, source_entries, public_tree_id = verify_root(
+        Path(args.source_root), repository, args.commit, args.vault_path, object_format, limits, deadline,
+        manifest_entries,
+    )
+    if manifest_entries is not None:
+        remaining(deadline)
+        expected_manifest = manifest_payload(args.commit, args.vault_path, object_format, public_tree_id, manifest_entries)
+        remaining(deadline)
     if args.prepared_shape:
         path_budget = [args.max_shape_path_bytes]
         source_shape = tree_shape(Path(args.source_root), args.max_entries, path_budget, deadline)
@@ -598,13 +943,29 @@ def run(args: argparse.Namespace) -> None:
             Path(args.source_root), Path(args.mirror_root), source_shape, limits, deadline,
             min(args.max_markdown_contract_bytes, args.max_file_bytes),
         )
+        if args.verify_manifest:
+            verify_manifest(args.verify_manifest, expected_manifest, args.max_manifest_bytes, args.max_entries, deadline)
+        if args.manifest_out:
+            remaining(deadline)
+            manifest_bytes = manifest_document(expected_manifest, args.max_manifest_bytes)
+            remaining(deadline)
+            write_manifest(args.manifest_out, manifest_bytes, manifest_protected_roots)
+            remaining(deadline)
         print(f"verified prepared mirror shape, {assets} non-Markdown files, and {markdown} Markdown contents against {source_files} pinned public files")
         return
-    mirror_files, mirror_entries = verify_root(
+    mirror_files, mirror_entries, _ = verify_root(
         Path(args.mirror_root), repository, args.commit, args.vault_path, object_format, limits, deadline
     )
     if source_files != mirror_files or source_entries != mirror_entries:
         fail("source and mirror public trees differ")
+    if args.verify_manifest:
+        verify_manifest(args.verify_manifest, expected_manifest, args.max_manifest_bytes, args.max_entries, deadline)
+    if args.manifest_out:
+        remaining(deadline)
+        manifest_bytes = manifest_document(expected_manifest, args.max_manifest_bytes)
+        remaining(deadline)
+        write_manifest(args.manifest_out, manifest_bytes, manifest_protected_roots)
+        remaining(deadline)
     print(
         f"verified {source_files} public files in source and mirror for {args.commit} "
         f"({limits['total_bytes']} bytes checked)"
@@ -619,11 +980,21 @@ def main() -> int:
     parser.add_argument("source_root", help="absolute pristine source/library directory")
     parser.add_argument("mirror_root", help="absolute mirror/library directory")
     parser.add_argument("--prepared-shape", action="store_true", help="verify prepared paths, types and non-Markdown bytes")
+    manifest_group = parser.add_mutually_exclusive_group()
+    manifest_group.add_argument(
+        "--manifest-out",
+        help=(
+            "write with exclusive create outside the repository, Git metadata, source, and mirror; "
+            "symlink components and mount-boundary ancestry fail closed (Linux /proc fdinfo required)"
+        ),
+    )
+    manifest_group.add_argument("--verify-manifest", help="re-verify an untrusted manifest against the supplied Git repository, commit and vault path")
     parser.add_argument("--max-entries", type=int, default=DEFAULT_MAX_ENTRIES)
     parser.add_argument("--max-file-bytes", type=int, default=DEFAULT_MAX_FILE_BYTES)
     parser.add_argument("--max-total-bytes", type=int, default=DEFAULT_MAX_TOTAL_BYTES)
     parser.add_argument("--max-shape-path-bytes", type=int, default=DEFAULT_MAX_SHAPE_PATH_BYTES)
     parser.add_argument("--max-markdown-contract-bytes", type=int, default=DEFAULT_MAX_MARKDOWN_CONTRACT_BYTES)
+    parser.add_argument("--max-manifest-bytes", type=int, default=DEFAULT_MAX_MANIFEST_BYTES)
     parser.add_argument("--timeout-seconds", type=float, default=DEFAULT_TIMEOUT_SECONDS)
     args = parser.parse_args()
     try:
