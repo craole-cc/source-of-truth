@@ -11,12 +11,56 @@ cleanup() {
 }
 trap cleanup EXIT HUP INT TERM
 script="$(dirname "$0")/../build/agent-mirror.sh"
+real_git=$(command -v git)
 fixture="${root}/external vault"
 vault_git_path=':(glob) dir/library tree'
 vault_git_pathspec=":(literal)${vault_git_path}"
 vault="${fixture}/${vault_git_path}"
 fake_bin="${root}/bin"
 mkdir -p "${vault}/public" "${vault}/internal" "${vault}/private" "${fake_bin}"
+
+cat >"${fake_bin}/git" <<'EOF_GIT'
+#!/bin/sh
+set -eu
+archive=false
+archive_path=
+for argument do
+  [ "${argument}" != archive ] || archive=true
+  case "${argument}" in
+  --output=*) archive_path=${argument#--output=} ;;
+  esac
+done
+"${FAKE_REAL_GIT}" "$@"
+if [ -n "${FAKE_GIT_RACE-}" ] && [ "${archive}" = true ]; then
+  [ -n "${archive_path}" ] || exit 2
+  case "${FAKE_GIT_RACE}" in
+  omitted-file)
+    tar --delete -f "${archive_path}" 'public/public canary.md'
+    ;;
+  rewritten-blob)
+    race_root=$(mktemp -d "$(dirname "${archive_path}")/race.XXXXXXXX")
+    tar -xf "${archive_path}" -C "${race_root}"
+    python3 - "${race_root}/public/public canary.md" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+content = path.read_bytes()
+if b"$Format:%H$" not in content:
+  raise SystemExit("synthetic rewrite token is missing")
+path.write_bytes(content.replace(b"$Format:%H$", b"REWRITTEN_HASH"))
+PY
+    tar -cf "${race_root}/replacement.tar" -C "${race_root}" public
+    mv "${race_root}/replacement.tar" "${archive_path}"
+    rm -rf "${race_root}"
+    ;;
+  *)
+    printf 'Unknown synthetic Git archive race: %s\n' "${FAKE_GIT_RACE}" >&2
+    exit 2
+    ;;
+  esac
+fi
+EOF_GIT
 
 cat >"${fake_bin}/bwrap" <<'EOF_BWRAP'
 #!/bin/sh
@@ -102,7 +146,7 @@ if [ "${1-}" = project ] && [ "${2-}" = add ]; then
   fi
 fi
 EOF_MEMORY
-chmod 0700 "${fake_bin}/bwrap" "${fake_bin}/basic-memory"
+chmod 0700 "${fake_bin}/git" "${fake_bin}/bwrap" "${fake_bin}/basic-memory"
 
 write_entry() {
   path=$1
@@ -115,7 +159,7 @@ count_files() {
 }
 
 git -C "${fixture}" init -q
-write_entry "${vault}/public/public canary.md" SOT_PUBLIC_CANARY
+write_entry "${vault}/public/public canary.md" "SOT_PUBLIC_CANARY \$Format:%H\$"
 write_entry "${vault}/internal/internal-canary.md" SOT_INTERNAL_CANARY
 write_entry "${vault}/private/private-canary.md" SOT_PRIVATE_CANARY
 newline=$(printf '\n')
@@ -130,6 +174,7 @@ export PATH="${fake_bin}:${PATH}"
 export FAKE_BWRAP_LOG="${root}/bwrap.log"
 export FAKE_CONFIG_LOG="${root}/config-paths"
 export FAKE_MIRROR_LOG="${root}/mirror-paths"
+export FAKE_REAL_GIT="${real_git}"
 
 run_mirror() {
   mode=$1
@@ -195,6 +240,22 @@ run_mirror() {
 
 run_mirror full "${root}/output-full"
 run_mirror public "${root}/output-public"
+
+# A Git replace ref cannot substitute another commit or its public blob into
+# the snapshot selected by --public-only.
+original_commit=$(git -C "${fixture}" rev-parse HEAD)
+write_entry "${vault}/public/public canary.md" SOT_REPLACEMENT_CANARY
+git -C "${fixture}" add "${vault_git_pathspec}/public/public canary.md"
+git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email=mirror@example.invalid commit -qm 'Synthetic replacement target'
+replacement_commit=$(git -C "${fixture}" rev-parse HEAD)
+git -C "${fixture}" reset --hard "${original_commit}" >/dev/null
+git -C "${fixture}" replace "${original_commit}" "${replacement_commit}"
+run_mirror public "${root}/output-public-replace-ref"
+rg -F "Source commit: ${original_commit}" "${root}/output" >/dev/null
+write_entry "${root}/expected-public-canary" "SOT_PUBLIC_CANARY \$Format:%H\$"
+cmp "${root}/expected-public-canary" "${source_library}/public/public canary.md"
+cmp "${root}/expected-public-canary" "${mirror_library}/public/public canary.md"
+git -C "${fixture}" replace -d "${original_commit}" >/dev/null
 
 # The default mode continues to reject symlinks anywhere in the selected vault.
 ln -s "../public/public canary.md" "${vault}/private/private-link.md"
@@ -281,6 +342,30 @@ if FAKE_EXPECT_PUBLIC_ONLY=true GIT_CONFIG_GLOBAL="${root}/git global config" SO
   exit 1
 fi
 rg -F 'export-ignore or export-subst affects the committed public tree' "${root}/reject-public-global-attributes" >/dev/null
+
+# Mutate the archive after Git writes it. The verifier must reject both an
+# omitted entry and rewritten source bytes before Basic Memory starts.
+for race in omitted-file rewritten-blob; do
+  : >"${FAKE_MIRROR_LOG}"
+  : >"${FAKE_CONFIG_LOG}"
+  mkdir -p "${root}/output-reject-public-race-${race}"
+  if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_GIT_RACE="${race}" SOT_VAULT_ROOT="${vault}" \
+    sh "${script}" --public-only "${root}/output-reject-public-race-${race}" "${fake_bin}/basic-memory" \
+    >"${root}/reject-public-race-${race}" 2>&1; then
+    printf 'Expected the post-extraction verifier to reject the %s archive race\n' "${race}" >&2
+    exit 1
+  fi
+  if ! rg -F 'public archive verification failed' "${root}/reject-public-race-${race}" >/dev/null; then
+    cat "${root}/reject-public-race-${race}" >&2
+    exit 1
+  fi
+  if rg -F 'MCP launcher:' "${root}/reject-public-race-${race}" >/dev/null; then
+    printf 'The %s archive race reached launcher output before verification\n' "${race}" >&2
+    exit 1
+  fi
+  [ ! -s "${FAKE_MIRROR_LOG}" ]
+  [ ! -s "${FAKE_CONFIG_LOG}" ]
+done
 
 # A public-only archive must not omit gitlinks that Git archives skip.
 submodule="${vault}/public/submodule"

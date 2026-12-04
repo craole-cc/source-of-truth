@@ -8,6 +8,11 @@ if [ "${1-}" = --public-only ]; then
   public_only=true
   shift
 fi
+if [ "${public_only}" = true ]; then
+  # Public snapshots are bound to the original Git objects, not replace refs.
+  GIT_NO_REPLACE_OBJECTS=1
+  export GIT_NO_REPLACE_OBJECTS
+fi
 
 usage() {
   printf 'Usage: %s [--public-only] EXISTING_PARENT BASIC_MEMORY_COMMAND [MODEL_CACHE_SEED_DIR]\n' "$0" >&2
@@ -273,6 +278,11 @@ tar -xf "${run_root}/tmp/library.tar" -C "${source_library}"
 tar -xf "${run_root}/tmp/library.tar" -C "${mirror}/library"
 rm "${run_root}/tmp/library.tar"
 mirror_library=${mirror}/library
+
+if [ "${public_only}" = true ]; then
+  python3 "${script_dir}/verify-public-archive.py" \
+    "${vault_git}" "${snapshot}" "${vault_rel:-.}" "${source_library}" "${mirror_library}"
+fi
 
 # Keep a pristine copy for byte-exact reads. Basic Memory preparation mutates
 # its own project copy (for example, by adding permalinks to Markdown files).

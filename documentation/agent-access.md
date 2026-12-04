@@ -228,9 +228,15 @@ attributes remain effective during the check, so a matching override causes the 
 versions without `check-attr --source` support fail closed. Untracked files are not included in either mode. State is
 newly isolated per run outside the archive. An optional model-cache seed is copied separately and is trusted input;
 its contents are not filtered by `--public-only` and do not form part of the vault snapshot. This is a preparation-time
-preflight, not a race-free source-integrity guarantee: another process with the same user access could change Git
-attribute/configuration or object state between the check and archive creation. The preflight does not bind the
-resulting source bytes to the recorded commit.
+preflight followed by a bounded post-extraction verification. Before Basic Memory starts, the helper checks that both
+the pristine source tree and indexed mirror have exactly the public paths from the pinned commit, with matching file
+modes and blob bytes. This detects an archive-time attribute change or other mismatch against the recorded commit and
+fails the run before indexing. Public-only Git reads ignore replacement refs, so the recorded commit and blob IDs are
+resolved from their original objects. Verification has limits for time, path depth, entry count, and file and total
+bytes.
+It is a point-in-time check, not immutable storage: another process with the same user access could change Git objects
+or either extracted tree after verification. Read-only permissions guard against accidental writes; they do not isolate
+the tree from the owning user or root.
 
 This is a standalone Basic Memory workflow only. It does not configure or constrain the app-managed broker, and it is
 not an identity boundary: the same host user can still read the source vault and any supplied cache seed directly.
