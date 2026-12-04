@@ -136,6 +136,10 @@ into the vault in Phase 5.
 `build/check.sh` and prints `vault: N entries valid` on success. The schema is in
 [documentation/schema.md](documentation/schema.md).
 
+For the Rust item-placement check and its limits around binary `main` orchestration, see
+[documentation/rust-entry-points.md](documentation/rust-entry-points.md). Run
+`tests/check-rust-entry-points.sh` to exercise its synthetic binary and module fixtures.
+
 ### Running the app
 
 | Command | What it does |

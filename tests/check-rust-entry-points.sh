@@ -56,13 +56,75 @@ mkdir -p "${scratch}/bin"
 cat >"${scratch}/bin/main.rs" <<'EOF'
 mod error;
 mod app;
-fn main() { app::run(); }
+fn main() {
+  app::prepare();
+  if app::should_start() {
+    app::run();
+  }
+}
 EOF
 cat >"${scratch}/bin/error.rs" <<'EOF'
 pub struct Error;
 EOF
 cat >"${scratch}/bin/app.rs" <<'EOF'
+pub fn prepare() {}
+pub fn should_start() -> bool { true }
 pub fn run() {}
+EOF
+rustdoc --edition 2024 --crate-name entry_binary -Z unstable-options --output-format json \
+  --document-private-items -o "${scratch}/bin-doc" "${scratch}/bin/main.rs"
+python3 "${repo}/build/check-rust-entry-points.py" "${scratch}/bin-doc/entry_binary.json"
+
+# Only the binary crate's direct main definition is exempt from the wiring
+# restriction; orchestration in its body remains valid.
+cat >"${scratch}/bin/main.rs" <<'EOF'
+mod error;
+mod app;
+fn main() { app::run(); }
+fn local_helper() { app::prepare(); }
+EOF
+rustdoc --edition 2024 --crate-name entry_binary -Z unstable-options --output-format json \
+  --document-private-items -o "${scratch}/bin-doc" "${scratch}/bin/main.rs"
+if python3 "${repo}/build/check-rust-entry-points.py" "${scratch}/bin-doc/entry_binary.json" 2>"${scratch}/error"; then
+  printf '%s\n' 'Expected a helper function in binary main.rs to be rejected' >&2
+  exit 1
+fi
+rg -F 'local_helper' "${scratch}/error" >/dev/null
+
+# A nested main.rs function named main is not the binary crate entry point.
+mkdir -p "${scratch}/bin/nested"
+cat >"${scratch}/bin/main.rs" <<'EOF'
+mod error;
+mod app;
+#[path = "nested/main.rs"] mod nested;
+fn main() { if app::should_start() { nested::main(); } }
+EOF
+cat >"${scratch}/bin/nested/main.rs" <<'EOF'
+pub fn main() {}
+EOF
+rustdoc --edition 2024 --crate-name entry_binary -Z unstable-options --output-format json \
+  --document-private-items -o "${scratch}/bin-doc" "${scratch}/bin/main.rs"
+if python3 "${repo}/build/check-rust-entry-points.py" "${scratch}/bin-doc/entry_binary.json" 2>"${scratch}/error"; then
+  printf '%s\n' 'Expected nested main.rs function to be rejected' >&2
+  exit 1
+fi
+rg -F 'nested/main.rs' "${scratch}/error" >/dev/null
+rg -F 'defines function main' "${scratch}/error" >/dev/null
+
+# A binary may re-export its main orchestration from an implementation module.
+cat >"${scratch}/bin/main.rs" <<'EOF'
+mod error;
+mod app;
+pub use app::main;
+EOF
+cat >"${scratch}/bin/app.rs" <<'EOF'
+pub fn main() {
+  prepare();
+  if should_start() { run(); }
+}
+fn prepare() {}
+fn should_start() -> bool { true }
+fn run() {}
 EOF
 rustdoc --edition 2024 --crate-name entry_binary -Z unstable-options --output-format json \
   --document-private-items -o "${scratch}/bin-doc" "${scratch}/bin/main.rs"

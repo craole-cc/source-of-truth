@@ -39,10 +39,16 @@ def check(path: Path) -> list[str]:
     root_id = str(document["root"])
     root = index[root_id]
     root_crate_id = root["crate_id"]
+    root_main_ids = {
+        str(item_id)
+        for item_id in root.get("inner", {}).get("module", {}).get("items", [])
+        if index[str(item_id)].get("name") == "main"
+        and "function" in index[str(item_id)].get("inner", {})
+    }
     problems: list[str] = []
 
-    entrypoint_items: dict[str, list[dict]] = {}
-    for record in index.values():
+    entrypoint_items: dict[str, list[tuple[str, dict]]] = {}
+    for item_id, record in index.items():
         if record.get("crate_id") != root_crate_id:
             continue
         span = record.get("span") or {}
@@ -52,14 +58,19 @@ def check(path: Path) -> list[str]:
             continue
         source_path = Path(filename)
         if source_path.name in ENTRYPOINT_FILES:
-            entrypoint_items.setdefault(source_path.as_posix(), []).append(record)
+            entrypoint_items.setdefault(source_path.as_posix(), []).append((str(item_id), record))
 
     for filename, records in sorted(entrypoint_items.items()):
         basename = Path(filename).name
-        for record in records:
+        for item_id, record in records:
             kind = next(iter(IMPLEMENTATION_KINDS.intersection(record.get("inner", {}))))
             name = record.get("name") or "<unnamed>"
-            if basename == "main.rs" and kind == "function" and name == "main":
+            if (
+                basename == "main.rs"
+                and kind == "function"
+                and name == "main"
+                and item_id in root_main_ids
+            ):
                 continue
             span = record.get("span") or {}
             line = (span.get("begin") or [None])[0]
