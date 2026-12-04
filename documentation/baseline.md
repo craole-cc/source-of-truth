@@ -196,6 +196,15 @@ non-Markdown assets; the other three files used Markdown extensions. The run use
 and the state was removed. This is compatibility evidence for that fixture, not verification of Markdown content or
 an identity boundary.
 
+Prepared Markdown is also read within the verifier's per-file and shared total byte limits, with changes during each
+read rejected. Synthetic tests cover both Markdown suffixes, oversize and aggregate limits, and a file changed during
+reading. This bounds the read only; it does not compare Markdown with the source or establish immutability afterward.
+In a further Basic Memory 1.0.0 trial using one synthetic public note, an empty temporary home, and a fresh model cache,
+preparation and serving each indexed one note with zero failures, and the bounded Markdown read passed. The helper
+finished successfully, but the wrapper exited nonzero when its cleanup encountered frozen directories; owner write
+permission was restored and the isolated fixture was then removed. No credentials were passed. This is compatibility
+evidence for one fixture, not content equivalence or isolation.
+
 ### Basic Memory Normalization Samples
 
 On 2026-12-04, a separate run of the public-only helper used Basic Memory 1.0.0 against five synthetic Markdown files

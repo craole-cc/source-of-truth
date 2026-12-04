@@ -373,6 +373,29 @@ def verify_prepared_assets(
         os.close(source_fd)
 
 
+def read_prepared_markdown(
+    mirror_root: Path, shape: set[tuple[bytes, bytes]], limits: dict[str, int], deadline: float
+) -> int:
+    """Bound prepared Markdown reads without claiming equivalence to the source."""
+    root_fd = open_directory(mirror_root)
+    count = 0
+    try:
+        for path, kind in sorted(shape):
+            remaining(deadline)
+            if kind != b"file" or not path.lower().endswith((b".md", b".markdown")):
+                continue
+            fd, metadata = open_relative_file(root_fd, relative_components(path))
+            try:
+                # Reuse the bounded read and stability check; the digest is deliberately not compared.
+                hash_file(fd, metadata, "sha256", limits, deadline)
+            finally:
+                os.close(fd)
+            count += 1
+    finally:
+        os.close(root_fd)
+    return count
+
+
 def verify_root(
     root: Path,
     git_repository: str,
@@ -495,7 +518,8 @@ def run(args: argparse.Namespace) -> None:
         if source_shape != mirror_shape:
             fail("prepared mirror paths and entry types differ from the pristine source")
         assets = verify_prepared_assets(Path(args.source_root), Path(args.mirror_root), source_shape, limits, deadline)
-        print(f"verified prepared mirror shape and {assets} non-Markdown files against {source_files} pinned public files; Markdown content not checked")
+        markdown = read_prepared_markdown(Path(args.mirror_root), source_shape, limits, deadline)
+        print(f"verified prepared mirror shape and {assets} non-Markdown files against {source_files} pinned public files; bounded {markdown} Markdown reads without content comparison")
         return
     mirror_files, mirror_entries = verify_root(
         Path(args.mirror_root), repository, args.commit, args.vault_path, object_format, limits, deadline

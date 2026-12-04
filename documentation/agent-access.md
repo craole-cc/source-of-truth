@@ -236,8 +236,9 @@ original objects. This blob verification has limits for time, path depth, entry 
 writable Basic Memory preparation and before building the serving index, public-only mode verifies the pristine source
 against the pinned Git blobs again and checks that source and mirror have the same paths and entry types, without
 symlinks, hard links, or non-regular entries. It also compares prepared non-Markdown files byte for byte against the
-source, subject to per-file and total byte limits. Files ending in `.md` or `.markdown`, case-insensitively, are not
-content-checked. The shape comparison limits time, path depth, entry count, and combined path bytes; it does not
+source, subject to per-file and total byte limits. Files ending in `.md` or `.markdown`, case-insensitively, are read
+under the same byte limits and checked for changes during the read, but are not content-compared. The shape comparison
+limits time, path depth, entry count, and combined path bytes; it does not
 establish that Markdown normalization changed only permalinks. These are point-in-time checks, not immutable storage:
 another process with the same user access could
 change Git objects or either extracted tree after verification. Read-only permissions guard against accidental writes;

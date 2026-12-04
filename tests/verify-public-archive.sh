@@ -80,6 +80,59 @@ break.md" 'newline fixture'
   printf '%s\n' 'normalized synthetic content' >"${mirror_root}/public/space name.md"
   printf '%s\n' 'normalized alternate Markdown' >"${mirror_root}/public/alternate.MARKDOWN"
   python3 "${script}" "${fixture_repo}" "${commit}" "${vault_path}" "${source_root}" "${mirror_root}" --prepared-shape
+  # Prepared Markdown bytes may differ, but cannot exceed the configured read limits.
+  python3 - "${mirror_root}/public/alternate.MARKDOWN" <<'PY'
+from pathlib import Path
+import sys
+Path(sys.argv[1]).write_bytes(b'x' * 65)
+PY
+  expect_failure python3 "${script}" "${fixture_repo}" "${commit}" "${vault_path}" "${source_root}" "${mirror_root}" \
+    --prepared-shape --max-file-bytes 64
+  rg -F 'extracted public file exceeds the per-file byte limit' "${root}/failure.out" >/dev/null
+  printf '%s\n' 'normalized alternate Markdown' >"${mirror_root}/public/alternate.MARKDOWN"
+  python3 - "${script}" "${root}" <<'PY'
+import importlib.util
+import os
+from pathlib import Path
+import sys
+import time
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location('archive_check', sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+directory = Path(sys.argv[2]) / 'markdown-read-test'
+directory.mkdir(exist_ok=True)
+first = directory / 'a.md'
+second = directory / 'b.MARKDOWN'
+first.write_bytes(b'first')
+second.write_bytes(b'second')
+shape = {(b'a.md', b'file'), (b'b.MARKDOWN', b'file')}
+limits = {'total_bytes': 0, 'max_total_bytes': 10, 'max_file_bytes': 100}
+try:
+    module.read_prepared_markdown(directory, shape, limits, time.monotonic() + 10)
+    raise AssertionError('aggregate Markdown limit was not enforced')
+except module.VerificationError as error:
+    assert 'total byte limit' in str(error), error
+
+real_read = os.read
+changed = False
+def mutate_then_read(fd, size):
+    global changed
+    if not changed:
+        changed = True
+        first.write_bytes(b'changed during read')
+    return real_read(fd, size)
+
+limits = {'total_bytes': 0, 'max_total_bytes': 100, 'max_file_bytes': 100}
+with patch.object(module.os, 'read', side_effect=mutate_then_read):
+    try:
+        module.read_prepared_markdown(directory, {(b'a.md', b'file')}, limits, time.monotonic() + 10)
+        raise AssertionError('changed Markdown was not rejected')
+    except module.VerificationError as error:
+        assert 'changed' in str(error), error
+PY
+  rm -r "${root}/markdown-read-test"
   printf '%s\n' 'Xinary fixture' >"${mirror_root}/public/asset.bin"
   expect_failure python3 "${script}" "${fixture_repo}" "${commit}" "${vault_path}" "${source_root}" "${mirror_root}" --prepared-shape
   rg -F 'prepared non-Markdown file bytes differ' "${root}/failure.out" >/dev/null
