@@ -226,7 +226,15 @@ initialized, returned the synthetic note in a text-mode `bm_search`, and returne
 permalink through `bm_read`. Both responses reported `isError: false`. Temporary state was removed. This follow-up
 shows only those operations on this host, not complete indexing or a portable runtime closure.
 
-Neither probe used private-vault content or exercised adversarial namespace canaries. The UV Python tree, tool
+A further disposable run started with a fresh temporary model cache. With networking available only to preparation,
+Basic Memory downloaded the public FastEmbed model and indexed and embedded one synthetic note with zero errors. A
+separate serving database then indexed and embedded the same note with the mirror mounted read-only, the downloaded
+cache, `--unshare-net`, and `HF_HUB_OFFLINE=1`; both project-add commands exited successfully. The mirror's SHA-256
+was unchanged during serving preparation. This run did not exercise MCP retrieval. Its temporary state and downloaded
+model were removed; it establishes complete indexing for this one synthetic note on this host, not a portable closure
+or absolute network isolation.
+
+None of these probes used private-vault content or exercised adversarial namespace canaries. The UV Python tree, tool
 directory, and Nix store remain broadly readable inside this view. This is not standalone broker acceptance or evidence
 of same-user identity or host-secret isolation. Before integrating a constructor, establish its runtime closure and
 provenance and test the actual serving command, public mirror, separate writable state, mount aliases, and namespace
