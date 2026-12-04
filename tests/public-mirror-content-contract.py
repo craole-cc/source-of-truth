@@ -112,9 +112,10 @@ class ComparisonTests(unittest.TestCase):
             CONTRACT.compare_markdown(commented_source, self.prepared(), "public/example.md")
 
     def test_body_normalization_preserves_whitespace_except_crlf_and_one_final_lf(self) -> None:
-        accepted = self.prepared().replace(b"body", b"body\r\n")
-        CONTRACT.compare_markdown(self.source, accepted, "public/example.md")
+        crlf_source = self.source.replace(b"\n", b"\r\n")
+        CONTRACT.compare_markdown(crlf_source, self.prepared(), "public/example.md")
         for body_change in (
+            b"  body\r\n",
             b" body",
             b"  body ",
             b"\n  body",
@@ -148,20 +149,53 @@ class ComparisonTests(unittest.TestCase):
         for path in ("public/a b.md", "public/A.md", "public/a.markdown", "_templates/person.md"):
             with self.subTest(path=path), self.assertRaises(CONTRACT.ContractError):
                 CONTRACT.expected_permalink(path)
+        self.assertEqual(CONTRACT.expected_permalink("public/_templates/person.md"), "sot-fixtures/public/templates/person")
 
-        docs = {
-            "public/a.md": CONTRACT.parse_markdown(b"---\ntitle: A\n---\n\nA"),
-            "public/custom.md": CONTRACT.parse_markdown(
-                b"---\ntitle: Custom\npermalink: sot-fixtures/public/a\n---\n\nCustom"
-            ),
-        }
+        owners = {}
+        CONTRACT.register_permalink(owners, "public/a.md", b"---\ntitle: A\n---\n\nA")
         with self.assertRaisesRegex(CONTRACT.ContractError, "collision"):
-            CONTRACT.snapshot_permalink_map(list(docs), docs)
-
-        with self.assertRaisesRegex(CONTRACT.ContractError, "without source frontmatter"):
-            CONTRACT.snapshot_permalink_map(
-                ["public/plain.md"], {"public/plain.md": CONTRACT.parse_markdown(b"Plain note")}
+            CONTRACT.register_permalink(
+                owners,
+                "public/custom.md",
+                b"---\ntitle: Custom\npermalink: sot-fixtures/public/a\n---\n\nCustom",
             )
+
+        owners = {}
+        template = b"---\ntitle: Person\npermalink: sot-fixtures/public/plain\n---\n\nTemplate"
+        CONTRACT.register_permalink(owners, "public/_templates/person.md", template)
+        with self.assertRaisesRegex(CONTRACT.ContractError, "collision"):
+            CONTRACT.register_permalink(
+                owners, "public/plain.md", b"---\ntitle: Plain\n---\n\nPlain"
+            )
+
+    def test_template_placeholders_are_classified_and_changed_templates_fail(self) -> None:
+        source = (
+            b"---\nid: person-{{timestamp}}\ntype: person\ntitle: \"{{title}}\"\n"
+            b"created: {{date}}\nmodified: {{date}}\ntags: []\n---\n\n# {{title}}"
+        )
+        self.assertEqual(
+            CONTRACT.source_permalink("public/_templates/person.md", source),
+            "sot-fixtures/public/templates/person",
+        )
+        CONTRACT.compare_markdown(source, source, "public/_templates/person.md")
+        changed = source.replace(b"tags: []", b"permalink: sot-fixtures/public/templates/person\ntags: []")
+        with self.assertRaisesRegex(CONTRACT.ContractError, "changed template"):
+            CONTRACT.compare_markdown(source, changed, "public/_templates/person.md")
+        owners = {}
+        CONTRACT.register_permalink(owners, "public/_templates/person.md", source)
+        collision = b"---\ntitle: Another\npermalink: sot-fixtures/public/templates/person\n---\n\nBody"
+        with self.assertRaisesRegex(CONTRACT.ContractError, "collision"):
+            CONTRACT.register_permalink(owners, "public/another.md", collision)
+        cases = (
+            "---\ntitle: Person\npermalink: {{date}}\ncreated: {{date}}\n---\n\nTemplate",
+            "---\ntitle: Person\npermalink: prefix-{{title}}\ncreated: {{date}}\n---\n\nTemplate",
+            '---\n{permalink: "prefix-{{title}}", title: "{{title}}"}\n---\n\nTemplate',
+            '---\n{"perma\\u006cink": "prefix-{{title}}", "title": "{{title}}"}\n---\n\nTemplate',
+            '---\npermalink: "{{timestamp}}"\ntitle: "{{title}}"\n---\n\nTemplate',
+        )
+        for raw in cases:
+            with self.subTest(raw=raw), self.assertRaises(CONTRACT.ContractError):
+                CONTRACT.source_permalink("public/_templates/person.md", raw.encode())
 
     def test_normalized_path_collision_is_rejected_by_grammar(self) -> None:
         for path in ("public/a b.md", "public/a--b.md", "public/A.md"):
@@ -173,8 +207,9 @@ class SampleVaultTests(unittest.TestCase):
     def test_sample_vault_frontmatter_and_path_compatibility(self) -> None:
         count, unsupported, parse_errors = CONTRACT.audit_sample_vault(ROOT / "library" / "public")
         self.assertEqual(count, 25)
+        self.assertEqual(unsupported, [])
         self.assertEqual(
-            unsupported,
+            [entry.split(": ", 1)[0] for entry in parse_errors],
             [
                 "public/_templates/decision.md",
                 "public/_templates/fact.md",
@@ -184,11 +219,18 @@ class SampleVaultTests(unittest.TestCase):
                 "public/_templates/project.md",
             ],
         )
-        self.assertEqual(
-            [entry.split(": ", 1)[0] for entry in parse_errors],
-            unsupported,
-        )
         self.assertEqual(len(parse_errors), 6)
+        public_root = ROOT / "library" / "public"
+        for path in unsupported + [
+            "public/_templates/decision.md",
+            "public/_templates/fact.md",
+            "public/_templates/person.md",
+            "public/_templates/preference.md",
+            "public/_templates/procedure.md",
+            "public/_templates/project.md",
+        ]:
+            raw = (public_root / path.removeprefix("public/")).read_bytes()
+            self.assertEqual(CONTRACT.source_permalink(path, raw), CONTRACT.expected_permalink(path))
 
 
 if __name__ == "__main__":

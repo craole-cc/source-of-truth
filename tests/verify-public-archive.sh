@@ -20,6 +20,10 @@ write_fixture() {
   printf '%s\n' "$2" >"$1"
 }
 
+write_markdown() {
+  printf '%s\n' '---' "permalink: $3" '---' '' "$2" >"$1"
+}
+
 verify() {
   commit=$1
   source_root=$2
@@ -50,15 +54,16 @@ run_sha_fixture() {
   fi
 
   : >"${fixture_vault}/public/.gitattributes"
-  write_fixture "${fixture_vault}/public/space name.md" 'space fixture'
-  write_fixture "${fixture_vault}/public/line
-break.md" 'newline fixture'
-  write_fixture "${fixture_vault}/public/-leading.md" 'leading dash fixture'
-  write_fixture "${fixture_vault}/public/colon:name.md" 'colon fixture'
-  write_fixture "${fixture_vault}/public/café.md" 'unicode fixture'
-  write_fixture "${fixture_vault}/public/alternate.MARKDOWN" 'markdown fixture'
+  write_markdown "${fixture_vault}/public/space name.md" 'space fixture' 'synthetic/space-name'
+  write_markdown "${fixture_vault}/public/line
+break.md" 'newline fixture' 'synthetic/line-break'
+  write_markdown "${fixture_vault}/public/-leading.md" 'leading dash fixture' 'synthetic/leading'
+  write_markdown "${fixture_vault}/public/colon:name.md" 'colon fixture' 'synthetic/colon'
+  write_markdown "${fixture_vault}/public/café.md" 'unicode fixture' 'synthetic/unicode'
+  write_markdown "${fixture_vault}/public/alternate.MARKDOWN" 'markdown fixture' 'synthetic/alternate'
+  printf '%s\n' '---' 'title: Supported' '---' '' 'Supported body' >"${fixture_vault}/public/supported.md"
   write_fixture "${fixture_vault}/public/asset.bin" 'binary fixture'
-  write_fixture "${fixture_vault}/public/executable.md" 'executable fixture'
+  write_markdown "${fixture_vault}/public/executable.md" 'executable fixture' 'synthetic/executable'
   chmod 0755 "${fixture_vault}/public/executable.md"
   write_fixture "${fixture_vault}/internal/internal.md" 'internal marker'
   write_fixture "${fixture_vault}/private/private.md" 'private marker'
@@ -76,9 +81,15 @@ break.md" 'newline fixture'
   tar -xf "${root}/archive-${format}.tar" -C "${mirror_root}"
   python3 "${script}" "${fixture_repo}" "${commit}" "${vault_path}" "${source_root}" "${mirror_root}"
 
-  # Preparation may normalize bytes, but must preserve paths and entry types.
-  printf '%s\n' 'normalized synthetic content' >"${mirror_root}/public/space name.md"
-  printf '%s\n' 'normalized alternate Markdown' >"${mirror_root}/public/alternate.MARKDOWN"
+  # A supported note may gain only its path-derived permalink and lose one final LF.
+  printf '%s\n' '---' 'title: Supported' 'permalink: sot-fixtures/public/supported' '---' '' 'Supported body' \
+    >"${mirror_root}/public/supported.md"
+  python3 - "${mirror_root}/public/supported.md" <<'PY'
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+path.write_bytes(path.read_bytes().rstrip(b'\n'))
+PY
   python3 "${script}" "${fixture_repo}" "${commit}" "${vault_path}" "${source_root}" "${mirror_root}" --prepared-shape
   # Prepared Markdown bytes may differ, but cannot exceed the configured read limits.
   python3 - "${mirror_root}/public/alternate.MARKDOWN" <<'PY'
@@ -88,8 +99,8 @@ Path(sys.argv[1]).write_bytes(b'x' * 65)
 PY
   expect_failure python3 "${script}" "${fixture_repo}" "${commit}" "${vault_path}" "${source_root}" "${mirror_root}" \
     --prepared-shape --max-file-bytes 64
-  rg -F 'extracted public file exceeds the per-file byte limit' "${root}/failure.out" >/dev/null
-  printf '%s\n' 'normalized alternate Markdown' >"${mirror_root}/public/alternate.MARKDOWN"
+  rg -F 'prepared Markdown exceeds the per-file byte limit' "${root}/failure.out" >/dev/null
+  cp "${source_root}/public/alternate.MARKDOWN" "${mirror_root}/public/alternate.MARKDOWN"
   python3 - "${script}" "${root}" <<'PY'
 import importlib.util
 import os
@@ -102,15 +113,18 @@ spec = importlib.util.spec_from_file_location('archive_check', sys.argv[1])
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 directory = Path(sys.argv[2]) / 'markdown-read-test'
-directory.mkdir(exist_ok=True)
-first = directory / 'a.md'
-second = directory / 'b.MARKDOWN'
-first.write_bytes(b'first')
-second.write_bytes(b'second')
-shape = {(b'a.md', b'file'), (b'b.MARKDOWN', b'file')}
+source = directory / 'source'
+mirror = directory / 'mirror'
+(source / 'public').mkdir(parents=True, exist_ok=True)
+(mirror / 'public').mkdir(parents=True, exist_ok=True)
+first = source / 'public' / 'a.md'
+prepared = mirror / 'public' / 'a.md'
+first.write_bytes(b'---\ntitle: A\n---\n\nBody')
+prepared.write_bytes(first.read_bytes())
+shape = {(b'public/a.md', b'file')}
 limits = {'total_bytes': 0, 'max_total_bytes': 10, 'max_file_bytes': 100}
 try:
-    module.read_prepared_markdown(directory, shape, limits, time.monotonic() + 10)
+    module.read_prepared_markdown(source, mirror, shape, limits, time.monotonic() + 10, 100)
     raise AssertionError('aggregate Markdown limit was not enforced')
 except module.VerificationError as error:
     assert 'total byte limit' in str(error), error
@@ -127,7 +141,7 @@ def mutate_then_read(fd, size):
 limits = {'total_bytes': 0, 'max_total_bytes': 100, 'max_file_bytes': 100}
 with patch.object(module.os, 'read', side_effect=mutate_then_read):
     try:
-        module.read_prepared_markdown(directory, {(b'a.md', b'file')}, limits, time.monotonic() + 10)
+        module.read_prepared_markdown(source, mirror, shape, limits, time.monotonic() + 10, 100)
         raise AssertionError('changed Markdown was not rejected')
     except module.VerificationError as error:
         assert 'changed' in str(error), error
@@ -155,7 +169,7 @@ PY
   )
   expect_failure python3 "${script}" "${fixture_repo}" "${commit}" "${vault_path}" "${source_root}" "${mirror_root}" \
     --prepared-shape --max-total-bytes "${source_total_bytes}"
-  rg -F 'prepared assets exceed the total byte limit' "${root}/failure.out" >/dev/null
+  rg -F 'total byte limit' "${root}/failure.out" >/dev/null
   source_path_bytes=$(
     python3 - "${source_root}" <<'PY'
 import os

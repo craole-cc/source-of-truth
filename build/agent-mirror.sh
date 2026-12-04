@@ -128,6 +128,13 @@ esac
   printf 'Error: Basic Memory executable not found or not executable: %s\n' "${bm_arg}" >&2
   exit 127
 }
+if [ "${public_only}" = true ]; then
+  if ! python3 -c 'import ruamel.yaml; raise SystemExit(ruamel.yaml.__version__ != "0.19.1")' >/dev/null 2>&1; then
+    printf '%s\n' 'Error: public-only Markdown verification needs ruamel.yaml 0.19.1 from the flake Python environment.' >&2
+    printf '%s\n' 'Run this helper with: nix develop -c sh build/agent-mirror.sh --public-only ...' >&2
+    exit 127
+  fi
+fi
 bwrap=$(command -v bwrap 2>/dev/null || true)
 [ -n "${bwrap}" ] && [ -x "${bwrap}" ] || {
   printf 'Error: bubblewrap (bwrap) is required for a kernel read-only serving view.\n' >&2

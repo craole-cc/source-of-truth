@@ -154,7 +154,14 @@ chmod 0700 "${fake_bin}/git" "${fake_bin}/bwrap" "${fake_bin}/basic-memory"
 write_entry() {
   path=$1
   marker=$2
-  printf '%s\n' "${marker}" >"${path}"
+  case ${path} in
+  *.md | *.MARKDOWN)
+    name=$(basename -- "${path%.*}")
+    slug=$(printf '%s' "${name}" | tr '[:upper:] ' '[:lower:]-' | tr -cd 'a-z0-9-')
+    printf '%s\n' '---' "permalink: synthetic/${slug}" '---' '' "${marker}" >"${path}"
+    ;;
+  *) printf '%s\n' "${marker}" >"${path}" ;;
+  esac
 }
 
 count_files() {
@@ -266,7 +273,7 @@ git -C "${fixture}" reset --hard "${original_commit}" >/dev/null
 git -C "${fixture}" replace "${original_commit}" "${replacement_commit}"
 run_mirror public "${root}/output-public-replace-ref"
 rg -F "Source commit: ${original_commit}" "${root}/output" >/dev/null
-write_entry "${root}/expected-public-canary" "SOT_PUBLIC_CANARY \$Format:%H\$"
+printf '%s\n' '---' 'permalink: synthetic/public-canary' '---' '' "SOT_PUBLIC_CANARY \$Format:%H\$" >"${root}/expected-public-canary"
 cmp "${root}/expected-public-canary" "${source_library}/public/public canary.md"
 cmp "${root}/expected-public-canary" "${mirror_library}/public/public canary.md"
 git -C "${fixture}" replace -d "${original_commit}" >/dev/null

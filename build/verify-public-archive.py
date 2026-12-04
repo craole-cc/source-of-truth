@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import os
 import selectors
 import stat
@@ -21,6 +22,7 @@ DEFAULT_MAX_FILE_BYTES = 256 * 1024 * 1024
 DEFAULT_MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024
 DEFAULT_MAX_SHAPE_PATH_BYTES = 64 * 1024 * 1024
 DEFAULT_TIMEOUT_SECONDS = 120.0
+DEFAULT_MAX_MARKDOWN_CONTRACT_BYTES = 16 * 1024 * 1024
 MAX_PATH_BYTES = 32 * 1024
 MAX_DEPTH = 128
 
@@ -374,26 +376,99 @@ def verify_prepared_assets(
 
 
 def read_prepared_markdown(
-    mirror_root: Path, shape: set[tuple[bytes, bytes]], limits: dict[str, int], deadline: float
+    source_root: Path,
+    mirror_root: Path,
+    shape: set[tuple[bytes, bytes]],
+    limits: dict[str, int],
+    deadline: float,
+    max_markdown_bytes: int,
 ) -> int:
-    """Bound prepared Markdown reads without claiming equivalence to the source."""
-    root_fd = open_directory(mirror_root)
+    """Compare stable bounded source/prepared Markdown and check snapshot permalinks."""
+    module_path = Path(__file__).with_name("public-mirror-content-contract.py")
+    spec = importlib.util.spec_from_file_location("public_mirror_content_contract", module_path)
+    if spec is None or spec.loader is None:
+        fail("could not load the prepared Markdown contract")
+    contract = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = contract
+    try:
+        spec.loader.exec_module(contract)
+    except ImportError as error:
+        fail(f"prepared Markdown contract dependency is unavailable: {error}")
+
+    source_fd = open_directory(source_root)
+    mirror_fd = open_directory(mirror_root)
     count = 0
+    owners: dict[str, str] = {}
     try:
         for path, kind in sorted(shape):
             remaining(deadline)
             if kind != b"file" or not path.lower().endswith((b".md", b".markdown")):
                 continue
-            fd, metadata = open_relative_file(root_fd, relative_components(path))
+            source_file, source_metadata = open_relative_file(source_fd, relative_components(path))
             try:
-                # Reuse the bounded read and stability check; the digest is deliberately not compared.
-                hash_file(fd, metadata, "sha256", limits, deadline)
+                mirror_file, mirror_metadata = open_relative_file(mirror_fd, relative_components(path))
+                try:
+                    source_raw = read_stable_file(
+                        source_file, source_metadata, "source Markdown", limits, deadline, max_markdown_bytes
+                    )
+                    prepared_raw = read_stable_file(
+                        mirror_file, mirror_metadata, "prepared Markdown", limits, deadline, max_markdown_bytes
+                    )
+                finally:
+                    os.close(mirror_file)
             finally:
-                os.close(fd)
+                os.close(source_file)
+            relative_path = os.fsdecode(path)
+            try:
+                contract.compare_markdown(source_raw, prepared_raw, relative_path)
+                contract.register_permalink(owners, relative_path, source_raw)
+            except contract.ContractError as error:
+                fail(str(error))
+            remaining(deadline)
             count += 1
     finally:
-        os.close(root_fd)
+        os.close(mirror_fd)
+        os.close(source_fd)
     return count
+
+
+def read_stable_file(
+    fd: int,
+    metadata: os.stat_result,
+    label: str,
+    limits: dict[str, int],
+    deadline: float,
+    max_bytes: int,
+) -> bytes:
+    size = metadata.st_size
+    if size < 0 or size > limits["max_file_bytes"]:
+        fail(f"{label} exceeds the per-file byte limit")
+    if size > max_bytes:
+        fail(f"{label} exceeds the Markdown contract byte limit")
+    limits["total_bytes"] += size
+    if limits["total_bytes"] > limits["max_total_bytes"]:
+        fail(f"{label} trees exceed the total byte limit")
+
+    data = bytearray()
+    while True:
+        remaining(deadline)
+        chunk = os.read(fd, CHUNK_BYTES)
+        if not chunk:
+            break
+        data.extend(chunk)
+        if len(data) > size or len(data) > max_bytes:
+            fail(f"{label} changed or exceeded its byte limit while reading")
+    final = os.fstat(fd)
+    if (
+        len(data) != size
+        or final.st_dev != metadata.st_dev
+        or final.st_ino != metadata.st_ino
+        or final.st_size != metadata.st_size
+        or final.st_mtime_ns != metadata.st_mtime_ns
+        or final.st_ctime_ns != metadata.st_ctime_ns
+    ):
+        fail(f"{label} changed while being verified")
+    return bytes(data)
 
 
 def verify_root(
@@ -487,6 +562,7 @@ def verify_root(
 
 def run(args: argparse.Namespace) -> None:
     if (args.max_entries < 1 or args.max_file_bytes < 1 or args.max_total_bytes < 1
+            or args.max_markdown_contract_bytes < 1
             or args.max_shape_path_bytes < 1 or args.timeout_seconds <= 0):
         fail("verification limits must be positive")
     if not Path(args.source_root).is_absolute() or not Path(args.mirror_root).is_absolute():
@@ -518,8 +594,11 @@ def run(args: argparse.Namespace) -> None:
         if source_shape != mirror_shape:
             fail("prepared mirror paths and entry types differ from the pristine source")
         assets = verify_prepared_assets(Path(args.source_root), Path(args.mirror_root), source_shape, limits, deadline)
-        markdown = read_prepared_markdown(Path(args.mirror_root), source_shape, limits, deadline)
-        print(f"verified prepared mirror shape and {assets} non-Markdown files against {source_files} pinned public files; bounded {markdown} Markdown reads without content comparison")
+        markdown = read_prepared_markdown(
+            Path(args.source_root), Path(args.mirror_root), source_shape, limits, deadline,
+            min(args.max_markdown_contract_bytes, args.max_file_bytes),
+        )
+        print(f"verified prepared mirror shape, {assets} non-Markdown files, and {markdown} Markdown contents against {source_files} pinned public files")
         return
     mirror_files, mirror_entries = verify_root(
         Path(args.mirror_root), repository, args.commit, args.vault_path, object_format, limits, deadline
@@ -544,6 +623,7 @@ def main() -> int:
     parser.add_argument("--max-file-bytes", type=int, default=DEFAULT_MAX_FILE_BYTES)
     parser.add_argument("--max-total-bytes", type=int, default=DEFAULT_MAX_TOTAL_BYTES)
     parser.add_argument("--max-shape-path-bytes", type=int, default=DEFAULT_MAX_SHAPE_PATH_BYTES)
+    parser.add_argument("--max-markdown-contract-bytes", type=int, default=DEFAULT_MAX_MARKDOWN_CONTRACT_BYTES)
     parser.add_argument("--timeout-seconds", type=float, default=DEFAULT_TIMEOUT_SECONDS)
     args = parser.parse_args()
     try:

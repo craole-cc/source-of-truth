@@ -218,10 +218,11 @@ path to `serve-mcp.sh`. Configure that absolute path as your client's stdio comm
 launcher selects the `sot-fixtures` project, hides the checkout, mounts the mirror read-only, and disables networking
 for the Basic Memory process. The database, configuration, homes, caches, and temporary files live outside the mirror.
 
-For a bounded public-only snapshot, pass `--public-only` before the existing arguments:
+For a bounded public-only snapshot, pass `--public-only` before the existing arguments and run it inside the
+repository's Nix development environment. This supplies the pinned `ruamel.yaml` dependency used by Markdown checks:
 
 ```sh
-sh build/agent-mirror.sh --public-only /path/to/private/state /path/to/basic-memory /path/to/fastembed-cache
+nix develop -c sh build/agent-mirror.sh --public-only /path/to/private/state /path/to/basic-memory /path/to/fastembed-cache
 ```
 
 This archives only committed entries beneath the selected vault's `public/` directory, preserving that `public/` prefix
@@ -242,13 +243,14 @@ original objects. This blob verification has limits for time, path depth, entry 
 writable Basic Memory preparation and before building the serving index, public-only mode verifies the pristine source
 against the pinned Git blobs again and checks that source and mirror have the same paths and entry types, without
 symlinks, hard links, or non-regular entries. It also compares prepared non-Markdown files byte for byte against the
-source, subject to per-file and total byte limits. Files ending in `.md` or `.markdown`, case-insensitively, are read
-under the same byte limits and checked for changes during the read, but are not content-compared. The shape comparison
-limits time, path depth, entry count, and combined path bytes; it does not
-establish that Markdown normalization changed only permalinks. These are point-in-time checks, not immutable storage:
-another process with the same user access could
-change Git objects or either extracted tree after verification. Read-only permissions guard against accidental writes;
-they do not isolate the tree from the owning user or root.
+source, subject to per-file and total byte limits. Markdown files are read through descriptor-relative file handles,
+with a 16 MiB parser limit per file, the shared total-byte budget, and the same deadline. The verifier checks typed
+frontmatter, the generated permalink, the supported CRLF-to-LF and final-LF changes, and collisions in its
+source-derived permalink map. This does not establish Basic Memory index uniqueness. The six sample templates with
+placeholder YAML must remain byte-identical; changed templates fail. Unsupported or unclassifiable Markdown fails before
+the serving index is built. These are point-in-time checks, not immutable storage: another process with the same user
+access could change Git objects or either extracted tree after verification. Read-only permissions guard against
+accidental writes; they do not isolate the tree from the owning user or root.
 
 This is a standalone Basic Memory workflow only. It does not configure or constrain the app-managed broker, and it is
 not an identity boundary: the same host user can still read the source vault and any supplied cache seed directly.

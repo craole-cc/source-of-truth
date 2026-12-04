@@ -1,43 +1,37 @@
 # Public Mirror Content Contract
 
-Status: experimental, not enforced. The public-only helper still does not compare prepared Markdown content. Do not
-use this candidate as evidence that a prepared mirror preserves Markdown contents.
+Status: enforced by `build/verify-public-archive.py --prepared-shape`. Run the public-only helper inside the declared
+Nix environment so its `python3` has the pinned `ruamel.yaml` parser: `nix develop -c sh build/agent-mirror.sh
+--public-only ...`. The helper checks the parser dependency before starting Basic Memory and fails closed if it is
+missing. Run the synthetic suite with `nix develop -c sh tests/public-mirror-content-contract.sh`.
 
-The unintegrated candidate is `build/public-mirror-content-contract.py`; run its synthetic tests with
-`nix develop -c sh tests/public-mirror-content-contract.sh`. The locked nixpkgs environment provides ruamel.yaml
-0.19.1. It rejects YAML aliases, anchors, tags, directives, document markers and every `#` in frontmatter, including
-literal hashes. It rejects duplicate keys, unsupported types and oversized, overly deep or overly complex frontmatter.
-It compares typed values, checks a proposed restricted permalink grammar and detects collisions across classified source
-notes. Its newline and permalink rules are hypotheses, not evidence of Basic Memory compatibility. Its APIs do not
-yet implement the existing verifier's descriptor-backed stable reads, shared byte budget or deadline. Missing parser
-dependencies fail at import. Do not connect it to the mirror helper until those gaps and the checks below are resolved.
-The per-file comparison and snapshot collision check are separate experimental functions; calling either alone does not
-verify a snapshot. The candidate has no standalone verification command.
+The contract compares Markdown while the verifier opens each file relative to its pinned directory descriptor, rejects
+symlinks and hard links, checks the file identity and timestamps before and after reading, enforces a 16 MiB parser
+limit, shares the existing total-byte budget, and checks the overall deadline before and after parsing. The deadline
+does not interrupt a parser already running. It rejects duplicate YAML keys, aliases,
+anchors, tags, directives, document markers, comments, unsupported types, non-string mapping keys, and excessive YAML
+depth or node counts. Typed frontmatter values must remain unchanged; only the exact generated permalink may be added.
+Body comparison permits source CRLF to prepared LF and removal of one final LF. Other whitespace changes fail.
 
-The synthetic suite audits the 25 public sample Markdown files: 19 parse within the candidate's source subset; the six
-`_templates/` paths are outside its permalink grammar and their placeholder frontmatter fails parsing. This audit does
-not compare prepared output or exercise arbitrary external entries and skill bundles. A disposable Basic Memory helper
-attempt timed out after 120 seconds without captured output; it did not establish writer compatibility. Terra reviewed
-the candidate independently; anchor, directive and collision-fixture issues were corrected. The next implementer
-must verify actual prepared files and the supported Basic Memory version before proposing integration.
+Every Markdown entry must have a classifiable source permalink, either explicit or derived from the constrained path
+grammar. The verifier rejects duplicate generated and explicit values in its source-derived permalink map. This does not
+establish Basic Memory index uniqueness. For source files under `public/_templates/`, the verifier maps a constrained
+`_templates/<slug>.md` path to `templates/<slug>`; actual index collision behavior remains unverified. The six
+repository templates contain placeholder YAML and were byte-for-byte unchanged by the recorded preparation, so exact
+equality is accepted; any changed template fails. Placeholder-aware parsing exists only to classify those source
+template permalinks. Valid external template frontmatter and explicit permalinks are parsed and included in collision
+checks; unclassifiable templates fail closed.
 
-On 2026-12-04, a later trial outside the restricted sandbox used Basic Memory 1.0.0 and the public-only helper with a
-disposable Git copy of the committed public sample. Preparation and serving each indexed 25 notes with zero failures.
-Per-file candidate comparison accepted 19 prepared notes; the six templates failed parsing on placeholder frontmatter.
-A separate run showed those six prepared templates were byte-for-byte unchanged. This does not establish that they are
-excluded from the index or that their permalinks cannot collide. Both temporary vaults and generated state were removed.
-The helper did not run the candidate: whole-snapshot collision handling, bounded integration and standalone dependency
-provisioning remain open.
+On 2026-12-04, Basic Memory 1.0.0 prepared the 25-file public sample: 19 notes received the observed permalink/body
+normalizations and six templates stayed byte-identical. Synthetic tests cover accepted normalization, changed-template
+rejection, explicit/generated and template permalink collisions, malformed YAML, size limits, and file mutation during
+reads. This verifies content at comparison time; it does not prove indexing correctness or protect against later writes.
 
 ## Candidate Acceptance Boundary
 
-The verifier should fail before serving-index preparation unless every Markdown file meets a documented contract.
-The smallest safe starting point is byte equality with the pinned source, using the existing bounded, stable file
-reads and shape checks. Byte equality proves only equality at verification time; it does not prove uniqueness of
-permalinks, correct indexing, or protection from later mutation. It would reject normal preparations: all 25 tracked
-public sample-vault Markdown files lack an explicit `permalink` line, and Basic Memory added one in the recorded
-samples.
-Do not enable this restriction as the only accepted case without resolving that compatibility loss.
+The verifier fails before serving-index preparation when a Markdown document falls outside the supported subset.
+Byte-identical files are accepted as unchanged, then still classified for snapshot permalink collisions. Equality proves
+only that bytes matched at verification time; it does not prove indexing correctness or prevent later mutation.
 
 For changed files, a candidate extension must require all of the following, and reject anything outside the supported
 subset rather than guess:
@@ -52,15 +46,15 @@ subset rather than guess:
    sufficient. Semantic equality alone discards comments and other YAML syntax that could carry unverified text. The
    contract must also constrain the prepared serialization or reject such syntax. A parser must be available in both
    the declared environment and the standalone helper runtime.
-3. Body comparison permits only individually specified transformations. CRLF to LF and removal of a single final LF
-   are candidates, subject to fixtures demonstrating no change to Markdown meaning. Leading whitespace, trailing
+3. Body comparison permits only individually specified transformations. Source CRLF to prepared LF and removal of a
+   single final LF are supported. Leading whitespace, trailing
    spaces, extra blank lines, and other body changes remain significant. In particular, never use `strip()` to decide
    equivalence. Define the blank line after the closing fence separately from the body and test the writer's separator
    before allowing any change to it.
-4. The expected permalink is derived from a documented, version-bound path subset. An initial candidate is lowercase
+4. The expected permalink is derived from a documented, version-bound path subset. It uses lowercase
    ASCII alphanumeric components separated by single hyphens and an exact `.md` suffix, with the `sot-fixtures` project
-   prefix under the current helper's defaults. Verify that proposal with the actual helper. The sample `_templates/`
-   path is outside this grammar. Compare all generated and explicit
+   prefix under the current helper's defaults. The constrained `_templates/` component maps to `templates` as observed
+   with Basic Memory 1.0.0. Compare all generated and explicit
    permalinks across the complete snapshot, including unchanged notes. Reject collisions and ambiguous paths rather
    than accepting a generated suffix. If any note cannot be classified, fail the uniqueness check. An explicit
    permalink can collide with a generated one. Case, Unicode,
@@ -69,10 +63,9 @@ subset rather than guess:
    allocating or recursively traversing data. Tests must include malformed and adversarial inputs and changed files
    during reads. The result remains a point-in-time check.
 
-This is a proposed contract, not a specification of every Basic Memory transformation. The implementer must verify
-the selected Basic Memory version and the actual helper invocation with synthetic fixtures before enabling it. Test
-the sample vault's entry shapes and skill bundles as well as external-vault cases. Report unsupported cases as such;
-do not change canonical vault entries to make the verifier pass.
+This is a narrow contract, not a specification of every Basic Memory transformation. The next implementer should add
+fixtures before extending accepted normalization or path rules. Do not change canonical vault entries to make the
+verifier pass.
 
 ## Synthetic Probe Results
 

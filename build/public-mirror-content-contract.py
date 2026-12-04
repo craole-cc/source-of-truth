@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Candidate strict parser and comparator for prepared public Markdown notes.
-
-This module is deliberately not called by the public mirror helper. Its accepted
-subset is experimental until verified against the supported Basic Memory writer.
-"""
+"""Strict parser and comparator for prepared public Markdown notes."""
 
 from __future__ import annotations
 
@@ -137,7 +133,7 @@ def parse_frontmatter(source: str) -> dict[str, Any]:
     return value
 
 
-def parse_markdown(raw: bytes) -> MarkdownDocument:
+def parse_markdown(raw: bytes, *, allow_template_placeholders: bool = False) -> MarkdownDocument:
     decoder = codecs.getincrementaldecoder("utf-8")("strict")
     try:
         for offset in range(0, len(raw), 64 * 1024):
@@ -187,6 +183,16 @@ def parse_markdown(raw: bytes) -> MarkdownDocument:
         fail("frontmatter opening fence has no line ending")
     frontmatter_source = b"".join(front_lines).decode("utf-8", "strict")
     frontmatter_source = frontmatter_source.replace("\r\n", "\n")
+    if allow_template_placeholders:
+        if "{{" in frontmatter_source and "permalink" in frontmatter_source.lower():
+            fail("template permalinks containing placeholders are unsupported")
+        if "{{" in frontmatter_source and "\\" in frontmatter_source:
+            fail("escaped template YAML with placeholders is unsupported")
+        frontmatter_source = re.sub(
+            r"\{\{(date|timestamp|title)\}\}", r"templateplaceholder\1", frontmatter_source
+        )
+        if "{{" in frontmatter_source or "}}" in frontmatter_source:
+            fail("template contains an unsupported placeholder")
     frontmatter = parse_frontmatter(frontmatter_source)
 
     close_ending = _line_ending(closing_line)
@@ -207,11 +213,11 @@ def expected_permalink(relative_path: str) -> str:
         fail(f"Markdown path is outside permalink grammar: {relative_path}")
     stem = relative_path[:-3]
     components = stem.split("/")
+    if len(components) > 1 and components[1] == "_templates":
+        components[1] = "templates"
     if any(not PATH_COMPONENT.fullmatch(component) for component in components):
         fail(f"Markdown path is outside permalink grammar: {relative_path}")
-    if components[0] == "_templates":
-        fail(f"template Markdown is outside permalink grammar: {relative_path}")
-    return PROJECT_PREFIX + relative_path[:-3]
+    return PROJECT_PREFIX + "/".join(components)
 
 
 def _typed_equal(left: Any, right: Any) -> bool:
@@ -229,21 +235,25 @@ def _typed_equal(left: Any, right: Any) -> bool:
 
 
 def _same_body(source: bytes, prepared: bytes) -> bool:
+    # The observed writer normalizes CRLF to LF. Do not accept the reverse.
     source = source.replace(b"\r\n", b"\n")
-    prepared = prepared.replace(b"\r\n", b"\n")
     if prepared == source:
         return True
     return source.endswith(b"\n") and prepared == source[:-1]
 
 
 def compare_markdown(source_raw: bytes, prepared_raw: bytes, relative_path: str) -> None:
+    if source_raw == prepared_raw:
+        return
+    if relative_path.startswith("public/_templates/"):
+        fail(f"changed template Markdown is unsupported: {relative_path}")
     source = parse_markdown(source_raw)
     prepared = parse_markdown(prepared_raw)
     if source.frontmatter is None or prepared.frontmatter is None:
         if source_raw != prepared_raw:
             fail(f"changed Markdown without frontmatter is unsupported: {relative_path}")
         return
-    if source.separator.replace(b"\r\n", b"\n") != prepared.separator.replace(b"\r\n", b"\n"):
+    if source.separator.replace(b"\r\n", b"\n") != prepared.separator:
         fail(f"frontmatter/body separator changed: {relative_path}")
     if not _same_body(source.body, prepared.body):
         fail(f"Markdown body changed outside the supported line-ending/final-LF rules: {relative_path}")
@@ -261,23 +271,27 @@ def compare_markdown(source_raw: bytes, prepared_raw: bytes, relative_path: str)
         fail(f"prepared frontmatter did not preserve typed values and add only {expected!r}: {relative_path}")
 
 
-def snapshot_permalink_map(source_paths: list[str], source_docs: dict[str, MarkdownDocument]) -> dict[str, str]:
-    """Classify all Markdown paths and reject collisions across a snapshot."""
-    owners: dict[str, str] = {}
-    for relative_path in sorted(source_paths):
-        expected = expected_permalink(relative_path)
-        source_doc = source_docs[relative_path]
-        frontmatter = source_doc.frontmatter
-        if frontmatter is None:
-            fail(f"cannot classify permalink without source frontmatter: {relative_path}")
-        permalink = frontmatter.get("permalink", expected)
-        if type(permalink) is not str or not permalink:
-            fail(f"permalink is not a non-empty string: {relative_path}")
-        previous = owners.get(permalink)
-        if previous is not None and previous != relative_path:
-            fail(f"permalink collision {permalink!r}: {previous} and {relative_path}")
-        owners[permalink] = relative_path
-    return owners
+def source_permalink(relative_path: str, source_raw: bytes) -> str:
+    """Classify explicit or path-generated source permalinks."""
+    is_template = relative_path.startswith("public/_templates/")
+    document = parse_markdown(source_raw, allow_template_placeholders=is_template)
+    frontmatter = document.frontmatter
+    if frontmatter is not None and "permalink" in frontmatter:
+        permalink = frontmatter["permalink"]
+        if type(permalink) is not str or not permalink or re.search(
+            r"(?m)^\s*permalink\s*:[^\r\n]*\{\{", source_raw.decode("utf-8", "replace")
+        ):
+            fail(f"permalink is not a classifiable non-empty string: {relative_path}")
+        return permalink
+    return expected_permalink(relative_path)
+
+
+def register_permalink(owners: dict[str, str], relative_path: str, source_raw: bytes) -> None:
+    permalink = source_permalink(relative_path, source_raw)
+    previous = owners.get(permalink)
+    if previous is not None and previous != relative_path:
+        fail(f"permalink collision {permalink!r}: {previous} and {relative_path}")
+    owners[permalink] = relative_path
 
 
 def audit_sample_vault(root: Path) -> tuple[int, list[str], list[str]]:
