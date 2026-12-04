@@ -189,6 +189,19 @@ index also indexed one note with zero failures. The temporary vault, caches, and
 compatibility for that fixture only. The helper's read-only host-root bind and repository masks do not establish
 host-secret or agent identity isolation.
 
+### Basic Memory Normalization Samples
+
+On 2026-12-04, a separate run of the public-only helper used Basic Memory 1.0.0 against five synthetic Markdown files
+in a temporary external Git vault. The run used a cleared environment, empty temporary home, and fresh cache; no
+credentials were passed. The path/type check passed. The fixture and its state were removed.
+
+For the three files without a permalink but with frontmatter, Basic Memory added a generated permalink and removed the
+final body newline. A CRLF file was rewritten with LF line endings, and inline nested YAML was formatted as block YAML.
+A file with an existing custom permalink remained byte-for-byte unchanged. A file without frontmatter gained a
+permalink, a filename-derived title, and `type: note`, and its final body newline was removed. These observations
+cover only this fixture and Basic Memory version; they do not define all permitted normalization or verify semantic
+equivalence. The helper's host-root bind does not establish host-secret isolation.
+
 ### Basic Memory Runtime Namespace Probe
 
 On 2026-12-04, a disposable probe on this NixOS host launched installed Basic Memory 1.0.0 with a filesystem view
