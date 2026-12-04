@@ -27,7 +27,13 @@ const MAX_BUNDLE_DEPTH: usize = 16;
 const MAX_MATERIALIZER_MANIFEST_BYTES: usize = 4_000_000;
 const MAX_SKILL_MATERIALIZATION_TIME: Duration = Duration::from_secs(60);
 
-pub(super) fn select_summaries(vault_root: &Path, selector: &Path, snapshot_commit: &str) -> StdResult<Value, String> {
+pub(super) fn select_summaries(
+  vault_root: &Path,
+  selector: &Path,
+  snapshot_commit: &str,
+  skill_id: Option<&str>,
+  skill_path: Option<&str>,
+) -> StdResult<Value, String> {
   let mut command = Command::new("python3");
   command
     .arg("-I")
@@ -37,6 +43,13 @@ pub(super) fn select_summaries(vault_root: &Path, selector: &Path, snapshot_comm
     .arg(vault_root.as_os_str())
     .stdout(Stdio::piped())
     .stderr(Stdio::null());
+
+  if let Some(skill_id) = skill_id {
+    command.arg("--id").arg(skill_id);
+  }
+  if let Some(skill_path) = skill_path {
+    command.arg("--path").arg(skill_path);
+  }
 
   let mut child = command
     .spawn()

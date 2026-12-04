@@ -146,16 +146,22 @@ and trusted legacy project map by absolute paths under the SOT checkout; the des
 future packaged app must include these resources. Ordinary `bm_search` results and non-exact reads remain unpinned and
 can span refreshes.
 
-`sot_skills_select` takes no arguments and returns bounded summaries for active skills under `public/skills/` only.
-Its results include the snapshot commit; pass that value to `bm_read` with `exact_source: true` to fetch a returned
-skill's original Markdown. The selector omits skill bodies and companion references. It scans a bounded tree, rejects
-malformed active metadata and known secret-like values in titles and descriptions, returns at most 50 entries, and
-fails closed if the summary response exceeds its byte limit. Draft and deprecated skills are not listed. The endpoint
-does not offer internal or private skill access and does not accept a caller-selected visibility. The broker still runs
-under the owning user's identity: existing `bm_search` and ordinary `bm_read` keep their full-vault owner boundary.
-Per-agent identity and visibility authorization remain future work; this public-only endpoint does not establish that
-boundary for the other tools. Skill reads return source only and do not resolve or inject the skill's named secrets;
-see [Skill Secret Handoff](skills.md) for the current boundary and future runtime requirements.
+`sot_skills_select` accepts no arguments to list, or an optional exact `id` to select one active standalone skill under
+`public/skills/`. Its results include the snapshot commit; pass that value to `bm_read` with `exact_source: true` to
+fetch a returned skill's original Markdown. The selector omits skill bodies and companion references. Both listing and
+filtered selection scan bounded top-level standalone entries and validate their delivery metadata before returning.
+Malformed active entries fail closed; inactive entries skip active-only validation and bundle directories are not
+scanned. Filtered selection fails on duplicate matching active IDs; listing retains its existing duplicate behavior.
+Listing returns at most 50 entries and fails closed if its summary response exceeds its byte limit. Exact-ID selection
+can return one result when the tree has more than 50 active skills. An exact-source read validates the same full tree
+while selecting by the returned relative path, so it remains bounded when the tree has more than 50 active skills and
+rejects duplicate IDs matching the selected path. Draft and deprecated skills are not listed or readable through
+exact-source mode. The endpoint does not offer internal or private skill access and does not accept a caller-selected
+visibility. The broker still runs under the owning user's identity: existing `bm_search` and ordinary `bm_read` keep
+their full-vault owner boundary. Per-agent identity and visibility authorization remain future work; this public-only
+endpoint does not establish that boundary for the other tools. Skill reads return source only and do not resolve or
+inject the skill's named secrets; see [Skill Secret Handoff](skills.md) for the current boundary and future runtime
+requirements.
 
 The always-on rules budget check resolves the selected vault with the same configuration as vault validation, sums the
 UTF-8 source bytes and `o200k_base` tokens of every rule whose frontmatter says `always: true`, and fails above 2,048

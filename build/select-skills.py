@@ -430,8 +430,30 @@ def encode_publications(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
 
-def select_skills(vault_root: Path, include_record: bool = False) -> list[dict[str, object]]:
+def select_skills(
+    vault_root: Path,
+    include_record: bool = False,
+    skill_id: str | None = None,
+    skill_path: str | None = None,
+) -> list[dict[str, object]]:
     """Return active public skill summaries only, failing closed on malformed entries."""
+    if skill_id is not None and skill_path is not None:
+        raise SkillError("skill id and path filters cannot be combined")
+    if skill_id is not None and (
+        len(skill_id.encode("utf-8")) > MAX_ID_BYTES
+        or not re.fullmatch(r"skill-[a-z0-9]+(?:-[a-z0-9]+)*", skill_id)
+    ):
+        raise SkillError("skill id must be a bounded lowercase skill identifier")
+    if skill_path is not None:
+        prefix = "public/skills/"
+        name = skill_path.removeprefix(prefix)
+        if (
+            not skill_path.startswith(prefix)
+            or not name.endswith(".md")
+            or "/" in name
+            or name in {".md", "..md"}
+        ):
+            raise SkillError("skill path must name a standalone public skill")
     if vault_root.is_symlink():
         raise SkillError("vault root must not be a symlink")
     vault = vault_root.resolve(strict=True)
@@ -467,16 +489,25 @@ def select_skills(vault_root: Path, include_record: bool = False) -> list[dict[s
         paths.append(path)
 
     results: list[dict[str, str]] = []
+    id_counts: dict[str, int] = {}
     for path in sorted(paths):
         metadata, lists, raw_values = fields(path)
         selected = validate_active_skill(path, metadata, lists, raw_values, vault)
         if selected is None:
+            continue
+        id_counts[selected["id"]] = id_counts.get(selected["id"], 0) + 1
+        if skill_id is not None and selected["id"] != skill_id:
+            continue
+        if skill_path is not None and selected["path"] != skill_path:
             continue
         if include_record:
             selected["source_record"] = source_record(metadata, lists, raw_values)
         results.append(selected)
         if len(results) > MAX_RESULTS:
             raise SkillError("more than 50 active public skills match; no partial list was returned")
+    target_id = skill_id if skill_id is not None else (results[0]["id"] if skill_path is not None and results else None)
+    if target_id is not None and id_counts.get(target_id, 0) > 1:
+        raise SkillError("multiple active public skills have the requested id")
     return results
 
 
@@ -484,9 +515,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--vault-root", type=Path, required=True, help="root containing visibility directories")
     parser.add_argument("--include-record", action="store_true", help="include the complete skill metadata for broker manifests")
+    parser.add_argument("--id", help="exact active public standalone skill ID")
+    parser.add_argument("--path", help="exact active public standalone skill path")
     arguments = parser.parse_args()
     try:
-        selected = select_skills(arguments.vault_root, arguments.include_record)
+        selected = select_skills(arguments.vault_root, arguments.include_record, arguments.id, arguments.path)
     except (OSError, UnicodeError, SkillError) as error:
         print(f"select-skills: {error}", file=sys.stderr)
         return 1

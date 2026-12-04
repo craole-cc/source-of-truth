@@ -51,6 +51,54 @@ def write_skill(
 
 
 class SkillSelectionTests(unittest.TestCase):
+    def test_unfiltered_listing_retains_duplicate_ids(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            write_skill(vault, "public", "alpha")
+            second = write_skill(vault, "public", "bravo")
+            second.write_text(second.read_text().replace("skill-bravo", "skill-alpha"))
+            self.assertEqual([item["id"] for item in SELECT_SKILLS.select_skills(vault)], ["skill-alpha", "skill-alpha"])
+            for kwargs in ({"skill_id": "skill-alpha"}, {"skill_path": "public/skills/alpha.md"}):
+                with self.subTest(kwargs=kwargs), self.assertRaisesRegex(SELECT_SKILLS.SkillError, "multiple active"):
+                    SELECT_SKILLS.select_skills(vault, **kwargs)
+
+    def test_exact_id_scans_all_entries_and_rejects_duplicate_matches(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            for index in range(55):
+                write_skill(vault, "public", f"item-{index:03}")
+            result = SELECT_SKILLS.select_skills(vault, skill_id="skill-item-002")
+            self.assertEqual([skill["id"] for skill in result], ["skill-item-002"])
+            by_path = SELECT_SKILLS.select_skills(vault, skill_path="public/skills/item-002.md")
+            self.assertEqual([skill["id"] for skill in by_path], ["skill-item-002"])
+            self.assertEqual(SELECT_SKILLS.select_skills(vault, skill_path="public/skills/missing.md"), [])
+            with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "more than 50"):
+                SELECT_SKILLS.select_skills(vault)
+            self.assertEqual(SELECT_SKILLS.select_skills(vault, skill_id="skill-absent"), [])
+            unrelated = vault / "public/skills/item-054.md"
+            unrelated.write_text(unrelated.read_text().replace("version: 1", "version: 0"))
+            with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "invalid version"):
+                SELECT_SKILLS.select_skills(vault, skill_id="skill-item-002")
+            unrelated.write_text(unrelated.read_text().replace("version: 0", "version: 1").replace("skill-item-054", "skill-item-002"))
+            with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "multiple active"):
+                SELECT_SKILLS.select_skills(vault, skill_id="skill-item-002")
+            with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "multiple active"):
+                SELECT_SKILLS.select_skills(vault, skill_path="public/skills/item-002.md")
+            with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "cannot be combined"):
+                SELECT_SKILLS.select_skills(vault, skill_id="skill-item-002", skill_path="public/skills/item-002.md")
+
+    def test_exact_id_rejects_invalid_identifiers_and_inactive_skills(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            write_skill(vault, "public", "draft", status="draft")
+            self.assertEqual(SELECT_SKILLS.select_skills(vault, skill_id="skill-draft"), [])
+            for invalid in ("", "skill-", "skill-X", "skill-a--b", "skill-a/../b", "skill-" + "a" * 257):
+                with self.subTest(invalid=invalid), self.assertRaises(SELECT_SKILLS.SkillError):
+                    SELECT_SKILLS.select_skills(vault, skill_id=invalid)
+            for invalid in ("public/skills/../private.md", "public/skills/nested/item.md", "public/skills/.md"):
+                with self.subTest(path=invalid), self.assertRaises(SELECT_SKILLS.SkillError):
+                    SELECT_SKILLS.select_skills(vault, skill_path=invalid)
+
     def test_returns_only_sorted_active_public_summaries(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             vault = Path(directory)

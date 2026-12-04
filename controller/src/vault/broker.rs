@@ -439,7 +439,7 @@ async fn dispatch_with_snapshot_context(
       {"name":"bm_search","description":"Search the read-only Source of Truth vault.","inputSchema":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
       {"name":"bm_read","description":"Read an entry from the read-only Source of Truth vault. Set exact_source=true to return original Markdown bytes from the active archive snapshot, with its commit and SHA-256.","inputSchema":{"type":"object","properties":{"identifier":{"type":"string"},"exact_source":{"type":"boolean","description":"Return exact UTF-8 source from the active archived snapshot for supported rule and public skill paths."},"expected_snapshot_commit":{"type":"string","description":"Reject the read if the active snapshot differs from the commit returned by a selection tool."}},"required":["identifier"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
       {"name":"sot_rules_select","description":"Select scoped rule summaries from the active read-only vault snapshot. Full rule text is read separately with bm_read exact_source=true and expected_snapshot_commit.","inputSchema":{"type":"object","properties":{"project":{"type":"string","description":"Explicit stable project slug from trusted task/workspace context; never inferred from paths."},"language":{"type":"string"},"path":{"type":"string","description":"Project-relative POSIX source path."},"task":{"type":"string"}},"required":["project"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
-      {"name":"sot_skills_select","description":"List active public skill summaries from the active read-only vault snapshot. Read a returned skill path separately with bm_read exact_source=true and expected_snapshot_commit.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}}
+      {"name":"sot_skills_select","description":"List active public standalone skill summaries, optionally matching an exact skill ID, from the active read-only vault snapshot. Read a returned path with bm_read exact_source=true and expected_snapshot_commit.","inputSchema":{"type":"object","properties":{"id":{"type":"string","maxLength":256,"pattern":"^skill-[a-z0-9]+(-[a-z0-9]+)*$"}},"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}}
     ]})),
     "tools/call" => {
       dispatch_tool_request(
@@ -672,13 +672,20 @@ fn call_exact_skill_source(
   if expected != snapshot.commit {
     return Err("The active snapshot changed after selection; select again.".into());
   }
-  let selector =
-    selector.ok_or_else(|| "Skill selection resources are unavailable in this app installation.".to_owned())?;
-  let selection = select_skill_summaries(&snapshot.source_root, selector, &snapshot.commit)?;
   let identifier = arguments
     .get("identifier")
     .and_then(Value::as_str)
     .ok_or_else(|| "exact_source requires an entry path from bm_search".to_owned())?;
+  super::snapshot::validate_vault_path(identifier)?;
+  let selector =
+    selector.ok_or_else(|| "Skill selection resources are unavailable in this app installation.".to_owned())?;
+  let selection = select_skill_summaries(
+    &snapshot.source_root,
+    selector,
+    &snapshot.commit,
+    None,
+    Some(identifier),
+  )?;
   let selected = selection
     .pointer("/structuredContent/skills")
     .and_then(Value::as_array)
@@ -810,16 +817,41 @@ fn call_skills_select(
   selector: Option<&Path>,
   arguments: Option<&Value>,
 ) -> StdResult<Value, String> {
-  if arguments.is_some_and(|value| value.as_object().is_none_or(|object| !object.is_empty())) {
-    return Err("sot_skills_select takes no arguments; visibility is fixed to public".into());
-  }
+  let invalid = || "sot_skills_select accepts only a valid exact id; visibility is fixed to public".to_owned();
+  let skill_id = if let Some(arguments) = arguments {
+    let object = arguments.as_object().ok_or_else(invalid)?;
+    if object.keys().any(|key| key != "id") {
+      return Err(invalid());
+    }
+    match object.get("id") {
+      None => None,
+      Some(value) => {
+        let id = value.as_str().ok_or_else(invalid)?;
+        let valid = id.len() <= 256
+          && id.strip_prefix("skill-").is_some_and(|suffix| {
+            suffix.split('-').all(|part| {
+              !part.is_empty()
+                && part
+                  .bytes()
+                  .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+            })
+          });
+        if !valid {
+          return Err(invalid());
+        }
+        Some(id)
+      }
+    }
+  } else {
+    None
+  };
   let _active = session
     .lock()
     .map_err(|_| "Vault MCP session lock poisoned".to_owned())?;
   let snapshot = context.resolve("The active snapshot has no pristine source tree for skill selection.")?;
   let selector =
     selector.ok_or_else(|| "Skill selection resources are unavailable in this app installation.".to_owned())?;
-  select_skill_summaries(&snapshot.source_root, selector, &snapshot.commit)
+  select_skill_summaries(&snapshot.source_root, selector, &snapshot.commit, skill_id, None)
 }
 
 fn is_rule_path(identifier: &str) -> bool {
@@ -1269,6 +1301,37 @@ for line in sys.stdin:
     assert!(!serialized_selection.contains("Private body must not appear"));
     assert!(!serialized_selection.contains("skill-hidden"));
     assert!(!serialized_selection.contains("companion"));
+
+    let filtered = dispatch_tool_call(
+      Value::from(2),
+      "sot_skills_select",
+      json!({"id":"skill-check-email"}),
+      Arc::clone(&session),
+      pointer.clone(),
+    )
+    .await;
+    assert_eq!(filtered.get("result"), selected.get("result"));
+    let absent = dispatch_tool_call(
+      Value::from(3),
+      "sot_skills_select",
+      json!({"id":"skill-hidden"}),
+      Arc::clone(&session),
+      pointer.clone(),
+    )
+    .await;
+    assert_eq!(
+      absent
+        .pointer("/result/structuredContent/skills")
+        .and_then(Value::as_array)
+        .map(Vec::len),
+      Some(0)
+    );
+    assert_eq!(
+      absent
+        .pointer("/result/structuredContent/snapshot_commit")
+        .and_then(Value::as_str),
+      Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    );
 
     let (selector, skills_selector, project_map) = selector_resources();
     let omitted = dispatch(
@@ -1720,6 +1783,11 @@ for line in sys.stdin:
     let session = Arc::new(Mutex::new(None));
     for arguments in [
       json!({"visibility":"private"}),
+      json!({"id":"skill-a", "visibility":"private"}),
+      json!({"id":"skill-A"}),
+      json!({"id":"skill-"}),
+      json!({"id":null}),
+      json!({"id":"skill-a--b"}),
       json!([]),
       json!("private"),
       json!(false),
@@ -2052,8 +2120,8 @@ for line in sys.stdin:
   }
 
   #[tokio::test]
-  async fn oversized_skill_selection_blocks_listing_and_exact_reads() {
-    let (state_dir, pointer, _) = public_skill_snapshot();
+  async fn oversized_skill_selection_blocks_listing_but_exact_reads_stay_bounded() {
+    let (state_dir, pointer, public_source) = public_skill_snapshot();
     let source_root = PathBuf::from(read_to_string(&pointer).expect("read active launcher"))
       .parent()
       .expect("snapshot generation")
@@ -2095,15 +2163,154 @@ for line in sys.stdin:
       pointer,
     )
     .await;
-    assert!(exact.get("result").is_none());
-    assert!(
+    assert_eq!(
+      exact.pointer("/result/content/0/text").and_then(Value::as_str),
+      Some(std::str::from_utf8(&public_source).expect("UTF-8 skill source"))
+    );
+    fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
+  }
+
+  #[tokio::test]
+  async fn exact_skill_selection_and_read_work_with_more_than_fifty_active_skills() {
+    let (state_dir, pointer, public_source) = public_skill_snapshot();
+    let source_root = PathBuf::from(read_to_string(&pointer).expect("read active launcher"))
+      .parent()
+      .expect("snapshot generation")
+      .join("source/library");
+    write_large_skill_catalogue(&source_root);
+    let session = Arc::new(Mutex::new(None));
+    let listing = dispatch_tool_call(
+      Value::from(1),
+      "sot_skills_select",
+      json!({}),
+      Arc::clone(&session),
+      pointer.clone(),
+    )
+    .await;
+    assert_eq!(
+      listing.pointer("/error/message").and_then(Value::as_str),
+      Some("skill selection failed; check the active public skills metadata")
+    );
+    let output = Command::new("python3")
+      .arg(repository_root().join("build/select-skills.py"))
+      .arg("--vault-root")
+      .arg(&source_root)
+      .output()
+      .expect("run synthetic selector");
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("more than 50 active public skills"));
+
+    let selected = dispatch_tool_call(
+      Value::from(2),
+      "sot_skills_select",
+      json!({"id":"skill-check-email"}),
+      Arc::clone(&session),
+      pointer.clone(),
+    )
+    .await;
+    let skills = selected
+      .pointer("/result/structuredContent/skills")
+      .and_then(Value::as_array)
+      .expect("selected skills");
+    assert_eq!(skills.len(), 1);
+    assert_eq!(skills[0].get("id").and_then(Value::as_str), Some("skill-check-email"));
+    let selected_path = skills[0].get("path").and_then(Value::as_str).expect("selected path");
+    let selected_commit = selected
+      .pointer("/result/structuredContent/snapshot_commit")
+      .and_then(Value::as_str)
+      .expect("selected commit");
+    assert_eq!(selected_commit, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    let exact = dispatch_tool_call(
+      Value::from(3),
+      "bm_read",
+      json!({"identifier":selected_path,"exact_source":true,"expected_snapshot_commit":selected_commit}),
+      Arc::clone(&session),
+      pointer.clone(),
+    )
+    .await;
+    assert_eq!(
+      exact.pointer("/result/content/0/text").and_then(Value::as_str),
+      Some(std::str::from_utf8(&public_source).expect("UTF-8 skill source"))
+    );
+    let mut digest = String::new();
+    for byte in Sha256::digest(&public_source) {
+      write!(&mut digest, "{byte:02x}").expect("write digest");
+    }
+    assert_eq!(
       exact
+        .pointer("/result/structuredContent/source_sha256")
+        .and_then(Value::as_str),
+      Some(digest.as_str())
+    );
+    assert_eq!(
+      exact
+        .pointer("/result/structuredContent/snapshot_commit")
+        .and_then(Value::as_str),
+      Some(selected_commit)
+    );
+
+    let new_generation = state_dir.join("source-of-truth-memory.next");
+    fs::create_dir_all(new_generation.join("source/library")).expect("create next source");
+    let new_launcher = new_generation.join("serve-mcp.sh");
+    fs::write(&new_launcher, "#!/bin/sh\n").expect("write next launcher");
+    fs::write(new_generation.join("snapshot.commit"), format!("{}\n", "b".repeat(40))).expect("write next commit");
+    fs::write(&pointer, new_launcher.as_os_str().as_encoded_bytes()).expect("switch active generation");
+    let stale = dispatch_tool_call(
+      Value::from(4),
+      "bm_read",
+      json!({"identifier":selected_path,"exact_source":true,"expected_snapshot_commit":selected_commit}),
+      session,
+      pointer,
+    )
+    .await;
+    assert!(
+      stale
         .pointer("/error/message")
         .and_then(Value::as_str)
-        .unwrap()
-        .contains("8192-byte limit")
+        .is_some_and(|message| message.contains("snapshot changed"))
     );
-    assert!(exact.pointer("/result/content/0/text").is_none());
+    fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
+  }
+
+  fn write_large_skill_catalogue(source_root: &Path) {
+    for index in 0..55 {
+      let path = source_root.join(format!("public/skills/extra-{index:02}.md"));
+      fs::write(
+        path,
+        format!(
+          "---\nid: skill-extra-{index:02}\ntype: skill\ntitle: Extra\nvisibility: public\nlifecycle: active\nstatus: active\ndescription: Extra workflow.\ntools: []\nagents: []\nsecrets: []\nversion: 1\n---\n\nExtra body.\n"
+        ),
+      )
+      .expect("write synthetic skill");
+    }
+  }
+
+  #[tokio::test]
+  async fn skill_selection_validates_id_and_path_boundaries() {
+    let (state_dir, pointer, _) = public_skill_snapshot();
+    let session = Arc::new(Mutex::new(None));
+    for (length, valid) in [(256, true), (257, false)] {
+      let id = format!("skill-{}", "a".repeat(length - 6));
+      let response = dispatch_tool_call(
+        Value::from(5),
+        "sot_skills_select",
+        json!({"id":id}),
+        Arc::clone(&session),
+        pointer.clone(),
+      )
+      .await;
+      assert_eq!(response.get("result").is_some(), valid);
+    }
+    let oversized = format!("public/skills/{}.md", "a".repeat(1024));
+    let context = SnapshotContext::active_pointer(pointer.clone());
+    let invalid = call_exact_skill_source(
+      &session,
+      &context,
+      &json!({"identifier":oversized,"expected_snapshot_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}),
+      None,
+    )
+    .expect_err("oversized path must be rejected before selector lookup");
+    assert_eq!(invalid, "entry path is invalid");
     fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
   }
 
