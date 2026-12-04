@@ -431,14 +431,17 @@ def open_relative_directory(root_fd: int, parts: tuple[str, ...]) -> int:
         raise
 
 
-def scan(vault: Path) -> tuple[list[tuple[str, str, str, str, str]], list[str]]:
+def scan(
+    vault: Path,
+    visibilities: tuple[str, ...] = ("public", "internal", "private"),
+) -> tuple[list[tuple[str, str, str, str, str]], list[str]]:
     start = time.monotonic()
     records: list[tuple[str, str, str, str, str]] = []
     problems: list[str] = []
     existing_names: set[str] = set()
     bundle_candidates: list[tuple[str, Path, str, tuple[str, ...]]] = []
 
-    for visibility in ("public", "internal", "private"):
+    for visibility in visibilities:
         skills_path = vault / visibility / "skills"
         try:
             skills_info = skills_path.lstat()
@@ -524,6 +527,21 @@ def scan(vault: Path) -> tuple[list[tuple[str, str, str, str, str]], list[str]]:
 
 
 def main() -> int:
+    if len(sys.argv) == 3 and sys.argv[1] == "--public-records":
+        try:
+            vault = Path(sys.argv[2]).resolve(strict=True)
+            records, problems = scan(vault, ("public",))
+            for problem in problems:
+                print(f"{problem}: bundle validation failed", file=sys.stderr)
+            if problems:
+                return 1
+            for entry_id, entry_type, visibility, companion, path in records:
+                relative = Path(path).relative_to(vault).as_posix()
+                print(f"{entry_id}\t{entry_type}\t{visibility}\t{companion}\t{relative}")
+            return 0
+        except (OSError, UnicodeError, BundleError, ValueError):
+            print("public bundle validation failed", file=sys.stderr)
+            return 1
     if len(sys.argv) != 3:
         print("Usage: validate-skill-bundles.py VAULT_ROOT BUNDLE_RECORDS", file=sys.stderr)
         return 2

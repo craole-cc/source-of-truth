@@ -5,6 +5,7 @@
   license.workspace = true
 
 [dependencies]
+  base64.workspace = true
   getrandom = "0.2"
   miette.workspace = true
   reqwest.workspace = true

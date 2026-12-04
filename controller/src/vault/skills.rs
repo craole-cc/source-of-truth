@@ -2,12 +2,21 @@
 
 use crate::{
   __internal::prelude::*,
-  vault::MAX_SELECTION_RESULT_BYTES,
+  vault::{
+    MAX_SELECTION_RESULT_BYTES,
+    snapshot::validate_vault_path,
+  },
 };
 
 const MAX_SKILL_RESULTS: usize = 50;
 const MAX_SELECTOR_OUTPUT_BYTES: usize = 128_000;
 const SELECTOR_TIMEOUT_POLLS: usize = 200;
+const MAX_MANIFEST_OUTPUT_BYTES: usize = 4_000_000;
+const MAX_MANIFEST_RESULT_BYTES: usize = 4_000_000;
+const MAX_RESOURCE_RESULT_BYTES: usize = 24 * 1024 * 1024;
+const MAX_BUNDLE_FILES: usize = 512;
+const MAX_BUNDLE_BYTES: usize = 16 * 1024 * 1024;
+const MAX_BUNDLE_DEPTH: usize = 16;
 
 pub(super) fn select_summaries(vault_root: &Path, selector: &Path, snapshot_commit: &str) -> StdResult<Value, String> {
   let mut command = Command::new("python3");
@@ -125,4 +134,747 @@ fn format_summaries(selector_stdout: &[u8], snapshot_commit: &str) -> StdResult<
     return Err("Skill selection result exceeds the 8192-byte limit; no matching skills were omitted.".into());
   }
   Ok(result)
+}
+
+struct ManifestEntry {
+  name: String,
+  uri: String,
+  frontmatter: Value,
+  resources: Vec<ManifestResource>,
+}
+
+struct ManifestResource {
+  uri: String,
+  relative_path: PathBuf,
+  digest: String,
+  size: u64,
+  mime_type: String,
+  generated: Option<Vec<u8>>,
+}
+
+pub(super) fn protocol_result(
+  vault_root: &Path,
+  selector: &Path,
+  snapshot_commit: &str,
+  method: &str,
+  requested_uri: Option<&str>,
+) -> StdResult<Value, String> {
+  let entries = manifest_entries(vault_root, selector, snapshot_commit)?;
+  let result = match method {
+    "skills/list" => json!({
+      "resultType":"complete",
+      "skills":entries.iter().map(manifest_entry_value).collect::<Vec<_>>()
+    }),
+    "skills/get" => {
+      let uri = requested_uri.ok_or_else(|| "invalid params: skills/get requires a skill URI".to_owned())?;
+      let entry = entries
+        .iter()
+        .find(|entry| entry.uri == uri)
+        .ok_or_else(|| uri_error(uri, snapshot_commit))?;
+      json!({"resultType":"complete","skill":manifest_entry_value(entry)})
+    }
+    "resources/list" => json!({
+      "resources":entries.iter().flat_map(|entry| entry.resources.iter().map(move |resource| (entry, resource))).map(|(entry, resource)| json!({
+        "uri":resource.uri,
+        "name":if resource.uri == entry.uri { entry.name.as_str() } else { resource.relative_path.file_name().and_then(OsStr::to_str).unwrap_or("resource") },
+        "mimeType":resource.mime_type
+      })).collect::<Vec<_>>()
+    }),
+    "resources/read" => {
+      let uri = requested_uri.ok_or_else(|| "invalid params: resources/read requires a resource URI".to_owned())?;
+      let resource = entries
+        .iter()
+        .flat_map(|entry| entry.resources.iter())
+        .find(|resource| resource.uri == uri)
+        .ok_or_else(|| uri_error(uri, snapshot_commit))?;
+      let bytes = match &resource.generated {
+        Some(bytes) => bytes.clone(),
+        None => read_snapshot_file(vault_root, &resource.relative_path, MAX_BUNDLE_BYTES)?,
+      };
+      let digest = digest(&bytes);
+      if bytes.len() as u64 != resource.size || digest != resource.digest {
+        return Err("stale snapshot: resource bytes no longer match the manifest".into());
+      }
+      let contents = match String::from_utf8(bytes) {
+        Ok(text) => json!({"uri":resource.uri,"mimeType":resource.mime_type,"text":text}),
+        Err(error) => json!({
+          "uri":resource.uri,
+          "mimeType":resource.mime_type,
+          "blob":BASE64_STANDARD.encode(error.into_bytes())
+        }),
+      };
+      json!({"contents":[contents]})
+    }
+    _ => return Err("unsupported skill protocol method".into()),
+  };
+  let size = serde_json::to_vec(&result).map_or(usize::MAX, |serialized| serialized.len());
+  let result_limit = if method == "resources/read" {
+    MAX_RESOURCE_RESULT_BYTES
+  } else {
+    MAX_MANIFEST_RESULT_BYTES
+  };
+  if size > result_limit {
+    return Err("skill manifest or resource result exceeds the delivery limit; no partial result was returned".into());
+  }
+  Ok(result)
+}
+
+fn manifest_entries(
+  vault_root: &Path,
+  selector: &Path,
+  snapshot_commit: &str,
+) -> StdResult<Vec<ManifestEntry>, String> {
+  let summaries = select_manifest_summaries(vault_root, selector)?;
+  let mut names = HashSet::new();
+  let mut entries = legacy_manifest_entries(vault_root, snapshot_commit, summaries, &mut names)?;
+  let records = validate_public_bundles(vault_root, selector)?;
+  append_bundle_manifest_entries(vault_root, snapshot_commit, &records, &mut names, &mut entries)?;
+  entries.sort_by(|left, right| left.uri.cmp(&right.uri));
+  if entries.len() > 50 {
+    return Err("more than 50 public skills are available; no partial manifest was returned".into());
+  }
+  Ok(entries)
+}
+
+fn legacy_manifest_entries(
+  vault_root: &Path,
+  snapshot_commit: &str,
+  summaries: Vec<Value>,
+  names: &mut HashSet<String>,
+) -> StdResult<Vec<ManifestEntry>, String> {
+  let mut entries = Vec::new();
+  for summary in summaries {
+    let name = summary
+      .get("id")
+      .and_then(Value::as_str)
+      .and_then(|id| id.strip_prefix("skill-"))
+      .filter(|name| valid_skill_name(name))
+      .ok_or_else(|| "legacy skill has an invalid portable name".to_owned())?
+      .to_owned();
+    if !names.insert(name.clone()) {
+      return Err("public skills contain duplicate names; no partial manifest was returned".into());
+    }
+    let path = summary
+      .get("path")
+      .and_then(Value::as_str)
+      .ok_or_else(|| "legacy skill selector omitted its path".to_owned())?;
+    validate_vault_path(path)?;
+    let record = summary
+      .get("source_record")
+      .cloned()
+      .ok_or_else(|| "legacy skill selector omitted its source record".to_owned())?;
+    let frontmatter = legacy_frontmatter(&record, &name, &summary)?;
+    let source = read_snapshot_file(vault_root, Path::new(path), super::MAX_ENTRY_BYTES)?;
+    let body = markdown_body(&source)?;
+    let generated = render_legacy_skill(&frontmatter, body);
+    let resource = manifest_resource(
+      snapshot_commit,
+      &name,
+      Path::new(path),
+      "SKILL.md",
+      &generated,
+      Some(generated.clone()),
+    );
+    entries.push(ManifestEntry {
+      name: name.clone(),
+      uri: skill_uri(snapshot_commit, &name, "SKILL.md"),
+      frontmatter,
+      resources: vec![resource],
+    });
+  }
+  Ok(entries)
+}
+
+fn validate_public_bundles(vault_root: &Path, selector: &Path) -> StdResult<String, String> {
+  let bundle_validator = selector
+    .parent()
+    .ok_or_else(|| "skill selector path has no parent".to_owned())?
+    .join("validate-skill-bundles.py");
+  let mut validator = Command::new("python3");
+  validator
+    .arg("-I")
+    .arg("-B")
+    .arg(&bundle_validator)
+    .arg("--public-records")
+    .arg(vault_root);
+  let validator_output = run_bounded_stdout(
+    &mut validator,
+    MAX_MANIFEST_OUTPUT_BYTES,
+    SELECTOR_TIMEOUT_POLLS,
+    "public bundle validator",
+  )?;
+  from_utf8(&validator_output)
+    .map(str::to_owned)
+    .map_err(|_| "public bundle validator returned invalid UTF-8".to_owned())
+}
+
+fn append_bundle_manifest_entries(
+  vault_root: &Path,
+  snapshot_commit: &str,
+  records: &str,
+  names: &mut HashSet<String>,
+  entries: &mut Vec<ManifestEntry>,
+) -> StdResult<(), String> {
+  for line in records.lines().filter(|line| !line.is_empty()) {
+    let fields = line.split('\t').collect::<Vec<_>>();
+    if fields.len() != 5 || fields[2] != "public" {
+      return Err("public bundle validator returned an invalid record".into());
+    }
+    if let Some(entry) = bundle_manifest_entry(vault_root, snapshot_commit, fields[4])? {
+      if !names.insert(entry.name.clone()) {
+        return Err("public skills contain duplicate names; no partial manifest was returned".into());
+      }
+      entries.push(entry);
+    }
+  }
+  Ok(())
+}
+
+fn bundle_manifest_entry(
+  vault_root: &Path,
+  snapshot_commit: &str,
+  skill_path: &str,
+) -> StdResult<Option<ManifestEntry>, String> {
+  let skill_path = Path::new(skill_path);
+  let bundle_root = skill_path
+    .parent()
+    .ok_or_else(|| "public bundle path is invalid".to_owned())?;
+  let name = bundle_root
+    .file_name()
+    .and_then(OsStr::to_str)
+    .ok_or_else(|| "public bundle name is invalid".to_owned())?
+    .to_owned();
+  if !valid_skill_name(&name) {
+    return Err("public bundle has an invalid name".into());
+  }
+  let skill_bytes = read_snapshot_file(vault_root, skill_path, MAX_BUNDLE_BYTES)?;
+  let frontmatter = bundle_frontmatter(&skill_bytes)?;
+  if frontmatter.get("name").and_then(Value::as_str) != Some(name.as_str()) {
+    return Err("public bundle frontmatter name does not match its directory".into());
+  }
+  let sot = frontmatter
+    .pointer("/metadata/sot")
+    .and_then(Value::as_str)
+    .and_then(|value| serde_json::from_str::<Value>(value).ok())
+    .ok_or_else(|| "public bundle SOT metadata is invalid".to_owned())?;
+  if sot.get("visibility").and_then(Value::as_str) != Some("public") {
+    return Err("public bundle visibility does not match its placement".into());
+  }
+  if sot.get("lifecycle").and_then(Value::as_str) != Some("active")
+    || sot.get("status").and_then(Value::as_str) != Some("active")
+  {
+    return Ok(None);
+  }
+  let paths = bundle_resource_paths(vault_root, bundle_root)?;
+  if paths.len() > MAX_BUNDLE_FILES {
+    return Err("public skill bundle exceeds the 512-resource limit".into());
+  }
+  let resources = bundle_manifest_resources(vault_root, snapshot_commit, &name, bundle_root, &skill_bytes, paths)?;
+  let root_skill_uri = skill_uri(snapshot_commit, &name, "SKILL.md");
+  if resources
+    .iter()
+    .filter(|resource| resource.uri == root_skill_uri)
+    .count()
+    != 1
+  {
+    return Err("public bundle manifest must contain one root SKILL.md".into());
+  }
+  Ok(Some(ManifestEntry {
+    name,
+    uri: root_skill_uri,
+    frontmatter,
+    resources,
+  }))
+}
+
+fn bundle_manifest_resources(
+  vault_root: &Path,
+  snapshot_commit: &str,
+  name: &str,
+  bundle_root: &Path,
+  skill_bytes: &[u8],
+  paths: Vec<PathBuf>,
+) -> StdResult<Vec<ManifestResource>, String> {
+  let mut resources = Vec::with_capacity(paths.len());
+  let mut total_size = 0_u64;
+  for path in paths {
+    let bytes = read_snapshot_file(vault_root, &path, MAX_BUNDLE_BYTES)?;
+    total_size = total_size.saturating_add(bytes.len() as u64);
+    if total_size > MAX_BUNDLE_BYTES as u64 {
+      return Err("public skill bundle exceeds the 16 MiB resource limit".into());
+    }
+    let relative = path
+      .strip_prefix(bundle_root)
+      .map_err(|_| "public bundle resource escaped its root".to_owned())?;
+    if relative == Path::new("SKILL.md") && bytes != skill_bytes {
+      return Err("public bundle SKILL.md changed while creating its manifest".into());
+    }
+    let uri_path = relative
+      .to_str()
+      .ok_or_else(|| "skill resource path is not UTF-8".to_owned())?;
+    resources.push(manifest_resource(snapshot_commit, name, &path, uri_path, &bytes, None));
+  }
+  Ok(resources)
+}
+
+fn select_manifest_summaries(vault_root: &Path, selector: &Path) -> StdResult<Vec<Value>, String> {
+  let mut command = Command::new("python3");
+  command
+    .arg("-I")
+    .arg("-B")
+    .arg(selector.as_os_str())
+    .arg("--vault-root")
+    .arg(vault_root.as_os_str())
+    .arg("--include-record")
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null());
+  let mut child = command
+    .spawn()
+    .map_err(|_| "skill selector is unavailable".to_owned())?;
+  let mut stdout = child
+    .stdout
+    .take()
+    .ok_or_else(|| "skill selector output is unavailable".to_owned())?;
+  let reader = thread::spawn(move || {
+    let mut captured = Vec::with_capacity(MAX_MANIFEST_OUTPUT_BYTES + 1);
+    let mut buffer = [0_u8; 8_192];
+    loop {
+      let count = stdout
+        .read(&mut buffer)
+        .map_err(|_| "could not read skill manifest selector output".to_owned())?;
+      if count == 0 {
+        break;
+      }
+      let remaining = (MAX_MANIFEST_OUTPUT_BYTES + 1).saturating_sub(captured.len());
+      captured.extend_from_slice(&buffer[..count.min(remaining)]);
+    }
+    Ok::<_, String>(captured)
+  });
+  let mut exited = false;
+  for _ in 0..SELECTOR_TIMEOUT_POLLS {
+    match child.try_wait() {
+      Ok(Some(_)) => {
+        exited = true;
+        break;
+      }
+      Ok(None) => thread::sleep(Duration::from_millis(25)),
+      Err(_) => break,
+    }
+  }
+  if !exited {
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = reader.join();
+    return Err("skill manifest selection exceeded its time limit".into());
+  }
+  let status = child
+    .wait()
+    .map_err(|_| "skill manifest selector did not exit".to_owned())?;
+  let output = reader.join().map_err(|_| "skill manifest reader failed".to_owned())??;
+  if !status.success() || output.len() > MAX_MANIFEST_OUTPUT_BYTES {
+    return Err("public skill selection failed; no partial manifest was returned".into());
+  }
+  serde_json::from_slice(&output).map_err(|_| "skill selector returned an invalid manifest source".to_owned())
+}
+
+fn run_bounded_stdout(
+  command: &mut Command,
+  maximum: usize,
+  timeout_polls: usize,
+  description: &str,
+) -> StdResult<Vec<u8>, String> {
+  command.stdout(Stdio::piped()).stderr(Stdio::null());
+  let mut child = command.spawn().map_err(|_| format!("{description} is unavailable"))?;
+  let mut stdout = child
+    .stdout
+    .take()
+    .ok_or_else(|| format!("{description} output is unavailable"))?;
+  let reader = thread::spawn(move || {
+    let mut captured = Vec::with_capacity(maximum.saturating_add(1));
+    let mut buffer = [0_u8; 8_192];
+    loop {
+      let count = stdout
+        .read(&mut buffer)
+        .map_err(|_| "could not read bounded validator output".to_owned())?;
+      if count == 0 {
+        break;
+      }
+      let remaining = maximum.saturating_add(1).saturating_sub(captured.len());
+      captured.extend_from_slice(&buffer[..count.min(remaining)]);
+    }
+    Ok::<_, String>(captured)
+  });
+  let mut exited = false;
+  for _ in 0..timeout_polls {
+    match child.try_wait() {
+      Ok(Some(_)) => {
+        exited = true;
+        break;
+      }
+      Ok(None) => thread::sleep(Duration::from_millis(25)),
+      Err(_) => break,
+    }
+  }
+  if !exited {
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = reader.join();
+    return Err(format!("{description} exceeded its time limit"));
+  }
+  let status = child.wait().map_err(|_| format!("{description} did not exit"))?;
+  let output = reader.join().map_err(|_| format!("{description} reader failed"))??;
+  if !status.success() || output.len() > maximum {
+    return Err(format!(
+      "{description} failed or exceeded its output limit; no partial result was returned"
+    ));
+  }
+  Ok(output)
+}
+
+fn legacy_frontmatter(record: &Value, name: &str, summary: &Value) -> StdResult<Value, String> {
+  let record = serde_json::to_string(record).map_err(|_| "could not encode legacy skill metadata".to_owned())?;
+  let description = summary
+    .get("description")
+    .and_then(Value::as_str)
+    .ok_or_else(|| "legacy skill selector omitted its description".to_owned())?;
+  Ok(json!({
+    "name":name,
+    "description":description,
+    "metadata":{"sot":record}
+  }))
+}
+
+fn render_legacy_skill(frontmatter: &Value, body: &[u8]) -> Vec<u8> {
+  let name = frontmatter.get("name").and_then(Value::as_str).unwrap_or_default();
+  let description = frontmatter
+    .get("description")
+    .and_then(Value::as_str)
+    .unwrap_or_default();
+  let sot = frontmatter
+    .pointer("/metadata/sot")
+    .and_then(Value::as_str)
+    .unwrap_or_default();
+  let mut generated = format!(
+    "---\nname: {}\ndescription: {}\nmetadata:\n  sot: {}\n---\n",
+    yaml_single_quote(name),
+    yaml_single_quote(description),
+    yaml_single_quote(sot)
+  )
+  .into_bytes();
+  generated.extend_from_slice(body);
+  generated
+}
+
+fn markdown_body(source: &[u8]) -> StdResult<&[u8], String> {
+  let mut offset = 0;
+  let mut line_number = 0;
+  for line in source.split_inclusive(|byte| *byte == b'\n') {
+    line_number += 1;
+    let line_end = offset + line.len();
+    let value = line.strip_suffix(b"\n").unwrap_or(line);
+    let value = value.strip_suffix(b"\r").unwrap_or(value);
+    if line_number == 1 {
+      if value != b"---" {
+        return Err("legacy skill is missing frontmatter".into());
+      }
+    } else if value == b"---" {
+      return Ok(&source[line_end..]);
+    }
+    offset = line_end;
+  }
+  Err("legacy skill has unterminated frontmatter".into())
+}
+
+fn bundle_frontmatter(source: &[u8]) -> StdResult<Value, String> {
+  let source = from_utf8(source).map_err(|_| "bundle SKILL.md is not valid UTF-8".to_owned())?;
+  let mut lines = source.lines();
+  if lines.next() != Some("---") {
+    return Err("bundle SKILL.md has invalid frontmatter".into());
+  }
+  let mut fields = serde_json::Map::new();
+  let mut metadata = serde_json::Map::new();
+  for line in lines {
+    if line == "---" {
+      break;
+    }
+    if line.is_empty() || line.trim_start().starts_with('#') {
+      continue;
+    }
+    if let Some(value) = line.strip_prefix("  sot:") {
+      metadata.insert("sot".into(), Value::String(yaml_scalar(value.trim())?));
+      continue;
+    }
+    if line.starts_with("  ") {
+      return Err("bundle metadata contains an unsupported field".into());
+    }
+    let (key, value) = line
+      .split_once(':')
+      .ok_or_else(|| "bundle frontmatter contains an invalid field".to_owned())?;
+    if key == "metadata" {
+      continue;
+    }
+    let parsed = yaml_scalar(value.trim())?;
+    let json_value =
+      if matches!(key, "user-invocable" | "disable-model-invocation") && matches!(parsed.as_str(), "true" | "false") {
+        Value::Bool(parsed == "true")
+      } else {
+        Value::String(parsed)
+      };
+    fields.insert(key.to_owned(), json_value);
+  }
+  if !metadata.contains_key("sot") {
+    return Err("bundle frontmatter is missing metadata.sot".into());
+  }
+  fields.insert("metadata".into(), Value::Object(metadata));
+  Ok(Value::Object(fields))
+}
+
+fn yaml_scalar(value: &str) -> StdResult<String, String> {
+  if let Some(inner) = value.strip_prefix('\'').and_then(|inner| inner.strip_suffix('\'')) {
+    if inner.replace("''", "").contains('\'') {
+      return Err("bundle frontmatter has an invalid quoted value".into());
+    }
+    return Ok(inner.replace("''", "'"));
+  }
+  if value.starts_with('"') {
+    return serde_json::from_str(value).map_err(|_| "bundle frontmatter has an invalid quoted value".to_owned());
+  }
+  Ok(value.to_owned())
+}
+
+fn collect_bundle_resource_paths(
+  directory: &Path,
+  vault_root: &Path,
+  depth: usize,
+  paths: &mut Vec<PathBuf>,
+  total_bytes: &mut u64,
+) -> StdResult<(), String> {
+  if depth > MAX_BUNDLE_DEPTH {
+    return Err("public skill bundle exceeds the path depth limit".into());
+  }
+  let mut entries = read_dir(directory)
+    .map_err(|_| "public skill bundle directory cannot be read".to_owned())?
+    .collect::<StdResult<Vec<_>, _>>()
+    .map_err(|_| "public skill bundle directory cannot be read".to_owned())?;
+  entries.sort_by_key(DirEntry::file_name);
+  for entry in entries {
+    let path = entry.path();
+    let metadata = symlink_metadata(&path).map_err(|_| "public bundle path changed during validation".to_owned())?;
+    if metadata.file_type().is_symlink() {
+      return Err("public bundle contains a symlink".into());
+    }
+    if metadata.is_dir() {
+      collect_bundle_resource_paths(&path, vault_root, depth + 1, paths, total_bytes)?;
+    } else if metadata.is_file() {
+      *total_bytes = total_bytes.saturating_add(metadata.len());
+      if *total_bytes > MAX_BUNDLE_BYTES as u64 || paths.len() >= MAX_BUNDLE_FILES {
+        return Err("public skill bundle exceeds its resource limits".into());
+      }
+      let relative = path
+        .strip_prefix(vault_root)
+        .map_err(|_| "public bundle path escaped the snapshot".to_owned())?
+        .to_path_buf();
+      paths.push(relative);
+    } else {
+      return Err("public bundle contains a non-regular resource".into());
+    }
+  }
+  Ok(())
+}
+
+fn bundle_resource_paths(vault_root: &Path, bundle_root: &Path) -> StdResult<Vec<PathBuf>, String> {
+  let mut paths = Vec::new();
+  let mut total_bytes = 0_u64;
+  collect_bundle_resource_paths(
+    &vault_root.join(bundle_root),
+    vault_root,
+    0,
+    &mut paths,
+    &mut total_bytes,
+  )?;
+  paths.sort();
+  Ok(paths)
+}
+
+fn manifest_resource(
+  snapshot_commit: &str,
+  name: &str,
+  snapshot_path: &Path,
+  uri_path: &str,
+  bytes: &[u8],
+  generated: Option<Vec<u8>>,
+) -> ManifestResource {
+  let uri = skill_uri(snapshot_commit, name, uri_path);
+  ManifestResource {
+    uri,
+    relative_path: snapshot_path.to_path_buf(),
+    digest: digest(bytes),
+    size: bytes.len() as u64,
+    mime_type: mime_type(snapshot_path),
+    generated,
+  }
+}
+
+fn manifest_entry_value(entry: &ManifestEntry) -> Value {
+  json!({
+    "uri":entry.uri,
+    "frontmatter":entry.frontmatter,
+    "resources":entry.resources.iter().map(|resource| json!({
+      "uri":resource.uri,
+      "digest":resource.digest,
+      "size":resource.size
+    })).collect::<Vec<_>>()
+  })
+}
+
+fn read_snapshot_file(vault_root: &Path, path: &Path, limit: usize) -> StdResult<Vec<u8>, String> {
+  let filesystem_root = File::open("/").map_err(|_| "filesystem root is unavailable".to_owned())?;
+  let relative_root = vault_root
+    .strip_prefix("/")
+    .map_err(|_| "active snapshot source root must be absolute".to_owned())?;
+  let root = if relative_root.as_os_str().is_empty() {
+    filesystem_root
+  } else {
+    openat2(
+      &filesystem_root,
+      relative_root,
+      OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+      Mode::empty(),
+      ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS,
+    )
+    .map(File::from)
+    .map_err(|_| "active snapshot source root is unavailable or unsafe".to_owned())?
+  };
+  let file = openat2(
+    &root,
+    path,
+    OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC,
+    Mode::empty(),
+    ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS,
+  )
+  .map(File::from)
+  .map_err(|_| "requested snapshot resource is unavailable or unsafe".to_owned())?;
+  let metadata = file
+    .metadata()
+    .map_err(|_| "requested snapshot resource could not be inspected".to_owned())?;
+  if !metadata.is_file() || metadata.len() > limit as u64 {
+    return Err("requested snapshot resource exceeds its size limit".into());
+  }
+  let capacity = usize::try_from(metadata.len())
+    .map_err(|_| "requested snapshot resource exceeds the addressable size".to_owned())?;
+  let mut bytes = Vec::with_capacity(capacity);
+  file
+    .take(limit.saturating_add(1) as u64)
+    .read_to_end(&mut bytes)
+    .map_err(|_| "requested snapshot resource could not be read".to_owned())?;
+  if bytes.len() > limit || bytes.len() as u64 != metadata.len() {
+    return Err("requested snapshot resource changed while being read".into());
+  }
+  Ok(bytes)
+}
+
+fn valid_skill_name(name: &str) -> bool {
+  !name.is_empty()
+    && name.len() <= 64
+    && name.split('-').all(|part| {
+      !part.is_empty()
+        && part
+          .bytes()
+          .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+    })
+    && (name.as_bytes()[0].is_ascii_lowercase() || name.as_bytes()[0].is_ascii_digit())
+}
+
+fn skill_uri(snapshot_commit: &str, name: &str, path: &str) -> String {
+  format!("skill://{snapshot_commit}/{name}/{}", encode_uri_path(path))
+}
+
+fn encode_uri_path(path: &str) -> String {
+  path
+    .bytes()
+    .map(|byte| match byte {
+      b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' => char::from(byte).to_string(),
+      _ => format!("%{byte:02X}"),
+    })
+    .collect()
+}
+
+fn uri_error(uri: &str, snapshot_commit: &str) -> String {
+  if uri
+    .strip_prefix("skill://")
+    .and_then(|value| value.split('/').next())
+    .is_some_and(|commit| commit != snapshot_commit)
+  {
+    "stale snapshot: skill URI belongs to a different vault commit".into()
+  } else {
+    "invalid params: URI does not identify a listed public skill resource".into()
+  }
+}
+
+fn digest(bytes: &[u8]) -> String {
+  let mut value = String::from("sha256:");
+  for byte in Sha256::digest(bytes) {
+    write!(&mut value, "{byte:02x}").expect("writing to a string cannot fail");
+  }
+  value
+}
+
+fn mime_type(path: &Path) -> String {
+  match path
+    .extension()
+    .and_then(OsStr::to_str)
+    .map(str::to_ascii_lowercase)
+    .as_deref()
+  {
+    Some("md" | "markdown") => "text/markdown",
+    Some("txt") => "text/plain",
+    Some("json") => "application/json",
+    Some("html" | "htm") => "text/html",
+    Some("css") => "text/css",
+    Some("js" | "mjs") => "text/javascript",
+    Some("sh") => "text/x-shellscript",
+    Some("svg") => "image/svg+xml",
+    Some("png") => "image/png",
+    Some("jpg" | "jpeg") => "image/jpeg",
+    Some("pdf") => "application/pdf",
+    _ => "application/octet-stream",
+  }
+  .to_owned()
+}
+
+fn yaml_single_quote(value: &str) -> String {
+  format!("'{}'", value.replace('\'', "''"))
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn snapshot_root_symlink_replacement_is_rejected() {
+    let base = temp_dir().join(format!("sot-skill-root-{}", std::process::id()));
+    let vault = base.join("library");
+    let outside = base.join("outside");
+    let resource = Path::new("public/skills/sample/SKILL.md");
+    create_dir_all(vault.join(resource).parent().expect("resource parent")).expect("create snapshot fixture");
+    create_dir_all(&outside).expect("create outside fixture");
+    write(vault.join(resource), b"synthetic").expect("write snapshot resource");
+    assert_eq!(
+      read_snapshot_file(&vault, resource, 64).expect("read pinned file"),
+      b"synthetic"
+    );
+
+    rename(&vault, base.join("original-library")).expect("move snapshot directory");
+    std::os::unix::fs::symlink(&outside, &vault).expect("replace source root with symlink");
+    assert!(read_snapshot_file(&vault, resource, 64).is_err());
+    remove_dir_all(base).expect("remove symlink fixture");
+  }
+
+  #[test]
+  fn bounded_validator_process_is_terminated_on_timeout() {
+    let mut command = Command::new("python3");
+    command.arg("-I").arg("-B").arg("-c").arg("import time; time.sleep(2)");
+    let result = run_bounded_stdout(&mut command, 128, 1, "synthetic validator");
+    assert!(result.unwrap_err().contains("time limit"));
+  }
 }

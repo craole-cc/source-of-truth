@@ -82,6 +82,10 @@ pub mod __internal {
           },
         },
       },
+      base64::{
+        Engine as Base64Engine,
+        engine::general_purpose::STANDARD as BASE64_STANDARD,
+      },
       getrandom::getrandom,
       miette::Result as MietteResult,
       reqwest::blocking::Client as HttpClient,
@@ -171,11 +175,15 @@ pub mod __internal {
           var,
           var_os,
         },
-        ffi::OsString,
+        ffi::{
+          OsStr,
+          OsString,
+        },
         fmt::Write as FmtWrite,
         fs::{
           self,
           DirBuilder,
+          DirEntry,
           File,
           OpenOptions,
           Permissions,

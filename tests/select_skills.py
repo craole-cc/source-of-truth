@@ -315,7 +315,7 @@ class SkillSelectionTests(unittest.TestCase):
                 with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "must be quoted"):
                     SELECT_SKILLS.select_skills(vault)
 
-    def test_tags_and_published_indented_blocks_are_ignored_like_the_validator(self) -> None:
+    def test_tags_publications_and_optional_sot_fields_are_preserved(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             vault = Path(directory)
             write_skill(
@@ -328,6 +328,9 @@ class SkillSelectionTests(unittest.TestCase):
                     "    url: https://example.invalid/skill\n"
                     "    published_at: 2026-12-03T00:00:00Z\n"
                     f"    source_version: {'a' * 40}\n"
+                    "supersedes: [skill-previous]\n"
+                    "expires: 2027-12-31\n"
+                    "confidence: 0.9\n"
                     "tags:\n"
                     "  - rust\n"
                 ),
@@ -342,8 +345,72 @@ class SkillSelectionTests(unittest.TestCase):
             )
             self.assertEqual(validated.returncode, 0, validated.stdout + validated.stderr)
             selected = SELECT_SKILLS.select_skills(vault)
+            selected_with_records = SELECT_SKILLS.select_skills(vault, include_record=True)
 
             self.assertEqual([skill["id"] for skill in selected], ["skill-with-blocks"])
+            record = selected_with_records[0]["source_record"]
+            self.assertEqual(record["tags"], ["rust"])
+            self.assertEqual(record["published"], [{
+                "target": "docs",
+                "url": "https://example.invalid/skill",
+                "published_at": "2026-12-03T00:00:00Z",
+                "source_version": "a" * 40,
+            }])
+            self.assertEqual(record["supersedes"], ["skill-previous"])
+            self.assertEqual(record["expires"], "2027-12-31")
+            self.assertEqual(record["confidence"], 0.9)
+
+    def test_unrepresentable_published_metadata_fails_closed_for_record_delivery(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            write_skill(vault, "public", "bad-publication", extra="published: not-a-list\n")
+
+            with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "published field"):
+                SELECT_SKILLS.select_skills(vault, include_record=True)
+
+    def test_unknown_frontmatter_fails_closed_for_portable_record_delivery(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            write_skill(vault, "public", "unknown-field", extra="custom_record_field: preserve-me\n")
+
+            with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "unsupported frontmatter fields"):
+                SELECT_SKILLS.select_skills(vault, include_record=True)
+
+    def test_optional_metadata_uses_the_shared_bundle_schema_validator(self) -> None:
+        invalid_publications = (
+            ("url", "ftp:/invalid"),
+            ("published_at", "yesterday"),
+            ("source_version", "a" * 39),
+        )
+        for field, value in invalid_publications:
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as directory:
+                vault = Path(directory)
+                publication = {
+                    "target": "docs",
+                    "url": "https://example.invalid/skill",
+                    "published_at": "2026-12-03T00:00:00Z",
+                    "source_version": "a" * 40,
+                }
+                publication[field] = value
+                extra = (
+                    "published:\n"
+                    f"  - target: {publication['target']}\n"
+                    f"    url: {publication['url']}\n"
+                    f"    published_at: {publication['published_at']}\n"
+                    f"    source_version: {publication['source_version']}\n"
+                )
+                write_skill(vault, "public", "bad-publication", extra=extra)
+
+                with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "supported SOT schema"):
+                    SELECT_SKILLS.select_skills(vault, include_record=True)
+
+        for field, value in (("expires", "not-a-date"), ("supersedes", "[INVALID-ID]")):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as directory:
+                vault = Path(directory)
+                write_skill(vault, "public", "bad-optional", extra=f"{field}: {value}\n")
+
+                with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "supported SOT schema"):
+                    SELECT_SKILLS.select_skills(vault, include_record=True)
 
     def test_visibility_must_match_the_public_skill_path(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

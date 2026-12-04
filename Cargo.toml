@@ -18,6 +18,9 @@
     license = "MIT"
 
   [workspace.dependencies]
+    [workspace.dependencies.base64]
+      version = "0.22.1"
+
     [workspace.dependencies.dirs]
       version = "6"
 

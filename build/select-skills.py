@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -17,11 +19,13 @@ MAX_DESCRIPTION_BYTES = 512
 MAX_ID_BYTES = 256
 MAX_PATH_BYTES = 1_024
 SKILL_LIST_FIELDS = {"tools", "agents", "secrets"}
+FRONTMATTER_LIST_FIELDS = SKILL_LIST_FIELDS | {"tags"}
 SECRET_PATTERNS = (
     re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
     re.compile(r"gh[pousr]_[A-Za-z0-9_]{20,}"),
     re.compile(r"glpat-[A-Za-z0-9_-]{20,}"),
 )
+_BUNDLE_SCHEMA_VALIDATOR = None
 
 
 class SkillError(Exception):
@@ -172,10 +176,37 @@ def fields(path: Path) -> tuple[dict[str, str], dict[str, list[str]], dict[str, 
     seen: set[str] = set()
     block_list: str | None = None
     list_field: str | None = None
+    published_block = False
+    published_records: list[dict[str, str]] = []
+    published_current: dict[str, str] | None = None
     for line in header:
         if not line.strip() or line.lstrip().startswith("#"):
             continue
+        if published_block and not line[0].isspace():
+            if published_current is not None:
+                published_records.append(published_current)
+            if not published_records:
+                raise SkillError("skill published field must contain at least one publication mapping or []")
+            raw_values["published"] = encode_publications(published_records)
+            published_block = False
+            published_current = None
         if line[0].isspace():
+            if published_block:
+                item = re.fullmatch(r"  -[ \t]+([A-Za-z_][A-Za-z0-9_-]*):[ \t]*(.*)", line)
+                member = re.fullmatch(r"    ([A-Za-z_][A-Za-z0-9_-]*):[ \t]*(.*)", line)
+                if item:
+                    if published_current is not None:
+                        published_records.append(published_current)
+                    published_current = {}
+                    key, value = item.groups()
+                elif member and published_current is not None:
+                    key, value = member.groups()
+                else:
+                    raise SkillError("skill published field has an unsupported mapping line")
+                if key not in {"target", "url", "published_at", "source_version"} or key in published_current:
+                    raise SkillError("skill published field has an invalid or duplicate mapping key")
+                published_current[key] = metadata_string(value)
+                continue
             if block_list is not None and re.fullmatch(r"  -[ \t]+[^ \t].*", line):
                 item = yaml_string(re.sub(r"^  -[ \t]+", "", line))
                 if not item:
@@ -197,7 +228,7 @@ def fields(path: Path) -> tuple[dict[str, str], dict[str, list[str]], dict[str, 
             raise SkillError(f"skill frontmatter contains a duplicate field: {key}")
         seen.add(key)
         value = value.strip()
-        if key in SKILL_LIST_FIELDS:
+        if key in FRONTMATTER_LIST_FIELDS:
             list_field = key
             if value.startswith("["):
                 lists[key] = split_list(value)
@@ -206,9 +237,29 @@ def fields(path: Path) -> tuple[dict[str, str], dict[str, list[str]], dict[str, 
                 block_list = key
             else:
                 raise SkillError(f"skill {key} must be a string list")
+        elif key == "published":
+            if value == "[]":
+                raw_values[key] = "[]"
+            elif not value:
+                published_block = True
+                published_current = None
+            elif value.startswith("["):
+                try:
+                    publications = json.loads(value)
+                except json.JSONDecodeError as error:
+                    raise SkillError("skill published field must be a list of publication mappings") from error
+                raw_values[key] = encode_publications(publications)
+            else:
+                raise SkillError("skill published field must be a list of publication mappings")
         else:
             result[key] = metadata_string(value) if key in {"title", "description"} else scalar(value)
             raw_values[key] = value
+    if published_block:
+        if published_current is not None:
+            published_records.append(published_current)
+        if not published_records:
+            raise SkillError("skill published field must contain at least one publication mapping or []")
+        raw_values["published"] = encode_publications(published_records)
     if block_list is not None and not lists[block_list]:
         raise SkillError(f"skill {block_list} block list is empty; use [] for an empty list")
     return result, lists, raw_values
@@ -272,7 +323,114 @@ def validate_active_skill(
     return {"id": skill_id, "title": title, "description": description, "version": version, "path": entry_path}
 
 
-def select_skills(vault_root: Path) -> list[dict[str, str]]:
+def source_record(metadata: dict[str, str], lists: dict[str, list[str]], raw_values: dict[str, str]) -> dict[str, object]:
+    required = (
+        "id",
+        "type",
+        "title",
+        "created",
+        "modified",
+        "author",
+        "source_tool",
+        "visibility",
+        "lifecycle",
+        "status",
+    )
+    if any(not metadata.get(field) for field in required):
+        raise SkillError("active skill is missing Source of Truth metadata")
+    supported_fields = set(required) | {
+        "version",
+        "description",
+        "tags",
+        "tools",
+        "agents",
+        "secrets",
+        "companion",
+        "supersedes",
+        "superseded_by",
+        "expires",
+        "confidence",
+        "published",
+    }
+    if set(raw_values) - supported_fields:
+        raise SkillError("active skill contains unsupported frontmatter fields for portable metadata")
+    try:
+        version = int(metadata["version"])
+    except (KeyError, ValueError) as error:
+        raise SkillError("active skill has an invalid version") from error
+    tags = lists.get("tags", [])
+    record: dict[str, object] = {
+        field: metadata[field] for field in required
+    }
+    record.update({
+        "version": version,
+        "tags": tags,
+        "tools": lists["tools"],
+        "agents": lists["agents"],
+        "secrets": lists["secrets"],
+    })
+    for field in ("companion", "superseded_by", "expires"):
+        if field in metadata:
+            record[field] = metadata[field]
+    if "supersedes" in raw_values:
+        record["supersedes"] = split_list(raw_values["supersedes"])
+    if "confidence" in metadata:
+        try:
+            confidence = float(metadata["confidence"])
+        except ValueError as error:
+            raise SkillError("active skill has an invalid confidence") from error
+        if not math.isfinite(confidence) or not 0 <= confidence <= 1:
+            raise SkillError("active skill has an invalid confidence")
+        record["confidence"] = confidence
+    if "published" in raw_values:
+        record["published"] = json.loads(raw_values["published"])
+    validate_source_record(record)
+    return record
+
+
+def validate_source_record(record: dict[str, object]) -> None:
+    global _BUNDLE_SCHEMA_VALIDATOR
+    if _BUNDLE_SCHEMA_VALIDATOR is None:
+        validator_path = Path(__file__).with_name("validate-skill-bundles.py")
+        spec = importlib.util.spec_from_file_location("_sot_skill_bundle_schema", validator_path)
+        if spec is None or spec.loader is None:
+            raise SkillError("the shared skill schema validator is unavailable")
+        validator = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = validator
+        try:
+            spec.loader.exec_module(validator)
+        except Exception as error:
+            sys.modules.pop(spec.name, None)
+            raise SkillError("the shared skill schema validator could not be loaded") from error
+        _BUNDLE_SCHEMA_VALIDATOR = validator
+    entry_id = record.get("id")
+    if not isinstance(entry_id, str) or not entry_id.startswith("skill-"):
+        raise SkillError("active skill metadata does not match the supported SOT schema")
+    try:
+        _BUNDLE_SCHEMA_VALIDATOR.validate_sot(
+            json.dumps(record, ensure_ascii=False, separators=(",", ":")),
+            entry_id.removeprefix("skill-"),
+            "public",
+        )
+    except _BUNDLE_SCHEMA_VALIDATOR.BundleError as error:
+        raise SkillError("active skill metadata does not match the supported SOT schema") from error
+
+
+def encode_publications(value: object) -> str:
+    if not isinstance(value, list):
+        raise SkillError("skill published field must be a list of publication mappings")
+    required = {"target", "url", "published_at", "source_version"}
+    for item in value:
+        if (
+            not isinstance(item, dict)
+            or set(item) != required
+            or any(not isinstance(member, str) or not member for member in item.values())
+        ):
+            raise SkillError("skill published field must contain complete string publication mappings")
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+
+
+def select_skills(vault_root: Path, include_record: bool = False) -> list[dict[str, object]]:
     """Return active public skill summaries only, failing closed on malformed entries."""
     if vault_root.is_symlink():
         raise SkillError("vault root must not be a symlink")
@@ -314,6 +472,8 @@ def select_skills(vault_root: Path) -> list[dict[str, str]]:
         selected = validate_active_skill(path, metadata, lists, raw_values, vault)
         if selected is None:
             continue
+        if include_record:
+            selected["source_record"] = source_record(metadata, lists, raw_values)
         results.append(selected)
         if len(results) > MAX_RESULTS:
             raise SkillError("more than 50 active public skills match; no partial list was returned")
@@ -323,9 +483,10 @@ def select_skills(vault_root: Path) -> list[dict[str, str]]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--vault-root", type=Path, required=True, help="root containing visibility directories")
+    parser.add_argument("--include-record", action="store_true", help="include the complete skill metadata for broker manifests")
     arguments = parser.parse_args()
     try:
-        selected = select_skills(arguments.vault_root)
+        selected = select_skills(arguments.vault_root, arguments.include_record)
     except (OSError, UnicodeError, SkillError) as error:
         print(f"select-skills: {error}", file=sys.stderr)
         return 1

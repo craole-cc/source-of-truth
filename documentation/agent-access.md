@@ -102,7 +102,10 @@ launcher; when the probe finds a matching entry, verification also reads it.
 The stable launcher lives in the owner-only vault state directory. It requires Python 3 on `PATH` and connects to a
 short, owner-only Unix socket path under `/tmp`, derived from that state directory so the path remains stable if the
 app's temporary directory changes between restarts. The broker exposes `bm_search`, `bm_read`, `sot_rules_select`, and
-`sot_skills_select`; all four are marked read-only. Its stdio launcher stays stable while the app swaps the active
+`sot_skills_select` as read-only tools. It also serves the snapshot-pinned SEP-2640 methods `skills/list`, `skills/get`,
+`resources/list`, and `resources/read` for active public skills, including validated bundles and a generated resource
+view for legacy standalone skills. Skill manifest delivery runs the adjacent Python selectors and bundle validator, so
+Python 3 on `PATH` is required for those methods as well. Its stdio launcher stays stable while the app swaps the active
 mirror during **Refresh index**. Existing client processes send each request through the broker, so they use the
 refreshed snapshot without a client restart. If the app restarts, clients can reconnect through the same launcher path
 while the broker starts again. The default path is `$XDG_STATE_HOME/sot/vault/<checkout-id>/mcp-client` or
@@ -124,7 +127,13 @@ pinned Git archive into `source/library/`; Basic Memory indexes its separate `mi
 normalize during preparation. The pristine source copy is read-only mounted during preparation and remains separate from
 the index. Snapshots created before this copy was added do not support `exact_source`; the broker fails closed for those
 snapshots, while ordinary `bm_read` remains available. File permissions are an accidental-write guard, not a security
-boundary against the owning user or root. During refresh, the launcher pointer switches atomically before the active
+boundary against the owning user or root. The snapshot commit identifies the Git version but does not make the archived
+source tree immutable against another process running as the same user. Exact-source reads report the hash of the bytes
+read. Skill resource reads rebuild the manifest from the active tree, and the client must verify each returned resource
+against the digest in its previously received manifest. A same-user mutation can produce different bytes under the same
+commit URI; the within-request digest check only detects a change between that request's manifest pass and its file
+read. Protecting against same-user mutation requires immutable snapshot storage, which this broker does not provide.
+During refresh, the launcher pointer switches atomically before the active
 Basic Memory session is replaced. The exact-source result identifies its archived source snapshot. `bm_search` does not
 currently return a snapshot commit. For rules, `sot_rules_select` returns summaries and paths from the pristine archived
 source tree with a `snapshot_commit`; pass that commit as `expected_snapshot_commit` to `bm_read` with

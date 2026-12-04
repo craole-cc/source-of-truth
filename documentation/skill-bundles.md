@@ -1,12 +1,17 @@
-# Skill Bundle Delivery Proposal
+# Skill Bundle Delivery
 
 ## Status
 
-This document proposes a portable skill bundle layout and a snapshot-safe delivery contract. It does not change the
-vault schema, validator, broker API, or client adapters. The owner must review the storage, protocol, cache, and
-activation choices before implementation. Skill entries remain proposals until a human reviews and merges them.
+This document defines the portable skill bundle layout and snapshot-safe delivery contract. The first broker slice now
+validates public bundles and serves `skills/list`, `skills/get`, `resources/list`, and `resources/read` against one
+active archived snapshot. It keeps `sot_skills_select` and `bm_read` available for existing clients and generates a
+portable `SKILL.md` view for active legacy standalone skills. This is synthetic validator and broker coverage; it does
+not establish client adapter behavior, client activation, identity, or live agent acceptance. Skill entries remain
+proposals until a human reviews and merges them.
 
-The proposal follows the Agent Skills directory shape and MCP Skills extension (SEP-2640). Implementations must
+The layout follows the Agent Skills directory shape and MCP Skills extension (SEP-2640). This broker slice negotiates
+MCP protocol version `2024-11-05`, declares the `io.modelcontextprotocol/skills` extension and `resources` capability,
+and does not advertise optional directory reads. Implementations for later MCP revisions must
 negotiate the chosen MCP revision and the `io.modelcontextprotocol/skills` extension, declare the `resources`
 capability, and follow that revision's request metadata and result caching requirements. For MCP 2026-07-28 and later,
 implement the stable extension's `_meta`, `resultType`, `ttlMs`, and `cacheScope` requirements. A bundle contains a root
@@ -89,13 +94,14 @@ match the generated or stored `SKILL.md` field for field, including the string v
 standalone entry is represented as one generated `SKILL.md` resource. Its body bytes remain the source entry's body
 bytes. The digest covers the generated resource bytes, not the legacy source file's frontmatter.
 
-`skills/list` should page over a single immutable snapshot, and `skills/get` should return an entry for one listed or
-known skill at that same snapshot. Every resource read must resolve through the snapshot named by the URI. If that
-snapshot is no longer available, the server returns a stale snapshot error; clients fetch a new manifest and verify all
+`skills/list` returns the complete bounded manifest from one active snapshot; this implementation fails the request if
+the listing exceeds its result limits rather than returning a partial list. `skills/get` returns an entry only when its
+URI belongs to that same active snapshot. Every resource read resolves through the snapshot named by the URI. If that
+snapshot is no longer active, the server returns a stale snapshot error; clients fetch a new manifest and verify all
 file digests before using any changed resource. The server must never assemble one bundle from multiple commits.
 
 Keep the existing `sot_skills_select` and snapshot-pinned `bm_read` behavior for current clients during migration. The
-SEP-2640 methods are an additional proposed interface; do not overload `bm_read` to return a directory or archive. The
+SEP-2640 methods provide an additional interface; do not overload `bm_read` to return a directory or archive. The
 optional `resources/directory/read` method can be added only if supported clients need navigation beyond the complete
 manifest.
 
@@ -119,6 +125,12 @@ The validator and broker should apply the same path policy:
   manifest.
 - Hash and read only regular files from the selected immutable snapshot. Recheck the selected commit before returning
   bytes, and fail the read if the active snapshot changed or a file does not match its manifest digest.
+
+The broker serves only active public skills from the active snapshot. Its resource URIs include that snapshot commit;
+requests for an older commit fail as stale and clients must fetch a new manifest. A listing is bounded to 50 skills and
+4 MiB of serialized manifest data; a resource response is bounded to 24 MiB. The broker fails the complete request
+when selection or validation exceeds a limit or encounters an invalid public bundle. These bounds are implementation
+limits for this slice, in addition to the per-bundle limits above.
 
 The manifest binds bytes to an origin and snapshot; it does not prove that the content is trustworthy. Treat remote
 skill content as untrusted input, show its server origin, and require explicit host approval before loading a remote
@@ -161,15 +173,19 @@ Use synthetic fixtures only for the first implementation. Acceptance requires:
 Validator and broker tests do not establish live agent behavior. Agent acceptance remains separate from schema validity,
 Nix evaluation, or successful configuration activation.
 
-## Owner Decisions Before Implementation
+## Remaining Decisions And Acceptance
 
-- Choose reproducible file delivery from a pinned Nix input, direct MCP delivery, or both. Direct VS Code Skills over
-  MCP currently has experimental status; file delivery needs a deliberate refresh and activation path.
-- Choose the legacy standalone migration window and whether generated `SKILL.md` frontmatter is an acceptable
-  compatibility view. Existing exact source reads remain unchanged during that window.
-- Confirm resource limits and whether optional directory reads are useful. SEP-2640 supports directory reads only when
-  the server advertises that capability.
+- Choose whether client adapters use reproducible file delivery from a pinned Nix input, direct MCP delivery, or both.
+  Direct VS Code Skills over MCP currently has experimental status; file delivery needs a deliberate refresh and
+  activation path.
+- Choose the legacy standalone migration window. This slice supplies generated `SKILL.md` frontmatter as a
+  compatibility view; existing exact source reads remain unchanged.
+- Confirm whether optional directory reads are useful. They are not advertised or implemented in this slice.
 - Approve remote skill origins and the user approval model. Selection from a public vault is not agent identity or
   authorization; private bundle access stays closed until the identity and isolation design is accepted.
 - Define who reviews sidecars, licenses, external dependencies, and version changes before activation. Agents may
   propose updates; humans review and merge them.
+
+Broker tests cover synthetic public legacy and directory skills, manifest generation, text and binary resource reads,
+and stale snapshot URIs. Full acceptance still requires validator edge-case coverage, adapter materialization and
+runtime checks listed above. No private or internal bundle is delivered by these methods.
