@@ -83,7 +83,7 @@ respectively. Those transformations cannot be treated as content equivalence mer
 performs them.
 
 The independent review inspected the installed normalizer and identified collision suffixes and body stripping as
-reasons to exclude those cases from an initial implementation. These probes establish neither a comprehensive parser
-test suite nor compatibility with every supported entry. Next, an implementer should pin and test a strict parser,
-write executable acceptance and rejection fixtures for the boundary above, and exercise the actual public-only helper
-with synthetic entries before integrating enforcement.
+reasons to exclude those cases from the initial implementation. These historical probes establish neither a
+comprehensive parser test suite nor compatibility with every entry. The strict parser, acceptance and rejection
+fixtures, and helper enforcement were subsequently integrated as described above. Extend the contract only with
+additional fixtures and review; no action on the historical probe is required.

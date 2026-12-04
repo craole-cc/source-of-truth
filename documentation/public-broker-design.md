@@ -105,6 +105,39 @@ fixtures should exercise descriptor inheritance and replacement, mount changes, 
 namespace probe demonstrated a synthetic bind alias on this host, but did not test a validator or prove these
 assumptions; see [the baseline](baseline.md#descriptor-backed-mount-probe).
 
+### Proposed Runtime Input And Descriptor Contract
+
+The following is a design constraint for a future constructor, not an implemented validation or a supported launcher.
+The operator supplies the selected Git repository and commit, the prepared public mirror, a fresh state directory, and
+an explicitly provisioned runtime. The repository may be external to the checkout. None may be inferred from a client
+request, a current-session pointer, or an inherited environment variable. The constructor must reject missing inputs,
+unexpected file types, and paths whose identity or separation it cannot establish. A trusted operator is responsible for
+the runtime's provenance and for selecting the public commit; object hashes alone establish neither trust nor approval.
+
+The runtime must include the exact Bubblewrap executable, Basic Memory executable, interpreter, dynamic loader and
+libraries, and any offline model and configuration needed by the fixed serving command. Its transitive executable,
+symlink, library and data dependencies must resolve inside an explicitly enumerated read-only closure; a missing or
+unaccounted dependency fails startup. A broad host directory or `/nix/store` is not automatically a safe closure:
+its contents and aliases require review. Writable home, configuration, cache, database, temporary files and logs belong
+to a fresh dedicated state root. Preparation and serving have separately defined permissions. Network and credentials
+are absent from the serving environment. No currently tested portable closure has been established.
+
+The constructor owns every opened source descriptor until launch succeeds or fails, records the identity and type of
+the opened object, and verifies that the descriptors passed to the child are the intended objects immediately before
+launch. It must manage close-on-exec and inheritance explicitly, pass only an enumerated set of descriptors, and close
+them on every parent and child failure path. A descriptor number alone is not identity: it can be closed and reused.
+The sandboxed serving process must not retain mount-source descriptors. Directory descriptors pin opened objects, not
+their contents or mount topology; concurrent same-user mutations remain outside this local trust boundary.
+
+The mount plan must be constructed in the namespace whose topology is checked, reject ambiguous aliases and nested
+mounts outside the explicitly supported model, and reject overlapping destinations or ordering that hides an earlier
+mount. Resolve and check all sources including the external repository, checkout, mirror, state and runtime. A
+point-in-time check cannot prevent a concurrent actor from changing mounts or contents; the supported execution model
+must state who controls those objects for the whole launch and session. Unsupported filesystems and topology fail
+closed. Synthetic tests must cover source replacement, descriptor reuse, explicit inheritance and closure, aliases,
+overlaps, nested mounts, malformed topology and canaries outside the intended view before a constructor can rely on this
+contract.
+
 ## Public Scope On Every Request
 
 Represent the scope as an explicit, immutable value such as `PublicOnly`, assigned only by the standalone public
