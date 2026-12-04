@@ -21,6 +21,8 @@ review: `build/select-skills.py`, `controller/src/vault/broker.rs`, `controller/
 `tests/select_skills.py`. A post-interruption `nix develop --command python3 tests/select_skills.py` passed 24 tests;
 the Rust, broker, formatting, and full integration checks remain unverified. The work is not ready to publish. The
 generated `build/__pycache__/` from the focused Python tests was removed.
+An uncommitted diff backup is at `$HOME/.local/share/sot/phase5-reviews/interrupted-exact-skill-id.patch`; the live
+worktree is authoritative until reviewed.
 
 The intended change adds an optional exact ID to the legacy standalone public `sot_skills_select` endpoint, preserving
 the no-argument behavior and validating the full bounded tree before filtering. It does not add bundle selection, access
