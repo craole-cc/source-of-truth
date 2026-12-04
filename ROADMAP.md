@@ -262,6 +262,9 @@ Agent-proposed rules and skills wait for Phase 8.
 - [ ] **Skill lifecycle:** versioning, deprecation, and a way to test a skill before agents rely on it. A proposed
       review and revision process is in `documentation/skills.md`; selector tests cover inactive states and versions.
       Owner acceptance and real-skill behavioral checks remain open.
+- [ ] **Skill bundles:** a proposed layout and snapshot-pinned resource-delivery contract is in
+      [Skill Bundle Delivery Proposal](documentation/skill-bundles.md). It is not an accepted schema or API; legacy
+      standalone skills and cross-client sidecar delivery need implementation and acceptance.
 - [ ] Acceptance: the same skill is retrieved by two different agents; an agent with public-only scope never sees the
       private companion.
 

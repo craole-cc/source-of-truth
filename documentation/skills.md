@@ -24,6 +24,10 @@ expired entries are omitted. Keep `lifecycle` for the record's general state and
 for use: use `draft` while preparing a skill, `active` when a human has approved it for use, and `deprecated` when it
 should no longer be offered. Changing `status` does not change the record's `lifecycle` automatically.
 
+Portable bundles with supporting files need a separate storage and delivery contract; the current selector reads one
+Markdown entry at a time. [Skill Bundle Delivery Proposal](skill-bundles.md) describes a proposed directory layout,
+snapshot manifest, and resource safeguards. It has not been accepted or implemented.
+
 Start a skill at version `1`. Increase its positive integer `version` for every committed change to its instructions or
 operational metadata, including `tools`, `agents`, `secrets`, or `companion`. Keep the stable skill ID across revisions.
 Treat the version as a revision counter; it does not promise compatibility or follow semantic versioning. A
