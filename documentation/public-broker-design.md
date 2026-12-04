@@ -57,6 +57,9 @@ worktree, Linux proc mount metadata and an output parent outside the repository,
 It rejects symlinked components and any mount boundary in the output ancestry. Callers must keep that ancestry stable
 during the operation; the point-in-time checks cannot prevent a later same-user rename or remount. The broker does not
 yet consume this manifest. Before using it for request scope, bind it to the verified generation and dedicated session.
+The existing mirror helper offers `--public-only --public-manifest` as an opt-in preparation check. It generates the
+manifest before Basic Memory preparation and rechecks it before serving. Failed runs retain their private run directory
+for diagnosis; a replacement manifest is not deleted when its identity differs from the generated file.
 
 ## Basic Memory Mirror And Session
 

@@ -4,22 +4,60 @@
 set -eu
 
 public_only=false
-if [ "${1-}" = --public-only ]; then
-  public_only=true
-  shift
-fi
-if [ "${public_only}" = true ]; then
-  # Public snapshots are bound to the original Git objects, not replace refs.
-  GIT_NO_REPLACE_OBJECTS=1
-  export GIT_NO_REPLACE_OBJECTS
+public_manifest=false
+while [ "$#" -gt 0 ]; do
+  case $1 in
+  --public-only)
+    public_only=true
+    shift
+    ;;
+  --public-manifest)
+    public_manifest=true
+    shift
+    ;;
+  *) break ;;
+  esac
+done
+if [ "${public_manifest}" = true ] && [ "${public_only}" != true ]; then
+  printf '%s\n' 'Error: --public-manifest requires --public-only.' >&2
+  exit 2
 fi
 
+# Public snapshots use the explicit repository path, not inherited Git path,
+# work-tree, object-store, or namespace overrides. Leave effective user config
+# available so export attributes are still checked by the public preflight.
+git_public() {
+  git_environment_names=$(env | awk -F= '$1 ~ /^GIT_[A-Za-z0-9_]*$/ {print $1}')
+  (
+    for name in ${git_environment_names}; do
+      unset "${name}"
+    done
+    GIT_NO_REPLACE_OBJECTS=1
+    GIT_TERMINAL_PROMPT=0
+    GIT_NO_LAZY_FETCH=1
+    GIT_ALLOW_PROTOCOL=
+    export GIT_NO_REPLACE_OBJECTS GIT_TERMINAL_PROMPT GIT_NO_LAZY_FETCH GIT_ALLOW_PROTOCOL
+    git "$@"
+  )
+}
+
+git_vault() {
+  if [ "${public_only}" = true ]; then
+    git_public "$@"
+  else
+    git "$@"
+  fi
+}
+
 usage() {
-  printf 'Usage: %s [--public-only] EXISTING_PARENT BASIC_MEMORY_COMMAND [MODEL_CACHE_SEED_DIR]\n' "$0" >&2
+  printf 'Usage: %s [--public-only [--public-manifest]] EXISTING_PARENT BASIC_MEMORY_COMMAND [MODEL_CACHE_SEED_DIR]\n' "$0" >&2
   printf '  EXISTING_PARENT must be outside the source-of-truth checkout.\n' >&2
   printf '  SOT_VAULT_ROOT selects the vault directory (default: <repo>/library); it must be inside a git repository.\n' >&2
   printf '  BASIC_MEMORY_COMMAND is an installed executable path or command name.\n' >&2
   printf '  --public-only archives only committed entries under public/.\n' >&2
+  printf '  --public-manifest writes and rechecks a bounded manifest as preparation evidence only.\n' >&2
+  printf '  Manifest output requires an ancestry accepted by the verifier; unsupported mount layouts fail closed.\n' >&2
+  printf '  Failed opt-in runs retain their private run directory for diagnosis; unchanged manifests are removed.\n' >&2
   exit 2
 }
 
@@ -52,7 +90,8 @@ vault_root_arg=${SOT_VAULT_ROOT:-${repo}/library}
   exit 2
 }
 vault_root=$(CDPATH='' cd -- "${vault_root_arg}" && pwd -P)
-vault_git=$(git -C "${vault_root}" rev-parse --show-toplevel 2>/dev/null) || {
+# shellcheck disable=SC2310
+vault_git=$(git_vault -C "${vault_root}" rev-parse --show-toplevel 2>/dev/null) || {
   printf 'Error: vault is not inside a git repository: %s\n' "${vault_root}" >&2
   exit 2
 }
@@ -152,7 +191,7 @@ for path in "${parent}" "${repo}" "${vault_git}" "${vault_root}" "${bm}" "${bwra
 done
 
 # Pin one immutable source revision for the preflight and archive.
-snapshot=$(git -C "${vault_git}" rev-parse HEAD)
+snapshot=$(git_vault -C "${vault_git}" rev-parse HEAD)
 if [ -n "${vault_rel}" ]; then
   vault_tree="${snapshot}:${vault_rel}"
 else
@@ -167,7 +206,8 @@ if [ "${public_only}" = true ]; then
     archive_tree="${snapshot}:public"
     archive_attr_path=public
   fi
-  if ! git -C "${vault_git}" cat-file -e "${archive_tree}" 2>/dev/null; then
+  # shellcheck disable=SC2310
+  if ! git_vault -C "${vault_git}" cat-file -e "${archive_tree}" 2>/dev/null; then
     printf 'Error: selected vault has no committed public/ directory: %s\n' "${vault_root}" >&2
     exit 1
   fi
@@ -175,7 +215,8 @@ fi
 
 # Refuse archive symlinks: the mirror must contain only regular files and
 # directories so an indexed path cannot escape the external run directory.
-if git -C "${vault_git}" ls-tree -r "${archive_tree}" | awk '$1 == "120000" { found = 1 } END { exit !found }'; then
+# shellcheck disable=SC2310
+if git_vault -C "${vault_git}" ls-tree -r "${archive_tree}" | awk '$1 == "120000" { found = 1 } END { exit !found }'; then
   if [ "${public_only}" = true ]; then
     printf 'Error: tracked symlinks exist in the committed public/ tree; refusing to create mirror.\n' >&2
   else
@@ -185,7 +226,8 @@ if git -C "${vault_git}" ls-tree -r "${archive_tree}" | awk '$1 == "120000" { fo
 fi
 
 if [ "${public_only}" = true ]; then
-  if git -C "${vault_git}" ls-tree -r "${archive_tree}" | awk '$1 == "160000" { found = 1 } END { exit !found }'; then
+  # shellcheck disable=SC2310
+  if git_vault -C "${vault_git}" ls-tree -r "${archive_tree}" | awk '$1 == "160000" { found = 1 } END { exit !found }'; then
     printf 'Error: tracked gitlinks exist in the committed public/ tree; refusing to create mirror.\n' >&2
     exit 1
   fi
@@ -199,6 +241,14 @@ import os
 
 repository, snapshot, public_path = sys.argv[1:]
 literal_path = ":(literal)" + public_path
+environment = os.environ.copy()
+environment = {name: value for name, value in environment.items() if not name.startswith("GIT_")}
+environment.update({
+  "GIT_NO_REPLACE_OBJECTS": "1",
+  "GIT_TERMINAL_PROMPT": "0",
+  "GIT_NO_LAZY_FETCH": "1",
+  "GIT_ALLOW_PROTOCOL": "",
+})
 
 try:
   paths = subprocess.run(
@@ -206,6 +256,7 @@ try:
     check=True,
     stdout=subprocess.PIPE,
     stderr=subprocess.PIPE,
+    env=environment,
   ).stdout.split(b"\0")
   paths = {path for path in paths if path}
   paths.add(os.fsencode(public_path))
@@ -215,6 +266,7 @@ try:
     input=b"\0".join(sorted(paths)) + (b"\0" if paths else b""),
     stdout=subprocess.PIPE,
     stderr=subprocess.PIPE,
+    env=environment,
   ).stdout.split(b"\0")
 except (OSError, subprocess.CalledProcessError) as error:
   detail = error.stderr.decode("utf-8", "replace").strip() if isinstance(error, subprocess.CalledProcessError) else str(error)
@@ -258,6 +310,34 @@ serve_config=${run_root}/serve-config
 model_cache=${run_root}/model-cache
 mkdir -p "${mirror}/library" "${source_library}" "${prep_home}" "${serve_home}" "${prep_config}" "${serve_config}" \
   "${run_root}/prep-cache" "${run_root}/serve-cache" "${model_cache}" "${run_root}/tmp"
+public_manifest_path=
+public_manifest_identity=
+public_manifest_fd_open=false
+cleanup_public_manifest() {
+  status=$?
+  if [ "${status}" -ne 0 ] && [ -n "${public_manifest_path}" ] && [ -n "${public_manifest_identity}" ]; then
+    current_identity=$(stat -Lc '%d:%i' -- "${public_manifest_path}" 2>/dev/null || true)
+    if [ "${current_identity}" = "${public_manifest_identity}" ]; then
+      rm -f -- "${public_manifest_path}" 2>/dev/null || true
+    fi
+  fi
+  if [ "${public_manifest_fd_open}" = true ]; then
+    exec 9<&-
+  fi
+  return "${status}"
+}
+exit_on_public_manifest_signal() {
+  signal_status=$1
+  trap - HUP INT TERM
+  exit "${signal_status}"
+}
+if [ "${public_manifest}" = true ]; then
+  public_manifest_path=${run_root}/public-tree.manifest.json
+  trap cleanup_public_manifest EXIT
+  trap 'exit_on_public_manifest_signal 129' HUP
+  trap 'exit_on_public_manifest_signal 130' INT
+  trap 'exit_on_public_manifest_signal 143' TERM
+fi
 printf '%s\n' "${snapshot}" >"${run_root}/snapshot.commit"
 if [ -n "${cache_seed}" ]; then
   if ! find "${cache_seed}" -type l -exec sh -ec '
@@ -275,10 +355,10 @@ if [ -n "${cache_seed}" ]; then
 fi
 
 if [ "${public_only}" = true ]; then
-  git -C "${vault_git}" archive --format=tar --prefix=public/ \
+  git_vault -C "${vault_git}" archive --format=tar --prefix=public/ \
     --output="${run_root}/tmp/library.tar" "${archive_tree}"
 else
-  git -C "${vault_git}" archive --format=tar \
+  git_vault -C "${vault_git}" archive --format=tar \
     --output="${run_root}/tmp/library.tar" "${archive_tree}"
 fi
 tar -xf "${run_root}/tmp/library.tar" -C "${source_library}"
@@ -287,8 +367,20 @@ rm "${run_root}/tmp/library.tar"
 mirror_library=${mirror}/library
 
 if [ "${public_only}" = true ]; then
-  python3 "${script_dir}/verify-public-archive.py" \
-    "${vault_git}" "${snapshot}" "${vault_rel:-.}" "${source_library}" "${mirror_library}"
+  if [ "${public_manifest}" = true ]; then
+    if ! python3 "${script_dir}/verify-public-archive.py" \
+      "${vault_git}" "${snapshot}" "${vault_rel:-.}" "${source_library}" "${mirror_library}" \
+      --manifest-out "${public_manifest_path}"; then
+      printf '%s\n' 'Error: public manifest preparation failed; no public serving process was started.' >&2
+      exit 1
+    fi
+    exec 9<"${public_manifest_path}"
+    public_manifest_fd_open=true
+    public_manifest_identity=$(stat -Lc '%d:%i' -- "/proc/$$/fd/9")
+  else
+    python3 "${script_dir}/verify-public-archive.py" \
+      "${vault_git}" "${snapshot}" "${vault_rel:-.}" "${source_library}" "${mirror_library}"
+  fi
 fi
 
 # Keep a pristine copy for byte-exact reads. Basic Memory preparation mutates
@@ -333,8 +425,17 @@ prepare_basic_memory serve config set auto_update false
 prepare_basic_memory serve config set index_changes false
 
 if [ "${public_only}" = true ]; then
-  python3 "${script_dir}/verify-public-archive.py" \
-    "${vault_git}" "${snapshot}" "${vault_rel:-.}" "${source_library}" "${mirror_library}" --prepared-shape
+  if [ "${public_manifest}" = true ]; then
+    if ! python3 "${script_dir}/verify-public-archive.py" \
+      "${vault_git}" "${snapshot}" "${vault_rel:-.}" "${source_library}" "${mirror_library}" \
+      --prepared-shape --verify-manifest "${public_manifest_path}"; then
+      printf '%s\n' 'Error: prepared public manifest recheck failed; no public serving process was started.' >&2
+      exit 1
+    fi
+  else
+    python3 "${script_dir}/verify-public-archive.py" \
+      "${vault_git}" "${snapshot}" "${vault_rel:-.}" "${source_library}" "${mirror_library}" --prepared-shape
+  fi
 fi
 
 # Freeze the source snapshot before a fresh database observes it. chmod is a
@@ -429,3 +530,6 @@ printf 'Basic Memory executable: %s\n' "${bm}"
 printf 'MCP launcher: %s\n' "${launcher}"
 printf 'Run the isolated MCP server with: %s\n' "${launcher}"
 printf 'The launcher masks the repositories, disables networking, and mounts the mirror read-only.\n'
+if [ "${public_manifest}" = true ]; then
+  printf 'Public manifest preparation evidence (not durable identity or authorization): %s\n' "${public_manifest_path}"
+fi

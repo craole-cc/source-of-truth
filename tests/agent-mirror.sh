@@ -12,6 +12,7 @@ cleanup() {
 trap cleanup EXIT HUP INT TERM
 script="$(dirname "$0")/../build/agent-mirror.sh"
 real_git=$(command -v git)
+real_python=$(command -v python3)
 fixture="${root}/external vault"
 vault_git_path=':(glob) dir/library tree'
 vault_git_pathspec=":(literal)${vault_git_path}"
@@ -62,6 +63,20 @@ PY
 fi
 EOF_GIT
 
+cat >"${fake_bin}/python3" <<'EOF_PYTHON'
+#!/bin/sh
+set -eu
+if [ "${FAKE_FAIL_PUBLIC_MANIFEST-}" = true ]; then
+  for argument do
+    if [ "${argument}" = --manifest-out ]; then
+      printf '%s\n' 'manifest output ancestry crosses a mount boundary' >&2
+      exit 64
+    fi
+  done
+fi
+exec "${FAKE_REAL_PYTHON}" "$@"
+EOF_PYTHON
+
 cat >"${fake_bin}/bwrap" <<'EOF_BWRAP'
 #!/bin/sh
 set -eu
@@ -98,6 +113,9 @@ while [ "$#" -gt 0 ]; do
   *)
     command=$1
     shift
+    if [ "${command}" = "${FAKE_BASIC_MEMORY}" ] && [ "${1-}" = mcp ]; then
+      printf '%s\n' 'serving MCP process started' >>"${FAKE_SERVE_LOG}"
+    fi
     exec "${command}" "$@"
     ;;
   esac
@@ -147,9 +165,45 @@ if [ "${1-}" = project ] && [ "${2-}" = add ]; then
   if [ "${FAKE_ADD_EXTRA:-false}" = true ] && [ "${BASIC_MEMORY_CONFIG_DIR##*/}" = prep-config ]; then
     printf '%s\n' 'unexpected file' >"${library}/public/extra.md"
   fi
+  if [ "${FAKE_SIGNAL_PARENT-}" = true ] && [ "${BASIC_MEMORY_CONFIG_DIR##*/}" = prep-config ]; then
+    kill -TERM "${PPID}"
+    exit 0
+  fi
+  if [ -n "${FAKE_MANIFEST_MUTATION-}" ] && [ "${BASIC_MEMORY_CONFIG_DIR##*/}" = prep-config ]; then
+    manifest="$(dirname -- "${BASIC_MEMORY_CONFIG_DIR}")/public-tree.manifest.json"
+    case ${FAKE_MANIFEST_MUTATION} in
+    delete)
+      rm -f -- "${manifest}"
+      ;;
+    replace)
+      rm -f -- "${manifest}"
+      printf '%s\n' 'replacement sentinel' >"${manifest}"
+      ;;
+    tamper)
+      python3 - "${manifest}" <<'PY_MANIFEST_TAMPER'
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+document = json.loads(path.read_bytes())
+payload = document["payload"]
+payload["commit"] = "0" * len(payload["commit"])
+canonical = lambda value: (json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
+document["sha256"] = hashlib.sha256(canonical(payload)).hexdigest()
+path.write_bytes(canonical(document))
+PY_MANIFEST_TAMPER
+      ;;
+    *)
+      printf 'Unknown synthetic manifest mutation: %s\n' "${FAKE_MANIFEST_MUTATION}" >&2
+      exit 2
+      ;;
+    esac
+  fi
 fi
 EOF_MEMORY
-chmod 0700 "${fake_bin}/git" "${fake_bin}/bwrap" "${fake_bin}/basic-memory"
+chmod 0700 "${fake_bin}/git" "${fake_bin}/python3" "${fake_bin}/bwrap" "${fake_bin}/basic-memory"
 
 write_entry() {
   path=$1
@@ -177,6 +231,7 @@ write_entry "${vault}/public/line${newline}break.md" SOT_NEWLINE_CANARY
 printf '\n' >"${vault}/public/.gitattributes"
 git -C "${fixture}" add "${vault_git_pathspec}"
 git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add synthetic full vault'
+initial_commit=$(git -C "${fixture}" rev-parse HEAD)
 write_entry "${vault}/public/untracked-public.md" SOT_UNTRACKED_PUBLIC
 git -C "${fixture}" status --porcelain --untracked-files=all >"${root}/status-before"
 
@@ -184,7 +239,10 @@ export PATH="${fake_bin}:${PATH}"
 export FAKE_BWRAP_LOG="${root}/bwrap.log"
 export FAKE_CONFIG_LOG="${root}/config-paths"
 export FAKE_MIRROR_LOG="${root}/mirror-paths"
+export FAKE_SERVE_LOG="${root}/serve-processes"
+export FAKE_BASIC_MEMORY="${fake_bin}/basic-memory"
 export FAKE_REAL_GIT="${real_git}"
+export FAKE_REAL_PYTHON="${real_python}"
 
 run_mirror() {
   mode=$1
@@ -193,8 +251,16 @@ run_mirror() {
   : >"${FAKE_BWRAP_LOG}"
   : >"${FAKE_CONFIG_LOG}"
   : >"${FAKE_MIRROR_LOG}"
-  if [ "${mode}" = public ]; then
-    if FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" \
+  if [ "${mode}" = public ] || [ "${mode}" = public-manifest ]; then
+    if [ "${mode}" = public-manifest ]; then
+      if FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" \
+        sh "${script}" --public-only --public-manifest "${output_parent}" "${fake_bin}/basic-memory" >"${root}/output" 2>&1; then
+        :
+      else
+        cat "${root}/output" >&2
+        exit 1
+      fi
+    elif FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" \
       sh "${script}" --public-only "${output_parent}" "${fake_bin}/basic-memory" >"${root}/output" 2>&1; then
       :
     else
@@ -228,7 +294,7 @@ run_mirror() {
   rg -F -- '--unshare-net' "${FAKE_BWRAP_LOG}" >/dev/null
   mirror_count=$(wc -l <"${FAKE_MIRROR_LOG}")
   [ "${mirror_count}" -eq 2 ]
-  if [ "${mode}" = public ]; then
+  if [ "${mode}" = public ] || [ "${mode}" = public-manifest ]; then
     [ -f "${mirror_library}/public/public canary.md" ]
     [ -f "${source_library}/public/public canary.md" ]
     [ ! -e "${mirror_library}/private" ] && [ ! -e "${source_library}/private" ]
@@ -236,6 +302,25 @@ run_mirror() {
     [ "${file_count}" -eq 3 ]
     source_file_count=$(count_files "${source_library}")
     [ "${source_file_count}" -eq 3 ]
+    if [ "${mode}" = public-manifest ]; then
+      manifest_path=${source_library%/source/library}/public-tree.manifest.json
+      [ -f "${manifest_path}" ]
+      rg -F 'Public manifest preparation evidence (not durable identity or authorization):' "${root}/output" >/dev/null
+      python3 - "${manifest_path}" "${initial_commit}" "${vault_git_path}" <<'PY_MANIFEST_ASSERT'
+import base64
+import json
+from pathlib import Path
+import sys
+
+document = json.loads(Path(sys.argv[1]).read_bytes())
+payload = document["payload"]
+if payload["commit"] != sys.argv[2] or payload["vault_path"] != sys.argv[3]:
+  raise SystemExit("public manifest did not retain the explicit Git inputs")
+paths = {base64.b64decode(entry["path_base64"]) for entry in payload["entries"]}
+if b"public canary.md" not in paths or any(path.startswith((b"internal/", b"private/")) for path in paths):
+  raise SystemExit("public manifest did not describe only the pinned public tree")
+PY_MANIFEST_ASSERT
+    fi
     if rg -l 'SOT_PRIVATE_CANARY|SOT_INTERNAL_CANARY' "${output_parent}" >/dev/null; then
       printf '%s\n' 'Public-only run directory contains a private marker' >&2
       exit 1
@@ -250,17 +335,105 @@ run_mirror() {
 
 run_mirror full "${root}/output-full"
 run_mirror public "${root}/output-public"
+run_mirror public-manifest "${root}/output-public-manifest"
+
+wrong_git_repo="${root}/wrong-git-environment"
+mkdir -p "${root}/output-public-poisoned-git-env" "${wrong_git_repo}"
+git -C "${wrong_git_repo}" init -q
+if GIT_DIR="${wrong_git_repo}/.git" GIT_WORK_TREE="${wrong_git_repo}" \
+  GIT_OBJECT_DIRECTORY="${wrong_git_repo}/.git/objects" \
+  GIT_ALTERNATE_OBJECT_DIRECTORIES="${wrong_git_repo}/.git/objects" \
+  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.repositoryformatversion GIT_CONFIG_VALUE_0=999 \
+  FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" \
+  sh "${script}" --public-only --public-manifest "${root}/output-public-poisoned-git-env" \
+  "${fake_bin}/basic-memory" >"${root}/poisoned-git-env-output" 2>&1; then
+  :
+else
+  cat "${root}/poisoned-git-env-output" >&2
+  exit 1
+fi
+rg -F "Source commit: ${initial_commit}" "${root}/poisoned-git-env-output" >/dev/null
+
+mkdir -p "${root}/output-manifest-requires-public"
+if SOT_VAULT_ROOT="${vault}" sh "${script}" --public-manifest "${root}/output-manifest-requires-public" \
+  "${fake_bin}/basic-memory" >"${root}/manifest-requires-public" 2>&1; then
+  printf '%s\n' 'Expected --public-manifest to require --public-only' >&2
+  exit 1
+fi
+rg -F -- '--public-manifest requires --public-only' "${root}/manifest-requires-public" >/dev/null
+unexpected_output=$(find "${root}/output-manifest-requires-public" -mindepth 1 -print -quit)
+[ -z "${unexpected_output}" ]
+mkdir -p "${root}/output-manifest-mount-failure"
+: >"${FAKE_CONFIG_LOG}"
+: >"${FAKE_MIRROR_LOG}"
+: >"${FAKE_SERVE_LOG}"
+if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_FAIL_PUBLIC_MANIFEST=true SOT_VAULT_ROOT="${vault}" \
+  sh "${script}" --public-only --public-manifest "${root}/output-manifest-mount-failure" \
+  "${fake_bin}/basic-memory" >"${root}/manifest-mount-failure" 2>&1; then
+  printf '%s\n' 'Expected an unsupported manifest mount boundary to fail closed' >&2
+  exit 1
+fi
+rg -F 'manifest output ancestry crosses a mount boundary' "${root}/manifest-mount-failure" >/dev/null
+rg -F 'no public serving process was started' "${root}/manifest-mount-failure" >/dev/null
+[ ! -s "${FAKE_CONFIG_LOG}" ] && [ ! -s "${FAKE_MIRROR_LOG}" ] && [ ! -s "${FAKE_SERVE_LOG}" ]
+unexpected_manifest=$(find "${root}/output-manifest-mount-failure" -name public-tree.manifest.json -type f -print -quit)
+[ -z "${unexpected_manifest}" ]
+
+signal_parent="${root}/output-manifest-signal"
+mkdir -p "${signal_parent}"
+: >"${FAKE_CONFIG_LOG}"
+: >"${FAKE_MIRROR_LOG}"
+: >"${FAKE_SERVE_LOG}"
+if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_SIGNAL_PARENT=true SOT_VAULT_ROOT="${vault}" \
+  sh "${script}" --public-only --public-manifest "${signal_parent}" "${fake_bin}/basic-memory" \
+  >"${root}/manifest-signal-output" 2>&1; then
+  printf '%s\n' 'Expected TERM during preparation to fail' >&2
+  exit 1
+fi
+[ ! -s "${FAKE_SERVE_LOG}" ]
+signal_manifest=$(find "${signal_parent}" -name public-tree.manifest.json -type f -print -quit)
+[ -z "${signal_manifest}" ]
 
 mkdir -p "${root}/output-prepared-extra"
 : >"${FAKE_CONFIG_LOG}"
 if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_ADD_EXTRA=true SOT_VAULT_ROOT="${vault}" \
-  sh "${script}" --public-only "${root}/output-prepared-extra" "${fake_bin}/basic-memory" >"${root}/extra-output" 2>&1; then
+  sh "${script}" --public-only --public-manifest "${root}/output-prepared-extra" "${fake_bin}/basic-memory" >"${root}/extra-output" 2>&1; then
   printf '%s\n' 'Expected prepared mirror shape verification to fail' >&2
   exit 1
 fi
 rg -F 'prepared mirror paths and entry types differ' "${root}/extra-output" >/dev/null
+unexpected_manifest=$(find "${root}/output-prepared-extra" -name public-tree.manifest.json -type f -print -quit)
+[ -z "${unexpected_manifest}" ]
 extra_config_count=$(wc -l <"${FAKE_CONFIG_LOG}")
 [ "${extra_config_count}" -eq 1 ]
+for mutation in tamper delete replace; do
+  output_parent="${root}/output-manifest-${mutation}-failure"
+  mkdir -p "${output_parent}"
+  : >"${FAKE_CONFIG_LOG}"
+  : >"${FAKE_MIRROR_LOG}"
+  : >"${FAKE_SERVE_LOG}"
+  if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_MANIFEST_MUTATION="${mutation}" SOT_VAULT_ROOT="${vault}" \
+    sh "${script}" --public-only --public-manifest "${output_parent}" "${fake_bin}/basic-memory" \
+    >"${root}/manifest-${mutation}-failure" 2>&1; then
+    printf 'Expected prepared public manifest %s to fail verification\n' "${mutation}" >&2
+    exit 1
+  fi
+  rg -F 'prepared public manifest recheck failed' "${root}/manifest-${mutation}-failure" >/dev/null
+  if rg -F 'MCP launcher:' "${root}/manifest-${mutation}-failure" >/dev/null; then
+    printf 'A %s manifest reached launcher output before verification\n' "${mutation}" >&2
+    exit 1
+  fi
+  [ ! -s "${FAKE_MIRROR_LOG}" ] && [ ! -s "${FAKE_SERVE_LOG}" ]
+  if [ "${mutation}" = replace ]; then
+    replacement=$(find "${output_parent}" -name public-tree.manifest.json -type f -print -quit)
+    [ -n "${replacement}" ]
+    replacement_contents=$(cat "${replacement}")
+    [ "${replacement_contents}" = 'replacement sentinel' ]
+  else
+    unexpected_manifest=$(find "${output_parent}" -name public-tree.manifest.json -type f -print -quit)
+    [ -z "${unexpected_manifest}" ]
+  fi
+done
 
 # A Git replace ref cannot substitute another commit or its public blob into
 # the snapshot selected by --public-only.
@@ -354,9 +527,11 @@ rg -F 'export-ignore or export-subst affects the committed public tree' "${root}
 # A global core.attributesFile override is also effective and must fail closed.
 : >"${fixture}/.git/info/attributes"
 printf '"%s" export-subst\n' "${vault_git_path}/public/public canary.md" >"${root}/global attributes"
-printf '[core]\n  attributesFile = %s\n' "${root}/global attributes" >"${root}/git global config"
+global_home="${root}/global-home"
+mkdir -p "${global_home}"
+printf '[core]\n  attributesFile = %s\n' "${root}/global attributes" >"${global_home}/.gitconfig"
 mkdir -p "${root}/output-reject-public-global-attributes"
-if FAKE_EXPECT_PUBLIC_ONLY=true GIT_CONFIG_GLOBAL="${root}/git global config" SOT_VAULT_ROOT="${vault}" \
+if FAKE_EXPECT_PUBLIC_ONLY=true HOME="${global_home}" SOT_VAULT_ROOT="${vault}" \
   sh "${script}" --public-only "${root}/output-reject-public-global-attributes" "${fake_bin}/basic-memory" \
   >"${root}/reject-public-global-attributes" 2>&1; then
   printf '%s\n' 'Expected public-only mode to reject a global attributes override' >&2
@@ -371,7 +546,7 @@ for race in omitted-file rewritten-blob; do
   : >"${FAKE_CONFIG_LOG}"
   mkdir -p "${root}/output-reject-public-race-${race}"
   if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_GIT_RACE="${race}" SOT_VAULT_ROOT="${vault}" \
-    sh "${script}" --public-only "${root}/output-reject-public-race-${race}" "${fake_bin}/basic-memory" \
+    sh "${script}" --public-only --public-manifest "${root}/output-reject-public-race-${race}" "${fake_bin}/basic-memory" \
     >"${root}/reject-public-race-${race}" 2>&1; then
     printf 'Expected the post-extraction verifier to reject the %s archive race\n' "${race}" >&2
     exit 1
