@@ -1,7 +1,25 @@
 # Public Mirror Content Contract
 
-Status: proposed, not enforced. The public-only helper still does not compare prepared Markdown content. Do not use
-this proposal as evidence that a prepared mirror preserves Markdown contents.
+Status: experimental, not enforced. The public-only helper still does not compare prepared Markdown content. Do not
+use this candidate as evidence that a prepared mirror preserves Markdown contents.
+
+The unintegrated candidate is `build/public-mirror-content-contract.py`; run its synthetic tests with
+`nix develop -c sh tests/public-mirror-content-contract.sh`. The locked nixpkgs environment provides ruamel.yaml
+0.19.1. It rejects YAML aliases, anchors, tags, directives, document markers and every `#` in frontmatter, including
+literal hashes. It rejects duplicate keys, unsupported types and oversized, overly deep or overly complex frontmatter.
+It compares typed values, checks a proposed restricted permalink grammar and detects collisions across classified source
+notes. Its newline and permalink rules are hypotheses, not evidence of Basic Memory compatibility. Its APIs do not
+yet implement the existing verifier's descriptor-backed stable reads, shared byte budget or deadline. Missing parser
+dependencies fail at import. Do not connect it to the mirror helper until those gaps and the checks below are resolved.
+The per-file comparison and snapshot collision check are separate experimental functions; calling either alone does not
+verify a snapshot. The candidate has no standalone verification command.
+
+The synthetic suite audits the 25 public sample Markdown files: 19 parse within the candidate's source subset; the six
+`_templates/` paths are outside its permalink grammar and their placeholder frontmatter fails parsing. This audit does
+not compare prepared output or exercise arbitrary external entries and skill bundles. A disposable Basic Memory helper
+attempt timed out after 120 seconds without captured output; it did not establish writer compatibility. Terra reviewed
+the candidate independently; anchor, directive and collision-fixture issues were corrected. The next implementer
+must verify actual prepared files and the supported Basic Memory version before proposing integration.
 
 ## Candidate Acceptance Boundary
 

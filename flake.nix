@@ -30,7 +30,10 @@
       pkgs = import inputs.nixpkgs {inherit system;};
       lib = import ./build/lib.nix {inherit pkgs;};
       inherit (lib.lists) forLinux;
-      ruleTokenizer = pkgs.python3.withPackages (pythonPackages: [pythonPackages.tiktoken]);
+      python.contract = pkgs.python3.withPackages (pythonPackages: [
+        pythonPackages.ruamel-yaml
+        pythonPackages.tiktoken
+      ]);
       ruleTokenizerData = pkgs.fetchurl {
         url = "https://openaipublic.blob.core.windows.net/encodings/o200k_base.tiktoken";
         hash = "sha256-RGqVOMtsNI41FhINfAiwn1fDZJXirP/+WaW/iwz7Gi0=";
@@ -68,6 +71,7 @@
         rust = tools.rust.package;
         notediscovery = tools.notediscovery.package;
         topcoat-cli = tools.rust.topcoat.package;
+        public-mirror-contract-python = python.contract;
         inherit (pkgs) alejandra biome pkg-config rumdl shellcheck shfmt statix tombi treefmt typos uv;
       };
 
@@ -76,7 +80,7 @@
           packages =
             tools.treefmt.packages
             ++ (with pkgs; [curl fd git ripgrep uv watchexec])
-            ++ [ruleTokenizer]
+            ++ [python.contract]
             ++ forLinux (with pkgs; [bubblewrap procps util-linux xdg-utils]);
           shellHook = ''
             export TIKTOKEN_CACHE_DIR=${ruleTokenizerCache}
