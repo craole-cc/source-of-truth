@@ -29,6 +29,15 @@ struct SnapshotContext {
   explicit_snapshot: Option<ResolvedSnapshot>,
 }
 
+#[derive(Clone)]
+struct BrokerRequestContext {
+  session: Arc<Mutex<Option<McpSession>>>,
+  snapshot: SnapshotContext,
+  selector: Option<PathBuf>,
+  skills_selector: Option<PathBuf>,
+  project_map: Option<PathBuf>,
+}
+
 impl SnapshotContext {
   const fn active_pointer(pointer: PathBuf) -> Self {
     Self {
@@ -274,36 +283,109 @@ async fn run(
 }
 
 async fn handle(
-  mut stream: UnixStream,
+  stream: UnixStream,
   session: Arc<Mutex<Option<McpSession>>>,
   launcher: PathBuf,
   selector: Option<PathBuf>,
   skills_selector: Option<PathBuf>,
   project_map: Option<PathBuf>,
 ) -> StdResult<(), String> {
-  let mut request = Vec::new();
-  let read = TokioBufReader::new((&mut stream).take((MAX_REQUEST_BYTES + 1) as u64))
-    .read_until(b'\n', &mut request)
-    .await
-    .map_err(|error| format!("could not read MCP broker request: {error}"))?;
-  if read == 0 || request.len() > MAX_REQUEST_BYTES {
-    return Err("MCP broker request exceeded the maximum size".into());
-  }
-  let response = match serde_json::from_slice::<Value>(&request) {
-    Ok(request) => dispatch(request, session, launcher, selector, skills_selector, project_map).await,
-    Err(_) => Some(json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Invalid JSON"}})),
-  };
-  if let Some(response) = response {
-    let mut line = serde_json::to_vec(&response).map_err(|error| format!("could not encode MCP response: {error}"))?;
-    line.push(b'\n');
-    stream
-      .write_all(&line)
-      .await
-      .map_err(|error| format!("could not write MCP broker response: {error}"))?;
-  }
-  Ok(())
+  let (reader, writer) = split(stream);
+  serve_mcp_stream(
+    reader,
+    writer,
+    BrokerRequestContext {
+      session,
+      snapshot: SnapshotContext::active_pointer(launcher),
+      selector,
+      skills_selector,
+      project_map,
+    },
+    Some(1),
+  )
+  .await
 }
 
+async fn serve_mcp_stream<R, W>(
+  reader: R,
+  mut writer: W,
+  context: BrokerRequestContext,
+  max_requests: Option<usize>,
+) -> StdResult<(), String>
+where
+  R: AsyncRead + Unpin + Send,
+  W: AsyncWrite + Unpin + Send,
+{
+  let mut reader = TokioBufReader::new(reader);
+  let mut pending = Vec::new();
+  let mut buffer = [0_u8; 8_192];
+  let mut requests = 0;
+  loop {
+    let request = if let Some(end) = pending.iter().position(|byte| *byte == b'\n') {
+      if end + 1 > MAX_REQUEST_BYTES {
+        return Err("MCP broker request exceeded the maximum size".into());
+      }
+      let remaining = pending.split_off(end + 1);
+      Some(std::mem::replace(&mut pending, remaining))
+    } else {
+      if pending.len() > MAX_REQUEST_BYTES {
+        return Err("MCP broker request exceeded the maximum size".into());
+      }
+      let count = reader
+        .read(&mut buffer)
+        .await
+        .map_err(|error| format!("could not read MCP broker request: {error}"))?;
+      if count == 0 {
+        if pending.is_empty() {
+          return Ok(());
+        }
+        if pending.len() > MAX_REQUEST_BYTES {
+          return Err("MCP broker request exceeded the maximum size".into());
+        }
+        Some(std::mem::take(&mut pending))
+      } else {
+        pending.extend_from_slice(&buffer[..count]);
+        continue;
+      }
+    };
+    let Some(request) = request else {
+      continue;
+    };
+    let response = match serde_json::from_slice::<Value>(&request) {
+      Ok(request) => {
+        dispatch_with_snapshot_context(
+          request,
+          Arc::clone(&context.session),
+          context.snapshot.clone(),
+          context.selector.clone(),
+          context.skills_selector.clone(),
+          context.project_map.clone(),
+        )
+        .await
+      }
+      Err(_) => Some(json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Invalid JSON"}})),
+    };
+    if let Some(response) = response {
+      let mut line =
+        serde_json::to_vec(&response).map_err(|error| format!("could not encode MCP response: {error}"))?;
+      line.push(b'\n');
+      writer
+        .write_all(&line)
+        .await
+        .map_err(|error| format!("could not write MCP broker response: {error}"))?;
+      writer
+        .flush()
+        .await
+        .map_err(|error| format!("could not flush MCP broker response: {error}"))?;
+    }
+    requests += 1;
+    if max_requests.is_some_and(|limit| requests >= limit) {
+      return Ok(());
+    }
+  }
+}
+
+#[cfg(test)]
 async fn dispatch(
   request: Value,
   session: Arc<Mutex<Option<McpSession>>>,
@@ -2122,6 +2204,99 @@ for line in sys.stdin:
       exact.pointer("/result/content/0/text").and_then(Value::as_str),
       Some(std::str::from_utf8(&public_source).expect("source is UTF-8"))
     );
+    assert!(!pointer.exists());
+    fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
+  }
+
+  #[tokio::test]
+  async fn explicit_stdio_stream_serves_public_skills_and_omits_private_entries() {
+    let (state_dir, pointer, _) = public_skill_snapshot();
+    let launcher = PathBuf::from(read_to_string(&pointer).expect("read active launcher"));
+    fs::remove_file(&pointer).expect("remove active pointer");
+    let snapshot =
+      ResolvedSnapshot::from_generation(&state_dir, &launcher, "The explicit snapshot has no source tree.")
+        .expect("resolve explicit snapshot");
+    let context = SnapshotContext {
+      launcher_pointer: None,
+      explicit_snapshot: Some(snapshot),
+    };
+    let (selector, skills_selector, project_map) = selector_resources();
+    let session = Arc::new(Mutex::new(None));
+    let (client, server) = tokio::io::duplex(64 * 1024);
+    let (server_reader, server_writer) = split(server);
+    let server_task = tokio::spawn(serve_mcp_stream(
+      server_reader,
+      server_writer,
+      BrokerRequestContext {
+        session,
+        snapshot: context,
+        selector,
+        skills_selector,
+        project_map,
+      },
+      None,
+    ));
+    let (client_reader, mut client_writer) = split(client);
+    let commit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let skill_uri = format!("skill://{commit}/check-email/SKILL.md");
+    let requests = [
+      json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"synthetic","version":"1"}}}),
+      json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+      json!({"jsonrpc":"2.0","id":2,"method":"skills/list","params":{}}),
+      json!({"jsonrpc":"2.0","id":3,"method":"skills/get","params":{"uri":skill_uri}}),
+      json!({"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":skill_uri}}),
+      json!({"jsonrpc":"2.0","id":5,"method":"skills/get","params":{"uri":format!("skill://{commit}/hidden/SKILL.md")}}),
+    ];
+    for request in requests {
+      let mut line = serde_json::to_vec(&request).expect("encode request");
+      line.push(b'\n');
+      client_writer.write_all(&line).await.expect("write request");
+    }
+    client_writer.shutdown().await.expect("close request stream");
+
+    let mut output = TokioBufReader::new(client_reader);
+    let mut responses = Vec::new();
+    let mut line = String::new();
+    while output.read_line(&mut line).await.expect("read response") != 0 {
+      responses.push(serde_json::from_str::<Value>(&line).expect("valid JSON response"));
+      line.clear();
+    }
+    server_task
+      .await
+      .expect("stdio broker task joins")
+      .expect("stdio broker completes");
+
+    assert_eq!(responses.len(), 5, "notifications do not receive responses");
+    assert_eq!(responses[0].get("id").and_then(Value::as_u64), Some(1));
+    assert_eq!(responses[1].get("id").and_then(Value::as_u64), Some(2));
+    assert_eq!(
+      responses[1]
+        .pointer("/result/skills/0/frontmatter/name")
+        .and_then(Value::as_str),
+      Some("check-email")
+    );
+    assert_eq!(
+      responses[1]
+        .pointer("/result/skills")
+        .and_then(Value::as_array)
+        .map(Vec::len),
+      Some(1)
+    );
+    assert_eq!(
+      responses[2]
+        .pointer("/result/skill/frontmatter/name")
+        .and_then(Value::as_str),
+      Some("check-email")
+    );
+    assert!(
+      responses[3]
+        .pointer("/result/contents/0/text")
+        .and_then(Value::as_str)
+        .is_some_and(|text| text.contains("Read the public workflow."))
+    );
+    assert!(responses[4].pointer("/error/message").and_then(Value::as_str).is_some());
+    let output = serde_json::to_string(&responses).expect("encode responses");
+    assert!(!output.contains("Private body must not appear."));
     assert!(!pointer.exists());
     fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
   }

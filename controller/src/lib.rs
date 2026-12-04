@@ -262,10 +262,12 @@ pub mod __internal {
       },
       tokio::{
         io::{
-          AsyncBufReadExt,
+          AsyncRead,
           AsyncReadExt,
+          AsyncWrite,
           AsyncWriteExt,
           BufReader as TokioBufReader,
+          split,
         },
         net::{
           TcpListener,
