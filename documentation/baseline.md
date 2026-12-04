@@ -817,3 +817,28 @@ On 2026-12-03, the owner deferred Cursor MCP tool-listing re-verification. Curso
 the earlier listing in `documentation/agent-access.md` remains historical evidence, not a new verification. The check
 is tracked in Phase 16. Cursor's pricing page lists MCPs under its paid Individual plan; its Hobby plan is free. The
 remaining Phase 4 gate is the full fresh-machine test, followed by a Known-Good State statement if it passes.
+
+## SEP-2640 Broker Wire Trial
+
+On 2026-12-03, a trial-local test was added in a disposable source copy of commit `79e925c`; no test or code was
+added to this checkout. The test launched the real broker socket and generated stdio client launcher against synthetic
+files for two snapshot generations, then sent JSON-RPC requests through the separate client process. It exercised
+`initialize`, `skills/list`, `skills/get`, and
+`resources/read` for a synthetic text sidecar and binary asset. The returned binary bytes matched the
+fixture and the SHA-256 digest in the listed manifest. The listing and a guessed URI for the synthetic private skill did
+not return the private body. After switching the active pointer to a second synthetic snapshot generation, `skills/get`
+for the first generation's URI returned stale snapshot error `-32001`.
+
+The bounded command was:
+
+```sh
+CARGO_TARGET_DIR=/tmp/sot-sep-target nix develop -c cargo test \
+  --manifest-path /tmp/sot-sep-live.zad3dy/controller/Cargo.toml \
+  -p sot-controller live_sep_wire_trial_against_generated_client -- --nocapture
+```
+
+The single trial-local test passed in 0.98 seconds. The test's fake snapshot metadata and launchers are fixtures; it did
+not run Basic Memory or index a real Git archive. It tested the broker's actual socket and generated stdio process, not
+Codex, Pi, Hermes, or VS Code. This does not establish agent-driven skill loading, adapter behavior, identity isolation,
+or a general private-content/secret detection guarantee. The broker fixture, temporary source copy, build target, and
+process were removed after the run; no trial fixture or harness files remain in the shared checkout.
