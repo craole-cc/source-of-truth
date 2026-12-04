@@ -1628,40 +1628,130 @@ for line in sys.stdin:
     .expect("materialization worker completes")
   }
 
+  fn collect_materialized_paths(root: &Path, directory: &Path, paths: &mut Vec<String>) {
+    for entry in fs::read_dir(directory).expect("read materialized directory") {
+      let entry = entry.expect("read materialized directory entry");
+      let path = entry.path();
+      let file_type = entry.file_type().expect("inspect materialized entry type");
+      if file_type.is_dir() {
+        collect_materialized_paths(root, &path, paths);
+      } else {
+        assert!(file_type.is_file(), "materializer output is a regular file");
+        paths.push(
+          path
+            .strip_prefix(root)
+            .expect("materialized path is under its bundle root")
+            .to_str()
+            .expect("materialized path is UTF-8")
+            .to_owned(),
+        );
+      }
+    }
+  }
+
+  async fn bundle_manifest_resources(launcher: &Path) -> Vec<(String, String, u64)> {
+    let mut wire_client = BrokerWireClient::start(launcher);
+    let initialized = wire_client
+      .request(
+        1,
+        "initialize",
+        json!({
+          "protocolVersion":"2024-11-05",
+          "capabilities":{},
+          "clientInfo":{"name":"materializer-test","version":"0.1.0"}
+        }),
+      )
+      .await;
+    assert!(initialized.get("error").is_none());
+    wire_client.notification("notifications/initialized", json!({})).await;
+    let listing = wire_client.request(2, "skills/list", json!({})).await;
+    let skills = listing
+      .pointer("/result/skills")
+      .and_then(Value::as_array)
+      .expect("broker returns the skill manifest");
+    let bundle = skills
+      .iter()
+      .find(|entry| entry.get("uri").and_then(Value::as_str) == Some(TEST_BUNDLE_URI))
+      .expect("manifest contains the synthetic bundle");
+    let root_uri = bundle
+      .get("uri")
+      .and_then(Value::as_str)
+      .expect("bundle URI is present");
+    let resource_prefix = root_uri.strip_suffix("SKILL.md").expect("bundle URI ends in SKILL.md");
+    let manifest_resources = bundle
+      .get("resources")
+      .and_then(Value::as_array)
+      .expect("bundle manifest contains resources")
+      .iter()
+      .map(|resource| {
+        let uri = resource
+          .get("uri")
+          .and_then(Value::as_str)
+          .expect("resource URI is present");
+        let relative_path = uri
+          .strip_prefix(resource_prefix)
+          .expect("resource belongs to the bundle");
+        let digest = resource
+          .get("digest")
+          .and_then(Value::as_str)
+          .expect("resource digest is present")
+          .to_owned();
+        let size = resource
+          .get("size")
+          .and_then(Value::as_u64)
+          .expect("resource size is present");
+        (relative_path.to_owned(), digest, size)
+      })
+      .collect::<Vec<_>>();
+    assert_eq!(
+      manifest_resources.len(),
+      3,
+      "fixture manifest has root, text, and binary resources"
+    );
+    wire_client.stop().await;
+    manifest_resources
+  }
+
   #[tokio::test]
   async fn public_skill_materialization_publishes_verified_bundle_without_overwrite() {
     let (state_dir, _pointer) = bundle_skill_snapshot();
     let _cleanup = BrokerStateCleanup(state_dir.clone());
-    let output_parent = state_dir.join("client-skills");
-    fs::create_dir(&output_parent).expect("create synthetic client skills directory");
+    let codex_home = state_dir.join("codex-home");
+    let output_parent = codex_home.join("skills");
+    fs::create_dir_all(&output_parent).expect("create synthetic client skills directory");
     let destination = output_parent.join("sample-bundle");
     let session = Arc::new(Mutex::new(None));
     let (broker, launcher) = Broker::start(&state_dir, &repository_root(), session).expect("synthetic broker starts");
+
+    let manifest_resources = bundle_manifest_resources(&launcher).await;
 
     let path = materialize_skill_for_test(launcher.clone(), destination.clone())
       .await
       .expect("active public bundle materializes");
     assert_eq!(path, destination);
-    let files = [
-      (
-        "SKILL.md",
-        b"---\nname: sample-bundle\ndescription: Synthetic bundle for broker delivery.\nmetadata:\n  sot: ".to_vec(),
-      ),
-      ("references/guide.md", b"A synthetic reference.\n".to_vec()),
-      ("assets/data.bin", vec![0_u8, 255, 17]),
-    ];
-    for (relative, prefix_or_bytes) in files {
+    let mut actual_paths = Vec::new();
+    collect_materialized_paths(&destination, &destination, &mut actual_paths);
+    actual_paths.sort();
+    let mut manifest_paths = manifest_resources
+      .iter()
+      .map(|(relative, _, _)| relative.clone())
+      .collect::<Vec<_>>();
+    manifest_paths.sort();
+    assert_eq!(
+      actual_paths, manifest_paths,
+      "Codex skills destination has exactly the manifest path set"
+    );
+    for (relative, expected_digest, expected_size) in &manifest_resources {
       let written = fs::read(destination.join(relative)).expect("materialized resource exists");
-      if relative == "SKILL.md" {
-        assert!(written.starts_with(&prefix_or_bytes));
-        assert!(written.ends_with(b"\n\nRead the reference.\n"));
-      } else {
-        assert_eq!(written, prefix_or_bytes);
-      }
-      assert!(
-        fs::symlink_metadata(destination.join(relative))
-          .expect("inspect resource")
-          .is_file()
+      assert_eq!(
+        written.len() as u64,
+        *expected_size,
+        "resource size matches manifest: {relative}"
+      );
+      assert_eq!(
+        wire_digest(&written),
+        *expected_digest,
+        "resource SHA-256 matches manifest: {relative}"
       );
     }
     assert!(!destination.join("private").exists());
