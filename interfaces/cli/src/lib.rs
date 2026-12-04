@@ -15,6 +15,7 @@ pub mod __internal {
         controller_app_restart,
         controller_app_run,
         controller_app_stop,
+        controller_materialize_skill_bundle,
         controller_probe_vault_setup as probe_vault_setup,
         controller_save_vault_config as save_vault_config,
         controller_selected_vault_path as selected_vault_path,
@@ -42,12 +43,17 @@ pub mod __internal {
 use crate::__internal::prelude::*;
 mod setup;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Command {
   Run,
   Stop,
   Restart,
   Setup,
+  MaterializeSkill {
+    name: String,
+    launcher: PathBuf,
+    destination: PathBuf,
+  },
   Open {
     restart: bool,
     browser: bool,
@@ -103,6 +109,30 @@ fn parse(arguments: impl IntoIterator<Item = String>) -> Report<(Command, Option
       }
       Ok(Command::Setup)
     }
+    Some("--materialize-skill") => {
+      let name = arguments
+        .next()
+        .ok_or_else(|| miette!("--materialize-skill requires a name"))?;
+      let mut launcher = None;
+      let mut destination = None;
+      while let Some(argument) = arguments.next() {
+        let value = arguments.next().ok_or_else(|| miette!("{argument} requires a path"))?;
+        match argument.as_str() {
+          "--launcher" if launcher.is_none() => launcher = Some(PathBuf::from(value)),
+          "--destination" if destination.is_none() => destination = Some(PathBuf::from(value)),
+          _ => {
+            return Err(miette!(
+              "usage: --materialize-skill <name> --launcher <path> --destination <new-directory>"
+            ));
+          }
+        }
+      }
+      Ok(Command::MaterializeSkill {
+        name,
+        launcher: launcher.ok_or_else(|| miette!("--materialize-skill requires --launcher"))?,
+        destination: destination.ok_or_else(|| miette!("--materialize-skill requires --destination"))?,
+      })
+    }
     Some("--help" | "-h") => Ok(Command::Help),
     Some(other) => Err(miette!("unknown option: {other}")),
     None => Ok(Command::Run),
@@ -119,7 +149,7 @@ pub async fn main() -> Report<()> {
   match command {
     Command::Help => {
       println!(
-        "Usage: cargo run -- [-c <file> | --config <file>] [--setup | --open [--restart] [--browser | --headless] | --restart | --stop | --help]"
+        "Usage: cargo run -- [-c <file> | --config <file>] [--setup | --open [--restart] [--browser | --headless] | --restart | --stop | --materialize-skill <name> --launcher <path> --destination <new-directory> | --help]"
       );
     }
     Command::Stop => {
@@ -143,6 +173,14 @@ pub async fn main() -> Report<()> {
       }
     }
     Command::Setup => setup::setup_command(config.as_deref()).await?,
+    Command::MaterializeSkill {
+      name,
+      launcher,
+      destination,
+    } => {
+      let path = controller_materialize_skill_bundle(&launcher, &name, &destination).await?;
+      println!("Materialized {name} to {}", path.display());
+    }
     Command::Open {
       restart,
       browser,
@@ -190,5 +228,50 @@ mod tests {
   fn rejects_missing_or_repeated_config() {
     assert!(parse(std::iter::once(String::from("-c"))).is_err());
     assert!(parse(["-c", "a", "--config", "b"].into_iter().map(String::from)).is_err());
+  }
+
+  #[test]
+  fn parses_public_skill_materialization_arguments() {
+    let (command, config) = parse(
+      [
+        "--materialize-skill",
+        "check-email",
+        "--launcher",
+        "/state/mcp-client",
+        "--destination",
+        "/tmp/skills/check-email",
+      ]
+      .into_iter()
+      .map(String::from),
+    )
+    .unwrap();
+    assert_eq!(
+      command,
+      Command::MaterializeSkill {
+        name: "check-email".into(),
+        launcher: "/state/mcp-client".into(),
+        destination: "/tmp/skills/check-email".into(),
+      }
+    );
+    assert_eq!(config, None);
+  }
+
+  #[test]
+  fn materialization_requires_both_paths_and_rejects_extra_arguments() {
+    for args in [
+      vec!["--materialize-skill", "check-email"],
+      vec!["--materialize-skill", "check-email", "--launcher", "/state/mcp-client"],
+      vec![
+        "--materialize-skill",
+        "check-email",
+        "--launcher",
+        "/state/mcp-client",
+        "--destination",
+        "/tmp/skills/check-email",
+        "extra",
+      ],
+    ] {
+      assert!(parse(args.into_iter().map(String::from)).is_err());
+    }
   }
 }

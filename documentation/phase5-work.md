@@ -1,0 +1,20 @@
+# Phase 5 Work Tracking
+
+This file tracks the current implementation sequence and evidence. The
+[roadmap](../ROADMAP.md#phase-5-rules-and-skills-core) remains the source of acceptance criteria. Update this record as
+work is completed; do not mark acceptance from a partial check.
+
+| Step | Status | Evidence Or Next Action |
+| --- | --- | --- |
+| Layout and migration | Partial | The migration fixture and isolated refresh trial are recorded in [baseline](baseline.md). Collision and reference handling remain open. |
+| Public/private content safety | Partial | Exact companion-body detection covers bounded resolved companions; arbitrary private text and secrets still require review. |
+| Rule delivery and enforcement | Partial | Scoped selection and the ninth Rust trial are recorded in the baseline. Cross-agent delivery and remaining mechanical checks are open. |
+| Skill bundle validation and broker delivery | Implemented, acceptance open | Bundle validation and snapshot-pinned broker wire tests are in the repository. Real client sidecar delivery remains unverified. |
+| Public-only standalone mirror | Tested, identity open | Synthetic and real Basic Memory trials are recorded in the baseline. Same-user access is not an identity boundary. |
+| Skill materialization | Implemented, acceptance open | Synthetic broker materialization and cleanup tests, CLI build, `.check`, and shell suites pass. Strict `map_err_ignore` Clippy is blocked by two existing procedural-macro diagnostics. Native client activation remains unverified. |
+| Owner skill proposals | In progress | Seven private draft proposals and the Hermes provenance inventory are outside the vault in the owner's private review packet. Bundle and provenance review remain. |
+| Lifecycle, identity and secrets | Partial | Proposed requirements are in [skills](skills.md). Runtime enforcement and real-skill behavior are not established. |
+| Cross-agent acceptance | Open | Retrieve the same synthetic skill and sidecar in the intended clients; establish a real public-only boundary before claiming private companion isolation. |
+
+Phase 4's fresh-machine test and Known-Good State remain open and are not part of this work. Do not access TheOracle
+for that test until the owner directs it.

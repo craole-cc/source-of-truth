@@ -767,6 +767,7 @@ fn fixed_project_arguments(name: &str, mut arguments: Value) -> Value {
 mod tests {
   use {
     super::*,
+    std::os::unix::fs::symlink,
     tokio::{
       io::{
         AsyncBufReadExt,
@@ -1617,6 +1618,84 @@ for line in sys.stdin:
       );
     }
     fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
+  }
+
+  async fn materialize_skill_for_test(launcher: PathBuf, destination: PathBuf) -> StdResult<PathBuf, String> {
+    spawn_blocking(move || {
+      super::super::skills::materialize_public_skill_bundle(&launcher, "sample-bundle", &destination)
+    })
+    .await
+    .expect("materialization worker completes")
+  }
+
+  #[tokio::test]
+  async fn public_skill_materialization_publishes_verified_bundle_without_overwrite() {
+    let (state_dir, _pointer) = bundle_skill_snapshot();
+    let _cleanup = BrokerStateCleanup(state_dir.clone());
+    let output_parent = state_dir.join("client-skills");
+    fs::create_dir(&output_parent).expect("create synthetic client skills directory");
+    let destination = output_parent.join("sample-bundle");
+    let session = Arc::new(Mutex::new(None));
+    let (broker, launcher) = Broker::start(&state_dir, &repository_root(), session).expect("synthetic broker starts");
+
+    let path = materialize_skill_for_test(launcher.clone(), destination.clone())
+      .await
+      .expect("active public bundle materializes");
+    assert_eq!(path, destination);
+    let files = [
+      (
+        "SKILL.md",
+        b"---\nname: sample-bundle\ndescription: Synthetic bundle for broker delivery.\nmetadata:\n  sot: ".to_vec(),
+      ),
+      ("references/guide.md", b"A synthetic reference.\n".to_vec()),
+      ("assets/data.bin", vec![0_u8, 255, 17]),
+    ];
+    for (relative, prefix_or_bytes) in files {
+      let written = fs::read(destination.join(relative)).expect("materialized resource exists");
+      if relative == "SKILL.md" {
+        assert!(written.starts_with(&prefix_or_bytes));
+        assert!(written.ends_with(b"\n\nRead the reference.\n"));
+      } else {
+        assert_eq!(written, prefix_or_bytes);
+      }
+      assert!(
+        fs::symlink_metadata(destination.join(relative))
+          .expect("inspect resource")
+          .is_file()
+      );
+    }
+    assert!(!destination.join("private").exists());
+
+    let original_skill = fs::read(destination.join("SKILL.md")).expect("read installed root skill");
+    assert!(
+      materialize_skill_for_test(launcher.clone(), destination.clone())
+        .await
+        .is_err(),
+      "materialization must not replace an existing destination"
+    );
+    assert_eq!(
+      fs::read(destination.join("SKILL.md")).expect("existing skill remains"),
+      original_skill
+    );
+    assert_eq!(
+      fs::read_dir(&output_parent)
+        .expect("read output parent")
+        .filter_map(StdResult::ok)
+        .count(),
+      1,
+      "failed publication leaves no staging directory"
+    );
+
+    let linked_parent = state_dir.join("linked-skills");
+    symlink(&output_parent, &linked_parent).expect("create output parent symlink");
+    assert!(
+      materialize_skill_for_test(launcher.clone(), linked_parent.join("sample-bundle"))
+        .await
+        .is_err(),
+      "materializer refuses a symlinked output parent"
+    );
+
+    drop(broker);
   }
 
   #[tokio::test]

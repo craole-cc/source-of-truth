@@ -1,10 +1,17 @@
 //! Selects bounded summaries of active public skills from the archived vault snapshot.
 
-use crate::{
-  __internal::prelude::*,
-  vault::{
-    MAX_SELECTION_RESULT_BYTES,
-    snapshot::validate_vault_path,
+use {
+  crate::{
+    __internal::prelude::*,
+    vault::{
+      MAX_SELECTION_RESULT_BYTES,
+      mcp::McpSession,
+      snapshot::validate_vault_path,
+    },
+  },
+  std::os::{
+    fd::AsRawFd,
+    unix::fs::MetadataExt,
   },
 };
 
@@ -13,10 +20,11 @@ const MAX_SELECTOR_OUTPUT_BYTES: usize = 128_000;
 const SELECTOR_TIMEOUT_POLLS: usize = 200;
 const MAX_MANIFEST_OUTPUT_BYTES: usize = 4_000_000;
 const MAX_MANIFEST_RESULT_BYTES: usize = 4_000_000;
-const MAX_RESOURCE_RESULT_BYTES: usize = 24 * 1024 * 1024;
+pub(super) const MAX_RESOURCE_RESULT_BYTES: usize = 24 * 1024 * 1024;
 const MAX_BUNDLE_FILES: usize = 512;
 const MAX_BUNDLE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_BUNDLE_DEPTH: usize = 16;
+const MAX_MATERIALIZER_MANIFEST_BYTES: usize = 4_000_000;
 
 pub(super) fn select_summaries(vault_root: &Path, selector: &Path, snapshot_commit: &str) -> StdResult<Value, String> {
   let mut command = Command::new("python3");
@@ -150,6 +158,415 @@ struct ManifestResource {
   size: u64,
   mime_type: String,
   generated: Option<Vec<u8>>,
+}
+
+pub(super) fn materialize_public_skill_bundle(
+  launcher: &Path,
+  requested_name: &str,
+  destination: &Path,
+) -> StdResult<PathBuf, String> {
+  if !valid_skill_name(requested_name) || !destination.is_absolute() {
+    return Err("skill name or destination path is invalid".into());
+  }
+  if destination.file_name().and_then(OsStr::to_str) != Some(requested_name) {
+    return Err("destination directory name must match the selected skill".into());
+  }
+  let parent = open_materialization_parent(destination)?;
+  let resources = fetch_public_skill_resources(launcher, requested_name)?;
+  publish_materialized_resources(&parent, requested_name, resources)?;
+  Ok(destination.to_path_buf())
+}
+
+fn open_materialization_parent(destination: &Path) -> StdResult<File, String> {
+  let parent_path = destination
+    .parent()
+    .filter(|path| path.is_absolute())
+    .ok_or_else(|| "destination must have an absolute existing parent directory".to_owned())?;
+  let filesystem_root = File::open("/").map_err(|_| "filesystem root is unavailable".to_owned())?;
+  let relative_parent = parent_path
+    .strip_prefix("/")
+    .map_err(|_| "destination parent must be absolute".to_owned())?;
+  let parent = if relative_parent.as_os_str().is_empty() {
+    filesystem_root
+  } else {
+    openat2(
+      &filesystem_root,
+      relative_parent,
+      OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+      Mode::empty(),
+      ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS,
+    )
+    .map(File::from)
+    .map_err(|_| "destination parent is unavailable or contains a symlink".to_owned())?
+  };
+  let parent_metadata = parent
+    .metadata()
+    .map_err(|_| "destination parent could not be inspected".to_owned())?;
+  if !parent_metadata.is_dir() || parent_metadata.uid() != geteuid().as_raw() || parent_metadata.mode() & 0o022 != 0 {
+    return Err("destination parent must be an owner-controlled directory without group or other write access".into());
+  }
+  Ok(parent)
+}
+
+fn fetch_public_skill_resources(launcher: &Path, requested_name: &str) -> StdResult<Vec<(String, Vec<u8>)>, String> {
+  let session = McpSession::connect_isolated(launcher)?;
+  let listing = broker_result(&session, "skills/list", &json!({}))?;
+  validate_materializer_manifest_size(&listing)?;
+  if listing.get("resultType").and_then(Value::as_str) != Some("complete") {
+    return Err("broker did not return a complete public skill manifest".into());
+  }
+  let skills = listing
+    .get("skills")
+    .and_then(Value::as_array)
+    .filter(|skills| skills.len() <= MAX_SKILL_RESULTS)
+    .ok_or_else(|| "broker skill manifest is missing or exceeds its result limit".to_owned())?;
+  let entry = skills
+    .iter()
+    .find(|entry| entry.pointer("/frontmatter/name").and_then(Value::as_str) == Some(requested_name))
+    .ok_or_else(|| "selected skill is not present in the active public manifest".to_owned())?;
+  let skill_uri = entry
+    .get("uri")
+    .and_then(Value::as_str)
+    .ok_or_else(|| "selected skill manifest has no root URI".to_owned())?;
+  let (commit, root_path) = parse_skill_uri(skill_uri, requested_name)?;
+  if root_path != "SKILL.md" {
+    return Err("selected skill manifest root must be SKILL.md".into());
+  }
+  validate_public_active_metadata(entry, requested_name)?;
+
+  let fetched = broker_result(&session, "skills/get", &json!({"uri":skill_uri}))?;
+  validate_materializer_manifest_size(&fetched)?;
+  if fetched.get("skill") != Some(entry) {
+    return Err("broker skill detail does not match the listed snapshot manifest".into());
+  }
+  let resource_records = entry
+    .get("resources")
+    .and_then(Value::as_array)
+    .filter(|resources| !resources.is_empty() && resources.len() <= MAX_BUNDLE_FILES)
+    .ok_or_else(|| "selected skill has no bounded resource manifest".to_owned())?;
+
+  let mut resource_paths = HashSet::new();
+  let mut resources = Vec::with_capacity(resource_records.len());
+  let mut total_size = 0_u64;
+  let mut has_root = false;
+  for record in resource_records {
+    let uri = record
+      .get("uri")
+      .and_then(Value::as_str)
+      .ok_or_else(|| "skill resource has no URI".to_owned())?;
+    let (resource_commit, relative_path) = parse_skill_uri(uri, requested_name)?;
+    if resource_commit != commit {
+      return Err("skill resources do not share one snapshot commit".into());
+    }
+    if relative_path == "SKILL.md" {
+      has_root = true;
+    }
+    if !resource_paths.insert(relative_path.clone()) {
+      return Err("skill manifest contains duplicate resource paths".into());
+    }
+    let size = record
+      .get("size")
+      .and_then(Value::as_u64)
+      .ok_or_else(|| "skill resource has an invalid byte size".to_owned())?;
+    let digest_value = record
+      .get("digest")
+      .and_then(Value::as_str)
+      .ok_or_else(|| "skill resource has no digest".to_owned())?;
+    if !valid_sha256(digest_value) || size > MAX_BUNDLE_BYTES as u64 {
+      return Err("skill resource exceeds its size limit or has an invalid digest".into());
+    }
+    total_size = total_size
+      .checked_add(size)
+      .ok_or_else(|| "skill bundle byte size overflowed".to_owned())?;
+    if total_size > MAX_BUNDLE_BYTES as u64 {
+      return Err("skill bundle exceeds the 16 MiB materialization limit".into());
+    }
+
+    let response = broker_result(&session, "resources/read", &json!({"uri":uri}))?;
+    let contents = response
+      .get("contents")
+      .and_then(Value::as_array)
+      .filter(|contents| contents.len() == 1)
+      .and_then(|contents| contents.first())
+      .ok_or_else(|| "broker resource response must contain exactly one item".to_owned())?;
+    if contents.get("uri").and_then(Value::as_str) != Some(uri) {
+      return Err("broker resource response URI does not match the manifest".into());
+    }
+    let bytes = match (contents.get("text"), contents.get("blob")) {
+      (Some(Value::String(text)), None) => text.as_bytes().to_vec(),
+      (None, Some(Value::String(blob))) => BASE64_STANDARD
+        .decode(blob)
+        .map_err(|_| "broker returned an invalid binary resource".to_owned())?,
+      _ => return Err("broker resource response must contain one text or binary value".into()),
+    };
+    if bytes.len() as u64 != size || digest(&bytes) != digest_value {
+      return Err("skill resource bytes do not match the manifest digest and size".into());
+    }
+    resources.push((relative_path, bytes));
+  }
+  if !has_root {
+    return Err("skill manifest omits its root SKILL.md resource".into());
+  }
+  validate_root_frontmatter(&resources, entry)?;
+  Ok(resources)
+}
+
+fn publish_materialized_resources(
+  parent: &File,
+  requested_name: &str,
+  resources: Vec<(String, Vec<u8>)>,
+) -> StdResult<(), String> {
+  let mut random = [0_u8; 16];
+  getrandom(&mut random).map_err(|_| "could not allocate a private staging directory".to_owned())?;
+  let mut stage_name = String::with_capacity(48);
+  write!(stage_name, ".sot-skill-{:032x}.tmp", u128::from_ne_bytes(random)).expect("writing to a string cannot fail");
+  let stage_parent = parent
+    .try_clone()
+    .map_err(|_| "could not retain the skill staging parent".to_owned())?;
+  mkdirat(parent, stage_name.as_str(), Mode::RUSR | Mode::WUSR | Mode::XUSR)
+    .map_err(|_| "could not create a private skill staging directory".to_owned())?;
+  let mut stage_guard = SkillMaterializationStage {
+    parent: stage_parent,
+    stage_name: stage_name.clone(),
+    committed: false,
+  };
+  let stage = File::from(
+    openat(
+      parent,
+      stage_name.as_str(),
+      OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+      Mode::empty(),
+    )
+    .map_err(|_| "could not open the private skill staging directory".to_owned())?,
+  );
+  for (relative_path, bytes) in resources {
+    write_materialized_resource(&stage, &relative_path, &bytes)?;
+  }
+  stage
+    .sync_all()
+    .map_err(|_| "could not sync the completed skill bundle".to_owned())?;
+  renameat_with(
+    parent,
+    stage_name.as_str(),
+    parent,
+    requested_name,
+    RenameFlags::NOREPLACE,
+  )
+  .map_err(|_| "destination already exists or could not be published atomically".to_owned())?;
+  parent
+    .sync_all()
+    .map_err(|_| "skill bundle was published but its parent directory could not be synced".to_owned())?;
+  stage_guard.committed = true;
+  Ok(())
+}
+
+struct SkillMaterializationStage {
+  parent: File,
+  stage_name: String,
+  committed: bool,
+}
+
+impl Drop for SkillMaterializationStage {
+  fn drop(&mut self) {
+    if !self.committed {
+      let _ = remove_materialization_tree(&self.parent, self.stage_name.as_str());
+    }
+  }
+}
+
+fn remove_materialization_tree(parent: &File, name: &str) -> StdResult<(), String> {
+  let directory = File::from(
+    openat(
+      parent,
+      name,
+      OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+      Mode::empty(),
+    )
+    .map_err(|_| "could not open the skill staging directory for cleanup".to_owned())?,
+  );
+  remove_materialization_directory(&directory)?;
+  unlinkat(parent, name, AtFlags::REMOVEDIR).map_err(|_| "could not remove the skill staging directory".to_owned())
+}
+
+fn remove_materialization_directory(directory: &File) -> StdResult<(), String> {
+  let entries = read_dir(format!("/proc/self/fd/{}", directory.as_raw_fd()))
+    .map_err(|_| "could not list the skill staging directory for cleanup".to_owned())?;
+  for entry in entries {
+    let entry = entry.map_err(|_| "could not read the skill staging directory for cleanup".to_owned())?;
+    let name = entry.file_name();
+    if name == "." || name == ".." {
+      continue;
+    }
+    match openat(
+      directory,
+      &name,
+      OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+      Mode::empty(),
+    ) {
+      Ok(child) => {
+        let child = File::from(child);
+        remove_materialization_directory(&child)?;
+        unlinkat(directory, &name, AtFlags::REMOVEDIR)
+          .map_err(|_| "could not remove a skill staging subdirectory".to_owned())?;
+      }
+      Err(_) => {
+        unlinkat(directory, &name, AtFlags::empty()).map_err(|_| "could not remove a skill staging file".to_owned())?;
+      }
+    }
+  }
+  Ok(())
+}
+
+fn broker_result(session: &McpSession, method: &str, params: &Value) -> StdResult<Value, String> {
+  let response = session.request_method(method, params)?;
+  if response.get("error").is_some() {
+    return Err("public skill broker request failed".into());
+  }
+  response
+    .get("result")
+    .cloned()
+    .ok_or_else(|| "public skill broker returned no result".into())
+}
+
+fn validate_public_active_metadata(entry: &Value, name: &str) -> StdResult<(), String> {
+  let metadata = entry
+    .pointer("/frontmatter/metadata/sot")
+    .and_then(Value::as_str)
+    .ok_or_else(|| "skill manifest has no SOT metadata".to_owned())?;
+  let record: Value = serde_json::from_str(metadata).map_err(|_| "skill SOT metadata is invalid".to_owned())?;
+  if record.get("id").and_then(Value::as_str) != Some(format!("skill-{name}").as_str())
+    || record.get("visibility").and_then(Value::as_str) != Some("public")
+    || record.get("lifecycle").and_then(Value::as_str) != Some("active")
+    || record.get("status").and_then(Value::as_str) != Some("active")
+  {
+    return Err("selected skill is not an active public skill".into());
+  }
+  Ok(())
+}
+
+fn validate_materializer_manifest_size(manifest: &Value) -> StdResult<(), String> {
+  let size = serde_json::to_vec(manifest).map_or(usize::MAX, |serialized| serialized.len());
+  if size > MAX_MATERIALIZER_MANIFEST_BYTES {
+    return Err("broker skill manifest exceeds the 4,000,000-byte delivery limit".into());
+  }
+  Ok(())
+}
+
+fn validate_root_frontmatter(resources: &[(String, Vec<u8>)], entry: &Value) -> StdResult<(), String> {
+  let root = resources
+    .iter()
+    .find(|(path, _)| path == "SKILL.md")
+    .map(|(_, bytes)| bytes)
+    .ok_or_else(|| "skill manifest omits its root SKILL.md resource".to_owned())?;
+  let actual = bundle_frontmatter(root)?;
+  let listed = entry
+    .get("frontmatter")
+    .ok_or_else(|| "skill manifest omits its parsed frontmatter".to_owned())?;
+  if &actual != listed {
+    return Err("root SKILL.md frontmatter does not match the public skill manifest".into());
+  }
+  Ok(())
+}
+
+fn parse_skill_uri(uri: &str, expected_name: &str) -> StdResult<(String, String), String> {
+  let remainder = uri
+    .strip_prefix("skill://")
+    .ok_or_else(|| "skill resource URI has an invalid scheme".to_owned())?;
+  if remainder
+    .chars()
+    .any(|character| matches!(character, '?' | '#' | '%' | '\\'))
+  {
+    return Err("skill resource URI contains an unsupported encoded or query path".into());
+  }
+  let mut components = remainder.split('/');
+  let commit = components.next().unwrap_or_default();
+  let name = components.next().unwrap_or_default();
+  let path_components: Vec<&str> = components.collect();
+  if !matches!(commit.len(), 40 | 64)
+    || !commit
+      .bytes()
+      .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+    || name != expected_name
+    || path_components.is_empty()
+    || path_components.len() > MAX_BUNDLE_DEPTH
+    || path_components.iter().any(|component| {
+      component.is_empty()
+        || *component == "."
+        || *component == ".."
+        || component.starts_with('.')
+        || !component
+          .bytes()
+          .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+    })
+  {
+    return Err("skill resource URI is not a normalized relative bundle path".into());
+  }
+  let path = path_components.join("/");
+  if path.len() > 1_024 {
+    return Err("skill resource URI path exceeds its byte limit".into());
+  }
+  Ok((commit.to_owned(), path))
+}
+
+fn valid_sha256(value: &str) -> bool {
+  value.strip_prefix("sha256:").is_some_and(|digest| {
+    digest.len() == 64
+      && digest
+        .bytes()
+        .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+  })
+}
+
+fn write_materialized_resource(root: &File, relative_path: &str, bytes: &[u8]) -> StdResult<(), String> {
+  let mut components = relative_path.split('/').peekable();
+  let mut directory = root
+    .try_clone()
+    .map_err(|_| "could not duplicate the staging directory handle".to_owned())?;
+  let mut directories = vec![
+    directory
+      .try_clone()
+      .map_err(|_| "could not duplicate staging handle".to_owned())?,
+  ];
+  while let Some(component) = components.next() {
+    if components.peek().is_none() {
+      let mut file = File::from(
+        openat(
+          &directory,
+          component,
+          OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+          Mode::RUSR | Mode::WUSR,
+        )
+        .map_err(|_| "could not create a regular skill resource file".to_owned())?,
+      );
+      file
+        .write_all(bytes)
+        .and_then(|()| file.sync_all())
+        .map_err(|_| "could not write or sync a skill resource file".to_owned())?;
+      break;
+    }
+    mkdirat(&directory, component, Mode::RUSR | Mode::WUSR | Mode::XUSR)
+      .map_err(|_| "could not create a skill resource directory".to_owned())?;
+    directory = File::from(
+      openat(
+        &directory,
+        component,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+      )
+      .map_err(|_| "skill resource directory is unavailable or unsafe".to_owned())?,
+    );
+    directories.push(
+      directory
+        .try_clone()
+        .map_err(|_| "could not duplicate resource directory".to_owned())?,
+    );
+  }
+  for directory in directories.iter().rev() {
+    directory
+      .sync_all()
+      .map_err(|_| "could not sync a skill resource directory".to_owned())?;
+  }
+  Ok(())
 }
 
 pub(super) fn protocol_result(
@@ -593,14 +1010,20 @@ fn bundle_frontmatter(source: &[u8]) -> StdResult<Value, String> {
   }
   let mut fields = serde_json::Map::new();
   let mut metadata = serde_json::Map::new();
+  let mut metadata_seen = false;
+  let mut closed = false;
   for line in lines {
     if line == "---" {
+      closed = true;
       break;
     }
     if line.is_empty() || line.trim_start().starts_with('#') {
       continue;
     }
     if let Some(value) = line.strip_prefix("  sot:") {
+      if !metadata_seen || metadata.contains_key("sot") {
+        return Err("bundle metadata has a misplaced or duplicate SOT field".into());
+      }
       metadata.insert("sot".into(), Value::String(yaml_scalar(value.trim())?));
       continue;
     }
@@ -611,7 +1034,14 @@ fn bundle_frontmatter(source: &[u8]) -> StdResult<Value, String> {
       .split_once(':')
       .ok_or_else(|| "bundle frontmatter contains an invalid field".to_owned())?;
     if key == "metadata" {
+      if metadata_seen || !value.trim().is_empty() {
+        return Err("bundle frontmatter has a duplicate or invalid metadata field".into());
+      }
+      metadata_seen = true;
       continue;
+    }
+    if fields.contains_key(key) {
+      return Err("bundle frontmatter contains a duplicate field".into());
     }
     let parsed = yaml_scalar(value.trim())?;
     let json_value =
@@ -621,6 +1051,9 @@ fn bundle_frontmatter(source: &[u8]) -> StdResult<Value, String> {
         Value::String(parsed)
       };
     fields.insert(key.to_owned(), json_value);
+  }
+  if !closed {
+    return Err("bundle SKILL.md has unterminated frontmatter".into());
   }
   if !metadata.contains_key("sot") {
     return Err("bundle frontmatter is missing metadata.sot".into());
@@ -849,6 +1282,124 @@ fn yaml_single_quote(value: &str) -> String {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn materializer_accepts_only_bounded_normalized_skill_uris() {
+    let commit = "a".repeat(40);
+    assert_eq!(
+      parse_skill_uri(&format!("skill://{commit}/sample-bundle/SKILL.md"), "sample-bundle"),
+      Ok((commit.clone(), "SKILL.md".into()))
+    );
+    for uri in [
+      format!("skill://{commit}/sample-bundle/../private.md"),
+      format!("skill://{commit}/sample-bundle/%2e%2e/private.md"),
+      format!("skill://{commit}/sample-bundle//reference.md"),
+      format!("skill://{commit}/sample-bundle/.hidden"),
+      format!("skill://{commit}/sample-bundle/a\\b"),
+      format!("skill://{commit}/other-name/SKILL.md"),
+      format!("skill://{commit}/sample-bundle/SKILL.md?raw=1"),
+    ] {
+      assert!(parse_skill_uri(&uri, "sample-bundle").is_err(), "rejected {uri}");
+    }
+  }
+
+  #[test]
+  fn materializer_accepts_only_public_active_metadata() {
+    let entry = json!({
+      "frontmatter":{"metadata":{"sot":"{\"id\":\"skill-sample-bundle\",\"visibility\":\"public\",\"lifecycle\":\"active\",\"status\":\"active\"}"}}
+    });
+    assert!(validate_public_active_metadata(&entry, "sample-bundle").is_ok());
+    for field in ["visibility", "lifecycle", "status"] {
+      let mut invalid = entry.clone();
+      let mut record: Value = serde_json::from_str(
+        invalid
+          .pointer("/frontmatter/metadata/sot")
+          .and_then(Value::as_str)
+          .expect("metadata exists"),
+      )
+      .expect("metadata JSON");
+      record[field] = Value::String("private".into());
+      invalid["frontmatter"]["metadata"]["sot"] = Value::String(record.to_string());
+      assert!(validate_public_active_metadata(&invalid, "sample-bundle").is_err());
+    }
+  }
+
+  #[test]
+  fn materializer_requires_root_frontmatter_to_match_the_manifest() {
+    let root = b"---\nname: sample-bundle\ndescription: Synthetic bundle.\nmetadata:\n  sot: '{\"id\":\"skill-sample-bundle\",\"visibility\":\"public\",\"lifecycle\":\"active\",\"status\":\"active\"}'\n---\nBody.\n";
+    let frontmatter = bundle_frontmatter(root).expect("parse synthetic root frontmatter");
+    let entry = json!({"frontmatter":frontmatter});
+    let resources = vec![("SKILL.md".to_owned(), root.to_vec())];
+    assert!(validate_root_frontmatter(&resources, &entry).is_ok());
+
+    let inconsistent_roots = [
+      &b"---\nname: attacker-skill\ndescription: Synthetic bundle.\nmetadata:\n  sot: '{\"id\":\"skill-sample-bundle\",\"visibility\":\"public\",\"lifecycle\":\"active\",\"status\":\"active\"}'\n---\nBody.\n"[..],
+      &b"---\nname: sample-bundle\ndescription: Altered description.\nmetadata:\n  sot: '{\"id\":\"skill-sample-bundle\",\"visibility\":\"public\",\"lifecycle\":\"active\",\"status\":\"active\"}'\n---\nBody.\n"[..],
+      &b"---\nname: sample-bundle\ndescription: Synthetic bundle.\nmetadata:\n  sot: '{\"id\":\"skill-sample-bundle\",\"visibility\":\"private\",\"lifecycle\":\"active\",\"status\":\"active\"}'\n---\nBody.\n"[..],
+    ];
+    for root in inconsistent_roots {
+      let resources = vec![("SKILL.md".to_owned(), root.to_vec())];
+      assert!(
+        validate_root_frontmatter(&resources, &entry).is_err(),
+        "a root with inconsistent parsed frontmatter must fail"
+      );
+    }
+  }
+
+  #[test]
+  fn bundle_frontmatter_rejects_unclosed_and_duplicate_fields() {
+    let valid_metadata = "metadata:\n  sot: '{\"id\":\"skill-sample-bundle\"}'\n";
+    let invalid_frontmatter = [
+      format!("---\nname: sample-bundle\n{valid_metadata}"),
+      format!("---\nname: sample-bundle\nname: attacker-skill\n{valid_metadata}---\n"),
+      "---\nname: sample-bundle\nmetadata:\n  sot: '{\"id\":\"first\"}'\n  sot: '{\"id\":\"second\"}'\n---\n".into(),
+      format!("---\nname: sample-bundle\n{valid_metadata}metadata:\n  sot: '{{}}'\n---\n"),
+    ];
+
+    for frontmatter in invalid_frontmatter {
+      assert!(
+        bundle_frontmatter(frontmatter.as_bytes()).is_err(),
+        "invalid frontmatter is rejected"
+      );
+    }
+  }
+
+  #[test]
+  fn materializer_rejects_oversized_manifest_responses() {
+    let oversized = json!({"padding":"x".repeat(MAX_MATERIALIZER_MANIFEST_BYTES + 1)});
+    assert!(validate_materializer_manifest_size(&oversized).is_err());
+  }
+
+  #[test]
+  fn materialization_cleanup_uses_the_open_parent_after_path_replacement() {
+    let base = temp_dir().join(format!("sot-skill-cleanup-{}", std::process::id()));
+    let parent_path = base.join("output");
+    let moved_parent_path = base.join("moved-output");
+    create_dir_all(parent_path.join(".skill-stage").join("nested")).expect("create original stage");
+    write(parent_path.join(".skill-stage/nested/resource.md"), b"staged").expect("write staged resource");
+    let parent = File::open(&parent_path).expect("open original stage parent");
+    let guard = SkillMaterializationStage {
+      parent,
+      stage_name: ".skill-stage".into(),
+      committed: false,
+    };
+
+    rename(&parent_path, &moved_parent_path).expect("move original stage parent");
+    create_dir_all(parent_path.join(".skill-stage")).expect("create replacement parent and stage");
+    write(parent_path.join(".skill-stage/keep.txt"), b"replacement").expect("write replacement sentinel");
+
+    drop(guard);
+
+    assert!(
+      !moved_parent_path.join(".skill-stage").exists(),
+      "original stage is cleaned through its parent handle"
+    );
+    assert_eq!(
+      read(parent_path.join(".skill-stage/keep.txt")).expect("replacement sentinel remains"),
+      b"replacement"
+    );
+    remove_dir_all(base).expect("remove cleanup fixture");
+  }
 
   #[test]
   fn snapshot_root_symlink_replacement_is_rejected() {

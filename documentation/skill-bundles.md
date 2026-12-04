@@ -6,8 +6,10 @@ This document defines the portable skill bundle layout and snapshot-safe deliver
 validates public bundles and serves `skills/list`, `skills/get`, `resources/list`, and `resources/read` against one
 active archived snapshot. It keeps `sot_skills_select` and `bm_read` available for existing clients and generates a
 portable `SKILL.md` view for active legacy standalone skills. This is synthetic validator and broker coverage; it does
-not establish client adapter behavior, client activation, identity, or live agent acceptance. Skill entries remain
-proposals until a human reviews and merges them.
+not establish client adapter behavior, client activation, identity, or live agent acceptance. A local CLI helper now
+materializes one explicitly selected public skill to a new destination after verifying the complete manifest and each
+resource digest. That is filesystem delivery coverage only. Skill entries remain proposals until a human reviews and
+merges them.
 
 The layout follows the Agent Skills directory shape and MCP Skills extension (SEP-2640). This broker slice negotiates
 MCP protocol version `2024-11-05`, declares the `io.modelcontextprotocol/skills` extension and `resources` capability,
@@ -141,6 +143,30 @@ proposal; see [Skill Access And Secret Handoff](skills.md).
 
 ## Client Materialization
 
+The CLI can materialize one explicitly named active public skill from an explicit broker launcher:
+
+```sh
+cargo run -p sot-cli -- \
+  --materialize-skill sample-bundle \
+  --launcher /path/to/mcp-client \
+  --destination /path/to/new-skills-root/sample-bundle
+```
+
+The destination must not exist. Its parent must already exist, be a real directory owned by the current user, and not
+be group or other writable. The destination directory name must match the skill name. The command reads only
+`skills/list`, `skills/get`, and `resources/read`; it checks that the selected metadata is public and active, every
+resource URI uses one snapshot commit and skill name, all paths fit the documented materializer subset, and every
+resource's size and SHA-256 match the manifest. It writes all verified bytes into a private same-parent staging
+directory, then publishes with a no-replace rename. A failure leaves an existing destination unchanged and removes the
+staging directory when its parent identity is unchanged.
+
+This first file-materializer slice accepts ASCII, non-hidden relative resource path components only. It does not edit
+client configuration, switch an active skills directory, or isolate the broker connection by agent identity. The
+explicit launcher may connect to the owner's full-vault broker; the materializer calls only the broker's public skill
+methods and separately checks the returned public/active metadata. This is not a general identity or private-vault
+isolation boundary. The local launcher child inherits only `PATH` and a short connection timeout, and starts from its
+default working directory; no provider requests or secret resolution are performed.
+
 Codex, Pi, and Hermes already have file-based adapters in the owner's shared Nix catalog. They accept skill content or
 paths, and the Pi and Hermes adapters already preserve directory bundles. The Codex adapter still needs a bundle path
 test. VS Code supports Agent Skills from local directories and has an experimental MCP Skills path for the Copilot
@@ -148,7 +174,7 @@ harness; the owner-managed settings currently disable its dedicated skill tool. 
 [VS Code skills guide](https://code.visualstudio.com/docs/agent-customization/agent-skills) and the
 [VS Code Agent Skills reference](https://code.visualstudio.com/docs/agents/reference/agent-skills-reference).
 
-A file adapter should materialize or link the complete selected bundle into that runtime's native skill directory. It
+A client adapter should place the complete verified bundle into that runtime's native skill directory. It
 must preserve the manifest's relative file set and bytes, keep each bundle's origin distinct, and avoid granting runtime
 permissions based on Source of Truth metadata. A Nix path input gives reproducible, read-only bundles that update when
 the pinned input and Home Manager generation are updated. Direct MCP delivery avoids local copies but depends on each

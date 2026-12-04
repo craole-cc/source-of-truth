@@ -1,13 +1,10 @@
 use {
-  super::{
-    MAX_ENTRY_BYTES,
-    snapshot::validate_vault_path,
-  },
+  super::snapshot::validate_vault_path,
   crate::__internal::prelude::*,
 };
 
 const MCP_TIMEOUT: Duration = Duration::from_secs(15);
-const MAX_MCP_LINE_BYTES: usize = MAX_ENTRY_BYTES + 256 * 1024;
+const MAX_MCP_LINE_BYTES: usize = 24 * 1024 * 1024 + 256 * 1024;
 const MAX_MCP_EXCHANGE_BYTES: usize = MAX_MCP_LINE_BYTES * 2;
 
 pub(super) struct McpSession {
@@ -23,7 +20,28 @@ struct SessionIo {
 
 impl McpSession {
   pub(super) fn connect(launcher: &Path) -> StdResult<Self, String> {
-    let child = Command::new(launcher)
+    Self::connect_with_environment(launcher, false)
+  }
+
+  pub(super) fn connect_isolated(launcher: &Path) -> StdResult<Self, String> {
+    if !launcher.is_absolute() {
+      return Err("skill broker launcher path must be absolute".into());
+    }
+    Self::connect_with_environment(launcher, true)
+  }
+
+  fn connect_with_environment(launcher: &Path, isolate_environment: bool) -> StdResult<Self, String> {
+    let mut command = Command::new(launcher);
+    if isolate_environment {
+      command
+        .env_clear()
+        .env(
+          "PATH",
+          env::var_os("PATH").ok_or_else(|| "PATH is required to start the skill broker".to_owned())?,
+        )
+        .env("SOT_MCP_CONNECT_TIMEOUT", "5");
+    }
+    let child = command
       .stdin(Stdio::piped())
       .stdout(Stdio::piped())
       .stderr(Stdio::inherit())
@@ -45,12 +63,16 @@ impl McpSession {
     let initialized = session.exchange(
       &json!({"jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"source-of-truth","version":"0.1.0"}}}),
       MCP_TIMEOUT,
-    )?;
+    ).map_err(|error| format!("MCP initialize failed: {error}"))?;
     if initialized.get("error").is_some() {
       return Err("Basic Memory MCP initialization failed".into());
     }
-    session.notify_initialized()?;
-    let tools = session.exchange(&json!({"jsonrpc":"2.0","method":"tools/list","params":{}}), MCP_TIMEOUT)?;
+    session
+      .notify_initialized()
+      .map_err(|error| format!("MCP initialized notification failed: {error}"))?;
+    let tools = session
+      .exchange(&json!({"jsonrpc":"2.0","method":"tools/list","params":{}}), MCP_TIMEOUT)
+      .map_err(|error| format!("MCP tools/list failed: {error}"))?;
     let tool_list = tools
       .pointer("/result/tools")
       .and_then(Value::as_array)
@@ -64,6 +86,12 @@ impl McpSession {
       }
     }
     Ok(session)
+  }
+
+  pub(super) fn request_method(&self, method: &str, params: &Value) -> StdResult<Value, String> {
+    self
+      .exchange(&json!({"jsonrpc":"2.0","method":method,"params":params}), MCP_TIMEOUT)
+      .map_err(|error| format!("MCP {method} failed: {error}"))
   }
 
   pub(super) fn probe(&self) -> StdResult<(), String> {

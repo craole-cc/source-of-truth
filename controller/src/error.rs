@@ -38,6 +38,8 @@ pub mod definitions {
     InvalidDesktopSession(PathBuf),
     #[error("invalid vault setup: {0}")]
     InvalidVaultSetup(String),
+    #[error("skill bundle could not be materialized: {0}")]
+    SkillMaterialization(String),
     #[error("vault setup target already exists and is not empty: {}", .0.display())]
     VaultSetupTargetExists(PathBuf),
     #[error("{command} failed while setting up vault at {}: {detail}", path.display())]
