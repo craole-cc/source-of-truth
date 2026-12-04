@@ -1115,7 +1115,11 @@ mod tests {
   #[tokio::test]
   async fn connection_checks_accept_the_app_broker() {
     let state_dir = temp_dir();
-    let upstream = state_dir.join("mock-basic-memory");
+    let generation = state_dir.join("source-of-truth-memory.connection-fixture");
+    fs::create_dir_all(generation.join("source/library")).expect("create synthetic archived source tree");
+    fs::write(generation.join("snapshot.commit"), format!("{}\n", "a".repeat(40)))
+      .expect("write synthetic snapshot commit");
+    let upstream = generation.join("serve-mcp.sh");
     fs::write(
       &upstream,
       r#"#!/usr/bin/env python3
@@ -1146,7 +1150,7 @@ for line in sys.stdin:
     )
     .expect("point the broker at the Basic Memory fixture");
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let session = Arc::new(Mutex::new(None));
+    let session = Arc::new(Mutex::new(super::super::mcp::SessionSlot::empty()));
     let (broker, client) = super::super::broker::Broker::start(&state_dir, &root, session).expect("start app broker");
 
     let (hermes, app) = tokio::task::spawn_blocking(move || {

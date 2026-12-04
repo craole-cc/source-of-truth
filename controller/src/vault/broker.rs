@@ -3,7 +3,10 @@
 use {
   super::{
     MAX_SELECTION_RESULT_BYTES,
-    mcp::McpSession,
+    mcp::{
+      McpSession,
+      SessionSlot,
+    },
     rules::select_summaries,
     skills::{
       protocol_result as skill_protocol_result,
@@ -31,7 +34,7 @@ struct SnapshotContext {
 
 #[derive(Clone)]
 struct BrokerRequestContext {
-  session: Arc<Mutex<Option<McpSession>>>,
+  session: Arc<Mutex<SessionSlot>>,
   snapshot: SnapshotContext,
   selector: Option<PathBuf>,
   skills_selector: Option<PathBuf>,
@@ -58,6 +61,7 @@ impl SnapshotContext {
     ResolvedSnapshot::from_pointer(pointer, source_error)
   }
 
+  #[cfg(test)]
   fn launcher_for_connect(&self) -> StdResult<PathBuf, String> {
     if let Some(snapshot) = &self.explicit_snapshot {
       snapshot.validate("The explicit snapshot has no source tree.")?;
@@ -136,7 +140,7 @@ impl Broker {
   pub(super) fn start(
     state_dir: &Path,
     root: &Path,
-    session: Arc<Mutex<Option<McpSession>>>,
+    session: Arc<Mutex<SessionSlot>>,
   ) -> StdResult<(Self, PathBuf), String> {
     let root = root
       .canonicalize()
@@ -259,7 +263,7 @@ fn write_client(client: &Path, socket: &Path) -> StdResult<(), String> {
 
 async fn run(
   listener: UnixListener,
-  session: Arc<Mutex<Option<McpSession>>>,
+  session: Arc<Mutex<SessionSlot>>,
   launcher: PathBuf,
   selector: Option<PathBuf>,
   skills_selector: Option<PathBuf>,
@@ -284,7 +288,7 @@ async fn run(
 
 async fn handle(
   stream: UnixStream,
-  session: Arc<Mutex<Option<McpSession>>>,
+  session: Arc<Mutex<SessionSlot>>,
   launcher: PathBuf,
   selector: Option<PathBuf>,
   skills_selector: Option<PathBuf>,
@@ -388,7 +392,7 @@ where
 #[cfg(test)]
 async fn dispatch(
   request: Value,
-  session: Arc<Mutex<Option<McpSession>>>,
+  session: Arc<Mutex<SessionSlot>>,
   launcher: PathBuf,
   selector: Option<PathBuf>,
   skills_selector: Option<PathBuf>,
@@ -407,7 +411,7 @@ async fn dispatch(
 
 async fn dispatch_with_snapshot_context(
   request: Value,
-  session: Arc<Mutex<Option<McpSession>>>,
+  session: Arc<Mutex<SessionSlot>>,
   snapshot: SnapshotContext,
   selector: Option<PathBuf>,
   skills_selector: Option<PathBuf>,
@@ -486,7 +490,7 @@ async fn dispatch_with_snapshot_context(
 async fn dispatch_skill_protocol_request(
   method: &str,
   params: Value,
-  session: Arc<Mutex<Option<McpSession>>>,
+  session: Arc<Mutex<SessionSlot>>,
   snapshot: SnapshotContext,
   skills_selector: Option<PathBuf>,
 ) -> StdResult<Value, String> {
@@ -515,7 +519,7 @@ async fn dispatch_skill_protocol_request(
 
 async fn dispatch_tool_request(
   params: Value,
-  session: Arc<Mutex<Option<McpSession>>>,
+  session: Arc<Mutex<SessionSlot>>,
   snapshot: SnapshotContext,
   selector: Option<PathBuf>,
   skills_selector: Option<PathBuf>,
@@ -567,9 +571,14 @@ async fn dispatch_tool_request(
         }
         return call_exact_source(&session, &snapshot, &arguments);
       }
-      let session = session
+      let mut session = session
         .lock()
         .map_err(|_| "Vault MCP session lock poisoned".to_owned())?;
+      let snapshot = pin_snapshot(
+        &mut session,
+        &snapshot,
+        "The active snapshot has no pristine source tree for tool delivery.",
+      )?;
       let mut arguments = arguments;
       if name == "bm_read"
         && let Some(arguments) = arguments.as_object_mut()
@@ -577,7 +586,9 @@ async fn dispatch_tool_request(
         arguments.remove("exact_source");
         arguments.remove("expected_snapshot_commit");
       }
-      call_active_tool(session, &snapshot, &name, &arguments)
+      let result = call_active_tool(&mut session, &snapshot, &name, &arguments);
+      drop(session);
+      result
     })
     .await
     .unwrap_or_else(|error| Err(format!("MCP tool request failed: {error}")))
@@ -590,22 +601,27 @@ async fn dispatch_tool_request(
 }
 
 fn call_skill_protocol(
-  session: &Mutex<Option<McpSession>>,
+  session: &Mutex<SessionSlot>,
   context: &SnapshotContext,
   selector: Option<&Path>,
   method: &str,
   requested_uri: Option<&str>,
 ) -> StdResult<Value, String> {
-  let _active = session
+  let mut active = session
     .lock()
     .map_err(|_| "Vault MCP session lock poisoned".to_owned())?;
-  let snapshot = context.resolve("The active snapshot has no pristine source tree for skill delivery.")?;
+  let snapshot = pin_snapshot(
+    &mut active,
+    context,
+    "The active snapshot has no pristine source tree for skill delivery.",
+  )?;
   let selector =
     selector.ok_or_else(|| "Skill selection resources are unavailable in this app installation.".to_owned())?;
   let result = skill_protocol_result(&snapshot.source_root, selector, &snapshot.commit, method, requested_uri)?;
   if snapshot.current_commit().as_deref() != Some(snapshot.commit.as_str()) {
     return Err("stale snapshot: active vault snapshot changed while serving the skill resource".into());
   }
+  drop(active);
   Ok(result)
 }
 
@@ -642,29 +658,39 @@ fn bounded_skill_selection_response(id: &Value, result: &Value) -> Value {
 }
 
 fn call_exact_source(
-  session: &Mutex<Option<McpSession>>,
+  session: &Mutex<SessionSlot>,
   context: &SnapshotContext,
   arguments: &Value,
 ) -> StdResult<Value, String> {
   // Refresh retires old generations only after replacing the session under
   // this same lock, so an in-flight exact read can finish from its generation.
-  let _active = session
+  let mut active = session
     .lock()
     .map_err(|_| "Vault MCP session lock poisoned".to_owned())?;
-  let snapshot = context.resolve("The requested path is not present in the active archived vault.")?;
-  read_exact_source_snapshot(&snapshot, arguments)
+  let snapshot = pin_snapshot(
+    &mut active,
+    context,
+    "The requested path is not present in the active archived vault.",
+  )?;
+  let result = read_exact_source_snapshot(&snapshot, arguments);
+  drop(active);
+  result
 }
 
 fn call_exact_skill_source(
-  session: &Mutex<Option<McpSession>>,
+  session: &Mutex<SessionSlot>,
   context: &SnapshotContext,
   arguments: &Value,
   selector: Option<&Path>,
 ) -> StdResult<Value, String> {
-  let _active = session
+  let mut active = session
     .lock()
     .map_err(|_| "Vault MCP session lock poisoned".to_owned())?;
-  let snapshot = context.resolve("The active snapshot has no pristine source tree for skill delivery.")?;
+  let snapshot = pin_snapshot(
+    &mut active,
+    context,
+    "The active snapshot has no pristine source tree for skill delivery.",
+  )?;
   let expected = arguments
     .get("expected_snapshot_commit")
     .and_then(Value::as_str)
@@ -697,7 +723,9 @@ fn call_exact_skill_source(
   if !selected {
     return Err("requested path is not an active public skill".into());
   }
-  read_exact_source_snapshot(&snapshot, arguments)
+  let result = read_exact_source_snapshot(&snapshot, arguments);
+  drop(active);
+  result
 }
 
 #[cfg(test)]
@@ -789,30 +817,36 @@ fn read_exact_source_snapshot(snapshot: &ResolvedSnapshot, arguments: &Value) ->
 }
 
 fn call_rules_select(
-  session: &Mutex<Option<McpSession>>,
+  session: &Mutex<SessionSlot>,
   context: &SnapshotContext,
   selector: Option<&Path>,
   project_map: Option<&Path>,
   arguments: &Value,
 ) -> StdResult<Value, String> {
-  let _active = session
+  let mut active = session
     .lock()
     .map_err(|_| "Vault MCP session lock poisoned".to_owned())?;
-  let snapshot = context.resolve("The active snapshot has no pristine source tree for rule selection.")?;
+  let snapshot = pin_snapshot(
+    &mut active,
+    context,
+    "The active snapshot has no pristine source tree for rule selection.",
+  )?;
   let (Some(selector), Some(project_map)) = (selector, project_map) else {
     return Err("Rule selection resources are unavailable in this app installation.".into());
   };
-  select_summaries(
+  let result = select_summaries(
     &snapshot.source_root,
     selector,
     project_map,
     arguments,
     &snapshot.commit,
-  )
+  );
+  drop(active);
+  result
 }
 
 fn call_skills_select(
-  session: &Mutex<Option<McpSession>>,
+  session: &Mutex<SessionSlot>,
   context: &SnapshotContext,
   selector: Option<&Path>,
   arguments: Option<&Value>,
@@ -845,13 +879,19 @@ fn call_skills_select(
   } else {
     None
   };
-  let _active = session
+  let mut active = session
     .lock()
     .map_err(|_| "Vault MCP session lock poisoned".to_owned())?;
-  let snapshot = context.resolve("The active snapshot has no pristine source tree for skill selection.")?;
+  let snapshot = pin_snapshot(
+    &mut active,
+    context,
+    "The active snapshot has no pristine source tree for skill selection.",
+  )?;
   let selector =
     selector.ok_or_else(|| "Skill selection resources are unavailable in this app installation.".to_owned())?;
-  select_skill_summaries(&snapshot.source_root, selector, &snapshot.commit, skill_id, None)
+  let result = select_skill_summaries(&snapshot.source_root, selector, &snapshot.commit, skill_id, None);
+  drop(active);
+  result
 }
 
 fn is_rule_path(identifier: &str) -> bool {
@@ -867,25 +907,53 @@ fn is_public_skill_path(identifier: &str) -> bool {
   identifier.split('/').next() == Some("public") && identifier.split('/').nth(1) == Some("skills")
 }
 
-fn call_active_tool(
-  mut active: std::sync::MutexGuard<'_, Option<McpSession>>,
+fn pin_snapshot(
+  slot: &mut SessionSlot,
   context: &SnapshotContext,
+  source_error: &str,
+) -> StdResult<ResolvedSnapshot, String> {
+  let snapshot = context.resolve(source_error)?;
+  if let Some(identity) = &slot.identity {
+    if !identity.matches(&snapshot.launcher, &snapshot.commit) {
+      return Err("stale snapshot: the active vault snapshot changed before the request was pinned".into());
+    }
+  } else {
+    if slot.session.is_some() {
+      return Err("stale snapshot: the active MCP session has no verified snapshot identity".into());
+    }
+    slot.identity = Some(super::mcp::SessionIdentity::new(&snapshot.launcher, &snapshot.commit));
+  }
+  Ok(snapshot)
+}
+
+fn call_active_tool(
+  active: &mut SessionSlot,
+  snapshot: &ResolvedSnapshot,
   name: &str,
   arguments: &Value,
 ) -> StdResult<Value, String> {
-  if active.is_none() {
-    *active = Some(connect_to_snapshot(context)?);
+  if !active
+    .identity
+    .as_ref()
+    .is_some_and(|identity| identity.matches(&snapshot.launcher, &snapshot.commit))
+  {
+    return Err("stale snapshot: the MCP session is bound to a different vault snapshot".into());
+  }
+  if active.session.is_none() {
+    active.session = Some(connect_to_snapshot(snapshot)?);
   }
   let result = active
+    .session
     .as_ref()
     .expect("active MCP session was just created")
     .call_tool(name, arguments);
   if let Err(error) = &result
     && transport_error(error)
   {
-    *active = None;
-    *active = Some(connect_to_snapshot(context)?);
+    active.session = None;
+    active.session = Some(connect_to_snapshot(snapshot)?);
     return active
+      .session
       .as_ref()
       .expect("active MCP session was just reconnected")
       .call_tool(name, arguments);
@@ -893,9 +961,11 @@ fn call_active_tool(
   result
 }
 
-fn connect_to_snapshot(context: &SnapshotContext) -> StdResult<McpSession, String> {
-  let launcher = context.launcher_for_connect()?;
-  McpSession::connect(&launcher)
+fn connect_to_snapshot(snapshot: &ResolvedSnapshot) -> StdResult<McpSession, String> {
+  if snapshot.current_commit().as_deref() != Some(snapshot.commit.as_str()) {
+    return Err("stale snapshot: the pinned vault snapshot is no longer available".into());
+  }
+  McpSession::connect(&snapshot.launcher)
 }
 
 fn transport_error(error: &str) -> bool {
@@ -1089,7 +1159,7 @@ for line in sys.stdin:
     set_permissions(&launcher, Permissions::from_mode(0o700)).expect("make fixture launcher executable");
     let pointer = state_dir.join("current-launcher");
     fs::write(&pointer, launcher.as_os_str().as_encoded_bytes()).expect("write active launcher pointer");
-    let session = Arc::new(Mutex::new(None));
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
 
     let exact = dispatch_tool_call(
       Value::from(1),
@@ -1150,6 +1220,251 @@ for line in sys.stdin:
   }
 
   #[tokio::test]
+  async fn request_does_not_use_a_session_from_another_snapshot_generation() {
+    let state_dir = temp_state_dir();
+    let launcher_a = synthetic_session_generation(&state_dir, "generation-a", 'a', "generation-a", None);
+    let launcher_b = synthetic_session_generation(&state_dir, "generation-b", 'b', "generation-b", None);
+    let pointer = state_dir.join("current-launcher");
+    fs::write(&pointer, launcher_b.as_os_str().as_encoded_bytes()).expect("select generation B");
+    let session_a = McpSession::connect(&launcher_a).expect("connect synthetic generation A");
+    let session = Arc::new(Mutex::new(SessionSlot::bound(
+      &launcher_a,
+      &"a".repeat(40),
+      Some(session_a),
+    )));
+
+    let response = dispatch_tool_call(
+      Value::from(1),
+      "bm_search",
+      json!({"query":"synthetic canary"}),
+      session,
+      pointer,
+    )
+    .await;
+    let result_marker = response.pointer("/result/content/0/text").and_then(Value::as_str);
+    let error = response
+      .pointer("/error/message")
+      .and_then(Value::as_str)
+      .unwrap_or_default();
+    let selected = result_marker == Some("generation-b") || error.contains("stale");
+    let response_text = response.to_string();
+    fs::remove_dir_all(state_dir).expect("remove isolated generation fixtures");
+    assert!(
+      selected,
+      "request must use its selected generation or fail stale, got {response_text}"
+    );
+  }
+
+  #[tokio::test]
+  async fn request_rejects_a_session_without_a_verified_generation_identity() {
+    let state_dir = temp_state_dir();
+    let launcher_a = synthetic_session_generation(&state_dir, "generation-a", 'a', "generation-a", None);
+    let launcher_b = synthetic_session_generation(&state_dir, "generation-b", 'b', "generation-b", None);
+    let pointer = state_dir.join("current-launcher");
+    fs::write(&pointer, launcher_b.as_os_str().as_encoded_bytes()).expect("select generation B");
+    let session_a = McpSession::connect(&launcher_a).expect("connect synthetic generation A");
+    let session = Arc::new(Mutex::new(SessionSlot {
+      identity: None,
+      session: Some(session_a),
+    }));
+
+    let response = dispatch_tool_call(
+      Value::from(1),
+      "bm_search",
+      json!({"query":"synthetic canary"}),
+      session,
+      pointer,
+    )
+    .await;
+    let error = response
+      .pointer("/error/message")
+      .and_then(Value::as_str)
+      .unwrap_or_default();
+    let response_text = response.to_string();
+    fs::remove_dir_all(state_dir).expect("remove isolated generation fixtures");
+    assert!(
+      error.contains("stale snapshot"),
+      "an unbound session must fail closed, got {response_text}"
+    );
+  }
+
+  #[tokio::test]
+  async fn reconnect_does_not_retarget_a_request_after_the_pointer_switches() {
+    let state_dir = temp_state_dir();
+    let launcher_b = synthetic_session_generation(&state_dir, "generation-b", 'b', "generation-b", None);
+    let pointer = state_dir.join("current-launcher");
+    let switched_marker = state_dir.join("generation-a-switched-pointer");
+    let launcher_a = synthetic_session_generation(
+      &state_dir,
+      "generation-a",
+      'a',
+      "generation-a",
+      Some((&pointer, &launcher_b, &switched_marker, None)),
+    );
+    fs::write(&pointer, launcher_a.as_os_str().as_encoded_bytes()).expect("select generation A");
+    let session_a = McpSession::connect(&launcher_a).expect("connect synthetic generation A");
+    let session = Arc::new(Mutex::new(SessionSlot::bound(
+      &launcher_a,
+      &"a".repeat(40),
+      Some(session_a),
+    )));
+
+    let response = dispatch_tool_call(
+      Value::from(1),
+      "bm_search",
+      json!({"query":"synthetic canary"}),
+      session,
+      pointer.clone(),
+    )
+    .await;
+    let result_marker = response.pointer("/result/content/0/text").and_then(Value::as_str);
+    let error = response
+      .pointer("/error/message")
+      .and_then(Value::as_str)
+      .unwrap_or_default();
+    let retained = result_marker == Some("generation-a") || error.contains("stale");
+    let switched = switched_marker.exists();
+    let pointer_target = fs::read_to_string(&pointer).expect("read switched active pointer");
+    let response_text = response.to_string();
+    fs::remove_dir_all(state_dir).expect("remove isolated generation fixtures");
+    assert!(switched, "generation A must trigger the synthetic pointer switch");
+    assert_eq!(
+      PathBuf::from(pointer_target),
+      launcher_b,
+      "fixture switches to generation B"
+    );
+    assert!(
+      retained,
+      "request reconnect must stay on generation A or fail stale, got {response_text}"
+    );
+  }
+
+  #[tokio::test]
+  async fn reconnect_fails_stale_when_the_pinned_snapshot_marker_changes() {
+    let state_dir = temp_state_dir();
+    let launcher_b = synthetic_session_generation(&state_dir, "generation-b", 'b', "generation-b", None);
+    let pointer = state_dir.join("current-launcher");
+    let switched_marker = state_dir.join("generation-a-invalidated-pointer");
+    let commit_marker = state_dir.join("source-of-truth-memory.generation-a/snapshot.commit");
+    let launcher_a = synthetic_session_generation(
+      &state_dir,
+      "generation-a",
+      'a',
+      "generation-a",
+      Some((&pointer, &launcher_b, &switched_marker, Some(&commit_marker))),
+    );
+    fs::write(&pointer, launcher_a.as_os_str().as_encoded_bytes()).expect("select generation A");
+    let session_a = McpSession::connect(&launcher_a).expect("connect synthetic generation A");
+    let session = Arc::new(Mutex::new(SessionSlot::bound(
+      &launcher_a,
+      &"a".repeat(40),
+      Some(session_a),
+    )));
+
+    let response = dispatch_tool_call(
+      Value::from(1),
+      "bm_search",
+      json!({"query":"synthetic canary"}),
+      session,
+      pointer,
+    )
+    .await;
+    let error = response
+      .pointer("/error/message")
+      .and_then(Value::as_str)
+      .unwrap_or_default();
+    let response_text = response.to_string();
+    let invalidated = switched_marker.exists();
+    fs::remove_dir_all(state_dir).expect("remove isolated generation fixtures");
+    assert!(invalidated, "generation A invalidates its marker before disconnecting");
+    assert!(
+      error.contains("stale snapshot"),
+      "reconnect must fail closed after the pinned marker changes, got {response_text}"
+    );
+  }
+
+  fn synthetic_session_generation(
+    state_dir: &Path,
+    generation: &str,
+    commit_char: char,
+    marker: &str,
+    switch_on_first_tool_call: Option<(&Path, &Path, &Path, Option<&Path>)>,
+  ) -> PathBuf {
+    let directory = state_dir.join(format!("source-of-truth-memory.{generation}"));
+    fs::create_dir_all(directory.join("source/library")).expect("create synthetic generation");
+    fs::write(
+      directory.join("snapshot.commit"),
+      format!("{}\n", commit_char.to_string().repeat(40)),
+    )
+    .expect("write synthetic snapshot marker");
+    let marker = serde_json::to_string(marker).expect("encode synthetic marker");
+    let (switch_pointer, switch_launcher, switch_marker, change_commit) = switch_on_first_tool_call.map_or_else(
+      || {
+        (
+          "None".to_owned(),
+          "None".to_owned(),
+          "None".to_owned(),
+          "None".to_owned(),
+        )
+      },
+      |(pointer, next_launcher, marker, commit_path)| {
+        (
+          serde_json::to_string(pointer.to_string_lossy().as_ref()).expect("encode pointer path"),
+          serde_json::to_string(next_launcher.to_string_lossy().as_ref()).expect("encode launcher path"),
+          serde_json::to_string(marker.to_string_lossy().as_ref()).expect("encode switch marker path"),
+          commit_path.map_or_else(
+            || "None".to_owned(),
+            |path| serde_json::to_string(path.to_string_lossy().as_ref()).expect("encode commit path"),
+          ),
+        )
+      },
+    );
+    let launcher = directory.join("serve-mcp.sh");
+    let source = r"#!/usr/bin/env python3
+import json, os, sys
+marker = __MARKER__
+switch_pointer = __SWITCH_POINTER__
+switch_launcher = __SWITCH_LAUNCHER__
+switch_marker = __SWITCH_MARKER__
+change_commit = __CHANGE_COMMIT__
+for line in sys.stdin:
+    request = json.loads(line)
+    request_id = request.get('id')
+    if request_id is None:
+        continue
+    method = request.get('method')
+    if method == 'initialize':
+        result = {'protocolVersion':'2024-11-05'}
+    elif method == 'tools/list':
+        result = {'tools':[{'name':'bm_search'},{'name':'bm_read'}]}
+    elif method == 'tools/call':
+        if switch_pointer and not os.path.exists(switch_marker):
+            temporary = switch_pointer + '.regression-tmp'
+            with open(temporary, 'w', encoding='utf-8') as pointer_file:
+                pointer_file.write(switch_launcher)
+            os.replace(temporary, switch_pointer)
+            with open(switch_marker, 'w', encoding='utf-8'):
+                pass
+            if change_commit:
+                with open(change_commit, 'w', encoding='utf-8') as commit_file:
+                    commit_file.write('f' * 40 + '\n')
+            sys.exit(0)
+        result = {'content':[{'type':'text','text':marker}]}
+    else:
+        result = {}
+    print(json.dumps({'jsonrpc':'2.0','id':request_id,'result':result}), flush=True)
+"
+    .replace("__MARKER__", &marker)
+    .replace("__SWITCH_POINTER__", &switch_pointer)
+    .replace("__SWITCH_LAUNCHER__", &switch_launcher)
+    .replace("__SWITCH_MARKER__", &switch_marker)
+    .replace("__CHANGE_COMMIT__", &change_commit);
+    fs::write(&launcher, source).expect("write synthetic MCP launcher");
+    set_permissions(&launcher, Permissions::from_mode(0o700)).expect("make synthetic launcher executable");
+    launcher
+  }
+
+  #[tokio::test]
   #[allow(clippy::too_many_lines)]
   async fn rule_selection_returns_summary_then_snapshot_pinned_source() {
     let (state_dir, launcher, source_path) = temp_snapshot();
@@ -1162,7 +1477,7 @@ for line in sys.stdin:
     let pointer = state_dir.join("current-launcher");
     fs::write(&pointer, launcher.as_os_str().as_encoded_bytes()).expect("write active launcher pointer");
     let (selector, skills_selector, project_map) = selector_resources();
-    let session = Arc::new(Mutex::new(None));
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
 
     let request_id = Value::String("x".repeat(10_000));
     let selected = dispatch(
@@ -1269,7 +1584,7 @@ for line in sys.stdin:
   #[tokio::test]
   async fn public_skill_selection_returns_public_summaries_only() {
     let (state_dir, pointer, _) = public_skill_snapshot();
-    let session = Arc::new(Mutex::new(None));
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
 
     let selected = dispatch_tool_call(
       Value::from(1),
@@ -1459,7 +1774,7 @@ for line in sys.stdin:
     method: &str,
     params: Value,
     pointer: &Path,
-    session: &Arc<Mutex<Option<McpSession>>>,
+    session: &Arc<Mutex<SessionSlot>>,
   ) -> Value {
     let (selector, skills_selector, project_map) = selector_resources();
     dispatch(
@@ -1503,7 +1818,7 @@ for line in sys.stdin:
   #[tokio::test]
   async fn skill_protocol_lists_complete_legacy_and_bundle_manifests() {
     let (state_dir, pointer) = bundle_skill_snapshot();
-    let session = Arc::new(Mutex::new(None));
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let initialize = skill_protocol_call(0, "initialize", json!({}), &pointer, &session).await;
     assert_eq!(
       initialize
@@ -1581,7 +1896,7 @@ for line in sys.stdin:
   #[tokio::test]
   async fn skill_protocol_reads_bundle_resources_and_rejects_stale_uris() {
     let (state_dir, pointer) = bundle_skill_snapshot();
-    let session = Arc::new(Mutex::new(None));
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let get = skill_protocol_call(2, "skills/get", json!({"uri":TEST_BUNDLE_URI}), &pointer, &session).await;
     assert_eq!(
       get.pointer("/result/skill/uri").and_then(Value::as_str),
@@ -1616,7 +1931,7 @@ for line in sys.stdin:
   async fn skill_protocol_round_trips_through_generated_stdio_client_and_broker() {
     let (state_dir, _pointer) = bundle_skill_snapshot();
     let _state_cleanup = BrokerStateCleanup(state_dir.clone());
-    let session = Arc::new(Mutex::new(None));
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let (broker, launcher) = Broker::start(&state_dir, &repository_root(), session).expect("synthetic broker starts");
     let mut client = BrokerWireClient::start(&launcher);
 
@@ -1780,7 +2095,7 @@ for line in sys.stdin:
   #[tokio::test]
   async fn public_skill_selection_rejects_nonempty_and_nonobject_arguments() {
     let (state_dir, pointer, _) = public_skill_snapshot();
-    let session = Arc::new(Mutex::new(None));
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
     for arguments in [
       json!({"visibility":"private"}),
       json!({"id":"skill-a", "visibility":"private"}),
@@ -1913,7 +2228,7 @@ for line in sys.stdin:
     let output_parent = codex_home.join("skills");
     fs::create_dir_all(&output_parent).expect("create synthetic client skills directory");
     let destination = output_parent.join("sample-bundle");
-    let session = Arc::new(Mutex::new(None));
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let (broker, launcher) = Broker::start(&state_dir, &repository_root(), session).expect("synthetic broker starts");
 
     let manifest_resources = bundle_manifest_resources(&launcher).await;
@@ -1984,7 +2299,7 @@ for line in sys.stdin:
   #[tokio::test]
   async fn public_skill_exact_read_requires_the_matching_snapshot() {
     let (state_dir, pointer, public_source) = public_skill_snapshot();
-    let session = Arc::new(Mutex::new(None));
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
 
     let unpinned = dispatch_tool_call(
       Value::from(1),
@@ -2066,7 +2381,7 @@ for line in sys.stdin:
   #[tokio::test]
   async fn public_skill_exact_read_rejects_inactive_and_mismatched_skills() {
     let (state_dir, pointer, _) = public_skill_snapshot();
-    let session = Arc::new(Mutex::new(None));
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let source_root = PathBuf::from(read_to_string(&pointer).expect("read active launcher"))
       .parent()
       .expect("snapshot generation")
@@ -2137,7 +2452,7 @@ for line in sys.stdin:
       )
       .expect("write bounded synthetic skill");
     }
-    let session = Arc::new(Mutex::new(None));
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let listing = dispatch_tool_call(
       Value::from(1),
       "sot_skills_select",
@@ -2178,7 +2493,7 @@ for line in sys.stdin:
       .expect("snapshot generation")
       .join("source/library");
     write_large_skill_catalogue(&source_root);
-    let session = Arc::new(Mutex::new(None));
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let listing = dispatch_tool_call(
       Value::from(1),
       "sot_skills_select",
@@ -2288,7 +2603,7 @@ for line in sys.stdin:
   #[tokio::test]
   async fn skill_selection_validates_id_and_path_boundaries() {
     let (state_dir, pointer, _) = public_skill_snapshot();
-    let session = Arc::new(Mutex::new(None));
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
     for (length, valid) in [(256, true), (257, false)] {
       let id = format!("skill-{}", "a".repeat(length - 6));
       let response = dispatch_tool_call(
@@ -2351,7 +2666,7 @@ for line in sys.stdin:
       explicit_snapshot: Some(snapshot),
     };
     let (selector, skills_selector, project_map) = selector_resources();
-    let session = Arc::new(Mutex::new(None));
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
 
     let selected = dispatch_with_snapshot_context(
       json!({
@@ -2428,7 +2743,7 @@ for line in sys.stdin:
       explicit_snapshot: Some(snapshot),
     };
     let (selector, skills_selector, project_map) = selector_resources();
-    let session = Arc::new(Mutex::new(None));
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let (client, server) = tokio::io::duplex(64 * 1024);
     let (server_reader, server_writer) = split(server);
     let server_task = tokio::spawn(serve_mcp_stream(
@@ -2543,7 +2858,7 @@ for line in sys.stdin:
     let pointer = state_dir.join("current-launcher");
     fs::write(&pointer, launcher.as_os_str().as_encoded_bytes()).expect("write active launcher pointer");
     let (selector, skills_selector, project_map) = selector_resources();
-    let session = Arc::new(Mutex::new(None));
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
 
     let response = dispatch(
       json!({
@@ -2581,7 +2896,7 @@ for line in sys.stdin:
     let state_dir = temp_state_dir();
     let root = state_dir.join("checkout-without-selector");
     fs::create_dir(&root).expect("create isolated fake checkout");
-    let session = Arc::new(Mutex::new(None));
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let (broker, _client) =
       Broker::start(&state_dir, &root, session).expect("broker should start without selector resources");
     assert!(fs::metadata(&broker.socket).is_ok());
@@ -2592,7 +2907,7 @@ for line in sys.stdin:
   #[tokio::test]
   async fn existing_stdio_client_reconnects_after_broker_restart() {
     let state_dir = temp_state_dir();
-    let session = Arc::new(Mutex::new(None));
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let root = repository_root();
     let (broker, client) = Broker::start(&state_dir, &root, Arc::clone(&session)).expect("initial broker starts");
     assert!(broker.socket.to_string_lossy().starts_with("/tmp/sot-mcp-"));
@@ -2713,7 +3028,7 @@ for line in sys.stdin:
     id: Value,
     name: &str,
     arguments: Value,
-    session: Arc<Mutex<Option<McpSession>>>,
+    session: Arc<Mutex<SessionSlot>>,
     pointer: PathBuf,
   ) -> Value {
     let (selector, skills_selector, project_map) = selector_resources();

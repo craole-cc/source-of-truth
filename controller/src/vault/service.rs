@@ -6,6 +6,8 @@ use {
     connect::validate_broker_tool_list,
     mcp::{
       McpSession,
+      SessionIdentity,
+      SessionSlot,
       parse_search_results,
     },
     snapshot::{
@@ -51,7 +53,7 @@ pub struct VaultService {
   model_cache_seed: Option<PathBuf>,
   startup_error: Option<String>,
   broker_error: Option<String>,
-  session: Arc<Mutex<Option<McpSession>>>,
+  session: Arc<Mutex<SessionSlot>>,
   edit_lock: Arc<Mutex<()>>,
   _state_lock: Option<Arc<File>>,
   _broker: Option<Arc<Broker>>,
@@ -158,7 +160,7 @@ impl VaultService {
       }
     });
     let model_cache_seed = env::var_os("SOT_MODEL_CACHE_SEED").map(PathBuf::from);
-    let session = Arc::new(Mutex::new(None));
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let (broker, broker_client, broker_error) =
       start_broker(&root, &state_dir, startup_error.is_none(), Arc::clone(&session));
     let restored = restore_snapshot(&state_dir);
@@ -292,7 +294,8 @@ impl VaultService {
       .map_err(|_| "vault session lock poisoned".to_owned())?;
     let mut state = self.state.lock().map_err(|_| "vault status lock poisoned".to_owned())?;
     pending_pointer.publish(&self.state_dir.join("current-launcher"))?;
-    let retired = active.replace(session);
+    let retired = active.session.replace(session);
+    active.identity = Some(SessionIdentity::new(&launcher, &commit));
     state.launcher = Some(launcher.clone());
     state.launcher_validated = true;
     state.status.phase = if finished && state.work != RefreshWork::Pending {
@@ -435,8 +438,17 @@ impl VaultService {
       }
       (state.launcher.clone()?, state.status.source_commit.clone()?)
     };
-    if active.is_none() {
-      *active = McpSession::connect(&launcher).ok();
+    if snapshot_commit(&self.state_dir, &launcher).as_deref() != Some(commit.as_str()) {
+      return None;
+    }
+    match active.identity.as_ref() {
+      Some(identity) if !identity.matches(&launcher, &commit) => return None,
+      Some(_) => {}
+      None if active.session.is_some() => return None,
+      None => active.identity = Some(SessionIdentity::new(&launcher, &commit)),
+    }
+    if active.session.is_none() {
+      active.session = McpSession::connect(&launcher).ok();
     }
     let arguments = json!({
       "query": query,
@@ -447,12 +459,13 @@ impl VaultService {
       "project": "sot-fixtures"
     });
     let results = active
+      .session
       .as_ref()?
       .call_tool("bm_search", &arguments)
       .and_then(|response| parse_search_results(&response, limit))
       .ok();
     if results.is_none() {
-      *active = None;
+      active.session = None;
     } else if let Some(results) = &results
       && let Ok(mut state) = self.state.lock()
     {
@@ -665,7 +678,7 @@ fn start_broker(
   root: &Path,
   state_dir: &Path,
   enabled: bool,
-  session: Arc<Mutex<Option<McpSession>>>,
+  session: Arc<Mutex<SessionSlot>>,
 ) -> (Option<Arc<Broker>>, Option<PathBuf>, Option<String>) {
   if !enabled {
     return (None, None, None);
@@ -839,7 +852,13 @@ mod tests {
     assert_eq!(state.status.source_commit.as_deref(), Some(next_commit.as_str()));
     drop(state);
     let active = service.session.lock().expect("lock active session");
+    assert_eq!(
+      active.identity,
+      Some(SessionIdentity::new(&next_launcher, &next_commit)),
+      "published session identity matches the committed launcher and snapshot"
+    );
     let response = active
+      .session
       .as_ref()
       .expect("active session is installed")
       .call_tool("bm_search", &json!({"query":"synthetic"}))
@@ -885,7 +904,13 @@ mod tests {
     assert_eq!(state.status.source_commit.as_deref(), Some(current_commit.as_str()));
     drop(state);
     let active = service.session.lock().expect("lock active session");
+    assert_eq!(
+      active.identity,
+      Some(SessionIdentity::new(&current_launcher, &current_commit)),
+      "failed staging retains the current session identity"
+    );
     let response = active
+      .session
       .as_ref()
       .expect("current session remains installed")
       .call_tool("bm_search", &json!({"query":"synthetic"}))
@@ -922,7 +947,13 @@ mod tests {
     assert_eq!(state.status.source_commit.as_deref(), Some(current_commit.as_str()));
     drop(state);
     let active = service.session.lock().expect("lock active session");
+    assert_eq!(
+      active.identity,
+      Some(SessionIdentity::new(&current_launcher, &current_commit)),
+      "failed publication retains the current session identity"
+    );
     let response = active
+      .session
       .as_ref()
       .expect("current session remains installed")
       .call_tool("bm_search", &json!({"query":"synthetic"}))
@@ -930,6 +961,25 @@ mod tests {
     assert_eq!(
       response.pointer("/content/0/text").and_then(Value::as_str),
       Some("generation-a")
+    );
+    drop(active);
+    drop(service);
+    fs::remove_dir_all(state_dir).expect("remove isolated refresh fixture");
+  }
+
+  #[test]
+  fn local_search_does_not_bind_an_existing_session_without_identity() {
+    let state_dir = temp_service_state_dir();
+    let active = synthetic_prepared(&state_dir, "current", 'a', "generation-a");
+    let service = service_with_active_snapshot(&state_dir, active);
+    service.session.lock().expect("lock active session").identity = None;
+
+    assert!(service.search_index("synthetic", 10).is_none());
+    let active = service.session.lock().expect("lock active session");
+    assert!(active.identity.is_none(), "unbound existing session stays unbound");
+    assert!(
+      active.session.is_some(),
+      "rejected session is not replaced or retargeted"
     );
     drop(active);
     drop(service);
@@ -946,9 +996,9 @@ mod tests {
           phase: VaultPhase::Ready,
           ready: true,
           last_error: None,
-          source_commit: Some(commit),
+          source_commit: Some(commit.clone()),
         },
-        launcher: Some(launcher),
+        launcher: Some(launcher.clone()),
         launcher_validated: true,
         work: RefreshWork::Idle,
         initial_started: true,
@@ -962,7 +1012,7 @@ mod tests {
       model_cache_seed: None,
       startup_error: None,
       broker_error: None,
-      session: Arc::new(Mutex::new(Some(active.session))),
+      session: Arc::new(Mutex::new(SessionSlot::bound(&launcher, &commit, Some(active.session)))),
       edit_lock: Arc::new(Mutex::new(())),
       _state_lock: None,
       _broker: None,
@@ -1046,7 +1096,7 @@ for line in sys.stdin:
       model_cache_seed: None,
       startup_error: None,
       broker_error: None,
-      session: Arc::new(Mutex::new(None)),
+      session: Arc::new(Mutex::new(SessionSlot::empty())),
       edit_lock: Arc::new(Mutex::new(())),
       _state_lock: None,
       _broker: None,

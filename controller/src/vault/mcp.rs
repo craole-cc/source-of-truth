@@ -12,6 +12,47 @@ pub(super) struct McpSession {
   io: Mutex<SessionIo>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct SessionIdentity {
+  pub(super) launcher: PathBuf,
+  pub(super) commit: String,
+}
+
+pub(super) struct SessionSlot {
+  pub(super) identity: Option<SessionIdentity>,
+  pub(super) session: Option<McpSession>,
+}
+
+impl SessionIdentity {
+  pub(super) fn new(launcher: &Path, commit: &str) -> Self {
+    Self {
+      launcher: launcher.to_path_buf(),
+      commit: commit.to_owned(),
+    }
+  }
+
+  pub(super) fn matches(&self, launcher: &Path, commit: &str) -> bool {
+    self.launcher == launcher && self.commit == commit
+  }
+}
+
+impl SessionSlot {
+  pub(super) const fn empty() -> Self {
+    Self {
+      identity: None,
+      session: None,
+    }
+  }
+
+  #[cfg(test)]
+  pub(super) fn bound(launcher: &Path, commit: &str, session: Option<McpSession>) -> Self {
+    Self {
+      identity: Some(SessionIdentity::new(launcher, commit)),
+      session,
+    }
+  }
+}
+
 struct SessionIo {
   stdin: ProcessChildStdin,
   responses: std::sync::mpsc::Receiver<StdResult<String, String>>,
