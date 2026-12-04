@@ -63,10 +63,18 @@ def capability_unavailable(message: str) -> bool:
     )
 
 
-def inside(source_text: str, replacement_text: str, alias_text: str, mount_bin: str, umount_bin: str) -> int:
+def inside(
+    source_text: str,
+    replacement_text: str,
+    alias_text: str,
+    covered_text: str,
+    mount_bin: str,
+    umount_bin: str,
+) -> int:
     source = Path(source_text)
     replacement = Path(replacement_text)
     alias = Path(alias_text)
+    covered = Path(covered_text)
     private = run([mount_bin, "--make-rprivate", "/"])
     if private.returncode:
         if capability_unavailable(private.stderr):
@@ -119,6 +127,47 @@ def inside(source_text: str, replacement_text: str, alias_text: str, mount_bin: 
                     raise RuntimeError("replacement pathname did not resolve to the replacement canary")
                 if mount_id(alias_fd) != alias_mount_id or read_marker(alias_fd) != "original-synthetic":
                     raise RuntimeError("bind alias changed after source pathname replacement")
+
+                overmount = run([mount_bin, "--bind", str(covered), str(source)])
+                if overmount.returncode:
+                    if capability_unavailable(overmount.stderr):
+                        print(f"SKIP: path overmount unavailable in this user/mount namespace: {overmount.stderr.strip()}")
+                        return SKIP
+                    raise RuntimeError(f"mount over source pathname failed unexpectedly: {overmount.stderr.strip()}")
+
+                overmounted_fd = os.open(source, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+                try:
+                    pre_overmount_fd_mount_id = mount_id(replaced_fd)
+                    new_fd_mount_id = mount_id(overmounted_fd)
+                    pre_overmount_fd_marker = read_marker(replaced_fd)
+                    new_fd_marker = read_marker(overmounted_fd)
+                    pre_overmount_fd_row = mountinfo_row(pre_overmount_fd_mount_id)
+                    new_fd_row = mountinfo_row(new_fd_mount_id)
+                    print(
+                        "AFTER_OVERMOUNT "
+                        f"pre_overmount_fd={replaced_fd} "
+                        f"mnt_id={pre_overmount_fd_mount_id} marker={pre_overmount_fd_marker}"
+                    )
+                    print(
+                        "AFTER_OVERMOUNT "
+                        f"new_fd={overmounted_fd} mnt_id={new_fd_mount_id} marker={new_fd_marker}"
+                    )
+                    print(f"AFTER_OVERMOUNT pre_overmount_mountinfo={pre_overmount_fd_row}")
+                    print(f"AFTER_OVERMOUNT new_mountinfo={new_fd_row}")
+                    if (
+                        pre_overmount_fd_mount_id != replaced_mount_id
+                        or pre_overmount_fd_marker != "replacement-synthetic"
+                    ):
+                        raise RuntimeError("descriptor opened immediately before overmount changed afterward")
+                    if new_fd_mount_id == pre_overmount_fd_mount_id or new_fd_marker != "covered-synthetic":
+                        raise RuntimeError("covered pathname did not resolve through a new mount to its canary")
+                    if mountinfo_escape(str(source)) not in new_fd_row.split(" - ", 1)[0].split():
+                        raise RuntimeError("overmount mountinfo row does not include the covered pathname")
+                finally:
+                    os.close(overmounted_fd)
+                    unmount = run([umount_bin, str(source)])
+                    if unmount.returncode:
+                        print(f"NOTE: namespace teardown will remove path overmount; explicit umount failed: {unmount.stderr.strip()}")
             finally:
                 os.close(replaced_fd)
         finally:
@@ -126,7 +175,7 @@ def inside(source_text: str, replacement_text: str, alias_text: str, mount_bin: 
             unmount = run([umount_bin, str(alias)])
             if unmount.returncode:
                 print(f"NOTE: namespace teardown will remove bind mount; explicit umount failed: {unmount.stderr.strip()}")
-        print("PASS: fdinfo mnt_id identifies mounts; source replacement keeps the opened directory and bind alias pinned")
+        print("PASS: fdinfo mnt_id identifies mounts; source replacement and path overmount preserve old descriptors")
         return 0
     finally:
         os.close(source_fd)
@@ -148,11 +197,14 @@ def main() -> int:
         source = root / "source"
         replacement = root / "replacement"
         alias = root / "alias"
+        covered = root / "covered"
         source.mkdir()
         replacement.mkdir()
         alias.mkdir()
+        covered.mkdir()
         (source / "marker").write_text("original-synthetic\n", encoding="utf-8")
         (replacement / "marker").write_text("replacement-synthetic\n", encoding="utf-8")
+        (covered / "marker").write_text("covered-synthetic\n", encoding="utf-8")
         argv = [
             unshare,
             "--user",
@@ -165,13 +217,17 @@ def main() -> int:
             str(source),
             str(replacement),
             str(alias),
+            str(covered),
             mount,
             umount,
         ]
         namespace_check = run([unshare, "--user", "--map-root-user", "--mount", "--", sys.executable, "-c", "pass"])
         if namespace_check.returncode:
-            print("SKIP: private user/mount namespace unavailable: " + namespace_check.stderr.strip())
-            return SKIP
+            if capability_unavailable(namespace_check.stderr):
+                print("SKIP: private user/mount namespace unavailable: " + namespace_check.stderr.strip())
+                return SKIP
+            print("FAIL: private namespace probe failed unexpectedly: " + namespace_check.stderr.strip(), file=sys.stderr)
+            return namespace_check.returncode
         result = run(argv)
 
         if result.returncode:
@@ -187,7 +243,7 @@ def main() -> int:
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) == 7 and sys.argv[1] == "--inside":
+        if len(sys.argv) == 8 and sys.argv[1] == "--inside":
             status = inside(*sys.argv[2:])
         else:
             status = main()
