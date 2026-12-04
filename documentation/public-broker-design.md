@@ -1,0 +1,133 @@
+# Standalone Public Broker Design Proposal
+
+## Status And Scope
+
+This is a design proposal for a standalone broker over a public-only Source of Truth snapshot. It is not implemented
+or owner-accepted. The current mirror helper filters committed input under `public/`, and the app broker exposes a
+public skill selector, but neither establishes a per-agent public-only identity boundary. See the
+[Phase 5 work tracker](phase5-work.md) and [skill access requirements](skills.md).
+
+The proposal covers source integrity, public scope enforcement, and the Basic Memory process boundary. It does not
+modify the selected vault, authenticate remote agents, resolve secrets, or authorize writes. Agents may prepare
+proposals; a human reviews and merges canonical vault changes.
+
+## Trust Boundary
+
+The first implementation target is a data-source boundary: a dedicated broker session indexes only entries from a
+pinned Git `public/` tree. It must never reuse the owner's full-vault MCP session, current-launcher pointer, index, or
+database. A separate public endpoint on the existing full-vault session is not a public-only broker.
+
+This local design does not authenticate agents. A process running as the same operating-system user is not isolated
+from that user's files or authority. File modes and a broker-side visibility check do not protect against deliberate
+same-user changes, process inspection, or a compromised executable. Do not describe this as per-agent private-content
+isolation or host-secret isolation. Per-agent identity and authorization remain future work under the roadmap.
+
+Public tree filtering is narrower and testable: only committed regular files beneath the selected vault's `public/`
+tree may be input to the public index. It does not establish that every public entry is free of sensitive information;
+content review and secret scanning remain separate controls.
+
+## Snapshot And Source Integrity
+
+Mirror preparation pins one Git commit and derives the selected vault's `public/` tree from that commit. It records the
+commit and public tree object ID, then enumerates a deterministic manifest of relative paths, Git modes, and blob
+object IDs. Reject symlinks, gitlinks, submodules, and non-regular entries. Ignore untracked and working-tree files.
+Materialize the pinned tree without changing the selected checkout.
+
+Do not assume `git archive` is a byte-exact projection of a commit tree. Git archive attributes can omit paths with
+`export-ignore` or substitute content with `export-subst`. Either materialize files from the enumerated tree and blob
+objects directly, or compare the archive's complete path set and bytes with the Git-object manifest and reject any
+attribute-driven omission or substitution. Include tracked `.gitattributes` cases in the fixture.
+
+Treat files in the external run directory, including `snapshot.commit`, as mutable metadata. A commit-shaped string or
+matching source and mirror path layout does not prove that the files came from that commit. The broker must validate
+the source paths and bytes against the pinned Git tree and manifest. For exact-source reads, prefer reading the blob
+from the pinned commit with Git plumbing; otherwise verify the returned bytes against the expected blob before
+serving them. Verify the requested path is in the manifest and remains under `public/` on every request. Fail closed
+on added, missing, changed, symlinked, or non-regular source entries.
+
+Git object IDs identify the repository's content; this proposal makes no claim that the commit is signed, approved,
+or authentic. Integrity checks establish correspondence to the selected commit, not human approval or provenance.
+If the broker cannot access the object database or another trusted manifest source, describe its check as a local
+consistency check and do not claim that it authenticates content to the commit.
+
+## Basic Memory Mirror And Session
+
+Keep two trees extracted from the same pinned public archive:
+
+- `source/library/` is the pristine source for exact reads and is never passed to Basic Memory.
+- `mirror/library/` is the disposable Basic Memory project. Preparation may apply only documented normalization.
+
+Before and after preparation, compare the mirror with the manifest. Require the same relative paths and file types.
+Document and test any permitted body normalization, such as Basic Memory's permalink addition; reject other changes if
+they are outside that contract. The mirror is an index input, not the authority for exact-source bytes. A public-only
+index can still contain misleading or modified public text if the mirror is tampered with, so report that limitation.
+
+Use a fresh Basic Memory project, database, configuration, home, and cache for the public run. Do not point it at a
+personal store or a full-vault project. Clear the inherited environment and pass only required variables. Disable
+network access for the serving process. Model acquisition, if required during preparation, is a separate bounded
+phase; it must not receive provider credentials or the pristine source tree as a writable path.
+
+## Fixed Process Launch
+
+Do not infer security properties by searching a shell launcher for expected text. A comment can contain that text
+while the executed command mounts other paths. Avoid shell launcher files as the broker's authorization mechanism.
+
+Build the serving process with a fixed argument vector in the broker: an explicitly selected Bubblewrap executable,
+fixed mount and namespace arguments, an allowlisted environment, and the fixed Basic Memory stdio command for the
+dedicated public project. Pass paths as individual arguments; do not interpolate them into shell source. The only
+content bind is the prepared public mirror, mounted read-only. Use isolated writable state paths for Basic Memory.
+The broker owns the `McpSession` created from this process and never attaches the owner's full-vault session.
+
+This process construction is defense in depth, not a host security sandbox by itself. In particular, a read-only bind
+of `/` still lets a process read host files. Do not claim that host secrets are hidden unless a minimal filesystem
+view has been implemented and tested. The public broker also remains within the same-user trust boundary described
+above.
+
+## Public Scope On Every Request
+
+Represent the scope as an explicit, immutable value such as `PublicOnly`, assigned only by the standalone public
+broker constructor. Keep that scope in the request context and revalidate the associated snapshot on every request,
+reconnect, and refresh. Do not infer visibility from a path, caller argument, project slug, launcher text, or a valid
+commit marker.
+
+Under `PublicOnly`:
+
+- Search and ordinary reads use only the dedicated public Basic Memory session.
+- Exact-source reads accept only manifest paths below `public/` and verify the pinned source bytes.
+- Rule selection receives only the public tree; it cannot select internal or private rules.
+- Skill selection, skill reads, and resource reads are limited to active public skills and their manifest-listed
+  resources.
+- Refresh creates another public-only generation and cannot widen the existing session. A stale pinned request fails
+  and requires selection again.
+
+Any validation failure, unexpected path, changed manifest, or missing public session fails closed. A public endpoint
+must not accept a caller-selected visibility or silently fall back to the full-vault session.
+
+## Ordered Test Gates
+
+These are proposed acceptance gates. Passing fixtures establishes only the exercised local boundary; it does not
+establish per-agent identity or host-secret isolation.
+
+1. **Pinned export:** Use an external temporary Git fixture with public, internal, and private entries, an untracked
+   public file, hidden files, symlinks, a gitlink, and `export-ignore`/`export-subst` attributes. Verify the manifest
+   contains only committed regular public files with their Git object bytes, and the selected checkout remains
+   unchanged.
+2. **Object binding:** Change the external source copy, add or remove a path, alter the commit marker, or replace an
+   entry with a symlink after preparation. Verify startup and exact reads reject changes or return bytes read directly
+   from the pinned Git object. Include a same-user tamper case and state that this does not stop a user who can alter
+   the broker process or repository itself.
+3. **Mirror normalization:** Run the real Basic Memory preparation against the synthetic public fixture. Verify the
+   path/type set remains equal to the manifest and only documented normalization occurs. Check the serving database,
+   configuration, logs, cache, and run directory for synthetic internal/private canaries.
+4. **Scope persistence:** Construct `PublicOnly`, then add internal/private trees, mutate the source, change the marker,
+   and attempt ordinary reads, exact reads, rule selection, skill/resource reads, reconnect, and refresh. Every
+   operation must remain public-only or fail closed.
+5. **Process arguments:** Use a fake Bubblewrap executable to record argv and environment. Verify paths with spaces
+   are separate arguments, no shell is invoked, no arbitrary launcher is read or executed, only the public mirror is
+   mounted as project content, and the serving process has no inherited provider credentials or network access.
+6. **Boundary wording:** Review the user-facing setup and acceptance report. It must distinguish public tree filtering
+   from agent identity and same-user isolation, and must not claim that host secrets are hidden while the process can
+   read the host filesystem.
+
+The implementation owner should complete these gates before marking the standalone public broker accepted. Owner
+approval is still required for any future per-agent identity design or change to the selected vault.
