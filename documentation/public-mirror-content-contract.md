@@ -21,6 +21,14 @@ attempt timed out after 120 seconds without captured output; it did not establis
 the candidate independently; anchor, directive and collision-fixture issues were corrected. The next implementer
 must verify actual prepared files and the supported Basic Memory version before proposing integration.
 
+On 2026-12-04, a later trial outside the restricted sandbox used Basic Memory 1.0.0 and the public-only helper with a
+disposable Git copy of the committed public sample. Preparation and serving each indexed 25 notes with zero failures.
+Per-file candidate comparison accepted 19 prepared notes; the six templates failed parsing on placeholder frontmatter.
+A separate run showed those six prepared templates were byte-for-byte unchanged. This does not establish that they are
+excluded from the index or that their permalinks cannot collide. Both temporary vaults and generated state were removed.
+The helper did not run the candidate: whole-snapshot collision handling, bounded integration and standalone dependency
+provisioning remain open.
+
 ## Candidate Acceptance Boundary
 
 The verifier should fail before serving-index preparation unless every Markdown file meets a documented contract.
