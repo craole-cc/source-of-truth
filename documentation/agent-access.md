@@ -203,6 +203,23 @@ path to `serve-mcp.sh`. Configure that absolute path as your client's stdio comm
 launcher selects the `sot-fixtures` project, hides the checkout, mounts the mirror read-only, and disables networking
 for the Basic Memory process. The database, configuration, homes, caches, and temporary files live outside the mirror.
 
+For a bounded public-only snapshot, pass `--public-only` before the existing arguments:
+
+```sh
+sh build/agent-mirror.sh --public-only /path/to/private/state /path/to/basic-memory /path/to/fastembed-cache
+```
+
+This archives only committed entries beneath the selected vault's `public/` directory, preserving that `public/`
+prefix in both the pristine source and indexed mirror. The default remains the full selected vault. Public-only mode
+fails if the committed directory is missing or contains a tracked symlink. Untracked files are not included in either
+mode. State is newly isolated per run outside the archive. An optional model-cache seed is copied separately and is
+trusted input; its contents are not filtered by `--public-only` and do not form part of the vault snapshot.
+
+This is a standalone Basic Memory workflow only. It does not configure or constrain the app-managed broker, and it is
+not an identity boundary: the same host user can still read the source vault and any supplied cache seed directly.
+It does not establish a two-agent review gate or detect every secret/private reference. Synthetic tests of the helper
+exercise archive selection and launcher arguments, not real kernel isolation or every Basic Memory client integration.
+
 Run the helper again after committing vault changes to prepare a new snapshot, then point the client to the new
 launcher. This standalone launcher does not use the app-managed broker or its **Refresh index** action. Anyone with
 access to the mirror or its index may read committed private entries. Keep both under your control and connect only

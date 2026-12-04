@@ -3,11 +3,18 @@
 
 set -eu
 
+public_only=false
+if [ "${1-}" = --public-only ]; then
+  public_only=true
+  shift
+fi
+
 usage() {
-  printf 'Usage: %s EXISTING_PARENT BASIC_MEMORY_COMMAND [MODEL_CACHE_SEED_DIR]\n' "$0" >&2
+  printf 'Usage: %s [--public-only] EXISTING_PARENT BASIC_MEMORY_COMMAND [MODEL_CACHE_SEED_DIR]\n' "$0" >&2
   printf '  EXISTING_PARENT must be outside the source-of-truth checkout.\n' >&2
   printf '  SOT_VAULT_ROOT selects the vault directory (default: <repo>/library); it must be inside a git repository.\n' >&2
   printf '  BASIC_MEMORY_COMMAND is an installed executable path or command name.\n' >&2
+  printf '  --public-only archives only committed entries under public/.\n' >&2
   exit 2
 }
 
@@ -134,12 +141,32 @@ done
 
 # Pin one immutable source revision for the preflight and archive.
 snapshot=$(git -C "${vault_git}" rev-parse HEAD)
-if [ -n "${vault_rel}" ]; then vault_tree="${snapshot}:${vault_rel}"; else vault_tree=${snapshot}; fi
+if [ -n "${vault_rel}" ]; then
+  vault_tree="${snapshot}:${vault_rel}"
+else
+  vault_tree=${snapshot}
+fi
+archive_tree=${vault_tree}
+if [ "${public_only}" = true ]; then
+  if [ -n "${vault_rel}" ]; then
+    archive_tree="${snapshot}:${vault_rel}/public"
+  else
+    archive_tree="${snapshot}:public"
+  fi
+  if ! git -C "${vault_git}" cat-file -e "${archive_tree}" 2>/dev/null; then
+    printf 'Error: selected vault has no committed public/ directory: %s\n' "${vault_root}" >&2
+    exit 1
+  fi
+fi
 
 # Refuse archive symlinks: the mirror must contain only regular files and
 # directories so an indexed path cannot escape the external run directory.
-if git -C "${vault_git}" ls-tree -r "${vault_tree}" | awk '$1 == "120000" { found = 1 } END { exit !found }'; then
-  printf 'Error: tracked symlinks exist in the vault; refusing to create mirror.\n' >&2
+if git -C "${vault_git}" ls-tree -r "${archive_tree}" | awk '$1 == "120000" { found = 1 } END { exit !found }'; then
+  if [ "${public_only}" = true ]; then
+    printf 'Error: tracked symlinks exist in the committed public/ tree; refusing to create mirror.\n' >&2
+  else
+    printf 'Error: tracked symlinks exist in the vault; refusing to create mirror.\n' >&2
+  fi
   exit 1
 fi
 
@@ -170,7 +197,13 @@ if [ -n "${cache_seed}" ]; then
   cp -RL "${cache_seed}"/. "${model_cache}"/
 fi
 
-git -C "${vault_git}" archive --format=tar --output="${run_root}/tmp/library.tar" "${vault_tree}"
+if [ "${public_only}" = true ]; then
+  git -C "${vault_git}" archive --format=tar --prefix=public/ \
+    --output="${run_root}/tmp/library.tar" "${archive_tree}"
+else
+  git -C "${vault_git}" archive --format=tar \
+    --output="${run_root}/tmp/library.tar" "${archive_tree}"
+fi
 tar -xf "${run_root}/tmp/library.tar" -C "${source_library}"
 tar -xf "${run_root}/tmp/library.tar" -C "${mirror}/library"
 rm "${run_root}/tmp/library.tar"
@@ -295,6 +328,11 @@ EOF
 chmod 0700 "${launcher}"
 
 printf '\nRead-only Basic Memory mirror prepared.\n'
+if [ "${public_only}" = true ]; then
+  printf 'Visibility: public only\n'
+else
+  printf 'Visibility: full selected vault\n'
+fi
 printf 'Snapshot: %s\n' "${mirror_library}"
 printf 'Pristine source snapshot: %s\n' "${source_library}"
 printf 'Source commit: %s\n' "${snapshot}"

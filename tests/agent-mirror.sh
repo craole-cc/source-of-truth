@@ -1,0 +1,218 @@
+#!/bin/sh
+#DOC Verify the standalone agent mirror's full-vault and public-only snapshots
+set -eu
+
+root=$(mktemp -d)
+cleanup() {
+  chmod -R u+w "${root}" 2>/dev/null || true
+  rm -rf "${root}"
+}
+trap cleanup EXIT HUP INT TERM
+script="$(dirname "$0")/../build/agent-mirror.sh"
+fixture="${root}/external-vault"
+vault="${fixture}/library"
+fake_bin="${root}/bin"
+mkdir -p "${vault}/public" "${vault}/internal" "${vault}/private" "${fake_bin}"
+
+cat >"${fake_bin}/bwrap" <<'EOF_BWRAP'
+#!/bin/sh
+set -eu
+while [ "$#" -gt 0 ]; do
+  case $1 in
+  --ro-bind | --bind)
+    printf '%s %s %s\n' "$1" "$2" "$3" >>"${FAKE_BWRAP_LOG}"
+    shift 3
+    ;;
+  --tmpfs)
+    printf '%s %s\n' "$1" "$2" >>"${FAKE_BWRAP_LOG}"
+    shift 2
+    ;;
+  --setenv)
+    name=$2
+    value=$3
+    case ${name} in
+    HOME) HOME=${value}; export HOME ;;
+    BASIC_MEMORY_CONFIG_DIR) BASIC_MEMORY_CONFIG_DIR=${value}; export BASIC_MEMORY_CONFIG_DIR ;;
+    XDG_CACHE_HOME) XDG_CACHE_HOME=${value}; export XDG_CACHE_HOME ;;
+    FASTEMBED_CACHE_PATH) FASTEMBED_CACHE_PATH=${value}; export FASTEMBED_CACHE_PATH ;;
+    TMPDIR) TMPDIR=${value}; export TMPDIR ;;
+    *) ;;
+    esac
+    shift 3
+    ;;
+  --proc | --dev | --chdir)
+    shift 2
+    ;;
+  --clearenv | --unshare-pid | --die-with-parent | --new-session | --unshare-net)
+    printf '%s\n' "$1" >>"${FAKE_BWRAP_LOG}"
+    shift
+    ;;
+  *)
+    command=$1
+    shift
+    exec "${command}" "$@"
+    ;;
+  esac
+done
+printf '%s\n' 'Synthetic bubblewrap expected a command' >&2
+exit 1
+EOF_BWRAP
+
+cat >"${fake_bin}/basic-memory" <<'EOF_MEMORY'
+#!/bin/sh
+set -eu
+if [ "${1-}" = project ] && [ "${2-}" = add ]; then
+  library=$4
+  printf '%s\n' "${BASIC_MEMORY_CONFIG_DIR}" >>"${FAKE_CONFIG_LOG}"
+  printf '%s\n' "${library}" >>"${FAKE_MIRROR_LOG}"
+  [ -f "${library}/public/public-canary.md" ] || {
+    printf '%s\n' 'Synthetic mirror is missing its committed public entry' >&2
+    exit 1
+  }
+  [ ! -f "${library}/public/untracked-public.md" ] || {
+    printf '%s\n' 'Synthetic mirror included an untracked public entry' >&2
+    exit 1
+  }
+  if [ "${FAKE_EXPECT_PUBLIC_ONLY}" = true ]; then
+    [ ! -e "${library}/internal" ] && [ ! -e "${library}/private" ] || {
+      printf '%s\n' 'Public-only mirror included a non-public directory' >&2
+      exit 1
+    }
+    [ "$(rg --files --hidden --no-ignore "${library}" | wc -l)" -eq 1 ] || {
+      printf '%s\n' 'Public-only mirror included unexpected files' >&2
+      exit 1
+    }
+    if rg -l 'SOT_PRIVATE_CANARY|SOT_INTERNAL_CANARY' "${library}" >/dev/null; then
+      printf '%s\n' 'Public-only mirror included a private marker' >&2
+      exit 1
+    fi
+  else
+    [ -f "${library}/internal/internal-canary.md" ] && [ -f "${library}/private/private-canary.md" ] || {
+      printf '%s\n' 'Default mirror did not include the committed full vault' >&2
+      exit 1
+    }
+    [ "$(rg --files --hidden --no-ignore "${library}" | wc -l)" -eq 3 ] || {
+      printf '%s\n' 'Default mirror included unexpected files' >&2
+      exit 1
+    }
+  fi
+fi
+EOF_MEMORY
+chmod 0700 "${fake_bin}/bwrap" "${fake_bin}/basic-memory"
+
+write_entry() {
+  path=$1
+  marker=$2
+  printf '%s\n' "${marker}" >"${path}"
+}
+
+git -C "${fixture}" init -q
+write_entry "${vault}/public/public-canary.md" SOT_PUBLIC_CANARY
+write_entry "${vault}/internal/internal-canary.md" SOT_INTERNAL_CANARY
+write_entry "${vault}/private/private-canary.md" SOT_PRIVATE_CANARY
+git -C "${fixture}" add library
+git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add synthetic full vault'
+write_entry "${vault}/public/untracked-public.md" SOT_UNTRACKED_PUBLIC
+git -C "${fixture}" status --porcelain --untracked-files=all >"${root}/status-before"
+
+export PATH="${fake_bin}:${PATH}"
+export FAKE_BWRAP_LOG="${root}/bwrap.log"
+export FAKE_CONFIG_LOG="${root}/config-paths"
+export FAKE_MIRROR_LOG="${root}/mirror-paths"
+
+run_mirror() {
+  mode=$1
+  output_parent=$2
+  mkdir -p "${output_parent}"
+  : >"${FAKE_BWRAP_LOG}"
+  : >"${FAKE_CONFIG_LOG}"
+  : >"${FAKE_MIRROR_LOG}"
+  if [ "${mode}" = public ]; then
+    if FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" \
+      sh "${script}" --public-only "${output_parent}" "${fake_bin}/basic-memory" >"${root}/output" 2>&1; then
+      :
+    else
+      cat "${root}/output" >&2
+      exit 1
+    fi
+    rg -F 'Visibility: public only' "${root}/output" >/dev/null
+  else
+    if FAKE_EXPECT_PUBLIC_ONLY=false SOT_VAULT_ROOT="${vault}" \
+      sh "${script}" "${output_parent}" "${fake_bin}/basic-memory" >"${root}/output" 2>&1; then
+      :
+    else
+      cat "${root}/output" >&2
+      exit 1
+    fi
+    rg -F 'Visibility: full selected vault' "${root}/output" >/dev/null
+  fi
+
+  mirror_library=$(awk '/^Snapshot: / {sub(/^Snapshot: /, ""); print; exit}' "${root}/output")
+  source_library=$(awk '/^Pristine source snapshot: / {sub(/^Pristine source snapshot: /, ""); print; exit}' "${root}/output")
+  [ -n "${mirror_library}" ] && [ -n "${source_library}" ]
+  case "${mirror_library}/" in "${output_parent}/"*) ;; *) exit 1 ;; esac
+  case "${source_library}/" in "${output_parent}/"*) ;; *) exit 1 ;; esac
+  config_count=$(wc -l <"${FAKE_CONFIG_LOG}")
+  [ "${config_count}" -eq 2 ]
+  prep_config=$(awk 'NR == 1 {print; exit}' "${FAKE_CONFIG_LOG}")
+  serve_config=$(awk 'NR == 2 {print; exit}' "${FAKE_CONFIG_LOG}")
+  [ "${prep_config}" != "${serve_config}" ]
+  case "${prep_config}" in */prep-config) ;; *) exit 1 ;; esac
+  case "${serve_config}" in */serve-config) ;; *) exit 1 ;; esac
+  rg -F -- '--unshare-net' "${FAKE_BWRAP_LOG}" >/dev/null
+  mirror_count=$(wc -l <"${FAKE_MIRROR_LOG}")
+  [ "${mirror_count}" -eq 2 ]
+  if [ "${mode}" = public ]; then
+    [ -f "${mirror_library}/public/public-canary.md" ]
+    [ -f "${source_library}/public/public-canary.md" ]
+    [ ! -e "${mirror_library}/private" ] && [ ! -e "${source_library}/private" ]
+    rg --files --hidden --no-ignore "${mirror_library}" >"${root}/listed-files"
+    file_count=$(wc -l <"${root}/listed-files")
+    [ "${file_count}" -eq 1 ]
+    rg --files --hidden --no-ignore "${source_library}" >"${root}/listed-source-files"
+    source_file_count=$(wc -l <"${root}/listed-source-files")
+    [ "${source_file_count}" -eq 1 ]
+    if rg -l 'SOT_PRIVATE_CANARY|SOT_INTERNAL_CANARY' "${output_parent}" >/dev/null; then
+      printf '%s\n' 'Public-only run directory contains a private marker' >&2
+      exit 1
+    fi
+  else
+    [ -f "${mirror_library}/internal/internal-canary.md" ]
+    [ -f "${mirror_library}/private/private-canary.md" ]
+    rg --files --hidden --no-ignore "${mirror_library}" >"${root}/listed-files"
+    file_count=$(wc -l <"${root}/listed-files")
+    [ "${file_count}" -eq 3 ]
+  fi
+}
+
+run_mirror full "${root}/output-full"
+run_mirror public "${root}/output-public"
+
+# The default mode continues to reject symlinks anywhere in the selected vault.
+ln -s ../public/public-canary.md "${vault}/private/private-link.md"
+git -C "${fixture}" add library/private/private-link.md
+git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add private synthetic link'
+mkdir -p "${root}/output-reject-full"
+if FAKE_EXPECT_PUBLIC_ONLY=false SOT_VAULT_ROOT="${vault}" \
+  sh "${script}" "${root}/output-reject-full" "${fake_bin}/basic-memory" >"${root}/reject-full" 2>&1; then
+  printf '%s\n' 'Expected default mode to reject the committed private symlink' >&2
+  exit 1
+fi
+rg -F 'tracked symlinks exist in the vault' "${root}/reject-full" >/dev/null
+
+# Public-only mode ignores non-public symlinks but rejects public symlinks.
+run_mirror public "${root}/output-public-with-private-link"
+ln -s ../private/private-canary.md "${vault}/public/leak.md"
+git -C "${fixture}" add library/public/leak.md
+git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add public synthetic link'
+mkdir -p "${root}/output-reject-public-link"
+if FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" \
+  sh "${script}" --public-only "${root}/output-reject-public-link" "${fake_bin}/basic-memory" >"${root}/reject-public-link" 2>&1; then
+  printf '%s\n' 'Expected public-only mode to reject a symlink in public/' >&2
+  exit 1
+fi
+rg -F 'tracked symlinks exist in the committed public/ tree' "${root}/reject-public-link" >/dev/null
+
+git -C "${fixture}" status --porcelain --untracked-files=all >"${root}/status-after"
+cmp "${root}/status-before" "${root}/status-after"
+printf '%s\n' 'standalone agent mirror modes: passed'
