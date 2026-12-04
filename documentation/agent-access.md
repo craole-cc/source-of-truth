@@ -217,8 +217,10 @@ trusted input; its contents are not filtered by `--public-only` and do not form 
 
 This is a standalone Basic Memory workflow only. It does not configure or constrain the app-managed broker, and it is
 not an identity boundary: the same host user can still read the source vault and any supplied cache seed directly.
-It does not establish a two-agent review gate or detect every secret/private reference. Synthetic tests of the helper
-exercise archive selection and launcher arguments, not real kernel isolation or every Basic Memory client integration.
+It does not establish a two-agent review gate or detect every secret/private reference. Automated synthetic tests of
+the helper exercise archive selection and launcher arguments, not real kernel isolation. One live standalone run with
+real Bubblewrap and Basic Memory verified public-only search/read and absence of synthetic private markers from its
+snapshot and state; see `documentation/baseline.md`. That run does not establish every Basic Memory client integration.
 
 Run the helper again after committing vault changes to prepare a new snapshot, then point the client to the new
 launcher. This standalone launcher does not use the app-managed broker or its **Refresh index** action. Anyone with

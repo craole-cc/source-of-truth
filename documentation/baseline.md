@@ -145,6 +145,33 @@ separate mirror copy by adding a permalink; that prepared copy's SHA-256 was
 homes, databases, caches, and fixtures were under `/var/tmp`; no personal Basic Memory store or client config was used.
 This reproduces the standalone helper's mirror, stdio, and source-preservation path with synthetic content.
 
+### Public-Only Standalone Mirror Acceptance
+
+On 2026-12-03, the public-only mode was run against a disposable external Git vault containing one committed public
+entry and synthetic internal and private canary entries. The invocation, with disposable paths anonymised, was:
+
+```sh
+nix develop -c env \
+  SOT_VAULT_ROOT=<fixture>/library \
+  sh build/agent-mirror.sh --public-only \
+  <state> /home/craole/.local/share/uv/tools/basic-memory/bin/basic-memory
+```
+
+The executable reported Basic Memory 1.0.0; the generated MCP server reported `serverInfo.version` 4.1.3 and
+negotiated protocol `2025-03-26`. The helper indexed one note with zero failures.
+
+Through the generated launcher, `bm_search` found the public canary. Searching for the private canary returned no
+private path or content (the only result was the public fixture note). `bm_read` returned the public path and content;
+reading the private path returned `NOT_FOUND`, echoing only the requested path. The pristine source and indexed mirror
+each contained exactly the committed `public/public-canary.md`. Scanning every file in the generated run state found no
+synthetic internal or private canary marker. The fixture's Git status and file hashes were unchanged, and the serving
+process exited successfully.
+
+The disposable fixture, output state, generated launcher, and model cache were removed after the run. This is evidence
+for one synthetic standalone snapshot using real Bubblewrap and Basic Memory. It does not establish an identity
+boundary, app-managed broker behaviour, two-agent review, general secret or private-reference detection, or acceptance
+in Codex, Pi, Hermes, and VS Code.
+
 A separate writable synthetic project tested concurrent writes in one Basic Memory stdio MCP session. The installed
 executable reported `Basic Memory version: 1.0.0`; the MCP initialize response negotiated protocol `2024-11-05`.
 Eight `tools/call` requests for `bm_write` were sent with distinct identifiers and unrelated topics before responses
