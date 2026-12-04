@@ -11,7 +11,10 @@ Their owner must review and move their contents before validating them with the 
 3. Move the six existing type directories (`facts`, `preferences`, `decisions`, `projects`, `people`, and `procedures`)
    and any other memory entries into that visibility's `memory/` directory. For example, move
    `internal/facts/example.md` to `internal/memory/facts/example.md`. Review conflicts rather than overwriting files;
-   use `git mv` for tracked files and preserve untracked entries explicitly.
+   use `git mv` for tracked files and preserve untracked entries explicitly. Check each destination before moving;
+   do not force a move over an existing file. Decide how to preserve both entries when names collide, and review their
+   IDs and references after choosing distinct names. Plain `mv` can overwrite a destination, including for untracked
+   files.
 4. Keep public templates under `public/_templates/`; they are not memory entries and should not be moved into
    `memory/`. Review any other templates, attachments, links, or integrations that refer to the old paths. Update
    references where needed, preserving their visibility and checking that no private content enters `public/`.
@@ -29,7 +32,8 @@ Their owner must review and move their contents before validating them with the 
    check the public view and search through NoteDiscovery. In an isolated trial, NoteDiscovery's existing search index
    did not find a note moved externally until restart; refreshing the SOT index alone did not establish that the public
    search index was rebuilt. A moved note's path can change its Basic Memory identifier; update consumers that use
-   explicit paths.
+   explicit paths. Relative links can also change meaning when their source moves: check each link from its new
+   location and update it when necessary. The validator does not establish that links resolve.
 
 The SOT `build/vault-commit.sh` helper currently operates on the app checkout's `library/public/`, not an external
 vault. Review and commit an external vault using its own Git repository. Push it only when you intend to publish its

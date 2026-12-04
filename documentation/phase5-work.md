@@ -6,7 +6,7 @@ work is completed; do not mark acceptance from a partial check.
 
 | Step | Status | Evidence Or Next Action |
 | --- | --- | --- |
-| Layout and migration | Partial | The migration fixture and isolated refresh trial are recorded in [baseline](baseline.md). Collision and reference handling remain open. |
+| Layout and migration | Partial | The migration fixture, tracked-file collision and relative-link examples, and isolated refresh trial are recorded in [baseline](baseline.md). General conflict and reference handling and owner vault migration remain open. |
 | Public/private content safety | Partial | Bounded resolved-companion checks catch exact full bodies and excerpts of at least 160 bytes; false positives and arbitrary private text or secrets require review. |
 | Rule delivery and enforcement | Partial | Scoped selection and the ninth Rust trial are recorded in the baseline. Cross-agent delivery and remaining mechanical checks are open. |
 | Skill bundle validation and broker delivery | Implemented, acceptance open | Bundle validation and snapshot-pinned broker wire tests are in the repository. Real client sidecar delivery remains unverified. |

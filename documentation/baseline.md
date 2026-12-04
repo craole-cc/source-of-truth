@@ -677,6 +677,15 @@ NoteDiscovery search returned no result for the externally moved canary before r
 removed its temporary vault and state. It did not exercise link updates, conflict resolution, or an owner's vault; the
 broader migration acceptance remains open.
 
+### Migration Collision And Relative Link Fixture
+
+On 2026-12-04, `nix develop --command sh tests/vault-migration.sh` passed with two additional synthetic cases. A
+non-forcing `git mv` rejected an existing tracked destination; byte comparisons showed both entries survived, and a
+subsequent move to a distinct name preserved both. A relative link from a moved entry to an unmoved public template
+no longer resolved at its original path; the fixture updated the link and checked the new path. Validation accepted
+all six migrated entries. This tests a manual resolution and one filesystem-relative link, not automatic conflict
+handling, general link discovery, untracked-file overwrite protection, or a real vault migration.
+
 ## GitLab Hosted Setup Follow-Up
 
 On 2026-12-03, isolated CLI and headless web setup runs used `craole` and a `glab` OAuth credential supplied only to
