@@ -172,6 +172,27 @@ for one synthetic standalone snapshot using real Bubblewrap and Basic Memory. It
 boundary, app-managed broker behaviour, two-agent review, general secret or private-reference detection, or acceptance
 in Codex, Pi, Hermes, and VS Code.
 
+### Cross-Agent Public Skill Retrieval Attempt
+
+On 2026-12-03, a disposable Git fixture with one public skill bundle, a Markdown sidecar, and synthetic internal and
+private canaries was passed through `build/agent-mirror.sh --public-only` with real Bubblewrap and the installed
+Basic Memory 1.0.0 executable. The helper indexed two public Markdown files with zero failures. The public bundle was
+copied from that snapshot into separate temporary client homes; no selected vault or personal client configuration was
+used. Basic Memory preparation downloaded its public embedding model from Hugging Face; no external agent-provider
+request was made.
+
+Hermes 0.23.0, with a temporary `HERMES_HOME`, listed `public-only-probe` as one enabled local skill. This confirms
+local skill discovery only; no Hermes model turn or sidecar read was run. Pi 1.6.0 was launched with a temporary
+`PI_CODING_AGENT_DIR`, an explicit `--skill` path to the public bundle, only its read tool enabled, and local Ollama
+`qwen3:0.6b`; it exited successfully with empty output and no verification phrase. Codex CLI 0.170.0 was run with
+isolated `HOME` and `CODEX_HOME`, local Ollama `qwen3:4b-instruct`, and a read-only sandbox. It produced no output for
+about two minutes and was interrupted. That Codex attempt also did not place the bundle under `CODEX_HOME/skills` or
+pass an explicit skill path, so it does not test Codex skill discovery.
+
+No client produced a model-backed sidecar retrieval result. All fixtures, snapshots, caches, and temporary client homes
+were removed. Cross-agent skill discovery and relative sidecar reads remain unverified; this attempt is not acceptance
+for Codex, Pi, or Hermes delivery.
+
 A separate writable synthetic project tested concurrent writes in one Basic Memory stdio MCP session. The installed
 executable reported `Basic Memory version: 1.0.0`; the MCP initialize response negotiated protocol `2024-11-05`.
 Eight `tools/call` requests for `bm_write` were sent with distinct identifiers and unrelated topics before responses
