@@ -285,11 +285,13 @@ impl VaultService {
       commit,
       session,
     } = prepared;
+    let pending_pointer = prepare_launcher_pointer(&self.state_dir, &launcher)?;
     let mut active = self
       .session
       .lock()
       .map_err(|_| "vault session lock poisoned".to_owned())?;
     let mut state = self.state.lock().map_err(|_| "vault status lock poisoned".to_owned())?;
+    pending_pointer.publish(&self.state_dir.join("current-launcher"))?;
     let retired = active.replace(session);
     state.launcher = Some(launcher.clone());
     state.launcher_validated = true;
@@ -390,27 +392,6 @@ impl VaultService {
     let commit = snapshot_commit(&self.state_dir, &launcher)
       .ok_or_else(|| "Basic Memory launcher does not belong to a prepared vault snapshot".to_owned())?;
     let session = connect_snapshot(launcher.clone()).await?;
-    let pointer = self.state_dir.join("current-launcher");
-    let temporary_pointer = self.state_dir.join("current-launcher.tmp");
-    if let Ok(metadata) = fs::symlink_metadata(&temporary_pointer) {
-      if metadata.file_type().is_symlink() {
-        return Err("refusing symlinked temporary launcher pointer".into());
-      }
-      fs::remove_file(&temporary_pointer)
-        .map_err(|error| format!("could not remove stale temporary launcher pointer: {error}"))?;
-    }
-    let mut pointer_file = OpenOptions::new()
-      .write(true)
-      .create_new(true)
-      .mode(0o600)
-      .open(&temporary_pointer)
-      .map_err(|error| format!("could not create temporary launcher pointer: {error}"))?;
-    pointer_file
-      .write_all(launcher.as_os_str().as_encoded_bytes())
-      .map_err(|error| format!("could not persist active vault launcher: {error}"))?;
-    drop(pointer_file);
-    fs::rename(&temporary_pointer, &pointer)
-      .map_err(|error| format!("could not activate prepared vault snapshot: {error}"))?;
     Ok(Prepared {
       launcher,
       commit,
@@ -643,6 +624,43 @@ impl VaultSearch for VaultService {
   }
 }
 
+struct PendingLauncherPointer(PathBuf);
+
+impl PendingLauncherPointer {
+  fn publish(self, pointer: &Path) -> StdResult<(), String> {
+    fs::rename(&self.0, pointer).map_err(|error| format!("could not activate prepared vault snapshot: {error}"))
+  }
+}
+
+impl Drop for PendingLauncherPointer {
+  fn drop(&mut self) {
+    let _ = fs::remove_file(&self.0);
+  }
+}
+
+fn prepare_launcher_pointer(state_dir: &Path, launcher: &Path) -> StdResult<PendingLauncherPointer, String> {
+  let temporary_pointer = state_dir.join("current-launcher.tmp");
+  if let Ok(metadata) = fs::symlink_metadata(&temporary_pointer) {
+    if metadata.file_type().is_symlink() {
+      return Err("refusing symlinked temporary launcher pointer".into());
+    }
+    fs::remove_file(&temporary_pointer)
+      .map_err(|error| format!("could not remove stale temporary launcher pointer: {error}"))?;
+  }
+  let mut pointer_file = OpenOptions::new()
+    .write(true)
+    .create_new(true)
+    .mode(0o600)
+    .open(&temporary_pointer)
+    .map_err(|error| format!("could not create temporary launcher pointer: {error}"))?;
+  let pending_pointer = PendingLauncherPointer(temporary_pointer);
+  pointer_file
+    .write_all(launcher.as_os_str().as_encoded_bytes())
+    .map_err(|error| format!("could not persist active vault launcher: {error}"))?;
+  drop(pointer_file);
+  Ok(pending_pointer)
+}
+
 fn start_broker(
   root: &Path,
   state_dir: &Path,
@@ -773,6 +791,234 @@ async fn connect_snapshot(launcher: PathBuf) -> StdResult<McpSession, String> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn snapshot_install_publishes_pointer_and_session_together() {
+    let state_dir = temp_service_state_dir();
+    let current = synthetic_prepared(&state_dir, "current", 'a', "generation-a");
+    let next = synthetic_prepared(&state_dir, "next", 'b', "generation-b");
+    let current_launcher = current.launcher.clone();
+    let current_commit = current.commit.clone();
+    let next_launcher = next.launcher.clone();
+    let next_commit = next.commit.clone();
+    fs::write(
+      state_dir.join("current-launcher"),
+      current_launcher.as_os_str().as_encoded_bytes(),
+    )
+    .expect("write current launcher pointer");
+    let service = service_with_active_snapshot(&state_dir, current);
+
+    let active = service.session.lock().expect("hold the active session");
+    let installing_service = service.clone();
+    let installer = thread::spawn(move || installing_service.install_snapshot(next, false));
+    let staging_deadline = Instant::now() + Duration::from_secs(5);
+    while !state_dir.join("current-launcher.tmp").exists() && Instant::now() < staging_deadline {
+      thread::sleep(Duration::from_millis(1));
+    }
+    let pointer_staged_while_session_is_held = state_dir.join("current-launcher.tmp").exists();
+    let pointer_while_session_is_held =
+      fs::read_to_string(state_dir.join("current-launcher")).expect("read pointer while install waits on the session");
+    drop(active);
+    installer
+      .join()
+      .expect("snapshot install thread completes")
+      .expect("publish the prepared generation");
+
+    assert!(
+      pointer_staged_while_session_is_held,
+      "temp pointer is staged before publication waits"
+    );
+    assert!(!state_dir.join("current-launcher.tmp").exists());
+    assert_eq!(pointer_while_session_is_held, current_launcher.to_string_lossy());
+    assert_eq!(
+      fs::read_to_string(state_dir.join("current-launcher")).expect("read active launcher pointer"),
+      next_launcher.to_string_lossy()
+    );
+    let state = service.state.lock().expect("lock vault state");
+    assert_eq!(state.launcher.as_ref(), Some(&next_launcher));
+    assert_eq!(state.status.source_commit.as_deref(), Some(next_commit.as_str()));
+    drop(state);
+    let active = service.session.lock().expect("lock active session");
+    let response = active
+      .as_ref()
+      .expect("active session is installed")
+      .call_tool("bm_search", &json!({"query":"synthetic"}))
+      .expect("call the active synthetic session");
+    assert_eq!(
+      response.pointer("/content/0/text").and_then(Value::as_str),
+      Some("generation-b")
+    );
+    drop(active);
+    drop(service);
+    fs::remove_dir_all(state_dir).expect("remove isolated refresh fixture");
+    assert_ne!(current_commit, next_commit);
+  }
+
+  #[test]
+  fn failed_pointer_staging_preserves_the_current_generation_binding() {
+    let state_dir = temp_service_state_dir();
+    let current = synthetic_prepared(&state_dir, "current", 'a', "generation-a");
+    let next = synthetic_prepared(&state_dir, "next", 'b', "generation-b");
+    let current_launcher = current.launcher.clone();
+    let current_commit = current.commit.clone();
+    fs::write(
+      state_dir.join("current-launcher"),
+      current_launcher.as_os_str().as_encoded_bytes(),
+    )
+    .expect("write current launcher pointer");
+    std::os::unix::fs::symlink("unowned-target", state_dir.join("current-launcher.tmp"))
+      .expect("create rejected staging path");
+    let service = service_with_active_snapshot(&state_dir, current);
+
+    let error = match service.install_snapshot(next, false) {
+      Ok(()) => panic!("symlinked temporary pointer should be rejected"),
+      Err(error) => error,
+    };
+
+    assert!(error.contains("refusing symlinked temporary launcher pointer"));
+    assert_eq!(
+      fs::read_to_string(state_dir.join("current-launcher")).expect("read current pointer"),
+      current_launcher.to_string_lossy()
+    );
+    let state = service.state.lock().expect("lock vault state");
+    assert_eq!(state.launcher.as_ref(), Some(&current_launcher));
+    assert_eq!(state.status.source_commit.as_deref(), Some(current_commit.as_str()));
+    drop(state);
+    let active = service.session.lock().expect("lock active session");
+    let response = active
+      .as_ref()
+      .expect("current session remains installed")
+      .call_tool("bm_search", &json!({"query":"synthetic"}))
+      .expect("call the current synthetic session");
+    assert_eq!(
+      response.pointer("/content/0/text").and_then(Value::as_str),
+      Some("generation-a")
+    );
+    drop(active);
+    drop(service);
+    fs::remove_dir_all(state_dir).expect("remove isolated refresh fixture");
+  }
+
+  #[test]
+  fn failed_pointer_rename_preserves_the_current_session_and_state() {
+    let state_dir = temp_service_state_dir();
+    let current = synthetic_prepared(&state_dir, "current", 'a', "generation-a");
+    let next = synthetic_prepared(&state_dir, "next", 'b', "generation-b");
+    let current_launcher = current.launcher.clone();
+    let current_commit = current.commit.clone();
+    fs::create_dir(state_dir.join("current-launcher")).expect("make pointer publication fail");
+    let service = service_with_active_snapshot(&state_dir, current);
+
+    let error = match service.install_snapshot(next, false) {
+      Ok(()) => panic!("renaming over a directory pointer should fail"),
+      Err(error) => error,
+    };
+
+    assert!(error.contains("could not activate prepared vault snapshot"));
+    assert!(state_dir.join("current-launcher").is_dir());
+    assert!(!state_dir.join("current-launcher.tmp").exists());
+    let state = service.state.lock().expect("lock vault state");
+    assert_eq!(state.launcher.as_ref(), Some(&current_launcher));
+    assert_eq!(state.status.source_commit.as_deref(), Some(current_commit.as_str()));
+    drop(state);
+    let active = service.session.lock().expect("lock active session");
+    let response = active
+      .as_ref()
+      .expect("current session remains installed")
+      .call_tool("bm_search", &json!({"query":"synthetic"}))
+      .expect("call the current synthetic session");
+    assert_eq!(
+      response.pointer("/content/0/text").and_then(Value::as_str),
+      Some("generation-a")
+    );
+    drop(active);
+    drop(service);
+    fs::remove_dir_all(state_dir).expect("remove isolated refresh fixture");
+  }
+
+  fn service_with_active_snapshot(state_dir: &Path, active: Prepared) -> VaultService {
+    let root = temp_dir().join("synthetic-source-of-truth");
+    let launcher = active.launcher.clone();
+    let commit = active.commit.clone();
+    VaultService {
+      state: Arc::new(Mutex::new(State {
+        status: VaultStatus {
+          phase: VaultPhase::Ready,
+          ready: true,
+          last_error: None,
+          source_commit: Some(commit),
+        },
+        launcher: Some(launcher),
+        launcher_validated: true,
+        work: RefreshWork::Idle,
+        initial_started: true,
+        recent_search: None,
+      })),
+      vault: VaultLocation::fallback(&root),
+      root,
+      state_dir: state_dir.to_path_buf(),
+      helper: PathBuf::new(),
+      basic_memory: OsString::new(),
+      model_cache_seed: None,
+      startup_error: None,
+      broker_error: None,
+      session: Arc::new(Mutex::new(Some(active.session))),
+      edit_lock: Arc::new(Mutex::new(())),
+      _state_lock: None,
+      _broker: None,
+      broker_client: None,
+    }
+  }
+
+  fn synthetic_prepared(state_dir: &Path, generation: &str, commit_char: char, marker: &str) -> Prepared {
+    let generation_dir = state_dir.join(format!("source-of-truth-memory.{generation}"));
+    fs::create_dir_all(generation_dir.join("source/library")).expect("create synthetic generation");
+    let commit = commit_char.to_string().repeat(40);
+    fs::write(generation_dir.join("snapshot.commit"), format!("{commit}\n")).expect("write snapshot commit");
+    let launcher = generation_dir.join("serve-mcp.sh");
+    fs::write(&launcher, "synthetic launcher metadata").expect("write synthetic launcher metadata");
+    let marker = serde_json::to_string(marker).expect("encode synthetic marker");
+    let source = r"import json, sys
+import json, sys
+marker = __MARKER__
+for line in sys.stdin:
+    request = json.loads(line)
+    request_id = request.get('id')
+    if request_id is None:
+        continue
+    method = request.get('method')
+    if method == 'initialize':
+        result = {'protocolVersion':'2024-11-05'}
+    elif method == 'tools/list':
+        result = {'tools':[{'name':'bm_search'},{'name':'bm_read'}]}
+    elif method == 'tools/call':
+        result = {'content':[{'type':'text','text':marker}]}
+    else:
+        result = {}
+    print(json.dumps({'jsonrpc':'2.0','id':request_id,'result':result}), flush=True)
+"
+    .replace("__MARKER__", &marker);
+    let mut command = Command::new("python3");
+    command.arg("-c").arg(source);
+    let session =
+      McpSession::connect_test_command(command).expect("connect synthetic MCP session through stable interpreter");
+    Prepared {
+      launcher,
+      commit,
+      session,
+    }
+  }
+
+  fn temp_service_state_dir() -> PathBuf {
+    let timestamp = SystemTime::now()
+      .duration_since(UNIX_EPOCH)
+      .expect("clock is after UNIX epoch")
+      .as_nanos();
+    let path = temp_dir().join(format!("sot-service-refresh-{}-{timestamp}", id()));
+    fs::create_dir(&path).expect("create isolated refresh state");
+    set_permissions(&path, Permissions::from_mode(0o700)).expect("secure isolated refresh state");
+    path
+  }
 
   #[test]
   fn explicit_refresh_during_preparation_runs_again_after_the_current_attempt() {

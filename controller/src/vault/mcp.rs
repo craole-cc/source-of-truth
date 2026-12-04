@@ -23,6 +23,11 @@ impl McpSession {
     Self::connect_with_environment(launcher, false, None)
   }
 
+  #[cfg(test)]
+  pub(super) fn connect_test_command(command: Command) -> StdResult<Self, String> {
+    Self::connect_command(command, None)
+  }
+
   pub(super) fn connect_isolated(launcher: &Path, deadline: Instant) -> StdResult<Self, String> {
     if !launcher.is_absolute() {
       return Err("skill broker launcher path must be absolute".into());
