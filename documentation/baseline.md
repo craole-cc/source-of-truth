@@ -306,6 +306,20 @@ repeated the rename, descriptor closure, uninherited high-descriptor rejection, 
 reports a skip when its Linux/Nix runtime or namespace prerequisites are unavailable; the alias check can skip
 separately. It is an explicit probe and is not part of the shell suite.
 
+### Direct Pi Skill Sidecar Trial
+
+On 2026-12-04, Pi 1.6.0 used local Ollama `qwen3:4b-instruct` with an explicitly supplied synthetic skill and
+sidecar in a temporary fixture. Its startup listed the skill and advertised only the read tool. The first model turn
+guessed a nonexistent sidecar path without reading the skill; the tool returned an error, and the final answer reported
+the missing file. In a second run, the prompt explicitly directed Pi to read the skill file first. Pi read that file,
+then read the referenced sidecar successfully; its final answer reproduced the synthetic marker. Both runs exited zero.
+
+The trials used Pi's unwrapped Nix-store executable, a cleared environment, temporary home and client configuration,
+no credentials, and a Bubblewrap view with the Nix store and synthetic fixture but no host-root bind. MCP, extensions,
+context files, prompt templates, and themes were disabled. The host network was shared to reach Ollama, so egress was
+not restricted. Temporary state was removed. The skill was supplied directly, not retrieved from the SOT broker or
+materializer. This establishes the observed directed Pi read, not two-client acceptance or an identity boundary.
+
 ### Materialized Skill Client Follow-Up
 
 At the materializer implementation commit, isolated Pi and Hermes trials each used `sot-cli --materialize-skill` with a
