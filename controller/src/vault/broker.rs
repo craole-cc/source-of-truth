@@ -767,9 +767,17 @@ fn fixed_project_arguments(name: &str, mut arguments: Value) -> Value {
 mod tests {
   use {
     super::*,
-    tokio::io::{
-      AsyncBufReadExt,
-      AsyncWriteExt,
+    tokio::{
+      io::{
+        AsyncBufReadExt,
+        AsyncWriteExt,
+      },
+      process::{
+        Child as TokioChild,
+        ChildStdin as TokioChildStdin,
+        ChildStdout as TokioChildStdout,
+      },
+      time::timeout,
     },
   };
 
@@ -1153,6 +1161,88 @@ for line in sys.stdin:
 
   const TEST_BUNDLE_URI: &str = "skill://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/sample-bundle/SKILL.md";
 
+  struct BrokerWireClient {
+    child: TokioChild,
+    input: TokioChildStdin,
+    output: TokioBufReader<TokioChildStdout>,
+  }
+
+  impl BrokerWireClient {
+    fn start(launcher: &Path) -> Self {
+      let mut child = TokioCommand::new(launcher)
+        .env_clear()
+        .env("PATH", env::var_os("PATH").expect("test PATH is set"))
+        .env("SOT_MCP_CONNECT_TIMEOUT", "5")
+        .kill_on_drop(true)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("generated stdio launcher starts");
+      let input = child.stdin.take().expect("launcher stdin is piped");
+      let output = TokioBufReader::new(child.stdout.take().expect("launcher stdout is piped"));
+      Self { child, input, output }
+    }
+
+    async fn request(&mut self, id: u64, method: &str, params: Value) -> Value {
+      let request = json!({
+        "jsonrpc":"2.0",
+        "id":id,
+        "method":method,
+        "params":params
+      });
+      self.send(request).await;
+
+      let mut response = String::new();
+      timeout(Duration::from_secs(10), self.output.read_line(&mut response))
+        .await
+        .expect("wire response arrives before timeout")
+        .expect("read wire response");
+      serde_json::from_str(&response).expect("wire response is JSON")
+    }
+
+    async fn notification(&mut self, method: &str, params: Value) {
+      self
+        .send(json!({"jsonrpc":"2.0","method":method,"params":params}))
+        .await;
+    }
+
+    async fn send(&mut self, request: Value) {
+      let mut request = serde_json::to_vec(&request).expect("encode wire request");
+      request.push(b'\n');
+      self.input.write_all(&request).await.expect("write wire request");
+    }
+
+    async fn stop(&mut self) {
+      let _ = self.input.shutdown().await;
+      let _ = timeout(Duration::from_secs(2), self.child.kill()).await;
+      let _ = timeout(Duration::from_secs(2), self.child.wait()).await;
+    }
+  }
+
+  struct BrokerStateCleanup(PathBuf);
+
+  impl Drop for BrokerStateCleanup {
+    fn drop(&mut self) {
+      let _ = fs::remove_dir_all(&self.0);
+    }
+  }
+
+  impl Drop for BrokerWireClient {
+    fn drop(&mut self) {
+      let _ = self.child.start_kill();
+    }
+  }
+
+  fn wire_digest(bytes: &[u8]) -> String {
+    let mut digest = String::with_capacity(71);
+    digest.push_str("sha256:");
+    for byte in Sha256::digest(bytes) {
+      write!(digest, "{byte:02x}").expect("writing to a string cannot fail");
+    }
+    digest
+  }
+
   fn bundle_skill_snapshot() -> (PathBuf, PathBuf) {
     let (state_dir, pointer, _) = public_skill_snapshot();
     let source_root = state_dir.join("source-of-truth-memory.fixture/source/library");
@@ -1330,6 +1420,172 @@ for line in sys.stdin:
     .await;
     assert_eq!(stale.pointer("/error/code").and_then(Value::as_i64), Some(-32001));
     fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
+  }
+
+  #[tokio::test]
+  #[allow(clippy::too_many_lines)]
+  async fn skill_protocol_round_trips_through_generated_stdio_client_and_broker() {
+    let (state_dir, _pointer) = bundle_skill_snapshot();
+    let _state_cleanup = BrokerStateCleanup(state_dir.clone());
+    let session = Arc::new(Mutex::new(None));
+    let (broker, launcher) = Broker::start(&state_dir, &repository_root(), session).expect("synthetic broker starts");
+    let mut client = BrokerWireClient::start(&launcher);
+
+    let initialized = client
+      .request(
+        1,
+        "initialize",
+        json!({
+          "protocolVersion":"2024-11-05",
+          "capabilities":{"extensions":{"io.modelcontextprotocol/skills":{}}},
+          "clientInfo":{"name":"sot-wire-test","version":"0.1.0"}
+        }),
+      )
+      .await;
+    assert_eq!(
+      initialized
+        .pointer("/result/capabilities/extensions/io.modelcontextprotocol~1skills")
+        .and_then(Value::as_object)
+        .map(serde_json::Map::is_empty),
+      Some(true)
+    );
+    client.notification("notifications/initialized", json!({})).await;
+
+    let listing = client.request(2, "skills/list", json!({})).await;
+    let skills = listing
+      .pointer("/result/skills")
+      .and_then(Value::as_array)
+      .expect("wire listing returns the complete skill manifest");
+    let bundle = skills
+      .iter()
+      .find(|entry| entry.get("uri").and_then(Value::as_str) == Some(TEST_BUNDLE_URI))
+      .expect("wire listing includes the public synthetic bundle");
+    assert_eq!(skills.len(), 2, "private skills are not listed");
+    assert!(!listing.to_string().contains("Private body must not appear"));
+    assert!(!listing.to_string().contains("skill-hidden"));
+
+    let fetched = client.request(3, "skills/get", json!({"uri":TEST_BUNDLE_URI})).await;
+    assert_eq!(
+      fetched.pointer("/result/skill/uri").and_then(Value::as_str),
+      Some(TEST_BUNDLE_URI)
+    );
+
+    let skill_uri = TEST_BUNDLE_URI;
+    let skill = client.request(4, "resources/read", json!({"uri":skill_uri})).await;
+    let skill_path =
+      state_dir.join("source-of-truth-memory.fixture/source/library/public/skills/sample-bundle/SKILL.md");
+    let skill_bytes = fs::read(skill_path).expect("read synthetic SKILL.md fixture");
+    assert_eq!(
+      skill.pointer("/result/contents/0/text").and_then(Value::as_str),
+      Some(std::str::from_utf8(&skill_bytes).expect("SKILL.md is UTF-8"))
+    );
+    let skill_resource = bundle
+      .pointer("/resources")
+      .and_then(Value::as_array)
+      .and_then(|resources| {
+        resources
+          .iter()
+          .find(|resource| resource.get("uri").and_then(Value::as_str) == Some(skill_uri))
+      })
+      .expect("manifest includes root SKILL.md");
+    let skill_digest = wire_digest(&skill_bytes);
+    assert_eq!(
+      skill_resource.get("size").and_then(Value::as_u64),
+      Some(skill_bytes.len() as u64)
+    );
+    assert_eq!(
+      skill_resource.get("digest").and_then(Value::as_str),
+      Some(skill_digest.as_str())
+    );
+
+    let listed_resources = client.request(5, "resources/list", json!({})).await;
+    let resources = listed_resources
+      .pointer("/result/resources")
+      .and_then(Value::as_array)
+      .expect("wire resource listing returns all resources");
+    assert_eq!(resources.len(), 4);
+    assert!(!listed_resources.to_string().contains("Private body must not appear"));
+    assert_eq!(
+      resources
+        .iter()
+        .find(|resource| resource.get("uri").and_then(Value::as_str) == Some(TEST_BUNDLE_URI))
+        .and_then(|resource| resource.get("name"))
+        .and_then(Value::as_str),
+      Some("sample-bundle")
+    );
+
+    let reference_uri = "skill://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/sample-bundle/references/guide.md";
+    let reference = client.request(6, "resources/read", json!({"uri":reference_uri})).await;
+    let reference_bytes = b"A synthetic reference.\n";
+    assert_eq!(
+      reference.pointer("/result/contents/0/text").and_then(Value::as_str),
+      Some(std::str::from_utf8(reference_bytes).expect("reference is UTF-8"))
+    );
+    let reference_resource = bundle
+      .pointer("/resources")
+      .and_then(Value::as_array)
+      .and_then(|resources| {
+        resources
+          .iter()
+          .find(|resource| resource.get("uri").and_then(Value::as_str) == Some(reference_uri))
+      })
+      .expect("manifest includes the reference resource");
+    let reference_digest = wire_digest(reference_bytes);
+    assert_eq!(
+      reference_resource.get("size").and_then(Value::as_u64),
+      Some(reference_bytes.len() as u64)
+    );
+    assert_eq!(
+      reference_resource.get("digest").and_then(Value::as_str),
+      Some(reference_digest.as_str())
+    );
+
+    let asset_uri = "skill://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/sample-bundle/assets/data.bin";
+    let asset = client.request(7, "resources/read", json!({"uri":asset_uri})).await;
+    let asset_bytes = [0_u8, 255, 17];
+    assert_eq!(
+      asset.pointer("/result/contents/0/blob").and_then(Value::as_str),
+      Some("AP8R")
+    );
+    let asset_resource = bundle
+      .pointer("/resources")
+      .and_then(Value::as_array)
+      .and_then(|resources| {
+        resources
+          .iter()
+          .find(|resource| resource.get("uri").and_then(Value::as_str) == Some(asset_uri))
+      })
+      .expect("manifest includes the binary asset");
+    let asset_digest = wire_digest(&asset_bytes);
+    assert_eq!(
+      asset_resource.get("size").and_then(Value::as_u64),
+      Some(asset_bytes.len() as u64)
+    );
+    assert_eq!(
+      asset_resource.get("digest").and_then(Value::as_str),
+      Some(asset_digest.as_str())
+    );
+
+    let private = client
+      .request(
+        8,
+        "resources/read",
+        json!({"uri":"skill://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/hidden-private/SKILL.md"}),
+      )
+      .await;
+    assert_eq!(private.pointer("/error/code").and_then(Value::as_i64), Some(-32602));
+    assert!(!private.to_string().contains("Private body must not appear"));
+
+    fs::write(
+      state_dir.join("source-of-truth-memory.fixture/snapshot.commit"),
+      format!("{}\n", "b".repeat(40)),
+    )
+    .expect("advance the synthetic active snapshot commit");
+    let stale = client.request(9, "skills/get", json!({"uri":TEST_BUNDLE_URI})).await;
+    assert_eq!(stale.pointer("/error/code").and_then(Value::as_i64), Some(-32001));
+
+    client.stop().await;
+    drop(broker);
   }
 
   #[tokio::test]
