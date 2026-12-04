@@ -14,7 +14,7 @@ work is completed; do not mark acceptance from a partial check.
 | Skill materialization | Implemented, acceptance open | Synthetic broker materialization and cleanup tests, CLI build, `.check`, and shell suites pass. Strict `map_err_ignore` Clippy is blocked by two existing procedural-macro diagnostics. Native client activation remains unverified. |
 | Owner skill proposals | In progress | Seven private draft proposals and the Hermes provenance inventory are outside the vault in the owner's private review packet. Bundle and provenance review remain. |
 | Lifecycle, identity and secrets | Partial | Proposed requirements are in [skills](skills.md). Runtime enforcement and real-skill behavior are not established. |
-| Cross-agent acceptance | Open | Retrieve the same synthetic skill and sidecar in the intended clients; establish a real public-only boundary before claiming private companion isolation. |
+| Cross-agent acceptance | Open | Pi discovered a materialized synthetic skill and read its sidecar; Hermes discovered a separate skill but its model run timed out. See the baseline. Verify the same skill across clients and establish a real public-only boundary before claiming private companion isolation. |
 
 Phase 4's fresh-machine test and Known-Good State remain open and are not part of this work. Do not access TheOracle
 for that test until the owner directs it.

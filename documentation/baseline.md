@@ -172,6 +172,19 @@ for one synthetic standalone snapshot using real Bubblewrap and Basic Memory. It
 boundary, app-managed broker behaviour, two-agent review, general secret or private-reference detection, or acceptance
 in Codex, Pi, Hermes, and VS Code.
 
+### Materialized Skill Client Follow-Up
+
+At the materializer implementation commit, isolated Pi and Hermes trials each used `sot-cli --materialize-skill` with a
+synthetic stdio MCP fixture and a temporary client home. Both materializations succeeded and each client discovered its
+synthetic local skill. Pi's startup prompt listed `sample-bundle`; on a second, explicitly directed attempt, its `read`
+tool returned the expected synthetic sidecar marker without an error. That model run timed out after 60 seconds without
+final assistant text. The first Pi attempt guessed a wrong sidecar path. Hermes listed its synthetic skill, but a
+75-second local model attempt timed out without a tool call; sidecar retrieval was not established for Hermes.
+
+The trials used synthetic protocol responses rather than the live SOT broker, local Ollama models, and isolated client
+homes. Temporary client, fixture, and build state were removed. This establishes the observed materialization and Pi
+tool read, not two-agent sidecar retrieval, private identity isolation, or Codex or VS Code acceptance.
+
 ### Cross-Agent Public Skill Retrieval Attempt
 
 On 2026-12-03, a disposable Git fixture with one public skill bundle, a Markdown sidecar, and synthetic internal and
