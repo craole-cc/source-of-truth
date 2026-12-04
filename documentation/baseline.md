@@ -320,6 +320,19 @@ context files, prompt templates, and themes were disabled. The host network was 
 not restricted. Temporary state was removed. The skill was supplied directly, not retrieved from the SOT broker or
 materializer. This establishes the observed directed Pi read, not two-client acceptance or an identity boundary.
 
+### Direct Hermes Skill Sidecar Attempt
+
+On 2026-12-04, a directed Hermes 0.23.0 trial used a synthetic skill and sidecar in a temporary `HERMES_HOME`,
+with the `skills` toolset selected and bundled-skill seeding disabled. The prompt asked Hermes to read the skill and
+its sidecar with `skill_view`. An initial launch rejected `--run-budget` before a model request. A second launch used
+local Ollama `qwen3:4b-instruct` and an external 90-second timeout; it emitted an initialization event, then timed out
+with exit 124. No tool call or final answer was observed, so sidecar retrieval was not established.
+
+The trial used a cleared environment, temporary home and configuration, no credentials or private vault, and a
+Bubblewrap view with the Nix store and synthetic fixture but no host-root bind. The host network was shared to reach
+Ollama, so egress was not restricted. Temporary state was removed. The skill was provided locally, not by the SOT
+broker or materializer; this does not establish two-client acceptance or an identity boundary.
+
 ### Materialized Skill Client Follow-Up
 
 At the materializer implementation commit, isolated Pi and Hermes trials each used `sot-cli --materialize-skill` with a
