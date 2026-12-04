@@ -333,6 +333,19 @@ Bubblewrap view with the Nix store and synthetic fixture but no host-root bind. 
 Ollama, so egress was not restricted. Temporary state was removed. The skill was provided locally, not by the SOT
 broker or materializer; this does not establish two-client acceptance or an identity boundary.
 
+### Direct Codex Skill Sidecar Attempt
+
+On 2026-12-04, Codex CLI 0.170.0 ran against local Ollama `qwen3:4b-instruct` with a synthetic skill and sidecar in
+an isolated `CODEX_HOME`. Its first launch failed to discover Ollama without a localhost hosts entry. With a synthetic
+localhost mapping, a second launch emitted a thread-start event, a fallback model-metadata warning, and a turn-start
+event, then hit the external 90-second timeout with exit 124. No tool call or final answer was observed.
+
+The trial used a cleared environment, temporary home and client configuration, no credentials or private vault, and a
+Bubblewrap view with the Nix store and synthetic fixture but no host-root bind. Codex's read-only execution sandbox
+was requested. The host network was shared to reach Ollama, so egress was not restricted. Temporary state was removed.
+The skill was local to the client, not supplied by the SOT broker or materializer; this does not establish a sidecar
+read, two-client acceptance, or an identity boundary.
+
 ### Materialized Skill Client Follow-Up
 
 At the materializer implementation commit, isolated Pi and Hermes trials each used `sot-cli --materialize-skill` with a
