@@ -28,12 +28,18 @@ pub mod __internal {
         remove_dir_all,
         write,
       },
+      sync::atomic::{
+        AtomicU64,
+        Ordering,
+      },
       thread::JoinHandle,
       time::{
         SystemTime,
         UNIX_EPOCH,
       },
     };
+    #[cfg(test)]
+    pub(crate) use tokio::spawn;
     pub(crate) use {
       crate::{
         desktop::{
@@ -113,7 +119,15 @@ pub mod __internal {
           Errno,
           write as write_fd,
         },
-        process::geteuid,
+        process::{
+          Pid,
+          Signal,
+          WaitId,
+          WaitIdOptions,
+          geteuid,
+          kill_process_group,
+          waitid,
+        },
         time::Timespec,
       },
       serde_json::{
@@ -281,7 +295,12 @@ pub mod __internal {
         select,
         sync::Mutex as AsyncMutex,
         task::spawn_blocking,
-        time::sleep,
+        time::{
+          sleep,
+          timeout,
+          timeout_at,
+        },
+        try_join,
       },
       toml_edit::{
         DocumentMut,
@@ -293,6 +312,7 @@ pub mod __internal {
     #[cfg(unix)]
     pub(crate) use {
       std::os::unix::{
+        ffi::OsStrExt,
         fs::{
           DirBuilderExt,
           FileTypeExt,

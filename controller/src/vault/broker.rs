@@ -1167,10 +1167,10 @@ mod tests {
   #[derive(Clone)]
   pub(super) struct VerifiedPublicGeneration {
     access: BrokerAccess,
+    archive: super::super::public_generation::VerifiedPublicArchive,
     snapshot: SnapshotContext,
     manifest: PathBuf,
     inputs: TrustedPublicInputs,
-    runtime: TrustedVerifierRuntime,
     epoch: u64,
     active_epoch: Arc<tokio::sync::Mutex<u64>>,
     dispatch_pause: Option<Arc<PublicDispatchPause>>,
@@ -1253,10 +1253,11 @@ mod tests {
     }
 
     async fn revalidate_generation(&self) -> StdResult<(), String> {
-      let output = run_public_verifier(&self.inputs, &self.runtime, "--verify-manifest").await?;
-      if !output.status.success() || output.stdout.truncated || output.stderr.truncated {
-        return Err("verified public generation became stale or could not be revalidated".into());
-      }
+      self
+        .archive
+        .revalidate()
+        .await
+        .map_err(|_| "verified public generation became stale or could not be revalidated".to_owned())?;
       let snapshot = self
         .snapshot
         .resolve("The verified public generation has no source tree.")?;
@@ -1306,13 +1307,7 @@ mod tests {
     runtime: &TrustedVerifierRuntime,
   ) -> StdResult<VerifiedPublicGeneration, String> {
     validate_verifier_inputs(inputs, runtime)?;
-    let output = run_public_verifier(inputs, runtime, "--verify-manifest").await?;
-    if !output.status.success() || output.stdout.truncated || output.stderr.truncated {
-      return Err(format!(
-        "public Git manifest verification failed: {}",
-        String::from_utf8_lossy(&output.stderr.bytes)
-      ));
-    }
+    let archive = verify_public_archive_inputs(inputs, runtime).await?;
 
     let snapshot = ResolvedSnapshot::from_generation(
       &inputs.state_dir,
@@ -1324,18 +1319,48 @@ mod tests {
     }
     Ok(VerifiedPublicGeneration {
       access: BrokerAccess::synthetic_public_skills(Arc::new(Mutex::new(SessionSlot::empty()))),
+      archive,
       snapshot: SnapshotContext {
         launcher_pointer: None,
         explicit_snapshot: Some(snapshot),
       },
       manifest: inputs.manifest.clone(),
       inputs: inputs.clone(),
-      runtime: runtime.clone(),
       epoch: 0,
       active_epoch: Arc::new(tokio::sync::Mutex::new(0)),
       dispatch_pause: None,
       refresh_waiting: None,
     })
+  }
+
+  async fn verify_public_archive_inputs(
+    inputs: &TrustedPublicInputs,
+    runtime: &TrustedVerifierRuntime,
+  ) -> StdResult<super::super::public_generation::VerifiedPublicArchive, String> {
+    let spec = super::super::public_generation::PublicArchiveSpec::explicit(
+      inputs.repository.clone(),
+      inputs.commit.clone(),
+      inputs.vault_path.clone(),
+      inputs.source_root.clone(),
+      inputs.mirror_root.clone(),
+      inputs.manifest.clone(),
+    )
+    .map_err(|error| error.to_string())?;
+    let runtime = super::super::public_generation::PublicVerifierRuntime::explicit(
+      runtime.interpreter.clone(),
+      runtime.resource_root.clone(),
+      runtime.git_executable.clone(),
+      runtime.home.clone(),
+      runtime.timeout,
+    )
+    .map_err(|error| error.to_string())?;
+    let verified = super::super::public_generation::VerifiedPublicArchive::verify(spec, runtime)
+      .await
+      .map_err(|error| error.to_string())?;
+    if verified.commit() != inputs.commit {
+      return Err("verified public archive commit did not match explicit input".into());
+    }
+    Ok(verified)
   }
 
   fn validate_verifier_inputs(inputs: &TrustedPublicInputs, runtime: &TrustedVerifierRuntime) -> StdResult<(), String> {
@@ -1419,13 +1444,17 @@ mod tests {
     runtime: &TrustedVerifierRuntime,
     manifest_mode: &str,
   ) -> StdResult<VerifierOutput, String> {
-    run_verifier_process(
+    let output = run_verifier_process(
       inputs,
       runtime,
       manifest_mode,
       &runtime.resource_root.join("build/verify-public-archive.py"),
     )
-    .await
+    .await?;
+    if output.stdout.truncated || output.stderr.truncated {
+      return Err("test verifier output exceeded its capture limit".into());
+    }
+    Ok(output)
   }
 
   async fn run_verifier_process(
@@ -1682,8 +1711,9 @@ mod tests {
       .expect("run manifest generator");
     assert!(
       output.status.success(),
-      "fixture manifest generation failed: {}",
-      String::from_utf8_lossy(&output.stderr.bytes)
+      "fixture manifest generation failed: {}{}",
+      String::from_utf8_lossy(&output.stderr.bytes),
+      String::from_utf8_lossy(&output.stdout.bytes)
     );
   }
 
@@ -1941,6 +1971,33 @@ for line in sys.stdin:
     let fixture = verified_public_fixture();
     generate_fixture_manifest(&fixture).await;
     let original = fs::read(&fixture.inputs.manifest).expect("read generated manifest");
+    let nested_repository = fixture.inputs.repository.join("vault");
+    let nested_spec = super::super::public_generation::PublicArchiveSpec::explicit(
+      nested_repository,
+      fixture.inputs.commit.clone(),
+      fixture.inputs.vault_path.clone(),
+      fixture.inputs.source_root.clone(),
+      fixture.inputs.mirror_root.clone(),
+      fixture.inputs.manifest.clone(),
+    )
+    .expect("construct nested Git repository candidate");
+    let nested_runtime = super::super::public_generation::PublicVerifierRuntime::explicit(
+      fixture.runtime.interpreter.clone(),
+      fixture.runtime.resource_root.clone(),
+      fixture.runtime.git_executable.clone(),
+      fixture.runtime.home.clone(),
+      fixture.runtime.timeout,
+    )
+    .expect("construct explicit verifier runtime");
+    let Err(error) = super::super::public_generation::VerifiedPublicArchive::verify(nested_spec, nested_runtime).await
+    else {
+      panic!("a nested path inside the Git worktree must not be accepted as the worktree root");
+    };
+    assert!(
+      error.to_string().contains("worktree root"),
+      "unexpected nested repository failure: {error}"
+    );
+
     let mut tampered = original;
     let byte = tampered
       .iter_mut()

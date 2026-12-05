@@ -134,6 +134,12 @@ pub mod definitions {
     },
     #[error("failed to stop process {pid}")]
     SignalFailed { pid: u32 },
+    #[error("public archive verification failed: {detail}")]
+    PublicArchiveVerification { detail: String },
+    #[error("could not inspect public archive verifier process status")]
+    PublicArchiveWait(#[source] Errno),
+    #[error("could not terminate public archive verifier process group")]
+    PublicArchiveSignal(#[source] Errno),
   }
 
   impl Error {

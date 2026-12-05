@@ -9,6 +9,7 @@ use crate::__internal::prelude::*;
 mod broker;
 mod connect;
 mod mcp;
+mod public_generation;
 mod rules;
 mod service;
 pub mod setup;
