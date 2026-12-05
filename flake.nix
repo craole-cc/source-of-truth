@@ -23,6 +23,25 @@
     utils = {
       url = "github:numtide/flake-utils";
     };
+    basic-memory = {
+      url = "github:basicmachines-co/basic-memory/c9bd187b83baba549d5cd16bacc180f8023d51c8";
+      flake = false;
+    };
+    pyproject-nix = {
+      url = "github:pyproject-nix/pyproject.nix/d43f0e74444c1f266c640fc49ce6ce6fb69d33c3";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    pyproject-build-systems = {
+      url = "github:pyproject-nix/build-system-pkgs/bdbc5f8dd2ad6136bb2ccecb14f6ec343965b194";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.pyproject-nix.follows = "pyproject-nix";
+      inputs.uv2nix.follows = "uv2nix";
+    };
+    uv2nix = {
+      url = "github:pyproject-nix/uv2nix/c361746c7d630d98b972378290547c8d35542a7a";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.pyproject-nix.follows = "pyproject-nix";
+    };
   };
 
   outputs = inputs:
@@ -67,13 +86,28 @@
         };
       };
 
-      packages = {
-        rust = tools.rust.package;
-        notediscovery = tools.notediscovery.package;
-        topcoat-cli = tools.rust.topcoat.package;
-        public-mirror-contract-python = python.contract;
-        inherit (pkgs) alejandra biome pkg-config rumdl shellcheck shfmt statix tombi treefmt typos uv;
+      basicMemoryRuntimePrototype = import ./build/basic-memory-runtime-prototype.nix {
+        lix = inputs.nixpkgs.lib;
+        inherit pkgs;
+        basicMemorySource = inputs.basic-memory;
+        pyprojectNix = inputs.pyproject-nix;
+        pyprojectBuildSystems = inputs.pyproject-build-systems;
+        inherit (inputs) uv2nix;
       };
+
+      packages =
+        {
+          rust = tools.rust.package;
+          notediscovery = tools.notediscovery.package;
+          topcoat-cli = tools.rust.topcoat.package;
+          public-mirror-contract-python = python.contract;
+          inherit (pkgs) alejandra biome pkg-config rumdl shellcheck shfmt statix tombi treefmt typos uv;
+        }
+        // (
+          if pkgs.stdenv.isLinux
+          then {basic-memory-runtime-prototype = basicMemoryRuntimePrototype;}
+          else {}
+        );
 
       devShells = let
         core = pkgs.mkShell {
@@ -93,7 +127,21 @@
         tools.treefmt.checks
         // {
           notediscovery-template-placement = tools.notediscovery.placementCheck;
-        };
+        }
+        // (
+          if pkgs.stdenv.isLinux
+          then {
+            basic-memory-runtime-prototype = pkgs.runCommand "basic-memory-runtime-prototype-check" {} ''
+              export HOME="$TMPDIR/home"
+              export BASIC_MEMORY_CONFIG_DIR="$TMPDIR/config"
+              export XDG_CONFIG_HOME="$TMPDIR/config"
+              mkdir -p "$HOME" "$BASIC_MEMORY_CONFIG_DIR"
+              ${basicMemoryRuntimePrototype}/bin/basic-memory --version > "$out"
+              grep -F "1.0.0" "$out"
+            '';
+          }
+          else {}
+        );
       apps = {
         notediscovery = tools.notediscovery.app;
       };
