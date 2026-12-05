@@ -1,4 +1,4 @@
-"""Conservative test-only validation for opened directory mount sources.
+"""Conservative test-only validation for opened directory and file sources.
 
 This adapter supplements ``test_topology_model`` with live FD metadata. It is
 not a production boundary: it depends on Linux procfs and treats descriptor
@@ -29,6 +29,7 @@ class OpenSource:
     path: str
     mountpoint: str
     relative_path: tuple[str, ...]
+    kind: str = "directory"
 
 
 @dataclass(frozen=True)
@@ -38,10 +39,19 @@ class SourceSnapshot:
     sources: tuple[OpenSource, ...]
 
 
-def _identity(fd: int) -> tuple[int, int, int]:
+def _identity(fd: int, expected_kind: str = "directory") -> tuple[int, int, int]:
     metadata = os.fstat(fd)
-    if not stat.S_ISDIR(metadata.st_mode):
-        raise SourceTopologyError(f"source descriptor {fd} is not a directory")
+    accepted = {
+        "directory": stat.S_ISDIR,
+        "file": stat.S_ISREG,
+    }.get(expected_kind)
+    if accepted is None or not accepted(metadata.st_mode):
+        detail = (
+            "is not a directory"
+            if expected_kind == "directory"
+            else f"is not a regular file (expected {expected_kind})"
+        )
+        raise SourceTopologyError(f"source descriptor {fd} {detail}")
     return metadata.st_dev, metadata.st_ino, stat.S_IFMT(metadata.st_mode)
 
 
@@ -84,21 +94,36 @@ def _relative_to_mount(path: str, mountpoint: str) -> tuple[str, ...]:
     return path_parts[len(mount_parts) :]
 
 
-def capture_open_sources(sources: Mapping[str, int]) -> SourceSnapshot:
-    """Capture directory FD identities, mount IDs, paths, and one mount table."""
+def capture_open_sources(
+    sources: Mapping[str, int], *, kinds: Mapping[str, str] | None = None
+) -> SourceSnapshot:
+    """Capture source FD identities, mount IDs, paths, and one mount table.
+
+    Sources default to directories. Regular files must be explicitly identified
+    by ``kinds`` so an accidental FIFO, device, or socket fails closed.
+    """
     if not sources:
         raise SourceTopologyError("source descriptor set is empty")
     if any(not label for label in sources):
         raise SourceTopologyError("source descriptor labels must be non-empty")
     if len(set(sources.values())) != len(sources):
         raise SourceTopologyError("source descriptor numbers must be unique")
+    source_kinds = dict.fromkeys(sources, "directory")
+    if kinds is not None:
+        if set(kinds) != set(sources):
+            raise SourceTopologyError(
+                "source kind labels must match source descriptors"
+            )
+        source_kinds.update(kinds)
+    if any(kind not in {"directory", "file"} for kind in source_kinds.values()):
+        raise SourceTopologyError("source kind must be 'directory' or 'file'")
 
     namespace_before = _namespace_inode()
     before: dict[str, tuple[tuple[int, int, int], int, str]] = {}
     for label, fd in sources.items():
         try:
             before[label] = (
-                _identity(fd),
+                _identity(fd, source_kinds[label]),
                 _mount_id(fd),
                 os.readlink(f"/proc/self/fd/{fd}"),
             )
@@ -135,6 +160,7 @@ def capture_open_sources(sources: Mapping[str, int]) -> SourceSnapshot:
                 path,
                 mount.mountpoint,
                 _relative_to_mount(path, mount.mountpoint),
+                source_kinds[label],
             )
         )
 
@@ -143,7 +169,7 @@ def capture_open_sources(sources: Mapping[str, int]) -> SourceSnapshot:
     for source in captured:
         fd = source.descriptor.number
         if (
-            _identity(fd) != source.identity
+            _identity(fd, source.kind) != source.identity
             or _mount_id(fd) != source.descriptor.mount_id
             or os.readlink(f"/proc/self/fd/{fd}") != source.path
         ):
@@ -163,7 +189,7 @@ def validate_source_topology(snapshot: SourceSnapshot) -> dict[int, topology.Mou
     for source in snapshot.sources:
         fd = source.descriptor.number
         if (
-            _identity(fd) != source.identity
+            _identity(fd, source.kind) != source.identity
             or _mount_id(fd) != source.descriptor.mount_id
             or os.readlink(f"/proc/self/fd/{fd}") != source.path
         ):
@@ -202,9 +228,19 @@ def validate_source_records(
             raise SourceTopologyError(
                 f"{source.label} descriptor mount ID {descriptor.mount_id} is absent from mountinfo"
             )
-        if len(source.identity) != 3 or not stat.S_ISDIR(source.identity[2]):
+        if len(source.identity) != 3:
             raise SourceTopologyError(
-                f"{source.label} has an invalid directory identity record"
+                f"{source.label} has an invalid {source.kind} identity record"
+            )
+        valid_kind = source.kind in {"directory", "file"}
+        valid_mode = (
+            stat.S_ISDIR(source.identity[2])
+            if source.kind == "directory"
+            else stat.S_ISREG(source.identity[2])
+        )
+        if len(source.identity) != 3 or not valid_kind or not valid_mode:
+            raise SourceTopologyError(
+                f"{source.label} has an invalid {source.kind} identity record"
             )
         identity_device = (
             f"{os.major(source.identity[0])}:{os.minor(source.identity[0])}"
@@ -228,7 +264,7 @@ def validate_source_records(
             )
         if source.identity in identities:
             raise SourceTopologyError(
-                f"{source.label} has the same opened directory identity as {identities[source.identity]}"
+                f"{source.label} has the same opened {source.kind} identity as {identities[source.identity]}"
             )
         identities[source.identity] = source.label
         validated_sources.append(source)

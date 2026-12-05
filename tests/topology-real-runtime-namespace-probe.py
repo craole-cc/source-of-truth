@@ -4,6 +4,8 @@
 Test-only evidence: all selected source paths are bind-mounted into a disposable
 user/mount namespace and opened there. This does not launch Basic Memory or
 establish a production mount namespace or same-user isolation boundary.
+Directory descriptors describe selected roots only; the probe does not
+inventory hard links or aliases inside their contents.
 """
 
 from __future__ import annotations
@@ -480,6 +482,7 @@ def inside(plan_path: str, mount: str, umount: str, outer_fd: int) -> int:
     target_root = Path(plan["target_root"])
     mounted: list[Path] = []
     opened: dict[str, int] = {}
+    kinds: dict[str, str] = {}
     try:
         for entry in entries:
             source = Path(entry["source"])
@@ -504,16 +507,20 @@ def inside(plan_path: str, mount: str, umount: str, outer_fd: int) -> int:
                 return SKIP
 
         for entry in entries:
-            if entry["kind"] != "directory":
-                continue
             target = target_root.joinpath(*destination_parts(entry["destination"]))
-            opened[entry["label"]] = os.open(
-                target, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC
-            )
+            if entry["kind"] == "directory":
+                opened[entry["label"]] = os.open(
+                    target, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC
+                )
+                kinds[entry["label"]] = "directory"
+            else:
+                opened[entry["label"]] = os.open(target, os.O_PATH | os.O_CLOEXEC)
+                kinds[entry["label"]] = "file"
 
-        snapshot = capture_open_sources(opened)
+        snapshot = capture_open_sources(opened, kinds=kinds)
         mapped = validate_source_topology(snapshot)
         mount_ids = {item.descriptor.mount_id for item in snapshot.sources}
+        validated_source_count = len(snapshot.sources)
         if len(mount_ids) != len(opened) or set(mapped) != {
             next(
                 item.descriptor.number
@@ -523,20 +530,18 @@ def inside(plan_path: str, mount: str, umount: str, outer_fd: int) -> int:
             for mount_id in mount_ids
         }:
             raise RuntimeError(
-                "not every directory source has a distinct validated mount"
+                "not every directory and file source has a distinct validated mount"
             )
         by_label = {item.label: item for item in snapshot.sources}
         for entry in entries:
-            if entry["kind"] != "directory":
-                continue
             target = target_root.joinpath(*destination_parts(entry["destination"]))
             source = by_label[entry["label"]]
             if source.mountpoint != str(target) or source.path != str(target):
                 raise RuntimeError(
                     f"{entry['label']} descriptor does not resolve to its planned mount destination"
                 )
-            source_info = os.stat(entry["source"])
             descriptor_info = os.fstat(source.descriptor.number)
+            source_info = os.stat(entry["source"])
             if (source_info.st_dev, source_info.st_ino) != (
                 descriptor_info.st_dev,
                 descriptor_info.st_ino,
@@ -544,8 +549,6 @@ def inside(plan_path: str, mount: str, umount: str, outer_fd: int) -> int:
                 raise RuntimeError(
                     f"{entry['label']} destination identity differs from its source"
                 )
-        file_mount_ids: set[int] = set()
-        file_identities: set[tuple[int, int, int]] = set()
         current_mounts = mount_topology._parse_mountinfo(
             Path("/proc/self/mountinfo").read_text(encoding="utf-8")
         )
@@ -553,73 +556,149 @@ def inside(plan_path: str, mount: str, umount: str, outer_fd: int) -> int:
             if entry["kind"] != "file":
                 continue
             target = target_root.joinpath(*destination_parts(entry["destination"]))
-            fd = os.open(target, os.O_PATH | os.O_CLOEXEC)
-            try:
-                try:
-                    capture_open_sources({entry["label"]: fd})
-                except SourceTopologyError as error:
-                    if "is not a directory" not in str(error):
-                        raise RuntimeError(
-                            f"file closure entry failed for an unexpected reason: {error}"
-                        ) from error
-                else:
-                    raise RuntimeError(
-                        "directory-only topology model accepted a file mount"
-                    )
-                mount_id = fd_mount_id(fd)
-                if os.readlink(f"/proc/self/fd/{fd}") != str(target):
-                    raise RuntimeError(
-                        f"{entry['label']} file FD does not resolve to its planned mount destination"
-                    )
-                info = os.fstat(fd)
-                identity = (info.st_dev, info.st_ino, stat.S_IFMT(info.st_mode))
-                source_info = os.stat(entry["source"])
-                if not stat.S_ISREG(info.st_mode) or identity != (
-                    source_info.st_dev,
-                    source_info.st_ino,
-                    stat.S_IFMT(source_info.st_mode),
-                ):
-                    raise RuntimeError(
-                        f"{entry['label']} file destination identity differs from its source"
-                    )
-                mount_record = next(
-                    (
-                        record
-                        for record in current_mounts
-                        if record.mount_id == mount_id
-                        and record.mountpoint == str(target)
-                    ),
-                    None,
+            source = by_label[entry["label"]]
+            fd = source.descriptor.number
+            mount_id = source.descriptor.mount_id
+            if os.readlink(f"/proc/self/fd/{fd}") != str(target):
+                raise RuntimeError(
+                    f"{entry['label']} file FD does not resolve to its planned mount destination"
                 )
-                if mount_record is None:
-                    raise RuntimeError(
-                        f"{entry['label']} file mountinfo row does not match its planned destination"
+            info = os.fstat(fd)
+            source_info = os.stat(entry["source"])
+            if not stat.S_ISREG(info.st_mode) or (
+                info.st_dev,
+                info.st_ino,
+                stat.S_IFMT(info.st_mode),
+            ) != (
+                source_info.st_dev,
+                source_info.st_ino,
+                stat.S_IFMT(source_info.st_mode),
+            ):
+                raise RuntimeError(
+                    f"{entry['label']} file destination identity differs from its source"
+                )
+            mount_record = next(
+                (
+                    record
+                    for record in current_mounts
+                    if record.mount_id == mount_id and record.mountpoint == str(target)
+                ),
+                None,
+            )
+            if mount_record is None:
+                raise RuntimeError(
+                    f"{entry['label']} file mountinfo row does not match its planned destination"
+                )
+
+        for fd in opened.values():
+            os.close(fd)
+        opened.clear()
+        unmount_all(umount, mounted)
+        file_entry = next(entry for entry in entries if entry["kind"] == "file")
+        alias_a = target_root / "file-aliases" / "first"
+        alias_b = target_root / "file-aliases" / "second"
+        alias_a.parent.mkdir(parents=True)
+        alias_a.touch()
+        alias_b.touch()
+        bind_one(
+            mount,
+            Path(file_entry["source"]),
+            alias_a,
+            mounted,
+            allow_first_capability_skip=False,
+        )
+        bind_one(
+            mount,
+            Path(file_entry["source"]),
+            alias_b,
+            mounted,
+            allow_first_capability_skip=False,
+        )
+        alias_fds: dict[str, int] = {}
+        try:
+            alias_fds["first file alias"] = os.open(alias_a, os.O_PATH | os.O_CLOEXEC)
+            alias_fds["second file alias"] = os.open(alias_b, os.O_PATH | os.O_CLOEXEC)
+            try:
+                validate_source_topology(
+                    capture_open_sources(
+                        alias_fds, kinds=dict.fromkeys(alias_fds, "file")
                     )
-                if mount_id in mount_ids or mount_id in file_mount_ids:
+                )
+            except SourceTopologyError as error:
+                if "same opened file identity" not in str(error):
                     raise RuntimeError(
-                        "file closure destination mount ID is duplicated"
-                    )
-                if identity in file_identities:
-                    raise RuntimeError(
-                        "file closure sources alias the same file identity"
-                    )
-                file_mount_ids.add(mount_id)
-                file_identities.add(identity)
-            finally:
+                        f"file alias failed for wrong reason: {error}"
+                    ) from error
+            else:
+                raise RuntimeError("same-source file bind aliases were accepted")
+        finally:
+            for fd in alias_fds.values():
                 os.close(fd)
+        unmount_all(umount, mounted)
+
+        state_entry = next(
+            entry for entry in entries if entry["label"] == "dedicated state"
+        )
+        state_target = target_root.joinpath(
+            *destination_parts(state_entry["destination"])
+        )
+        nested_target = state_target / "home" / "nested-file-probe"
+        bind_one(
+            mount,
+            Path(state_entry["source"]),
+            state_target,
+            mounted,
+            allow_first_capability_skip=False,
+        )
+        bind_one(
+            mount,
+            Path(file_entry["source"]),
+            nested_target,
+            mounted,
+            allow_first_capability_skip=False,
+        )
+        nested_fds: dict[str, int] = {}
+        try:
+            nested_fds["state directory"] = os.open(
+                state_target, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC
+            )
+            nested_fds["nested runtime file"] = os.open(
+                nested_target, os.O_PATH | os.O_CLOEXEC
+            )
+            try:
+                validate_source_topology(
+                    capture_open_sources(
+                        nested_fds,
+                        kinds={
+                            "state directory": "directory",
+                            "nested runtime file": "file",
+                        },
+                    )
+                )
+            except SourceTopologyError as error:
+                if "nested or shadowing mountpoints" not in str(error):
+                    raise RuntimeError(
+                        f"nested file mount failed for wrong reason: {error}"
+                    ) from error
+            else:
+                raise RuntimeError("nested file mount beneath state was accepted")
+        finally:
+            for fd in nested_fds.values():
+                os.close(fd)
+        unmount_all(umount, mounted)
 
         for required in ("repository", "public input copy", "dedicated state"):
             if required not in by_label:
                 raise RuntimeError(f"missing required non-closure source {required!r}")
         print(
-            f"accepted {len(opened)} actual directory source descriptors across "
-            f"{len(mount_ids)} distinct mounts; {sum(e['kind'] == 'file' for e in entries)} "
-            "file closure mounts were installed but rejected by the directory-only adapter"
+            f"accepted {validated_source_count} actual directory and file source descriptors across "
+            f"{len(mount_ids)} distinct mounts"
         )
         print(
             "runtime, model, and Bubblewrap roots: "
             + ", ".join(plan["required_labels"])
         )
+        print("file bind alias and nested file mount controls: rejected")
         print("duplicate and nested destination collision controls: rejected")
         return 0
     finally:
@@ -644,6 +723,7 @@ def make_plan(
     state.mkdir()
     for child in ("home", "config", "cache"):
         (state / child).mkdir()
+    (state / "home" / "nested-file-probe").touch()
 
     entries = [
         {

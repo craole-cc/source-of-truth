@@ -27,16 +27,22 @@ def source(
     device: str,
     path: str,
     mountpoint: str,
+    kind: str = "directory",
 ) -> OpenSource:
     mount_parts = topology._absolute_components(mountpoint)
     path_parts = topology._absolute_components(path)
     return OpenSource(
         label,
         topology.Descriptor(number, mount_id, device),
-        (os.makedev(*map(int, device.split(":"))), number, stat.S_IFDIR),
+        (
+            os.makedev(*map(int, device.split(":"))),
+            number,
+            stat.S_IFDIR if kind == "directory" else stat.S_IFREG,
+        ),
         path,
         mountpoint,
         path_parts[len(mount_parts) :],
+        kind,
     )
 
 
@@ -96,6 +102,28 @@ class OwnedLaunchTopologyTests(unittest.TestCase):
             finally:
                 for fd in fds.values():
                     os.close(fd)
+
+    def test_captures_actual_regular_file_descriptor_when_explicitly_requested(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory(
+            prefix="owned-launch-file-source-"
+        ) as directory:
+            path = Path(directory) / "source.bin"
+            path.write_bytes(b"synthetic runtime data")
+            fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
+            try:
+                snapshot = capture_open_sources(
+                    {"runtime file": fd}, kinds={"runtime file": "file"}
+                )
+                source_record = snapshot.sources[0]
+                self.assertEqual(source_record.kind, "file")
+                self.assertEqual(source_record.identity[2], stat.S_IFREG)
+                self.assertEqual(source_record.path, str(path))
+                with self.assertRaisesRegex(SourceTopologyError, "not a directory"):
+                    capture_open_sources({"runtime file": fd})
+            finally:
+                os.close(fd)
 
     def test_directory_rename_after_capture_invalidates_snapshot(self) -> None:
         with tempfile.TemporaryDirectory(prefix="owned-launch-rename-") as directory:
@@ -224,6 +252,46 @@ class OwnedLaunchTopologyTests(unittest.TestCase):
             SourceTopologyError, "same opened directory identity"
         ):
             validate_source_records((public, alias), table)
+
+    def test_equal_open_file_identity_is_rejected_before_mount_dedup(self) -> None:
+        table = mount_table(topology.record(11, "8:1", "/data", "/srv/data"))
+        first = source(
+            "first file", 9, 11, "8:1", "/srv/data/first", "/srv/data", "file"
+        )
+        alias = replace(
+            source("file alias", 10, 11, "8:1", "/srv/data/alias", "/srv/data", "file"),
+            identity=first.identity,
+        )
+        with self.assertRaisesRegex(SourceTopologyError, "same opened file identity"):
+            validate_source_records((first, alias), table)
+
+    def test_nested_file_mount_beneath_directory_source_is_rejected(self) -> None:
+        table = mount_table(
+            topology.record(11, "8:1", "/vault", "/srv/vault"),
+            topology.record(
+                12,
+                "8:2",
+                "/runtime/file",
+                "/srv/vault/runtime.bin",
+                parent_id=11,
+            ),
+        )
+        with self.assertRaisesRegex(SourceTopologyError, "nested or shadowing"):
+            validate_source_records(
+                (
+                    source("public source", 9, 11, "8:1", "/srv/vault", "/srv/vault"),
+                    source(
+                        "runtime file",
+                        10,
+                        12,
+                        "8:2",
+                        "/srv/vault/runtime.bin",
+                        "/srv/vault/runtime.bin",
+                        "file",
+                    ),
+                ),
+                table,
+            )
 
     def test_bind_aliases_with_overlapping_filesystem_roots_are_rejected(self) -> None:
         table = mount_table(
