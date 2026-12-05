@@ -12,8 +12,10 @@ from __future__ import annotations
 import argparse
 import asyncio
 import errno
+import fcntl
 import json
 import os
+import select
 import selectors
 import shutil
 import signal
@@ -44,6 +46,68 @@ class OutputLimitExceeded(RuntimeError):
 def fd_identity(fd: int) -> tuple[int, int, int]:
     metadata = os.fstat(fd)
     return metadata.st_dev, metadata.st_ino, stat.S_IFMT(metadata.st_mode)
+
+
+def process_identity(pid: int) -> tuple[str, int] | None:
+    try:
+        fields = Path(f"/proc/{pid}/stat").read_text(encoding="ascii")
+    except FileNotFoundError:
+        return None
+    close_paren = fields.rfind(")")
+    if close_paren < 0:
+        raise ValueError(f"malformed process stat for pid {pid}")
+    values = fields[close_paren + 2 :].split()
+    if len(values) <= 19:
+        raise ValueError(f"short process stat for pid {pid}")
+    return values[0], int(values[19])
+
+
+def read_process_marker(path: Path) -> tuple[int, int]:
+    values = path.read_text(encoding="ascii").splitlines()
+    if len(values) != 2:
+        raise ValueError(f"malformed host process identity marker: {path}")
+    pid, start_time = map(int, values)
+    if pid <= 0 or start_time <= 0:
+        raise ValueError(f"invalid host process identity marker: {path}")
+    return pid, start_time
+
+
+def recorded_process_is_live(path: Path) -> bool:
+    pid, start_time = read_process_marker(path)
+    current = process_identity(pid)
+    return (
+        current is not None
+        and current[0] not in {"Z", "X"}
+        and current[1] == start_time
+    )
+
+
+def open_recorded_pidfd(path: Path) -> int:
+    pid, start_time = read_process_marker(path)
+    if not hasattr(os, "pidfd_open") or not hasattr(signal, "pidfd_send_signal"):
+        raise RuntimeError("safe test cleanup requires pidfd process signaling")
+    pidfd = os.pidfd_open(pid, 0)
+    try:
+        current = process_identity(pid)
+        if current is None or current[1] != start_time or current[0] in {"Z", "X"}:
+            raise RuntimeError("recorded Bubblewrap PID no longer identifies its child")
+        return pidfd
+    except BaseException:
+        os.close(pidfd)
+        raise
+
+
+def pidfd_is_live(pidfd: int) -> bool:
+    poller = select.poll()
+    poller.register(pidfd, select.POLLIN)
+    return not poller.poll(0)
+
+
+def kill_pidfd(pidfd: int) -> None:
+    try:
+        signal.pidfd_send_signal(pidfd, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
 
 
 def store_root(path: Path) -> Path:
@@ -215,6 +279,8 @@ def verify_manifest(arguments: argparse.Namespace, mode: str) -> None:
         raise ValueError("fixed public verifier resource must be a regular file")
     command = [
         str(arguments.runtime_python),
+        "-W",
+        "error",
         str(script),
         str(arguments.repository),
         arguments.commit,
@@ -462,6 +528,8 @@ def launch_bwrap(
     rejection_marker: Path | None = None,
     force_unrelated_preexec_failure: bool = False,
     unrelated_failure_marker: Path | None = None,
+    start_new_session: bool = True,
+    child_pid_marker: Path | None = None,
 ) -> tuple[int, str, str]:
     if threading.active_count() != 1:
         raise RuntimeError("preexec_fn must run from a single-threaded helper process")
@@ -501,16 +569,26 @@ def launch_bwrap(
             close_fds=True,
             pass_fds=(public_fd, private_fd),
             preexec_fn=revalidate,  # noqa: PLW1509 - helper checks single-threaded ownership before Popen.
-            start_new_session=True,
+            start_new_session=start_new_session,
         )
+        if child_pid_marker is not None:
+            identity = process_identity(process.pid)
+            if identity is None or identity[0] in {"Z", "X"}:
+                raise AssertionError(
+                    "Bubblewrap child exited before its host identity was recorded"
+                )
+            child_pid_marker.write_text(
+                f"{process.pid}\n{identity[1]}\n", encoding="ascii"
+            )
         if inherit_stdio:
             try:
                 return process.wait(timeout=timeout), "", ""
             except subprocess.TimeoutExpired as error:
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+                if start_new_session:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
                 process.kill()
                 try:
                     process.wait(timeout=2)
@@ -629,6 +707,177 @@ def launch_diagnostic(arguments: argparse.Namespace) -> dict[str, Any]:
     return json.loads(stdout)
 
 
+def duplicate_async_stdio_fd(fd: int, *, label: str, mode: str) -> Any:
+    metadata = os.fstat(fd)
+    original_flags = fcntl.fcntl(fd, fcntl.F_GETFL)
+    duplicate = -1
+    pipe = None
+    try:
+        if not stat.S_ISFIFO(metadata.st_mode):
+            raise RuntimeError(
+                f"test relay requires {label} to be a pipe; refusing non-pipe stdio"
+            )
+        access_mode = os.O_RDONLY if mode == "rb" else os.O_WRONLY
+        if original_flags & os.O_ACCMODE != access_mode:
+            raise RuntimeError(
+                f"test relay received {label} with the wrong access mode"
+            )
+        duplicate = os.open(
+            f"/proc/self/fd/{fd}",
+            access_mode | os.O_NONBLOCK | os.O_CLOEXEC,
+        )
+        reopened = os.fstat(duplicate)
+        if fd_identity(fd) != (
+            reopened.st_dev,
+            reopened.st_ino,
+            stat.S_IFMT(reopened.st_mode),
+        ):
+            raise RuntimeError(f"reopened {label} identity differs from its source")
+        if not fcntl.fcntl(duplicate, fcntl.F_GETFL) & os.O_NONBLOCK:
+            raise RuntimeError(f"reopened {label} is unexpectedly blocking")
+        if fcntl.fcntl(fd, fcntl.F_GETFL) != original_flags:
+            raise AssertionError(f"opening relay {label} changed original FD flags")
+        pipe = os.fdopen(duplicate, mode, buffering=0)
+        duplicate = -1
+        if fcntl.fcntl(fd, fcntl.F_GETFL) != original_flags:
+            raise AssertionError(f"wrapping relay {label} changed original FD flags")
+        return pipe
+    except BaseException as error:
+        if pipe is not None and not pipe.closed:
+            pipe.close()
+        if duplicate >= 0:
+            os.close(duplicate)
+        if fcntl.fcntl(fd, fcntl.F_GETFL) != original_flags:
+            error.add_note(f"opening relay {label} changed original FD flags")
+        raise
+
+
+def check_stdio_reopen_flags() -> None:
+    read_fd, write_fd = os.pipe()
+    try:
+        original_flags = fcntl.fcntl(write_fd, fcntl.F_GETFL)
+        relay_pipe = duplicate_async_stdio_fd(write_fd, label="stdout check", mode="wb")
+        try:
+            if fcntl.fcntl(write_fd, fcntl.F_GETFL) != original_flags:
+                raise AssertionError(
+                    "successful relay FD setup changed inherited flags"
+                )
+            if not fcntl.fcntl(relay_pipe.fileno(), fcntl.F_GETFL) & os.O_NONBLOCK:
+                raise AssertionError(
+                    "successful relay FD setup did not enable nonblocking I/O"
+                )
+        finally:
+            relay_pipe.close()
+
+        try:
+            duplicate_async_stdio_fd(write_fd, label="failure check", mode="invalid")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid relay FD mode unexpectedly succeeded")
+        if fcntl.fcntl(write_fd, fcntl.F_GETFL) != original_flags:
+            raise AssertionError("failed relay FD setup changed inherited flags")
+    finally:
+        os.close(read_fd)
+        os.close(write_fd)
+
+    with tempfile.TemporaryFile() as regular_stderr:
+        original_flags = fcntl.fcntl(regular_stderr.fileno(), fcntl.F_GETFL)
+        try:
+            duplicate_async_stdio_fd(regular_stderr.fileno(), label="stderr", mode="wb")
+        except RuntimeError as error:
+            if "refusing non-pipe stdio" not in str(error):
+                raise
+        else:
+            raise AssertionError("regular stderr was accepted by the test relay")
+        if fcntl.fcntl(regular_stderr.fileno(), fcntl.F_GETFL) != original_flags:
+            raise AssertionError("regular stderr rejection changed inherited flags")
+
+
+async def relay_stdio(arguments: argparse.Namespace, *, child_mode: str) -> int:
+    from mcp_stdio_relay import relay_mcp_stdio
+
+    loop = asyncio.get_running_loop()
+    max_frame_bytes = 24 * 1024 * 1024 + 256 * 1024
+    client_input = asyncio.StreamReader(limit=max_frame_bytes + 1)
+    owned_files: list[Any] = []
+    transports: list[Any] = []
+    writers: list[asyncio.StreamWriter] = []
+    primary_error: BaseException | None = None
+    try:
+        input_pipe = duplicate_async_stdio_fd(0, label="stdin", mode="rb")
+        owned_files.append(input_pipe)
+        input_transport, _ = await loop.connect_read_pipe(
+            lambda: asyncio.StreamReaderProtocol(client_input), input_pipe
+        )
+        transports.append(input_transport)
+
+        async def output_writer_for(fd: int, label: str) -> asyncio.StreamWriter:
+            pipe = duplicate_async_stdio_fd(fd, label=label, mode="wb")
+            owned_files.append(pipe)
+            reader = asyncio.StreamReader()
+            protocol = asyncio.StreamReaderProtocol(reader)
+            transport, protocol = await loop.connect_write_pipe(lambda: protocol, pipe)
+            transports.append(transport)
+            writer = asyncio.StreamWriter(transport, protocol, reader, loop)
+            writers.append(writer)
+            return writer
+
+        client_output = await output_writer_for(1, "stdout")
+        client_stderr = await output_writer_for(2, "stderr")
+        child_command = [
+            str(arguments.runtime_python),
+            "-W",
+            "error",
+            str(Path(__file__).resolve()),
+            *helper_arguments(arguments, child_mode, read_only=True),
+        ]
+        return await relay_mcp_stdio(
+            child_command,
+            client_input,
+            client_output,
+            client_stderr,
+            max_frame_bytes=max_frame_bytes,
+            max_session_bytes=64 * 1024 * 1024,
+            max_stderr_bytes=1024 * 1024,
+            frame_timeout=15,
+            session_timeout=3600,
+        )
+    except BaseException as error:
+        primary_error = error
+        raise
+    finally:
+        cleanup_errors: list[BaseException] = []
+        for writer in writers:
+            try:
+                writer.close()
+                await asyncio.wait_for(writer.wait_closed(), timeout=5)
+            except BaseException as error:  # noqa: BLE001 - preserve primary relay failures.
+                cleanup_errors.append(error)
+                try:
+                    writer.transport.abort()
+                    await asyncio.wait_for(writer.wait_closed(), timeout=1)
+                except BaseException as abort_error:  # noqa: BLE001 - keep cleanup bounded.
+                    cleanup_errors.append(abort_error)
+        for transport in transports:
+            try:
+                transport.close()
+            except BaseException as error:  # noqa: BLE001 - preserve primary relay failures.
+                cleanup_errors.append(error)
+        for pipe in owned_files:
+            try:
+                if not pipe.closed:
+                    pipe.close()
+            except BaseException as error:  # noqa: BLE001 - preserve primary relay failures.
+                cleanup_errors.append(error)
+        if cleanup_errors:
+            detail = "; ".join(repr(error) for error in cleanup_errors)
+            if primary_error is not None:
+                primary_error.add_note(f"stdio relay cleanup also failed: {detail}")
+            else:
+                raise RuntimeError(f"stdio relay cleanup failed: {detail}")
+
+
 def run_helper(arguments: argparse.Namespace) -> int:
     if arguments.helper_mode == "run":
         command = arguments.command
@@ -647,9 +896,13 @@ def run_helper(arguments: argparse.Namespace) -> int:
         sys.stderr.write(stderr)
         return status
     if arguments.helper_mode == "serve":
-        # Test-only transport: stdio is inherited directly, so this mode has no
-        # per-message framing, input, or output byte cap. Its one-hour wait is a
-        # lifecycle deadline only. This is not suitable as a production broker.
+        # Test-only bounded JSON-lines relay. See mcp_stdio_relay.py: the
+        # 24.25 MiB frame, 64 MiB session, 1 MiB stderr, 15-second frame and
+        # one-hour session limits are fixture choices, not broker policy.
+        return asyncio.run(relay_stdio(arguments, child_mode="serve-child"))
+    if arguments.helper_mode == "serve-failure":
+        return asyncio.run(relay_stdio(arguments, child_mode="relay-failure-child"))
+    if arguments.helper_mode == "serve-child":
         return launch_bwrap(
             arguments,
             [
@@ -663,6 +916,28 @@ def run_helper(arguments: argparse.Namespace) -> int:
             read_only=True,
             timeout=3600,
             inherit_stdio=True,
+            start_new_session=False,
+            child_pid_marker=arguments.helper_home / "serve-bwrap-host-pid",
+        )[0]
+    if arguments.helper_mode == "relay-failure-child":
+        descendant = (
+            "import pathlib,time; time.sleep(1.5); "
+            "pathlib.Path('/state/relay-descendant-survived').write_text('survived')"
+        )
+        child_code = (
+            "import subprocess,sys,time; "
+            f"subprocess.Popen([sys.executable, '-c', {descendant!r}]); "
+            "sys.stderr.write('RELAY_FAILURE_READY\\n'); sys.stderr.flush(); "
+            "time.sleep(30)"
+        )
+        return launch_bwrap(
+            arguments,
+            [str(arguments.runtime_python), "-c", child_code],
+            read_only=True,
+            timeout=3600,
+            inherit_stdio=True,
+            start_new_session=False,
+            child_pid_marker=arguments.helper_home / "relay-failure-bwrap-host-pid",
         )[0]
     if arguments.helper_mode == "diagnostic":
         print(json.dumps(launch_diagnostic(arguments), sort_keys=True))
@@ -731,7 +1006,16 @@ def helper_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument(
         "--helper-mode",
-        choices=("run", "serve", "diagnostic", "reuse", "preexec-failure"),
+        choices=(
+            "run",
+            "serve",
+            "serve-child",
+            "serve-failure",
+            "relay-failure-child",
+            "diagnostic",
+            "reuse",
+            "preexec-failure",
+        ),
         required=True,
     )
     parser.add_argument("--repository", type=Path, required=True)
@@ -817,6 +1101,8 @@ def invoke_helper(
     helper = Path(__file__).resolve()
     argv = [
         str(fixture.runtime_python),
+        "-W",
+        "error",
         str(helper),
         *helper_arguments(fixture, mode, read_only=read_only),
         *(["--timeout", str(helper_timeout)] if helper_timeout is not None else []),
@@ -997,6 +1283,8 @@ async def check_mcp(fixture: argparse.Namespace) -> None:
     server = StdioServerParameters(
         command=str(fixture.runtime_python),
         args=[
+            "-W",
+            "error",
             str(Path(__file__).resolve()),
             *helper_arguments(fixture, "serve", read_only=True),
         ],
@@ -1113,6 +1401,149 @@ async def check_mcp(fixture: argparse.Namespace) -> None:
         if fixture.private_body_marker in private_read_json:
             raise AssertionError("private companion body appeared in MCP response")
 
+    bwrap_pid_marker = fixture.helper_home / "serve-bwrap-host-pid"
+    if not bwrap_pid_marker.is_file():
+        raise AssertionError("serve relay did not record its Bubblewrap child PID")
+    if recorded_process_is_live(bwrap_pid_marker):
+        bwrap_pid, _ = read_process_marker(bwrap_pid_marker)
+        raise AssertionError(
+            f"serve relay left its Bubblewrap child running after client shutdown: {bwrap_pid}"
+        )
+
+
+async def check_relay_failure_cleanup(fixture: argparse.Namespace) -> None:
+    ready_marker = b"RELAY_FAILURE_READY\n"
+    survived_marker = fixture.state / "relay-descendant-survived"
+    bwrap_pid_marker = fixture.helper_home / "relay-failure-bwrap-host-pid"
+    survived_marker.unlink(missing_ok=True)
+    bwrap_pid_marker.unlink(missing_ok=True)
+    process = await asyncio.create_subprocess_exec(
+        str(fixture.runtime_python),
+        "-W",
+        "error",
+        str(Path(__file__).resolve()),
+        *helper_arguments(fixture, "serve-failure", read_only=True),
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,
+        limit=OUTPUT_LIMIT + 1,
+        env=fixture.environment,
+    )
+    assert process.stdin is not None
+    assert process.stdout is not None
+    assert process.stderr is not None
+    stderr_prefix = bytearray()
+    bwrap_pidfd = -1
+    try:
+        async with asyncio.timeout(30):
+            while ready_marker not in stderr_prefix:
+                line = await process.stderr.readline()
+                if not line:
+                    raise AssertionError(
+                        "live bwrap relay child exited before its ready marker: "
+                        f"{bytes(stderr_prefix).decode(errors='replace')}"
+                    )
+                stderr_prefix.extend(line)
+                if len(stderr_prefix) > OUTPUT_LIMIT:
+                    raise AssertionError(
+                        "live bwrap relay emitted too much stderr before readiness"
+                    )
+
+        if not bwrap_pid_marker.is_file():
+            raise AssertionError(
+                "live failure child did not record its host Bubblewrap PID before readiness"
+            )
+        bwrap_pidfd = open_recorded_pidfd(bwrap_pid_marker)
+
+        process.stdin.write(b"{\n")
+        await process.stdin.drain()
+        process.stdin.close()
+        await process.stdin.wait_closed()
+
+        async def read_capped(
+            stream: asyncio.StreamReader, prefix: bytes = b""
+        ) -> bytes:
+            output = bytearray(prefix)
+            while chunk := await stream.read(8_192):
+                output.extend(chunk)
+                if len(output) > OUTPUT_LIMIT:
+                    raise AssertionError(
+                        "live relay failure produced more than the test output cap"
+                    )
+            return bytes(output)
+
+        stdout_task = asyncio.create_task(read_capped(process.stdout))
+        stderr_task = asyncio.create_task(
+            read_capped(process.stderr, bytes(stderr_prefix))
+        )
+        try:
+            async with asyncio.timeout(20):
+                returncode = await process.wait()
+                stdout, stderr = await asyncio.gather(stdout_task, stderr_task)
+        except TimeoutError as error:
+            if bwrap_pidfd >= 0:
+                kill_pidfd(bwrap_pidfd)
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+            raise AssertionError(
+                "malformed client frame did not terminate the live relay and bwrap child"
+            ) from error
+
+        if returncode == 0:
+            raise AssertionError(
+                "live relay accepted a malformed client frame instead of failing closed"
+            )
+        diagnostics = stderr.decode(errors="replace")
+        if "client input MCP line is not valid UTF-8 JSON" not in diagnostics:
+            raise AssertionError(
+                f"live relay failure did not preserve its framing diagnostic: {diagnostics}"
+            )
+        lower_diagnostics = diagnostics.lower()
+        if (
+            "resourcewarning" in lower_diagnostics
+            or "exception ignored in" in lower_diagnostics
+        ):
+            raise AssertionError(
+                f"live relay failure emitted a resource/destructor warning: {diagnostics}"
+            )
+        if stdout:
+            raise AssertionError(
+                f"live relay emitted protocol output after malformed input: {stdout!r}"
+            )
+        if not bwrap_pid_marker.is_file():
+            raise AssertionError(
+                "live failure child did not record its host Bubblewrap PID"
+            )
+        if bwrap_pidfd >= 0 and pidfd_is_live(bwrap_pidfd):
+            bwrap_pid, _ = read_process_marker(bwrap_pid_marker)
+            raise AssertionError(
+                f"relay failure left Bubblewrap running: pid={bwrap_pid}"
+            )
+        await asyncio.sleep(1.8)
+        if survived_marker.exists():
+            raise AssertionError(
+                "relay failure left a Bubblewrap descendant alive to write its canary"
+            )
+    finally:
+        if bwrap_pidfd >= 0:
+            if pidfd_is_live(bwrap_pidfd):
+                kill_pidfd(bwrap_pidfd)
+            os.close(bwrap_pidfd)
+        if process.returncode is None:
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+            try:
+                await asyncio.wait_for(process.wait(), timeout=3)
+            except TimeoutError as error:
+                raise AssertionError(
+                    "failure-cleanup helper could not be reaped within three seconds"
+                ) from error
+
 
 def outer_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -1126,6 +1557,7 @@ def outer_parser() -> argparse.ArgumentParser:
 
 
 def run_probe(arguments: argparse.Namespace) -> None:
+    check_stdio_reopen_flags()
     for label, path in (
         ("runtime Python", arguments.runtime_python),
         ("Basic Memory executable", arguments.basic_memory),
@@ -1343,6 +1775,9 @@ else:
                     f"unrelated preexec failure control was unexpected: {preexec_control!r}"
                 )
             asyncio.run(asyncio.wait_for(check_mcp(fixture), timeout=180))
+            asyncio.run(
+                asyncio.wait_for(check_relay_failure_cleanup(fixture), timeout=60)
+            )
 
             private_body = fixture.private_body_marker.encode("utf-8")
             for path in fixture.state.rglob("*"):
@@ -1361,7 +1796,10 @@ else:
                 "The final topology canary saw public content, no private paths or mount-source FDs, and distinct net/pid namespaces."
             )
             print(
-                "Basic Memory MCP ran through the same helper and returned public search/read while rejecting the unmounted private path."
+                "Basic Memory MCP ran through the test-only bounded async stdio relay; the client session closed and the relay's Bubblewrap child exited."
+            )
+            print(
+                "The relay applies fixture-only frame, session, stderr and deadline limits; it is not a production broker boundary."
             )
             if helper:
                 print(
