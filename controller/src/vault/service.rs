@@ -316,6 +316,61 @@ impl VaultService {
     Ok(())
   }
 
+  #[cfg(test)]
+  pub(super) fn test_with_public_session(
+    root: PathBuf,
+    state_dir: PathBuf,
+    launcher: PathBuf,
+    commit: String,
+    session: Arc<Mutex<SessionSlot>>,
+  ) -> Self {
+    Self {
+      state: Arc::new(Mutex::new(State {
+        status: VaultStatus {
+          phase: VaultPhase::Ready,
+          ready: true,
+          last_error: None,
+          source_commit: Some(commit),
+        },
+        launcher: Some(launcher),
+        launcher_validated: true,
+        work: RefreshWork::Idle,
+        initial_started: true,
+        recent_search: None,
+      })),
+      vault: VaultLocation::fallback(&root),
+      root,
+      state_dir,
+      helper: PathBuf::new(),
+      basic_memory: OsString::new(),
+      model_cache_seed: None,
+      startup_error: None,
+      broker_error: None,
+      session,
+      edit_lock: Arc::new(Mutex::new(())),
+      _state_lock: None,
+      _broker: None,
+      broker_client: None,
+    }
+  }
+
+  #[cfg(test)]
+  pub(super) fn test_refresh_public_session(
+    &self,
+    launcher: PathBuf,
+    commit: String,
+    session: McpSession,
+  ) -> StdResult<(), String> {
+    self.install_snapshot(
+      Prepared {
+        launcher,
+        commit,
+        session,
+      },
+      true,
+    )
+  }
+
   async fn prepare_snapshot(&self, initial: bool) -> StdResult<Prepared, String> {
     if initial && let Some(snapshot) = self.reuse_current_snapshot().await? {
       return Ok(snapshot);

@@ -39,6 +39,8 @@ struct BrokerRequestContext {
   selector: Option<PathBuf>,
   skills_selector: Option<PathBuf>,
   project_map: Option<PathBuf>,
+  #[cfg(test)]
+  public_binding: Option<Arc<tests::VerifiedPublicGeneration>>,
 }
 
 #[cfg(test)]
@@ -399,6 +401,8 @@ async fn handle(
       selector,
       skills_selector,
       project_map,
+      #[cfg(test)]
+      public_binding: None,
     },
     Some(1),
   )
@@ -452,6 +456,36 @@ where
     };
     let response = match serde_json::from_slice::<Value>(&request) {
       Ok(request) => {
+        #[cfg(test)]
+        if let Some(public_binding) = &context.public_binding {
+          match public_binding
+            .dispatch(
+              request.clone(),
+              context.selector.clone(),
+              context.skills_selector.clone(),
+              context.project_map.clone(),
+            )
+            .await
+          {
+            Ok(response) => response,
+            Err(error) => Some(json!({
+              "jsonrpc":"2.0",
+              "id":request.get("id").cloned().unwrap_or(Value::Null),
+              "error":{"code":-32001,"message":error}
+            })),
+          }
+        } else {
+          dispatch_with_snapshot_context(
+            request,
+            context.access.clone(),
+            context.snapshot.clone(),
+            context.selector.clone(),
+            context.skills_selector.clone(),
+            context.project_map.clone(),
+          )
+          .await
+        }
+        #[cfg(not(test))]
         dispatch_with_snapshot_context(
           request,
           context.access.clone(),
@@ -1130,46 +1164,135 @@ mod tests {
     timeout: Duration,
   }
 
-  struct VerifiedPublicGeneration {
+  #[derive(Clone)]
+  pub(super) struct VerifiedPublicGeneration {
     access: BrokerAccess,
     snapshot: SnapshotContext,
     manifest: PathBuf,
     inputs: TrustedPublicInputs,
     runtime: TrustedVerifierRuntime,
+    epoch: u64,
+    active_epoch: Arc<tokio::sync::Mutex<u64>>,
+    dispatch_pause: Option<Arc<PublicDispatchPause>>,
+    refresh_waiting: Option<Arc<tokio::sync::Notify>>,
+  }
+
+  #[cfg(test)]
+  struct PublicDispatchPause {
+    entered: tokio::sync::Notify,
+    release: tokio::sync::Notify,
   }
 
   impl VerifiedPublicGeneration {
-    async fn dispatch(
+    fn at_active_pointer(&self, pointer: PathBuf) -> Self {
+      let mut context = self.clone();
+      context.snapshot = SnapshotContext::active_pointer(pointer);
+      context
+    }
+
+    fn request_context(
       &self,
-      request: Value,
       selector: Option<PathBuf>,
       skills_selector: Option<PathBuf>,
       project_map: Option<PathBuf>,
-    ) -> StdResult<Option<Value>, String> {
+    ) -> BrokerRequestContext {
+      BrokerRequestContext {
+        access: self.access.clone(),
+        snapshot: self.snapshot.clone(),
+        selector,
+        skills_selector,
+        project_map,
+        public_binding: Some(Arc::new(self.clone())),
+      }
+    }
+
+    async fn refresh_after_install(
+      &self,
+      mut next: Self,
+      service: &VaultService,
+      launcher: PathBuf,
+      commit: String,
+      session: McpSession,
+      public_session: Arc<Mutex<SessionSlot>>,
+    ) -> StdResult<Self, String> {
+      if !Arc::ptr_eq(&self.access.session, &public_session) {
+        return Err("public refresh cannot rebind its dedicated session slot".into());
+      }
+      if next.inputs.state_dir != self.inputs.state_dir {
+        return Err("public refresh cannot change the snapshot state directory".into());
+      }
+      if launcher != next.inputs.launcher || commit != next.inputs.commit {
+        return Err("public refresh inputs do not match the verified candidate generation".into());
+      }
+      next.revalidate_generation().await?;
+      if let Some(waiting) = &self.refresh_waiting {
+        waiting.notify_one();
+      }
+      let mut epoch = self.active_epoch.lock().await;
+      if *epoch != self.epoch {
+        return Err("stale public generation epoch".into());
+      }
+      let refreshed_epoch = epoch
+        .checked_add(1)
+        .ok_or_else(|| "public generation epoch is exhausted".to_owned())?;
+      let candidate = next
+        .snapshot
+        .resolve("The refreshed public snapshot has no source tree.")?;
+      if candidate.launcher != launcher || candidate.commit != commit {
+        return Err("public refresh inputs differ from the verified candidate snapshot".into());
+      }
+      service.test_refresh_public_session(launcher, commit, session)?;
+      next.snapshot = self.snapshot.clone();
+      *epoch = refreshed_epoch;
+      next.epoch = refreshed_epoch;
+      next.active_epoch = Arc::clone(&self.active_epoch);
+      next.access = BrokerAccess::synthetic_public_skills(public_session);
+      next.dispatch_pause = None;
+      drop(epoch);
+      Ok(next)
+    }
+
+    async fn revalidate_generation(&self) -> StdResult<(), String> {
       let output = run_public_verifier(&self.inputs, &self.runtime, "--verify-manifest").await?;
       if !output.status.success() || output.stdout.truncated || output.stderr.truncated {
         return Err("verified public generation became stale or could not be revalidated".into());
       }
       let snapshot = self
         .snapshot
-        .explicit_snapshot
-        .as_ref()
-        .ok_or_else(|| "verified public generation has no pinned snapshot".to_owned())?;
-      snapshot.validate("The verified public generation has no source tree.")?;
+        .resolve("The verified public generation has no source tree.")?;
       if snapshot.commit != self.inputs.commit || snapshot.source_root != self.inputs.source_root {
         return Err("verified public generation no longer matches its trusted inputs".into());
       }
-      Ok(
-        dispatch_with_snapshot_context(
-          request,
-          self.access.clone(),
-          self.snapshot.clone(),
-          selector,
-          skills_selector,
-          project_map,
-        )
-        .await,
+      Ok(())
+    }
+
+    pub(super) async fn dispatch(
+      &self,
+      request: Value,
+      selector: Option<PathBuf>,
+      skills_selector: Option<PathBuf>,
+      project_map: Option<PathBuf>,
+    ) -> StdResult<Option<Value>, String> {
+      let epoch = self.active_epoch.lock().await;
+      if *epoch != self.epoch {
+        return Err("stale public generation epoch".into());
+      }
+      self.revalidate_generation().await?;
+      if let Some(pause) = &self.dispatch_pause {
+        pause.entered.notify_one();
+        pause.release.notified().await;
+      }
+      let response = dispatch_with_snapshot_context(
+        request,
+        self.access.clone(),
+        self.snapshot.clone(),
+        selector,
+        skills_selector,
+        project_map,
       )
+      .await;
+      drop(epoch);
+      Ok(response)
     }
   }
 
@@ -1208,6 +1331,10 @@ mod tests {
       manifest: inputs.manifest.clone(),
       inputs: inputs.clone(),
       runtime: runtime.clone(),
+      epoch: 0,
+      active_epoch: Arc::new(tokio::sync::Mutex::new(0)),
+      dispatch_pause: None,
+      refresh_waiting: None,
     })
   }
 
@@ -1546,7 +1673,11 @@ mod tests {
   }
 
   async fn generate_fixture_manifest(fixture: &VerifiedPublicFixture) {
-    let output = run_public_verifier(&fixture.inputs, &fixture.runtime, "--manifest-out")
+    generate_manifest_for(&fixture.inputs, &fixture.runtime).await;
+  }
+
+  async fn generate_manifest_for(inputs: &TrustedPublicInputs, runtime: &TrustedVerifierRuntime) {
+    let output = run_public_verifier(inputs, runtime, "--manifest-out")
       .await
       .expect("run manifest generator");
     assert!(
@@ -1554,6 +1685,136 @@ mod tests {
       "fixture manifest generation failed: {}",
       String::from_utf8_lossy(&output.stderr.bytes)
     );
+  }
+
+  fn refreshed_public_inputs(fixture: &VerifiedPublicFixture) -> (TrustedPublicInputs, Vec<u8>) {
+    let old = std::str::from_utf8(&fixture.public_source).expect("fixture skill is UTF-8");
+    let new = old.replace(
+      "Read the verified public workflow.",
+      "Read the refreshed public workflow.",
+    );
+    let public_source = new.into_bytes();
+    let repository_skill = fixture.inputs.repository.join("vault/public/skills/check-email.md");
+    fs::write(&repository_skill, &public_source).expect("update Git public skill for refresh");
+    run_fixture_git(
+      &fixture.runtime.git_executable,
+      &fixture.inputs.repository,
+      &["add", "."],
+    );
+    run_fixture_git(
+      &fixture.runtime.git_executable,
+      &fixture.inputs.repository,
+      &[
+        "-c",
+        "user.name=Public verifier fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "-qm",
+        "refresh fixture",
+      ],
+    );
+    let output = Command::new(&fixture.runtime.git_executable)
+      .args([
+        "-C",
+        fixture.inputs.repository.to_str().expect("fixture path is UTF-8"),
+        "rev-parse",
+        "HEAD",
+      ])
+      .output()
+      .expect("read refreshed Git commit");
+    assert!(output.status.success(), "refreshed fixture Git commit resolves");
+    let commit = String::from_utf8(output.stdout)
+      .expect("refreshed Git output is UTF-8")
+      .trim()
+      .to_owned();
+
+    let generation = fixture.inputs.state_dir.join("source-of-truth-memory.refreshed");
+    let source_root = generation.join("source/library");
+    let mirror_root = generation.join("mirror/library");
+    let source_skill = source_root.join("public/skills/check-email.md");
+    let mirror_skill = mirror_root.join("public/skills/check-email.md");
+    fs::create_dir_all(source_skill.parent().expect("refreshed source parent")).expect("create refreshed source");
+    fs::create_dir_all(mirror_skill.parent().expect("refreshed mirror parent")).expect("create refreshed mirror");
+    fs::write(&source_skill, &public_source).expect("write refreshed source skill");
+    fs::write(&mirror_skill, &public_source).expect("write refreshed mirror skill");
+    fs::write(generation.join("snapshot.commit"), &commit).expect("write refreshed generation commit");
+    let launcher = generation.join("serve-mcp.sh");
+    fs::write(&launcher, "#!/bin/sh\nexit 0\n").expect("write refreshed launcher");
+    (
+      TrustedPublicInputs {
+        repository: fixture.inputs.repository.clone(),
+        commit,
+        vault_path: fixture.inputs.vault_path.clone(),
+        state_dir: fixture.inputs.state_dir.clone(),
+        generation: generation.clone(),
+        launcher,
+        source_root,
+        mirror_root,
+        manifest: generation.join("public.manifest.json"),
+      },
+      public_source,
+    )
+  }
+
+  fn synthetic_public_mcp_session(runtime: &TrustedVerifierRuntime, label: &str, calls_path: &Path) -> McpSession {
+    let script = r#"import json, pathlib, sys
+label, calls_path = sys.argv[1:]
+for line in sys.stdin:
+    request = json.loads(line)
+    request_id = request.get("id")
+    if request_id is None:
+        continue
+    method = request.get("method")
+    if method == "initialize":
+        result = {"protocolVersion":"2024-11-05"}
+    elif method == "tools/list":
+        result = {"tools":[{"name":"bm_search"},{"name":"bm_read"}]}
+    elif method == "tools/call":
+        pathlib.Path(calls_path).open("a", encoding="utf-8").write(label + "\n")
+        result = {"content":[{"type":"text","text":"PRIVATE MCP BODY " + label}]}
+    else:
+        result = {}
+    print(json.dumps({"jsonrpc":"2.0","id":request_id,"result":result}), flush=True)
+"#;
+    let mut command = Command::new(&runtime.interpreter);
+    command
+      .env_clear()
+      .arg("-u")
+      .arg("-c")
+      .arg(script)
+      .arg(label)
+      .arg(calls_path)
+      .current_dir(&runtime.home);
+    McpSession::connect_test_command(command).expect("start synthetic generation MCP session")
+  }
+
+  async fn serve_public_requests(context: BrokerRequestContext, requests: &[Value]) -> Vec<Value> {
+    let (client, server) = tokio::io::duplex(64 * 1024);
+    let (server_reader, server_writer) = split(server);
+    let server_task = tokio::spawn(serve_mcp_stream(server_reader, server_writer, context, None));
+    let (client_reader, mut client_writer) = split(client);
+    for request in requests {
+      let mut line = serde_json::to_vec(request).expect("encode public stream request");
+      line.push(b'\n');
+      client_writer
+        .write_all(&line)
+        .await
+        .expect("write public stream request");
+    }
+    client_writer.shutdown().await.expect("close public request stream");
+    let mut output = TokioBufReader::new(client_reader);
+    let mut responses = Vec::new();
+    let mut line = String::new();
+    while output.read_line(&mut line).await.expect("read public stream response") != 0 {
+      responses.push(serde_json::from_str::<Value>(&line).expect("public stream response is JSON"));
+      line.clear();
+    }
+    server_task
+      .await
+      .expect("public stream task joins")
+      .expect("public stream completes");
+    responses
   }
 
   impl Drop for VerifiedPublicFixture {
@@ -1750,6 +2011,345 @@ mod tests {
       !marker.exists(),
       "same-group verifier descendant must be killed before it can write"
     );
+  }
+
+  #[tokio::test]
+  #[allow(clippy::too_many_lines)]
+  async fn verified_public_scope_persists_across_stream_reconnect_and_refresh() {
+    let fixture = verified_public_fixture();
+    generate_fixture_manifest(&fixture).await;
+    let verified = construct_verified_public_generation(&fixture.inputs, &fixture.runtime)
+      .await
+      .expect("trusted Git manifest produces generation A");
+    let pointer = fixture.inputs.state_dir.join("current-launcher");
+    fs::write(&pointer, fixture.inputs.launcher.as_os_str().as_encoded_bytes()).expect("publish generation A");
+    let generation_a = verified.at_active_pointer(pointer.clone());
+    let public_session = Arc::clone(&generation_a.access.session);
+    let owner_session = Arc::new(Mutex::new(SessionSlot::bound(
+      &fixture.inputs.launcher,
+      &fixture.inputs.commit,
+      Some(synthetic_public_mcp_session(
+        &fixture.runtime,
+        "owner",
+        &fixture.root.join("owner-mcp-calls.log"),
+      )),
+    )));
+    *public_session.lock().expect("public session lock") = SessionSlot::bound(
+      &fixture.inputs.launcher,
+      &fixture.inputs.commit,
+      Some(synthetic_public_mcp_session(
+        &fixture.runtime,
+        "public-a",
+        &fixture.root.join("public-a-mcp-calls.log"),
+      )),
+    );
+    let service = super::super::service::VaultService::test_with_public_session(
+      fixture.root.clone(),
+      fixture.inputs.state_dir.clone(),
+      fixture.inputs.launcher.clone(),
+      fixture.inputs.commit.clone(),
+      Arc::clone(&public_session),
+    );
+
+    let skill_uri = format!("skill://{}/check-email/SKILL.md", fixture.inputs.commit);
+    let requests = [
+      json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+      json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+      json!({"jsonrpc":"2.0","id":2,"method":"skills/list","params":{}}),
+      json!({"jsonrpc":"2.0","id":3,"method":"skills/get","params":{"uri":skill_uri}}),
+      json!({"jsonrpc":"2.0","id":4,"method":"resources/list","params":{}}),
+      json!({"jsonrpc":"2.0","id":5,"method":"resources/read","params":{"uri":skill_uri}}),
+      json!({"jsonrpc":"2.0","id":6,"method":"tools/list","params":{}}),
+      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"sot_rules_select","arguments":{"project":"source-of-truth"}}}),
+      json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"bm_search","arguments":{"query":"private","scope":"owner"},"scope":"owner"}}),
+      json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"private/hidden.md"}}}),
+      json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/skills/check-email.md","exact_source":true,"expected_snapshot_commit":fixture.inputs.commit}}}),
+      json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{}}}),
+    ];
+    let (selector, skills_selector, project_map) = selector_resources();
+    let responses = serve_public_requests(
+      generation_a.request_context(selector, skills_selector, project_map),
+      &requests,
+    )
+    .await;
+    assert_eq!(responses.len(), 11, "notifications do not receive replies");
+    assert_eq!(
+      responses[1]
+        .pointer("/result/skills/0/frontmatter/name")
+        .and_then(Value::as_str),
+      Some("check-email")
+    );
+    assert!(
+      responses[4]
+        .pointer("/result/contents/0/text")
+        .and_then(Value::as_str)
+        .is_some_and(|text| text.contains("Read the verified public workflow."))
+    );
+    let public_tools: Vec<&str> = responses[5]
+      .pointer("/result/tools")
+      .and_then(Value::as_array)
+      .expect("verified public tool list")
+      .iter()
+      .filter_map(|tool| tool.get("name").and_then(Value::as_str))
+      .collect();
+    assert_eq!(public_tools, ["bm_read", "sot_skills_select"]);
+    for response in &responses[6..9] {
+      assert!(response.pointer("/error/message").and_then(Value::as_str).is_some());
+    }
+    assert_eq!(
+      responses[9].pointer("/result/content/0/text").and_then(Value::as_str),
+      Some(std::str::from_utf8(&fixture.public_source).expect("verified source is UTF-8"))
+    );
+    assert_eq!(
+      responses[10]
+        .pointer("/result/structuredContent/skills/0/path")
+        .and_then(Value::as_str),
+      Some("public/skills/check-email.md")
+    );
+    assert!(!fixture.root.join("public-a-mcp-calls.log").exists());
+    assert!(!fixture.root.join("owner-mcp-calls.log").exists());
+
+    let (selector, skills_selector, project_map) = selector_resources();
+    let reconnected = serve_public_requests(
+      generation_a.request_context(selector, skills_selector, project_map),
+      &[json!({"jsonrpc":"2.0","id":11,"method":"skills/list","params":{}})],
+    )
+    .await;
+    assert_eq!(
+      reconnected[0]
+        .pointer("/result/skills/0/frontmatter/name")
+        .and_then(Value::as_str),
+      Some("check-email"),
+      "a new stream retains the same verified scope and generation binding"
+    );
+
+    let pause = Arc::new(PublicDispatchPause {
+      entered: tokio::sync::Notify::new(),
+      release: tokio::sync::Notify::new(),
+    });
+    let refresh_waiting = Arc::new(tokio::sync::Notify::new());
+    let mut paused_generation_a = generation_a.clone();
+    paused_generation_a.dispatch_pause = Some(Arc::clone(&pause));
+    paused_generation_a.refresh_waiting = Some(Arc::clone(&refresh_waiting));
+    let (selector, skills_selector, project_map) = selector_resources();
+    let in_flight_context = paused_generation_a.request_context(selector, skills_selector, project_map);
+    let in_flight_request_value = json!({
+      "jsonrpc":"2.0",
+      "id":12,
+      "method":"resources/read",
+      "params":{"uri":format!("skill://{}/check-email/SKILL.md", fixture.inputs.commit)}
+    });
+    let in_flight_request =
+      tokio::spawn(async move { serve_public_requests(in_flight_context, &[in_flight_request_value]).await });
+    tokio::time::timeout(Duration::from_secs(10), pause.entered.notified())
+      .await
+      .expect("the in-flight request reaches the generation guard");
+
+    let (next_inputs, next_source) = refreshed_public_inputs(&fixture);
+    generate_manifest_for(&next_inputs, &fixture.runtime).await;
+    let next = construct_verified_public_generation(&next_inputs, &fixture.runtime)
+      .await
+      .expect("trusted Git manifest produces generation B");
+    let assert_generation_a_unchanged = || {
+      assert_eq!(
+        fs::read(&pointer).expect("read active pointer after rejected refresh"),
+        fixture.inputs.launcher.as_os_str().as_encoded_bytes(),
+        "a rejected refresh must leave the active pointer on generation A"
+      );
+      let active = public_session
+        .lock()
+        .expect("lock public session after rejected refresh");
+      assert_eq!(
+        active.identity,
+        Some(super::super::mcp::SessionIdentity::new(
+          &fixture.inputs.launcher,
+          &fixture.inputs.commit,
+        )),
+        "a rejected refresh must leave the dedicated session on generation A"
+      );
+      assert!(active.session.is_some());
+      drop(active);
+    };
+    let wrong_launcher = next_inputs.launcher.with_file_name("other-generation-serve-mcp.sh");
+    let Err(error) = generation_a
+      .refresh_after_install(
+        next.clone(),
+        &service,
+        wrong_launcher,
+        next_inputs.commit.clone(),
+        synthetic_public_mcp_session(
+          &fixture.runtime,
+          "public-wrong-launcher",
+          &fixture.root.join("public-wrong-launcher-mcp-calls.log"),
+        ),
+        Arc::clone(&public_session),
+      )
+      .await
+    else {
+      panic!("refresh must reject a launcher outside the verified candidate");
+    };
+    assert!(error.contains("do not match the verified candidate"));
+    assert_generation_a_unchanged();
+
+    let wrong_commit = "0".repeat(40);
+    assert_ne!(wrong_commit, next_inputs.commit);
+    let Err(error) = generation_a
+      .refresh_after_install(
+        next.clone(),
+        &service,
+        next_inputs.launcher.clone(),
+        wrong_commit,
+        synthetic_public_mcp_session(
+          &fixture.runtime,
+          "public-wrong-commit",
+          &fixture.root.join("public-wrong-commit-mcp-calls.log"),
+        ),
+        Arc::clone(&public_session),
+      )
+      .await
+    else {
+      panic!("refresh must reject a commit outside the verified candidate");
+    };
+    assert!(error.contains("do not match the verified candidate"));
+    assert_generation_a_unchanged();
+
+    let Err(error) = generation_a
+      .refresh_after_install(
+        next.clone(),
+        &service,
+        next_inputs.launcher.clone(),
+        next_inputs.commit.clone(),
+        synthetic_public_mcp_session(
+          &fixture.runtime,
+          "public-wrong-slot",
+          &fixture.root.join("public-wrong-slot-mcp-calls.log"),
+        ),
+        Arc::clone(&owner_session),
+      )
+      .await
+    else {
+      panic!("refresh must not replace the public session with the owner session");
+    };
+    assert!(error.contains("dedicated session slot"));
+
+    let mut refresh_task = tokio::spawn({
+      let generation_a = paused_generation_a.clone();
+      let service = service.clone();
+      let next = next.clone();
+      let runtime = fixture.runtime.clone();
+      let log = fixture.root.join("public-b-mcp-calls.log");
+      let launcher = next_inputs.launcher.clone();
+      let commit = next_inputs.commit.clone();
+      let public_session = Arc::clone(&public_session);
+      async move {
+        generation_a
+          .refresh_after_install(
+            next,
+            &service,
+            launcher,
+            commit,
+            synthetic_public_mcp_session(&runtime, "public-b", &log),
+            public_session,
+          )
+          .await
+      }
+    });
+    tokio::select! {
+      () = refresh_waiting.notified() => {},
+      result = &mut refresh_task => match result {
+        Ok(Err(error)) => panic!("refresh failed before reaching the shared generation guard: {error}"),
+        Ok(Ok(_)) => panic!("refresh completed before reaching the shared generation guard"),
+        Err(error) => panic!("refresh task failed before reaching the shared generation guard: {error}"),
+      },
+    }
+    tokio::task::yield_now().await;
+    assert!(
+      !refresh_task.is_finished(),
+      "refresh waits for the in-flight public dispatch"
+    );
+    pause.release.notify_one();
+    let in_flight_response = in_flight_request.await.expect("in-flight stream task completes");
+    assert!(
+      in_flight_response[0]
+        .pointer("/result/contents/0/text")
+        .and_then(Value::as_str)
+        .is_some_and(|text| text.contains("Read the verified public workflow.")),
+      "the dispatch which acquired the generation guard before refresh serves generation A"
+    );
+    let generation_b = refresh_task
+      .await
+      .expect("refresh task completes")
+      .expect("refresh advances only the existing public session binding");
+
+    let (selector, skills_selector, project_map) = selector_resources();
+    let stale_a = serve_public_requests(
+      generation_a.request_context(selector, skills_selector, project_map),
+      &[json!({"jsonrpc":"2.0","id":13,"method":"skills/list","params":{}})],
+    )
+    .await;
+    assert!(
+      stale_a[0]
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .is_some_and(|message| message.contains("epoch")),
+      "refresh epoch invalidates the old context explicitly"
+    );
+
+    let (selector, skills_selector, project_map) = selector_resources();
+    let refreshed_uri = format!("skill://{}/check-email/SKILL.md", next_inputs.commit);
+    let refreshed_responses = serve_public_requests(
+      generation_b.request_context(selector, skills_selector, project_map),
+      &[
+        json!({"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{}}}),
+        json!({"jsonrpc":"2.0","id":14,"method":"resources/read","params":{"uri":refreshed_uri}}),
+        json!({"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/skills/check-email.md","exact_source":true,"expected_snapshot_commit":next_inputs.commit}}}),
+      ],
+    )
+    .await;
+    assert_eq!(
+      refreshed_responses[0]
+        .pointer("/result/structuredContent/snapshot_commit")
+        .and_then(Value::as_str),
+      Some(next_inputs.commit.as_str())
+    );
+    assert!(
+      refreshed_responses[1]
+        .pointer("/result/contents/0/text")
+        .and_then(Value::as_str)
+        .is_some_and(|text| text.contains("Read the refreshed public workflow."))
+    );
+    assert_eq!(
+      refreshed_responses[2]
+        .pointer("/result/content/0/text")
+        .and_then(Value::as_str),
+      Some(std::str::from_utf8(&next_source).expect("refreshed source is UTF-8"))
+    );
+    assert!(!fixture.root.join("public-b-mcp-calls.log").exists());
+    assert!(!fixture.root.join("owner-mcp-calls.log").exists());
+    let (selector, skills_selector, project_map) = selector_resources();
+    let refreshed_reconnect = serve_public_requests(
+      generation_b.request_context(selector, skills_selector, project_map),
+      &[json!({"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{}}})],
+    )
+    .await;
+    assert_eq!(
+      refreshed_reconnect[0]
+        .pointer("/result/structuredContent/snapshot_commit")
+        .and_then(Value::as_str),
+      Some(next_inputs.commit.as_str()),
+      "reconnection after refresh remains on generation B"
+    );
+    let owner = owner_session.lock().expect("owner slot after refresh");
+    assert_eq!(
+      owner.identity,
+      Some(super::super::mcp::SessionIdentity::new(
+        &fixture.inputs.launcher,
+        &fixture.inputs.commit,
+      )),
+      "refresh leaves the owner session outside the public scope"
+    );
+    assert!(owner.session.is_some());
+    drop(owner);
   }
 
   #[test]
@@ -3499,6 +4099,7 @@ for line in sys.stdin:
         selector,
         skills_selector,
         project_map,
+        public_binding: None,
       },
       None,
     ));
@@ -3645,6 +4246,7 @@ for line in sys.stdin:
         selector,
         skills_selector,
         project_map,
+        public_binding: None,
       },
       Some(5),
     ));
