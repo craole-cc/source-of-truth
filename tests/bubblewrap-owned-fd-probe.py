@@ -353,11 +353,13 @@ def run_probe(bubblewrap: str) -> None:
                 selected_fd, selected_identity, unrelated_fd, unrelated_identity
             )
         finally:
-            if unrelated_fd >= 0:
-                os.close(unrelated_fd)
-                assert_closed(unrelated_fd)
-            os.close(selected_fd)
-            assert_closed(selected_fd)
+            try:
+                if unrelated_fd >= 0:
+                    os.close(unrelated_fd)
+                    assert_closed(unrelated_fd)
+            finally:
+                os.close(selected_fd)
+                assert_closed(selected_fd)
 
     print(
         "Bubblewrap descriptor handoff: selected directory identity verified in preexec_fn"
