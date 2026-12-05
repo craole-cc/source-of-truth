@@ -27,7 +27,46 @@ pub(super) struct SupervisorPipes {
 
 pub(super) struct SupervisorOwner {
   stop: SyncSender<()>,
-  complete: Receiver<StdResult<String, String>>,
+  complete: Receiver<SupervisorCleanupOutcome>,
+  cached_complete: Option<SupervisorCleanupOutcome>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) enum ReapStatus {
+  NoChild,
+  Reaped,
+  Unconfirmed,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct SupervisorCleanupOutcome {
+  pub(super) reap_status: ReapStatus,
+  pub(super) diagnostics: Option<String>,
+}
+
+impl SupervisorCleanupOutcome {
+  fn no_child(diagnostics: impl Into<Option<String>>) -> Self {
+    Self {
+      reap_status: ReapStatus::NoChild,
+      diagnostics: diagnostics.into(),
+    }
+  }
+
+  fn child(reaped: bool, diagnostics: impl Into<Option<String>>) -> Self {
+    Self {
+      reap_status: if reaped {
+        ReapStatus::Reaped
+      } else {
+        ReapStatus::Unconfirmed
+      },
+      diagnostics: diagnostics.into(),
+    }
+  }
+}
+
+pub(super) struct SupervisorStart {
+  pub(super) owner: SupervisorOwner,
+  pub(super) result: StdResult<SupervisorPipes, String>,
 }
 
 struct Handoff {
@@ -38,7 +77,24 @@ struct Handoff {
 
 impl SupervisorOwner {
   /// Spawns with a fixed argv and transfers the pipes only after the caller can adopt the process.
-  pub(super) fn start(inputs: SupervisorInputs, deadline: Instant) -> StdResult<(Self, SupervisorPipes), String> {
+  pub(super) fn start(inputs: SupervisorInputs, deadline: Instant) -> SupervisorStart {
+    let (stop_sender, stop_receiver) = sync_channel(1);
+    let (complete_sender, complete_receiver) = sync_channel(1);
+    let owner = Self {
+      stop: stop_sender,
+      complete: complete_receiver,
+      cached_complete: None,
+    };
+    macro_rules! fail {
+      ($error:expr) => {{
+        let error: String = $error;
+        let _ = complete_sender.send(SupervisorCleanupOutcome::no_child(Some(error.clone())));
+        SupervisorStart {
+          owner,
+          result: Err(error),
+        }
+      }};
+    }
     for (label, path) in [
       ("supervisor", &inputs.supervisor),
       ("unshare", &inputs.unshare),
@@ -47,51 +103,91 @@ impl SupervisorOwner {
       ("config", &inputs.config),
     ] {
       if !path.is_absolute() {
-        return Err(format!("public session {label} path must be absolute"));
+        return fail!(format!("public session {label} path must be absolute"));
       }
     }
     if Instant::now() >= deadline {
-      return Err("public supervisor start deadline elapsed".into());
+      return fail!("public supervisor start deadline elapsed".into());
     }
 
     let command = fixed_command(inputs);
     let (handoff_sender, handoff_receiver) = sync_channel(1);
-    let (stop_sender, stop_receiver) = sync_channel(1);
-    let (complete_sender, complete_receiver) = sync_channel(1);
     thread::spawn(move || {
       supervise_child(command, deadline, &handoff_sender, &stop_receiver, &complete_sender);
     });
 
     let remaining = deadline.saturating_duration_since(Instant::now());
-    let handoff = handoff_receiver
-      .recv_timeout(remaining)
-      .map_err(|_| "public supervisor spawn or adoption timed out".to_owned())??;
+    let handoff = match handoff_receiver.recv_timeout(remaining) {
+      Ok(Ok(handoff)) => handoff,
+      Ok(Err(error)) => {
+        return SupervisorStart {
+          owner,
+          result: Err(error),
+        };
+      }
+      Err(_) => {
+        owner.request_stop();
+        return SupervisorStart {
+          owner,
+          result: Err("public supervisor spawn or adoption timed out".into()),
+        };
+      }
+    };
     if Instant::now() >= deadline || handoff.adopted.send(()).is_err() {
-      return Err("public supervisor could not be adopted before the deadline".into());
+      owner.request_stop();
+      return SupervisorStart {
+        owner,
+        result: Err("public supervisor could not be adopted before the deadline".into()),
+      };
     }
-    handoff
+    if handoff
       .confirmed
       .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-      .map_err(|_| "public supervisor adoption was not confirmed before the deadline".to_owned())?;
-    if Instant::now() >= deadline {
-      return Err("public supervisor adoption confirmation arrived after the deadline".into());
+      .is_err()
+    {
+      owner.request_stop();
+      return SupervisorStart {
+        owner,
+        result: Err("public supervisor adoption was not confirmed before the deadline".into()),
+      };
     }
-    Ok((
-      Self {
-        stop: stop_sender,
-        complete: complete_receiver,
-      },
-      handoff.pipes,
-    ))
+    if Instant::now() >= deadline {
+      owner.request_stop();
+      return SupervisorStart {
+        owner,
+        result: Err("public supervisor adoption confirmation arrived after the deadline".into()),
+      };
+    }
+    SupervisorStart {
+      owner,
+      result: Ok(handoff.pipes),
+    }
   }
 
   /// Requests shutdown and waits only until the supplied deadline for the worker's reap signal.
-  pub(super) fn stop_before(self, deadline: Instant) -> StdResult<String, String> {
+  pub(super) fn stop_before(&mut self, deadline: Instant) -> StdResult<SupervisorCleanupOutcome, String> {
     self.request_stop();
-    self
+    if let Some(outcome) = self.cached_complete.as_ref() {
+      return Ok(outcome.clone());
+    }
+    match self
       .complete
       .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-      .map_err(|_| "public supervisor did not finish before teardown deadline".to_owned())?
+    {
+      Ok(outcome) => {
+        self.cached_complete = Some(outcome.clone());
+        Ok(outcome)
+      }
+      Err(RecvTimeoutError::Timeout) => Err("public supervisor did not finish before teardown deadline".into()),
+      Err(RecvTimeoutError::Disconnected) => {
+        let outcome = SupervisorCleanupOutcome::child(
+          false,
+          Some("supervisor owner worker disconnected before confirming reap".into()),
+        );
+        self.cached_complete = Some(outcome.clone());
+        Ok(outcome)
+      }
+    }
   }
 
   pub(super) fn request_stop(&self) {
@@ -137,45 +233,71 @@ fn supervise_child(
   deadline: Instant,
   handoff: &SyncSender<StdResult<Handoff, String>>,
   stop: &Receiver<()>,
-  complete: &SyncSender<StdResult<String, String>>,
+  complete: &SyncSender<SupervisorCleanupOutcome>,
 ) {
   if Instant::now() >= deadline {
-    let _ = handoff.send(Err("supervisor spawn deadline elapsed".into()));
+    let error = "supervisor spawn deadline elapsed".to_owned();
+    let _ = handoff.send(Err(error.clone()));
+    let _ = complete.send(SupervisorCleanupOutcome::no_child(Some(error)));
     return;
   }
   let mut child = match command.spawn() {
     Ok(child) => child,
     Err(error) => {
-      let _ = handoff.send(Err(format!("supervisor spawn failed: {error}")));
+      let error = format!("supervisor spawn failed: {error}");
+      let _ = handoff.send(Err(error.clone()));
+      let _ = complete.send(SupervisorCleanupOutcome::no_child(Some(error)));
       return;
     }
   };
   let Some(stderr) = child.stderr.take() else {
     let cleanup = terminate_and_reap(&mut child, None);
-    let _ = handoff.send(Err(startup_error("supervisor stderr pipe unavailable", cleanup)));
+    let error = startup_error("supervisor stderr pipe unavailable", &cleanup);
+    let _ = handoff.send(Err(error));
+    let _ = complete.send(cleanup_outcome(
+      cleanup,
+      Some("supervisor stderr pipe unavailable".into()),
+    ));
     return;
   };
   let Ok(flags) = fcntl_getfl(&stderr) else {
     let cleanup = close_stderr_and_reap(&mut child, stderr);
-    let _ = handoff.send(Err(startup_error("could not inspect supervisor stderr flags", cleanup)));
+    let error = startup_error("could not inspect supervisor stderr flags", &cleanup);
+    let _ = handoff.send(Err(error));
+    let _ = complete.send(cleanup_outcome(
+      cleanup,
+      Some("could not inspect supervisor stderr flags".into()),
+    ));
     return;
   };
   if fcntl_setfl(&stderr, flags | OFlags::NONBLOCK).is_err() {
     let cleanup = close_stderr_and_reap(&mut child, stderr);
-    let _ = handoff.send(Err(startup_error(
-      "could not enable bounded supervisor stderr drain",
+    let error = startup_error("could not enable bounded supervisor stderr drain", &cleanup);
+    let _ = handoff.send(Err(error));
+    let _ = complete.send(cleanup_outcome(
       cleanup,
-    )));
+      Some("could not enable bounded supervisor stderr drain".into()),
+    ));
     return;
   }
   let Some(stdin) = child.stdin.take() else {
     let cleanup = terminate_and_reap(&mut child, Some(stderr));
-    let _ = handoff.send(Err(startup_error("supervisor stdin pipe unavailable", cleanup)));
+    let error = startup_error("supervisor stdin pipe unavailable", &cleanup);
+    let _ = handoff.send(Err(error));
+    let _ = complete.send(cleanup_outcome(
+      cleanup,
+      Some("supervisor stdin pipe unavailable".into()),
+    ));
     return;
   };
   let Some(stdout) = child.stdout.take() else {
     let cleanup = terminate_and_reap(&mut child, Some(stderr));
-    let _ = handoff.send(Err(startup_error("supervisor stdout pipe unavailable", cleanup)));
+    let error = startup_error("supervisor stdout pipe unavailable", &cleanup);
+    let _ = handoff.send(Err(error));
+    let _ = complete.send(cleanup_outcome(
+      cleanup,
+      Some("supervisor stdout pipe unavailable".into()),
+    ));
     return;
   };
   let (adopted_sender, adopted_receiver) = sync_channel(1);
@@ -188,8 +310,11 @@ fn supervise_child(
     }))
     .is_err()
   {
-    let _ = terminate_and_reap(&mut child, Some(stderr));
-    let _ = complete.send(Err("supervisor handoff receiver was dropped".into()));
+    let cleanup = terminate_and_reap(&mut child, Some(stderr));
+    let _ = complete.send(cleanup_outcome(
+      cleanup,
+      Some("supervisor handoff receiver was dropped".into()),
+    ));
     return;
   }
 
@@ -210,7 +335,7 @@ fn monitor_child(
   adopted_receiver: &Receiver<()>,
   confirmed: &SyncSender<()>,
   stop: &Receiver<()>,
-  complete: &SyncSender<StdResult<String, String>>,
+  complete: &SyncSender<SupervisorCleanupOutcome>,
   deadline: Instant,
 ) {
   let mut diagnostics = Vec::new();
@@ -219,15 +344,21 @@ fn monitor_child(
     match child.try_wait() {
       Ok(Some(status)) => {
         drain_stderr(&mut stderr, &mut diagnostics);
-        let _ = complete.send(Err(format!(
-          "supervisor exited before adoption: {status}: {}",
-          String::from_utf8_lossy(&diagnostics)
-        )));
+        let _ = complete.send(SupervisorCleanupOutcome::child(
+          true,
+          Some(format!(
+            "supervisor exited before adoption: {status}: {}",
+            String::from_utf8_lossy(&diagnostics)
+          )),
+        ));
         return;
       }
       Err(error) => {
         let cleanup = terminate_and_reap(&mut child, Some(stderr));
-        let _ = complete.send(Err(startup_error(&format!("supervisor wait failed: {error}"), cleanup)));
+        let _ = complete.send(cleanup_outcome(
+          cleanup,
+          Some(format!("supervisor wait failed: {error}")),
+        ));
         return;
       }
       Ok(None) => {}
@@ -242,7 +373,7 @@ fn monitor_child(
   if !adopted {
     let cleanup = terminate_with_diagnostics(&mut child, Some(stderr), &mut diagnostics);
     let message = format!("supervisor adoption failed: {}", String::from_utf8_lossy(&diagnostics));
-    let _ = complete.send(Err(startup_error(&message, cleanup)));
+    let _ = complete.send(cleanup_outcome(cleanup, Some(message)));
     return;
   }
 
@@ -251,15 +382,21 @@ fn monitor_child(
     match child.try_wait() {
       Ok(Some(status)) => {
         drain_stderr(&mut stderr, &mut diagnostics);
-        let _ = complete.send(Err(format!(
-          "supervisor exited unexpectedly: {status}: {}",
-          String::from_utf8_lossy(&diagnostics)
-        )));
+        let _ = complete.send(SupervisorCleanupOutcome::child(
+          true,
+          Some(format!(
+            "supervisor exited unexpectedly: {status}: {}",
+            String::from_utf8_lossy(&diagnostics)
+          )),
+        ));
         return;
       }
       Err(error) => {
         let cleanup = terminate_and_reap(&mut child, Some(stderr));
-        let _ = complete.send(Err(startup_error(&format!("supervisor wait failed: {error}"), cleanup)));
+        let _ = complete.send(cleanup_outcome(
+          cleanup,
+          Some(format!("supervisor wait failed: {error}")),
+        ));
         return;
       }
       Ok(None) => {}
@@ -271,14 +408,24 @@ fn monitor_child(
   }
   let result = terminate_with_diagnostics(&mut child, Some(stderr), &mut diagnostics);
   let text = String::from_utf8_lossy(&diagnostics).into_owned();
-  let result = match result {
-    Ok(()) => Ok(text),
-    Err(error) => Err(format!("{error}: {text}")),
-  };
-  let _ = complete.send(result);
+  let _ = complete.send(cleanup_outcome(result, (!text.is_empty()).then_some(text)));
 }
 
-fn startup_error(message: &str, cleanup: StdResult<(), String>) -> String {
+fn cleanup_outcome(cleanup: StdResult<(), String>, diagnostic: Option<String>) -> SupervisorCleanupOutcome {
+  let (reaped, diagnostic) = match cleanup {
+    Ok(()) => (true, diagnostic),
+    Err(error) => (
+      false,
+      Some(match diagnostic {
+        Some(diagnostic) => format!("{diagnostic}; cleanup failed: {error}"),
+        None => error,
+      }),
+    ),
+  };
+  SupervisorCleanupOutcome::child(reaped, diagnostic)
+}
+
+fn startup_error(message: &str, cleanup: &StdResult<(), String>) -> String {
   match cleanup {
     Ok(()) => message.to_owned(),
     Err(error) => format!("{message}; cleanup failed: {error}"),
@@ -375,8 +522,71 @@ mod tests {
 
   #[test]
   fn expired_deadline_does_not_spawn() {
-    let result = SupervisorOwner::start(inputs(PathBuf::from("/bin/true")), Instant::now());
-    assert!(result.is_err());
+    let start = SupervisorOwner::start(inputs(PathBuf::from("/bin/true")), Instant::now());
+    assert!(start.result.is_err());
+    let mut owner = start.owner;
+    assert_eq!(
+      owner
+        .stop_before(Instant::now() + Duration::from_secs(1))
+        .expect("completion")
+        .reap_status,
+      ReapStatus::NoChild
+    );
+  }
+
+  #[test]
+  fn invalid_configuration_preserves_completed_owner() {
+    let start = SupervisorOwner::start(
+      inputs(PathBuf::from("relative-python")),
+      Instant::now() + Duration::from_secs(1),
+    );
+    assert!(start.result.as_ref().is_err_and(|error| error.contains("absolute")));
+    let mut owner = start.owner;
+    assert_eq!(
+      owner
+        .stop_before(Instant::now() + Duration::from_secs(1))
+        .expect("completion")
+        .reap_status,
+      ReapStatus::NoChild
+    );
+  }
+
+  #[test]
+  fn teardown_timeout_keeps_owner_available_for_retry() {
+    let (stop, _stop_receiver) = sync_channel(1);
+    let (complete_sender, complete) = sync_channel(1);
+    let mut owner = SupervisorOwner {
+      stop,
+      complete,
+      cached_complete: None,
+    };
+    assert!(owner.stop_before(Instant::now()).is_err());
+    let outcome = SupervisorCleanupOutcome::child(true, Some("reaped".into()));
+    complete_sender.send(outcome.clone()).expect("send completion");
+    assert_eq!(
+      owner.stop_before(Instant::now() + Duration::from_secs(1)),
+      Ok(outcome.clone())
+    );
+    assert_eq!(owner.stop_before(Instant::now() + Duration::from_secs(1)), Ok(outcome));
+  }
+
+  #[test]
+  fn cleanup_failure_is_distinct_from_runtime_diagnostic() {
+    let (stop, _stop_receiver) = sync_channel(1);
+    let (complete_sender, complete) = sync_channel(1);
+    let mut owner = SupervisorOwner {
+      stop,
+      complete,
+      cached_complete: None,
+    };
+    let outcome = SupervisorCleanupOutcome::child(false, Some("server exited; wait failed".into()));
+    complete_sender.send(outcome.clone()).expect("send completion");
+    let result = owner
+      .stop_before(Instant::now() + Duration::from_secs(1))
+      .expect("completion");
+    assert_eq!(result.reap_status, ReapStatus::Unconfirmed);
+    assert_eq!(result.diagnostics.as_deref(), Some("server exited; wait failed"));
+    assert_eq!(owner.stop_before(Instant::now() + Duration::from_secs(1)), Ok(outcome));
   }
 
   #[test]
@@ -401,11 +611,12 @@ mod tests {
     }
     let _ = handoff.adopted.send(());
     assert!(handoff.confirmed.recv_timeout(Duration::from_secs(3)).is_err());
-    assert!(
+    assert_eq!(
       complete_rx
         .recv_timeout(Duration::from_secs(3))
         .expect("cleanup report")
-        .is_err()
+        .reap_status,
+      ReapStatus::Reaped
     );
   }
 
@@ -479,7 +690,7 @@ mod tests {
     create_dir(&base).expect("exclusively create fixture directory");
     let script = base.join("supervisor.py");
     write(&script, "import os, signal, sys\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\nos.write(1, b'ready\\n')\nwhile True: os.write(2, b'x' * 4096)\n").expect("write flooding fixture");
-    let (owner, mut pipes) = SupervisorOwner::start(
+    let start = SupervisorOwner::start(
       SupervisorInputs {
         supervisor: script,
         unshare: base.join("unshare"),
@@ -488,8 +699,9 @@ mod tests {
         config: base.join("config"),
       },
       Instant::now() + Duration::from_secs(5),
-    )
-    .expect("start flooding fixture");
+    );
+    let mut owner = start.owner;
+    let mut pipes = start.result.expect("start flooding fixture");
     let flags = fcntl_getfl(&pipes.stdout).expect("inspect stdout");
     fcntl_setfl(&pipes.stdout, flags | OFlags::NONBLOCK).expect("make stdout nonblocking");
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -548,7 +760,7 @@ mod tests {
     set_permissions(&unshare, Permissions::from_mode(0o700)).expect("make fake unshare executable");
     write(&config, "{}\n").expect("write config");
 
-    let (owner, mut pipes) = SupervisorOwner::start(
+    let start = SupervisorOwner::start(
       SupervisorInputs {
         supervisor,
         unshare,
@@ -557,8 +769,9 @@ mod tests {
         config,
       },
       Instant::now() + Duration::from_secs(10),
-    )
-    .expect("spawn actual supervisor and adopt its pipes");
+    );
+    let mut owner = start.owner;
+    let mut pipes = start.result.expect("spawn actual supervisor and adopt its pipes");
     pipes
       .stdin
       .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}\n")
@@ -594,7 +807,9 @@ mod tests {
       String::from_utf8_lossy(&response).contains("fixture"),
       "unexpected response: {response:?}; stop={stop:?}"
     );
-    assert!(stop.expect("supervisor shut down cleanly").contains("teardown marker"));
+    let stop = stop.expect("supervisor cleanup completion");
+    assert_eq!(stop.reap_status, ReapStatus::Reaped);
+    assert!(stop.diagnostics.expect("captured stderr").contains("teardown marker"));
     remove_dir_all(&base).expect("remove fixture directory");
   }
 
