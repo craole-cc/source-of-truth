@@ -1106,6 +1106,652 @@ mod tests {
     },
   };
 
+  const MAX_PUBLIC_VERIFIER_OUTPUT_BYTES: usize = 128 * 1024;
+
+  #[derive(Clone)]
+  struct TrustedPublicInputs {
+    repository: PathBuf,
+    commit: String,
+    vault_path: String,
+    state_dir: PathBuf,
+    generation: PathBuf,
+    launcher: PathBuf,
+    source_root: PathBuf,
+    mirror_root: PathBuf,
+    manifest: PathBuf,
+  }
+
+  #[derive(Clone)]
+  struct TrustedVerifierRuntime {
+    interpreter: PathBuf,
+    resource_root: PathBuf,
+    git_executable: PathBuf,
+    home: PathBuf,
+    timeout: Duration,
+  }
+
+  struct VerifiedPublicGeneration {
+    access: BrokerAccess,
+    snapshot: SnapshotContext,
+    manifest: PathBuf,
+    inputs: TrustedPublicInputs,
+    runtime: TrustedVerifierRuntime,
+  }
+
+  impl VerifiedPublicGeneration {
+    async fn dispatch(
+      &self,
+      request: Value,
+      selector: Option<PathBuf>,
+      skills_selector: Option<PathBuf>,
+      project_map: Option<PathBuf>,
+    ) -> StdResult<Option<Value>, String> {
+      let output = run_public_verifier(&self.inputs, &self.runtime, "--verify-manifest").await?;
+      if !output.status.success() || output.stdout.truncated || output.stderr.truncated {
+        return Err("verified public generation became stale or could not be revalidated".into());
+      }
+      let snapshot = self
+        .snapshot
+        .explicit_snapshot
+        .as_ref()
+        .ok_or_else(|| "verified public generation has no pinned snapshot".to_owned())?;
+      snapshot.validate("The verified public generation has no source tree.")?;
+      if snapshot.commit != self.inputs.commit || snapshot.source_root != self.inputs.source_root {
+        return Err("verified public generation no longer matches its trusted inputs".into());
+      }
+      Ok(
+        dispatch_with_snapshot_context(
+          request,
+          self.access.clone(),
+          self.snapshot.clone(),
+          selector,
+          skills_selector,
+          project_map,
+        )
+        .await,
+      )
+    }
+  }
+
+  struct CapturedVerifierOutput {
+    bytes: Vec<u8>,
+    truncated: bool,
+  }
+
+  async fn construct_verified_public_generation(
+    inputs: &TrustedPublicInputs,
+    runtime: &TrustedVerifierRuntime,
+  ) -> StdResult<VerifiedPublicGeneration, String> {
+    validate_verifier_inputs(inputs, runtime)?;
+    let output = run_public_verifier(inputs, runtime, "--verify-manifest").await?;
+    if !output.status.success() || output.stdout.truncated || output.stderr.truncated {
+      return Err(format!(
+        "public Git manifest verification failed: {}",
+        String::from_utf8_lossy(&output.stderr.bytes)
+      ));
+    }
+
+    let snapshot = ResolvedSnapshot::from_generation(
+      &inputs.state_dir,
+      &inputs.launcher,
+      "The verified public generation has no source tree.",
+    )?;
+    if snapshot.commit != inputs.commit || snapshot.source_root != inputs.source_root {
+      return Err("verified public generation does not match its trusted commit and source root".into());
+    }
+    Ok(VerifiedPublicGeneration {
+      access: BrokerAccess::synthetic_public_skills(Arc::new(Mutex::new(SessionSlot::empty()))),
+      snapshot: SnapshotContext {
+        launcher_pointer: None,
+        explicit_snapshot: Some(snapshot),
+      },
+      manifest: inputs.manifest.clone(),
+      inputs: inputs.clone(),
+      runtime: runtime.clone(),
+    })
+  }
+
+  fn validate_verifier_inputs(inputs: &TrustedPublicInputs, runtime: &TrustedVerifierRuntime) -> StdResult<(), String> {
+    for (label, path) in [
+      ("repository", inputs.repository.as_path()),
+      ("generation state", inputs.state_dir.as_path()),
+      ("generation", inputs.generation.as_path()),
+      ("launcher", inputs.launcher.as_path()),
+      ("public source", inputs.source_root.as_path()),
+      ("public mirror", inputs.mirror_root.as_path()),
+      ("manifest", inputs.manifest.as_path()),
+      ("interpreter", runtime.interpreter.as_path()),
+      ("trusted resource root", runtime.resource_root.as_path()),
+      ("Git executable", runtime.git_executable.as_path()),
+      ("runtime home", runtime.home.as_path()),
+    ] {
+      if !path.is_absolute() {
+        return Err(format!("trusted public {label} path must be absolute"));
+      }
+    }
+    if runtime.timeout.is_zero() || runtime.timeout > Duration::from_secs(30) {
+      return Err("trusted public verifier timeout must be between 0 and 30 seconds".into());
+    }
+    if fs::read_dir(&runtime.home)
+      .map_err(|error| format!("could not inspect isolated public verifier home: {error}"))?
+      .next()
+      .is_some()
+    {
+      return Err("trusted public verifier home must be empty".into());
+    }
+    for (label, path, directory) in [
+      ("repository", inputs.repository.as_path(), true),
+      ("generation state", inputs.state_dir.as_path(), true),
+      ("generation", inputs.generation.as_path(), true),
+      ("launcher", inputs.launcher.as_path(), false),
+      ("public source", inputs.source_root.as_path(), true),
+      ("public mirror", inputs.mirror_root.as_path(), true),
+      ("manifest", inputs.manifest.as_path(), false),
+      ("interpreter", runtime.interpreter.as_path(), false),
+      ("trusted resource root", runtime.resource_root.as_path(), true),
+      ("Git executable", runtime.git_executable.as_path(), false),
+      ("runtime home", runtime.home.as_path(), true),
+    ] {
+      let metadata =
+        fs::symlink_metadata(path).map_err(|error| format!("could not inspect trusted public {label}: {error}"))?;
+      if metadata.file_type().is_symlink() || (directory && !metadata.is_dir()) || (!directory && !metadata.is_file()) {
+        return Err(format!("trusted public {label} has an unsupported file type"));
+      }
+    }
+    if inputs.generation.parent() != Some(inputs.state_dir.as_path())
+      || inputs
+        .generation
+        .file_name()
+        .and_then(OsStr::to_str)
+        .is_none_or(|name| !name.starts_with("source-of-truth-memory."))
+      || inputs.launcher != inputs.generation.join("serve-mcp.sh")
+      || inputs.source_root != inputs.generation.join("source/library")
+      || inputs.mirror_root != inputs.generation.join("mirror/library")
+      || inputs.manifest != inputs.generation.join("public.manifest.json")
+    {
+      return Err(
+        "trusted public source, mirror, manifest, and launcher paths do not describe one explicit generation".into(),
+      );
+    }
+    if !runtime
+      .interpreter
+      .metadata()
+      .is_ok_and(|metadata| metadata.permissions().mode() & 0o111 != 0)
+      || !runtime
+        .git_executable
+        .metadata()
+        .is_ok_and(|metadata| metadata.permissions().mode() & 0o111 != 0)
+    {
+      return Err("trusted public interpreter and Git executable must be executable".into());
+    }
+    Ok(())
+  }
+
+  async fn run_public_verifier(
+    inputs: &TrustedPublicInputs,
+    runtime: &TrustedVerifierRuntime,
+    manifest_mode: &str,
+  ) -> StdResult<VerifierOutput, String> {
+    run_verifier_process(
+      inputs,
+      runtime,
+      manifest_mode,
+      &runtime.resource_root.join("build/verify-public-archive.py"),
+    )
+    .await
+  }
+
+  async fn run_verifier_process(
+    inputs: &TrustedPublicInputs,
+    runtime: &TrustedVerifierRuntime,
+    manifest_mode: &str,
+    verifier_script: &Path,
+  ) -> StdResult<VerifierOutput, String> {
+    if !matches!(manifest_mode, "--manifest-out" | "--verify-manifest") {
+      return Err("unsupported public manifest verifier mode".into());
+    }
+    if !verifier_script.is_absolute() {
+      return Err("trusted public verifier resource path must be absolute".into());
+    }
+    let verifier_metadata = fs::symlink_metadata(verifier_script)
+      .map_err(|error| format!("could not inspect trusted public verifier resource: {error}"))?;
+    if verifier_metadata.file_type().is_symlink() || !verifier_metadata.is_file() {
+      return Err("trusted public verifier resource must be a regular file".into());
+    }
+    let git_directory = runtime
+      .git_executable
+      .parent()
+      .ok_or_else(|| "trusted Git executable has no parent directory".to_owned())?;
+    let mut command = TokioCommand::new(&runtime.interpreter);
+    command
+      .env_clear()
+      .env("PATH", git_directory)
+      .env("HOME", &runtime.home)
+      .env("PYTHONDONTWRITEBYTECODE", "1")
+      .env("PYTHONNOUSERSITE", "1")
+      .current_dir(&inputs.repository)
+      .arg(verifier_script)
+      .arg(&inputs.repository)
+      .arg(&inputs.commit)
+      .arg(&inputs.vault_path)
+      .arg(&inputs.source_root)
+      .arg(&inputs.mirror_root)
+      .arg("--prepared-shape")
+      .arg(manifest_mode)
+      .arg(&inputs.manifest)
+      .arg("--timeout-seconds")
+      .arg(runtime.timeout.as_secs_f64().to_string())
+      .stdin(Stdio::null())
+      .stdout(Stdio::piped())
+      .stderr(Stdio::piped())
+      .kill_on_drop(true);
+    command.as_std_mut().process_group(0);
+    let mut child = command
+      .spawn()
+      .map_err(|error| format!("could not start trusted public verifier: {error}"))?;
+    let child_pid = child
+      .id()
+      .ok_or_else(|| "public verifier has no process ID".to_owned())?;
+    let stdout = child
+      .stdout
+      .take()
+      .ok_or_else(|| "public verifier stdout is unavailable".to_owned())?;
+    let stderr = child
+      .stderr
+      .take()
+      .ok_or_else(|| "public verifier stderr is unavailable".to_owned())?;
+    let mut stdout_task = tokio::spawn(capture_verifier_output(stdout));
+    let mut stderr_task = tokio::spawn(capture_verifier_output(stderr));
+    let deadline = Instant::now() + runtime.timeout;
+    let status = match tokio::time::timeout_at(deadline.into(), child.wait()).await {
+      Ok(Ok(status)) => status,
+      Ok(Err(error)) => {
+        terminate_verifier_group(child_pid, &mut child).await;
+        stdout_task.abort();
+        stderr_task.abort();
+        return Err(format!("could not wait for public verifier: {error}"));
+      }
+      Err(_) => {
+        terminate_verifier_group(child_pid, &mut child).await;
+        stdout_task.abort();
+        stderr_task.abort();
+        return Err("public verifier exceeded its process and pipe deadline".into());
+      }
+    };
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    let Ok(Ok(Ok(stdout))) = timeout(remaining, &mut stdout_task).await else {
+      terminate_verifier_group(child_pid, &mut child).await;
+      stdout_task.abort();
+      stderr_task.abort();
+      return Err("public verifier stdout did not close before its deadline".into());
+    };
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    let Ok(Ok(Ok(stderr))) = timeout(remaining, &mut stderr_task).await else {
+      terminate_verifier_group(child_pid, &mut child).await;
+      stderr_task.abort();
+      return Err("public verifier stderr did not close before its deadline".into());
+    };
+    Ok(VerifierOutput { status, stdout, stderr })
+  }
+
+  async fn capture_verifier_output<R: AsyncRead + Unpin>(mut reader: R) -> StdResult<CapturedVerifierOutput, String> {
+    let mut bytes = Vec::new();
+    let mut truncated = false;
+    let mut buffer = [0u8; 8_192];
+    loop {
+      let count = reader
+        .read(&mut buffer)
+        .await
+        .map_err(|error| format!("could not read public verifier output: {error}"))?;
+      if count == 0 {
+        break;
+      }
+      let remaining = MAX_PUBLIC_VERIFIER_OUTPUT_BYTES.saturating_sub(bytes.len());
+      let captured = count.min(remaining);
+      bytes.extend_from_slice(&buffer[..captured]);
+      truncated |= captured != count;
+    }
+    Ok(CapturedVerifierOutput { bytes, truncated })
+  }
+
+  async fn terminate_verifier_group(pid: u32, child: &mut TokioChild) {
+    if let Ok(pid) = i32::try_from(pid)
+      && let Some(pid) = rustix::process::Pid::from_raw(pid)
+    {
+      let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+    }
+    let _ = child.start_kill();
+    let _ = timeout(Duration::from_secs(1), child.wait()).await;
+  }
+
+  struct VerifierOutput {
+    status: ExitStatus,
+    stdout: CapturedVerifierOutput,
+    stderr: CapturedVerifierOutput,
+  }
+
+  struct VerifiedPublicFixture {
+    root: PathBuf,
+    inputs: TrustedPublicInputs,
+    runtime: TrustedVerifierRuntime,
+    public_source: Vec<u8>,
+  }
+
+  fn verified_public_fixture() -> VerifiedPublicFixture {
+    let root = temp_state_dir();
+    let repository = root.join("external repo");
+    fs::create_dir_all(&repository).expect("create external Git fixture");
+    let git = test_executable("git");
+    run_fixture_git(&git, &repository, &["init", "-q"]);
+    let vault_path = "vault";
+    let public_source_path = repository.join(vault_path).join("public/skills/check-email.md");
+    fs::create_dir_all(public_source_path.parent().expect("fixture public skill parent"))
+      .expect("create Git public skill directory");
+    let public_source = b"---\nid: skill-check-email\ntype: skill\ntitle: Check Email\ncreated: 2025-01-01\nmodified: 2025-01-01\nauthor: manual\nsource_tool: manual\nvisibility: public\nlifecycle: active\nstatus: active\ndescription: Read mail safely.\ntools: []\nagents: []\nsecrets: []\nversion: 1\n---\n\nRead the verified public workflow.\n".to_vec();
+    fs::write(&public_source_path, &public_source).expect("write Git public skill");
+    let private_path = repository.join(vault_path).join("private/hidden.md");
+    fs::create_dir_all(private_path.parent().expect("fixture private parent")).expect("create private path");
+    fs::write(private_path, b"private corpus fixture\n").expect("write private Git entry");
+    run_fixture_git(&git, &repository, &["add", "."]);
+    run_fixture_git(
+      &git,
+      &repository,
+      &[
+        "-c",
+        "user.name=Public verifier fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "-qm",
+        "fixture",
+      ],
+    );
+    let output = Command::new(&git)
+      .args([
+        "-C",
+        repository.to_str().expect("fixture path is UTF-8"),
+        "rev-parse",
+        "HEAD",
+      ])
+      .output()
+      .expect("read fixture commit");
+    assert!(output.status.success(), "fixture Git commit resolves");
+    let commit = String::from_utf8(output.stdout)
+      .expect("Git commit output is UTF-8")
+      .trim()
+      .to_owned();
+
+    let state_dir = root.join("state");
+    let generation = state_dir.join("source-of-truth-memory.verified");
+    let source_root = generation.join("source/library");
+    let mirror_root = generation.join("mirror/library");
+    let fixture_skill = source_root.join("public/skills/check-email.md");
+    let mirror_skill = mirror_root.join("public/skills/check-email.md");
+    fs::create_dir_all(fixture_skill.parent().expect("source skill parent")).expect("create source skill");
+    fs::create_dir_all(mirror_skill.parent().expect("mirror skill parent")).expect("create mirror skill");
+    fs::write(&fixture_skill, &public_source).expect("write pristine source skill");
+    fs::write(&mirror_skill, &public_source).expect("write prepared mirror skill");
+    fs::create_dir_all(&generation).expect("create public generation");
+    fs::write(generation.join("snapshot.commit"), &commit).expect("write generation commit marker");
+    let launcher = generation.join("serve-mcp.sh");
+    fs::write(&launcher, "#!/bin/sh\nexit 0\n").expect("write generation launcher");
+    let manifest = generation.join("public.manifest.json");
+    let runtime_home = root.join("runtime-home");
+    fs::create_dir_all(&runtime_home).expect("create isolated runtime home");
+    let runtime = TrustedVerifierRuntime {
+      interpreter: test_executable("python3"),
+      resource_root: repository_root(),
+      git_executable: git,
+      home: runtime_home,
+      timeout: Duration::from_secs(10),
+    };
+    VerifiedPublicFixture {
+      root,
+      inputs: TrustedPublicInputs {
+        repository,
+        commit,
+        vault_path: vault_path.to_owned(),
+        state_dir,
+        generation,
+        launcher,
+        source_root,
+        mirror_root,
+        manifest,
+      },
+      runtime,
+      public_source,
+    }
+  }
+
+  fn test_executable(name: &str) -> PathBuf {
+    env::split_paths(&env::var_os("PATH").expect("test PATH is set"))
+      .map(|directory| directory.join(name))
+      .find(|candidate| candidate.is_file())
+      .and_then(|candidate| candidate.canonicalize().ok())
+      .unwrap_or_else(|| panic!("test executable {name} is available"))
+  }
+
+  fn run_fixture_git(git: &Path, repository: &Path, arguments: &[&str]) {
+    let output = Command::new(git)
+      .arg("-C")
+      .arg(repository)
+      .args(arguments)
+      .output()
+      .expect("run explicit Git fixture command");
+    assert!(
+      output.status.success(),
+      "fixture Git command failed: {}",
+      String::from_utf8_lossy(&output.stderr)
+    );
+  }
+
+  async fn generate_fixture_manifest(fixture: &VerifiedPublicFixture) {
+    let output = run_public_verifier(&fixture.inputs, &fixture.runtime, "--manifest-out")
+      .await
+      .expect("run manifest generator");
+    assert!(
+      output.status.success(),
+      "fixture manifest generation failed: {}",
+      String::from_utf8_lossy(&output.stderr.bytes)
+    );
+  }
+
+  impl Drop for VerifiedPublicFixture {
+    fn drop(&mut self) {
+      let _ = fs::remove_dir_all(&self.root);
+    }
+  }
+
+  async fn exercise_verified_public_skill_routes(fixture: &VerifiedPublicFixture, verified: &VerifiedPublicGeneration) {
+    let (selector, skills_selector, project_map) = selector_resources();
+    let selected = verified
+      .dispatch(
+        json!({
+          "jsonrpc":"2.0",
+          "id":1,
+          "method":"tools/call",
+          "params":{"name":"sot_skills_select","arguments":{}}
+        }),
+        selector.clone(),
+        skills_selector.clone(),
+        project_map.clone(),
+      )
+      .await
+      .expect("public selection revalidates and returns a response")
+      .expect("public selection returns a response");
+    assert_eq!(
+      selected
+        .pointer("/result/structuredContent/skills/0/path")
+        .and_then(Value::as_str),
+      Some("public/skills/check-email.md")
+    );
+    let exact = verified
+      .dispatch(
+        json!({
+          "jsonrpc":"2.0",
+          "id":2,
+          "method":"tools/call",
+          "params":{"name":"bm_read","arguments":{
+            "identifier":"public/skills/check-email.md",
+            "exact_source":true,
+            "expected_snapshot_commit":fixture.inputs.commit
+          }}
+        }),
+        selector.clone(),
+        skills_selector.clone(),
+        project_map.clone(),
+      )
+      .await
+      .expect("public exact read revalidates and returns a response")
+      .expect("public exact read returns a response");
+    assert_eq!(
+      exact.pointer("/result/content/0/text").and_then(Value::as_str),
+      Some(std::str::from_utf8(&fixture.public_source).expect("fixture source is UTF-8"))
+    );
+    assert_eq!(
+      exact
+        .pointer("/result/structuredContent/snapshot_commit")
+        .and_then(Value::as_str),
+      Some(fixture.inputs.commit.as_str())
+    );
+    fs::write(&fixture.inputs.manifest, b"tampered after construction").expect("tamper manifest after public binding");
+    let stale = verified
+      .dispatch(
+        json!({
+          "jsonrpc":"2.0",
+          "id":3,
+          "method":"tools/call",
+          "params":{"name":"bm_read","arguments":{
+            "identifier":"public/skills/check-email.md",
+            "exact_source":true,
+            "expected_snapshot_commit":fixture.inputs.commit
+          }}
+        }),
+        selector,
+        skills_selector,
+        project_map,
+      )
+      .await
+      .expect_err("tampering after construction must fail before dispatch");
+    assert!(stale.contains("revalidated"), "unexpected stale binding error: {stale}");
+  }
+
+  #[tokio::test]
+  async fn verified_public_generation_binds_git_manifest_and_a_dedicated_session() {
+    let fixture = verified_public_fixture();
+    generate_fixture_manifest(&fixture).await;
+    let verified = construct_verified_public_generation(&fixture.inputs, &fixture.runtime)
+      .await
+      .expect("trusted Git manifest produces a verified public generation");
+    assert_eq!(verified.manifest, fixture.inputs.manifest);
+    assert!(
+      verified.snapshot.launcher_pointer.is_none(),
+      "verified generation does not use an owner pointer"
+    );
+    let snapshot = verified
+      .snapshot
+      .explicit_snapshot
+      .as_ref()
+      .expect("verified public generation carries an explicit snapshot");
+    assert_eq!(snapshot.commit, fixture.inputs.commit);
+    assert_eq!(snapshot.source_root, fixture.inputs.source_root);
+
+    let owner_session = Arc::new(Mutex::new(SessionSlot::empty()));
+    assert!(
+      !Arc::ptr_eq(&owner_session, &verified.access.session),
+      "public construction creates its own session slot"
+    );
+    exercise_verified_public_skill_routes(&fixture, &verified).await;
+    assert!(
+      owner_session.lock().expect("owner session lock").session.is_none()
+        && verified
+          .access
+          .session
+          .lock()
+          .expect("public session lock")
+          .session
+          .is_none(),
+      "public exact operations do not connect through or populate either Basic Memory session"
+    );
+  }
+
+  #[tokio::test]
+  async fn verified_public_generation_rejects_missing_and_tampered_manifests_without_fallback() {
+    let fixture = verified_public_fixture();
+    generate_fixture_manifest(&fixture).await;
+    let original = fs::read(&fixture.inputs.manifest).expect("read generated manifest");
+    let mut tampered = original;
+    let byte = tampered
+      .iter_mut()
+      .rev()
+      .find(|byte| **byte != b'\n')
+      .expect("manifest has content");
+    *byte = if *byte == b'0' { b'1' } else { b'0' };
+    fs::write(&fixture.inputs.manifest, tampered).expect("tamper generated manifest");
+    let owner_session = Arc::new(Mutex::new(SessionSlot::empty()));
+    let Err(error) = construct_verified_public_generation(&fixture.inputs, &fixture.runtime).await else {
+      panic!("tampered manifest must prevent public construction");
+    };
+    assert!(error.contains("manifest"), "unexpected manifest failure: {error}");
+    assert!(owner_session.lock().expect("owner session lock").session.is_none());
+
+    let mut mismatched_mirror = fixture.inputs.clone();
+    mismatched_mirror.mirror_root = fixture.inputs.source_root.clone();
+    let Err(error) = construct_verified_public_generation(&mismatched_mirror, &fixture.runtime).await else {
+      panic!("mirror outside the named generation must prevent public construction");
+    };
+    assert!(error.contains("one explicit generation"));
+    let mut mismatched_manifest = fixture.inputs.clone();
+    mismatched_manifest.manifest = fixture.inputs.launcher.clone();
+    let Err(error) = construct_verified_public_generation(&mismatched_manifest, &fixture.runtime).await else {
+      panic!("manifest outside the named generation must prevent public construction");
+    };
+    assert!(error.contains("one explicit generation"));
+
+    fs::write(&fixture.inputs.manifest, b"{}").expect("restore non-authoritative manifest placeholder");
+    fs::remove_file(&fixture.inputs.manifest).expect("remove manifest");
+    let Err(error) = construct_verified_public_generation(&fixture.inputs, &fixture.runtime).await else {
+      panic!("missing manifest must prevent public construction");
+    };
+    assert!(
+      error.contains("manifest"),
+      "unexpected missing-manifest failure: {error}"
+    );
+    assert!(owner_session.lock().expect("owner session lock").session.is_none());
+  }
+
+  #[tokio::test]
+  async fn verified_public_generation_timeout_kills_verifier_descendants_holding_pipes() {
+    let mut fixture = verified_public_fixture();
+    generate_fixture_manifest(&fixture).await;
+    let slow_verifier = fixture.root.join("slow-verifier.py");
+    let marker = slow_verifier.with_extension("marker");
+    fs::write(
+      &slow_verifier,
+      "import pathlib, subprocess, sys, time\n".to_owned()
+        + "marker = pathlib.Path(__file__).with_suffix('.marker')\n"
+        + "code = \"import pathlib,sys,time;time.sleep(0.7);pathlib.Path(sys.argv[1]).write_text('late')\"\n"
+        + "subprocess.Popen([sys.executable, '-c', code, str(marker)])\n",
+    )
+    .expect("write trusted timeout verifier fixture");
+    fixture.runtime.timeout = Duration::from_millis(200);
+    let started = Instant::now();
+    let Err(error) = run_verifier_process(&fixture.inputs, &fixture.runtime, "--verify-manifest", &slow_verifier).await
+    else {
+      panic!("hanging verifier runner must time out");
+    };
+    assert!(error.contains("deadline"), "unexpected timeout failure: {error}");
+    assert!(
+      started.elapsed() < Duration::from_secs(3),
+      "verifier timeout exceeded its process bound"
+    );
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(
+      !marker.exists(),
+      "same-group verifier descendant must be killed before it can write"
+    );
+  }
+
   #[test]
   fn read_tools_are_pinned_to_the_prepared_project() {
     for name in ["bm_search", "bm_read"] {
