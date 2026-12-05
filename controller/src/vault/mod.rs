@@ -10,6 +10,9 @@ mod broker;
 mod connect;
 mod mcp;
 mod public_generation;
+#[cfg(target_os = "linux")]
+#[allow(dead_code)]
+mod public_session_owner;
 mod rules;
 mod service;
 pub mod setup;

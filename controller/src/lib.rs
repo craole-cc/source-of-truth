@@ -26,7 +26,6 @@ pub mod __internal {
     pub(crate) use std::{
       env::split_paths,
       fs::create_dir,
-      sync::mpsc::sync_channel,
     };
     #[cfg(test)]
     pub(crate) use std::{
@@ -131,6 +130,7 @@ pub mod __internal {
           WaitId,
           WaitIdOptions,
           geteuid,
+          kill_process,
           kill_process_group,
           waitid,
         },
@@ -261,6 +261,7 @@ pub mod __internal {
         },
         process::{
           Child as ProcessChild,
+          ChildStderr as ProcessChildStderr,
           ChildStdin as ProcessChildStdin,
           ChildStdout as ProcessChildStdout,
           Command,
@@ -273,6 +274,12 @@ pub mod __internal {
         sync::{
           Arc,
           Mutex,
+          mpsc::{
+            Receiver,
+            RecvTimeoutError,
+            SyncSender,
+            sync_channel,
+          },
         },
         thread,
         time::{
