@@ -61,9 +61,80 @@ def check_descriptor_replacement_and_inheritance(root):
     print("PASS: descriptor reuse exposes the replacement; pass_fds inherits it and default exec closes it")
 
 
+def check_explicit_inheritance_preserves_parent_ownership(root):
+    selected = root / "descriptor-selected"
+    unrelated = root / "descriptor-unrelated"
+    selected.mkdir()
+    unrelated.mkdir()
+    (selected / "marker").write_text("selected-synthetic\n", encoding="utf-8")
+    (unrelated / "marker").write_text("unrelated-synthetic\n", encoding="utf-8")
+
+    selected_fd = os.open(selected, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    unrelated_fd = None
+    try:
+        unrelated_fd = os.open(unrelated, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        selected_identity = os.fstat(selected_fd)
+        unrelated_identity = os.fstat(unrelated_fd)
+        child = (
+            "import errno, os, sys\n"
+            "selected_fd, unrelated_fd = map(int, sys.argv[1:])\n"
+            "marker_fd = os.open('marker', os.O_RDONLY, dir_fd=selected_fd)\n"
+            "try:\n"
+            "    value = os.read(marker_fd, 128).decode()\n"
+            "finally:\n"
+            "    os.close(marker_fd)\n"
+            "if value != 'selected-synthetic\\n':\n"
+            "    sys.exit(1)\n"
+            "try:\n"
+            "    os.fstat(unrelated_fd)\n"
+            "except OSError as error:\n"
+            "    sys.exit(0 if error.errno == errno.EBADF else 2)\n"
+            "sys.exit(3)\n"
+        )
+        inherited = run(
+            [sys.executable, "-c", child, str(selected_fd), str(unrelated_fd)],
+            pass_fds=(selected_fd,),
+        )
+        if inherited.returncode:
+            raise RuntimeError("child did not inherit only the explicitly selected descriptor")
+        if os.fstat(selected_fd) != selected_identity or os.fstat(unrelated_fd) != unrelated_identity:
+            raise RuntimeError("parent descriptor ownership changed after a successful child launch")
+        if os.get_inheritable(selected_fd) or os.get_inheritable(unrelated_fd):
+            raise RuntimeError("pass_fds changed parent descriptor inheritance flags")
+
+        try:
+            subprocess.run(
+                [str(root / "missing-executable")],
+                pass_fds=(selected_fd,),
+                capture_output=True,
+                text=True,
+                timeout=20,
+                check=False,
+            )
+        except FileNotFoundError:
+            pass
+        else:
+            raise RuntimeError("missing executable unexpectedly launched")
+        if (
+            os.fstat(selected_fd) != selected_identity
+            or os.fstat(unrelated_fd) != unrelated_identity
+            or os.get_inheritable(selected_fd)
+            or os.get_inheritable(unrelated_fd)
+        ):
+            raise RuntimeError("parent descriptor ownership or close-on-exec state changed after launch failure")
+    finally:
+        if unrelated_fd is not None:
+            os.close(unrelated_fd)
+        os.close(selected_fd)
+
+    print("PASS: only the selected FD reaches the child; the parent retains both CLOEXEC FDs across success and failure")
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="sot-fd-synthetic-") as directory:
-        check_descriptor_replacement_and_inheritance(Path(directory))
+        root = Path(directory)
+        check_descriptor_replacement_and_inheritance(root)
+        check_explicit_inheritance_preserves_parent_ownership(root)
 
     bwrap = shutil.which("bwrap")
     shell = shutil.which("bash")
