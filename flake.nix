@@ -94,6 +94,10 @@
         pyprojectBuildSystems = inputs.pyproject-build-systems;
         inherit (inputs) uv2nix;
       };
+      fastEmbedModelCachePrototype = import ./build/fastembed-model-cache.nix {
+        lix = inputs.nixpkgs.lib;
+        inherit pkgs;
+      };
 
       packages =
         {
@@ -105,7 +109,10 @@
         }
         // (
           if pkgs.stdenv.isLinux
-          then {basic-memory-runtime-prototype = basicMemoryRuntimePrototype;}
+          then {
+            basic-memory-runtime-prototype = basicMemoryRuntimePrototype;
+            fastembed-model-cache-prototype = fastEmbedModelCachePrototype;
+          }
           else {}
         );
 
@@ -139,6 +146,22 @@
               ${basicMemoryRuntimePrototype}/bin/basic-memory --version > "$out"
               grep -F "1.0.0" "$out"
             '';
+          }
+          else {}
+        )
+        // (
+          if pkgs.stdenv.hostPlatform.system == "x86_64-linux"
+          then {
+            fastembed-offline-model-prototype =
+              pkgs.runCommand "fastembed-offline-model-prototype-check" {
+                nativeBuildInputs = [pkgs.bubblewrap pkgs.python3];
+              } ''
+                ${pkgs.python3}/bin/python3 ${./tests/fastembed-offline-model-probe.py} \
+                  --model-cache ${fastEmbedModelCachePrototype} \
+                  --runtime-python ${basicMemoryRuntimePrototype}/bin/python \
+                  --bubblewrap ${pkgs.bubblewrap}/bin/bwrap
+                touch "$out"
+              '';
           }
           else {}
         );
