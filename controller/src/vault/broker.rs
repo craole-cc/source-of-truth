@@ -43,26 +43,137 @@ struct BrokerRequestContext {
   public_binding: Option<Arc<tests::VerifiedPublicGeneration>>,
 }
 
-#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum BrokerPolicy {
   OwnerVault,
+  PublicOnly,
+  #[cfg(test)]
   SyntheticPublicSkills,
 }
 
 #[derive(Clone)]
 struct BrokerAccess {
-  #[cfg(test)]
   policy: BrokerPolicy,
   session: Arc<Mutex<SessionSlot>>,
+  public_generation: Option<Arc<tokio::sync::Mutex<PublicGenerationState>>>,
+  expected_epoch: u64,
+}
+
+#[derive(Clone)]
+struct PublicGenerationState {
+  archive: super::public_generation::VerifiedPublicArchive,
+  snapshot: SnapshotContext,
+  epoch: u64,
 }
 
 impl BrokerAccess {
   const fn owner_vault(session: Arc<Mutex<SessionSlot>>) -> Self {
     Self {
-      #[cfg(test)]
       policy: BrokerPolicy::OwnerVault,
       session,
+      public_generation: None,
+      expected_epoch: 0,
+    }
+  }
+
+  // This activation seam remains unrouted until the fixed public launcher and topology checks
+  // exist. Keeping it crate-internal prevents clients from supplying arbitrary sessions.
+  #[allow(dead_code)]
+  pub(super) fn public_only(
+    archive: super::public_generation::VerifiedPublicArchive,
+    snapshot: SnapshotContext,
+  ) -> StdResult<Self, String> {
+    if snapshot.launcher_pointer.is_some() {
+      return Err("public-only scope cannot use an active owner launcher pointer".into());
+    }
+    let resolved = snapshot
+      .explicit_snapshot
+      .as_ref()
+      .ok_or_else(|| "public-only scope requires an explicit verified snapshot".to_owned())?;
+    resolved.validate("The public snapshot has no source tree.")?;
+    if resolved.commit != archive.commit() || resolved.source_root != archive.source_root() {
+      return Err("public-only scope snapshot does not match its verified Git archive".into());
+    }
+    let mut dedicated_session = SessionSlot::empty();
+    dedicated_session.identity = Some(super::mcp::SessionIdentity::new(&resolved.launcher, &resolved.commit));
+    Ok(Self {
+      policy: BrokerPolicy::PublicOnly,
+      session: Arc::new(Mutex::new(dedicated_session)),
+      public_generation: Some(Arc::new(tokio::sync::Mutex::new(PublicGenerationState {
+        archive,
+        snapshot,
+        epoch: 0,
+      }))),
+      expected_epoch: 0,
+    })
+  }
+
+  #[allow(dead_code)]
+  pub(super) async fn refresh_public_only(
+    &self,
+    archive: super::public_generation::VerifiedPublicArchive,
+    snapshot: SnapshotContext,
+  ) -> StdResult<Self, String> {
+    if self.policy != BrokerPolicy::PublicOnly || snapshot.launcher_pointer.is_some() {
+      return Err("public refresh requires an existing explicit public-only scope".into());
+    }
+    let generation = self
+      .public_generation
+      .as_ref()
+      .ok_or_else(|| "public refresh has no generation binding".to_owned())?;
+    let mut active = generation.lock().await;
+    if active.epoch != self.expected_epoch {
+      return Err("stale public generation epoch".into());
+    }
+    archive
+      .revalidate()
+      .await
+      .map_err(|_| "candidate public generation could not be revalidated".to_owned())?;
+    let candidate = snapshot
+      .explicit_snapshot
+      .as_ref()
+      .ok_or_else(|| "public refresh requires an explicit candidate snapshot".to_owned())?;
+    candidate.validate("The refreshed public snapshot has no source tree.")?;
+    let current = active
+      .snapshot
+      .explicit_snapshot
+      .as_ref()
+      .ok_or_else(|| "active public generation has no explicit snapshot".to_owned())?;
+    if candidate.state_dir != current.state_dir
+      || candidate.commit != archive.commit()
+      || candidate.source_root != archive.source_root()
+    {
+      return Err("public refresh candidate does not match the dedicated state and verified archive".into());
+    }
+    let next_epoch = active
+      .epoch
+      .checked_add(1)
+      .ok_or_else(|| "public generation epoch is exhausted".to_owned())?;
+    let mut slot = self
+      .session
+      .lock()
+      .map_err(|_| "Public MCP session lock poisoned".to_owned())?;
+    // A refresh cannot inherit or accept a caller-provided MCP session. The fixed public
+    // launcher boundary is not available yet, so requests requiring MCP fail closed.
+    slot.session = None;
+    slot.identity = Some(super::mcp::SessionIdentity::new(&candidate.launcher, &candidate.commit));
+    drop(slot);
+    active.archive = archive;
+    active.snapshot = snapshot;
+    active.epoch = next_epoch;
+    drop(active);
+    Ok(Self {
+      expected_epoch: next_epoch,
+      ..self.clone()
+    })
+  }
+
+  const fn public_only_scope(&self) -> bool {
+    match self.policy {
+      BrokerPolicy::PublicOnly => true,
+      #[cfg(test)]
+      BrokerPolicy::SyntheticPublicSkills => true,
+      BrokerPolicy::OwnerVault => false,
     }
   }
 
@@ -71,50 +182,61 @@ impl BrokerAccess {
     Self {
       policy: BrokerPolicy::SyntheticPublicSkills,
       session,
+      public_generation: None,
+      expected_epoch: 0,
     }
   }
 
-  #[cfg(test)]
-  fn authorize_request(&self, method: &str, request: &Value) -> StdResult<(), String> {
+  fn authorize_request(&self, method: &str, request: &Value, bound_commit: Option<&str>) -> StdResult<(), String> {
     match self.policy {
       BrokerPolicy::OwnerVault => Ok(()),
-      BrokerPolicy::SyntheticPublicSkills => match method {
-        "initialize" | "ping" | "tools/list" | "skills/list" | "skills/get" | "resources/list" | "resources/read" => {
-          Ok(())
-        }
-        "tools/call" => {
-          let name = request
-            .pointer("/params/name")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-          let arguments = request.pointer("/params/arguments");
-          match name {
-            "sot_skills_select" => Ok(()),
-            "bm_read"
-              if arguments.and_then(|arguments| arguments.get("exact_source")) == Some(&Value::Bool(true))
-                && arguments
-                  .and_then(|arguments| arguments.get("identifier"))
-                  .and_then(Value::as_str)
-                  .is_some_and(is_public_skill_path)
-                && arguments
-                  .and_then(|arguments| arguments.get("expected_snapshot_commit"))
-                  .and_then(Value::as_str)
-                  .is_some() =>
-            {
-              Ok(())
-            }
-            _ => Err("This synthetic public-skill snapshot does not permit that request.".into()),
-          }
-        }
-        _ => Err("This synthetic public-skill snapshot does not permit that request.".into()),
-      },
+      BrokerPolicy::PublicOnly => Self::authorize_public_request(method, request, bound_commit, true),
+      #[cfg(test)]
+      BrokerPolicy::SyntheticPublicSkills => Self::authorize_public_request(method, request, bound_commit, false),
     }
   }
 
-  #[cfg(test)]
+  fn authorize_public_request(
+    method: &str,
+    request: &Value,
+    bound_commit: Option<&str>,
+    require_bound_commit: bool,
+  ) -> StdResult<(), String> {
+    match method {
+      "initialize" | "ping" | "tools/list" | "skills/list" | "skills/get" | "resources/list" | "resources/read" => {
+        Ok(())
+      }
+      "tools/call" => {
+        let name = request
+          .pointer("/params/name")
+          .and_then(Value::as_str)
+          .unwrap_or_default();
+        let arguments = request.pointer("/params/arguments");
+        match name {
+          "sot_skills_select" => Ok(()),
+          "bm_read"
+            if arguments.and_then(|arguments| arguments.get("exact_source")) == Some(&Value::Bool(true))
+              && arguments
+                .and_then(|arguments| arguments.get("identifier"))
+                .and_then(Value::as_str)
+                .is_some_and(is_public_skill_path)
+              && arguments
+                .and_then(|arguments| arguments.get("expected_snapshot_commit"))
+                .and_then(Value::as_str)
+                .is_some_and(|commit| !require_bound_commit || bound_commit.is_some_and(|bound| commit == bound)) =>
+          {
+            Ok(())
+          }
+          _ => Err("This synthetic public-skill snapshot does not permit that request.".into()),
+        }
+      }
+      _ => Err("This synthetic public-skill snapshot does not permit that request.".into()),
+    }
+  }
+
   fn tool_list(&self) -> Value {
     let mut tools = owner_tool_list();
-    if self.policy == BrokerPolicy::SyntheticPublicSkills {
+    if self.public_only_scope() {
       tools
         .as_array_mut()
         .expect("broker tools are stored in an array")
@@ -546,10 +668,86 @@ async fn dispatch_with_snapshot_context(
   skills_selector: Option<PathBuf>,
   project_map: Option<PathBuf>,
 ) -> Option<Value> {
+  if access.policy == BrokerPolicy::PublicOnly {
+    let _request_id = request.get("id")?;
+    let request_id = request.get("id").cloned();
+    let Some(generation) = access.public_generation.clone() else {
+      return request_id.map(|id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"public generation binding is unavailable"}}));
+    };
+    let generation = generation.lock().await;
+    if generation.epoch != access.expected_epoch {
+      return request_id
+        .map(|id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"stale public generation epoch"}}));
+    }
+    if generation.archive.revalidate().await.is_err() {
+      return request_id.map(|id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"verified public generation became stale or could not be revalidated"}}));
+    }
+    let Some(bound_snapshot) = generation.snapshot.explicit_snapshot.as_ref() else {
+      return request_id.map(|id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"public generation has no explicit snapshot"}}));
+    };
+    if bound_snapshot
+      .validate("The bound public snapshot has no source tree.")
+      .is_err()
+    {
+      return request_id.map(|id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"bound public snapshot is stale or invalid"}}));
+    }
+    let Some(request_snapshot) = snapshot.explicit_snapshot.as_ref() else {
+      return request_id.map(|id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"public requests require an explicit snapshot"}}));
+    };
+    if snapshot.launcher_pointer.is_some()
+      || request_snapshot.state_dir != bound_snapshot.state_dir
+      || request_snapshot.launcher != bound_snapshot.launcher
+      || request_snapshot.source_root != bound_snapshot.source_root
+      || request_snapshot.commit != bound_snapshot.commit
+    {
+      return request_id.map(|id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"request snapshot does not match the bound public generation"}}));
+    }
+    let response = dispatch_with_authorized_scope(
+      request,
+      access,
+      generation.snapshot.clone(),
+      Some(bound_snapshot.commit.as_str()),
+      selector,
+      skills_selector,
+      project_map,
+    )
+    .await;
+    // Keep the generation lock through the request so refresh cannot replace the binding
+    // between validation and dispatch.
+    drop(generation);
+    return response;
+  }
+  #[cfg(test)]
+  let synthetic_commit = snapshot
+    .explicit_snapshot
+    .as_ref()
+    .map(|snapshot| snapshot.commit.clone());
+  #[cfg(not(test))]
+  let synthetic_commit: Option<String> = None;
+  dispatch_with_authorized_scope(
+    request,
+    access,
+    snapshot,
+    synthetic_commit.as_deref(),
+    selector,
+    skills_selector,
+    project_map,
+  )
+  .await
+}
+
+async fn dispatch_with_authorized_scope(
+  request: Value,
+  access: BrokerAccess,
+  snapshot: SnapshotContext,
+  bound_commit: Option<&str>,
+  selector: Option<PathBuf>,
+  skills_selector: Option<PathBuf>,
+  project_map: Option<PathBuf>,
+) -> Option<Value> {
   let id = request.get("id")?.clone();
   let method = request.get("method").and_then(Value::as_str).unwrap_or_default();
-  #[cfg(test)]
-  if let Err(error) = access.authorize_request(method, &request) {
+  if let Err(error) = access.authorize_request(method, &request, bound_commit) {
     return Some(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32000,"message":error}}));
   }
   let result = match method {
@@ -572,10 +770,7 @@ async fn dispatch_with_snapshot_context(
       )
       .await
     }
-    #[cfg(test)]
     "tools/list" => Ok(json!({"tools":access.tool_list()})),
-    #[cfg(not(test))]
-    "tools/list" => Ok(json!({"tools":owner_tool_list()})),
     "tools/call" => {
       dispatch_tool_request(
         request.get("params").cloned().unwrap_or_default(),
@@ -584,6 +779,7 @@ async fn dispatch_with_snapshot_context(
         selector,
         skills_selector,
         project_map,
+        access.policy != BrokerPolicy::PublicOnly,
       )
       .await
     }
@@ -655,6 +851,7 @@ async fn dispatch_tool_request(
   selector: Option<PathBuf>,
   skills_selector: Option<PathBuf>,
   project_map: Option<PathBuf>,
+  allow_reconnect: bool,
 ) -> StdResult<Value, String> {
   let name = params
     .get("name")
@@ -717,7 +914,7 @@ async fn dispatch_tool_request(
         arguments.remove("exact_source");
         arguments.remove("expected_snapshot_commit");
       }
-      let result = call_active_tool(&mut session, &snapshot, &name, &arguments);
+      let result = call_active_tool(&mut session, &snapshot, &name, &arguments, allow_reconnect);
       drop(session);
       result
     })
@@ -1062,6 +1259,7 @@ fn call_active_tool(
   snapshot: &ResolvedSnapshot,
   name: &str,
   arguments: &Value,
+  allow_reconnect: bool,
 ) -> StdResult<Value, String> {
   if !active
     .identity
@@ -1071,6 +1269,9 @@ fn call_active_tool(
     return Err("stale snapshot: the MCP session is bound to a different vault snapshot".into());
   }
   if active.session.is_none() {
+    if !allow_reconnect {
+      return Err("dedicated public MCP launcher is unavailable; session requests fail closed".into());
+    }
     active.session = Some(connect_to_snapshot(snapshot)?);
   }
   let result = active
@@ -1082,6 +1283,9 @@ fn call_active_tool(
     && transport_error(error)
   {
     active.session = None;
+    if !allow_reconnect {
+      return Err("dedicated public MCP session failed; reconnect is unavailable".into());
+    }
     active.session = Some(connect_to_snapshot(snapshot)?);
     return active
       .session
@@ -1963,6 +2167,279 @@ for line in sys.stdin:
           .session
           .is_none(),
       "public exact operations do not connect through or populate either Basic Memory session"
+    );
+  }
+
+  #[tokio::test]
+  #[allow(clippy::too_many_lines)]
+  async fn production_public_only_access_revalidates_and_never_falls_back_or_reconnects() {
+    let fixture = verified_public_fixture();
+    generate_fixture_manifest(&fixture).await;
+    let verified = construct_verified_public_generation(&fixture.inputs, &fixture.runtime)
+      .await
+      .expect("trusted inputs construct the verified archive");
+    let mut wrong_source = verified.snapshot.clone();
+    wrong_source
+      .explicit_snapshot
+      .as_mut()
+      .expect("explicit verified snapshot")
+      .source_root = fixture.root.join("unverified-source");
+    assert!(BrokerAccess::public_only(verified.archive.clone(), wrong_source).is_err());
+    let access = BrokerAccess::public_only(verified.archive.clone(), verified.snapshot.clone())
+      .expect("production public access requires an explicit matching snapshot");
+    let binding = Arc::clone(
+      access
+        .public_generation
+        .as_ref()
+        .expect("production generation binding"),
+    );
+    let binding_guard = binding.lock().await;
+    let notification = tokio::time::timeout(
+      Duration::from_millis(100),
+      dispatch_with_snapshot_context(
+        json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+        access.clone(),
+        verified.snapshot.clone(),
+        None,
+        None,
+        None,
+      ),
+    )
+    .await
+    .expect("no-ID notifications are ignored without waiting for verifier lock");
+    assert!(notification.is_none());
+    drop(binding_guard);
+    assert!(access
+      .authorize_request(
+        "tools/call",
+        &json!({"params":{"name":"bm_read","arguments":{"identifier":"public/skills/check-email.md","exact_source":true,"expected_snapshot_commit":fixture.inputs.commit}}}),
+        None,
+      )
+      .is_err());
+    let owner_slot = Arc::new(Mutex::new(SessionSlot::empty()));
+    assert!(!Arc::ptr_eq(&owner_slot, &access.session));
+
+    let (selector, skills_selector, project_map) = selector_resources();
+    let list = dispatch_with_snapshot_context(
+      json!({"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}),
+      access.clone(),
+      verified.snapshot.clone(),
+      selector.clone(),
+      skills_selector.clone(),
+      project_map.clone(),
+    )
+    .await
+    .expect("tools/list reply");
+    let names = list
+      .pointer("/result/tools")
+      .and_then(Value::as_array)
+      .expect("public tool list")
+      .iter()
+      .filter_map(|tool| tool.get("name").and_then(Value::as_str))
+      .collect::<Vec<_>>();
+    assert_eq!(names, ["bm_read", "sot_skills_select"]);
+
+    let search = dispatch_with_snapshot_context(
+      json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"bm_search","arguments":{"query":"private"}}}),
+      access.clone(),
+      verified.snapshot.clone(),
+      selector.clone(),
+      skills_selector.clone(),
+      project_map.clone(),
+    )
+    .await
+    .expect("search rejection");
+    assert!(search.pointer("/error/message").is_some());
+    assert!(access.session.lock().expect("dedicated public slot").session.is_none());
+    assert!(owner_slot.lock().expect("owner slot").session.is_none());
+
+    let exact = dispatch_with_snapshot_context(
+      json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/skills/check-email.md","exact_source":true,"expected_snapshot_commit":fixture.inputs.commit}}}),
+      access.clone(),
+      verified.snapshot.clone(),
+      selector.clone(),
+      skills_selector.clone(),
+      project_map.clone(),
+    )
+    .await
+    .expect("public exact read");
+    assert_eq!(
+      exact.pointer("/result/content/0/text").and_then(Value::as_str),
+      Some(std::str::from_utf8(&fixture.public_source).expect("public source is UTF-8"))
+    );
+    let selection = dispatch_with_snapshot_context(
+      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{}}}),
+      access.clone(),
+      verified.snapshot.clone(),
+      selector.clone(),
+      skills_selector.clone(),
+      project_map.clone(),
+    )
+    .await
+    .expect("public skill selection");
+    assert_eq!(
+      selection
+        .pointer("/result/structuredContent/snapshot_commit")
+        .and_then(Value::as_str),
+      Some(fixture.inputs.commit.as_str())
+    );
+
+    let marker = fixture
+      .inputs
+      .launcher
+      .parent()
+      .expect("generation directory")
+      .join("snapshot.commit");
+    let original_marker = fs::read(&marker).expect("read snapshot marker");
+    let alternate_marker = if original_marker.starts_with(b"000000") {
+      b"ffffffffffffffffffffffffffffffffffffffff\n".to_vec()
+    } else {
+      b"0000000000000000000000000000000000000000\n".to_vec()
+    };
+    fs::write(&marker, alternate_marker).expect("change active generation marker");
+    for (id, method) in [(8, "ping"), (9, "tools/list")] {
+      let stale_marker = dispatch_with_snapshot_context(
+        json!({"jsonrpc":"2.0","id":id,"method":method,"params":{}}),
+        access.clone(),
+        verified.snapshot.clone(),
+        selector.clone(),
+        skills_selector.clone(),
+        project_map.clone(),
+      )
+      .await
+      .expect("snapshot marker failure response");
+      assert!(stale_marker.pointer("/error/message").is_some());
+    }
+    fs::write(&marker, original_marker).expect("restore snapshot marker");
+
+    let pointer_snapshot = SnapshotContext::active_pointer(fixture.inputs.state_dir.join("owner-pointer"));
+    let pointer_request = dispatch_with_snapshot_context(
+      json!({"jsonrpc":"2.0","id":4,"method":"initialize","params":{}}),
+      access.clone(),
+      pointer_snapshot,
+      selector.clone(),
+      skills_selector.clone(),
+      project_map.clone(),
+    )
+    .await
+    .expect("pointer mismatch rejection");
+    assert!(pointer_request.pointer("/error/message").is_some());
+
+    let (next_inputs, _) = refreshed_public_inputs(&fixture);
+    generate_manifest_for(&next_inputs, &fixture.runtime).await;
+    let next = construct_verified_public_generation(&next_inputs, &fixture.runtime)
+      .await
+      .expect("candidate public archive");
+    let binding_guard = binding.lock().await;
+    let request_started = Arc::new(tokio::sync::Notify::new());
+    let request_started_task = Arc::clone(&request_started);
+    let in_flight_access = access.clone();
+    let in_flight_snapshot = verified.snapshot.clone();
+    let in_flight = tokio::spawn(async move {
+      request_started_task.notify_one();
+      dispatch_with_snapshot_context(
+        json!({"jsonrpc":"2.0","id":10,"method":"ping","params":{}}),
+        in_flight_access,
+        in_flight_snapshot,
+        None,
+        None,
+        None,
+      )
+      .await
+    });
+    tokio::time::timeout(Duration::from_secs(2), request_started.notified())
+      .await
+      .expect("the old-generation request reached the binding lock");
+    tokio::task::yield_now().await;
+    let refresh_access = access.clone();
+    let candidate_archive = next.archive.clone();
+    let candidate_snapshot = next.snapshot.clone();
+    let refresh = tokio::spawn(async move {
+      refresh_access
+        .refresh_public_only(candidate_archive, candidate_snapshot)
+        .await
+    });
+    tokio::task::yield_now().await;
+    drop(binding_guard);
+    let in_flight_response = tokio::time::timeout(Duration::from_secs(5), in_flight)
+      .await
+      .expect("in-flight request completed before refresh")
+      .expect("in-flight dispatch task completed")
+      .expect("in-flight ping response");
+    assert!(in_flight_response.pointer("/result").is_some());
+    let refreshed = tokio::time::timeout(Duration::from_secs(10), refresh)
+      .await
+      .expect("refresh completed after the in-flight request")
+      .expect("refresh task completed")
+      .expect("refresh rebinds only the existing public generation");
+    assert!(
+      refreshed
+        .session
+        .lock()
+        .expect("refreshed public slot")
+        .session
+        .is_none()
+    );
+    assert!(
+      owner_slot
+        .lock()
+        .expect("owner slot remains separate")
+        .session
+        .is_none()
+    );
+    let stale = dispatch_with_snapshot_context(
+      json!({"jsonrpc":"2.0","id":5,"method":"initialize","params":{}}),
+      access,
+      verified.snapshot,
+      selector.clone(),
+      skills_selector.clone(),
+      project_map.clone(),
+    )
+    .await
+    .expect("stale generation rejection");
+    assert!(
+      stale
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .is_some_and(|message| message.contains("epoch"))
+    );
+    let new_exact = dispatch_with_snapshot_context(
+      json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/skills/check-email.md","exact_source":true,"expected_snapshot_commit":next_inputs.commit}}}),
+      refreshed.clone(),
+      next.snapshot,
+      selector.clone(),
+      skills_selector.clone(),
+      project_map.clone(),
+    )
+    .await
+    .expect("new generation public exact read");
+    assert!(new_exact.pointer("/result/content/0/text").is_some());
+    fs::write(&next_inputs.manifest, b"tampered after refresh").expect("tamper with the current public manifest");
+    let stale_archive = dispatch_with_snapshot_context(
+      json!({"jsonrpc":"2.0","id":8,"method":"initialize","params":{}}),
+      refreshed,
+      SnapshotContext {
+        launcher_pointer: None,
+        explicit_snapshot: Some(
+          ResolvedSnapshot::from_generation(
+            &next_inputs.state_dir,
+            &next_inputs.launcher,
+            "candidate snapshot remains explicit",
+          )
+          .expect("candidate snapshot remains available"),
+        ),
+      },
+      selector,
+      skills_selector,
+      project_map,
+    )
+    .await
+    .expect("revalidation failure response");
+    assert!(
+      stale_archive
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .is_some_and(|message| message.contains("revalidated"))
     );
   }
 

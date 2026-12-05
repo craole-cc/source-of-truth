@@ -187,6 +187,11 @@ impl VerifiedPublicArchive {
   pub fn commit(&self) -> &str {
     &self.inputs.spec.commit
   }
+
+  /// Returns the explicitly verified public source root.
+  pub(super) fn source_root(&self) -> &Path {
+    &self.inputs.spec.source_root
+  }
 }
 
 fn validate_inputs(spec: &PublicArchiveSpec, runtime: &PublicVerifierRuntime) -> Result<()> {
