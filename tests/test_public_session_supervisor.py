@@ -440,6 +440,101 @@ class PublicSessionSupervisorTest(unittest.TestCase):
             else:
                 self.fail("descendant remained after broker parent-death cleanup")
 
+    def test_spawning_thread_exit_stops_supervisor_while_parent_lives(self) -> None:
+        self.write_helper(
+            "import sys, time\n"
+            "sys.stdout.buffer.write(b'{\\\"ready\\\":true}\\n')\n"
+            "sys.stdout.buffer.flush()\n"
+            "time.sleep(60)\n"
+        )
+        wrapper_source = """\
+import os, select, subprocess, sys, threading, time
+children = []
+errors = []
+ready = threading.Event()
+release = threading.Event()
+def launch():
+    try:
+        child = subprocess.Popen(
+            [sys.argv[1], sys.argv[2], '--broker-pid', str(os.getpid()), *sys.argv[3:]],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        children.append(child)
+        expected = b'{"ready":true}\\n'
+        message = b''
+        deadline = time.monotonic() + 8
+        while len(message) < len(expected):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not select.select([child.stdout], [], [], remaining)[0]:
+                raise RuntimeError('helper readiness timed out')
+            chunk = os.read(child.stdout.fileno(), len(expected) - len(message))
+            if not chunk:
+                break
+            message += chunk
+        if message != expected:
+            raise RuntimeError('helper did not start')
+    except BaseException as error:
+        errors.append(error)
+    finally:
+        ready.set()
+    release.wait(timeout=10)
+thread = threading.Thread(target=launch)
+thread.start()
+try:
+    if not ready.wait(timeout=10) or errors or not children:
+        raise RuntimeError(f'launch failed: {errors!r}')
+    child = children[0]
+    if child.poll() is not None:
+        raise RuntimeError('supervisor exited before launch thread')
+    release.set()
+    thread.join(timeout=3)
+    if thread.is_alive():
+        raise RuntimeError('launch thread did not finish')
+    status = child.wait(timeout=5)
+    if status == 0:
+        raise RuntimeError('supervisor unexpectedly exited successfully')
+    print('parent still alive; supervisor stopped')
+finally:
+    release.set()
+    thread.join(timeout=10)
+    for child in children:
+        if child.poll() is None:
+            try:
+                child.terminate()
+            except ProcessLookupError:
+                pass
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait(timeout=5)
+        for stream in (child.stdin, child.stdout, child.stderr):
+            if stream is not None:
+                stream.close()
+"""
+        result = subprocess.run(
+            [
+                RUNTIME_PYTHON,
+                "-c",
+                wrapper_source,
+                RUNTIME_PYTHON,
+                str(SUPERVISOR_PATH),
+                "--unshare",
+                str(self.unshare),
+                "--runtime-python",
+                RUNTIME_PYTHON,
+                "--helper",
+                str(self.helper),
+                "--config",
+                str(self.config),
+            ],
+            capture_output=True,
+            timeout=35,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+        self.assertIn(b"parent still alive; supervisor stopped", result.stdout)
+
     def test_oversized_mcp_frame_fails_closed(self) -> None:
         self.write_helper(
             "import os, sys\n"
