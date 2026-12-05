@@ -706,7 +706,7 @@ async fn dispatch_with_snapshot_context(
       request,
       access,
       generation.snapshot.clone(),
-      Some(bound_snapshot.commit.as_str()),
+      (Some(bound_snapshot.commit.as_str()), Some(generation.archive.clone())),
       selector,
       skills_selector,
       project_map,
@@ -728,7 +728,7 @@ async fn dispatch_with_snapshot_context(
     request,
     access,
     snapshot,
-    synthetic_commit.as_deref(),
+    (synthetic_commit.as_deref(), None),
     selector,
     skills_selector,
     project_map,
@@ -740,15 +740,21 @@ async fn dispatch_with_authorized_scope(
   request: Value,
   access: BrokerAccess,
   snapshot: SnapshotContext,
-  bound_commit: Option<&str>,
+  binding: (Option<&str>, Option<super::public_generation::VerifiedPublicArchive>),
   selector: Option<PathBuf>,
   skills_selector: Option<PathBuf>,
   project_map: Option<PathBuf>,
 ) -> Option<Value> {
+  let (bound_commit, public_archive) = binding;
   let id = request.get("id")?.clone();
   let method = request.get("method").and_then(Value::as_str).unwrap_or_default();
   if let Err(error) = access.authorize_request(method, &request, bound_commit) {
     return Some(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32000,"message":error}}));
+  }
+  if access.policy == BrokerPolicy::PublicOnly && public_archive.is_none() {
+    return Some(
+      json!({"jsonrpc":"2.0","id":id,"error":{"code":-32000,"message":"The verified public archive is unavailable."}}),
+    );
   }
   let result = match method {
     "initialize" => Ok(json!({
@@ -779,7 +785,7 @@ async fn dispatch_with_authorized_scope(
         selector,
         skills_selector,
         project_map,
-        access.policy != BrokerPolicy::PublicOnly,
+        (access.policy != BrokerPolicy::PublicOnly, public_archive),
       )
       .await
     }
@@ -851,8 +857,9 @@ async fn dispatch_tool_request(
   selector: Option<PathBuf>,
   skills_selector: Option<PathBuf>,
   project_map: Option<PathBuf>,
-  allow_reconnect: bool,
+  scope: (bool, Option<super::public_generation::VerifiedPublicArchive>),
 ) -> StdResult<Value, String> {
+  let (allow_reconnect, public_archive) = scope;
   let name = params
     .get("name")
     .and_then(Value::as_str)
@@ -892,7 +899,7 @@ async fn dispatch_tool_request(
     Err("expected_snapshot_commit requires exact_source: true".to_owned())
   } else if matches!(name.as_str(), "bm_search" | "bm_read") {
     let arguments = fixed_project_arguments(&name, params.get("arguments").cloned().unwrap_or_default());
-    tokio::task::spawn_blocking(move || {
+    let result = tokio::task::spawn_blocking(move || {
       if exact_source {
         if public_skill_source {
           return call_exact_skill_source(&session, &snapshot, &arguments, skills_selector.as_deref());
@@ -919,7 +926,28 @@ async fn dispatch_tool_request(
       result
     })
     .await
-    .unwrap_or_else(|error| Err(format!("MCP tool request failed: {error}")))
+    .unwrap_or_else(|error| Err(format!("MCP tool request failed: {error}")))?;
+    if exact_source
+      && public_skill_source
+      && let Some(public_archive) = public_archive
+    {
+      let identifier = params
+        .pointer("/arguments/identifier")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "exact public source path is missing".to_owned())?;
+      let public_path = identifier
+        .strip_prefix("public/")
+        .ok_or_else(|| "exact public source path is invalid".to_owned())?;
+      let body = result
+        .pointer("/content/0/text")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "exact public source response has no text body".to_owned())?;
+      public_archive
+        .verify_public_entry(public_path, body.as_bytes())
+        .await
+        .map_err(|_| "served public source differs from the verified Git manifest".to_owned())?;
+    }
+    Ok(result)
   } else {
     Err(
       "Only bm_search, bm_read, sot_rules_select, and sot_skills_select are exposed by the read-only vault connection."
@@ -1127,7 +1155,7 @@ fn read_exact_source_snapshot(snapshot: &ResolvedSnapshot, arguments: &Value) ->
   if !canonical.starts_with(&root) {
     return Err("The requested path escapes the active archived vault.".into());
   }
-  let bytes = fs::read(&canonical).map_err(|error| format!("could not read archived entry: {error}"))?;
+  let bytes = super::skills::read_snapshot_file(&root, Path::new(identifier), super::MAX_ENTRY_BYTES)?;
   if bytes.len() > super::MAX_ENTRY_BYTES {
     return Err("The requested archived entry exceeds the size limit.".into());
   }
@@ -2178,6 +2206,25 @@ for line in sys.stdin:
     let verified = construct_verified_public_generation(&fixture.inputs, &fixture.runtime)
       .await
       .expect("trusted inputs construct the verified archive");
+    verified
+      .archive
+      .verify_public_entry("skills/check-email.md", &fixture.public_source)
+      .await
+      .expect("the original served body matches its verified manifest Git blob");
+    let source_path = fixture.inputs.source_root.join("public/skills/check-email.md");
+    let original = fs::read(&source_path).expect("read source skill bytes");
+    let replacement = b"replacement captured during a pathname race\n";
+    fs::write(&source_path, replacement).expect("replace source bytes temporarily");
+    let captured_during_replacement = fs::read(&source_path).expect("capture replaced source bytes");
+    fs::write(&source_path, &original).expect("restore pinned source bytes");
+    let Err(error) = verified
+      .archive
+      .verify_public_entry("skills/check-email.md", &captured_during_replacement)
+      .await
+    else {
+      panic!("bytes captured from a controlled replacement must not match the pinned Git blob");
+    };
+    assert!(error.to_string().contains("served public entry bytes"));
     let mut wrong_source = verified.snapshot.clone();
     wrong_source
       .explicit_snapshot

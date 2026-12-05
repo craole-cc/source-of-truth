@@ -1191,7 +1191,7 @@ fn manifest_entry_value(entry: &ManifestEntry) -> Value {
   })
 }
 
-fn read_snapshot_file(vault_root: &Path, path: &Path, limit: usize) -> StdResult<Vec<u8>, String> {
+pub(super) fn read_snapshot_file(vault_root: &Path, path: &Path, limit: usize) -> StdResult<Vec<u8>, String> {
   let filesystem_root = File::open("/").map_err(|_| "filesystem root is unavailable".to_owned())?;
   let relative_root = vault_root
     .strip_prefix("/")

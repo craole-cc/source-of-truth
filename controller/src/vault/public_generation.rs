@@ -168,7 +168,7 @@ impl VerifiedPublicArchive {
   /// output exceeds configured limits.
   pub async fn verify(spec: PublicArchiveSpec, runtime: PublicVerifierRuntime) -> Result<Self> {
     validate_inputs(&spec, &runtime)?;
-    run_verifier(&spec, &runtime).await?;
+    run_verifier(&spec, &runtime, None).await?;
     Ok(Self {
       inputs: Box::new(ArchiveInputs { spec, runtime }),
     })
@@ -180,7 +180,7 @@ impl VerifiedPublicArchive {
   /// Returns an error if the verifier cannot complete successfully or the binding has changed.
   pub async fn revalidate(&self) -> Result<()> {
     validate_inputs(&self.inputs.spec, &self.inputs.runtime)?;
-    run_verifier(&self.inputs.spec, &self.inputs.runtime).await
+    run_verifier(&self.inputs.spec, &self.inputs.runtime, None).await
   }
 
   /// Returns the explicitly supplied Git commit identifier.
@@ -191,6 +191,26 @@ impl VerifiedPublicArchive {
   /// Returns the explicitly verified public source root.
   pub(super) fn source_root(&self) -> &Path {
     &self.inputs.spec.source_root
+  }
+
+  /// Checks one response body against the exact Git blob named by the verified public manifest.
+  ///
+  /// # Errors
+  /// Returns an error if the path is unsafe, archive inputs changed, the manifest no longer matches
+  /// the pinned Git tree, or the supplied bytes differ from that path's Git blob.
+  pub(super) async fn verify_public_entry(&self, path: &str, bytes: &[u8]) -> Result<()> {
+    let relative = Path::new(path);
+    if relative.is_absolute()
+      || relative.as_os_str().is_empty()
+      || relative
+        .components()
+        .any(|component| !matches!(component, Component::Normal(_)))
+    {
+      return Err(public_archive_error(
+        "served public entry path is not a normalized relative path",
+      ));
+    }
+    run_verifier(&self.inputs.spec, &self.inputs.runtime, Some((path, bytes))).await
   }
 }
 
@@ -287,6 +307,7 @@ struct VerifierOutput {
 fn run_verifier<'a>(
   spec: &'a PublicArchiveSpec,
   runtime: &'a PublicVerifierRuntime,
+  entry: Option<(&'a str, &'a [u8])>,
 ) -> impl Future<Output = Result<()>> + Send + 'a {
   Box::pin(async move {
     let deadline = Instant::now() + runtime.timeout;
@@ -302,7 +323,7 @@ fn run_verifier<'a>(
       .arg(&spec.repository)
       .arg("rev-parse")
       .arg("--show-toplevel");
-    let root_output = run_bounded_command_until(root_command, deadline).await?;
+    let root_output = run_bounded_command_until(root_command, deadline, None).await?;
     if !root_output.status.success() {
       return Err(public_archive_error(format!(
         "could not identify the explicit Git repository root: {}",
@@ -349,10 +370,18 @@ fn run_verifier<'a>(
       .arg(&spec.manifest)
       .arg("--timeout-seconds")
       .arg(runtime.timeout.as_secs_f64().to_string())
-      .stdin(Stdio::null())
+      .stdin(if entry.is_some() { Stdio::piped() } else { Stdio::null() })
       .stdout(Stdio::piped())
       .stderr(Stdio::piped());
-    let output = run_bounded_command_until(command, deadline).await?;
+    if let Some((path, bytes)) = entry {
+      command
+        .arg("--verify-entry")
+        .arg(path)
+        .arg("--verify-entry-size")
+        .arg(bytes.len().to_string());
+    }
+    let input = entry.map(|(_, bytes)| bytes);
+    let output = run_bounded_command_until(command, deadline, input).await?;
     if !output.status.success() {
       return Err(public_archive_error(format!(
         "public Git manifest verification failed: {}{}",
@@ -365,13 +394,14 @@ fn run_verifier<'a>(
 }
 
 async fn run_bounded_command(command: TokioCommand, timeout_after: Duration) -> Result<VerifierOutput> {
-  run_bounded_command_until(command, Instant::now() + timeout_after).await
+  run_bounded_command_until(command, Instant::now() + timeout_after, None).await
 }
 
 fn run_bounded_command_until(
   mut command: TokioCommand,
   deadline: Instant,
-) -> impl Future<Output = Result<VerifierOutput>> + Send {
+  stdin_data: Option<&[u8]>,
+) -> impl Future<Output = Result<VerifierOutput>> + Send + '_ {
   Box::pin(async move {
     if Instant::now() >= deadline {
       return Err(public_archive_error(
@@ -379,7 +409,11 @@ fn run_bounded_command_until(
       ));
     }
     command
-      .stdin(Stdio::null())
+      .stdin(if stdin_data.is_some() {
+        Stdio::piped()
+      } else {
+        Stdio::null()
+      })
       .stdout(Stdio::piped())
       .stderr(Stdio::piped());
     command.as_std_mut().process_group(0);
@@ -399,8 +433,32 @@ fn run_bounded_command_until(
       .stderr
       .take()
       .ok_or_else(|| public_archive_error("public archive verifier stderr is unavailable"))?;
+    let stdin = if stdin_data.is_some() {
+      Some(
+        child
+          .stdin
+          .take()
+          .ok_or_else(|| public_archive_error("public archive verifier stdin is unavailable"))?,
+      )
+    } else {
+      None
+    };
     let read_result = Box::pin(timeout_at(deadline.into(), async {
-      try_join!(capture_output(stdout), capture_output(stderr))
+      if let (Some(mut stdin), Some(data)) = (stdin, stdin_data) {
+        let write = async {
+          stdin.write_all(data).await.map_err(|source| Error::Io {
+            context: "could not send served public entry to verifier",
+            source,
+          })?;
+          drop(stdin);
+          Ok::<(), Error>(())
+        };
+        let (stdout, stderr, ()) = try_join!(capture_output(stdout), capture_output(stderr), write)?;
+        Ok((stdout, stderr))
+      } else {
+        let (stdout, stderr) = try_join!(capture_output(stdout), capture_output(stderr))?;
+        Ok((stdout, stderr))
+      }
     }))
     .await;
     let (stdout, stderr) = match read_result {
@@ -553,7 +611,7 @@ mod tests {
     let expired = Instant::now()
       .checked_sub(Duration::from_millis(1))
       .expect("monotonic clock supports a past deadline");
-    let Err(error) = run_bounded_command_until(TokioCommand::new(missing_executable), expired).await else {
+    let Err(error) = run_bounded_command_until(TokioCommand::new(missing_executable), expired, None).await else {
       panic!("an expired deadline must prevent process startup");
     };
     assert!(

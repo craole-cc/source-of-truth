@@ -875,7 +875,42 @@ def verify_manifest(
     remaining(deadline)
 
 
+def verify_served_entry(
+    path: bytes,
+    data: bytes,
+    expected_payload: dict[str, object],
+    max_file_bytes: int,
+) -> None:
+    relative_components(path)
+    if len(data) > max_file_bytes:
+        fail("served public entry exceeds the per-file byte limit")
+    entries = expected_payload.get("entries")
+    if type(entries) is not list:
+        fail("verified manifest entries are unavailable")
+    encoded_path = base64.b64encode(path).decode("ascii")
+    matches = [
+        entry
+        for entry in entries
+        if type(entry) is dict and entry.get("path_base64") == encoded_path
+    ]
+    if len(matches) != 1:
+        fail("served path is not one unique entry in the verified public manifest")
+    entry = matches[0]
+    if entry.get("kind") != "blob" or entry.get("mode") not in ("100644", "100755"):
+        fail("served path is not a regular file in the verified public manifest")
+    object_format = expected_payload.get("object_format")
+    if object_format not in ("sha1", "sha256"):
+        fail("verified manifest has an unsupported Git object format")
+    digest = hashlib.new(object_format)
+    digest.update(b"blob " + str(len(data)).encode("ascii") + b"\0")
+    digest.update(data)
+    if digest.hexdigest() != entry.get("object_id"):
+        fail("served public entry bytes differ from the pinned Git blob")
+
+
 def run(args: argparse.Namespace) -> None:
+    if args.verify_entry and not args.verify_manifest:
+        fail("--verify-entry requires --verify-manifest")
     manifest_mode = bool(args.manifest_out or args.verify_manifest)
     if manifest_mode and (args.max_manifest_bytes > MAX_MANIFEST_BYTES or args.max_entries > MAX_MANIFEST_ENTRIES):
         fail("manifest limits exceed the supported hard cap")
@@ -945,6 +980,13 @@ def run(args: argparse.Namespace) -> None:
         )
         if args.verify_manifest:
             verify_manifest(args.verify_manifest, expected_manifest, args.max_manifest_bytes, args.max_entries, deadline)
+        if args.verify_entry:
+            verify_served_entry(
+                args.verify_entry_path,
+                args.verify_entry_data,
+                expected_manifest,
+                args.max_file_bytes,
+            )
         if args.manifest_out:
             remaining(deadline)
             manifest_bytes = manifest_document(expected_manifest, args.max_manifest_bytes)
@@ -960,6 +1002,13 @@ def run(args: argparse.Namespace) -> None:
         fail("source and mirror public trees differ")
     if args.verify_manifest:
         verify_manifest(args.verify_manifest, expected_manifest, args.max_manifest_bytes, args.max_entries, deadline)
+    if args.verify_entry:
+        verify_served_entry(
+            args.verify_entry_path,
+            args.verify_entry_data,
+            expected_manifest,
+            args.max_file_bytes,
+        )
     if args.manifest_out:
         remaining(deadline)
         manifest_bytes = manifest_document(expected_manifest, args.max_manifest_bytes)
@@ -989,6 +1038,8 @@ def main() -> int:
         ),
     )
     manifest_group.add_argument("--verify-manifest", help="re-verify an untrusted manifest against the supplied Git repository, commit and vault path")
+    parser.add_argument("--verify-entry", help="check stdin bytes against one path in the verified public Git manifest")
+    parser.add_argument("--verify-entry-size", type=int, default=0)
     parser.add_argument("--max-entries", type=int, default=DEFAULT_MAX_ENTRIES)
     parser.add_argument("--max-file-bytes", type=int, default=DEFAULT_MAX_FILE_BYTES)
     parser.add_argument("--max-total-bytes", type=int, default=DEFAULT_MAX_TOTAL_BYTES)
@@ -998,6 +1049,17 @@ def main() -> int:
     parser.add_argument("--timeout-seconds", type=float, default=DEFAULT_TIMEOUT_SECONDS)
     args = parser.parse_args()
     try:
+        args.verify_entry_data = b""
+        args.verify_entry_path = b""
+        if args.verify_entry:
+            if not args.verify_manifest:
+                fail("--verify-entry requires --verify-manifest")
+            args.verify_entry_path = os.fsencode(args.verify_entry)
+            if args.verify_entry_size < 0 or args.verify_entry_size > args.max_file_bytes:
+                fail("served public entry exceeds the per-file byte limit")
+            args.verify_entry_data = sys.stdin.buffer.read(args.verify_entry_size + 1)
+            if len(args.verify_entry_data) != args.verify_entry_size:
+                fail("served public entry input length differs from its declared size")
         run(args)
     except (OSError, VerificationError) as error:
         print(f"public archive verification failed: {error}", file=sys.stderr)
