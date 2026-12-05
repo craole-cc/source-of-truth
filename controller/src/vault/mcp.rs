@@ -473,6 +473,161 @@ pub(super) fn parse_search_results(response: &Value, limit: usize) -> StdResult<
 mod tests {
   use super::*;
 
+  #[cfg(target_os = "linux")]
+  fn supervisor_readiness(child: &mut ProcessChild) -> StdResult<Vec<u8>, String> {
+    let stdout = child.stdout.as_mut().ok_or("supervisor stdout unavailable")?;
+    let flags = fcntl_getfl(&*stdout).map_err(|error| error.to_string())?;
+    fcntl_setfl(&*stdout, flags | OFlags::NONBLOCK).map_err(|error| error.to_string())?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut response = Vec::new();
+    let mut buffer = [0; 256];
+    loop {
+      match stdout.read(&mut buffer) {
+        Ok(0) => return Err("supervisor closed before readiness".into()),
+        Ok(count) => {
+          response.extend_from_slice(&buffer[..count]);
+          if response.contains(&b'\n') {
+            return Ok(response);
+          }
+          if response.len() >= buffer.len() {
+            return Err("supervisor readiness exceeded bound".into());
+          }
+        }
+        Err(error) if error.kind() == ErrorKind::WouldBlock => {}
+        Err(error) => return Err(error.to_string()),
+      }
+      if Instant::now() >= deadline {
+        return Err("supervisor readiness timed out".into());
+      }
+      thread::sleep(Duration::from_millis(20));
+    }
+  }
+
+  #[cfg(target_os = "linux")]
+  fn supervisor_diagnostics(child: &mut ProcessChild) -> StdResult<Vec<u8>, String> {
+    let stderr = child.stderr.as_mut().ok_or("supervisor stderr unavailable")?;
+    let flags = fcntl_getfl(&*stderr).map_err(|error| error.to_string())?;
+    fcntl_setfl(&*stderr, flags | OFlags::NONBLOCK).map_err(|error| error.to_string())?;
+    let mut output = Vec::new();
+    let mut buffer = [0; 1024];
+    loop {
+      match stderr.read(&mut buffer) {
+        Ok(0) => return Ok(output),
+        Ok(count) => {
+          output.extend_from_slice(&buffer[..count]);
+          if output.len() > 8192 {
+            return Err("supervisor diagnostics exceeded bound".into());
+          }
+        }
+        Err(error) if error.kind() == ErrorKind::WouldBlock => return Ok(output),
+        Err(error) => return Err(error.to_string()),
+      }
+    }
+  }
+
+  #[cfg(target_os = "linux")]
+  #[test]
+  fn public_supervisor_stops_when_its_rust_spawning_thread_exits() {
+    let base = temp_dir().join(format!(
+      "sot-supervisor-thread-{}-{}",
+      id(),
+      SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock is after UNIX epoch")
+        .as_nanos()
+    ));
+    create_dir(&base).expect("exclusively create supervisor fixture");
+    let python = split_paths(&env::var_os("PATH").expect("PATH is set"))
+      .map(|directory| directory.join("python3"))
+      .find_map(|path| path.canonicalize().ok().filter(|resolved| resolved.is_file()))
+      .expect("find Python in the declared environment");
+    let unshare = base.join("unshare.py");
+    let helper = base.join("helper.py");
+    let config = base.join("config.json");
+    write(
+      &unshare,
+      format!(
+        "#!{}\nimport os, sys\nindex = sys.argv.index('--')\nos.execv(sys.argv[index + 1], sys.argv[index + 1:])\n",
+        python.display()
+      ),
+    )
+    .expect("write fake unshare");
+    write(
+      &helper,
+      "import sys, time\nprint('{\"ready\":true}', flush=True)\ntime.sleep(60)\n",
+    )
+    .expect("write synthetic helper");
+    write(&config, "{}\n").expect("write synthetic config");
+    for executable in [&unshare, &helper] {
+      set_permissions(executable, Permissions::from_mode(0o700)).expect("make fixture executable");
+    }
+    let supervisor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../build/public-session-supervisor.py");
+    let (child_sender, child_receiver) = sync_channel(1);
+    let (release_sender, release_receiver) = sync_channel::<()>(1);
+    let spawning_thread = thread::spawn(move || {
+      let child = Command::new(&python)
+        .arg(supervisor)
+        .args(["--broker-pid", &id().to_string(), "--unshare"])
+        .arg(unshare)
+        .arg("--runtime-python")
+        .arg(python)
+        .arg("--helper")
+        .arg(helper)
+        .arg("--config")
+        .arg(config)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn();
+      if child_sender.send(child).is_ok() {
+        let _ = release_receiver.recv_timeout(Duration::from_secs(10));
+      }
+    });
+    let mut child = child_receiver
+      .recv_timeout(Duration::from_secs(5))
+      .expect("spawning thread returns a child")
+      .expect("spawn supervisor");
+    let ready = supervisor_readiness(&mut child);
+    let alive_before_release = child.try_wait().map(|status| status.is_none());
+    let _ = release_sender.send(());
+    spawning_thread.join().expect("join spawning thread");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let status = loop {
+      match child.try_wait() {
+        Ok(Some(status)) => break Some(status),
+        Ok(None) => {}
+        Err(_) => break None,
+      }
+      if Instant::now() >= deadline {
+        break None;
+      }
+      thread::sleep(Duration::from_millis(20));
+    };
+    if status.is_none() {
+      let _ = child.kill();
+      let reap_deadline = Instant::now() + Duration::from_secs(2);
+      while Instant::now() < reap_deadline {
+        if !matches!(child.try_wait(), Ok(None)) {
+          break;
+        }
+        thread::sleep(Duration::from_millis(20));
+      }
+    }
+    let diagnostics = supervisor_diagnostics(&mut child);
+    remove_dir_all(&base).expect("remove supervisor fixture");
+    assert_eq!(ready.expect("read readiness"), b"{\"ready\":true}\n");
+    assert!(
+      alive_before_release.expect("inspect supervisor"),
+      "supervisor exited before its spawning thread"
+    );
+    assert_eq!(
+      status.and_then(|status| status.code()),
+      Some(241),
+      "unexpected supervisor status"
+    );
+    assert_eq!(diagnostics.expect("read bounded diagnostics"), b"");
+  }
+
   #[test]
   fn mcp_request_write_deadline_handles_a_stalled_stdin_reader() {
     let base = temp_dir().join(format!(

@@ -22,6 +22,12 @@ pub mod __internal {
   pub mod prelude {
     pub(crate) use sot_macros::export_module;
     export_module!(crate, internal);
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) use std::{
+      env::split_paths,
+      fs::create_dir,
+      sync::mpsc::sync_channel,
+    };
     #[cfg(test)]
     pub(crate) use std::{
       fs::{
