@@ -162,6 +162,13 @@
                   --bubblewrap ${pkgs.bubblewrap}/bin/bwrap
                 touch "$out"
               '';
+            basic-memory-offline-mcp-prototype = pkgs.runCommand "basic-memory-offline-mcp-prototype-check" {} ''
+              ${basicMemoryRuntimePrototype}/bin/python ${./tests/basic-memory-offline-mcp-probe.py} \
+                --runtime-python ${basicMemoryRuntimePrototype}/bin/python \
+                --bubblewrap ${pkgs.bubblewrap}/bin/bwrap \
+                --model-cache ${fastEmbedModelCachePrototype}
+              touch "$out"
+            '';
           }
           else {}
         );
