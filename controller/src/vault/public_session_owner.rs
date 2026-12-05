@@ -87,11 +87,15 @@ impl SupervisorOwner {
 
   /// Requests shutdown and waits only until the supplied deadline for the worker's reap signal.
   pub(super) fn stop_before(self, deadline: Instant) -> StdResult<String, String> {
-    let _ = self.stop.send(());
+    self.request_stop();
     self
       .complete
       .recv_timeout(deadline.saturating_duration_since(Instant::now()))
       .map_err(|_| "public supervisor did not finish before teardown deadline".to_owned())?
+  }
+
+  pub(super) fn request_stop(&self) {
+    let _ = self.stop.try_send(());
   }
 }
 
