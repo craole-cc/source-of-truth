@@ -3,6 +3,8 @@
 The helper runs as a separate single-threaded process. This probe does not use
 ``preexec_fn`` from the async MCP client or the Rust broker.
 This draft is not an accepted launcher. See the Phase 5 tracker for open review items.
+It does not establish a supported production topology or same-user secret isolation;
+manifest verification and descriptor opening are separate operations with a race.
 """
 
 from __future__ import annotations
@@ -30,7 +32,7 @@ PROJECT_NAME = "sot-owned-launch-fixture"
 PUBLIC_NOTE = "public/skills/workflow.md"
 PRIVATE_NOTE = "private/private-canary.md"
 CANARY_FILE = "not-mounted/private-canary.md"
-PRIVATE_BODY = "Synthetic private body must not be mounted."
+PRIVATE_BODY_PREFIX = "Synthetic private body must not be mounted: "
 OUTPUT_LIMIT = 128 * 1024
 NETWORK_FAILURES = {errno.ECONNREFUSED, errno.EHOSTUNREACH, errno.ENETUNREACH}
 
@@ -103,7 +105,12 @@ def read_store_closure(arguments: argparse.Namespace) -> tuple[Path, ...]:
 
 
 def run_capture(
-    command: Sequence[str], *, env: dict[str, str], timeout: float
+    command: Sequence[str],
+    *,
+    env: dict[str, str],
+    timeout: float,
+    ready_marker: Path | None = None,
+    startup_timeout: float = 5,
 ) -> tuple[int, str, str]:
     process = subprocess.Popen(
         command,
@@ -114,6 +121,27 @@ def run_capture(
         start_new_session=True,
         env=env,
     )
+    if ready_marker is not None:
+        startup_deadline = time.monotonic() + startup_timeout
+        while not ready_marker.exists():
+            if process.poll() is not None:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                raise AssertionError(
+                    "command exited before creating its readiness marker"
+                )
+            if time.monotonic() >= startup_deadline:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                process.wait(timeout=2)
+                raise TimeoutError(
+                    f"command did not create its readiness marker within {startup_timeout:g} seconds"
+                )
+            time.sleep(0.01)
     return bounded_communicate(process, timeout=timeout)
 
 
@@ -145,8 +173,9 @@ def bounded_communicate(
                 output = captured[stream]
                 allowed = OUTPUT_LIMIT - len(output)
                 if len(chunk) > allowed:
+                    stream_name = "stderr" if stream is process.stderr else "stdout"
                     raise OutputLimitExceeded(
-                        f"captured output exceeded the {OUTPUT_LIMIT}-byte per-stream limit"
+                        f"captured {stream_name} exceeded the {OUTPUT_LIMIT}-byte per-stream limit"
                     )
                 output.extend(chunk)
         process.wait(timeout=max(0.0, deadline - time.monotonic()))
@@ -279,12 +308,27 @@ def preexec_revalidator(
     private_fd: int,
     private_identity: tuple[int, int, int],
     replacement_path: Path | None,
+    rejection_marker: Path | None = None,
+    force_unrelated_failure: bool = False,
+    unrelated_failure_marker: Path | None = None,
 ) -> Callable[[], None]:
     def check() -> None:
         # The helper checks its own thread count before Popen. This is only a
         # post-fork diagnostic, not evidence of the parent's thread state.
         if threading.active_count() != 1:
             raise RuntimeError("descriptor helper must remain single-threaded")
+        if force_unrelated_failure:
+            if unrelated_failure_marker is not None:
+                marker_fd = os.open(
+                    unrelated_failure_marker,
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC,
+                    0o600,
+                )
+                try:
+                    os.write(marker_fd, b"synthetic-unrelated-preexec-failure\n")
+                finally:
+                    os.close(marker_fd)
+            raise RuntimeError("synthetic unrelated preexec failure")
         if replacement_path is not None:
             replacement_fd = os.open(
                 replacement_path, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC
@@ -294,6 +338,16 @@ def preexec_revalidator(
             finally:
                 os.close(replacement_fd)
         if fd_identity(public_fd) != public_identity:
+            if rejection_marker is not None:
+                marker_fd = os.open(
+                    rejection_marker,
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC,
+                    0o600,
+                )
+                try:
+                    os.write(marker_fd, b"public-mount-fd-identity-mismatch\n")
+                finally:
+                    os.close(marker_fd)
             raise RuntimeError("public mount descriptor identity changed before exec")
         if not stat.S_ISDIR(os.fstat(public_fd).st_mode):
             raise RuntimeError("public mount descriptor is not a directory")
@@ -405,6 +459,9 @@ def launch_bwrap(
     timeout: float,
     inherit_stdio: bool,
     replace_public_fd: bool = False,
+    rejection_marker: Path | None = None,
+    force_unrelated_preexec_failure: bool = False,
+    unrelated_failure_marker: Path | None = None,
 ) -> tuple[int, str, str]:
     if threading.active_count() != 1:
         raise RuntimeError("preexec_fn must run from a single-threaded helper process")
@@ -422,7 +479,14 @@ def launch_bwrap(
         private_identity = fd_identity(private_fd)
         replacement = arguments.source_root / "public" if replace_public_fd else None
         revalidate = preexec_revalidator(
-            public_fd, public_identity, private_fd, private_identity, replacement
+            public_fd,
+            public_identity,
+            private_fd,
+            private_identity,
+            replacement,
+            rejection_marker,
+            force_unrelated_preexec_failure,
+            unrelated_failure_marker,
         )
         child_command = (
             command(public_identity, private_identity) if callable(command) else command
@@ -480,6 +544,17 @@ def launch_bwrap(
                 raise AssertionError(
                     "public descriptor owner failed to close its descriptor"
                 )
+
+
+def assert_descriptor_reuse_rejected(rejection_marker: Path) -> None:
+    try:
+        signal = rejection_marker.read_bytes()
+    except FileNotFoundError:
+        signal = None
+    if signal != b"public-mount-fd-identity-mismatch\n":
+        raise AssertionError(
+            "descriptor reuse failed without the identity-mismatch signal"
+        )
 
 
 def diagnostic_code() -> str:
@@ -572,6 +647,9 @@ def run_helper(arguments: argparse.Namespace) -> int:
         sys.stderr.write(stderr)
         return status
     if arguments.helper_mode == "serve":
+        # Test-only transport: stdio is inherited directly, so this mode has no
+        # per-message framing, input, or output byte cap. Its one-hour wait is a
+        # lifecycle deadline only. This is not suitable as a production broker.
         return launch_bwrap(
             arguments,
             [
@@ -590,6 +668,8 @@ def run_helper(arguments: argparse.Namespace) -> int:
         print(json.dumps(launch_diagnostic(arguments), sort_keys=True))
         return 0
     if arguments.helper_mode == "reuse":
+        rejection_marker = arguments.state / "descriptor-reuse-rejected"
+        rejection_marker.unlink(missing_ok=True)
         try:
             launch_bwrap(
                 arguments,
@@ -598,20 +678,61 @@ def run_helper(arguments: argparse.Namespace) -> int:
                 timeout=10,
                 inherit_stdio=False,
                 replace_public_fd=True,
+                rejection_marker=rejection_marker,
             )
-        except subprocess.SubprocessError as error:
-            if "preexec_fn" not in str(error):
-                raise
-            print("synthetic public FD reuse rejected before exec")
+        except subprocess.SubprocessError:
+            assert_descriptor_reuse_rejected(rejection_marker)
+            print("public mount FD identity mismatch rejected before exec")
             return 0
+        finally:
+            rejection_marker.unlink(missing_ok=True)
         raise AssertionError("child-side descriptor identity check accepted reused FD")
+    if arguments.helper_mode == "preexec-failure":
+        rejection_marker = arguments.state / "unrelated-reuse-rejected"
+        unrelated_marker = arguments.state / "unrelated-preexec-failure-observed"
+        rejection_marker.unlink(missing_ok=True)
+        unrelated_marker.unlink(missing_ok=True)
+        try:
+            try:
+                launch_bwrap(
+                    arguments,
+                    [str(arguments.runtime_python), "-c", "pass"],
+                    read_only=True,
+                    timeout=10,
+                    inherit_stdio=False,
+                    rejection_marker=rejection_marker,
+                    force_unrelated_preexec_failure=True,
+                    unrelated_failure_marker=unrelated_marker,
+                )
+            except subprocess.SubprocessError:
+                if (
+                    unrelated_marker.read_bytes()
+                    != b"synthetic-unrelated-preexec-failure\n"
+                ):
+                    raise AssertionError(
+                        "unrelated preexec failure control did not fire"
+                    )
+                try:
+                    assert_descriptor_reuse_rejected(rejection_marker)
+                except AssertionError as error:
+                    if "without the identity-mismatch signal" not in str(error):
+                        raise
+                    print("unrelated preexec failure rejected by reuse assertion")
+                    return 0
+                raise AssertionError("unrelated preexec failure counted as FD reuse")
+            raise AssertionError("unrelated preexec failure control did not fail")
+        finally:
+            rejection_marker.unlink(missing_ok=True)
+            unrelated_marker.unlink(missing_ok=True)
     raise ValueError("unsupported helper mode")
 
 
 def helper_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument(
-        "--helper-mode", choices=("run", "serve", "diagnostic", "reuse"), required=True
+        "--helper-mode",
+        choices=("run", "serve", "diagnostic", "reuse", "preexec-failure"),
+        required=True,
     )
     parser.add_argument("--repository", type=Path, required=True)
     parser.add_argument("--commit", required=True)
@@ -721,7 +842,7 @@ def run_host(
     return stdout
 
 
-def write_fixture(root: Path, marker: str) -> None:
+def write_fixture(root: Path, marker: str, private_body_marker: str) -> None:
     public_note = root / "vault/public/skills/workflow.md"
     public_note.parent.mkdir(parents=True)
     public_note.write_text(
@@ -748,7 +869,7 @@ def write_fixture(root: Path, marker: str) -> None:
     private_note = root / "vault/private/private-canary.md"
     private_note.parent.mkdir(parents=True)
     private_note.write_text(
-        f"# Private Companion Canary\n\n{PRIVATE_BODY}\n",
+        f"# Private Companion Canary\n\n{PRIVATE_BODY_PREFIX}{private_body_marker}\n",
         encoding="utf-8",
     )
     outside = root / CANARY_FILE
@@ -757,14 +878,18 @@ def write_fixture(root: Path, marker: str) -> None:
 
 
 def prepare_fixture(
-    arguments: argparse.Namespace, root: Path, git: Path, marker: str
+    arguments: argparse.Namespace,
+    root: Path,
+    git: Path,
+    marker: str,
+    private_body_marker: str,
 ) -> argparse.Namespace:
     repository = root / "repository"
     repository.mkdir()
     run_host(
         [str(git), "init", "-q", str(repository)], cwd=root, env=arguments.environment
     )
-    write_fixture(repository, marker)
+    write_fixture(repository, marker, private_body_marker)
     run_host(
         [str(git), "-C", str(repository), "add", "."],
         cwd=root,
@@ -825,6 +950,7 @@ def prepare_fixture(
         manifest=generation / "public.manifest.json",
         state=state,
         private_canary=repository / "vault/private/private-canary.md",
+        private_body_marker=private_body_marker,
         runtime_python=arguments.runtime_python,
         basic_memory=arguments.basic_memory,
         bubblewrap=arguments.bubblewrap,
@@ -839,6 +965,29 @@ def prepare_fixture(
     )
     verify_manifest(fixture, "--manifest-out")
     return fixture
+
+
+def search_entries(result: Any) -> list[dict[str, Any]]:
+    envelope = result.model_dump(mode="json", by_alias=True, exclude_none=False)
+    candidates: list[Any] = [envelope.get("structuredContent")]
+    for block in getattr(result, "content", []):
+        if getattr(block, "type", None) == "text":
+            try:
+                candidates.append(json.loads(block.text))
+            except json.JSONDecodeError:
+                continue
+    for candidate in candidates:
+        if isinstance(candidate, dict) and isinstance(candidate.get("results"), list):
+            entries = candidate["results"]
+            if not all(isinstance(entry, dict) for entry in entries):
+                raise AssertionError(
+                    f"bm_search returned malformed result entries: {entries!r}"
+                )
+            return entries
+    raise AssertionError(
+        "JSON bm_search returned neither structured results nor a JSON result payload: "
+        f"{result.model_dump_json(by_alias=True, exclude_none=False)}"
+    )
 
 
 async def check_mcp(fixture: argparse.Namespace) -> None:
@@ -894,23 +1043,62 @@ async def check_mcp(fixture: argparse.Namespace) -> None:
                 f"descriptor-bound read missed public canary: {read.model_dump_json(by_alias=True)}"
             )
 
-        private_search = await session.call_tool(
+        public_text_search = await session.call_tool(
             "bm_search",
             {
-                "query": "private canary",
+                "query": fixture.public_marker,
                 "mode": "text",
                 "project": PROJECT_NAME,
                 "page_size": 10,
+                "output_format": "json",
+            },
+        )
+        public_text_search_json = public_text_search.model_dump_json(
+            by_alias=True, exclude_none=False
+        )
+        if public_text_search.is_error:
+            raise AssertionError(
+                f"public text search errored: {public_text_search_json}"
+            )
+        public_entries = search_entries(public_text_search)
+        if not any(
+            entry.get("file_path") == PUBLIC_NOTE
+            and fixture.public_marker in json.dumps(entry, sort_keys=True)
+            for entry in public_entries
+        ):
+            raise AssertionError(
+                "public text search returned no matching public canary entry: "
+                f"{json.dumps(public_entries, sort_keys=True)}"
+            )
+
+        private_search = await session.call_tool(
+            "bm_search",
+            {
+                "query": fixture.private_body_marker,
+                "mode": "text",
+                "project": PROJECT_NAME,
+                "page_size": 10,
+                "output_format": "json",
             },
         )
         private_search_json = private_search.model_dump_json(by_alias=True)
+        if private_search.is_error:
+            raise AssertionError(
+                f"unique private-marker search errored: {private_search_json}"
+            )
+        private_entries = search_entries(private_search)
+        private_entries_json = json.dumps(private_entries, sort_keys=True)
+        unexpected_private_entries = [
+            entry for entry in private_entries if entry.get("file_path") != PUBLIC_NOTE
+        ]
         if (
-            private_search.is_error
-            or PRIVATE_NOTE in private_search_json
-            or PRIVATE_BODY in private_search_json
+            unexpected_private_entries
+            or PRIVATE_NOTE in private_entries_json
+            or fixture.private_body_marker in private_entries_json
         ):
             raise AssertionError(
-                f"descriptor-bound search exposed private path: {private_search_json}"
+                "unique private-body marker returned an unexpected result: "
+                f"{private_entries_json}"
             )
 
         private_read = await session.call_tool(
@@ -922,7 +1110,7 @@ async def check_mcp(fixture: argparse.Namespace) -> None:
             raise AssertionError(
                 f"unmounted private read was not rejected as missing: {private_read_json}"
             )
-        if PRIVATE_BODY in private_read_json:
+        if fixture.private_body_marker in private_read_json:
             raise AssertionError("private companion body appeared in MCP response")
 
 
@@ -993,7 +1181,10 @@ def run_probe(arguments: argparse.Namespace) -> None:
                 environment=environment,
             )
             marker = "public-owned-launch-canary-" + os.urandom(12).hex()
-            fixture = prepare_fixture(harness_arguments, root, git, marker)
+            private_body_marker = "private-body-canary-" + os.urandom(16).hex()
+            fixture = prepare_fixture(
+                harness_arguments, root, git, marker, private_body_marker
+            )
 
             helper = invoke_helper(
                 fixture,
@@ -1014,6 +1205,31 @@ def run_probe(arguments: argparse.Namespace) -> None:
                 "run",
                 [str(fixture.basic_memory), "project", "index", PROJECT_NAME],
             )
+            write_probe_code = """import errno
+try:
+    with open('/workspace/.sot-read-only-write-probe', 'wb') as target:
+        target.write(b'x')
+except OSError as error:
+    if error.errno != errno.EROFS:
+        raise
+    print('read-only mount rejected write with EROFS')
+else:
+    raise SystemExit('read-only mount accepted a write')
+"""
+            write_result = invoke_helper(
+                fixture,
+                "run",
+                [str(fixture.runtime_python), "-c", write_probe_code],
+                read_only=True,
+            )
+            if "read-only mount rejected write with EROFS" not in write_result:
+                raise AssertionError(
+                    f"read-only mount write probe returned unexpected output: {write_result!r}"
+                )
+            if (fixture.mirror_root / ".sot-read-only-write-probe").exists():
+                raise AssertionError(
+                    "read-only write probe created a file in the host mirror"
+                )
             try:
                 invoke_helper(
                     fixture,
@@ -1026,10 +1242,26 @@ def run_probe(arguments: argparse.Namespace) -> None:
                     read_only=True,
                 )
             except AssertionError as error:
-                if "captured output exceeded" not in str(error):
+                if "captured stdout exceeded" not in str(error):
                     raise
             else:
                 raise AssertionError("descriptor helper accepted output above its cap")
+            try:
+                invoke_helper(
+                    fixture,
+                    "run",
+                    [
+                        str(fixture.runtime_python),
+                        "-c",
+                        f"import os; os.write(2, b'x' * {OUTPUT_LIMIT + 4096})",
+                    ],
+                    read_only=True,
+                )
+            except AssertionError as error:
+                if "captured stderr exceeded" not in str(error):
+                    raise
+            else:
+                raise AssertionError("descriptor helper accepted stderr above its cap")
             try:
                 invoke_helper(
                     fixture,
@@ -1048,20 +1280,29 @@ def run_probe(arguments: argparse.Namespace) -> None:
             else:
                 raise AssertionError("descriptor helper timeout did not stop its child")
             descendant_marker = fixture.state / "descendant-survived-timeout"
+            descendant_ready = fixture.state / "descendant-ready"
             descendant_code = (
-                "import pathlib,sys,time; time.sleep(1.5); "
-                "pathlib.Path(sys.argv[1]).write_text('survived')"
+                "import pathlib,sys,time; "
+                "pathlib.Path(sys.argv[1]).write_text('ready'); "
+                "time.sleep(1.5); pathlib.Path(sys.argv[2]).write_text('survived')"
             )
             parent_code = (
-                "import subprocess,sys; "
+                "import pathlib,subprocess,sys,time\n"
                 f"subprocess.Popen([sys.executable, '-c', {descendant_code!r}, "
-                f"{str(descendant_marker)!r}])"
+                f"{str(descendant_ready)!r}, {str(descendant_marker)!r}])\n"
+                f"ready=pathlib.Path({str(descendant_ready)!r})\n"
+                "deadline=time.monotonic()+5\n"
+                "while not ready.exists() and time.monotonic()<deadline:\n"
+                "    time.sleep(.01)\n"
+                "raise SystemExit(0 if ready.exists() else 3)"
             )
             try:
                 run_capture(
                     [str(fixture.runtime_python), "-c", parent_code],
                     env=fixture.environment,
                     timeout=0.5,
+                    ready_marker=descendant_ready,
+                    startup_timeout=7,
                 )
             except TimeoutError as error:
                 if "captured pipes reached EOF" not in str(error):
@@ -1070,6 +1311,8 @@ def run_probe(arguments: argparse.Namespace) -> None:
                 raise AssertionError(
                     "inherited descendant pipe did not hit the deadline"
                 )
+            if not descendant_ready.is_file():
+                raise AssertionError("pipe-holding descendant never signaled readiness")
             time.sleep(1.7)
             if descendant_marker.exists():
                 raise AssertionError(
@@ -1084,13 +1327,24 @@ def run_probe(arguments: argparse.Namespace) -> None:
                     f"descriptor escaped the completed bwrap setup: {diagnostic!r}"
                 )
             reuse_output = invoke_helper(fixture, "reuse", read_only=True)
-            if "synthetic public FD reuse rejected before exec" not in reuse_output:
+            if (
+                "public mount FD identity mismatch rejected before exec"
+                not in reuse_output
+            ):
                 raise AssertionError(
                     f"descriptor reuse did not fail closed: {reuse_output!r}"
                 )
+            preexec_control = invoke_helper(fixture, "preexec-failure", read_only=True)
+            if (
+                "unrelated preexec failure rejected by reuse assertion"
+                not in preexec_control
+            ):
+                raise AssertionError(
+                    f"unrelated preexec failure control was unexpected: {preexec_control!r}"
+                )
             asyncio.run(asyncio.wait_for(check_mcp(fixture), timeout=180))
 
-            private_body = PRIVATE_BODY.encode("utf-8")
+            private_body = fixture.private_body_marker.encode("utf-8")
             for path in fixture.state.rglob("*"):
                 if path.is_file() and private_body in path.read_bytes():
                     raise AssertionError(
