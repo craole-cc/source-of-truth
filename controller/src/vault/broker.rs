@@ -34,11 +34,106 @@ struct SnapshotContext {
 
 #[derive(Clone)]
 struct BrokerRequestContext {
-  session: Arc<Mutex<SessionSlot>>,
+  access: BrokerAccess,
   snapshot: SnapshotContext,
   selector: Option<PathBuf>,
   skills_selector: Option<PathBuf>,
   project_map: Option<PathBuf>,
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BrokerPolicy {
+  OwnerVault,
+  SyntheticPublicSkills,
+}
+
+#[derive(Clone)]
+struct BrokerAccess {
+  #[cfg(test)]
+  policy: BrokerPolicy,
+  session: Arc<Mutex<SessionSlot>>,
+}
+
+impl BrokerAccess {
+  const fn owner_vault(session: Arc<Mutex<SessionSlot>>) -> Self {
+    Self {
+      #[cfg(test)]
+      policy: BrokerPolicy::OwnerVault,
+      session,
+    }
+  }
+
+  #[cfg(test)]
+  const fn synthetic_public_skills(session: Arc<Mutex<SessionSlot>>) -> Self {
+    Self {
+      policy: BrokerPolicy::SyntheticPublicSkills,
+      session,
+    }
+  }
+
+  #[cfg(test)]
+  fn authorize_request(&self, method: &str, request: &Value) -> StdResult<(), String> {
+    match self.policy {
+      BrokerPolicy::OwnerVault => Ok(()),
+      BrokerPolicy::SyntheticPublicSkills => match method {
+        "initialize" | "ping" | "tools/list" | "skills/list" | "skills/get" | "resources/list" | "resources/read" => {
+          Ok(())
+        }
+        "tools/call" => {
+          let name = request
+            .pointer("/params/name")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+          let arguments = request.pointer("/params/arguments");
+          match name {
+            "sot_skills_select" => Ok(()),
+            "bm_read"
+              if arguments.and_then(|arguments| arguments.get("exact_source")) == Some(&Value::Bool(true))
+                && arguments
+                  .and_then(|arguments| arguments.get("identifier"))
+                  .and_then(Value::as_str)
+                  .is_some_and(is_public_skill_path)
+                && arguments
+                  .and_then(|arguments| arguments.get("expected_snapshot_commit"))
+                  .and_then(Value::as_str)
+                  .is_some() =>
+            {
+              Ok(())
+            }
+            _ => Err("This synthetic public-skill snapshot does not permit that request.".into()),
+          }
+        }
+        _ => Err("This synthetic public-skill snapshot does not permit that request.".into()),
+      },
+    }
+  }
+
+  #[cfg(test)]
+  fn tool_list(&self) -> Value {
+    let mut tools = owner_tool_list();
+    if self.policy == BrokerPolicy::SyntheticPublicSkills {
+      tools
+        .as_array_mut()
+        .expect("broker tools are stored in an array")
+        .retain(|tool| {
+          matches!(
+            tool.get("name").and_then(Value::as_str),
+            Some("bm_read" | "sot_skills_select")
+          )
+        });
+    }
+    tools
+  }
+}
+
+fn owner_tool_list() -> Value {
+  json!([
+    {"name":"bm_search","description":"Search the read-only Source of Truth vault.","inputSchema":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
+    {"name":"bm_read","description":"Read an entry from the read-only Source of Truth vault. Set exact_source=true to return original Markdown bytes from the active archive snapshot, with its commit and SHA-256.","inputSchema":{"type":"object","properties":{"identifier":{"type":"string"},"exact_source":{"type":"boolean","description":"Return exact UTF-8 source from the active archived snapshot for supported rule and public skill paths."},"expected_snapshot_commit":{"type":"string","description":"Reject the read if the active snapshot differs from the commit returned by a selection tool."}},"required":["identifier"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
+    {"name":"sot_rules_select","description":"Select scoped rule summaries from the active read-only vault snapshot. Full rule text is read separately with bm_read exact_source=true and expected_snapshot_commit.","inputSchema":{"type":"object","properties":{"project":{"type":"string","description":"Explicit stable project slug from trusted task/workspace context; never inferred from paths."},"language":{"type":"string"},"path":{"type":"string","description":"Project-relative POSIX source path."},"task":{"type":"string"}},"required":["project"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
+    {"name":"sot_skills_select","description":"List active public standalone skill summaries, optionally matching an exact skill ID, from the active read-only vault snapshot. Read a returned path with bm_read exact_source=true and expected_snapshot_commit.","inputSchema":{"type":"object","properties":{"id":{"type":"string","maxLength":256,"pattern":"^skill-[a-z0-9]+(-[a-z0-9]+)*$"}},"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}}
+  ])
 }
 
 impl SnapshotContext {
@@ -159,7 +254,7 @@ impl Broker {
     let launcher_pointer = state_dir.join("current-launcher");
     let task = tokio::spawn(run(
       listener,
-      session,
+      BrokerAccess::owner_vault(session),
       launcher_pointer,
       selector,
       skills_selector,
@@ -263,7 +358,7 @@ fn write_client(client: &Path, socket: &Path) -> StdResult<(), String> {
 
 async fn run(
   listener: UnixListener,
-  session: Arc<Mutex<SessionSlot>>,
+  access: BrokerAccess,
   launcher: PathBuf,
   selector: Option<PathBuf>,
   skills_selector: Option<PathBuf>,
@@ -272,13 +367,13 @@ async fn run(
   loop {
     match listener.accept().await {
       Ok((stream, _)) => {
-        let session = Arc::clone(&session);
+        let access = access.clone();
         let launcher = launcher.clone();
         let selector = selector.clone();
         let skills_selector = skills_selector.clone();
         let project_map = project_map.clone();
         tokio::spawn(async move {
-          let _ = handle(stream, session, launcher, selector, skills_selector, project_map).await;
+          let _ = handle(stream, access, launcher, selector, skills_selector, project_map).await;
         });
       }
       Err(error) => eprintln!("MCP broker accept failed: {error}"),
@@ -288,7 +383,7 @@ async fn run(
 
 async fn handle(
   stream: UnixStream,
-  session: Arc<Mutex<SessionSlot>>,
+  access: BrokerAccess,
   launcher: PathBuf,
   selector: Option<PathBuf>,
   skills_selector: Option<PathBuf>,
@@ -299,7 +394,7 @@ async fn handle(
     reader,
     writer,
     BrokerRequestContext {
-      session,
+      access,
       snapshot: SnapshotContext::active_pointer(launcher),
       selector,
       skills_selector,
@@ -359,7 +454,7 @@ where
       Ok(request) => {
         dispatch_with_snapshot_context(
           request,
-          Arc::clone(&context.session),
+          context.access.clone(),
           context.snapshot.clone(),
           context.selector.clone(),
           context.skills_selector.clone(),
@@ -400,7 +495,7 @@ async fn dispatch(
 ) -> Option<Value> {
   dispatch_with_snapshot_context(
     request,
-    session,
+    BrokerAccess::owner_vault(session),
     SnapshotContext::active_pointer(launcher),
     selector,
     skills_selector,
@@ -411,7 +506,7 @@ async fn dispatch(
 
 async fn dispatch_with_snapshot_context(
   request: Value,
-  session: Arc<Mutex<SessionSlot>>,
+  access: BrokerAccess,
   snapshot: SnapshotContext,
   selector: Option<PathBuf>,
   skills_selector: Option<PathBuf>,
@@ -419,6 +514,10 @@ async fn dispatch_with_snapshot_context(
 ) -> Option<Value> {
   let id = request.get("id")?.clone();
   let method = request.get("method").and_then(Value::as_str).unwrap_or_default();
+  #[cfg(test)]
+  if let Err(error) = access.authorize_request(method, &request) {
+    return Some(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32000,"message":error}}));
+  }
   let result = match method {
     "initialize" => Ok(json!({
       "protocolVersion":"2024-11-05",
@@ -433,22 +532,20 @@ async fn dispatch_with_snapshot_context(
       dispatch_skill_protocol_request(
         method,
         request.get("params").cloned().unwrap_or_else(|| json!({})),
-        session,
+        Arc::clone(&access.session),
         snapshot.clone(),
         skills_selector,
       )
       .await
     }
-    "tools/list" => Ok(json!({"tools": [
-      {"name":"bm_search","description":"Search the read-only Source of Truth vault.","inputSchema":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
-      {"name":"bm_read","description":"Read an entry from the read-only Source of Truth vault. Set exact_source=true to return original Markdown bytes from the active archive snapshot, with its commit and SHA-256.","inputSchema":{"type":"object","properties":{"identifier":{"type":"string"},"exact_source":{"type":"boolean","description":"Return exact UTF-8 source from the active archived snapshot for supported rule and public skill paths."},"expected_snapshot_commit":{"type":"string","description":"Reject the read if the active snapshot differs from the commit returned by a selection tool."}},"required":["identifier"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
-      {"name":"sot_rules_select","description":"Select scoped rule summaries from the active read-only vault snapshot. Full rule text is read separately with bm_read exact_source=true and expected_snapshot_commit.","inputSchema":{"type":"object","properties":{"project":{"type":"string","description":"Explicit stable project slug from trusted task/workspace context; never inferred from paths."},"language":{"type":"string"},"path":{"type":"string","description":"Project-relative POSIX source path."},"task":{"type":"string"}},"required":["project"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
-      {"name":"sot_skills_select","description":"List active public standalone skill summaries, optionally matching an exact skill ID, from the active read-only vault snapshot. Read a returned path with bm_read exact_source=true and expected_snapshot_commit.","inputSchema":{"type":"object","properties":{"id":{"type":"string","maxLength":256,"pattern":"^skill-[a-z0-9]+(-[a-z0-9]+)*$"}},"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}}
-    ]})),
+    #[cfg(test)]
+    "tools/list" => Ok(json!({"tools":access.tool_list()})),
+    #[cfg(not(test))]
+    "tools/list" => Ok(json!({"tools":owner_tool_list()})),
     "tools/call" => {
       dispatch_tool_request(
         request.get("params").cloned().unwrap_or_default(),
-        session,
+        Arc::clone(&access.session),
         snapshot,
         selector,
         skills_selector,
@@ -2675,7 +2772,7 @@ for line in sys.stdin:
         "method":"tools/call",
         "params":{"name":"sot_skills_select","arguments":{}}
       }),
-      Arc::clone(&session),
+      BrokerAccess::owner_vault(Arc::clone(&session)),
       context.clone(),
       selector.clone(),
       skills_selector.clone(),
@@ -2714,7 +2811,7 @@ for line in sys.stdin:
           "expected_snapshot_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         }}
       }),
-      Arc::clone(&session),
+      BrokerAccess::owner_vault(Arc::clone(&session)),
       context,
       selector,
       skills_selector,
@@ -2731,8 +2828,9 @@ for line in sys.stdin:
   }
 
   #[tokio::test]
-  async fn explicit_stdio_stream_serves_public_skills_and_omits_private_entries() {
-    let (state_dir, pointer, _) = public_skill_snapshot();
+  #[allow(clippy::too_many_lines)]
+  async fn synthetic_public_skills_policy_persists_and_fails_closed_across_stdio_requests() {
+    let (state_dir, pointer, public_source) = public_skill_snapshot();
     let launcher = PathBuf::from(read_to_string(&pointer).expect("read active launcher"));
     fs::remove_file(&pointer).expect("remove active pointer");
     let snapshot =
@@ -2750,7 +2848,7 @@ for line in sys.stdin:
       server_reader,
       server_writer,
       BrokerRequestContext {
-        session,
+        access: BrokerAccess::synthetic_public_skills(Arc::clone(&session)),
         snapshot: context,
         selector,
         skills_selector,
@@ -2768,6 +2866,16 @@ for line in sys.stdin:
       json!({"jsonrpc":"2.0","id":3,"method":"skills/get","params":{"uri":skill_uri}}),
       json!({"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":skill_uri}}),
       json!({"jsonrpc":"2.0","id":5,"method":"skills/get","params":{"uri":format!("skill://{commit}/hidden/SKILL.md")}}),
+      json!({"jsonrpc":"2.0","id":6,"method":"tools/list","params":{}}),
+      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"sot_rules_select","arguments":{"project":"source-of-truth"}}}),
+      json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"bm_search","arguments":{"query":"private","scope":"owner"}},"scope":"owner"}),
+      json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"private/rules/hidden.md"}}}),
+      json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"private/rules/hidden.md","exact_source":true,"expected_snapshot_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}),
+      json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/skills/check-email.md","exact_source":true,"expected_snapshot_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}),
+      json!({"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{}}}),
+      json!({"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{"visibility":"owner"}}}),
+      json!({"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/skills/check-email.md","exact_source":true,"expected_snapshot_commit":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}}),
+      json!({"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/skills/unlisted.md","exact_source":true,"expected_snapshot_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}),
     ];
     for request in requests {
       let mut line = serde_json::to_vec(&request).expect("encode request");
@@ -2788,7 +2896,7 @@ for line in sys.stdin:
       .expect("stdio broker task joins")
       .expect("stdio broker completes");
 
-    assert_eq!(responses.len(), 5, "notifications do not receive responses");
+    assert_eq!(responses.len(), 15, "notifications do not receive responses");
     assert_eq!(responses[0].get("id").and_then(Value::as_u64), Some(1));
     assert_eq!(responses[1].get("id").and_then(Value::as_u64), Some(2));
     assert_eq!(
@@ -2817,9 +2925,146 @@ for line in sys.stdin:
         .is_some_and(|text| text.contains("Read the public workflow."))
     );
     assert!(responses[4].pointer("/error/message").and_then(Value::as_str).is_some());
+    let public_tools: Vec<&str> = responses[5]
+      .pointer("/result/tools")
+      .and_then(Value::as_array)
+      .expect("public tool list")
+      .iter()
+      .filter_map(|tool| tool.get("name").and_then(Value::as_str))
+      .collect();
+    assert_eq!(public_tools, ["bm_read", "sot_skills_select"]);
+    for response in &responses[6..10] {
+      assert!(response.pointer("/error/message").and_then(Value::as_str).is_some());
+    }
+    assert_eq!(
+      responses[10].pointer("/result/content/0/text").and_then(Value::as_str),
+      Some(std::str::from_utf8(&public_source).expect("synthetic skill source is UTF-8"))
+    );
+    assert_eq!(
+      responses[11]
+        .pointer("/result/structuredContent/skills/0/path")
+        .and_then(Value::as_str),
+      Some("public/skills/check-email.md")
+    );
+    assert!(
+      responses[12]
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .is_some()
+    );
+    assert!(
+      responses[13]
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .is_some_and(|message| message.contains("snapshot changed"))
+    );
+    assert!(
+      responses[14]
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .is_some_and(|message| message.contains("not an active public skill"))
+    );
+    assert!(
+      session.lock().expect("synthetic public session lock").session.is_none(),
+      "the snapshot-only policy must not start a Basic Memory session"
+    );
     let output = serde_json::to_string(&responses).expect("encode responses");
     assert!(!output.contains("Private body must not appear."));
     assert!(!pointer.exists());
+    fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
+  }
+
+  #[tokio::test]
+  async fn owner_scope_keeps_the_full_tool_list_on_stdio_stream() {
+    let (state_dir, pointer, _) = public_skill_snapshot();
+    let launcher = PathBuf::from(read_to_string(&pointer).expect("read active launcher"));
+    fs::remove_file(&pointer).expect("remove active pointer");
+    let snapshot =
+      ResolvedSnapshot::from_generation(&state_dir, &launcher, "The explicit snapshot has no source tree.")
+        .expect("resolve explicit snapshot");
+    let context = SnapshotContext {
+      launcher_pointer: None,
+      explicit_snapshot: Some(snapshot),
+    };
+    let (selector, skills_selector, project_map) = selector_resources();
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
+    let (client, server) = tokio::io::duplex(64 * 1024);
+    let (server_reader, server_writer) = split(server);
+    let server_task = tokio::spawn(serve_mcp_stream(
+      server_reader,
+      server_writer,
+      BrokerRequestContext {
+        access: BrokerAccess::owner_vault(session),
+        snapshot: context,
+        selector,
+        skills_selector,
+        project_map,
+      },
+      Some(5),
+    ));
+    let (client_reader, mut client_writer) = split(client);
+    let commit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let skill_uri = format!("skill://{commit}/check-email/SKILL.md");
+    for request in [
+      json!({"jsonrpc":"2.0","id":1,"method":"skills/list","params":{}}),
+      json!({"jsonrpc":"2.0","id":2,"method":"skills/get","params":{"uri":skill_uri}}),
+      json!({"jsonrpc":"2.0","id":3,"method":"resources/list","params":{}}),
+      json!({"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":skill_uri}}),
+      json!({"jsonrpc":"2.0","id":5,"method":"tools/list","params":{}}),
+    ] {
+      let mut line = serde_json::to_vec(&request).expect("encode owner request");
+      line.push(b'\n');
+      client_writer.write_all(&line).await.expect("write owner request");
+    }
+    client_writer.shutdown().await.expect("close request stream");
+
+    let mut output = TokioBufReader::new(client_reader);
+    let mut responses = Vec::new();
+    let mut line = String::new();
+    while output.read_line(&mut line).await.expect("read owner response") != 0 {
+      responses.push(serde_json::from_str::<Value>(&line).expect("owner response is JSON"));
+      line.clear();
+    }
+    server_task
+      .await
+      .expect("stdio broker task joins")
+      .expect("stdio broker completes");
+    assert_eq!(responses.len(), 5);
+    assert_eq!(
+      responses[0]
+        .pointer("/result/skills/0/frontmatter/name")
+        .and_then(Value::as_str),
+      Some("check-email")
+    );
+    assert_eq!(
+      responses[1]
+        .pointer("/result/skill/frontmatter/name")
+        .and_then(Value::as_str),
+      Some("check-email")
+    );
+    assert!(
+      responses[2]
+        .pointer("/result/resources/0/uri")
+        .and_then(Value::as_str)
+        .is_some_and(|uri| uri == skill_uri)
+    );
+    assert!(
+      responses[3]
+        .pointer("/result/contents/0/text")
+        .and_then(Value::as_str)
+        .is_some_and(|text| text.contains("Read the public workflow."))
+    );
+    let tool_names: Vec<&str> = responses[4]
+      .pointer("/result/tools")
+      .and_then(Value::as_array)
+      .expect("owner tool list")
+      .iter()
+      .filter_map(|tool| tool.get("name").and_then(Value::as_str))
+      .collect();
+    assert_eq!(
+      tool_names,
+      ["bm_search", "bm_read", "sot_rules_select", "sot_skills_select"]
+    );
     fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
   }
 
