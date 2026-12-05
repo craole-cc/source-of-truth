@@ -648,6 +648,8 @@ def exercise_mcp(
     pass_fds: tuple[int, ...],
     public_marker: str,
     private_marker: str,
+    *,
+    supervised: bool = False,
 ) -> None:
     proc = subprocess.Popen(
         command,
@@ -846,10 +848,20 @@ def exercise_mcp(
         if b"ResourceWarning" in stderr or b"Exception ignored in" in stderr:
             raise ProbeError("helper emitted a resource warning during shutdown")
     except BaseException:
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        if supervised and proc.poll() is None:
+            try:
+                proc.terminate()
+            except ProcessLookupError:
+                pass
+            try:
+                proc.wait(timeout=4)
+            except subprocess.TimeoutExpired:
+                pass
+        if not supervised or proc.returncode is None:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
         try:
             proc.wait(timeout=3)
         except subprocess.TimeoutExpired:
@@ -1081,10 +1093,31 @@ def main() -> int:
                 public_marker,
                 private_marker,
             )
+            # The serving process may write dedicated state during the first
+            # session. Recheck its current digest before starting the second.
+            values["state_digest"] = helper_state_digest(state, public_generation)
+            write_config(config, values)
+            supervisor_command = [
+                str(Path(sys.executable).resolve(strict=True)),
+                str(root / "build/public-session-supervisor.py"),
+                "--broker-pid",
+                str(os.getpid()),
+                "--unshare",
+                str(unshare),
+                "--runtime-python",
+                str(Path(sys.executable).resolve(strict=True)),
+                "--helper",
+                str(helper_path),
+                "--config",
+                str(config),
+            ]
+            exercise_mcp(
+                supervisor_command, (), public_marker, private_marker, supervised=True
+            )
         print(
             "PASS: verified one synthetic Git public generation before and after indexing; "
-            "stale/tampered state was rejected; guarded Basic Memory MCP served public data "
-            "without the private companion canary"
+            "stale/tampered state was rejected; direct and supervised guarded Basic Memory "
+            "MCP served public data without the private companion canary"
         )
         return 0
     finally:
