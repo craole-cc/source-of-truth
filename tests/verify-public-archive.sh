@@ -98,20 +98,25 @@ break.md" 'newline fixture' 'synthetic/line-break'
   verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" --manifest-out "${manifest_path}"
   verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" --verify-manifest "${manifest_path}"
   entry_size=$(wc -c <"${source_root}/public/supported.md")
+  sed 's/Supported body/Supported Body/' "${source_root}/public/supported.md" >"${run_root}/wrong-body.md"
   verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
     --verify-manifest "${manifest_path}" --verify-entry supported.md --verify-entry-size "${entry_size}" \
     <"${source_root}/public/supported.md"
-  printf '%s' 'wrong bytes' >"${run_root}/wrong-entry"
-  wrong_size=$(wc -c <"${run_root}/wrong-entry")
-  expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
-    --verify-manifest "${manifest_path}" --verify-entry supported.md --verify-entry-size "${wrong_size}" \
-    <"${run_root}/wrong-entry"
   expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
     --verify-manifest "${manifest_path}" --verify-entry missing.md --verify-entry-size "${entry_size}" \
     <"${source_root}/public/supported.md"
   expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
+    --verify-manifest "${manifest_path}" --verify-entry supported.md --verify-entry-size "${entry_size}" \
+    <"${run_root}/wrong-body.md"
+  expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
     --verify-manifest "${manifest_path}" --verify-entry supported.md --verify-entry-size "$((entry_size - 1))" \
     <"${source_root}/public/supported.md"
+  expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
+    --verify-manifest "${manifest_path}" --verify-entry supported.md --verify-entry-size "$((entry_size + 1))" \
+    <"${source_root}/public/supported.md"
+  expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
+    --verify-manifest "${manifest_path}" --verify-entry supported.md --verify-entry-size "${entry_size}" \
+    --max-file-bytes "$((entry_size - 1))" <"${source_root}/public/supported.md"
   cp "${manifest_path}" "${run_root}/manifest-original.json"
   wrong_repo="${root}/wrong-repository-${format}"
   mkdir -p "${wrong_repo}"

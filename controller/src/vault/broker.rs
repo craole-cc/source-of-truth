@@ -190,7 +190,10 @@ impl BrokerAccess {
   fn authorize_request(&self, method: &str, request: &Value, bound_commit: Option<&str>) -> StdResult<(), String> {
     match self.policy {
       BrokerPolicy::OwnerVault => Ok(()),
-      BrokerPolicy::PublicOnly => Self::authorize_public_request(method, request, bound_commit, true),
+      BrokerPolicy::PublicOnly => public_only_route_denial(method, request).map_or_else(
+        || Self::authorize_public_request(method, request, bound_commit, true),
+        |message| Err(message.into()),
+      ),
       #[cfg(test)]
       BrokerPolicy::SyntheticPublicSkills => Self::authorize_public_request(method, request, bound_commit, false),
     }
@@ -241,13 +244,27 @@ impl BrokerAccess {
         .as_array_mut()
         .expect("broker tools are stored in an array")
         .retain(|tool| {
-          matches!(
-            tool.get("name").and_then(Value::as_str),
-            Some("bm_read" | "sot_skills_select")
-          )
+          let name = tool.get("name").and_then(Value::as_str);
+          if self.policy == BrokerPolicy::PublicOnly {
+            name == Some("bm_read")
+          } else {
+            matches!(name, Some("bm_read" | "sot_skills_select"))
+          }
         });
     }
     tools
+  }
+}
+
+fn public_only_route_denial(method: &str, request: &Value) -> Option<&'static str> {
+  match method {
+    "skills/list" | "skills/get" | "resources/list" | "resources/read" => {
+      Some("public skill and resource routes remain unavailable until their selector and runtime are bound")
+    }
+    "tools/call" if request.pointer("/params/name").and_then(Value::as_str) == Some("sot_skills_select") => {
+      Some("public skill selection is unavailable until selector provenance is bound")
+    }
+    _ => None,
   }
 }
 
@@ -671,6 +688,11 @@ async fn dispatch_with_snapshot_context(
   if access.policy == BrokerPolicy::PublicOnly {
     let _request_id = request.get("id")?;
     let request_id = request.get("id").cloned();
+    let method = request.get("method").and_then(Value::as_str).unwrap_or_default();
+    let denied_public_route = public_only_route_denial(method, &request);
+    if let (Some(id), Some(message)) = (request_id.clone(), denied_public_route) {
+      return Some(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32000,"message":message}}));
+    }
     let Some(generation) = access.public_generation.clone() else {
       return request_id.map(|id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"public generation binding is unavailable"}}));
     };
@@ -757,6 +779,11 @@ async fn dispatch_with_authorized_scope(
     );
   }
   let result = match method {
+    "initialize" if access.policy == BrokerPolicy::PublicOnly => Ok(json!({
+      "protocolVersion":"2024-11-05",
+      "capabilities":{"tools":{"listChanged":false}},
+      "serverInfo":{"name":"source-of-truth-vault","version":"0.1.0"}
+    })),
     "initialize" => Ok(json!({
       "protocolVersion":"2024-11-05",
       "capabilities":{
@@ -2255,6 +2282,22 @@ for line in sys.stdin:
     .await
     .expect("no-ID notifications are ignored without waiting for verifier lock");
     assert!(notification.is_none());
+    for request in [
+      json!({"jsonrpc":"2.0","id":21,"method":"skills/list","params":{}}),
+      json!({"jsonrpc":"2.0","id":22,"method":"skills/get","params":{"uri":"skill://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/example/SKILL.md"}}),
+      json!({"jsonrpc":"2.0","id":23,"method":"resources/list","params":{}}),
+      json!({"jsonrpc":"2.0","id":24,"method":"resources/read","params":{"uri":"skill://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/example/SKILL.md"}}),
+      json!({"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{}}}),
+    ] {
+      let response = tokio::time::timeout(
+        Duration::from_millis(100),
+        dispatch_with_snapshot_context(request, access.clone(), verified.snapshot.clone(), None, None, None),
+      )
+      .await
+      .expect("unrouted public selector requests fail before waiting for generation lock")
+      .expect("request-specific denial response");
+      assert!(response.pointer("/error/message").is_some());
+    }
     drop(binding_guard);
     assert!(access
       .authorize_request(
@@ -2284,7 +2327,24 @@ for line in sys.stdin:
       .iter()
       .filter_map(|tool| tool.get("name").and_then(Value::as_str))
       .collect::<Vec<_>>();
-    assert_eq!(names, ["bm_read", "sot_skills_select"]);
+    assert_eq!(names, ["bm_read"]);
+    let initialized = dispatch_with_snapshot_context(
+      json!({"jsonrpc":"2.0","id":26,"method":"initialize","params":{}}),
+      access.clone(),
+      verified.snapshot.clone(),
+      selector.clone(),
+      skills_selector.clone(),
+      project_map.clone(),
+    )
+    .await
+    .expect("PublicOnly initialization response");
+    assert!(initialized.pointer("/result/capabilities/tools").is_some());
+    assert!(initialized.pointer("/result/capabilities/resources").is_none());
+    assert!(
+      initialized
+        .pointer("/result/capabilities/extensions/io.modelcontextprotocol~1skills")
+        .is_none()
+    );
 
     let search = dispatch_with_snapshot_context(
       json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"bm_search","arguments":{"query":"private"}}}),
@@ -2314,6 +2374,24 @@ for line in sys.stdin:
       exact.pointer("/result/content/0/text").and_then(Value::as_str),
       Some(std::str::from_utf8(&fixture.public_source).expect("public source is UTF-8"))
     );
+    for (id, method) in [(6, "skills/list"), (16, "resources/list")] {
+      let listing = dispatch_with_snapshot_context(
+        json!({"jsonrpc":"2.0","id":id,"method":method,"params":{}}),
+        access.clone(),
+        verified.snapshot.clone(),
+        selector.clone(),
+        skills_selector.clone(),
+        project_map.clone(),
+      )
+      .await
+      .expect("unrouted public skill listing response");
+      assert!(
+        listing
+          .pointer("/error/message")
+          .and_then(Value::as_str)
+          .is_some_and(|message| message.contains("unavailable"))
+      );
+    }
     let selection = dispatch_with_snapshot_context(
       json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{}}}),
       access.clone(),
@@ -2324,11 +2402,47 @@ for line in sys.stdin:
     )
     .await
     .expect("public skill selection");
-    assert_eq!(
+    assert!(
       selection
-        .pointer("/result/structuredContent/snapshot_commit")
-        .and_then(Value::as_str),
-      Some(fixture.inputs.commit.as_str())
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .is_some_and(|message| message.contains("selector provenance is bound"))
+    );
+
+    let root_uri = format!("skill://{}/check-email/SKILL.md", fixture.inputs.commit);
+    let skill_detail = dispatch_with_snapshot_context(
+      json!({"jsonrpc":"2.0","id":11,"method":"skills/get","params":{"uri":root_uri}}),
+      access.clone(),
+      verified.snapshot.clone(),
+      selector.clone(),
+      skills_selector.clone(),
+      project_map.clone(),
+    )
+    .await
+    .expect("public skill detail");
+    assert!(
+      skill_detail
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .is_some_and(|message| message.contains("selector and runtime are bound")),
+      "legacy detail should be rejected with its provenance reason: {skill_detail}"
+    );
+    let resource_uri = format!("skill://{}/check-email/SKILL.md", fixture.inputs.commit);
+    let resource = dispatch_with_snapshot_context(
+      json!({"jsonrpc":"2.0","id":12,"method":"resources/read","params":{"uri":resource_uri}}),
+      access.clone(),
+      verified.snapshot.clone(),
+      selector.clone(),
+      skills_selector.clone(),
+      project_map.clone(),
+    )
+    .await
+    .expect("generated legacy resource rejection");
+    assert!(
+      resource
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .is_some_and(|message| message.contains("selector and runtime are bound"))
     );
 
     let marker = fixture
