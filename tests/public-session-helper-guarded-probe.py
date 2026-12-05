@@ -9,6 +9,8 @@ is an error. No host-mount fallback is attempted.
 from __future__ import annotations
 
 import fcntl
+import hashlib
+import importlib.util
 import json
 import os
 import selectors
@@ -31,6 +33,14 @@ FRAME_LIMIT = 256 * 1024
 DEADLINE = 300
 PUBLIC_NOTE = "synthetic-public-note.md"
 PRIVATE_NOTE = "private-companion.md"
+HELPER_PATH = Path(__file__).resolve().parents[1] / "build/public-session-helper.py"
+HELPER_SPEC = importlib.util.spec_from_file_location(
+    "guarded_public_session_helper", HELPER_PATH
+)
+assert HELPER_SPEC is not None and HELPER_SPEC.loader is not None
+HELPER = importlib.util.module_from_spec(HELPER_SPEC)
+sys.modules[HELPER_SPEC.name] = HELPER
+HELPER_SPEC.loader.exec_module(HELPER)
 
 
 class ProbeError(RuntimeError):
@@ -243,6 +253,157 @@ def _is_unshare_capability_rejection(status: int, stdout: bytes, stderr: bytes) 
 def write_config(path: Path, values: dict[str, str]) -> None:
     path.write_text(json.dumps(values, sort_keys=True), encoding="utf-8")
     path.chmod(0o600)
+
+
+def run_checked(
+    argv: list[str], *, timeout: float, env: dict[str, str] | None = None
+) -> bytes:
+    status, stdout, stderr = run_bounded(argv, timeout=timeout, env=env)
+    if status:
+        raise ProbeError(
+            f"command failed ({status}): {stdout.decode(errors='replace')} "
+            f"{stderr.decode(errors='replace')}"
+        )
+    return stdout
+
+
+def create_public_snapshot(
+    git: Path,
+    repository: Path,
+    source_root: Path,
+    mirror_root: Path,
+    public_marker: str,
+    private_marker: str,
+) -> str:
+    vault = repository / "library"
+    public = vault / "public"
+    private = vault / "private"
+    public.mkdir(parents=True)
+    private.mkdir()
+    (public / PUBLIC_NOTE).write_text(
+        "---\npermalink: sot-fixtures/synthetic-public-note\n---\n\n"
+        f"# Synthetic Public Note\n\nPublic marker: {public_marker}\n",
+        encoding="utf-8",
+    )
+    (private / PRIVATE_NOTE).write_text(
+        f"# Synthetic Private Companion\n\n{private_marker}\n",
+        encoding="utf-8",
+    )
+    run_checked([str(git), "-C", str(repository), "init", "--quiet"], timeout=20)
+    run_checked([str(git), "-C", str(repository), "add", "library"], timeout=20)
+    run_checked(
+        [
+            str(git),
+            "-C",
+            str(repository),
+            "-c",
+            "user.name=Synthetic Public Probe",
+            "-c",
+            "user.email=public-probe@example.invalid",
+            "commit",
+            "--quiet",
+            "-m",
+            "synthetic public generation",
+        ],
+        timeout=20,
+    )
+    commit = (
+        run_checked([str(git), "-C", str(repository), "rev-parse", "HEAD"], timeout=20)
+        .decode("ascii", errors="strict")
+        .strip()
+    )
+    source_public = source_root / "public"
+    mirror_public = mirror_root / "public"
+    shutil.copytree(public, source_public)
+    shutil.copytree(public, mirror_public)
+    return commit
+
+
+def verify_public_snapshot(
+    python: Path,
+    verifier: Path,
+    git: Path,
+    repository: Path,
+    commit: str,
+    source_root: Path,
+    mirror_root: Path,
+    manifest: Path,
+    *,
+    write_manifest: bool,
+) -> bytes:
+    args = [
+        str(python),
+        str(verifier),
+        str(repository),
+        commit,
+        "library",
+        str(source_root),
+        str(mirror_root),
+        "--prepared-shape",
+    ]
+    args.extend(
+        ("--manifest-out", str(manifest))
+        if write_manifest
+        else ("--verify-manifest", str(manifest))
+    )
+    env = {
+        "PATH": os.pathsep.join((str(python.parent), str(git.parent))),
+        "LANG": "C",
+        "LC_ALL": "C",
+        "GIT_TERMINAL_PROMPT": "0",
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
+    return run_checked(args, timeout=120, env=env)
+
+
+def write_state_receipt(
+    state: Path,
+    public_generation: str,
+    manifest_sha256: str,
+    mirror_sha256: str,
+) -> None:
+    receipt = {
+        "schema": "sot-basic-memory-state-v1",
+        "public_generation": public_generation,
+        "public_manifest_sha256": manifest_sha256,
+        "public_mirror_sha256": mirror_sha256,
+        "project": "sot-public",
+        "project_root": "/workspace",
+        "config_dir": "/state/config",
+        "home": "/state/home",
+    }
+    path = state / "sot-public-state.json"
+    path.write_text(
+        json.dumps(receipt, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
+        + "\n",
+        encoding="utf-8",
+    )
+    path.chmod(0o600)
+
+
+def helper_public_mirror_digest(root: Path, generation: str) -> str:
+    return HELPER._bound_tree_digest(root, generation, "public mirror")
+
+
+def helper_state_digest(root: Path, generation: str) -> str:
+    return HELPER._bound_tree_digest(root, generation, "dedicated state")
+
+
+def require_helper_rejection(
+    command: list[str],
+    pass_fds: tuple[int, ...],
+    config_path: Path,
+    values: dict[str, str],
+    expected_diagnostic: str,
+) -> None:
+    write_config(config_path, values)
+    status, stdout, stderr = run_bounded(command, timeout=30, pass_fds=pass_fds)
+    detail = (stdout + stderr).decode("utf-8", errors="replace")
+    if status == 0 or expected_diagnostic not in detail:
+        raise ProbeError(
+            f"helper did not reject invalid generation-bound state as expected "
+            f"(status {status}): {detail}"
+        )
 
 
 def prep_bwrap(
@@ -720,6 +881,8 @@ def main() -> int:
     mount = resolve_executable("mount")
     umount = resolve_executable("umount")
     unshare = resolve_executable("unshare")
+    git = resolve_executable("git")
+    verifier = root / "build/verify-public-archive.py"
     # `bwrap` comes from the repository's locked Nixpkgs input through
     # `nix develop`; do not resolve a registry flake independently here.
     bubblewrap = resolve_executable("bwrap")
@@ -787,47 +950,86 @@ def main() -> int:
             config_dir.mkdir(mode=0o700)
             public_marker = "PUBLIC_SESSION_CANARY_4d85d86258b744509e90"
             private_marker = "PRIVATE_COMPANION_CANARY_2509ff78c0d64f7480dd"
-            (mirror / PUBLIC_NOTE).write_text(
-                f"# Synthetic Public Note\n\nPublic marker: {public_marker}\n",
-                encoding="utf-8",
-            )
-            (repository / "private-companion.md").write_text(
-                f"# Synthetic Private Companion\n\n{private_marker}\n",
-                encoding="utf-8",
-            )
-            (public_source / "source-metadata.txt").write_text(
-                "Caller-selected synthetic public source; not authenticated to Git.\n",
-                encoding="utf-8",
+            commit = create_public_snapshot(
+                git,
+                repository,
+                public_source,
+                mirror,
+                public_marker,
+                private_marker,
             )
             state.chmod(0o700)
-            manifest = config_dir / "store-paths"
-            manifest.write_text(
+            if next(state.iterdir(), None) is not None:
+                raise ProbeError("synthetic Basic Memory state was not fresh")
+            closure_manifest = config_dir / "store-paths"
+            closure_manifest.write_text(
                 "".join(f"{path}\n" for path in closure), encoding="utf-8"
             )
+            public_manifest = config_dir / "public-tree.manifest.json"
+            verify_public_snapshot(
+                Path(sys.executable).resolve(strict=True),
+                verifier,
+                git,
+                repository,
+                commit,
+                public_source,
+                mirror,
+                public_manifest,
+                write_manifest=True,
+            )
+            manifest_digest = hashlib.sha256(public_manifest.read_bytes()).hexdigest()
+            public_generation = hashlib.sha256(
+                b"sot-public-generation-v1\0" + bytes.fromhex(manifest_digest)
+            ).hexdigest()
+            public_mirror = mirror / "public"
             config = config_dir / "public-runtime.json"
-            values = {
+            values: dict[str, str] = {
                 "mount_executable": str(mount),
                 "umount_executable": str(umount),
                 "bubblewrap": str(bubblewrap),
                 "runtime_python": str(runtime_python),
                 "basic_memory": str(basic_memory),
                 "model_cache": str(model_cache),
-                "public_mirror": str(mirror),
+                "public_mirror": str(public_mirror),
                 "state_root": str(state),
                 "repository": str(repository),
                 "public_source": str(public_source),
-                "closure_manifest": str(manifest),
+                "closure_manifest": str(closure_manifest),
+                "public_generation": public_generation,
+                "public_manifest_sha256": manifest_digest,
             }
-            write_config(config, values)
             prepare_basic_memory(
                 bubblewrap,
                 runtime_python,
                 basic_memory,
                 model_cache,
                 closure,
-                mirror,
+                public_mirror,
                 state,
             )
+            verify_public_snapshot(
+                Path(sys.executable).resolve(strict=True),
+                verifier,
+                git,
+                repository,
+                commit,
+                public_source,
+                mirror,
+                public_manifest,
+                write_manifest=False,
+            )
+            public_mirror_digest = helper_public_mirror_digest(
+                public_mirror, public_generation
+            )
+            write_state_receipt(
+                state,
+                public_generation,
+                manifest_digest,
+                public_mirror_digest,
+            )
+            values["public_mirror_sha256"] = public_mirror_digest
+            values["state_digest"] = helper_state_digest(state, public_generation)
+            write_config(config, values)
             command = [
                 str(unshare),
                 "--user",
@@ -849,6 +1051,30 @@ def main() -> int:
                 "--operator-gid",
                 str(operator_gid),
             ]
+            stale_values = values.copy()
+            stale_manifest_digest = "f" * 64
+            stale_values["public_manifest_sha256"] = stale_manifest_digest
+            stale_values["public_generation"] = hashlib.sha256(
+                b"sot-public-generation-v1\0" + bytes.fromhex(stale_manifest_digest)
+            ).hexdigest()
+            require_helper_rejection(
+                command,
+                (mount_fd, user_fd),
+                config,
+                stale_values,
+                "dedicated state receipt belongs to a different public generation",
+            )
+            tampered = state / "tampered-after-index.txt"
+            tampered.write_text("tampered state", encoding="utf-8")
+            require_helper_rejection(
+                command,
+                (mount_fd, user_fd),
+                config,
+                values,
+                "dedicated Basic Memory state is stale or tampered",
+            )
+            tampered.unlink()
+            write_config(config, values)
             exercise_mcp(
                 command,
                 (mount_fd, user_fd),
@@ -856,8 +1082,9 @@ def main() -> int:
                 private_marker,
             )
         print(
-            "PASS: guarded helper launched pinned Basic Memory MCP with synthetic public data; "
-            "the private companion canary stayed absent"
+            "PASS: verified one synthetic Git public generation before and after indexing; "
+            "stale/tampered state was rejected; guarded Basic Memory MCP served public data "
+            "without the private companion canary"
         )
         return 0
     finally:

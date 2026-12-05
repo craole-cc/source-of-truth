@@ -12,6 +12,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from typing import Self
 from unittest import mock
 
 HELPER_PATH = Path(__file__).resolve().parents[1] / "build/public-session-helper.py"
@@ -95,7 +96,17 @@ class PublicSessionHelperTest(unittest.TestCase):
         self.config_path.chmod(0o600)
 
     def base_config(self) -> dict[str, object]:
-        return self.paths.copy()
+        config: dict[str, object] = self.paths.copy()
+        manifest_digest = "a" * 64
+        config.update(
+            {
+                "public_generation": helper._generation_from_manifest(manifest_digest),
+                "public_manifest_sha256": manifest_digest,
+                "public_mirror_sha256": "b" * 64,
+                "state_digest": "c" * 64,
+            }
+        )
+        return config
 
     def test_config_requires_exact_fields_and_integer_namespace_fd(self) -> None:
         config = self.base_config()
@@ -187,6 +198,140 @@ class PublicSessionHelperTest(unittest.TestCase):
         self.config_path.chmod(0o600)
         with self.assertRaisesRegex(helper.LaunchError, "exceeds its"):
             helper._load_config(self.config_path)
+
+    def test_generation_bound_tree_digest_changes_with_generation_and_content(
+        self,
+    ) -> None:
+        state = Path(self.paths["state_root"])
+        payload = state / "home" / "project.db"
+        payload.parent.mkdir()
+        payload.write_bytes(b"synthetic public index")
+        generation_a = "a" * 64
+        generation_b = "b" * 64
+        digest_a = helper._bound_tree_digest(state, generation_a, "dedicated state")
+        self.assertNotEqual(
+            digest_a,
+            helper._bound_tree_digest(state, generation_b, "dedicated state"),
+        )
+        payload.write_bytes(b"tampered index")
+        self.assertNotEqual(
+            digest_a,
+            helper._bound_tree_digest(state, generation_a, "dedicated state"),
+        )
+
+    def test_generation_bound_tree_digest_closes_root_on_mount_id_failure(self) -> None:
+        state = Path(self.paths["state_root"])
+        opened_fds: list[int] = []
+        original_open = os.open
+
+        def tracking_open(path: object, *args: object, **kwargs: object) -> int:
+            fd = original_open(path, *args, **kwargs)
+            if os.fspath(path) == os.fspath(state):
+                opened_fds.append(fd)
+            return fd
+
+        with (
+            mock.patch.object(helper.os, "open", side_effect=tracking_open),
+            mock.patch.object(
+                helper,
+                "_descriptor_mount_id",
+                side_effect=helper.LaunchError("injected mount ID failure"),
+            ),
+            self.assertRaisesRegex(helper.LaunchError, "injected mount ID failure"),
+        ):
+            helper._bound_tree_digest(state, "a" * 64, "dedicated state")
+        self.assertEqual(len(opened_fds), 1)
+        with self.assertRaises(OSError):
+            os.fstat(opened_fds[0])
+
+    def test_generation_bound_tree_digest_closes_reopened_fd_on_fstat_failure(
+        self,
+    ) -> None:
+        state = Path(self.paths["state_root"])
+        source_fd = os.open(state, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        self.addCleanup(os.close, source_fd)
+        opened_fds: list[int] = []
+        original_open = os.open
+        original_fstat = os.fstat
+        proc_path = f"/proc/self/fd/{source_fd}"
+
+        def tracking_open(path: object, *args: object, **kwargs: object) -> int:
+            fd = original_open(path, *args, **kwargs)
+            if os.fspath(path) == proc_path:
+                opened_fds.append(fd)
+            return fd
+
+        def failing_fstat(fd: int) -> os.stat_result:
+            if fd in opened_fds:
+                raise OSError("injected reopened-root fstat failure")
+            return original_fstat(fd)
+
+        with (
+            mock.patch.object(helper.os, "open", side_effect=tracking_open),
+            mock.patch.object(helper.os, "fstat", side_effect=failing_fstat),
+            self.assertRaisesRegex(
+                helper.LaunchError, "injected reopened-root fstat failure"
+            ),
+        ):
+            helper._bound_tree_digest(source_fd, "a" * 64, "dedicated state")
+        self.assertEqual(len(opened_fds), 1)
+        with self.assertRaises(OSError):
+            os.fstat(opened_fds[0])
+
+    def test_generation_bound_tree_digest_rejects_symlinks_and_hardlinks(self) -> None:
+        state = Path(self.paths["state_root"])
+        link = state / "link"
+        link.symlink_to(self.root / "target")
+        with self.assertRaisesRegex(helper.LaunchError, "non-regular or linked"):
+            helper._bound_tree_digest(state, "a" * 64, "dedicated state")
+        link.unlink()
+        original = self.root / "target"
+        original.write_text("linked state")
+        os.link(original, state / "hardlink")
+        with self.assertRaisesRegex(helper.LaunchError, "non-regular or linked"):
+            helper._bound_tree_digest(state, "a" * 64, "dedicated state")
+
+    def test_generation_bound_tree_digest_detects_deep_directory_mutation(self) -> None:
+        state = Path(self.paths["state_root"])
+        deep = state / "home" / "config"
+        deep.mkdir(parents=True)
+        target = deep.stat()
+        original_scandir = os.scandir
+
+        class MutateAfterScan:
+            def __init__(self, iterator: object, mutate: bool) -> None:
+                self.iterator = iterator
+                self.mutate = mutate
+
+            def __enter__(self) -> Self:
+                return self
+
+            def __exit__(self, *_args: object) -> None:
+                self.iterator.close()
+                if self.mutate:
+                    (deep / "added-after-enumeration").write_text("mutation")
+
+            def __iter__(self) -> object:
+                return iter(self.iterator)
+
+        def mutating_scandir(path: int | str | bytes | os.PathLike[str]):
+            iterator = original_scandir(path)
+            mutate = False
+            if isinstance(path, int):
+                metadata = os.fstat(path)
+                mutate = (metadata.st_dev, metadata.st_ino) == (
+                    target.st_dev,
+                    target.st_ino,
+                )
+            return MutateAfterScan(iterator, mutate)
+
+        with (
+            mock.patch.object(helper.os, "scandir", side_effect=mutating_scandir),
+            self.assertRaisesRegex(
+                helper.LaunchError, "directory changed while hashing"
+            ),
+        ):
+            helper._bound_tree_digest(state, "a" * 64, "dedicated state")
 
     def test_bounded_command_captures_success_and_rejects_output_overflow(self) -> None:
         status, stdout, stderr = helper._run_bounded(
@@ -394,6 +539,18 @@ class PublicSessionHelperTest(unittest.TestCase):
             stat.S_IFMT(bubblewrap_info.st_mode),
         )
         execution_fd = os.open(bubblewrap_path, os.O_RDONLY | os.O_CLOEXEC)
+        mirror_source = helper._open_source(
+            "public mirror", Path(self.paths["public_mirror"]), "directory"
+        )
+        state_source = helper._open_source(
+            "dedicated state", Path(self.paths["state_root"]), "directory"
+        )
+        self.addCleanup(os.close, mirror_source.fd)
+        self.addCleanup(os.close, state_source.fd)
+        sources = {
+            "public mirror": mirror_source,
+            "dedicated state": state_source,
+        }
         with (
             mock.patch.object(helper, "_assert_namespace"),
             mock.patch.object(helper, "_assert_private_propagation"),
@@ -404,7 +561,7 @@ class PublicSessionHelperTest(unittest.TestCase):
                 helper,
                 "_validate",
                 return_value=(
-                    {},
+                    sources,
                     [],
                     mountinfo,
                     {"bubblewrap": bubblewrap_identity},
@@ -418,12 +575,17 @@ class PublicSessionHelperTest(unittest.TestCase):
             mock.patch.object(
                 helper, "_open_checked_executable", return_value=execution_fd
             ),
+            mock.patch.object(
+                helper,
+                "_bound_tree_digest",
+                side_effect=[config["public_mirror_sha256"], config["state_digest"]],
+            ),
             mock.patch.object(helper, "_cleanup_sources") as cleanup,
             self.assertRaisesRegex(OSError, "simulated exec failure"),
         ):
             helper.launch(self.config_path, mount_fd, user_fd, 1000, 982)
         cleanup.assert_called_once_with(
-            {}, scratch, Path(self.paths["umount_executable"])
+            sources, scratch, Path(self.paths["umount_executable"])
         )
         for fd in (mount_fd, user_fd):
             with self.assertRaises(OSError):

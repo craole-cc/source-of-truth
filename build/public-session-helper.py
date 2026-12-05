@@ -2,11 +2,16 @@
 """Unrouted draft of a descriptor-backed Basic Memory launcher.
 
 This test-only draft is not an accepted process boundary or host-secret sandbox.
-Before ``unshare --user --map-root-user --mount``, a trusted broker would
-must capture its mount/user namespace descriptors and UID/GID, verify the outer
+Before ``unshare --user --map-root-user --mount``, a trusted broker must capture
+its mount/user namespace descriptors and UID/GID, verify the outer
 mount namespace owner, then inherit those descriptors and provide them through
-the fixed argv protocol. It rejects any
-layout outside the supported Linux mount model before starting Bubblewrap.
+the fixed argv protocol. The generation-bound state receipt and expected digests
+are caller-supplied consistency checks; they do not authenticate the caller or
+the Git generation. A broker must keep the expected generation and state digest
+in trusted state outside the mutable receipt. The state digest is checked before
+spawn only: Basic Memory's database, cache and index remain writable and can
+change during the serving session. It rejects any layout outside the supported
+Linux mount model before starting Bubblewrap.
 Source staging requires an initially
 unmounted ``/tmp`` directory; the helper overlays a private tmpfs there so the
 staging directory does not leave host-filesystem litter. The tmpfs and staging
@@ -19,6 +24,7 @@ from __future__ import annotations
 
 import errno
 import fcntl
+import hashlib
 import json
 import os
 import selectors
@@ -40,6 +46,10 @@ CLOSURE_ENTRY_LIMIT = 500_000
 MAX_CLOSURE_SECONDS = 30
 MOUNTINFO_LIMIT = 8 * 1024 * 1024
 COMMAND_TIMEOUT = 30
+STATE_ENTRY_LIMIT = 50_000
+STATE_BYTE_LIMIT = 1024 * 1024 * 1024
+STATE_SECONDS = 30
+STATE_DEPTH_LIMIT = 128
 NS_GET_NSTYPE = 0xB703
 NS_GET_USERNS = 0xB701
 CLONE_NEWNS = 0x00020000
@@ -763,12 +773,272 @@ def _load_config(path: Path) -> dict[str, Any]:
         "repository",
         "public_source",
         "closure_manifest",
+        "public_generation",
+        "public_manifest_sha256",
+        "public_mirror_sha256",
+        "state_digest",
     }
     if not isinstance(config, dict) or set(config) != expected:
         raise LaunchError("public runtime config has missing or unexpected fields")
-    if any(not isinstance(config[key], str) for key in expected):
+    digest_fields = {
+        "public_generation",
+        "public_manifest_sha256",
+        "public_mirror_sha256",
+        "state_digest",
+    }
+    path_fields = expected - digest_fields
+    if any(not isinstance(config[key], str) for key in path_fields):
         raise LaunchError("public runtime config path fields must be strings")
+    for key in digest_fields:
+        value = config[key]
+        if (
+            not isinstance(value, str)
+            or len(value) != 64
+            or any(character not in "0123456789abcdef" for character in value)
+        ):
+            raise LaunchError(f"public runtime config {key} must be lowercase SHA-256")
     return config
+
+
+def _bound_tree_digest(root: Path | int, public_generation: str, label: str) -> str:
+    """Hash a bounded, symlink-free tree under one generation domain."""
+    if len(public_generation) != 64 or any(
+        character not in "0123456789abcdef" for character in public_generation
+    ):
+        raise LaunchError("public tree generation is not a lowercase SHA-256 value")
+    deadline = time.monotonic() + STATE_SECONDS
+    digest = hashlib.sha256()
+    digest.update(f"sot-{label.replace(' ', '-')}-v1\0".encode("ascii"))
+    digest.update(bytes.fromhex(public_generation))
+    root_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    root_fd = -1
+    try:
+        if isinstance(root, int):
+            expected = os.fstat(root)
+            root_fd = os.open(
+                f"/proc/self/fd/{root}",
+                os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC,
+            )
+            opened = os.fstat(root_fd)
+            if (expected.st_dev, expected.st_ino) != (opened.st_dev, opened.st_ino):
+                raise LaunchError(f"{label} source descriptor changed while opening")
+        else:
+            root_fd = os.open(root, root_flags)
+        root_metadata = os.fstat(root_fd)
+        root_mount_id = _descriptor_mount_id(root_fd)
+    except OSError as error:
+        if root_fd >= 0:
+            os.close(root_fd)
+        raise LaunchError(f"could not open {label} root: {error}") from error
+    except BaseException:
+        if root_fd >= 0:
+            os.close(root_fd)
+        raise
+    entries_seen = 0
+    bytes_seen = 0
+
+    def add_path(kind: bytes, relative: bytes, metadata: os.stat_result) -> None:
+        digest.update(kind)
+        digest.update(len(relative).to_bytes(4, "big"))
+        digest.update(relative)
+        digest.update(stat.S_IMODE(metadata.st_mode).to_bytes(4, "big"))
+        digest.update(metadata.st_size.to_bytes(8, "big"))
+
+    def visit(directory_fd: int, relative_prefix: bytes, depth: int) -> None:
+        nonlocal entries_seen, bytes_seen
+        if depth > STATE_DEPTH_LIMIT:
+            raise LaunchError(f"{label} exceeds the directory depth limit")
+        names: list[bytes] = []
+        try:
+            with os.scandir(directory_fd) as entries:
+                for entry in entries:
+                    entries_seen += 1
+                    if entries_seen > STATE_ENTRY_LIMIT:
+                        raise LaunchError(f"{label} exceeds the entry limit")
+                    name = os.fsencode(entry.name)
+                    if not name or b"/" in name or name in (b".", b".."):
+                        raise LaunchError(f"{label} contains an invalid filename")
+                    names.append(name)
+        except OSError as error:
+            raise LaunchError(f"could not enumerate {label}: {error}") from error
+        for name in sorted(names):
+            if time.monotonic() >= deadline:
+                raise LaunchError(f"{label} digest exceeded its time limit")
+            relative = name if not relative_prefix else relative_prefix + b"/" + name
+            try:
+                before = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+            except OSError as error:
+                raise LaunchError(f"could not stat {label} entry: {error}") from error
+            if stat.S_ISDIR(before.st_mode):
+                flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+                try:
+                    child_fd = os.open(name, flags, dir_fd=directory_fd)
+                except OSError as error:
+                    raise LaunchError(
+                        f"could not open {label} directory: {error}"
+                    ) from error
+                try:
+                    current = os.fstat(child_fd)
+                    if (
+                        (before.st_dev, before.st_ino, before.st_mode)
+                        != (current.st_dev, current.st_ino, current.st_mode)
+                        or current.st_dev != root_metadata.st_dev
+                        or _descriptor_mount_id(child_fd) != root_mount_id
+                    ):
+                        raise LaunchError(f"{label} topology changed while hashing")
+                    add_path(b"D", relative, current)
+                    visit(child_fd, relative, depth + 1)
+                    after_directory = os.fstat(child_fd)
+                    if (
+                        current.st_dev,
+                        current.st_ino,
+                        current.st_mode,
+                        current.st_mtime_ns,
+                        current.st_ctime_ns,
+                    ) != (
+                        after_directory.st_dev,
+                        after_directory.st_ino,
+                        after_directory.st_mode,
+                        after_directory.st_mtime_ns,
+                        after_directory.st_ctime_ns,
+                    ):
+                        raise LaunchError(f"{label} directory changed while hashing")
+                finally:
+                    os.close(child_fd)
+                continue
+            if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+                raise LaunchError(f"{label} contains a non-regular or linked file")
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
+            try:
+                file_fd = os.open(name, flags, dir_fd=directory_fd)
+            except OSError as error:
+                raise LaunchError(f"could not open {label} file: {error}") from error
+            try:
+                current = os.fstat(file_fd)
+                if (
+                    (before.st_dev, before.st_ino, before.st_mode, before.st_nlink)
+                    != (
+                        current.st_dev,
+                        current.st_ino,
+                        current.st_mode,
+                        current.st_nlink,
+                    )
+                    or current.st_dev != root_metadata.st_dev
+                    or _descriptor_mount_id(file_fd) != root_mount_id
+                ):
+                    raise LaunchError(f"{label} file changed while hashing")
+                add_path(b"F", relative, current)
+                read_bytes = 0
+                while True:
+                    if time.monotonic() >= deadline:
+                        raise LaunchError(f"{label} digest exceeded its time limit")
+                    chunk = os.read(
+                        file_fd, min(64 * 1024, STATE_BYTE_LIMIT + 1 - bytes_seen)
+                    )
+                    if not chunk:
+                        break
+                    read_bytes += len(chunk)
+                    bytes_seen += len(chunk)
+                    if bytes_seen > STATE_BYTE_LIMIT:
+                        raise LaunchError(f"{label} exceeds the byte limit")
+                    digest.update(chunk)
+                after = os.fstat(file_fd)
+                if read_bytes != current.st_size or (
+                    current.st_dev,
+                    current.st_ino,
+                    current.st_size,
+                    current.st_mtime_ns,
+                    current.st_ctime_ns,
+                ) != (
+                    after.st_dev,
+                    after.st_ino,
+                    after.st_size,
+                    after.st_mtime_ns,
+                    after.st_ctime_ns,
+                ):
+                    raise LaunchError(f"{label} file changed while hashing")
+            finally:
+                os.close(file_fd)
+
+    try:
+        visit(root_fd, b"", 0)
+        root_after = os.fstat(root_fd)
+        if (
+            root_metadata.st_dev,
+            root_metadata.st_ino,
+            root_metadata.st_mtime_ns,
+            root_metadata.st_ctime_ns,
+        ) != (
+            root_after.st_dev,
+            root_after.st_ino,
+            root_after.st_mtime_ns,
+            root_after.st_ctime_ns,
+        ):
+            raise LaunchError(f"{label} root changed while hashing")
+        return digest.hexdigest()
+    finally:
+        os.close(root_fd)
+
+
+def _generation_from_manifest(manifest_digest: str) -> str:
+    if len(manifest_digest) != 64 or any(
+        character not in "0123456789abcdef" for character in manifest_digest
+    ):
+        raise LaunchError("public manifest digest is not a lowercase SHA-256 value")
+    return hashlib.sha256(
+        b"sot-public-generation-v1\0" + bytes.fromhex(manifest_digest)
+    ).hexdigest()
+
+
+def _read_state_receipt(state_root: Path) -> dict[str, Any]:
+    path = state_root / "sot-public-state.json"
+    try:
+        raw = _read_text_limited(path, 4096, "public state receipt", private=True)
+        document = json.loads(
+            raw,
+            object_pairs_hook=_unique_json_object,
+            parse_constant=lambda value: (_ for _ in ()).throw(
+                ValueError(f"invalid JSON constant {value}")
+            ),
+        )
+    except (OSError, UnicodeError, ValueError, LaunchError) as error:
+        raise LaunchError(
+            f"could not read generation-bound state receipt: {error}"
+        ) from error
+    expected = {
+        "schema": "sot-basic-memory-state-v1",
+        "public_generation": "",
+        "public_manifest_sha256": "",
+        "public_mirror_sha256": "",
+        "project": "sot-public",
+        "project_root": "/workspace",
+        "config_dir": "/state/config",
+        "home": "/state/home",
+    }
+    if not isinstance(document, dict) or set(document) != set(expected):
+        raise LaunchError("generation-bound state receipt has an invalid shape")
+    for field, value in expected.items():
+        if value and document.get(field) != value:
+            raise LaunchError(f"generation-bound state receipt has invalid {field}")
+    for field in (
+        "public_generation",
+        "public_manifest_sha256",
+        "public_mirror_sha256",
+    ):
+        value = document.get(field)
+        if (
+            not isinstance(value, str)
+            or len(value) != 64
+            or any(character not in "0123456789abcdef" for character in value)
+        ):
+            raise LaunchError(f"generation-bound state receipt has invalid {field}")
+    if (
+        json.dumps(document, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
+        + "\n"
+        != raw
+    ):
+        raise LaunchError("generation-bound state receipt is not canonical JSON")
+    return document
 
 
 def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -985,7 +1255,16 @@ def _validate(
     Scratch,
 ]:
     values = {
-        key: _path(config, key) for key in config if key != "outer_mount_namespace_fd"
+        key: _path(config, key)
+        for key in config
+        if key
+        not in {
+            "outer_mount_namespace_fd",
+            "public_generation",
+            "public_manifest_sha256",
+            "public_mirror_sha256",
+            "state_digest",
+        }
     }
     for key in (
         "bubblewrap",
@@ -1007,6 +1286,32 @@ def _validate(
         raise LaunchError(
             "dedicated public state root must be caller-owned and private"
         )
+    if config["public_generation"] != _generation_from_manifest(
+        config["public_manifest_sha256"]
+    ):
+        raise LaunchError(
+            "public generation does not match the verified manifest digest"
+        )
+    receipt = _read_state_receipt(values["state_root"])
+    expected_receipt = {
+        "public_generation": config["public_generation"],
+        "public_manifest_sha256": config["public_manifest_sha256"],
+        "public_mirror_sha256": config["public_mirror_sha256"],
+    }
+    if any(receipt.get(key) != value for key, value in expected_receipt.items()):
+        raise LaunchError(
+            "dedicated state receipt belongs to a different public generation"
+        )
+    mirror_digest = _bound_tree_digest(
+        values["public_mirror"], config["public_generation"], "public mirror"
+    )
+    if mirror_digest != config["public_mirror_sha256"]:
+        raise LaunchError("public mirror changed after Basic Memory index preparation")
+    actual_state_digest = _bound_tree_digest(
+        values["state_root"], config["public_generation"], "dedicated state"
+    )
+    if actual_state_digest != config["state_digest"]:
+        raise LaunchError("dedicated Basic Memory state is stale or tampered")
 
     roots = tuple(
         sorted(
@@ -1323,6 +1628,25 @@ def launch(
                 os.close(checked_fd)
         if execution_fd is None:
             raise LaunchError("validated Bubblewrap executable FD is absent")
+        # Rehash through the held source descriptors immediately before exec;
+        # this verifies the same roots captured by the mount plan rather than
+        # reopening caller-selected pathnames.
+        mirror_digest = _bound_tree_digest(
+            sources["public mirror"].fd,
+            config["public_generation"],
+            "public mirror",
+        )
+        if mirror_digest != config["public_mirror_sha256"]:
+            raise LaunchError(
+                "public mirror changed after Basic Memory index preparation"
+            )
+        state_digest = _bound_tree_digest(
+            sources["dedicated state"].fd,
+            config["public_generation"],
+            "dedicated state",
+        )
+        if state_digest != config["state_digest"]:
+            raise LaunchError("dedicated Basic Memory state changed before spawn")
         argv[0] = f"/proc/self/fd/{execution_fd}"
         # The outer namespace reference is only needed to establish this
         # helper's invocation context. It must not reach Bubblewrap or MCP.
