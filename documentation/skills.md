@@ -63,8 +63,9 @@ do not prove that every provider, tool, or agent is incapable of exposing a valu
 ## Ownership And Status
 
 The secret-store and runtime owners must select the provider interface and identity policy before implementing
-injection. The current broker remains retrieval-only. The design below is proposed for owner review; it is not an
-implemented access boundary.
+injection. The current broker remains retrieval-only. On 2026-12-06 the owner accepted the design below as the
+Phase 5 baseline, with authority and deployment choices deferred to implementation. It is not an implemented access
+boundary.
 
 ## Proposed Identity And Access Design
 

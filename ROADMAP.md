@@ -254,15 +254,16 @@ The current work sequence and partial evidence are tracked in [Phase 5 Work Trac
 
 ### 5c. Skills
 
-- [ ] Hand-author a few real skills from the owner's existing ones, each split into a public method and a private
-      companion where it mixes both (for example "check email": public how-to, private accounts).
+- [x] Adapt real skills from the owner's existing ones, splitting a public method and private companion where needed.
+      The owner approved the public commit-message and shell-utility skills without companions on 2026-12-06; see
+      `library/public/skills/` and `documentation/phase5-work.md`.
 - [ ] Serve skills through the broker with the same scopes as memory.
 - [ ] **Secrets rule:** skills name secrets, never hold them. The broker and local materializer serve public skill
       source only; they do not resolve or inject secrets. [Skill Access And Secret Handoff](documentation/skills.md)
       records this boundary and the requirements for a future runtime; provider integration remains unimplemented.
-- [ ] **Identity and access, designed now:** each agent has an identity and one of read-only, propose-only, or trusted,
-      per visibility level. A proposed design and open owner decisions are in `documentation/skills.md`; it is not yet
-      accepted or implemented. This decides who can see a private skill. Implementation lands in Phases 8-12.
+- [x] **Identity and access, designed now:** each agent has an identity and one of read-only, propose-only, or trusted,
+      per visibility level. The owner accepted the design baseline in `documentation/skills.md` on 2026-12-06;
+      authority, credential and deployment choices and implementation remain in Phases 8-12.
 - [ ] **Skill lifecycle:** versioning, deprecation, and a way to test a skill before agents rely on it. A proposed
       review and revision process is in `documentation/skills.md`; selector tests cover inactive states and versions.
       Owner acceptance and real-skill behavioral checks remain open.
