@@ -87,6 +87,15 @@ async fn fresh_public_preparation_binds_verified_archive_and_serves_only_public_
   let prepared = public_session_prepare::prepare(&archive, &serving_runtime, Instant::now() + Duration::from_secs(600))
     .await
     .expect("prepare a fresh private Basic Memory index");
+  let catalog: Value = serde_json::from_slice(&read(path("state").join("skill-catalog.json")).expect("read catalog"))
+    .expect("catalog is JSON");
+  assert_eq!(catalog[0]["id"], "skill-synthetic");
+  assert_eq!(catalog[0]["source_record"]["visibility"], "public");
+  assert!(
+    !catalog
+      .to_string()
+      .contains(fixture["private_marker"].as_str().expect("private marker"))
+  );
 
   let manifest_path = path("manifest");
   let manifest_bytes = read(&manifest_path).expect("read fixture-owned manifest");
@@ -322,6 +331,10 @@ async fn fixture_exchange(client_path: &Path, fixture: &Value) -> StdResult<Vec<
       json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/synthetic-public-note.md"}}}),
       json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"private/private-companion.md"}}}),
       json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"sot_rules_select","arguments":{"project":"source-of-truth"}}}),
+      json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{"id":"skill-synthetic"}}}),
+      json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/skills/synthetic.md","exact_source":true,"expected_snapshot_commit":fixture_string(fixture,"commit")}}}),
+      json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/skills/synthetic.md","exact_source":true,"expected_snapshot_commit":"stale"}}}),
+      json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{"visibility":"private"}}}),
     ],
   )
   .await
@@ -344,7 +357,7 @@ fn assert_fixture_exchange(responses: &[Value], fixture: &Value, public_source: 
     .iter()
     .filter_map(|tool| tool.get("name").and_then(Value::as_str))
     .collect();
-  assert_eq!(tool_names, ["bm_read", "bm_search"]);
+  assert_eq!(tool_names, ["bm_read", "bm_search", "sot_skills_select"]);
   assert!(by_id(3).get("result").is_some(), "verified public search succeeds");
   assert!(by_id(3).to_string().contains(public_marker));
   assert!(!by_id(3).to_string().contains(private_marker));
@@ -367,6 +380,16 @@ fn assert_fixture_exchange(responses: &[Value], fixture: &Value, public_source: 
     "private path is denied without fallback"
   );
   assert!(by_id(7).get("error").is_some(), "unbound selector remains denied");
+  assert_eq!(
+    by_id(8)["result"]["structuredContent"]["skills"][0]["id"],
+    "skill-synthetic"
+  );
+  assert_eq!(by_id(8)["result"]["structuredContent"]["snapshot_commit"], commit);
+  assert!(!by_id(8).to_string().contains(private_marker));
+  assert!(by_id(9).to_string().contains("Synthetic skill body."));
+  assert!(!by_id(9).to_string().contains(private_marker));
+  assert!(by_id(10).get("error").is_some(), "stale skill reads must fail");
+  assert!(by_id(11).get("error").is_some(), "visibility overrides must fail");
 }
 
 fn fixture_base(label: &str) -> PathBuf {

@@ -92,6 +92,7 @@ struct PublicSessionSlot {
   cleanup_pending: bool,
   retiring: bool,
   state_lock: Option<Arc<File>>,
+  skill_catalog: Option<Arc<Vec<Value>>>,
 }
 
 enum PublicSessionProcess {
@@ -108,6 +109,7 @@ impl PublicSessionSlot {
       cleanup_pending: false,
       retiring: false,
       state_lock: None,
+      skill_catalog: None,
     }
   }
 
@@ -354,6 +356,7 @@ impl BrokerAccess {
     }
     let slot = Arc::clone(&active.session);
     let (commit, epoch) = (config.commit().to_owned(), active.epoch);
+    let skill_catalog = config.skill_catalog();
     {
       let mut slot = slot
         .try_lock()
@@ -410,6 +413,7 @@ impl BrokerAccess {
             slot.client = Some(PublicSessionProcess::Ready(client));
             slot.cleanup_pending = !generation_matches;
             if generation_matches {
+              slot.skill_catalog = Some(skill_catalog);
               Ok(())
             } else {
               Err("public MCP generation changed during client startup".into())
@@ -654,9 +658,6 @@ fn public_only_route_denial(method: &str, request: &Value) -> Option<&'static st
     "skills/list" | "skills/get" | "resources/list" | "resources/read" => {
       Some("public skill and resource routes remain unavailable until their selector and runtime are bound")
     }
-    "tools/call" if request.pointer("/params/name").and_then(Value::as_str) == Some("sot_skills_select") => {
-      Some("public skill selection is unavailable until selector provenance is bound")
-    }
     "tools/call"
       if request.pointer("/params/name").and_then(Value::as_str) == Some("bm_read")
         && request
@@ -666,7 +667,10 @@ fn public_only_route_denial(method: &str, request: &Value) -> Option<&'static st
         && !request
           .pointer("/params/arguments/identifier")
           .and_then(Value::as_str)
-          .is_some_and(|path| path.starts_with("public/rules/") && path.len() > "public/rules/".len()) =>
+          .is_some_and(|path| {
+            (path.starts_with("public/rules/") && path.len() > "public/rules/".len())
+              || (path.starts_with("public/skills/") && path.len() > "public/skills/".len())
+          }) =>
     {
       Some("public exact skill reads are unavailable until the selector runtime is bound")
     }
@@ -1772,6 +1776,42 @@ async fn dispatch_with_snapshot_context(
     {
       return request_id.map(|id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"request snapshot does not match the bound public generation"}}));
     }
+    let tool_name = request.pointer("/params/name").and_then(Value::as_str);
+    let is_selection = method == "tools/call" && tool_name == Some("sot_skills_select");
+    let exact_skill_path = (method == "tools/call" && tool_name == Some("bm_read"))
+      .then(|| request.pointer("/params/arguments"))
+      .flatten()
+      .filter(|arguments| arguments.get("exact_source").and_then(Value::as_bool) == Some(true))
+      .and_then(|arguments| arguments.get("identifier").and_then(Value::as_str))
+      .filter(|path| is_public_skill_path(path));
+    if is_selection || exact_skill_path.is_some() {
+      let catalog = generation.session.try_lock().ok().and_then(|slot| {
+        (slot.validate(&bound_snapshot.commit, generation.epoch).is_ok()
+          && matches!(slot.client.as_ref(), Some(PublicSessionProcess::Ready(client)) if client.is_usable()))
+        .then(|| slot.skill_catalog.clone())
+        .flatten()
+      });
+      let Some(catalog) = catalog else {
+        return request_id.map(|id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"bound public skill catalog is unavailable"}}));
+      };
+      if is_selection {
+        let result = parse_skill_selection_id(request.pointer("/params/arguments"))
+          .and_then(|skill_id| super::skills::select_catalog(&catalog, &bound_snapshot.commit, skill_id));
+        return request_id.map(|id| match result {
+          Ok(result) => bounded_skill_selection_response(&id, &result),
+          Err(message) => json!({"jsonrpc":"2.0","id":id,"error":{"code":-32000,"message":message}}),
+        });
+      }
+      let path = exact_skill_path.expect("skill path or selection");
+      if request
+        .pointer("/params/arguments/expected_snapshot_commit")
+        .and_then(Value::as_str)
+        != Some(bound_snapshot.commit.as_str())
+        || !super::skills::catalog_contains_path(&catalog, path)
+      {
+        return request_id.map(|id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32000,"message":"public skill path is inactive, ambiguous, or has a stale snapshot pin"}}));
+      }
+    }
     let expected_commit = bound_snapshot.commit.clone();
     let expected_epoch = generation.epoch;
     let bound_snapshot = generation.snapshot.clone();
@@ -1914,6 +1954,24 @@ async fn dispatch_with_authorized_scope(
       {
         if let Some(search) = owner_tool_list().as_array().and_then(|tools| tools.first()).cloned() {
           tools.as_array_mut().expect("public tool list is an array").push(search);
+        }
+        let has_catalog = public_session
+          .as_ref()
+          .is_some_and(|slot| slot.try_lock().is_ok_and(|slot| slot.skill_catalog.is_some()));
+        if has_catalog
+          && let Some(selection) = owner_tool_list()
+            .as_array()
+            .and_then(|tools| {
+              tools
+                .iter()
+                .find(|tool| tool.get("name").and_then(Value::as_str) == Some("sot_skills_select"))
+            })
+            .cloned()
+        {
+          tools
+            .as_array_mut()
+            .expect("public tool list is an array")
+            .push(selection);
         }
       }
       Ok(json!({"tools":tools}))
@@ -2644,6 +2702,23 @@ fn call_skills_select(
   selector: Option<&Path>,
   arguments: Option<&Value>,
 ) -> StdResult<Value, String> {
+  let skill_id = parse_skill_selection_id(arguments)?;
+  let mut active = session
+    .lock()
+    .map_err(|_| "Vault MCP session lock poisoned".to_owned())?;
+  let snapshot = pin_snapshot(
+    &mut active,
+    context,
+    "The active snapshot has no pristine source tree for skill selection.",
+  )?;
+  let selector =
+    selector.ok_or_else(|| "Skill selection resources are unavailable in this app installation.".to_owned())?;
+  let result = select_skill_summaries(&snapshot.source_root, selector, &snapshot.commit, skill_id, None);
+  drop(active);
+  result
+}
+
+fn parse_skill_selection_id(arguments: Option<&Value>) -> StdResult<Option<&str>, String> {
   let invalid = || "sot_skills_select accepts only a valid exact id; visibility is fixed to public".to_owned();
   let skill_id = if let Some(arguments) = arguments {
     let object = arguments.as_object().ok_or_else(invalid)?;
@@ -2672,19 +2747,7 @@ fn call_skills_select(
   } else {
     None
   };
-  let mut active = session
-    .lock()
-    .map_err(|_| "Vault MCP session lock poisoned".to_owned())?;
-  let snapshot = pin_snapshot(
-    &mut active,
-    context,
-    "The active snapshot has no pristine source tree for skill selection.",
-  )?;
-  let selector =
-    selector.ok_or_else(|| "Skill selection resources are unavailable in this app installation.".to_owned())?;
-  let result = select_skill_summaries(&snapshot.source_root, selector, &snapshot.commit, skill_id, None);
-  drop(active);
-  result
+  Ok(skill_id)
 }
 
 fn is_rule_path(identifier: &str) -> bool {
@@ -3944,11 +4007,22 @@ for line in sys.stdin:
         );
       }
     }
-    let denied = public_only_route_denial(
-      "tools/call",
-      &json!({"params":{"name":"bm_read","arguments":{"identifier":"public/skills/check-email.md","exact_source":true}}}),
+    let denied = dispatch_with_snapshot_context(
+      json!({"jsonrpc":"2.0","id":30,"method":"tools/call","params":{"name":"bm_read","arguments":{
+        "identifier":"public/skills/check-email.md","exact_source":true,"expected_snapshot_commit":fixture.inputs.commit
+      }}}),
+      access.clone(),
+      verified.snapshot.clone(),
+      None,
+      None,
+      None,
+    )
+    .await
+    .expect("skill read response");
+    assert!(
+      denied.get("error").is_some(),
+      "skill reads require an installed catalog"
     );
-    assert!(denied.is_some(), "exact skill reads remain gated");
     let traversal = dispatch_with_snapshot_context(
       json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"bm_read","arguments":{
         "identifier":"public/rules/../skills/check-email.md",
@@ -4323,7 +4397,6 @@ for line in sys.stdin:
       json!({"jsonrpc":"2.0","id":22,"method":"skills/get","params":{"uri":"skill://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/example/SKILL.md"}}),
       json!({"jsonrpc":"2.0","id":23,"method":"resources/list","params":{}}),
       json!({"jsonrpc":"2.0","id":24,"method":"resources/read","params":{"uri":"skill://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/example/SKILL.md"}}),
-      json!({"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{}}}),
     ] {
       let response = tokio::time::timeout(
         Duration::from_millis(100),
@@ -4459,7 +4532,7 @@ for line in sys.stdin:
       exact
         .pointer("/error/message")
         .and_then(Value::as_str)
-        .is_some_and(|message| message.contains("selector runtime"))
+        .is_some_and(|message| message.contains("catalog is unavailable"))
     );
     for (id, method) in [(6, "skills/list"), (16, "resources/list")] {
       let listing = dispatch_with_snapshot_context(
@@ -4493,7 +4566,7 @@ for line in sys.stdin:
       selection
         .pointer("/error/message")
         .and_then(Value::as_str)
-        .is_some_and(|message| message.contains("selector provenance is bound"))
+        .is_some_and(|message| message.contains("catalog is unavailable"))
     );
 
     let root_uri = format!("skill://{}/check-email/SKILL.md", fixture.inputs.commit);
@@ -4684,7 +4757,7 @@ for line in sys.stdin:
       new_exact
         .pointer("/error/message")
         .and_then(Value::as_str)
-        .is_some_and(|message| message.contains("selector runtime is bound"))
+        .is_some_and(|message| message.contains("catalog is unavailable"))
     );
     fs::write(&next_inputs.manifest, b"tampered after refresh").expect("tamper with the current public manifest");
     let stale_archive = dispatch_with_snapshot_context(

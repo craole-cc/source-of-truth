@@ -278,6 +278,8 @@ def create_public_snapshot(
     mirror_root: Path,
     public_marker: str,
     private_marker: str,
+    *,
+    include_skill: bool = False,
 ) -> str:
     vault = repository / "library"
     public = vault / "public"
@@ -293,6 +295,16 @@ def create_public_snapshot(
         f"# Synthetic Private Companion\n\n{private_marker}\n",
         encoding="utf-8",
     )
+    if include_skill:
+        skills = public / "skills"
+        skills.mkdir()
+        (skills / "synthetic.md").write_text(
+            "---\nid: skill-synthetic\ntype: skill\ntitle: Synthetic Skill\n"
+            'created: "2026-12-03"\nmodified: "2026-12-03"\nauthor: manual\nsource_tool: manual\n'
+            "visibility: public\nlifecycle: active\nstatus: active\ndescription: Synthetic fixture skill.\n"
+            "tools: []\nagents: [pi]\nsecrets: []\nversion: 1\ntags: []\n---\n\nSynthetic skill body.\n",
+            encoding="utf-8",
+        )
     run_checked([str(git), "-C", str(repository), "init", "--quiet"], timeout=20)
     run_checked([str(git), "-C", str(repository), "add", "library"], timeout=20)
     run_checked(

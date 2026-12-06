@@ -7,6 +7,7 @@
 use crate::__internal::prelude::*;
 
 const CONFIG_LIMIT: usize = 64 * 1024;
+const SKILL_CATALOG_LIMIT: usize = 4_000_000;
 
 /// Operator-selected paths for one public serving runtime and its dedicated writable state.
 ///
@@ -156,6 +157,7 @@ pub(super) struct BoundPublicSessionConfig {
   commit: String,
   manifest_sha256: String,
   public_generation: String,
+  skill_catalog: Arc<Vec<Value>>,
 }
 
 /// Configuration whose private on-disk file was created and synced successfully.
@@ -204,6 +206,7 @@ impl BoundPublicSessionConfig {
     {
       return Err("prepared public index does not match the verified archive and runtime".into());
     }
+    let skill_catalog = read_skill_catalog(&runtime.state_root, &preparation.skill_catalog_sha256)?;
     let helper_path = fixed_resource(&runtime.resource_root, "build/public-session-helper.py")?;
     let supervisor_path = fixed_resource(&runtime.resource_root, "build/public-session-supervisor.py")?;
     let config = json!({
@@ -242,6 +245,7 @@ impl BoundPublicSessionConfig {
       commit: archive_commit,
       manifest_sha256,
       public_generation,
+      skill_catalog: Arc::new(skill_catalog),
     })
   }
 
@@ -258,6 +262,10 @@ impl BoundPublicSessionConfig {
   /// Returns the helper's generation domain derived from the manifest digest.
   pub(super) fn public_generation(&self) -> &str {
     &self.public_generation
+  }
+
+  pub(super) fn skill_catalog(&self) -> Arc<Vec<Value>> {
+    Arc::clone(&self.skill_catalog)
   }
 
   /// Revalidates the archive expectation, then creates and syncs the config exclusively with owner-only permissions.
@@ -278,6 +286,23 @@ impl BoundPublicSessionConfig {
     write_private_config(&self.config_path, &self.config_bytes)
       .map(|()| InstalledPublicSessionConfig { inputs: self.inputs })
   }
+}
+
+fn read_skill_catalog(state_root: &Path, expected_digest: &str) -> StdResult<Vec<Value>, String> {
+  let bytes = super::skills::read_snapshot_file(state_root, Path::new("skill-catalog.json"), SKILL_CATALOG_LIMIT)?;
+  let mut digest = String::with_capacity(64);
+  for byte in Sha256::digest(&bytes) {
+    write!(&mut digest, "{byte:02x}").expect("writing to a string cannot fail");
+  }
+  if digest != expected_digest {
+    return Err("prepared public skill catalog does not match its captured digest".into());
+  }
+  let catalog: Vec<Value> = serde_json::from_slice(&bytes)
+    .map_err(|error| format!("prepared public skill catalog is invalid JSON: {error}"))?;
+  if catalog.len() > 2_048 {
+    return Err("prepared public skill catalog exceeds its entry limit".into());
+  }
+  Ok(catalog)
 }
 
 fn validate_runtime_paths(
@@ -471,6 +496,22 @@ mod tests {
     super::*,
     std::os::unix::fs::symlink,
   };
+
+  #[test]
+  fn prepared_catalog_rejects_tampering_and_symlinks() {
+    let root = temp_dir().join(format!("sot-catalog-{}-{:?}", id(), Instant::now()));
+    create_dir_all(&root).expect("create catalog fixture");
+    let catalog = root.join("skill-catalog.json");
+    write(&catalog, b"[]\n").expect("write catalog");
+    let expected = "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570";
+    assert!(read_skill_catalog(&root, expected).expect("read catalog").is_empty());
+    write(&catalog, b"[1]\n").expect("tamper catalog");
+    assert!(read_skill_catalog(&root, expected).is_err());
+    remove_file(&catalog).expect("remove catalog");
+    symlink("/dev/null", &catalog).expect("create catalog symlink");
+    assert!(read_skill_catalog(&root, expected).is_err());
+    remove_dir_all(root).expect("remove catalog fixture");
+  }
 
   #[test]
   fn generation_uses_the_helper_manifest_domain() {

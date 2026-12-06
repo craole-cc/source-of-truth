@@ -6,27 +6,32 @@ work is completed; do not mark acceptance from a partial check.
 
 ## Current Public Broker Gate
 
-The public broker implementation is checkpointed but not accepted or ready for production use. Preparation now holds
-an inode lock in a detached owner task, so cancellation does not release the mirror while work continues. A subreaper
+The public broker implementation is checkpointed but not accepted or ready for production use. Preparation now holds an
+inode lock in a detached owner task, so cancellation does not release the mirror while work continues. A subreaper
 reports success only after its owned descendants exit. A naturally failed preparation can also attest that its owned
 descendants were reaped, releasing the mirror lease while retaining the failure diagnostic; unconfirmed cleanup retains
-the mirror lock for the rest of the app process. Synthetic tests cover caller cancellation, lock retention and a detached
-descendant, and the real-host
-preparation, start, reconnect, refresh and normal-shutdown fixture passed on 2026-12-06. The lock does not survive app
-process exit, so a crash or forced termination followed by a retry is not yet covered. The serving supervisor can now
-attest reaping after a helper fails naturally, while preserving the startup failure and diagnostic; forced or otherwise
-unconfirmed cleanup still retains the serving lease for the process lifetime. Python supervisor and Rust client tests
-cover the failed-startup path.
+the mirror lock for the rest of the app process. Synthetic tests cover caller cancellation, lock retention and a
+detached descendant, and the real-host preparation, start, reconnect, refresh and normal-shutdown fixture passed on
+2026-12-06. The lock does not survive app process exit, so a crash or forced termination followed by a retry is not yet
+covered. The serving supervisor can now attest reaping after a helper fails naturally, while preserving the startup
+failure and diagnostic; forced or otherwise unconfirmed cleanup still retains the serving lease for the process
+lifetime. Python supervisor and Rust client tests cover the failed-startup path.
 
-Public skill selection and resource routes remain disabled until their selector and runtime are bound. Public rule
-reads now accept `exact_source` with the matching snapshot commit and return manifest-verified source through the
-dedicated session. A synthetic broker test covers valid, missing and stale pins, traversal and skill-route denial;
-public rule selection remains disabled, so complete summary-first public rule delivery is not established. After the
-owner built the pinned Nix runtime and model, `nix develop -c cargo test -p sot-controller
-fresh_public_preparation_binds_verified_archive_and_serves_only_public_fixture --lib -- --ignored --nocapture` passed
-before the latest preparation cleanup change in 140.55 seconds. The synthetic fixture exercises real preparation and the mirror-wrapper layout,
-manifest tampering, public/private canaries, broker start, reconnect, refresh and confirmed normal shutdown. It does
-not test cancellation cleanup or establish same-user and private-companion isolation.
+Public standalone skill selection now uses a bounded catalog prepared in the public-only Bubblewrap runtime from the
+verified source. Its captured digest and in-memory copy are bound to the prepared session; exact reads require the
+matching snapshot and catalog path, then verify source bytes against Git. The selector and schema files are captured
+from the explicitly selected trusted resource root and sealed before sandbox launch. On 2026-12-06 the real-host
+synthetic preparation and broker fixture passed in 139.19 seconds, including selection and exact reads after reconnect
+and refresh, stale-pin rejection and private canaries. It does not establish same-user isolation or prove
+operator-selected resource provenance. Public skill protocol and resource routes remain disabled. Public rule reads now
+accept `exact_source` with the matching snapshot commit and return manifest-verified source through the dedicated
+session. A synthetic broker test covers valid, missing and stale pins, traversal and skill-route denial; public rule
+selection remains disabled, so complete summary-first public rule delivery is not established. After the owner built the
+pinned Nix runtime and model,
+`nix develop -c cargo test -p sot-controller fresh_public_preparation_binds_verified_archive_and_serves_only_public_fixture --lib -- --ignored --nocapture`
+passed before the latest preparation cleanup change in 140.55 seconds. The synthetic fixture exercises real preparation
+and the mirror-wrapper layout, manifest tampering, public/private canaries, broker start, reconnect, refresh and
+confirmed normal shutdown. It does not test cancellation cleanup or establish same-user and private-companion isolation.
 
 At the preparation-owner checkpoint, the controller suite passed 154 unit and two integration tests, with two host
 tests ignored; the real-host test named above passed separately. The Python session suites passed, as did the declared

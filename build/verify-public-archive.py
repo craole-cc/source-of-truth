@@ -545,6 +545,7 @@ def read_prepared_markdown(
     limits: dict[str, int],
     deadline: float,
     max_markdown_bytes: int,
+    project: str = "sot-fixtures",
 ) -> int:
     """Compare stable bounded source/prepared Markdown and check snapshot permalinks."""
     module_path = Path(__file__).with_name("public-mirror-content-contract.py")
@@ -583,8 +584,8 @@ def read_prepared_markdown(
                 os.close(source_file)
             relative_path = os.fsdecode(path)
             try:
-                contract.compare_markdown(source_raw, prepared_raw, relative_path)
-                contract.register_permalink(owners, relative_path, source_raw)
+                contract.compare_markdown(source_raw, prepared_raw, relative_path, project)
+                contract.register_permalink(owners, relative_path, source_raw, project)
             except contract.ContractError as error:
                 fail(str(error))
             remaining(deadline)
@@ -977,6 +978,7 @@ def run(args: argparse.Namespace) -> None:
         markdown = read_prepared_markdown(
             Path(args.source_root), Path(args.mirror_root), source_shape, limits, deadline,
             min(args.max_markdown_contract_bytes, args.max_file_bytes),
+            args.prepared_project,
         )
         if args.verify_manifest:
             verify_manifest(args.verify_manifest, expected_manifest, args.max_manifest_bytes, args.max_entries, deadline)
@@ -1029,6 +1031,7 @@ def main() -> int:
     parser.add_argument("source_root", help="absolute pristine source/library directory")
     parser.add_argument("mirror_root", help="absolute mirror/library directory")
     parser.add_argument("--prepared-shape", action="store_true", help="verify prepared paths, types and non-Markdown bytes")
+    parser.add_argument("--prepared-project", choices=("sot-fixtures", "sot-public"), default="sot-fixtures")
     manifest_group = parser.add_mutually_exclusive_group()
     manifest_group.add_argument(
         "--manifest-out",

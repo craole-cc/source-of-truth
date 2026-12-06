@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import fcntl
 import io
 import json
 import os
@@ -27,6 +28,42 @@ SPEC.loader.exec_module(PREPARE)
 
 
 class PreparationPrimitiveTests(unittest.TestCase):
+    def test_catalog_uses_sealed_resources_and_only_public_source(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source"
+            state = root / "state"
+            source.mkdir()
+            state.mkdir()
+            source_fd = os.open(source, os.O_RDONLY | os.O_DIRECTORY)
+            state_fd = os.open(state, os.O_RDONLY | os.O_DIRECTORY)
+            helper = PREPARE._helper(SCRIPT.parents[1])
+            seen = []
+
+            def fake_run(argv, env, timeout, **kwargs):
+                seen.extend(argv)
+                self.assertIn("--unshare-net", argv)
+                self.assertIn("--ro-bind-fd", argv)
+                for descriptor in kwargs["pass_fds"][1:]:
+                    seals = fcntl.fcntl(descriptor, fcntl.F_GET_SEALS)
+                    self.assertTrue(seals & fcntl.F_SEAL_WRITE)
+                return 0, b"[]\n", b""
+
+            try:
+                with patch.object(PREPARE, "_run_bounded", side_effect=fake_run):
+                    PREPARE._prepare_skill_catalog(
+                        {"runtime_python": "/nix/store/runtime/bin/python"},
+                        {"resource_root": SCRIPT.parents[1], "bubblewrap": Path("/nix/store/bwrap/bin/bwrap")},
+                        helper, {"public source": SimpleNamespace(fd=source_fd)}, (), 123, {}, state_fd,
+                    )
+                self.assertEqual((state / "skill-catalog.json").read_bytes(), b"[]\n")
+                self.assertNotIn(str(SCRIPT.parents[1]), seen)
+                self.assertIn("/workspace", seen)
+                self.assertIn("--catalog", seen)
+            finally:
+                os.close(source_fd)
+                os.close(state_fd)
+
     def test_preparation_supervisor_resource_rejects_symlinks(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

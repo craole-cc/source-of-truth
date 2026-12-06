@@ -25,7 +25,6 @@ from ruamel.yaml.tokens import (
 MAX_FRONTMATTER_BYTES = 256 * 1024
 MAX_YAML_NODES = 10_000
 MAX_YAML_DEPTH = 32
-PROJECT_PREFIX = "sot-fixtures/"
 PATH_COMPONENT = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 
 
@@ -207,7 +206,7 @@ def parse_markdown(raw: bytes, *, allow_template_placeholders: bool = False) -> 
     return MarkdownDocument(raw, frontmatter, separator, body)
 
 
-def expected_permalink(relative_path: str) -> str:
+def expected_permalink(relative_path: str, project: str = "sot-fixtures") -> str:
     """Return the proposed generated path for the admitted ASCII subset."""
     if not relative_path.startswith("public/") or not relative_path.endswith(".md"):
         fail(f"Markdown path is outside permalink grammar: {relative_path}")
@@ -217,7 +216,9 @@ def expected_permalink(relative_path: str) -> str:
         components[1] = "templates"
     if any(not PATH_COMPONENT.fullmatch(component) for component in components):
         fail(f"Markdown path is outside permalink grammar: {relative_path}")
-    return PROJECT_PREFIX + "/".join(components)
+    if project not in {"sot-fixtures", "sot-public"}:
+        fail("unsupported Basic Memory project for generated permalinks")
+    return project + "/" + "/".join(components)
 
 
 def _typed_equal(left: Any, right: Any) -> bool:
@@ -242,7 +243,7 @@ def _same_body(source: bytes, prepared: bytes) -> bool:
     return source.endswith(b"\n") and prepared == source[:-1]
 
 
-def compare_markdown(source_raw: bytes, prepared_raw: bytes, relative_path: str) -> None:
+def compare_markdown(source_raw: bytes, prepared_raw: bytes, relative_path: str, project: str = "sot-fixtures") -> None:
     if source_raw == prepared_raw:
         return
     if relative_path.startswith("public/_templates/"):
@@ -264,14 +265,14 @@ def compare_markdown(source_raw: bytes, prepared_raw: bytes, relative_path: str)
         if not _typed_equal(old, new):
             fail(f"existing frontmatter fields or permalink changed: {relative_path}")
         return
-    expected = expected_permalink(relative_path)
+    expected = expected_permalink(relative_path, project)
     expected_fields = dict(old)
     expected_fields["permalink"] = expected
     if not _typed_equal(expected_fields, new):
         fail(f"prepared frontmatter did not preserve typed values and add only {expected!r}: {relative_path}")
 
 
-def source_permalink(relative_path: str, source_raw: bytes) -> str:
+def source_permalink(relative_path: str, source_raw: bytes, project: str = "sot-fixtures") -> str:
     """Classify explicit or path-generated source permalinks."""
     is_template = relative_path.startswith("public/_templates/")
     document = parse_markdown(source_raw, allow_template_placeholders=is_template)
@@ -283,11 +284,11 @@ def source_permalink(relative_path: str, source_raw: bytes) -> str:
         ):
             fail(f"permalink is not a classifiable non-empty string: {relative_path}")
         return permalink
-    return expected_permalink(relative_path)
+    return expected_permalink(relative_path, project)
 
 
-def register_permalink(owners: dict[str, str], relative_path: str, source_raw: bytes) -> None:
-    permalink = source_permalink(relative_path, source_raw)
+def register_permalink(owners: dict[str, str], relative_path: str, source_raw: bytes, project: str = "sot-fixtures") -> None:
+    permalink = source_permalink(relative_path, source_raw, project)
     previous = owners.get(permalink)
     if previous is not None and previous != relative_path:
         fail(f"permalink collision {permalink!r}: {previous} and {relative_path}")

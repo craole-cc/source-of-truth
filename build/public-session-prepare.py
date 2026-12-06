@@ -10,6 +10,7 @@ the archive, prove approval, prevent same-user mutation, or establish mount topo
 from __future__ import annotations
 
 import hashlib
+import fcntl
 import importlib.util
 import json
 import os
@@ -29,6 +30,8 @@ OUTPUT_LIMIT = 128 * 1024
 MANIFEST_LIMIT = 32 * 1024 * 1024
 PREP_COMMAND_TIMEOUT = 240
 VERIFY_TIMEOUT = 40
+CATALOG_LIMIT = 4_000_000
+CATALOG_TIMEOUT = 10
 PREP_CONFIG_FIELDS = {
     "schema",
     "resource_root",
@@ -165,6 +168,7 @@ def _run_bounded(
     pass_fds: tuple[int, ...] = (),
     executable_fd: int | None = None,
     cwd: str | None = None,
+    output_limit: int = OUTPUT_LIMIT,
 ) -> tuple[int, bytes, bytes]:
     if executable_fd is not None and threading.active_count() != 1:
         raise PreparationError("executable descriptor handoff requires a single-threaded preparer")
@@ -204,7 +208,7 @@ def _run_bounded(
                         stream.close()
                         continue
                     output = captured[key.data]
-                    if sum(map(len, captured)) + len(chunk) > OUTPUT_LIMIT:
+                    if sum(map(len, captured)) + len(chunk) > output_limit:
                         raise PreparationError("preparation child output exceeded its byte limit")
                     output.extend(chunk)
             status = process.wait(timeout=max(0.0, deadline - time.monotonic()))
@@ -241,6 +245,61 @@ def _fixed_script(resource_root: Path, relative: str) -> Path:
     return path
 
 
+def _sealed_script(resource_root: Path, name: str, helper: Any) -> int:
+    """Capture a fixed selector resource without mounting the host checkout."""
+    path = _fixed_script(resource_root, f"build/{name}")
+    content = helper._read_bytes_limited(path, 2_000_000, name, stable=True)
+    fd = os.memfd_create(name, os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+    try:
+        view = memoryview(content)
+        while view:
+            written = os.write(fd, view)
+            if written <= 0:
+                raise PreparationError(f"could not capture {name}")
+            view = view[written:]
+        fcntl.fcntl(fd, fcntl.F_ADD_SEALS, fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
+        os.lseek(fd, 0, os.SEEK_SET)
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _prepare_skill_catalog(
+    config: dict[str, Any], paths: dict[str, Path], helper: Any, sources: dict[str, Any],
+    closure: tuple[Path, ...], executable_fd: int, environment: dict[str, str], state_fd: int,
+) -> str:
+    """Run the selector with only the captured public source and fixed runtime."""
+    scripts: list[int] = []
+    try:
+        for name in ("select-skills.py", "validate-skill-bundles.py"):
+            scripts.append(_sealed_script(paths["resource_root"], name, helper))
+        args = [str(paths["bubblewrap"]), "--die-with-parent", "--unshare-net", "--unshare-pid", "--new-session",
+                "--dir", "/nix", "--dir", "/nix/store", "--dir", "/scripts",
+                "--ro-bind-fd", str(sources["public source"].fd), "/workspace"]
+        for path in closure:
+            args.extend(("--ro-bind-fd", str(sources[f"closure {path.name}"].fd), str(path)))
+        for name, fd in zip(("select-skills.py", "validate-skill-bundles.py"), scripts, strict=True):
+            args.extend(("--ro-bind-data", str(fd), f"/scripts/{name}"))
+        args.extend(("--tmpfs", "/tmp", "--proc", "/proc", "--dev", "/dev", "--chdir", "/",
+                     "--clearenv", "--setenv", "HOME", "/tmp", "--setenv", "PYTHONDONTWRITEBYTECODE", "1",
+                     "--", config["runtime_python"], "-I", "-B", "/scripts/select-skills.py",
+                     "--vault-root", "/workspace", "--catalog"))
+        descriptors = (sources["public source"].fd, *scripts, *(sources[f"closure {path.name}"].fd for path in closure))
+        status, stdout, stderr = _run_bounded(args, environment, CATALOG_TIMEOUT, pass_fds=descriptors,
+                                              executable_fd=executable_fd, output_limit=CATALOG_LIMIT + 4096)
+        if status or len(stdout) > CATALOG_LIMIT:
+            detail = stderr.decode("utf-8", errors="replace")[:4096]
+            raise PreparationError(f"public skill catalog preparation failed ({status}): {detail}")
+        fd = os.open("skill-catalog.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600, dir_fd=state_fd)
+        with os.fdopen(fd, "wb") as output:
+            output.write(stdout)
+        return hashlib.sha256(stdout).hexdigest()
+    finally:
+        for fd in scripts:
+            os.close(fd)
+
+
 def _run_verifier(config: dict[str, Any], verifier: Path) -> None:
     env = {
         "PATH": str(Path(config["git_executable"]).parent),
@@ -263,6 +322,8 @@ def _run_verifier(config: dict[str, Any], verifier: Path) -> None:
         config["public_source"],
         config["public_mirror"],
         "--prepared-shape",
+        "--prepared-project",
+        "sot-public",
         "--verify-manifest",
         config["manifest"],
         "--timeout-seconds",
@@ -449,6 +510,8 @@ def _index(
             if status:
                 detail = (stdout + stderr).decode("utf-8", errors="replace")[:4096]
                 raise PreparationError(f"Basic Memory index preparation failed ({status}): {detail}")
+        helper._assert_captured_topology(sources, mountinfo)
+        catalog_sha256 = _prepare_skill_catalog(config, paths, helper, sources, closure, executable_fd, environment, state_fd)
     finally:
         os.close(executable_fd)
 
@@ -474,6 +537,7 @@ def _index(
         "public_mirror_sha256": mirror_sha256,
         "state_root": str(paths["state_root"]),
         "state_digest": state_digest,
+        "skill_catalog_sha256": catalog_sha256,
     }
 
 

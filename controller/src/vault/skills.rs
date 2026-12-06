@@ -158,6 +158,65 @@ fn format_summaries(selector_stdout: &[u8], snapshot_commit: &str) -> StdResult<
   Ok(result)
 }
 
+/// Selects summaries from a complete preparation catalog without exposing its source records.
+pub(super) fn select_catalog(
+  catalog: &[Value],
+  snapshot_commit: &str,
+  skill_id: Option<&str>,
+) -> StdResult<Value, String> {
+  let mut summaries = Vec::new();
+  for record in catalog {
+    let object = record
+      .as_object()
+      .ok_or_else(|| "public skill catalog contains a non-object record".to_owned())?;
+    let id = object
+      .get("id")
+      .and_then(Value::as_str)
+      .ok_or_else(|| "public skill catalog contains a record without an ID".to_owned())?;
+    if skill_id.is_some_and(|wanted| wanted != id) {
+      continue;
+    }
+    let mut summary = serde_json::Map::new();
+    for field in ["id", "title", "description", "version", "path"] {
+      let value = object
+        .get(field)
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "public skill catalog contains an incomplete summary".to_owned())?;
+      summary.insert(field.to_owned(), Value::String(value.to_owned()));
+    }
+    summaries.push(Value::Object(summary));
+    if skill_id.is_none() && summaries.len() > MAX_SKILL_RESULTS {
+      return Err("more than 50 active public skills match; no partial list was returned".into());
+    }
+    if skill_id.is_some() && summaries.len() > 1 {
+      return Err("multiple active public skills have the requested id".into());
+    }
+  }
+  let encoded = serde_json::to_vec(&summaries).map_err(|error| format!("encode public skill summaries: {error}"))?;
+  format_summaries(&encoded, snapshot_commit)
+}
+
+pub(super) fn catalog_contains_path(catalog: &[Value], path: &str) -> bool {
+  let mut matching = catalog
+    .iter()
+    .filter(|record| record.get("path").and_then(Value::as_str) == Some(path));
+  let Some(record) = matching.next() else {
+    return false;
+  };
+  if matching.next().is_some() {
+    return false;
+  }
+  let Some(id) = record.get("id").and_then(Value::as_str) else {
+    return false;
+  };
+  catalog
+    .iter()
+    .filter(|entry| entry.get("id").and_then(Value::as_str) == Some(id))
+    .count()
+    == 1
+}
+
 struct ManifestEntry {
   name: String,
   uri: String,
@@ -1313,6 +1372,28 @@ fn yaml_single_quote(value: &str) -> String {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn complete_catalog_supports_exact_selection_over_list_limit() {
+    let mut catalog = (0..55)
+      .map(|number| {
+        json!({
+          "id": format!("skill-item-{number}"), "title":"Synthetic", "description":"Synthetic skill",
+          "version":"1", "path":format!("public/skills/item-{number}.md"),
+          "source_record":{"secrets":["PRIVATE_RECORD_CANARY"]}
+        })
+      })
+      .collect::<Vec<_>>();
+    assert!(select_catalog(&catalog, "commit", None).is_err());
+    let selected = select_catalog(&catalog, "commit", Some("skill-item-2")).expect("exact selection");
+    assert_eq!(selected["structuredContent"]["skills"][0]["id"], "skill-item-2");
+    assert!(!selected.to_string().contains("PRIVATE_RECORD_CANARY"));
+    assert!(catalog_contains_path(&catalog, "public/skills/item-2.md"));
+    catalog.push(catalog[2].clone());
+    assert!(!catalog_contains_path(&catalog, "public/skills/item-2.md"));
+    assert!(select_catalog(&catalog, "commit", Some("skill-item-2")).is_err());
+    assert!(select_catalog(&catalog, "commit", Some("skill-missing")).is_ok());
+  }
 
   #[test]
   fn materializer_accepts_only_bounded_normalized_skill_uris() {

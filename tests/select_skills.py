@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import os
 import subprocess
 import tempfile
@@ -51,6 +52,31 @@ def write_skill(
 
 
 class SkillSelectionTests(unittest.TestCase):
+    def test_catalog_is_complete_over_listing_limit_and_validates_all_entries(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            for index in range(55):
+                write_skill(vault, "public", f"item-{index:03}")
+            records = json.loads(SELECT_SKILLS.catalog_bytes(vault))
+            self.assertEqual(len(records), 55)
+            self.assertEqual(records[2]["source_record"]["id"], "skill-item-002")
+            broken = vault / "public/skills/item-054.md"
+            broken.write_text(broken.read_text().replace("version: 1", "version: 0"))
+            with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "invalid version"):
+                SELECT_SKILLS.catalog_bytes(vault)
+
+    def test_catalog_size_limit_returns_no_partial_output(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            write_skill(vault, "public", "alpha")
+            original = SELECT_SKILLS.MAX_CATALOG_BYTES
+            try:
+                SELECT_SKILLS.MAX_CATALOG_BYTES = 10
+                with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "byte limit"):
+                    SELECT_SKILLS.catalog_bytes(vault)
+            finally:
+                SELECT_SKILLS.MAX_CATALOG_BYTES = original
+
     def test_unfiltered_listing_retains_duplicate_ids(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             vault = Path(directory)

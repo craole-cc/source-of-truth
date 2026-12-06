@@ -15,6 +15,7 @@ from pathlib import Path
 MAX_TREE_ENTRIES = 2_048
 MAX_FRONTMATTER_BYTES = 65_536
 MAX_RESULTS = 50
+MAX_CATALOG_BYTES = 4_000_000
 MAX_DESCRIPTION_BYTES = 512
 MAX_ID_BYTES = 256
 MAX_PATH_BYTES = 1_024
@@ -435,6 +436,8 @@ def select_skills(
     include_record: bool = False,
     skill_id: str | None = None,
     skill_path: str | None = None,
+    *,
+    catalog: bool = False,
 ) -> list[dict[str, object]]:
     """Return active public skill summaries only, failing closed on malformed entries."""
     if skill_id is not None and skill_path is not None:
@@ -503,12 +506,21 @@ def select_skills(
         if include_record:
             selected["source_record"] = source_record(metadata, lists, raw_values)
         results.append(selected)
-        if len(results) > MAX_RESULTS:
+        if not catalog and len(results) > MAX_RESULTS:
             raise SkillError("more than 50 active public skills match; no partial list was returned")
     target_id = skill_id if skill_id is not None else (results[0]["id"] if skill_path is not None and results else None)
     if target_id is not None and id_counts.get(target_id, 0) > 1:
         raise SkillError("multiple active public skills have the requested id")
     return results
+
+
+def catalog_bytes(vault_root: Path) -> bytes:
+    """Build a bounded complete catalog for a trusted preparation process."""
+    records = select_skills(vault_root, include_record=True, catalog=True)
+    encoded = json.dumps(records, ensure_ascii=True, separators=(",", ":")).encode("ascii") + b"\n"
+    if len(encoded) > MAX_CATALOG_BYTES:
+        raise SkillError("public skill catalog exceeds its byte limit")
+    return encoded
 
 
 def main() -> int:
@@ -517,8 +529,14 @@ def main() -> int:
     parser.add_argument("--include-record", action="store_true", help="include the complete skill metadata for broker manifests")
     parser.add_argument("--id", help="exact active public standalone skill ID")
     parser.add_argument("--path", help="exact active public standalone skill path")
+    parser.add_argument("--catalog", action="store_true", help="emit a complete bounded preparation catalog")
     arguments = parser.parse_args()
     try:
+        if arguments.catalog:
+            if arguments.include_record or arguments.id is not None or arguments.path is not None:
+                raise SkillError("catalog cannot be combined with selection options")
+            sys.stdout.buffer.write(catalog_bytes(arguments.vault_root))
+            return 0
         selected = select_skills(arguments.vault_root, arguments.include_record, arguments.id, arguments.path)
     except (OSError, UnicodeError, SkillError) as error:
         print(f"select-skills: {error}", file=sys.stderr)

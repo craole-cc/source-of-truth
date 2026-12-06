@@ -533,6 +533,8 @@ fn run_verifier<'a>(
       .arg(&spec.source_root)
       .arg(&spec.mirror_root)
       .arg("--prepared-shape")
+      .arg("--prepared-project")
+      .arg("sot-public")
       .arg("--verify-manifest")
       .arg(&spec.manifest)
       .arg("--timeout-seconds")

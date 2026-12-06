@@ -166,7 +166,7 @@ def prepare(base: Path, output: Path, *, include_refresh: bool) -> None:
     public_marker = "PREP_PUBLIC_CANARY_46fb37a1409a48bb9ff0"
     private_marker = "PREP_PRIVATE_CANARY_343d3a98cce2485999e2"
     commit = PROBE.create_public_snapshot(
-        git, repository, source_staging, mirror, public_marker, private_marker
+        git, repository, source_staging, mirror, public_marker, private_marker, include_skill=True
     )
     generation = snapshot_state / f"source-of-truth-memory.{commit}"
     source = generation / "source" / "library"

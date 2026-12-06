@@ -72,6 +72,7 @@ pub(super) struct PreparedSessionOutput {
   pub(super) public_mirror_sha256: String,
   pub(super) state_root: PathBuf,
   pub(super) state_digest: String,
+  pub(super) skill_catalog_sha256: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -86,6 +87,7 @@ struct PreparationResult {
   public_mirror_sha256: String,
   state_root: PathBuf,
   state_digest: String,
+  skill_catalog_sha256: String,
 }
 
 pub(super) async fn prepare(
@@ -169,12 +171,14 @@ fn parse_result(bytes: &[u8]) -> StdResult<PreparedSessionOutput, String> {
   let public_generation = parsed.public_generation;
   let public_mirror_sha256 = parsed.public_mirror_sha256;
   let state_digest = parsed.state_digest;
+  let skill_catalog_sha256 = parsed.skill_catalog_sha256;
   for (label, digest) in [
     ("manifest", &manifest_sha256),
     ("closure manifest", &closure_manifest_sha256),
     ("generation", &public_generation),
     ("mirror", &public_mirror_sha256),
     ("state", &state_digest),
+    ("skill catalog", &skill_catalog_sha256),
   ] {
     if digest.len() != 64
       || !digest
@@ -198,6 +202,7 @@ fn parse_result(bytes: &[u8]) -> StdResult<PreparedSessionOutput, String> {
     public_mirror_sha256,
     state_root,
     state_digest,
+    skill_catalog_sha256,
   })
 }
 
@@ -297,7 +302,7 @@ mod tests {
 
   #[test]
   fn rejects_extra_fields_and_invalid_digests() {
-    let base = r#"{"schema":"sot-public-session-preparation-result-v1","commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","manifest_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","closure_manifest_sha256":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","public_generation":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","public_mirror":"/mirror","public_mirror_sha256":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","state_root":"/state","state_digest":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}"#;
+    let base = r#"{"schema":"sot-public-session-preparation-result-v1","commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","manifest_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","closure_manifest_sha256":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","public_generation":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","public_mirror":"/mirror","public_mirror_sha256":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","state_root":"/state","state_digest":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","skill_catalog_sha256":"9999999999999999999999999999999999999999999999999999999999999999"}"#;
     assert!(parse_result(base.as_bytes()).is_ok());
     let extra = base.replace('}', ",\"extra\":true}");
     assert!(parse_result(extra.as_bytes()).is_err());

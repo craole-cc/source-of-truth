@@ -98,6 +98,17 @@ class ComparisonTests(unittest.TestCase):
     def test_accepts_only_generated_permalink_and_layout_reformat(self) -> None:
         CONTRACT.compare_markdown(self.source, self.prepared(), "public/example.md")
 
+    def test_generated_permalink_is_bound_to_the_index_project(self) -> None:
+        public = self.prepared("sot-public/public/example")
+        CONTRACT.compare_markdown(self.source, public, "public/example.md", "sot-public")
+        with self.assertRaises(CONTRACT.ContractError):
+            CONTRACT.compare_markdown(self.source, public, "public/example.md", "sot-fixtures")
+        owners: dict[str, str] = {}
+        CONTRACT.register_permalink(owners, "public/example.md", self.source, "sot-public")
+        explicit = b"---\npermalink: sot-public/public/example\n---\n\nBody\n"
+        with self.assertRaisesRegex(CONTRACT.ContractError, "collision"):
+            CONTRACT.register_permalink(owners, "public/other.md", explicit, "sot-public")
+
     def test_rejects_typed_value_change(self) -> None:
         changed = self.prepared().replace(b"active: true", b"active: 1")
         with self.assertRaisesRegex(CONTRACT.ContractError, "preserve typed values"):
@@ -206,7 +217,7 @@ class ComparisonTests(unittest.TestCase):
 class SampleVaultTests(unittest.TestCase):
     def test_sample_vault_frontmatter_and_path_compatibility(self) -> None:
         count, unsupported, parse_errors = CONTRACT.audit_sample_vault(ROOT / "library" / "public")
-        self.assertEqual(count, 25)
+        self.assertEqual(count, 27)
         self.assertEqual(unsupported, [])
         self.assertEqual(
             [entry.split(": ", 1)[0] for entry in parse_errors],
