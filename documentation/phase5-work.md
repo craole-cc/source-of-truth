@@ -12,9 +12,11 @@ that all descendants have stopped before the writable mirror can be reused. The 
 when cleanup is unconfirmed; some failed startups can therefore leave it held for the process lifetime. Resolve and
 test these lifecycle boundaries before exposing the API.
 
-Public skill selection and resource routes remain disabled until their selector and runtime are bound. The current
-public route guard also rejects every `exact_source` read, including rules, so snapshot-pinned public rule delivery is
-not established. After the owner built the pinned Nix runtime and model, `nix develop -c cargo test -p sot-controller
+Public skill selection and resource routes remain disabled until their selector and runtime are bound. Public rule
+reads now accept `exact_source` with the matching snapshot commit and return manifest-verified source through the
+dedicated session. A synthetic broker test covers valid, missing and stale pins, traversal and skill-route denial;
+public rule selection remains disabled, so complete summary-first public rule delivery is not established. After the
+owner built the pinned Nix runtime and model, `nix develop -c cargo test -p sot-controller
 fresh_public_preparation_binds_verified_archive_and_serves_only_public_fixture --lib -- --ignored --nocapture` passed
 on the current tree in 140.55 seconds. The synthetic fixture exercises real preparation and the mirror-wrapper layout,
 manifest tampering, public/private canaries, broker start, reconnect, refresh and confirmed normal shutdown. It does

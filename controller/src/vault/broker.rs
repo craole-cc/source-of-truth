@@ -505,8 +505,8 @@ impl BrokerAccess {
     if self.policy == BrokerPolicy::PublicOnly {
       return json!([{
         "name":"bm_read",
-        "description":"Read manifest-verified source from the public generation.",
-        "inputSchema":{"type":"object","properties":{"identifier":{"type":"string"},"expected_snapshot_commit":{"type":"string"}},"required":["identifier"]},
+        "description":"Read manifest-verified source from the public generation. Exact reads are supported for snapshot-pinned public rules.",
+        "inputSchema":{"type":"object","properties":{"identifier":{"type":"string"},"exact_source":{"type":"boolean"},"expected_snapshot_commit":{"type":"string"}},"required":["identifier"]},
         "annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}
       }]);
     }
@@ -662,7 +662,11 @@ fn public_only_route_denial(method: &str, request: &Value) -> Option<&'static st
         && request
           .pointer("/params/arguments/exact_source")
           .and_then(Value::as_bool)
-          == Some(true) =>
+          == Some(true)
+        && !request
+          .pointer("/params/arguments/identifier")
+          .and_then(Value::as_str)
+          .is_some_and(|path| path.starts_with("public/rules/") && path.len() > "public/rules/".len()) =>
     {
       Some("public exact skill reads are unavailable until the selector runtime is bound")
     }
@@ -1834,10 +1838,11 @@ async fn dispatch_with_authorized_scope(
     && method == "tools/call"
     && let Some(name) = request.pointer("/params/name").and_then(Value::as_str)
     && matches!(name, "bm_search" | "bm_read")
-    && request
-      .pointer("/params/arguments/exact_source")
-      .and_then(Value::as_bool)
-      != Some(true)
+    && (name == "bm_read"
+      || request
+        .pointer("/params/arguments/exact_source")
+        .and_then(Value::as_bool)
+        != Some(true))
   {
     let Some(public_archive) = public_archive.as_ref() else {
       return Some(
@@ -2178,6 +2183,14 @@ async fn dispatch_public_session_tool(
       )
     }
     "bm_read" => {
+      if arguments.get("exact_source").is_some_and(|value| !value.is_boolean()) {
+        return Err("public exact_source must be a boolean".into());
+      }
+      if arguments.get("exact_source").and_then(Value::as_bool) == Some(true)
+        && arguments.get("expected_snapshot_commit").and_then(Value::as_str) != Some(commit)
+      {
+        return Err("snapshot-pinned public rule reads require the current commit".into());
+      }
       if let Some(expected) = arguments.get("expected_snapshot_commit")
         && expected.as_str() != Some(commit)
       {
@@ -3830,6 +3843,135 @@ for line in sys.stdin:
       .await
       .is_err()
     );
+  }
+
+  #[tokio::test]
+  async fn public_rule_exact_read_is_pinned_and_manifest_verified() {
+    let mut fixture = verified_public_fixture();
+    let rule_path = "public/rules/synthetic.md";
+    let rule = b"---\nid: rule-synthetic\n---\nSynthetic public rule.\n";
+    for root in [
+      fixture.inputs.repository.join("vault"),
+      fixture.inputs.source_root.clone(),
+      fixture.inputs.mirror_root.clone(),
+    ] {
+      let path = root.join(rule_path);
+      fs::create_dir_all(path.parent().expect("rule parent")).expect("create rule directory");
+      fs::write(path, rule).expect("write synthetic public rule");
+    }
+    run_fixture_git(
+      &fixture.runtime.git_executable,
+      &fixture.inputs.repository,
+      &["add", "."],
+    );
+    run_fixture_git(
+      &fixture.runtime.git_executable,
+      &fixture.inputs.repository,
+      &[
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "-qm",
+        "add rule",
+      ],
+    );
+    let output = Command::new(&fixture.runtime.git_executable)
+      .arg("-C")
+      .arg(&fixture.inputs.repository)
+      .args(["rev-parse", "HEAD"])
+      .output()
+      .expect("read rule commit");
+    assert!(output.status.success());
+    fixture.inputs.commit = String::from_utf8(output.stdout)
+      .expect("UTF-8 commit")
+      .trim()
+      .to_owned();
+    fs::write(
+      fixture.inputs.generation.join("snapshot.commit"),
+      &fixture.inputs.commit,
+    )
+    .expect("update commit marker");
+    generate_fixture_manifest(&fixture).await;
+    let verified = construct_verified_public_generation(&fixture.inputs, &fixture.runtime)
+      .await
+      .expect("verify rule generation");
+    let (inputs, client_root, _) = super::super::public_session_client::synthetic_test_fixture();
+    let client_rule = client_root.join("generation with spaces/library").join(rule_path);
+    fs::create_dir_all(client_rule.parent().expect("client rule parent")).expect("create client rule directory");
+    fs::write(client_rule, rule).expect("write client rule");
+    let client =
+      PublicMcpSession::start(inputs, Instant::now() + Duration::from_secs(10)).expect("start public client");
+    let access = BrokerAccess::public_only(verified.archive.clone(), verified.snapshot.clone()).expect("public access");
+    let generation = Arc::clone(access.public_generation.as_ref().expect("public generation"));
+    generation.lock().await.session.lock().expect("public slot").client = Some(PublicSessionProcess::Ready(client));
+
+    for (id, expected, succeeds) in [
+      (1, Some(fixture.inputs.commit.as_str()), true),
+      (2, Some("stale"), false),
+      (3, None, false),
+    ] {
+      let mut arguments = json!({"identifier":rule_path,"exact_source":true});
+      if let Some(expected) = expected {
+        arguments["expected_snapshot_commit"] = json!(expected);
+      }
+      let response = dispatch_with_snapshot_context(
+        json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":"bm_read","arguments":arguments}}),
+        access.clone(),
+        verified.snapshot.clone(),
+        None,
+        None,
+        None,
+      )
+      .await
+      .expect("rule response");
+      if succeeds {
+        assert_eq!(
+          response.pointer("/result/content/0/text").and_then(Value::as_str),
+          Some(std::str::from_utf8(rule).expect("UTF-8 rule"))
+        );
+        assert_eq!(
+          response
+            .pointer("/result/structuredContent/snapshot_commit")
+            .and_then(Value::as_str),
+          Some(fixture.inputs.commit.as_str())
+        );
+      } else {
+        assert!(
+          response.get("error").is_some(),
+          "unpinned or stale read must fail: {response}"
+        );
+      }
+    }
+    let denied = public_only_route_denial(
+      "tools/call",
+      &json!({"params":{"name":"bm_read","arguments":{"identifier":"public/skills/check-email.md","exact_source":true}}}),
+    );
+    assert!(denied.is_some(), "exact skill reads remain gated");
+    let traversal = dispatch_with_snapshot_context(
+      json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"bm_read","arguments":{
+        "identifier":"public/rules/../skills/check-email.md",
+        "exact_source":true,
+        "expected_snapshot_commit":fixture.inputs.commit
+      }}}),
+      access.clone(),
+      verified.snapshot.clone(),
+      None,
+      None,
+      None,
+    )
+    .await
+    .expect("traversal response");
+    assert!(
+      traversal.get("error").is_some(),
+      "rule paths cannot escape their directory"
+    );
+    let session = Arc::clone(&generation.lock().await.session);
+    wait_and_retire_public_session(session, Instant::now() + Duration::from_secs(10))
+      .await
+      .expect("confirm synthetic client teardown");
+    fs::remove_dir_all(client_root).expect("remove synthetic client fixture");
   }
 
   #[tokio::test]
