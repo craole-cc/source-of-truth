@@ -7,6 +7,58 @@ use crate::__internal::prelude::*;
 const OUTPUT_LIMIT: usize = 128 * 1024;
 const MAX_PREPARATION_DURATION: Duration = Duration::from_secs(600);
 
+// A failed or cancelled preparation must not make a possibly writable mirror reusable.
+// Leaking the locked descriptor on unconfirmed cleanup quarantines this inode until process exit.
+struct PreparationLease(Option<File>);
+
+impl PreparationLease {
+  fn acquire(path: &Path) -> StdResult<Self, String> {
+    let path_metadata = fs::symlink_metadata(path).map_err(|error| format!("inspect public mirror: {error}"))?;
+    if path_metadata.file_type().is_symlink() || !path_metadata.is_dir() {
+      return Err("public mirror must be a real directory".into());
+    }
+    let file = File::open(path).map_err(|error| format!("open public mirror lease: {error}"))?;
+    let opened = file
+      .metadata()
+      .map_err(|error| format!("inspect public mirror lease: {error}"))?;
+    if !opened.is_dir() || opened.dev() != path_metadata.dev() || opened.ino() != path_metadata.ino() {
+      return Err("public mirror changed while acquiring its lease".into());
+    }
+    file
+      .try_lock()
+      .map_err(|error| format!("public mirror is already being prepared: {error}"))?;
+    Ok(Self(Some(file)))
+  }
+
+  fn release_confirmed(&mut self) {
+    self.0.take();
+  }
+}
+
+impl Drop for PreparationLease {
+  fn drop(&mut self) {
+    if let Some(file) = self.0.take() {
+      forget(file);
+    }
+  }
+}
+
+fn start_preparation_owner(
+  command: TokioCommand,
+  deadline: Instant,
+  input: Vec<u8>,
+  lease: PreparationLease,
+) -> TokioJoinHandle<Result<super::public_generation::BoundedPublicProcessOutput>> {
+  tokio_spawn(async move {
+    let mut lease = lease;
+    let result = super::public_generation::run_bounded_public_process(command, deadline, &input).await;
+    if result.as_ref().is_ok_and(|output| output.status.success()) {
+      lease.release_confirmed();
+    }
+    result
+  })
+}
+
 pub(super) struct PreparedSessionOutput {
   pub(super) commit: String,
   pub(super) manifest_sha256: String,
@@ -44,17 +96,21 @@ pub(super) async fn prepare(
   if input.len() > 64 * 1024 {
     return Err("public preparation config exceeds its byte limit".into());
   }
+  let lease = PreparationLease::acquire(archive.mirror_root())?;
   let mut command = TokioCommand::new(&paths.interpreter);
   command
     .arg(&paths.script)
-    .arg("--unshare")
+    .arg("--supervise")
     .arg(&paths.unshare)
     .env_clear()
     .env("LANG", "C")
     .env("LC_ALL", "C")
     .env("PYTHONDONTWRITEBYTECODE", "1");
-  let output = super::public_generation::run_bounded_public_process(command, deadline, &input)
+  // Detaching the owner task on caller cancellation keeps the lease until the helper attests cleanup.
+  let owner = start_preparation_owner(command, deadline, input, lease);
+  let output = owner
     .await
+    .map_err(|error| format!("public preparation owner failed: {error}"))?
     .map_err(|error| format!("bounded public preparation failed: {error}"))?;
   if output.stdout.len() > OUTPUT_LIMIT || output.stderr.len() > OUTPUT_LIMIT {
     return Err("public preparation output exceeded its byte limit".into());
@@ -172,6 +228,50 @@ fn generation_from_manifest(manifest: &str) -> StdResult<String, String> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[tokio::test]
+  async fn cancelled_caller_keeps_mirror_locked_until_owner_finishes() {
+    let root = temp_dir().join(format!("sot-preparation-lease-{}-{:?}", id(), Instant::now()));
+    create_dir_all(&root).expect("create mirror fixture");
+    let lease = PreparationLease::acquire(&root).expect("acquire mirror lease");
+    let mut command = TokioCommand::new("sh");
+    command.args(["-c", "sleep 0.3"]);
+    let owner = start_preparation_owner(command, Instant::now() + Duration::from_secs(5), Vec::new(), lease);
+    drop(owner);
+    assert!(
+      PreparationLease::acquire(&root).is_err(),
+      "cancelled caller must not release the mirror"
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+      if let Ok(mut lease) = PreparationLease::acquire(&root) {
+        lease.release_confirmed();
+        break;
+      }
+      assert!(Instant::now() < deadline, "completed owner did not release its mirror");
+      tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    remove_dir_all(root).expect("remove mirror fixture");
+  }
+
+  #[tokio::test]
+  async fn unconfirmed_preparation_quarantines_mirror_inode() {
+    let root = temp_dir().join(format!("sot-preparation-failure-{}-{:?}", id(), Instant::now()));
+    create_dir_all(&root).expect("create mirror fixture");
+    let lease = PreparationLease::acquire(&root).expect("acquire mirror lease");
+    let mut command = TokioCommand::new("sh");
+    command.args(["-c", "exit 1"]);
+    let output = start_preparation_owner(command, Instant::now() + Duration::from_secs(5), Vec::new(), lease)
+      .await
+      .expect("join owner")
+      .expect("run preparation fixture");
+    assert!(!output.status.success());
+    assert!(
+      PreparationLease::acquire(&root).is_err(),
+      "unconfirmed cleanup must retain the mirror lock"
+    );
+    remove_dir_all(root).expect("unlink fixture without reusing the quarantined inode");
+  }
 
   #[test]
   fn rejects_extra_fields_and_invalid_digests() {

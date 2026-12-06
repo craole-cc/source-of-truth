@@ -6,11 +6,13 @@ work is completed; do not mark acceptance from a partial check.
 
 ## Current Public Broker Gate
 
-The public broker implementation is checkpointed but not accepted or ready for production use. Its explicit API prepares a fresh
-public index and binds a dedicated session, but preparation cancellation signals a process group without confirming
-that all descendants have stopped before the writable mirror can be reused. The serving supervisor retains the lease
-when cleanup is unconfirmed; some failed startups can therefore leave it held for the process lifetime. Resolve and
-test these lifecycle boundaries before exposing the API.
+The public broker implementation is checkpointed but not accepted or ready for production use. Preparation now holds
+an inode lock in a detached owner task, so cancellation does not release the mirror while work continues. A subreaper
+reports success only after its owned descendants exit; unconfirmed cleanup retains the mirror lock for the rest of the
+app process. Synthetic tests cover caller cancellation, lock retention and a detached descendant, and the real-host
+preparation, start, reconnect, refresh and normal-shutdown fixture passed on 2026-12-06. The lock does not survive app
+process exit, so a crash or forced termination followed by a retry is not yet covered. The serving supervisor also
+retains its lease when cleanup is unconfirmed; some failed startups can leave it held for the process lifetime.
 
 Public skill selection and resource routes remain disabled until their selector and runtime are bound. Public rule
 reads now accept `exact_source` with the matching snapshot commit and return manifest-verified source through the

@@ -14,6 +14,7 @@ import importlib.util
 import json
 import os
 import selectors
+import signal
 import stat
 import subprocess
 import sys
@@ -508,10 +509,51 @@ def _enter_namespace(unshare: Path) -> None:
         os.close(outer_mount_fd)
 
 
+def _supervise_preparation(unshare: str) -> int:
+    """Attest that the preparation's owned descendants have exited before success."""
+    supervisor_path = _fixed_script(Path(__file__).parent, "public-session-supervisor.py")
+    spec = importlib.util.spec_from_file_location("sot_preparation_supervisor", supervisor_path)
+    if spec is None or spec.loader is None:
+        raise PreparationError("could not load the fixed preparation supervisor")
+    supervisor = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = supervisor
+    spec.loader.exec_module(supervisor)
+    supervisor._enable_subreaper()
+    process = subprocess.Popen(
+        [sys.executable, __file__, "--unshare", unshare],
+        stdin=sys.stdin.buffer,
+        stdout=sys.stdout.buffer,
+        stderr=sys.stderr.buffer,
+        start_new_session=True,
+        close_fds=True,
+        preexec_fn=partial(supervisor._pdeathsig, os.getpid()),  # noqa: PLW1509
+    )
+    try:
+        while supervisor._leader_exit_info(process.pid) is None:
+            time.sleep(0.02)
+        # Keep the leader unreaped while signalling its original group, so its PID cannot be reused.
+        supervisor._signal_owned_group(process, signal.SIGKILL, anchor_confirmed=True)
+        status = process.wait()
+        if not supervisor._reap_owned_descendants(time.monotonic() + supervisor.REAP_GRACE_SECONDS):
+            raise PreparationError("preparation descendants did not exit before the cleanup deadline")
+        return status if status >= 0 else 1
+    except BaseException:
+        if process.returncode is None:
+            try:
+                supervisor._leader_exit_info(process.pid)
+                supervisor._signal_owned_group(process, signal.SIGKILL, anchor_confirmed=True)
+                process.wait(timeout=supervisor.REAP_GRACE_SECONDS)
+            except (OSError, subprocess.SubprocessError, supervisor.SupervisorError):
+                pass
+        raise
+
+
 def main() -> int:
     if os.getpgrp() != os.getpid():
         raise PreparationError("public session preparation requires a dedicated process group")
     arguments = sys.argv[1:]
+    if len(arguments) == 2 and arguments[0] == "--supervise":
+        return _supervise_preparation(arguments[1])
     if len(arguments) == 2 and arguments[0] == "--unshare":
         _enter_namespace(Path(arguments[1]))
     if (

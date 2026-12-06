@@ -7,6 +7,7 @@ import io
 import json
 import os
 import selectors
+import shutil
 import signal
 import subprocess
 import sys
@@ -26,6 +27,108 @@ SPEC.loader.exec_module(PREPARE)
 
 
 class PreparationPrimitiveTests(unittest.TestCase):
+    def test_preparation_supervisor_resource_rejects_symlinks(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            target = root / "target.py"
+            target.write_text("", encoding="utf-8")
+            (root / "public-session-supervisor.py").symlink_to(target)
+            with self.assertRaises(PREPARE.PreparationError):
+                PREPARE._fixed_script(root, "public-session-supervisor.py")
+
+    @unittest.skipUnless(hasattr(os, "pidfd_open"), "requires Linux pidfds")
+    def test_preparation_supervisor_reaps_its_process_group_before_success(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            shutil.copyfile(SCRIPT.with_name("public-session-supervisor.py"), root / "public-session-supervisor.py")
+            ready = root / "child.pid"
+            fake = root / "fake-preparation.py"
+            fake.write_text(textwrap.dedent(f"""
+                import pathlib, subprocess, sys, time
+                child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'],
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                pathlib.Path({str(ready)!r}).write_text(str(child.pid), encoding='ascii')
+                time.sleep(0.5)
+            """), encoding="utf-8")
+            runner = textwrap.dedent(f"""
+                import runpy
+                module = runpy.run_path({str(SCRIPT)!r})
+                owner = module['_supervise_preparation']
+                owner.__globals__['__file__'] = {str(fake)!r}
+                raise SystemExit(owner('/unused'))
+            """)
+            owner = subprocess.Popen([sys.executable, "-c", runner], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            child_fd = None
+            try:
+                for _ in range(300):
+                    if ready.exists():
+                        child_fd = os.pidfd_open(int(ready.read_text(encoding="ascii")))
+                        break
+                    if owner.poll() is not None:
+                        self.fail("supervisor exited before the child reported readiness")
+                    time.sleep(0.01)
+                self.assertIsNotNone(child_fd, "child did not report readiness")
+                _, stderr = owner.communicate(timeout=8)
+                self.assertEqual(owner.returncode, 0, stderr.decode("utf-8", errors="replace"))
+                with selectors.DefaultSelector() as exits:
+                    exits.register(child_fd, selectors.EVENT_READ)
+                    self.assertTrue(exits.select(0), "owned descendant survived successful attestation")
+            finally:
+                if owner.poll() is None:
+                    owner.kill()
+                    owner.wait(timeout=2)
+                if child_fd is not None:
+                    try:
+                        signal.pidfd_send_signal(child_fd, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    os.close(child_fd)
+
+    @unittest.skipUnless(hasattr(os, "pidfd_open"), "requires Linux pidfds")
+    def test_preparation_supervisor_rejects_a_live_detached_descendant(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            shutil.copyfile(SCRIPT.with_name("public-session-supervisor.py"), root / "public-session-supervisor.py")
+            ready = root / "child.pid"
+            fake = root / "fake-preparation.py"
+            fake.write_text(textwrap.dedent(f"""
+                import pathlib, subprocess, sys
+                child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'],
+                                         start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                pathlib.Path({str(ready)!r}).write_text(str(child.pid), encoding='ascii')
+            """), encoding="utf-8")
+            runner = textwrap.dedent(f"""
+                import runpy
+                module = runpy.run_path({str(SCRIPT)!r})
+                owner = module['_supervise_preparation']
+                owner.__globals__['__file__'] = {str(fake)!r}
+                raise SystemExit(owner('/unused'))
+            """)
+            owner = subprocess.Popen([sys.executable, "-c", runner], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            child_fd = None
+            try:
+                for _ in range(300):
+                    if ready.exists():
+                        child_fd = os.pidfd_open(int(ready.read_text(encoding="ascii")))
+                        break
+                    if owner.poll() is not None:
+                        self.fail("supervisor exited before the child reported readiness")
+                    time.sleep(0.01)
+                self.assertIsNotNone(child_fd, "detached child did not report readiness")
+                _, stderr = owner.communicate(timeout=8)
+                self.assertNotEqual(owner.returncode, 0, "live descendants cannot produce cleanup attestation")
+                self.assertIn(b"descendants did not exit", stderr)
+            finally:
+                if owner.poll() is None:
+                    owner.kill()
+                    owner.wait(timeout=2)
+                if child_fd is not None:
+                    try:
+                        signal.pidfd_send_signal(child_fd, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    os.close(child_fd)
+
     def test_config_accepts_digest_and_rejects_duplicate_or_bad_shape(self) -> None:
         config = {
             "schema": "sot-public-session-preparation-v1",

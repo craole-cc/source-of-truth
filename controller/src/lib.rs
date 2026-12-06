@@ -23,6 +23,14 @@ pub mod __internal {
     pub(crate) use sot_macros::export_module;
     #[cfg(target_os = "linux")]
     pub(crate) use std::os::fd::AsFd;
+    #[cfg(target_os = "linux")]
+    pub(crate) use {
+      std::mem::forget,
+      tokio::task::{
+        JoinHandle as TokioJoinHandle,
+        spawn as tokio_spawn,
+      },
+    };
     export_module!(crate, internal);
     #[cfg(all(test, target_os = "linux"))]
     pub(crate) use std::{
