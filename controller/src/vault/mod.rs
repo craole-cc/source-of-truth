@@ -12,7 +12,19 @@ mod mcp;
 mod public_generation;
 #[cfg(target_os = "linux")]
 #[allow(dead_code)]
+mod public_session_client;
+#[cfg(target_os = "linux")]
+#[allow(dead_code)]
+mod public_session_config;
+#[cfg(target_os = "linux")]
+#[allow(dead_code)]
 mod public_session_owner;
+#[cfg(target_os = "linux")]
+#[allow(dead_code)]
+mod public_session_prepare;
+#[cfg(all(test, target_os = "linux"))]
+#[allow(dead_code)]
+mod public_session_prepare_e2e;
 #[cfg(target_os = "linux")]
 #[allow(dead_code)]
 mod public_session_transport;
@@ -39,7 +51,21 @@ pub async fn materialize_skill_bundle(launcher: &Path, name: &str, destination: 
     .map_err(Error::SkillMaterialization)
 }
 
-pub use {
+#[cfg(target_os = "linux")]
+export_module!(manual => pub use {
+  broker::{
+    PublicMcpBroker,
+    PublicMcpBrokerConfig,
+    PublicMcpBrokerStartError,
+  },
+  public_generation::{
+    PublicArchiveSpec,
+    PublicVerifierRuntime,
+  },
+  public_session_config::PublicServingRuntimePaths,
+};);
+
+export_module!(manual => pub use {
   service::VaultService,
   setup_service::SetupService,
-};
+};);

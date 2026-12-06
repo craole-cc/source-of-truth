@@ -18,6 +18,7 @@
 use crate::__internal::prelude::*;
 
 const MAX_VERIFIER_OUTPUT_BYTES: usize = 128 * 1024;
+const MAX_MANIFEST_BYTES: u64 = 32 * 1024 * 1024;
 
 /// Explicit public archive inputs for a Git-backed consistency check.
 ///
@@ -92,6 +93,22 @@ impl PublicArchiveSpec {
       manifest,
     })
   }
+
+  pub(super) fn repository_root(&self) -> &Path {
+    &self.repository
+  }
+
+  pub(super) fn source_root(&self) -> &Path {
+    &self.source_root
+  }
+
+  pub(super) fn mirror_root(&self) -> &Path {
+    &self.mirror_root
+  }
+
+  pub(super) fn manifest_path(&self) -> &Path {
+    &self.manifest
+  }
 }
 
 /// Explicitly selected runtime for the Git-backed public archive verifier.
@@ -143,6 +160,26 @@ impl PublicVerifierRuntime {
       timeout,
     })
   }
+
+  pub(super) fn interpreter(&self) -> &Path {
+    &self.interpreter
+  }
+
+  pub(super) fn resource_root(&self) -> &Path {
+    &self.resource_root
+  }
+
+  pub(super) fn git_executable(&self) -> &Path {
+    &self.git_executable
+  }
+
+  pub(super) fn home(&self) -> &Path {
+    &self.home
+  }
+
+  pub(super) const fn timeout(&self) -> Duration {
+    self.timeout
+  }
 }
 
 /// A manifest that has been checked against its explicitly supplied Git commit.
@@ -188,9 +225,59 @@ impl VerifiedPublicArchive {
     &self.inputs.spec.commit
   }
 
+  /// Returns the explicitly configured repository root.
+  pub(super) fn repository_root(&self) -> &Path {
+    &self.inputs.spec.repository
+  }
+
   /// Returns the explicitly verified public source root.
   pub(super) fn source_root(&self) -> &Path {
     &self.inputs.spec.source_root
+  }
+
+  /// Returns the prepared public mirror root bound by this verifier input.
+  pub(super) fn mirror_root(&self) -> &Path {
+    &self.inputs.spec.mirror_root
+  }
+
+  /// Returns the manifest path whose bytes are revalidated for generation binding.
+  pub(super) fn manifest_path(&self) -> &Path {
+    &self.inputs.spec.manifest
+  }
+
+  /// Returns the vault subtree path selected by the explicit verifier input.
+  pub(super) fn vault_path(&self) -> &str {
+    &self.inputs.spec.vault_path
+  }
+
+  /// Returns the explicitly configured Git executable used for manifest verification.
+  pub(super) fn git_executable(&self) -> &Path {
+    &self.inputs.runtime.git_executable
+  }
+
+  /// Returns the fixed code resource root used to verify this archive.
+  pub(super) fn resource_root(&self) -> &Path {
+    &self.inputs.runtime.resource_root
+  }
+
+  /// Returns the runtime that verified the archive for preparation rechecks.
+  pub(super) fn verifier_runtime(&self) -> &PublicVerifierRuntime {
+    &self.inputs.runtime
+  }
+
+  /// Returns the digest of stable manifest bytes checked by the verifier on both sides of the read.
+  ///
+  /// This is a local consistency binding, not a signature or approval proof. Same-user changes can
+  /// race filesystem checks, and the caller must retain this value as its immutable expectation.
+  pub(super) async fn manifest_sha256(&self) -> Result<String> {
+    self.revalidate().await?;
+    let first = read_stable_manifest(&self.inputs.spec.manifest)?;
+    self.revalidate().await?;
+    let second = read_stable_manifest(&self.inputs.spec.manifest)?;
+    if first != second {
+      return Err(public_archive_error("public manifest changed while binding its digest"));
+    }
+    Ok(hex_digest(&Sha256::digest(first)))
   }
 
   /// Checks one response body against the exact Git blob named by the verified public manifest.
@@ -212,6 +299,58 @@ impl VerifiedPublicArchive {
     }
     run_verifier(&self.inputs.spec, &self.inputs.runtime, Some((path, bytes))).await
   }
+}
+
+fn read_stable_manifest(path: &Path) -> Result<Vec<u8>> {
+  let mut file = OpenOptions::new()
+    .read(true)
+    .custom_flags(OFlags::NOFOLLOW.bits().cast_signed())
+    .open(path)
+    .map_err(|source| Error::File {
+      context: "could not open verified public manifest without following links",
+      path: path.to_path_buf(),
+      source,
+    })?;
+  let before = file.metadata().map_err(|source| Error::File {
+    context: "could not inspect verified public manifest",
+    path: path.to_path_buf(),
+    source,
+  })?;
+  if !before.is_file() || before.len() > MAX_MANIFEST_BYTES {
+    return Err(public_archive_error(
+      "verified public manifest is not a bounded regular file",
+    ));
+  }
+  let capacity = usize::try_from(before.len())
+    .map_err(|_| public_archive_error("verified public manifest size does not fit this target"))?;
+  let mut bytes = Vec::with_capacity(capacity);
+  (&mut file)
+    .take(MAX_MANIFEST_BYTES + 1)
+    .read_to_end(&mut bytes)
+    .map_err(|source| Error::File {
+      context: "could not read verified public manifest",
+      path: path.to_path_buf(),
+      source,
+    })?;
+  let after = file.metadata().map_err(|source| Error::File {
+    context: "could not reinspect verified public manifest",
+    path: path.to_path_buf(),
+    source,
+  })?;
+  if bytes.len() as u64 > MAX_MANIFEST_BYTES
+    || (
+      before.dev(),
+      before.ino(),
+      before.size(),
+      before.mtime(),
+      before.ctime(),
+    ) != (after.dev(), after.ino(), after.size(), after.mtime(), after.ctime())
+  {
+    return Err(public_archive_error(
+      "verified public manifest changed while it was read",
+    ));
+  }
+  Ok(bytes)
 }
 
 fn validate_inputs(spec: &PublicArchiveSpec, runtime: &PublicVerifierRuntime) -> Result<()> {
@@ -294,6 +433,14 @@ fn public_archive_error(detail: impl Into<String>) -> Error {
   Error::PublicArchiveVerification { detail: detail.into() }
 }
 
+fn hex_digest(bytes: &[u8]) -> String {
+  let mut output = String::with_capacity(bytes.len() * 2);
+  for byte in bytes {
+    let _ = write!(&mut output, "{byte:02x}");
+  }
+  output
+}
+
 struct CapturedOutput {
   bytes: Vec<u8>,
 }
@@ -302,6 +449,26 @@ struct VerifierOutput {
   status: ExitStatus,
   stdout: CapturedOutput,
   stderr: CapturedOutput,
+}
+
+pub(super) struct BoundedPublicProcessOutput {
+  pub(super) status: ExitStatus,
+  pub(super) stdout: Vec<u8>,
+  pub(super) stderr: Vec<u8>,
+}
+
+/// Runs one fixed public-session helper under the same bounded process-group contract as the verifier.
+pub(super) async fn run_bounded_public_process(
+  command: TokioCommand,
+  deadline: Instant,
+  stdin_data: &[u8],
+) -> Result<BoundedPublicProcessOutput> {
+  let output = run_bounded_command_until(command, deadline, Some(stdin_data)).await?;
+  Ok(BoundedPublicProcessOutput {
+    status: output.status,
+    stdout: output.stdout.bytes,
+    stderr: output.stderr.bytes,
+  })
 }
 
 fn run_verifier<'a>(

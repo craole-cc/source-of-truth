@@ -33,7 +33,10 @@ SHUTDOWN_GRACE_SECONDS = 1.0
 EOF_GRACE_SECONDS = 30.0
 REAP_GRACE_SECONDS = 2.0
 DIAGNOSTIC_FLUSH_SECONDS = 0.25
+ATTESTED_CLEANUP_EXIT = 74
 PR_SET_PDEATHSIG = 1
+PR_SET_CHILD_SUBREAPER = 36
+WAIT_ALL_CHILDREN = 0x40000000  # Linux __WALL includes clone children.
 NS_GET_NSTYPE = 0xB703
 NS_GET_USERNS = 0xB701
 CLONE_NEWNS = 0x00020000
@@ -168,6 +171,25 @@ def _signal_owned_group(
         pass
 
 
+def _enable_subreaper() -> None:
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0:
+        error_number = ctypes.get_errno()
+        raise OSError(error_number, os.strerror(error_number))
+
+
+def _reap_owned_descendants(deadline: float) -> bool:
+    """Wait for adopted descendants after the direct child has been reaped."""
+    while time.monotonic() < deadline:
+        try:
+            exited = os.waitid(os.P_ALL, 0, os.WEXITED | os.WNOHANG | WAIT_ALL_CHILDREN)
+        except ChildProcessError:
+            return True
+        if exited is None:
+            time.sleep(0.02)
+    return False
+
+
 def _independent_nonblocking_stdio(fd: int, flags: int, label: str) -> int:
     """Reopen a pipe through procfs so O_NONBLOCK does not change the caller OFD."""
     opened: int | None = None
@@ -265,13 +287,22 @@ def _report_error(error: BaseException) -> None:
             os.close(descriptor)
 
 
-def supervise(runtime_python: str, helper: str, config: str, unshare: str) -> int:
+def supervise(
+    runtime_python: str,
+    helper: str,
+    config: str,
+    unshare: str,
+    *,
+    attest_cleanup: bool = False,
+) -> int:
     if threading.active_count() != 1:
         raise SupervisorError("supervisor must remain single-threaded")
     runtime_python = _executable(runtime_python, "runtime Python")
     helper = _executable(helper, "helper")
     unshare = _executable(unshare, "unshare")
     config = _config_path(config)
+    if attest_cleanup:
+        _enable_subreaper()
 
     opened: list[int] = []
     try:
@@ -309,6 +340,7 @@ def supervise(runtime_python: str, helper: str, config: str, unshare: str) -> in
     killed_at: float | None = None
     parent_pid = os.getpid()
     group_anchor_confirmed = False
+    forced_shutdown = False
 
     def note_signal(number: int, _frame: FrameType | None) -> None:
         nonlocal requested_signal
@@ -383,6 +415,8 @@ def supervise(runtime_python: str, helper: str, config: str, unshare: str) -> in
                 )
                 killed_at = now
             if requested_signal is not None and not signal_forwarded:
+                if exit_info is None:
+                    forced_shutdown = True
                 _signal_owned_group(
                     process, signal.SIGTERM, anchor_confirmed=group_anchor_confirmed
                 )
@@ -395,6 +429,7 @@ def supervise(runtime_python: str, helper: str, config: str, unshare: str) -> in
                 and now >= shutdown_deadline
                 and killed_at is None
             ):
+                forced_shutdown = True
                 _signal_owned_group(
                     process, signal.SIGKILL, anchor_confirmed=group_anchor_confirmed
                 )
@@ -512,8 +547,21 @@ def supervise(runtime_python: str, helper: str, config: str, unshare: str) -> in
                         continue
                     del client_output[:written]
 
-        # Leader remains unreaped through group signalling and is reaped once.
-        return process.wait(timeout=REAP_GRACE_SECONDS)
+        # The leader remains unreaped through group signalling and is reaped once.
+        status = process.wait(timeout=REAP_GRACE_SECONDS)
+        if not attest_cleanup:
+            return status
+
+        # The fixed monitor may exit before its sandbox PID 1. The subreaper must
+        # see its adopted children exit as well. This only covers the owned subtree.
+        descendants_reaped = _reap_owned_descendants(
+            time.monotonic() + REAP_GRACE_SECONDS
+        )
+        if status == 0 and not forced_shutdown and descendants_reaped:
+            return ATTESTED_CLEANUP_EXIT
+        if not descendants_reaped or status == ATTESTED_CLEANUP_EXIT:
+            return 1
+        return status
     except BaseException:
         if process is not None and process.returncode is None:
             try:
@@ -573,9 +621,15 @@ def _arguments(argv: list[str]) -> tuple[int, str, str, str, str]:
 def main() -> int:
     if threading.active_count() != 1:
         raise SupervisorError("supervisor must start single-threaded")
-    broker_pid, unshare, runtime_python, helper, config = _arguments(sys.argv[1:])
+    args = sys.argv[1:]
+    attest_cleanup = args[-1:] == ["--attest-cleanup"]
+    if attest_cleanup:
+        args.pop()
+    broker_pid, unshare, runtime_python, helper, config = _arguments(args)
     _arm_broker_death_signal(broker_pid)
-    return supervise(runtime_python, helper, config, unshare)
+    return supervise(
+        runtime_python, helper, config, unshare, attest_cleanup=attest_cleanup
+    )
 
 
 if __name__ == "__main__":

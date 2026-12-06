@@ -4,6 +4,30 @@ This file tracks the current implementation sequence and evidence. The
 [roadmap](../ROADMAP.md#phase-5-rules-and-skills-core) remains the source of acceptance criteria. Update this record as
 work is completed; do not mark acceptance from a partial check.
 
+## Current Public Broker Gate
+
+The uncommitted public broker implementation is not accepted or ready to publish. Its explicit API prepares a fresh
+public index and binds a dedicated session, but preparation cancellation signals a process group without confirming
+that all descendants have stopped before the writable mirror can be reused. The serving supervisor retains the lease
+when cleanup is unconfirmed; some failed startups can therefore leave it held for the process lifetime. Resolve and
+test these lifecycle boundaries before exposing the API.
+
+Public skill selection and resource routes remain disabled until their selector and runtime are bound. The current
+public route guard also rejects every `exact_source` read, including rules, so snapshot-pinned public rule delivery is
+not established. After the owner built the pinned Nix runtime and model, `nix develop -c cargo test -p sot-controller
+fresh_public_preparation_binds_verified_archive_and_serves_only_public_fixture --lib -- --ignored --nocapture` passed
+on the current tree in 140.55 seconds. The synthetic fixture exercises real preparation and the mirror-wrapper layout,
+manifest tampering, public/private canaries, broker start, reconnect, refresh and confirmed normal shutdown. It does
+not test cancellation cleanup or establish same-user and private-companion isolation.
+
+On the current tree, `nix develop -c python3 -m unittest discover -s tests -p 'test_public_session*.py'` passed 57
+tests; configured `treefmt --fail-on-change` and `git diff --check` passed. Controller unit tests initially reported
+150 passed, one failed and two ignored: a refresh test still expected a public exact skill read that the route now
+deliberately denies. Ordinary controller Clippy completed with warnings, including warnings in this work. These checks
+do not establish production acceptance. The corrected denial assertion passed when rerun individually; the full unit
+suite was not rerun after that test-only correction. Migration, rule delivery and enforcement, owner skill review and
+two-agent skill acceptance remain open.
+
 | Step | Status | Evidence Or Next Action |
 | --- | --- | --- |
 | Layout and migration | Partial | The migration fixture, tracked-file collision and relative-link examples, and isolated refresh trial are recorded in [baseline](baseline.md). General conflict and reference handling and owner vault migration remain open. |

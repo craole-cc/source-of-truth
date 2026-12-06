@@ -1,16 +1,18 @@
 //! Owns an unrouted Linux public-session supervisor process.
 //!
 //! The caller supplies the executable paths. This module does not authenticate their provenance or establish
-//! descendant containment. The worker attempts bounded direct-child teardown; a failed reap is reported. Persistent
-//! wait errors prevent safe PID signaling and leave cleanup unguaranteed.
+//! descendant containment. The worker reaps its direct child and checks the supervisor's reserved cleanup status.
+//! An abnormal exit, a forced stop, or a missing attestation leaves workload cleanup unconfirmed.
 
 use crate::__internal::prelude::*;
 
 const STDERR_LIMIT: usize = 64 * 1024;
 const POLL_INTERVAL: Duration = Duration::from_millis(20);
+const EOF_GRACE: Duration = Duration::from_secs(2);
 // The supervisor needs its own TERM grace, group cleanup and diagnostic flush.
 const TERM_GRACE: Duration = Duration::from_secs(6);
 const KILL_POLL: Duration = Duration::from_secs(1);
+const ATTESTED_CLEANUP_EXIT: i32 = 74;
 
 pub(super) struct SupervisorInputs {
   pub(super) supervisor: PathBuf,
@@ -34,6 +36,7 @@ pub(super) struct SupervisorOwner {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum ReapStatus {
   NoChild,
+  /// The direct supervisor was reaped and positively attested its owned workload cleanup.
   Reaped,
   Unconfirmed,
 }
@@ -52,14 +55,26 @@ impl SupervisorCleanupOutcome {
     }
   }
 
-  fn child(reaped: bool, diagnostics: impl Into<Option<String>>) -> Self {
+  fn child(attested: bool, diagnostics: impl Into<Option<String>>) -> Self {
     Self {
-      reap_status: if reaped {
+      reap_status: if attested {
         ReapStatus::Reaped
       } else {
         ReapStatus::Unconfirmed
       },
       diagnostics: diagnostics.into(),
+    }
+  }
+
+  fn exited(status: ExitStatus, diagnostic: Option<String>) -> Self {
+    if status.code() == Some(ATTESTED_CLEANUP_EXIT) {
+      Self::child(true, diagnostic)
+    } else {
+      let detail = format!("supervisor exited without workload cleanup attestation ({status})");
+      Self::child(
+        false,
+        Some(diagnostic.map_or_else(|| detail.clone(), |message| format!("{message}; {detail}"))),
+      )
     }
   }
 }
@@ -218,6 +233,7 @@ fn fixed_command(inputs: SupervisorInputs) -> Command {
     .arg(inputs.helper)
     .arg("--config")
     .arg(inputs.config)
+    .arg("--attest-cleanup")
     .env_clear()
     .env("PATH", runtime_dir)
     .env("LANG", "C")
@@ -344,8 +360,8 @@ fn monitor_child(
     match child.try_wait() {
       Ok(Some(status)) => {
         drain_stderr(&mut stderr, &mut diagnostics);
-        let _ = complete.send(SupervisorCleanupOutcome::child(
-          true,
+        let _ = complete.send(SupervisorCleanupOutcome::exited(
+          status,
           Some(format!(
             "supervisor exited before adoption: {status}: {}",
             String::from_utf8_lossy(&diagnostics)
@@ -382,8 +398,8 @@ fn monitor_child(
     match child.try_wait() {
       Ok(Some(status)) => {
         drain_stderr(&mut stderr, &mut diagnostics);
-        let _ = complete.send(SupervisorCleanupOutcome::child(
-          true,
+        let _ = complete.send(SupervisorCleanupOutcome::exited(
+          status,
           Some(format!(
             "supervisor exited unexpectedly: {status}: {}",
             String::from_utf8_lossy(&diagnostics)
@@ -411,23 +427,22 @@ fn monitor_child(
   let _ = complete.send(cleanup_outcome(result, (!text.is_empty()).then_some(text)));
 }
 
-fn cleanup_outcome(cleanup: StdResult<(), String>, diagnostic: Option<String>) -> SupervisorCleanupOutcome {
-  let (reaped, diagnostic) = match cleanup {
-    Ok(()) => (true, diagnostic),
-    Err(error) => (
+fn cleanup_outcome(cleanup: StdResult<ExitStatus, String>, diagnostic: Option<String>) -> SupervisorCleanupOutcome {
+  match cleanup {
+    Ok(status) => SupervisorCleanupOutcome::exited(status, diagnostic),
+    Err(error) => SupervisorCleanupOutcome::child(
       false,
       Some(match diagnostic {
         Some(diagnostic) => format!("{diagnostic}; cleanup failed: {error}"),
         None => error,
       }),
     ),
-  };
-  SupervisorCleanupOutcome::child(reaped, diagnostic)
+  }
 }
 
-fn startup_error(message: &str, cleanup: &StdResult<(), String>) -> String {
+fn startup_error(message: &str, cleanup: &StdResult<ExitStatus, String>) -> String {
   match cleanup {
-    Ok(()) => message.to_owned(),
+    Ok(_) => message.to_owned(),
     Err(error) => format!("{message}; cleanup failed: {error}"),
   }
 }
@@ -447,11 +462,14 @@ fn drain_stderr(stderr: &mut ProcessChildStderr, diagnostics: &mut Vec<u8>) {
   }
 }
 
-fn terminate_and_reap(child: &mut ProcessChild, mut stderr: Option<ProcessChildStderr>) -> StdResult<(), String> {
+fn terminate_and_reap(
+  child: &mut ProcessChild,
+  mut stderr: Option<ProcessChildStderr>,
+) -> StdResult<ExitStatus, String> {
   terminate_with_diagnostics(child, stderr.take(), &mut Vec::new())
 }
 
-fn close_stderr_and_reap(child: &mut ProcessChild, stderr: ProcessChildStderr) -> StdResult<(), String> {
+fn close_stderr_and_reap(child: &mut ProcessChild, stderr: ProcessChildStderr) -> StdResult<ExitStatus, String> {
   // Its flags are unknown, so reading this pipe could block cleanup indefinitely.
   drop(stderr);
   terminate_and_reap(child, None)
@@ -461,18 +479,32 @@ fn terminate_with_diagnostics(
   child: &mut ProcessChild,
   mut stderr: Option<ProcessChildStderr>,
   diagnostics: &mut Vec<u8>,
-) -> StdResult<(), String> {
+) -> StdResult<ExitStatus, String> {
+  child.stdin.take();
+  let eof_deadline = Instant::now() + EOF_GRACE;
+  while Instant::now() < eof_deadline {
+    if let Some(status) = retry_wait(child)? {
+      if let Some(stderr) = stderr.as_mut() {
+        drain_stderr(stderr, diagnostics);
+      }
+      return Ok(status);
+    }
+    if let Some(stderr) = stderr.as_mut() {
+      drain_stderr(stderr, diagnostics);
+    }
+    thread::sleep(POLL_INTERVAL);
+  }
   if retry_wait(child)?.is_none() {
     if let Some(pid) = Pid::from_raw(child.id().cast_signed()) {
       let _ = kill_process(pid, Signal::TERM);
     }
     let term_deadline = Instant::now() + TERM_GRACE;
     while Instant::now() < term_deadline {
-      if retry_wait(child)?.is_some() {
+      if let Some(status) = retry_wait(child)? {
         if let Some(stderr) = stderr.as_mut() {
           drain_stderr(stderr, diagnostics);
         }
-        return Ok(());
+        return Ok(status);
       }
       if let Some(stderr) = stderr.as_mut() {
         drain_stderr(stderr, diagnostics);
@@ -485,21 +517,21 @@ fn terminate_with_diagnostics(
         .map_err(|error| format!("supervisor kill failed: {error}"))?;
       let kill_deadline = Instant::now() + KILL_POLL;
       while Instant::now() < kill_deadline {
-        if retry_wait(child)?.is_some() {
+        if let Some(status) = retry_wait(child)? {
           if let Some(stderr) = stderr.as_mut() {
             drain_stderr(stderr, diagnostics);
           }
-          return Ok(());
+          return Ok(status);
         }
         thread::sleep(POLL_INTERVAL);
       }
     }
   }
-  if retry_wait(child)?.is_some() {
+  if let Some(status) = retry_wait(child)? {
     if let Some(stderr) = stderr.as_mut() {
       drain_stderr(stderr, diagnostics);
     }
-    Ok(())
+    Ok(status)
   } else {
     Err("supervisor could not be reaped before teardown deadline".into())
   }
@@ -616,7 +648,7 @@ mod tests {
         .recv_timeout(Duration::from_secs(3))
         .expect("cleanup report")
         .reap_status,
-      ReapStatus::Reaped
+      ReapStatus::Unconfirmed
     );
   }
 
@@ -721,9 +753,13 @@ mod tests {
       thread::sleep(POLL_INTERVAL);
     }
     assert_eq!(ready, b"ready\n");
-    owner
+    let cleanup = owner
       .stop_before(Instant::now() + Duration::from_secs(10))
       .expect("bounded cancellation and reap");
+    assert_eq!(cleanup.reap_status, ReapStatus::Unconfirmed);
+    let diagnostic = cleanup.diagnostics.expect("forced-kill diagnostic");
+    assert!(diagnostic.contains("without workload cleanup attestation"));
+    assert!(diagnostic.contains("SIGKILL"));
     remove_dir_all(&base).expect("remove fixture directory");
   }
 
@@ -745,7 +781,7 @@ mod tests {
     let config = base.join("config.json");
     write(
       &helper,
-      "import json, os, signal, sys\ndef stop(*_):\n os.write(2, b'teardown marker\\n')\n sys.exit(0)\nsignal.signal(signal.SIGTERM, stop)\nfor line in sys.stdin:\n r=json.loads(line)\n if 'id' not in r: continue\n m=r.get('method')\n result={'protocolVersion':'2024-11-05','capabilities':{},'serverInfo':{'name':'fixture','version':'1'}} if m=='initialize' else {'tools':[{'name':'bm_search'},{'name':'bm_read'}]} if m=='tools/list' else {}\n print(json.dumps({'jsonrpc':'2.0','id':r['id'],'result':result}), flush=True)\n",
+      "import json, os, sys\nfor line in sys.stdin:\n r=json.loads(line)\n if 'id' not in r: continue\n m=r.get('method')\n result={'protocolVersion':'2024-11-05','capabilities':{},'serverInfo':{'name':'fixture','version':'1'}} if m=='initialize' else {'tools':[{'name':'bm_search'},{'name':'bm_read'}]} if m=='tools/list' else {}\n print(json.dumps({'jsonrpc':'2.0','id':r['id'],'result':result}), flush=True)\nos.write(2, b'teardown marker\\n')\n",
     )
     .expect("write MCP helper");
     set_permissions(&helper, Permissions::from_mode(0o700)).expect("make helper executable");
@@ -801,8 +837,8 @@ mod tests {
       thread::sleep(POLL_INTERVAL);
     }
     drop(stdout);
-    let stop = owner.stop_before(Instant::now() + Duration::from_secs(10));
     drop(pipes.stdin);
+    let stop = owner.stop_before(Instant::now() + Duration::from_secs(10));
     assert!(
       String::from_utf8_lossy(&response).contains("fixture"),
       "unexpected response: {response:?}; stop={stop:?}"
@@ -811,6 +847,21 @@ mod tests {
     assert_eq!(stop.reap_status, ReapStatus::Reaped);
     assert!(stop.diagnostics.expect("captured stderr").contains("teardown marker"));
     remove_dir_all(&base).expect("remove fixture directory");
+  }
+
+  #[test]
+  fn a_reaped_supervisor_exit_zero_does_not_attest_cleanup() {
+    let status = Command::new(find_python())
+      .args(["-c", "raise SystemExit(0)"])
+      .status()
+      .expect("synthetic supervisor exit");
+    let outcome = SupervisorCleanupOutcome::exited(status, None);
+    assert_eq!(outcome.reap_status, ReapStatus::Unconfirmed);
+    assert!(
+      outcome
+        .diagnostics
+        .is_some_and(|diagnostic| diagnostic.contains("without workload cleanup attestation"))
+    );
   }
 
   fn inputs(unshare: PathBuf) -> SupervisorInputs {

@@ -42,6 +42,10 @@
       default-features = false
       features = ["blocking", "json", "rustls-tls"]
 
+    [workspace.dependencies.serde]
+      version = "1"
+      features = ["derive"]
+
     [workspace.dependencies.serde_json]
       version = "1.0.154"
 

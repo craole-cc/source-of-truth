@@ -51,6 +51,10 @@ impl PublicTransportStartError {
     &self.message
   }
 
+  pub(super) fn request_stop(&mut self) {
+    self.owner.request_stop();
+  }
+
   /// Waits for cleanup; if the deadline expires, keep this error alive and retry before replacement.
   pub(super) fn stop_before(&mut self, deadline: Instant) -> StdResult<SupervisorCleanupOutcome, String> {
     self.owner.stop_before(deadline)
@@ -67,6 +71,10 @@ impl core::fmt::Debug for PublicTransportStartError {
 }
 
 impl PublicTransport {
+  pub(super) const fn is_open(&self) -> bool {
+    self.pipes.is_some()
+  }
+
   pub(super) fn start(inputs: SupervisorInputs, deadline: Instant) -> StdResult<Self, PublicTransportStartError> {
     let started = SupervisorOwner::start(inputs, deadline);
     let owner = started.owner;
@@ -209,18 +217,16 @@ impl PublicTransport {
     Ok(())
   }
 
-  fn cancel(&mut self) {
+  pub(super) fn cancel(&mut self) {
+    self.pipes.take();
     if let Some(owner) = &self.owner {
       owner.request_stop();
     }
-    self.pipes.take();
   }
 
   /// Waits for cleanup after cancellation. Dropping without this call requests asynchronous cleanup only.
   pub(super) fn stop_before(&mut self, deadline: Instant) -> StdResult<SupervisorCleanupOutcome, String> {
-    if let Some(owner) = &self.owner {
-      owner.request_stop();
-    }
+    self.cancel();
     let result = self
       .owner
       .as_mut()
@@ -282,6 +288,10 @@ fn wait_fd(fd: &impl AsFd, flags: PollFlags, deadline: Instant) -> StdResult<(),
     Err(error) => Err(format!("transport poll failed: {error}")),
   }
 }
+
+#[cfg(test)]
+#[path = "public_session_client_e2e.rs"]
+pub(super) mod client_e2e;
 
 #[cfg(test)]
 mod tests {

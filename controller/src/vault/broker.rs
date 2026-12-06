@@ -7,6 +7,14 @@ use {
       McpSession,
       SessionSlot,
     },
+    public_session_client::{
+      PublicMcpSession,
+      PublicMcpSessionStartError,
+    },
+    public_session_owner::{
+      ReapStatus,
+      SupervisorCleanupOutcome,
+    },
     rules::select_summaries,
     skills::{
       protocol_result as skill_protocol_result,
@@ -17,6 +25,15 @@ use {
 };
 
 const MAX_REQUEST_BYTES: usize = 3 * 1024 * 1024;
+const PUBLIC_SESSION_STOP_TIMEOUT: Duration = Duration::from_secs(12);
+const MAX_PUBLIC_SEARCH_RESULTS: usize = 10;
+const MAX_PUBLIC_SEARCH_RESPONSE_BYTES: usize = 1024 * 1024;
+const MAX_PUBLIC_QUERY_BYTES: usize = 512;
+const MAX_PUBLIC_PATH_BYTES: usize = 1024;
+const MAX_PUBLIC_CONNECTIONS: usize = 8;
+const PUBLIC_CONNECTION_TIMEOUT: Duration = Duration::from_secs(120);
+const PUBLIC_BASIC_MEMORY_PROJECT: &str = "sot-public";
+const PUBLIC_MCP_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone)]
 struct ResolvedSnapshot {
@@ -64,10 +81,49 @@ struct PublicGenerationState {
   archive: super::public_generation::VerifiedPublicArchive,
   snapshot: SnapshotContext,
   epoch: u64,
+  accepting: bool,
+  session: Arc<Mutex<PublicSessionSlot>>,
+}
+
+struct PublicSessionSlot {
+  commit: String,
+  epoch: u64,
+  client: Option<PublicSessionProcess>,
+  cleanup_pending: bool,
+  retiring: bool,
+  state_lock: Option<Arc<File>>,
+}
+
+enum PublicSessionProcess {
+  Ready(PublicMcpSession),
+  Failed(PublicMcpSessionStartError),
+}
+
+impl PublicSessionSlot {
+  fn empty(commit: &str, epoch: u64) -> Self {
+    Self {
+      commit: commit.to_owned(),
+      epoch,
+      client: None,
+      cleanup_pending: false,
+      retiring: false,
+      state_lock: None,
+    }
+  }
+
+  fn validate(&self, commit: &str, epoch: u64) -> StdResult<(), String> {
+    if self.commit != commit || self.epoch != epoch {
+      return Err("public session is bound to a stale generation".into());
+    }
+    if self.cleanup_pending {
+      return Err("public session cleanup is still pending".into());
+    }
+    Ok(())
+  }
 }
 
 impl BrokerAccess {
-  const fn owner_vault(session: Arc<Mutex<SessionSlot>>) -> Self {
+  fn owner_vault(session: Arc<Mutex<SessionSlot>>) -> Self {
     Self {
       policy: BrokerPolicy::OwnerVault,
       session,
@@ -76,9 +132,6 @@ impl BrokerAccess {
     }
   }
 
-  // This activation seam remains unrouted until the fixed public launcher and topology checks
-  // exist. Keeping it crate-internal prevents clients from supplying arbitrary sessions.
-  #[allow(dead_code)]
   pub(super) fn public_only(
     archive: super::public_generation::VerifiedPublicArchive,
     snapshot: SnapshotContext,
@@ -94,6 +147,7 @@ impl BrokerAccess {
     if resolved.commit != archive.commit() || resolved.source_root != archive.source_root() {
       return Err("public-only scope snapshot does not match its verified Git archive".into());
     }
+    let bound_commit = resolved.commit.clone();
     let mut dedicated_session = SessionSlot::empty();
     dedicated_session.identity = Some(super::mcp::SessionIdentity::new(&resolved.launcher, &resolved.commit));
     Ok(Self {
@@ -103,17 +157,20 @@ impl BrokerAccess {
         archive,
         snapshot,
         epoch: 0,
+        accepting: true,
+        session: Arc::new(Mutex::new(PublicSessionSlot::empty(&bound_commit, 0))),
       }))),
       expected_epoch: 0,
     })
   }
 
-  #[allow(dead_code)]
-  pub(super) async fn refresh_public_only(
+  async fn suspend_public_session(
     &self,
-    archive: super::public_generation::VerifiedPublicArchive,
-    snapshot: SnapshotContext,
-  ) -> StdResult<Self, String> {
+    archive: &super::public_generation::VerifiedPublicArchive,
+    snapshot: &SnapshotContext,
+    same_commit: bool,
+    deadline: Instant,
+  ) -> StdResult<(), String> {
     if self.policy != BrokerPolicy::PublicOnly || snapshot.launcher_pointer.is_some() {
       return Err("public refresh requires an existing explicit public-only scope".into());
     }
@@ -121,13 +178,12 @@ impl BrokerAccess {
       .public_generation
       .as_ref()
       .ok_or_else(|| "public refresh has no generation binding".to_owned())?;
-    let mut active = generation.lock().await;
+    let mut active = await_public_deadline(deadline, "public generation lock", generation.lock()).await?;
     if active.epoch != self.expected_epoch {
       return Err("stale public generation epoch".into());
     }
-    archive
-      .revalidate()
-      .await
+    await_public_deadline(deadline, "candidate archive revalidation", archive.revalidate())
+      .await?
       .map_err(|_| "candidate public generation could not be revalidated".to_owned())?;
     let candidate = snapshot
       .explicit_snapshot
@@ -142,30 +198,238 @@ impl BrokerAccess {
     if candidate.state_dir != current.state_dir
       || candidate.commit != archive.commit()
       || candidate.source_root != archive.source_root()
+      || archive.repository_root() != active.archive.repository_root()
+      || archive.vault_path() != active.archive.vault_path()
+      || archive.resource_root() != active.archive.resource_root()
+      || (same_commit && candidate.commit != current.commit)
     {
       return Err("public refresh candidate does not match the dedicated state and verified archive".into());
     }
+    active.accepting = false;
+    let slot = Arc::clone(&active.session);
+    drop(active);
+    wait_and_retire_public_session(slot, deadline).await
+  }
+
+  async fn replace_public_binding(
+    &self,
+    archive: super::public_generation::VerifiedPublicArchive,
+    snapshot: SnapshotContext,
+    deadline: Instant,
+  ) -> StdResult<Self, String> {
+    let generation = self
+      .public_generation
+      .as_ref()
+      .ok_or_else(|| "public refresh has no generation binding".to_owned())?;
+    let mut active = await_public_deadline(deadline, "public generation lock", generation.lock()).await?;
+    if active.epoch != self.expected_epoch || active.accepting {
+      return Err("public replacement requires the suspended current generation".into());
+    }
+    let candidate = snapshot
+      .explicit_snapshot
+      .as_ref()
+      .ok_or_else(|| "public refresh requires an explicit candidate snapshot".to_owned())?;
     let next_epoch = active
       .epoch
       .checked_add(1)
       .ok_or_else(|| "public generation epoch is exhausted".to_owned())?;
+    let state_lock = await_public_deadline(deadline, "retired public session slot", async {
+      loop {
+        if Instant::now() >= deadline {
+          return Err("public broker deadline elapsed during retired public session slot".to_owned());
+        }
+        match active.session.try_lock() {
+          Ok(slot) if slot.client.is_some() || slot.cleanup_pending || slot.retiring => {
+            return Err("public MCP replacement requires confirmed teardown".to_owned());
+          }
+          Ok(slot) => return Ok(slot.state_lock.clone()),
+          Err(std::sync::TryLockError::WouldBlock) => (),
+          Err(std::sync::TryLockError::Poisoned(_)) => return Err("public MCP session slot lock poisoned".to_owned()),
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+      }
+    })
+    .await??;
+    let mut new_session = PublicSessionSlot::empty(&candidate.commit, next_epoch);
+    new_session.state_lock = state_lock;
     let mut slot = self
       .session
       .lock()
       .map_err(|_| "Public MCP session lock poisoned".to_owned())?;
-    // A refresh cannot inherit or accept a caller-provided MCP session. The fixed public
-    // launcher boundary is not available yet, so requests requiring MCP fail closed.
+    if Instant::now() >= deadline {
+      return Err("public broker deadline elapsed before replacement binding".into());
+    }
     slot.session = None;
     slot.identity = Some(super::mcp::SessionIdentity::new(&candidate.launcher, &candidate.commit));
     drop(slot);
     active.archive = archive;
     active.snapshot = snapshot;
     active.epoch = next_epoch;
+    // Detached teardown workers keep the retired slot. They cannot act on the new process.
+    active.session = Arc::new(Mutex::new(new_session));
     drop(active);
     Ok(Self {
       expected_epoch: next_epoch,
       ..self.clone()
     })
+  }
+
+  async fn pin_public_context(&self) -> Option<(Self, SnapshotContext)> {
+    let generation = self.public_generation.as_ref()?.lock().await;
+    let access = Self {
+      expected_epoch: generation.epoch,
+      ..self.clone()
+    };
+    Some((access, generation.snapshot.clone()))
+  }
+
+  #[cfg(test)]
+  async fn refresh_public_only(
+    &self,
+    archive: super::public_generation::VerifiedPublicArchive,
+    snapshot: SnapshotContext,
+  ) -> StdResult<Self, String> {
+    let deadline = Instant::now() + PUBLIC_SESSION_STOP_TIMEOUT;
+    self
+      .suspend_public_session(&archive, &snapshot, false, deadline)
+      .await?;
+    let rebound = self.replace_public_binding(archive, snapshot, deadline).await?;
+    rebound
+      .public_generation
+      .as_ref()
+      .expect("public generation")
+      .lock()
+      .await
+      .accepting = true;
+    Ok(rebound)
+  }
+
+  /// Installs a prepared, generation-matched public MCP client without using the owner session.
+  ///
+  /// The session remains private to this public-only access.
+  pub(super) async fn install_prepared_public_session(
+    &self,
+    config: super::public_session_config::BoundPublicSessionConfig,
+    deadline: Instant,
+  ) -> StdResult<(), String> {
+    if self.policy != BrokerPolicy::PublicOnly {
+      return Err("public MCP installation requires PublicOnly scope".into());
+    }
+    let generation = self
+      .public_generation
+      .as_ref()
+      .ok_or_else(|| "public MCP installation has no generation binding".to_owned())?;
+    let active = generation.lock().await;
+    if active.epoch != self.expected_epoch {
+      return Err("stale public generation epoch".into());
+    }
+    await_public_deadline(
+      deadline,
+      "archive revalidation before MCP installation",
+      active.archive.revalidate(),
+    )
+    .await?
+    .map_err(|_| "verified public generation became stale before MCP installation".to_owned())?;
+    let snapshot = active
+      .snapshot
+      .explicit_snapshot
+      .as_ref()
+      .ok_or_else(|| "public MCP installation requires an explicit snapshot".to_owned())?;
+    let manifest_sha256 = await_public_deadline(
+      deadline,
+      "manifest revalidation before MCP installation",
+      active.archive.manifest_sha256(),
+    )
+    .await?
+    .map_err(|_| "verified public manifest could not be revalidated before MCP installation".to_owned())?;
+    if config.commit() != snapshot.commit
+      || config.commit() != active.archive.commit()
+      || config.manifest_sha256() != manifest_sha256
+      || config.public_generation().is_empty()
+    {
+      return Err("prepared public MCP configuration does not match the active generation".into());
+    }
+    if Instant::now() >= deadline {
+      return Err("public MCP installation deadline elapsed before launch".into());
+    }
+    let slot = Arc::clone(&active.session);
+    let (commit, epoch) = (config.commit().to_owned(), active.epoch);
+    {
+      let mut slot = slot
+        .try_lock()
+        .map_err(|_| "Public MCP session slot is busy or poisoned".to_owned())?;
+      if slot.commit != commit || slot.epoch != epoch {
+        return Err("public MCP slot is stale for the prepared generation".into());
+      }
+      if slot.client.is_some() || slot.cleanup_pending {
+        return Err("an existing public MCP session must be retired before replacement".into());
+      }
+      slot.cleanup_pending = true;
+    }
+    let runtime = tokio::runtime::Handle::current();
+    drop(active);
+    let (result_sender, result_receiver) = tokio::sync::oneshot::channel();
+    let (ownership_sender, ownership_receiver) = std::sync::mpsc::channel();
+    tokio::task::spawn_blocking(move || {
+      let result = (|| {
+        if Instant::now() >= deadline {
+          if let Ok(mut slot) = slot.lock()
+            && slot.commit == commit
+            && slot.epoch == epoch
+            && slot.client.is_none()
+          {
+            slot.cleanup_pending = false;
+          }
+          return Err("public MCP installation deadline elapsed before config write".into());
+        }
+        let installed = match runtime.block_on(await_public_deadline(
+          deadline,
+          "runtime config write",
+          config.write_config(),
+        )) {
+          Ok(Ok(installed)) => installed,
+          Ok(Err(error)) | Err(error) => {
+            if let Ok(mut slot) = slot.lock()
+              && slot.commit == commit
+              && slot.epoch == epoch
+              && slot.client.is_none()
+            {
+              slot.cleanup_pending = false;
+            }
+            return Err(error);
+          }
+        };
+        let inputs = installed.supervisor_inputs();
+        let result = PublicMcpSession::start(inputs, deadline);
+        let mut slot = slot
+          .lock()
+          .map_err(|_| "Public MCP session slot lock poisoned".to_owned())?;
+        let generation_matches = slot.commit == commit && slot.epoch == epoch;
+        match result {
+          Ok(client) => {
+            slot.client = Some(PublicSessionProcess::Ready(client));
+            slot.cleanup_pending = !generation_matches;
+            if generation_matches {
+              Ok(())
+            } else {
+              Err("public MCP generation changed during client startup".into())
+            }
+          }
+          Err(error) => {
+            let message = error.message().to_owned();
+            slot.client = Some(PublicSessionProcess::Failed(error));
+            slot.cleanup_pending = true;
+            Err(message)
+          }
+        }
+      })();
+      deliver_public_start_result(result_sender, result, ownership_receiver, slot);
+    });
+    let result = result_receiver
+      .await
+      .map_err(|_| "public MCP startup worker failed before reporting its outcome".to_owned())?;
+    let _ = ownership_sender.send(());
+    result
   }
 
   const fn public_only_scope(&self) -> bool {
@@ -178,7 +442,7 @@ impl BrokerAccess {
   }
 
   #[cfg(test)]
-  const fn synthetic_public_skills(session: Arc<Mutex<SessionSlot>>) -> Self {
+  fn synthetic_public_skills(session: Arc<Mutex<SessionSlot>>) -> Self {
     Self {
       policy: BrokerPolicy::SyntheticPublicSkills,
       session,
@@ -238,6 +502,14 @@ impl BrokerAccess {
   }
 
   fn tool_list(&self) -> Value {
+    if self.policy == BrokerPolicy::PublicOnly {
+      return json!([{
+        "name":"bm_read",
+        "description":"Read manifest-verified source from the public generation.",
+        "inputSchema":{"type":"object","properties":{"identifier":{"type":"string"},"expected_snapshot_commit":{"type":"string"}},"required":["identifier"]},
+        "annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}
+      }]);
+    }
     let mut tools = owner_tool_list();
     if self.public_only_scope() {
       tools
@@ -256,6 +528,127 @@ impl BrokerAccess {
   }
 }
 
+async fn wait_and_retire_public_session(
+  slot: Arc<Mutex<PublicSessionSlot>>,
+  deadline: Instant,
+) -> StdResult<(), String> {
+  let reserved = await_public_deadline(deadline, "in-flight public request or startup", async {
+    loop {
+      if Instant::now() >= deadline {
+        return Err("public broker deadline elapsed during in-flight public request or startup".to_owned());
+      }
+      match slot.try_lock() {
+        Ok(active) if active.retiring || (active.client.is_none() && active.cleanup_pending) => (),
+        Ok(active) if active.client.is_none() => return Ok(false),
+        Ok(mut active) => {
+          active.cleanup_pending = true;
+          active.retiring = true;
+          return Ok(true);
+        }
+        Err(std::sync::TryLockError::WouldBlock) => (),
+        Err(std::sync::TryLockError::Poisoned(_)) => return Err("public MCP session slot lock poisoned".to_owned()),
+      }
+      tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+  })
+  .await??;
+  if !reserved {
+    return Ok(());
+  }
+
+  let cleanup = tokio::task::spawn_blocking(move || {
+    let mut active = slot
+      .lock()
+      .map_err(|_| "Public MCP session slot lock poisoned".to_owned())?;
+    let result = match active.client.as_mut() {
+      Some(PublicSessionProcess::Ready(client)) => client.stop_before(deadline),
+      Some(PublicSessionProcess::Failed(error)) => error.stop_before(deadline),
+      None => Err("Public MCP session disappeared during cleanup".into()),
+    }
+    .and_then(|outcome| finalize_public_session_cleanup(&mut active, &outcome));
+    active.retiring = false;
+    drop(active);
+    result
+  });
+  match tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), cleanup).await {
+    Ok(Ok(result)) => result,
+    Ok(Err(error)) => Err(format!("public MCP cleanup worker failed: {error}")),
+    Err(_) => Err("public MCP cleanup deadline elapsed".into()),
+  }
+}
+
+fn cleanup_abandoned_public_start(slot: Arc<Mutex<PublicSessionSlot>>) {
+  loop {
+    let mut active = match slot.lock() {
+      Ok(active) => active,
+      Err(_) => return,
+    };
+    if active.retiring {
+      drop(active);
+      std::thread::sleep(Duration::from_millis(100));
+      continue;
+    }
+    if active.client.is_none() {
+      if !active.cleanup_pending {
+        return;
+      }
+      // Startup ownership was never confirmed. Keep the slot retained and unavailable.
+      drop(active);
+      std::thread::sleep(Duration::from_millis(100));
+      continue;
+    }
+    active.cleanup_pending = true;
+    let deadline = Instant::now() + PUBLIC_SESSION_STOP_TIMEOUT;
+    let outcome = match active.client.as_mut().expect("checked public session client") {
+      PublicSessionProcess::Ready(client) => client.stop_before(deadline),
+      PublicSessionProcess::Failed(error) => error.stop_before(deadline),
+    };
+    if let Ok(outcome) = outcome {
+      if finalize_public_session_cleanup(&mut active, &outcome).is_err() {
+        drop(active);
+        // The owner caches a terminal unconfirmed outcome. Retain the lease for the
+        // process lifetime so this endpoint cannot replace an unconfirmed child.
+        std::mem::forget(slot);
+      }
+      return;
+    }
+    drop(active);
+    std::thread::sleep(Duration::from_millis(100));
+  }
+}
+
+fn deliver_public_start_result(
+  result_sender: tokio::sync::oneshot::Sender<StdResult<(), String>>,
+  result: StdResult<(), String>,
+  ownership_receiver: std::sync::mpsc::Receiver<()>,
+  slot: Arc<Mutex<PublicSessionSlot>>,
+) {
+  if result_sender.send(result).is_err() || ownership_receiver.recv().is_err() {
+    // Keep an unconfirmed process owner alive without preventing Tokio's blocking pool from shutting down.
+    std::thread::spawn(move || cleanup_abandoned_public_start(slot));
+  }
+}
+
+fn finalize_public_session_cleanup(
+  slot: &mut PublicSessionSlot,
+  outcome: &SupervisorCleanupOutcome,
+) -> StdResult<(), String> {
+  match outcome.reap_status {
+    ReapStatus::NoChild | ReapStatus::Reaped => {
+      slot.client.take();
+      slot.cleanup_pending = false;
+      Ok(())
+    }
+    ReapStatus::Unconfirmed => Err(format!(
+      "public MCP session cleanup could not confirm workload teardown{}",
+      outcome
+        .diagnostics
+        .as_deref()
+        .map_or_else(String::new, |diagnostics| format!(": {diagnostics}"))
+    )),
+  }
+}
+
 fn public_only_route_denial(method: &str, request: &Value) -> Option<&'static str> {
   match method {
     "skills/list" | "skills/get" | "resources/list" | "resources/read" => {
@@ -263,6 +656,15 @@ fn public_only_route_denial(method: &str, request: &Value) -> Option<&'static st
     }
     "tools/call" if request.pointer("/params/name").and_then(Value::as_str) == Some("sot_skills_select") => {
       Some("public skill selection is unavailable until selector provenance is bound")
+    }
+    "tools/call"
+      if request.pointer("/params/name").and_then(Value::as_str) == Some("bm_read")
+        && request
+          .pointer("/params/arguments/exact_source")
+          .and_then(Value::as_bool)
+          == Some(true) =>
+    {
+      Some("public exact skill reads are unavailable until the selector runtime is bound")
     }
     _ => None,
   }
@@ -372,6 +774,552 @@ pub(super) struct Broker {
   socket: PathBuf,
 }
 
+/// Explicit inputs for starting a separate public-only MCP endpoint.
+///
+/// Paths and the selected Git commit are operator supplied. This configuration does not prove
+/// authenticated provenance, protect mutable state from the same user, or establish host isolation.
+pub struct PublicMcpBrokerConfig {
+  /// Private directory dedicated to this public broker socket and lock.
+  pub broker_state_dir: PathBuf,
+  /// Git repository, full commit, vault subtree, source tree, mirror, and manifest to verify.
+  pub archive: super::public_generation::PublicArchiveSpec,
+  /// Explicit pinned verifier interpreter, resource root, Git executable, home, and timeout.
+  pub verifier: super::public_generation::PublicVerifierRuntime,
+  /// Explicit pinned serving runtime and fresh configuration path.
+  pub serving: super::public_session_config::PublicServingRuntimePaths,
+  /// Deadline for archive verification, preparation, installation, and startup.
+  pub deadline: Instant,
+}
+
+/// A separate public-only MCP broker and its dedicated Basic Memory process.
+pub struct PublicMcpBroker {
+  task: tokio::task::JoinHandle<StdResult<(), String>>,
+  task_complete: bool,
+  task_error: Option<String>,
+  shutdown: Option<tokio::sync::oneshot::Sender<()>>,
+  access: BrokerAccess,
+  socket: PathBuf,
+  client: PathBuf,
+  _state_lock: Arc<File>,
+  stopped: bool,
+}
+
+/// Startup failure that retains any public process owner created during the attempt.
+pub struct PublicMcpBrokerStartError {
+  message: String,
+  access: Option<BrokerAccess>,
+}
+
+impl PublicMcpBrokerStartError {
+  fn before_launch(message: String) -> Self {
+    Self { message, access: None }
+  }
+
+  fn with_owner(message: String, access: BrokerAccess) -> Self {
+    Self {
+      message,
+      access: Some(access),
+    }
+  }
+
+  /// Returns the startup diagnostic.
+  pub fn message(&self) -> &str {
+    &self.message
+  }
+
+  /// Waits for any retained public session process to stop before replacement.
+  ///
+  /// # Errors
+  /// Returns an error if process cleanup is not confirmed before `deadline`.
+  pub async fn stop_before(&mut self, deadline: Instant) -> StdResult<(), String> {
+    let Some(access) = self.access.as_ref() else {
+      return Ok(());
+    };
+    let generation = access
+      .public_generation
+      .as_ref()
+      .ok_or_else(|| "public startup failure lost its generation binding".to_owned())?;
+    let slot = Arc::clone(
+      &await_public_deadline(deadline, "public generation lock", generation.lock())
+        .await?
+        .session,
+    );
+    wait_and_retire_public_session(slot, deadline).await?;
+    self.access = None;
+    Ok(())
+  }
+}
+
+impl core::fmt::Debug for PublicMcpBrokerStartError {
+  fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    formatter
+      .debug_tuple("PublicMcpBrokerStartError")
+      .field(&self.message)
+      .finish()
+  }
+}
+
+impl core::fmt::Display for PublicMcpBrokerStartError {
+  fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    formatter.write_str(&self.message)
+  }
+}
+
+impl std::error::Error for PublicMcpBrokerStartError {}
+
+impl Drop for PublicMcpBrokerStartError {
+  fn drop(&mut self) {
+    if let Some(access) = self.access.as_ref() {
+      request_public_session_stop(access);
+    }
+  }
+}
+
+impl From<String> for PublicMcpBrokerStartError {
+  fn from(message: String) -> Self {
+    Self::before_launch(message)
+  }
+}
+
+async fn await_public_deadline<F>(deadline: Instant, stage: &str, future: F) -> StdResult<F::Output, String>
+where
+  F: std::future::Future,
+{
+  tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), future)
+    .await
+    .map_err(|_| format!("public broker deadline elapsed during {stage}"))
+}
+
+async fn verify_public_broker_archive(
+  spec: super::public_generation::PublicArchiveSpec,
+  runtime: super::public_generation::PublicVerifierRuntime,
+  deadline: Instant,
+) -> StdResult<(super::public_generation::VerifiedPublicArchive, SnapshotContext), String> {
+  let archive = await_public_deadline(
+    deadline,
+    "archive verification",
+    super::public_generation::VerifiedPublicArchive::verify(spec, runtime),
+  )
+  .await?
+  .map_err(|error| format!("verify explicit public archive: {error}"))?;
+  let generation_dir = archive
+    .source_root()
+    .parent()
+    .and_then(Path::parent)
+    .ok_or_else(|| "verified public source has no generation directory".to_owned())?;
+  let generation_state = generation_dir
+    .parent()
+    .ok_or_else(|| "verified public generation has no state directory".to_owned())?;
+  let resolved = ResolvedSnapshot::from_generation(
+    generation_state,
+    &generation_dir.join("serve-mcp.sh"),
+    "The verified public generation has no source tree.",
+  )?;
+  if resolved.commit != archive.commit() || resolved.source_root != archive.source_root() {
+    return Err("verified public archive and explicit snapshot do not describe one generation".into());
+  }
+  let snapshot = SnapshotContext {
+    launcher_pointer: None,
+    explicit_snapshot: Some(resolved),
+  };
+  Ok((archive, snapshot))
+}
+
+async fn prepare_public_broker_session(
+  archive: &super::public_generation::VerifiedPublicArchive,
+  paths: super::public_session_config::PublicServingRuntimePaths,
+  deadline: Instant,
+) -> StdResult<super::public_session_config::BoundPublicSessionConfig, String> {
+  let serving = super::public_session_config::PublicServingRuntime::explicit(paths)?;
+  let prepared = await_public_deadline(
+    deadline,
+    "Basic Memory preparation",
+    super::public_session_prepare::prepare(archive, &serving, deadline),
+  )
+  .await??;
+  await_public_deadline(
+    deadline,
+    "runtime configuration binding",
+    super::public_session_config::BoundPublicSessionConfig::bind(archive, serving, prepared),
+  )
+  .await?
+}
+
+impl PublicMcpBroker {
+  /// Verifies, prepares, installs, and starts an explicitly configured public-only MCP endpoint.
+  ///
+  /// The endpoint uses a fresh, dedicated Basic Memory state directory and serves only an explicitly
+  /// verified generation. Any preparation, handshake, or endpoint setup failure
+  /// returns an error. The archive and runtime paths remain point-in-time local consistency inputs.
+  ///
+  /// # Errors
+  /// Returns an error if paths are malformed, archive verification or index preparation fails, the
+  /// dedicated MCP session cannot initialize, or the broker endpoint cannot be secured.
+  pub async fn start(config: PublicMcpBrokerConfig) -> StdResult<Self, PublicMcpBrokerStartError> {
+    validate_public_broker_state_separation(&config)?;
+    let state_lock = acquire_public_broker_lock(&config.broker_state_dir)?;
+    let (archive, snapshot) = verify_public_broker_archive(config.archive, config.verifier, config.deadline).await?;
+    let resource_root = archive.resource_root().to_path_buf();
+    let bound = prepare_public_broker_session(&archive, config.serving, config.deadline).await?;
+    let access = BrokerAccess::public_only(archive, snapshot)?;
+    {
+      let generation = access
+        .public_generation
+        .as_ref()
+        .expect("new public generation")
+        .lock()
+        .await;
+      generation
+        .session
+        .lock()
+        .map_err(|_| "public session slot lock poisoned".to_owned())?
+        .state_lock = Some(Arc::clone(&state_lock));
+    }
+    match await_public_deadline(
+      config.deadline,
+      "public MCP installation and handshake",
+      access.install_prepared_public_session(bound, config.deadline),
+    )
+    .await
+    {
+      Ok(Ok(())) => (),
+      Ok(Err(error)) => return Err(PublicMcpBrokerStartError::with_owner(error, access)),
+      Err(error) => return Err(PublicMcpBrokerStartError::with_owner(error, access)),
+    }
+    if Instant::now() >= config.deadline {
+      return Err(PublicMcpBrokerStartError::with_owner(
+        "public broker deadline elapsed before endpoint publication".into(),
+        access,
+      ));
+    }
+
+    let (listener, socket, client, state_lock, selector, skills_selector, project_map) =
+      match prepare_public_listener(&config.broker_state_dir, &resource_root, state_lock) {
+        Ok(listener) => listener,
+        Err(error) => return Err(PublicMcpBrokerStartError::with_owner(error, access)),
+      };
+    let (shutdown, receiver) = tokio::sync::oneshot::channel();
+    let task_access = access.clone();
+    let task_lock = Arc::clone(&state_lock);
+    let task = tokio::spawn(async move {
+      run_public(
+        listener,
+        task_access,
+        selector,
+        skills_selector,
+        project_map,
+        receiver,
+        task_lock,
+      )
+      .await
+    });
+    let broker = Self {
+      task,
+      task_complete: false,
+      task_error: None,
+      shutdown: Some(shutdown),
+      access,
+      socket,
+      client,
+      _state_lock: state_lock,
+      stopped: false,
+    };
+    Ok(broker)
+  }
+
+  /// Returns the executable stdio client launcher for this public-only endpoint.
+  pub fn client_path(&self) -> &Path {
+    &self.client
+  }
+
+  /// Replaces the public session with an explicitly selected generation on the existing endpoint.
+  ///
+  /// The broker stops serving requests during replacement and keeps the original endpoint lease.
+  /// Use the same broker state directory, Git repository, vault subtree, and helper resource root,
+  /// an empty dedicated Basic Memory state directory, and an unused runtime config path.
+  ///
+  /// # Errors
+  /// Returns an error if candidate verification, teardown, preparation, or handshake fails before
+  /// the deadline. Once teardown begins, the endpoint remains unavailable until a replacement
+  /// successfully starts. Retry with fresh preparation paths if the previous attempt used them.
+  pub async fn refresh(&mut self, config: PublicMcpBrokerConfig) -> StdResult<(), String> {
+    self.replace_session(config, false).await
+  }
+
+  /// Reconnects the existing endpoint to the selected public Git commit using a fresh index and session.
+  ///
+  /// Takes the same explicit configuration and follows the same teardown as [`Self::refresh`], with
+  /// the additional requirement that the candidate pins the currently selected commit.
+  ///
+  /// # Errors
+  /// Returns an error if the commit differs, the previous session cannot be reaped, or fresh
+  /// preparation and startup fail before the deadline.
+  pub async fn reconnect(&mut self, config: PublicMcpBrokerConfig) -> StdResult<(), String> {
+    self.replace_session(config, true).await
+  }
+
+  async fn replace_session(&mut self, config: PublicMcpBrokerConfig, same_commit: bool) -> StdResult<(), String> {
+    if self.stopped || self.shutdown.is_none() || self.task.is_finished() {
+      return Err("public broker endpoint is stopped".into());
+    }
+    validate_public_broker_state_separation(&config)?;
+    let broker_state = self
+      .client
+      .parent()
+      .ok_or_else(|| "public endpoint has no state directory".to_owned())?;
+    if canonicalize_broker_state_path(&config.broker_state_dir)? != canonicalize_broker_state_path(broker_state)? {
+      return Err("public replacement requires the existing broker state directory".into());
+    }
+    let mut state = fs::read_dir(&config.serving.state_root)
+      .map_err(|error| format!("inspect fresh public Basic Memory state: {error}"))?;
+    if state.next().is_some() {
+      return Err("public replacement requires an empty Basic Memory state directory".into());
+    }
+    match fs::symlink_metadata(&config.serving.config_path) {
+      Ok(_) => return Err("public replacement requires an unused runtime config path".into()),
+      Err(error) if error.kind() == ErrorKind::NotFound => (),
+      Err(error) => return Err(format!("inspect fresh public runtime config path: {error}")),
+    }
+    let deadline = config.deadline;
+    let (archive, snapshot) = verify_public_broker_archive(config.archive, config.verifier, deadline).await?;
+    self
+      .access
+      .suspend_public_session(&archive, &snapshot, same_commit, deadline)
+      .await?;
+    let bound = prepare_public_broker_session(&archive, config.serving, deadline).await?;
+    self.access = self.access.replace_public_binding(archive, snapshot, deadline).await?;
+    await_public_deadline(
+      deadline,
+      "public MCP replacement handshake",
+      self.access.install_prepared_public_session(bound, deadline),
+    )
+    .await??;
+    let generation = self
+      .access
+      .public_generation
+      .as_ref()
+      .expect("public generation binding");
+    let mut active = await_public_deadline(deadline, "public replacement publication", generation.lock()).await?;
+    if Instant::now() >= deadline {
+      return Err("public broker deadline elapsed before replacement publication".into());
+    }
+    if self.task.is_finished() {
+      return Err("public broker endpoint stopped during replacement".into());
+    }
+    active.accepting = true;
+    Ok(())
+  }
+
+  /// Stops accepting requests and waits for the dedicated public process to be reaped.
+  ///
+  /// A timeout or unconfirmed cleanup preserves the broker and child owner, so the method may be
+  /// called again with a later deadline. After confirmed shutdown, drop this handle to release
+  /// the endpoint lease before starting another broker in the same state directory.
+  ///
+  /// # Errors
+  /// Returns an error if broker shutdown or public child cleanup is not confirmed before `deadline`.
+  pub async fn shutdown(&mut self, deadline: Instant) -> StdResult<(), String> {
+    if !self.stopped {
+      if !self.task_complete {
+        if let Some(shutdown) = self.shutdown.take() {
+          let _ = shutdown.send(());
+        }
+        self.task_error = match tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), &mut self.task).await
+        {
+          Ok(Ok(result)) => result.err(),
+          Ok(Err(error)) => Some(format!("public broker task failed: {error}")),
+          Err(_) => return Err("public broker did not stop before shutdown deadline".into()),
+        };
+        self.task_complete = true;
+      }
+      let generation = self
+        .access
+        .public_generation
+        .as_ref()
+        .ok_or_else(|| "public broker lost its generation binding".to_owned())?;
+      let slot = Arc::clone(
+        &await_public_deadline(deadline, "public generation lock", generation.lock())
+          .await?
+          .session,
+      );
+      wait_and_retire_public_session(slot, deadline).await?;
+      match fs::symlink_metadata(&self.socket) {
+        Ok(metadata) if metadata.file_type().is_socket() => {
+          fs::remove_file(&self.socket).map_err(|error| format!("remove public MCP socket: {error}"))?;
+        }
+        Ok(_) => return Err("public MCP socket path was replaced by a non-socket".into()),
+        Err(error) if error.kind() == ErrorKind::NotFound => (),
+        Err(error) => return Err(format!("inspect public MCP socket before removal: {error}")),
+      }
+      self.stopped = true;
+      if let Some(error) = self.task_error.as_ref() {
+        return Err(error.clone());
+      }
+    }
+    Ok(())
+  }
+}
+
+impl Drop for PublicMcpBroker {
+  fn drop(&mut self) {
+    if let Some(shutdown) = self.shutdown.take() {
+      let _ = shutdown.send(());
+    }
+    if !self.stopped {
+      request_public_session_stop(&self.access);
+    }
+  }
+}
+
+fn validate_public_broker_state_separation(config: &PublicMcpBrokerConfig) -> StdResult<(), String> {
+  let broker_state = canonicalize_broker_state_path(&config.broker_state_dir)?;
+  let serving = &config.serving;
+  let inputs = [
+    ("repository", config.archive.repository_root()),
+    ("public source", config.archive.source_root()),
+    ("public mirror", config.archive.mirror_root()),
+    ("public manifest", config.archive.manifest_path()),
+    ("verifier interpreter", config.verifier.interpreter()),
+    ("verifier resource root", config.verifier.resource_root()),
+    ("Git executable", config.verifier.git_executable()),
+    ("verifier home", config.verifier.home()),
+    ("serving resource root", serving.resource_root.as_path()),
+    ("serving Python", serving.runtime_python.as_path()),
+    ("unshare executable", serving.unshare.as_path()),
+    ("Bubblewrap executable", serving.bubblewrap.as_path()),
+    ("Basic Memory executable", serving.basic_memory.as_path()),
+    ("model cache", serving.model_cache.as_path()),
+    ("mount executable", serving.mount_executable.as_path()),
+    ("unmount executable", serving.umount_executable.as_path()),
+    ("closure manifest", serving.closure_manifest.as_path()),
+    ("serving public mirror", serving.public_mirror.as_path()),
+    ("dedicated Basic Memory state", serving.state_root.as_path()),
+    ("runtime config", serving.config_path.as_path()),
+  ];
+  for (label, path) in inputs {
+    let canonical = canonicalize_with_missing_tail(path)?;
+    if broker_state.starts_with(&canonical) || canonical.starts_with(&broker_state) {
+      return Err(format!("public broker state directory overlaps the configured {label}"));
+    }
+  }
+  Ok(())
+}
+
+fn canonicalize_broker_state_path(path: &Path) -> StdResult<PathBuf, String> {
+  if fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
+    return Err("public broker state directory must not be a symlink".into());
+  }
+  canonicalize_with_missing_tail(path)
+}
+
+fn canonicalize_with_missing_tail(path: &Path) -> StdResult<PathBuf, String> {
+  if !path.is_absolute() {
+    return Err("operator paths used for public broker separation must be absolute".into());
+  }
+  let mut cursor = path.to_path_buf();
+  let mut tail = Vec::new();
+  loop {
+    match fs::symlink_metadata(&cursor) {
+      Ok(_) => {
+        let mut resolved = cursor
+          .canonicalize()
+          .map_err(|error| format!("resolve operator path for public broker separation: {error}"))?;
+        if !tail.is_empty() && !fs::metadata(&resolved).is_ok_and(|resolved_metadata| resolved_metadata.is_dir()) {
+          return Err("public broker state path has a non-directory parent".into());
+        }
+        for component in tail.iter().rev() {
+          resolved.push(component);
+        }
+        return Ok(resolved);
+      }
+      Err(error) if error.kind() == ErrorKind::NotFound => {
+        let component = cursor
+          .file_name()
+          .ok_or_else(|| "operator path has no existing ancestor".to_owned())?;
+        tail.push(component.to_os_string());
+        if !cursor.pop() {
+          return Err("operator path has no existing ancestor".into());
+        }
+      }
+      Err(error) => return Err(format!("inspect operator path for public broker separation: {error}")),
+    }
+  }
+}
+
+fn acquire_public_broker_lock(state_dir: &Path) -> StdResult<Arc<File>, String> {
+  if !state_dir.is_absolute() {
+    return Err("public broker state directory must be absolute".into());
+  }
+  fs::create_dir_all(state_dir).map_err(|error| format!("create public broker state directory: {error}"))?;
+  let metadata =
+    fs::symlink_metadata(state_dir).map_err(|error| format!("inspect public broker state directory: {error}"))?;
+  if metadata.file_type().is_symlink() || !metadata.is_dir() || metadata.uid() != geteuid().as_raw() {
+    return Err("public broker state directory must be an owner-controlled real directory".into());
+  }
+  fs::set_permissions(state_dir, Permissions::from_mode(0o700))
+    .map_err(|error| format!("secure public broker state directory: {error}"))?;
+  let lock_path = state_dir.join("public-broker.lock");
+  let lock = OpenOptions::new()
+    .read(true)
+    .write(true)
+    .create(true)
+    .truncate(false)
+    .mode(0o600)
+    .custom_flags(OFlags::NOFOLLOW.bits().cast_signed())
+    .open(&lock_path)
+    .map_err(|error| format!("open public broker lock: {error}"))?;
+  let lock_metadata = lock
+    .metadata()
+    .map_err(|error| format!("inspect public broker lock: {error}"))?;
+  if !lock_metadata.is_file() || lock_metadata.uid() != geteuid().as_raw() {
+    return Err("public broker lock must be a caller-owned regular file".into());
+  }
+  lock
+    .try_lock()
+    .map_err(|error| format!("public broker state is already in use: {error}"))?;
+  Ok(Arc::new(lock))
+}
+
+fn prepare_public_listener(
+  state_dir: &Path,
+  resource_root: &Path,
+  state_lock: Arc<File>,
+) -> StdResult<
+  (
+    UnixListener,
+    PathBuf,
+    PathBuf,
+    Arc<File>,
+    Option<PathBuf>,
+    Option<PathBuf>,
+    Option<PathBuf>,
+  ),
+  String,
+> {
+  let socket = public_socket_path(state_dir)?;
+  remove_stale_socket(&socket)?;
+  let listener = UnixListener::bind(&socket).map_err(|error| format!("bind public MCP socket: {error}"))?;
+  set_permissions(&socket, Permissions::from_mode(0o600))
+    .map_err(|error| format!("secure public MCP socket: {error}"))?;
+  let client = state_dir.join("public-mcp-client");
+  write_client(&client, &socket)?;
+  let root = resource_root
+    .canonicalize()
+    .map_err(|error| format!("resolve public resource root: {error}"))?;
+  let selector = trusted_resource(&root, "build/select-rules.py");
+  let skills_selector = trusted_resource(&root, "build/select-skills.py");
+  let project_map = trusted_resource(&root, "build/rule-projects.json");
+  Ok((
+    listener,
+    socket,
+    client,
+    state_lock,
+    selector,
+    skills_selector,
+    project_map,
+  ))
+}
+
 impl Broker {
   pub(super) fn start(
     state_dir: &Path,
@@ -419,7 +1367,16 @@ fn trusted_resource(root: &Path, relative: &str) -> Option<PathBuf> {
 }
 
 fn socket_path(state_dir: &Path) -> StdResult<PathBuf, String> {
-  let digest = Sha256::digest(state_dir.as_os_str().as_encoded_bytes());
+  broker_socket_path(state_dir, false)
+}
+
+fn broker_socket_path(state_dir: &Path, public: bool) -> StdResult<PathBuf, String> {
+  let mut hasher = Sha256::new();
+  if public {
+    hasher.update(b"sot-public-broker\0");
+  }
+  hasher.update(state_dir.as_os_str().as_encoded_bytes());
+  let digest = hasher.finalize();
   let mut identity = String::with_capacity(24);
   for byte in &digest[..12] {
     write!(&mut identity, "{byte:02x}").expect("writing to a string cannot fail");
@@ -442,6 +1399,10 @@ fn socket_path(state_dir: &Path) -> StdResult<PathBuf, String> {
     Err(error) => return Err(format!("could not inspect MCP broker directory: {error}")),
   }
   Ok(directory.join("broker.sock"))
+}
+
+fn public_socket_path(state_dir: &Path) -> StdResult<PathBuf, String> {
+  broker_socket_path(state_dir, true)
 }
 
 impl Drop for Broker {
@@ -486,9 +1447,9 @@ fn write_client(client: &Path, socket: &Path) -> StdResult<(), String> {
     .map_err(|error| format!("could not create MCP client launcher: {error}"))?;
   let socket = serde_json::to_string(socket.as_os_str().as_encoded_bytes())
     .map_err(|error| format!("could not encode MCP broker path: {error}"))?;
-  // JSON encodes the path as bytes; decode it in Python so unusual path characters remain safe.
+  // JSON encodes the path as bytes; fsdecode preserves arbitrary Unix path bytes through surrogateescape.
   let source = format!(
-    "#!/usr/bin/env python3\nimport json, os, socket, sys, time\npath = bytes({socket}).decode()\nfor line in sys.stdin.buffer:\n    try:\n        request = json.loads(line)\n    except Exception:\n        continue\n    if not isinstance(request, dict) or 'id' not in request:\n        continue\n    deadline = time.monotonic() + float(os.environ.get(\"SOT_MCP_CONNECT_TIMEOUT\", \"600\"))\n    while True:\n        try:\n            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as channel:\n                channel.connect(path)\n                channel.sendall(line)\n                channel.shutdown(socket.SHUT_WR)\n                response = bytearray()\n                while not response.endswith(b'\\n'):\n                    part = channel.recv(65536)\n                    if not part:\n                        break\n                    response.extend(part)\n                if not response:\n                    raise ConnectionError(\"MCP broker closed before replying\")\n                sys.stdout.buffer.write(response)\n                sys.stdout.buffer.flush()\n                break\n        except OSError as error:\n            if time.monotonic() >= deadline:\n                sys.stderr.write(f'MCP broker unavailable: {{error}}\\n')\n                sys.exit(1)\n            time.sleep(0.2)\n"
+    "#!/usr/bin/env python3\nimport json, os, socket, sys, time\nMAX_REQUEST_BYTES = {MAX_REQUEST_BYTES}\npath = os.fsdecode(bytes({socket}))\nwhile True:\n    line = sys.stdin.buffer.readline(MAX_REQUEST_BYTES + 1)\n    if not line:\n        break\n    if len(line) > MAX_REQUEST_BYTES:\n        sys.stderr.write('MCP request exceeded the maximum size\\n')\n        sys.exit(1)\n    try:\n        request = json.loads(line)\n    except Exception:\n        continue\n    if not isinstance(request, dict) or 'id' not in request:\n        continue\n    deadline = time.monotonic() + float(os.environ.get(\"SOT_MCP_CONNECT_TIMEOUT\", \"600\"))\n    while True:\n        try:\n            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as channel:\n                channel.connect(path)\n                channel.sendall(line)\n                channel.shutdown(socket.SHUT_WR)\n                response = bytearray()\n                while not response.endswith(b'\\n'):\n                    part = channel.recv(65536)\n                    if not part:\n                        break\n                    response.extend(part)\n                if not response:\n                    raise ConnectionError(\"MCP broker closed before replying\")\n                sys.stdout.buffer.write(response)\n                sys.stdout.buffer.flush()\n                break\n        except OSError as error:\n            if time.monotonic() >= deadline:\n                sys.stderr.write(f'MCP broker unavailable: {{error}}\\n')\n                sys.exit(1)\n            time.sleep(0.2)\n"
   );
   file
     .write_all(source.as_bytes())
@@ -520,6 +1481,77 @@ async fn run(
       Err(error) => eprintln!("MCP broker accept failed: {error}"),
     }
   }
+}
+
+async fn run_public(
+  listener: UnixListener,
+  access: BrokerAccess,
+  selector: Option<PathBuf>,
+  skills_selector: Option<PathBuf>,
+  project_map: Option<PathBuf>,
+  mut shutdown: tokio::sync::oneshot::Receiver<()>,
+  _state_lock: Arc<File>,
+) -> StdResult<(), String> {
+  let mut connections = tokio::task::JoinSet::new();
+  let result = loop {
+    tokio::select! {
+      _ = &mut shutdown => break Ok(()),
+      accepted = listener.accept(), if public_connection_capacity(connections.len()) => match accepted {
+        Ok((stream, _)) => {
+          let access = access.clone();
+          let selector = selector.clone();
+          let skills_selector = skills_selector.clone();
+          let project_map = project_map.clone();
+          connections.spawn(async move {
+            tokio::time::timeout(PUBLIC_CONNECTION_TIMEOUT, async {
+              let (access, snapshot) = access.pin_public_context().await.ok_or("missing public generation")?;
+              let (reader, writer) = split(stream);
+              serve_mcp_stream(
+                reader,
+                writer,
+                BrokerRequestContext {
+                  access,
+                  snapshot,
+                  selector,
+                  skills_selector,
+                  project_map,
+                  #[cfg(test)]
+                  public_binding: None,
+                },
+                Some(1),
+              )
+              .await
+            })
+            .await
+          });
+        }
+        Err(error) => break Err(format!("public MCP broker accept failed: {error}")),
+      },
+      joined = connections.join_next(), if !connections.is_empty() => {
+        let _ = joined;
+      }
+    }
+  };
+  connections.abort_all();
+  while connections.join_next().await.is_some() {}
+  if result.is_err() {
+    request_public_session_stop(&access);
+  }
+  result
+}
+
+const fn public_connection_capacity(active: usize) -> bool {
+  active < MAX_PUBLIC_CONNECTIONS
+}
+
+fn request_public_session_stop(access: &BrokerAccess) {
+  let Some(generation) = access.public_generation.clone() else {
+    return;
+  };
+  std::thread::spawn(move || {
+    let slot = Arc::clone(&generation.blocking_lock().session);
+    cleanup_abandoned_public_start(slot);
+  });
 }
 
 async fn handle(
@@ -696,10 +1728,14 @@ async fn dispatch_with_snapshot_context(
     let Some(generation) = access.public_generation.clone() else {
       return request_id.map(|id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"public generation binding is unavailable"}}));
     };
-    let generation = generation.lock().await;
+    let generation_cell = generation;
+    let generation = generation_cell.lock().await;
     if generation.epoch != access.expected_epoch {
       return request_id
         .map(|id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"stale public generation epoch"}}));
+    }
+    if !generation.accepting {
+      return request_id.map(|id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"public generation replacement is in progress or incomplete"}}));
     }
     if generation.archive.revalidate().await.is_err() {
       return request_id.map(|id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"verified public generation became stale or could not be revalidated"}}));
@@ -713,6 +1749,14 @@ async fn dispatch_with_snapshot_context(
     {
       return request_id.map(|id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"bound public snapshot is stale or invalid"}}));
     }
+    let public_slot = match generation.session.try_lock() {
+      Ok(slot) => slot.validate(&bound_snapshot.commit, generation.epoch),
+      Err(std::sync::TryLockError::WouldBlock) => Err("public session is being retired".to_owned()),
+      Err(std::sync::TryLockError::Poisoned(_)) => Err("public session slot lock is poisoned".to_owned()),
+    };
+    if let Err(error) = public_slot {
+      return request_id.map(|id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":error}}));
+    }
     let Some(request_snapshot) = snapshot.explicit_snapshot.as_ref() else {
       return request_id.map(|id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"public requests require an explicit snapshot"}}));
     };
@@ -724,19 +1768,30 @@ async fn dispatch_with_snapshot_context(
     {
       return request_id.map(|id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"request snapshot does not match the bound public generation"}}));
     }
+    let expected_commit = bound_snapshot.commit.clone();
+    let expected_epoch = generation.epoch;
+    let bound_snapshot = generation.snapshot.clone();
+    let bound_archive = generation.archive.clone();
+    let bound_session = Arc::clone(&generation.session);
+    drop(generation);
     let response = dispatch_with_authorized_scope(
       request,
       access,
-      generation.snapshot.clone(),
-      (Some(bound_snapshot.commit.as_str()), Some(generation.archive.clone())),
+      bound_snapshot,
+      (Some(expected_commit.as_str()), Some(bound_archive)),
+      Some(bound_session),
+      Some(expected_epoch),
       selector,
       skills_selector,
       project_map,
     )
     .await;
-    // Keep the generation lock through the request so refresh cannot replace the binding
-    // between validation and dispatch.
-    drop(generation);
+    let current = generation_cell.lock().await;
+    if !current.accepting || current.epoch != expected_epoch || current.archive.commit() != expected_commit {
+      return request_id
+        .map(|id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"public generation changed during request"}}));
+    }
+    drop(current);
     return response;
   }
   #[cfg(test)]
@@ -751,6 +1806,8 @@ async fn dispatch_with_snapshot_context(
     access,
     snapshot,
     (synthetic_commit.as_deref(), None),
+    None,
+    None,
     selector,
     skills_selector,
     project_map,
@@ -763,13 +1820,53 @@ async fn dispatch_with_authorized_scope(
   access: BrokerAccess,
   snapshot: SnapshotContext,
   binding: (Option<&str>, Option<super::public_generation::VerifiedPublicArchive>),
+  public_session: Option<Arc<Mutex<PublicSessionSlot>>>,
+  public_epoch: Option<u64>,
   selector: Option<PathBuf>,
   skills_selector: Option<PathBuf>,
   project_map: Option<PathBuf>,
 ) -> Option<Value> {
   let (bound_commit, public_archive) = binding;
+  let public_epoch = public_epoch.unwrap_or(access.expected_epoch);
   let id = request.get("id")?.clone();
   let method = request.get("method").and_then(Value::as_str).unwrap_or_default();
+  if access.policy == BrokerPolicy::PublicOnly
+    && method == "tools/call"
+    && let Some(name) = request.pointer("/params/name").and_then(Value::as_str)
+    && matches!(name, "bm_search" | "bm_read")
+    && request
+      .pointer("/params/arguments/exact_source")
+      .and_then(Value::as_bool)
+      != Some(true)
+  {
+    let Some(public_archive) = public_archive.as_ref() else {
+      return Some(
+        json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"verified public archive is unavailable"}}),
+      );
+    };
+    let Some(public_session) = public_session.as_ref() else {
+      return Some(
+        json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"dedicated public MCP session is unavailable"}}),
+      );
+    };
+    let params = request.get("params").cloned().unwrap_or(Value::Null);
+    let outcome = dispatch_public_session_tool(
+      name,
+      &params,
+      public_session,
+      bound_commit.unwrap_or_default(),
+      public_epoch,
+      &snapshot,
+      public_archive,
+    )
+    .await;
+    return Some(match outcome {
+      Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
+      Err(_) => {
+        json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"public MCP session is unavailable or returned data outside the verified public manifest"}})
+      }
+    });
+  }
   if let Err(error) = access.authorize_request(method, &request, bound_commit) {
     return Some(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32000,"message":error}}));
   }
@@ -803,7 +1900,19 @@ async fn dispatch_with_authorized_scope(
       )
       .await
     }
-    "tools/list" => Ok(json!({"tools":access.tool_list()})),
+    "tools/list" => {
+      let mut tools = access.tool_list();
+      if access.policy == BrokerPolicy::PublicOnly
+        && public_session
+          .as_ref()
+          .is_some_and(|slot| public_session_ready(slot, bound_commit.unwrap_or_default(), public_epoch))
+      {
+        if let Some(search) = owner_tool_list().as_array().and_then(|tools| tools.first()).cloned() {
+          tools.as_array_mut().expect("public tool list is an array").push(search);
+        }
+      }
+      Ok(json!({"tools":tools}))
+    }
     "tools/call" => {
       dispatch_tool_request(
         request.get("params").cloned().unwrap_or_default(),
@@ -965,10 +2074,7 @@ async fn dispatch_tool_request(
       let public_path = identifier
         .strip_prefix("public/")
         .ok_or_else(|| "exact public source path is invalid".to_owned())?;
-      let body = result
-        .pointer("/content/0/text")
-        .and_then(Value::as_str)
-        .ok_or_else(|| "exact public source response has no text body".to_owned())?;
+      let body = public_exact_source_body(&result, public_archive.commit())?;
       public_archive
         .verify_public_entry(public_path, body.as_bytes())
         .await
@@ -981,6 +2087,301 @@ async fn dispatch_tool_request(
         .to_owned(),
     )
   }
+}
+
+fn public_exact_source_body<'a>(response: &'a Value, expected_commit: &str) -> StdResult<&'a str, String> {
+  let Some(response) = response.as_object() else {
+    return Err("exact public source response is not an object".into());
+  };
+  if response.len() != 2 || !response.contains_key("content") || !response.contains_key("structuredContent") {
+    return Err("exact public source response has unverified fields".into());
+  }
+  let content = response
+    .get("content")
+    .and_then(Value::as_array)
+    .filter(|content| content.len() == 1)
+    .and_then(|content| content.first())
+    .and_then(Value::as_object)
+    .ok_or_else(|| "exact public source response must contain exactly one text block".to_owned())?;
+  if content.len() != 2 || content.get("type").and_then(Value::as_str) != Some("text") {
+    return Err("exact public source response contains an unsupported content block".into());
+  }
+  let body = content
+    .get("text")
+    .and_then(Value::as_str)
+    .ok_or_else(|| "exact public source response has no text body".to_owned())?;
+  let metadata = response
+    .get("structuredContent")
+    .and_then(Value::as_object)
+    .ok_or_else(|| "exact public source response has invalid metadata".to_owned())?;
+  if metadata.len() != 2 || metadata.get("snapshot_commit").and_then(Value::as_str) != Some(expected_commit) {
+    return Err("exact public source response metadata does not match the bound generation".into());
+  }
+  let claimed_digest = metadata
+    .get("source_sha256")
+    .and_then(Value::as_str)
+    .ok_or_else(|| "exact public source response has no source digest".to_owned())?;
+  if claimed_digest != sha256_hex(body.as_bytes()) {
+    return Err("exact public source response digest does not match its text body".into());
+  }
+  Ok(body)
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+  let mut digest_hex = String::with_capacity(64);
+  for byte in Sha256::digest(bytes) {
+    write!(&mut digest_hex, "{byte:02x}").expect("writing to a string cannot fail");
+  }
+  digest_hex
+}
+
+fn public_session_ready(slot: &Arc<Mutex<PublicSessionSlot>>, commit: &str, epoch: u64) -> bool {
+  match slot.try_lock() {
+    Ok(slot) => {
+      slot.validate(commit, epoch).is_ok()
+        && matches!(slot.client.as_ref(), Some(PublicSessionProcess::Ready(client)) if client.is_usable())
+    }
+    Err(_) => false,
+  }
+}
+
+async fn dispatch_public_session_tool(
+  name: &str,
+  params: &Value,
+  slot: &Arc<Mutex<PublicSessionSlot>>,
+  commit: &str,
+  epoch: u64,
+  snapshot: &SnapshotContext,
+  archive: &super::public_generation::VerifiedPublicArchive,
+) -> StdResult<Value, String> {
+  let arguments = params
+    .get("arguments")
+    .and_then(Value::as_object)
+    .ok_or_else(|| "public MCP tool arguments are invalid".to_owned())?;
+  let (tool_name, fixed_arguments, requested_path) = match name {
+    "bm_search" => {
+      let query = arguments
+        .get("query")
+        .and_then(Value::as_str)
+        .filter(|query| !query.is_empty() && query.len() <= MAX_PUBLIC_QUERY_BYTES)
+        .ok_or_else(|| "public MCP search query is invalid".to_owned())?;
+      (
+        "bm_search",
+        json!({
+          "query":query,
+          "mode":"text",
+          "output_format":"json",
+          "page_size":MAX_PUBLIC_SEARCH_RESULTS,
+          "project":PUBLIC_BASIC_MEMORY_PROJECT
+        }),
+        None,
+      )
+    }
+    "bm_read" => {
+      if let Some(expected) = arguments.get("expected_snapshot_commit")
+        && expected.as_str() != Some(commit)
+      {
+        return Err("stale snapshot: requested snapshot does not match the public generation".into());
+      }
+      let path = arguments
+        .get("identifier")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "public MCP read path is invalid".to_owned())?;
+      super::snapshot::validate_vault_path(path)?;
+      if !path.starts_with("public/") || path.len() > MAX_PUBLIC_PATH_BYTES {
+        return Err("public MCP read path is outside the public tree".into());
+      }
+      (
+        "bm_read",
+        json!({"identifier":path,"project":PUBLIC_BASIC_MEMORY_PROJECT}),
+        Some(path.to_owned()),
+      )
+    }
+    _ => return Err("public MCP client tool is not permitted".into()),
+  };
+  let deadline = Instant::now() + PUBLIC_MCP_REQUEST_TIMEOUT;
+  let slot = Arc::clone(slot);
+  let expected_commit = commit.to_owned();
+  let result = tokio::task::spawn_blocking(move || {
+    let mut slot = slot
+      .lock()
+      .map_err(|_| "Public MCP session slot lock poisoned".to_owned())?;
+    slot.validate(&expected_commit, epoch)?;
+    match slot.client.as_mut() {
+      Some(PublicSessionProcess::Ready(client)) if client.is_usable() => {
+        client.call_tool(tool_name, &fixed_arguments, deadline)
+      }
+      Some(PublicSessionProcess::Ready(_)) => Err("public MCP transport is unavailable; reconnect is required".into()),
+      Some(PublicSessionProcess::Failed(_)) => Err("public MCP handshake did not complete".into()),
+      None => Err("public MCP client is not installed".into()),
+    }
+  });
+  let result = match tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), result).await {
+    Ok(Ok(result)) => result?,
+    Ok(Err(error)) => return Err(format!("public MCP request worker failed: {error}")),
+    Err(_) => return Err("public MCP request deadline elapsed".into()),
+  };
+  let resolved = snapshot
+    .explicit_snapshot
+    .as_ref()
+    .ok_or_else(|| "public MCP request requires an explicit snapshot".to_owned())?;
+  match (name, requested_path) {
+    ("bm_search", None) => sanitize_public_search_result(&result, resolved, archive).await,
+    ("bm_read", Some(path)) => sanitized_public_source_response(&path, &result, resolved, archive).await,
+    _ => Err("public MCP request shape is invalid".into()),
+  }
+}
+
+async fn sanitized_public_source_response(
+  path: &str,
+  result: &Value,
+  snapshot: &ResolvedSnapshot,
+  archive: &super::public_generation::VerifiedPublicArchive,
+) -> StdResult<Value, String> {
+  if result.get("isError").is_some_and(|value| value != &Value::Bool(false)) {
+    return Err("public MCP read returned an error result".into());
+  }
+  super::snapshot::validate_vault_path(path)?;
+  let relative = path
+    .strip_prefix("public/")
+    .filter(|_| path.starts_with("public/"))
+    .ok_or_else(|| "public source path is outside the public tree".to_owned())?;
+  let bytes = super::skills::read_snapshot_file(&snapshot.source_root, Path::new(path), super::MAX_ENTRY_BYTES)?;
+  let body = String::from_utf8(bytes.clone()).map_err(|_| "public source is not valid UTF-8".to_owned())?;
+  let prepared = super::skills::read_snapshot_file(archive.mirror_root(), Path::new(path), super::MAX_ENTRY_BYTES)?;
+  let prepared = String::from_utf8(prepared).map_err(|_| "prepared public source is not valid UTF-8".to_owned())?;
+  let returned_text = result
+    .get("content")
+    .and_then(Value::as_array)
+    .filter(|blocks| !blocks.is_empty())
+    .ok_or_else(|| "public MCP read result has no content blocks".to_owned())?
+    .iter()
+    .map(|block| {
+      if block.get("type").and_then(Value::as_str) != Some("text") {
+        return Err("public MCP read returned a non-text content block".to_owned());
+      }
+      block
+        .get("text")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "public MCP read returned an invalid text block".to_owned())
+    })
+    .collect::<StdResult<Vec<_>, _>>()?
+    .join("\n");
+  if returned_text.replace("\r\n", "\n") != prepared.replace("\r\n", "\n") {
+    return Err("public MCP read content does not match the requested prepared source".into());
+  }
+  archive
+    .verify_public_entry(relative, &bytes)
+    .await
+    .map_err(|_| "public source differs from the verified Git manifest".to_owned())?;
+  if snapshot.current_commit().as_deref() != Some(archive.commit()) {
+    return Err("public source snapshot changed while constructing the response".into());
+  }
+  Ok(json!({
+    "content":[{"type":"text","text":body}],
+    "structuredContent":{"source_sha256":sha256_hex(&bytes),"snapshot_commit":archive.commit()}
+  }))
+}
+
+async fn sanitize_public_search_result(
+  result: &Value,
+  snapshot: &ResolvedSnapshot,
+  archive: &super::public_generation::VerifiedPublicArchive,
+) -> StdResult<Value, String> {
+  if result.get("isError").is_some_and(|value| value != &Value::Bool(false)) {
+    return Err("public MCP search returned an error result".into());
+  }
+  let paths = public_search_paths(result)?;
+  if paths.len() > MAX_PUBLIC_SEARCH_RESULTS {
+    return Err("public MCP search returned too many results".into());
+  }
+  let mut seen = Vec::with_capacity(paths.len());
+  let mut entries = Vec::with_capacity(paths.len());
+  let mut response_bytes = 0usize;
+  for path in paths {
+    super::snapshot::validate_vault_path(&path)?;
+    if !path.starts_with("public/") || seen.contains(&path) {
+      return Err("public MCP search returned an invalid or duplicate public path".into());
+    }
+    seen.push(path.clone());
+    let bytes = super::skills::read_snapshot_file(&snapshot.source_root, Path::new(&path), super::MAX_ENTRY_BYTES)?;
+    let body = String::from_utf8(bytes.clone())
+      .map_err(|_| "public MCP search matched a non-UTF-8 public source entry".to_owned())?;
+    let relative = path
+      .strip_prefix("public/")
+      .ok_or_else(|| "public MCP search path is outside the public tree".to_owned())?;
+    archive
+      .verify_public_entry(relative, &bytes)
+      .await
+      .map_err(|_| "public MCP search path or source bytes differ from the verified manifest".to_owned())?;
+    response_bytes = response_bytes.saturating_add(path.len()).saturating_add(body.len());
+    if response_bytes > MAX_PUBLIC_SEARCH_RESPONSE_BYTES {
+      return Err("sanitized public MCP search response exceeds its byte limit".into());
+    }
+    entries.push(json!({
+      "file_path":path,
+      "source_text":body,
+      "source_sha256":sha256_hex(&bytes),
+      "snapshot_commit":archive.commit()
+    }));
+  }
+  if snapshot.current_commit().as_deref() != Some(archive.commit()) {
+    return Err("public MCP search snapshot changed while constructing the response".into());
+  }
+  let structured = json!({"results":entries});
+  let content_text =
+    serde_json::to_string(&structured).map_err(|error| format!("encode sanitized public search response: {error}"))?;
+  let response = json!({
+    "content":[{"type":"text","text":content_text}],
+    "structuredContent":structured
+  });
+  let response_size = serde_json::to_vec(&response)
+    .map_err(|error| format!("measure sanitized public search response: {error}"))?
+    .len();
+  if response_size > MAX_PUBLIC_SEARCH_RESPONSE_BYTES {
+    return Err("sanitized public MCP search response exceeds its byte limit".into());
+  }
+  Ok(response)
+}
+
+fn public_search_paths(result: &Value) -> StdResult<Vec<String>, String> {
+  let mut result_sets = Vec::new();
+  if let Some(entries) = result.pointer("/structuredContent/results").and_then(Value::as_array) {
+    result_sets.push(entries.clone());
+  }
+  if let Some(content) = result.get("content").and_then(Value::as_array) {
+    for text in content
+      .iter()
+      .filter_map(|block| block.get("text").and_then(Value::as_str))
+    {
+      if let Ok(candidate) = serde_json::from_str::<Value>(text)
+        && let Some(entries) = candidate.get("results").and_then(Value::as_array)
+      {
+        result_sets.push(entries.clone());
+      }
+    }
+  }
+  let Some(entries) = result_sets.first() else {
+    return Err("public MCP search result has no structured result entries".into());
+  };
+  if result_sets.iter().skip(1).any(|other| other != entries) {
+    return Err("public MCP search result contains conflicting entry sets".into());
+  }
+  entries
+    .iter()
+    .map(|entry| {
+      let relative = entry
+        .get("file_path")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "public MCP search result contains an entry without file_path".to_owned())?;
+      if !relative.starts_with("public/") {
+        return Err("public MCP search path is outside the public tree".to_owned());
+      }
+      let path = relative.to_owned();
+      super::snapshot::validate_vault_path(&path)?;
+      Ok(path)
+    })
+    .collect()
 }
 
 fn call_skill_protocol(
@@ -1188,11 +2589,7 @@ fn read_exact_source_snapshot(snapshot: &ResolvedSnapshot, arguments: &Value) ->
   }
   let source = String::from_utf8(bytes.clone())
     .map_err(|_| "The requested archived entry is not valid UTF-8 Markdown.".to_owned())?;
-  let digest = Sha256::digest(&bytes);
-  let mut sha256 = String::with_capacity(64);
-  for byte in digest {
-    write!(&mut sha256, "{byte:02x}").expect("writing to a string cannot fail");
-  }
+  let sha256 = sha256_hex(&bytes);
   Ok(json!({
     "content": [{"type":"text","text":source}],
     "structuredContent": {"source_sha256":sha256,"snapshot_commit":snapshot.commit}
@@ -1384,7 +2781,10 @@ fn fixed_project_arguments(name: &str, mut arguments: Value) -> Value {
 mod tests {
   use {
     super::*,
-    std::os::unix::fs::symlink,
+    std::os::unix::{
+      ffi::OsStringExt,
+      fs::symlink,
+    },
     tokio::{
       io::{
         AsyncBufReadExt,
@@ -1400,6 +2800,134 @@ mod tests {
   };
 
   const MAX_PUBLIC_VERIFIER_OUTPUT_BYTES: usize = 128 * 1024;
+
+  #[test]
+  fn generated_stdio_client_bounds_lines_and_decodes_non_utf8_socket_paths() {
+    let base = temp_dir().join(format!("sot broker client bounds {}", id()));
+    create_dir_all(&base).expect("create broker client fixture");
+    let client = base.join("mcp-client");
+    let socket = base.join(std::ffi::OsString::from_vec(b"socket-\xff".to_vec()));
+    write_client(&client, &socket).expect("write generated stdio client");
+    let mut child = Command::new(&client)
+      .env("SOT_MCP_CONNECT_TIMEOUT", "0")
+      .stdin(Stdio::piped())
+      .stdout(Stdio::null())
+      .stderr(Stdio::piped())
+      .spawn()
+      .expect("start generated stdio client");
+    child
+      .stdin
+      .take()
+      .expect("client stdin")
+      .write_all(&vec![b'x'; MAX_REQUEST_BYTES + 1])
+      .expect("write oversized request");
+    let output = child.wait_with_output().expect("wait for bounded client");
+    assert!(!output.status.success(), "oversized input exits without forwarding");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+      stderr.contains("MCP request exceeded the maximum size"),
+      "client diagnostic: {stderr}"
+    );
+    assert!(
+      !stderr.contains("UnicodeDecodeError"),
+      "non-UTF-8 socket paths use filesystem decoding"
+    );
+    remove_dir_all(base).expect("remove broker client fixture");
+  }
+
+  #[test]
+  fn public_broker_path_separation_resolves_symlink_aliases_and_ancestors() {
+    let base = temp_dir().join(format!("sot public broker path separation {}", id()));
+    let input = base.join("runtime-input");
+    create_dir_all(&input).expect("create runtime input");
+    let alias = base.join("runtime-alias");
+    symlink(&input, &alias).expect("create alias to runtime input");
+    let broker_under_alias =
+      canonicalize_with_missing_tail(&alias.join("broker-state")).expect("resolve missing broker path through alias");
+    let canonical_input = canonicalize_with_missing_tail(&input).expect("canonicalize runtime input");
+    assert!(broker_under_alias.starts_with(&canonical_input));
+    assert!(canonical_input.starts_with(&canonicalize_with_missing_tail(&input).unwrap()));
+    assert!(
+      canonicalize_broker_state_path(&alias).is_err(),
+      "a symlinked broker root is rejected"
+    );
+    remove_dir_all(base).expect("remove path separation fixture");
+  }
+
+  #[tokio::test]
+  async fn public_broker_deadline_bounds_a_slow_archive_verifier() {
+    let fixture = verified_public_fixture();
+    generate_fixture_manifest(&fixture).await;
+    let python = test_executable("python3");
+    let slow_interpreter = fixture.root.join("slow-python");
+    let python_literal =
+      serde_json::to_string(python.to_str().expect("Python path is UTF-8")).expect("encode Python path");
+    write(
+      &slow_interpreter,
+      format!(
+        "#!{}\nimport os,sys,time\ntime.sleep(1)\ntarget={python_literal}\nos.execv(target,[target,*sys.argv[1:]])\n",
+        python.display()
+      ),
+    )
+    .expect("write bounded slow verifier adapter");
+    set_permissions(&slow_interpreter, Permissions::from_mode(0o700)).expect("make slow adapter executable");
+    let config_dir = fixture.root.join("operator config");
+    create_dir_all(&config_dir).expect("create operator config directory");
+    let public_memory_state = fixture.root.join("public memory state");
+    create_dir_all(&public_memory_state).expect("create dedicated public memory state");
+    let public_mirror = fixture.inputs.mirror_root.clone();
+    let config = PublicMcpBrokerConfig {
+      broker_state_dir: fixture.root.join("public broker state"),
+      archive: super::super::public_generation::PublicArchiveSpec::explicit(
+        fixture.inputs.repository.clone(),
+        fixture.inputs.commit.clone(),
+        fixture.inputs.vault_path.clone(),
+        fixture.inputs.source_root.clone(),
+        fixture.inputs.mirror_root.clone(),
+        fixture.inputs.manifest.clone(),
+      )
+      .expect("explicit archive fixture"),
+      verifier: super::super::public_generation::PublicVerifierRuntime::explicit(
+        slow_interpreter,
+        repository_root(),
+        fixture.runtime.git_executable.clone(),
+        fixture.runtime.home.clone(),
+        Duration::from_secs(5),
+      )
+      .expect("explicit verifier fixture"),
+      serving: super::super::public_session_config::PublicServingRuntimePaths {
+        resource_root: repository_root(),
+        runtime_python: python,
+        unshare: test_executable("unshare"),
+        bubblewrap: test_executable("bwrap"),
+        basic_memory: test_executable("git"),
+        model_cache: fixture.root.join("model cache"),
+        mount_executable: fixture.runtime.git_executable.clone(),
+        umount_executable: fixture.runtime.git_executable.clone(),
+        closure_manifest: fixture.inputs.manifest.clone(),
+        public_mirror,
+        state_root: public_memory_state,
+        config_path: config_dir.join("public-runtime.json"),
+      },
+      deadline: Instant::now() + Duration::from_millis(500),
+    };
+    let Err(error) = PublicMcpBroker::start(config).await else {
+      panic!("slow verifier exceeded the operator deadline without an error");
+    };
+    assert!(error.message().contains("deadline elapsed during archive verification"));
+    assert!(
+      !fixture.root.join("public broker state/public-mcp-client").exists(),
+      "verification timeout precedes endpoint publication"
+    );
+  }
+
+  #[test]
+  fn public_broker_accept_loop_has_a_fixed_concurrency_limit() {
+    assert!(public_connection_capacity(0));
+    assert!(public_connection_capacity(MAX_PUBLIC_CONNECTIONS - 1));
+    assert!(!public_connection_capacity(MAX_PUBLIC_CONNECTIONS));
+    assert!(!public_connection_capacity(MAX_PUBLIC_CONNECTIONS + 1));
+  }
 
   #[derive(Clone)]
   struct TrustedPublicInputs {
@@ -2226,6 +3754,372 @@ for line in sys.stdin:
   }
 
   #[tokio::test]
+  async fn public_search_rebuilds_results_from_verified_source_paths_only() {
+    let fixture = verified_public_fixture();
+    generate_fixture_manifest(&fixture).await;
+    let verified = construct_verified_public_generation(&fixture.inputs, &fixture.runtime)
+      .await
+      .expect("trusted inputs construct the verified archive");
+    let raw = json!({
+      "content":[{"type":"text","text":"PRIVATE_CANARY_FROM_UNTRUSTED_SNIPPET"}],
+      "structuredContent":{"results":[{
+        "file_path":"public/skills/check-email.md",
+        "snippet":"PRIVATE_CANARY_FROM_UNTRUSTED_METADATA",
+        "score":0.99
+      }]}
+    });
+    let sanitized = sanitize_public_search_result(
+      &raw,
+      &verified.snapshot.explicit_snapshot.as_ref().unwrap(),
+      &verified.archive,
+    )
+    .await
+    .expect("verified paths produce a sanitized result");
+    let wire = serde_json::to_string(&sanitized).expect("serialize sanitized search response");
+    assert!(wire.contains("public/skills/check-email.md"));
+    assert!(wire.contains("Read the verified public workflow."));
+    assert!(!wire.contains("PRIVATE_CANARY_FROM_UNTRUSTED"));
+    assert!(!wire.contains("0.99"), "raw search metadata is discarded");
+
+    let private_path = json!({"structuredContent":{"results":[{"file_path":"private/memory/canary.md"}]}});
+    assert!(
+      sanitize_public_search_result(
+        &private_path,
+        verified.snapshot.explicit_snapshot.as_ref().expect("verified snapshot"),
+        &verified.archive,
+      )
+      .await
+      .is_err()
+    );
+
+    let traversal = json!({"structuredContent":{"results":[{"file_path":"public/../private/canary.md"}]}});
+    assert!(
+      sanitize_public_search_result(
+        &traversal,
+        verified.snapshot.explicit_snapshot.as_ref().expect("verified snapshot"),
+        &verified.archive,
+      )
+      .await
+      .is_err()
+    );
+
+    let conflicting = json!({
+      "structuredContent":{"results":[{"file_path":"public/skills/check-email.md"}]},
+      "content":[{"type":"text","text":"{\"results\":[{\"file_path\":\"private/memory/canary.md\"}]}"}]
+    });
+    assert!(
+      sanitize_public_search_result(
+        &conflicting,
+        verified.snapshot.explicit_snapshot.as_ref().expect("verified snapshot"),
+        &verified.archive,
+      )
+      .await
+      .is_err()
+    );
+
+    let too_many = json!({"structuredContent":{"results":(0..=MAX_PUBLIC_SEARCH_RESULTS)
+      .map(|index| json!({"file_path":format!("public/memory/{index}.md")}))
+      .collect::<Vec<_>>()
+    }});
+    assert!(
+      sanitize_public_search_result(
+        &too_many,
+        verified.snapshot.explicit_snapshot.as_ref().expect("verified snapshot"),
+        &verified.archive,
+      )
+      .await
+      .is_err()
+    );
+  }
+
+  #[tokio::test]
+  async fn public_mcp_stream_sanitizes_basic_memory_public_paths() {
+    let fixture = verified_public_fixture();
+    generate_fixture_manifest(&fixture).await;
+    let verified = construct_verified_public_generation(&fixture.inputs, &fixture.runtime)
+      .await
+      .expect("trusted inputs construct the verified archive");
+    let (inputs, client_root, calls) = super::super::public_session_client::synthetic_test_fixture();
+    let client = PublicMcpSession::start(inputs, Instant::now() + Duration::from_secs(10))
+      .expect("synthetic Basic Memory stream completes its handshake");
+    let access = BrokerAccess::public_only(verified.archive.clone(), verified.snapshot.clone())
+      .expect("verified archive and snapshot construct PublicOnly access");
+    let generation = Arc::clone(access.public_generation.as_ref().expect("public generation binding"));
+    let (commit, epoch) = {
+      let generation = generation.lock().await;
+      (generation.archive.commit().to_owned(), generation.epoch)
+    };
+    {
+      let generation = generation.lock().await;
+      let mut slot = generation.session.lock().expect("public MCP slot");
+      slot.client = Some(PublicSessionProcess::Ready(client));
+    }
+
+    let listed = dispatch_with_snapshot_context(
+      json!({"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}),
+      access.clone(),
+      verified.snapshot.clone(),
+      None,
+      None,
+      None,
+    )
+    .await
+    .expect("tools/list response");
+    let tool_names = listed
+      .pointer("/result/tools")
+      .and_then(Value::as_array)
+      .expect("public tools")
+      .iter()
+      .filter_map(|tool| tool.get("name").and_then(Value::as_str))
+      .collect::<Vec<_>>();
+    assert_eq!(tool_names, ["bm_read", "bm_search"]);
+
+    let search = dispatch_with_snapshot_context(
+      json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"bm_search","arguments":{"query":"workflow"}}}),
+      access.clone(),
+      verified.snapshot.clone(),
+      None,
+      None,
+      None,
+    )
+    .await
+    .expect("search response");
+    let search_wire = serde_json::to_string(&search).expect("encode sanitized search");
+    assert!(search_wire.contains("public/skills/check-email.md"));
+    assert!(search_wire.contains("Read the verified public workflow."));
+    assert!(!search_wire.contains("PRIVATE_CANARY_FROM_SEARCH_SNIPPET"));
+
+    let read = dispatch_with_snapshot_context(
+      json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/skills/check-email.md"}}}),
+      access.clone(),
+      verified.snapshot.clone(),
+      None,
+      None,
+      None,
+    )
+    .await
+    .expect("read response");
+    assert_eq!(
+      read.pointer("/result/content/0/text").and_then(Value::as_str),
+      Some(std::str::from_utf8(&fixture.public_source).expect("fixture source UTF-8")),
+      "broker read response: {read}"
+    );
+    let resolved = verified
+      .snapshot
+      .explicit_snapshot
+      .as_ref()
+      .expect("verified explicit snapshot");
+    assert!(
+      sanitized_public_source_response(
+        "public/skills/check-email.md",
+        &json!({"content":[{"type":"text","text":"unrelated public note"}]}),
+        resolved,
+        &verified.archive,
+      )
+      .await
+      .is_err(),
+      "a successful but unrelated MCP read must not be relabeled as the requested source"
+    );
+    assert!(
+      sanitized_public_source_response(
+        "public/skills/check-email.md",
+        &json!({"isError":true,"content":[{"type":"text","text":"Read the verified public workflow.\n"}]}),
+        resolved,
+        &verified.archive,
+      )
+      .await
+      .is_err(),
+      "an MCP error cannot be masked by local manifest bytes"
+    );
+    let recorded = fs::read_to_string(calls).expect("synthetic MCP call log");
+    assert!(recorded.contains("\"identifier\": \"public/skills/check-email.md\""));
+    assert!(recorded.contains("\"project\": \"sot-public\""));
+
+    let session_slot = Arc::clone(&generation.lock().await.session);
+    assert!(public_session_ready(&session_slot, &commit, epoch));
+    {
+      let mut slot = session_slot.lock().expect("public MCP slot");
+      let Some(PublicSessionProcess::Ready(client)) = slot.client.as_mut() else {
+        panic!("synthetic session handshake succeeded");
+      };
+      assert!(
+        client
+          .call_tool(
+            "bm_read",
+            &json!({"identifier":"public/missing.md"}),
+            Instant::now() + Duration::from_secs(5)
+          )
+          .is_err()
+      );
+      assert!(client.is_usable(), "a tool refusal preserves the transport");
+      assert!(
+        client
+          .call_tool("bm_search", &json!({"query":"cancel on deadline"}), Instant::now())
+          .is_err()
+      );
+    }
+    assert!(
+      !public_session_ready(&session_slot, &commit, epoch),
+      "transport failure demotes the session from the public tool list"
+    );
+
+    let client = {
+      let generation = generation.lock().await;
+      let mut slot = generation.session.lock().expect("public MCP slot");
+      slot
+        .validate(&commit, epoch)
+        .expect("client remains bound to active generation");
+      match slot.client.take().expect("installed synthetic session") {
+        PublicSessionProcess::Ready(client) => client,
+        PublicSessionProcess::Failed(_) => panic!("synthetic session handshake succeeded"),
+      }
+    };
+    let mut client = client;
+    let cleanup = client
+      .stop_before(Instant::now() + Duration::from_secs(10))
+      .expect("observe synthetic supervisor cleanup");
+    assert_eq!(cleanup.reap_status, ReapStatus::Reaped);
+    remove_dir_all(client_root).expect("remove synthetic client fixture");
+  }
+
+  #[test]
+  fn public_and_owner_socket_names_are_distinct() {
+    let state = temp_dir().join(format!("sot-socket-scope-{}", id()));
+    let owner = socket_path(&state).expect("owner socket path");
+    let public = public_socket_path(&state).expect("public socket path");
+    assert_ne!(owner, public);
+    assert_ne!(state.join("mcp-client"), state.join("public-mcp-client"));
+    fs::remove_dir(owner.parent().expect("owner socket directory")).expect("remove owner socket directory");
+    fs::remove_dir(public.parent().expect("public socket directory")).expect("remove public socket directory");
+  }
+
+  #[tokio::test]
+  async fn public_broker_shutdown_reaps_child_after_server_task_panics() {
+    check_public_broker_shutdown_after_task_failure(true).await;
+  }
+
+  #[tokio::test]
+  async fn public_broker_shutdown_reports_an_accept_error_after_reaping() {
+    check_public_broker_shutdown_after_task_failure(false).await;
+  }
+
+  async fn check_public_broker_shutdown_after_task_failure(panic_task: bool) {
+    let fixture = verified_public_fixture();
+    generate_fixture_manifest(&fixture).await;
+    let verified = construct_verified_public_generation(&fixture.inputs, &fixture.runtime)
+      .await
+      .expect("trusted inputs construct the verified archive");
+    let access = BrokerAccess::public_only(verified.archive.clone(), verified.snapshot.clone())
+      .expect("verified archive and snapshot construct PublicOnly access");
+    let (inputs, client_root, _) = super::super::public_session_client::synthetic_test_fixture();
+    let client = PublicMcpSession::start(inputs, Instant::now() + Duration::from_secs(10))
+      .expect("synthetic public session starts");
+    let generation = Arc::clone(access.public_generation.as_ref().expect("public generation binding"));
+    generation
+      .lock()
+      .await
+      .session
+      .lock()
+      .expect("public session slot")
+      .client = Some(PublicSessionProcess::Ready(client));
+
+    let broker_root = fixture.root.join("broker-shutdown");
+    create_dir_all(&broker_root).expect("create test broker root");
+    let lock_path = broker_root.join("lock");
+    let state_lock = Arc::new(File::create(&lock_path).expect("create state lock"));
+    let socket = broker_root.join("test.sock");
+    fs::write(&socket, b"replacement path").expect("create replaced socket path");
+    let task = tokio::spawn(async move {
+      assert!(!panic_task, "synthetic accept loop failure");
+      Err("public MCP broker accept failed: synthetic accept loop failure".to_owned())
+    });
+    let mut broker = PublicMcpBroker {
+      task,
+      task_complete: false,
+      task_error: None,
+      shutdown: None,
+      access,
+      socket: socket.clone(),
+      client: broker_root.join("mcp-client"),
+      _state_lock: state_lock,
+      stopped: false,
+    };
+    let session_slot = Arc::clone(&generation.lock().await.session);
+    let (guard_acquired_sender, guard_acquired_receiver) = std::sync::mpsc::channel();
+    let (release_guard_sender, release_guard_receiver) = std::sync::mpsc::channel();
+    let blocker = std::thread::spawn(move || {
+      let _guard = session_slot.lock().expect("hold public slot for cleanup timeout");
+      guard_acquired_sender.send(()).expect("notify that slot is held");
+      release_guard_receiver.recv().expect("wait for test to release slot");
+    });
+    guard_acquired_receiver
+      .recv()
+      .expect("the blocker holds the session slot");
+    let busy_error = broker
+      .shutdown(Instant::now() + Duration::from_millis(25))
+      .await
+      .expect_err("a busy process slot keeps shutdown retryable");
+    assert!(busy_error.contains("in-flight public request"));
+    assert!(broker.task_complete, "server task completion is cached before cleanup");
+    assert!(!broker.stopped);
+    release_guard_sender.send(()).expect("release session slot");
+    blocker.join().expect("slot blocker joins");
+    let socket_error = broker
+      .shutdown(Instant::now() + Duration::from_secs(10))
+      .await
+      .expect_err("a replaced socket path keeps shutdown retryable");
+    assert!(socket_error.contains("replaced by a non-socket"));
+    assert!(!broker.stopped, "socket unlink failure leaves shutdown retryable");
+    fs::remove_file(socket).expect("remove replaced socket path");
+    let error = broker
+      .shutdown(Instant::now() + Duration::from_secs(10))
+      .await
+      .expect_err("server task failure is reported after child cleanup");
+    assert!(error.contains("synthetic accept loop failure"));
+    assert!(broker.stopped, "cleanup completes after server failure");
+    assert!(broker.shutdown(Instant::now() + Duration::from_secs(1)).await.is_ok());
+    assert!(
+      generation
+        .lock()
+        .await
+        .session
+        .lock()
+        .expect("public session slot")
+        .client
+        .is_none()
+    );
+    remove_dir_all(client_root).expect("remove synthetic client fixture");
+    remove_dir_all(broker_root).expect("remove test broker root");
+  }
+
+  #[tokio::test]
+  async fn abandoned_public_startup_reaps_after_handshake() {
+    let (inputs, client_root, _) = super::super::public_session_client::synthetic_test_fixture();
+    let client = PublicMcpSession::start(inputs, Instant::now() + Duration::from_secs(10))
+      .expect("synthetic public session starts");
+    let slot = Arc::new(Mutex::new(PublicSessionSlot::empty("a".repeat(40).as_str(), 0)));
+    {
+      let mut active = slot.lock().expect("public session slot");
+      active.cleanup_pending = true;
+      active.client = Some(PublicSessionProcess::Ready(client));
+    }
+    let (result_sender, result_receiver) = tokio::sync::oneshot::channel::<StdResult<(), String>>();
+    drop(result_receiver);
+    let (ownership_sender, ownership_receiver) = std::sync::mpsc::channel();
+    drop(ownership_sender);
+    deliver_public_start_result(result_sender, Ok(()), ownership_receiver, Arc::clone(&slot));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while slot.lock().expect("public session slot").client.is_some() && Instant::now() < deadline {
+      tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let active = slot.lock().expect("public session slot");
+    assert!(active.client.is_none(), "abandoned startup cannot orphan the MCP child");
+    assert!(!active.cleanup_pending, "confirmed reap releases the dedicated slot");
+    drop(active);
+    remove_dir_all(client_root).expect("remove synthetic client fixture");
+  }
+
+  #[tokio::test]
   #[allow(clippy::too_many_lines)]
   async fn production_public_only_access_revalidates_and_never_falls_back_or_reconnects() {
     let fixture = verified_public_fixture();
@@ -2299,6 +4193,55 @@ for line in sys.stdin:
       assert!(response.pointer("/error/message").is_some());
     }
     drop(binding_guard);
+    {
+      let generation = binding.lock().await;
+      generation.session.lock().expect("public session slot").epoch = 1;
+    }
+    let stale_slot = dispatch_with_snapshot_context(
+      json!({"jsonrpc":"2.0","id":27,"method":"ping","params":{}}),
+      access.clone(),
+      verified.snapshot.clone(),
+      None,
+      None,
+      None,
+    )
+    .await
+    .expect("stale public client slot returns an error response");
+    assert!(
+      stale_slot
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .is_some_and(|message| message.contains("stale generation"))
+    );
+    {
+      let generation = binding.lock().await;
+      let mut slot = generation.session.lock().expect("public session slot");
+      slot.epoch = 0;
+      slot.cleanup_pending = true;
+    }
+    let pending_cleanup = dispatch_with_snapshot_context(
+      json!({"jsonrpc":"2.0","id":28,"method":"ping","params":{}}),
+      access.clone(),
+      verified.snapshot.clone(),
+      None,
+      None,
+      None,
+    )
+    .await
+    .expect("pending cleanup returns an error response");
+    assert!(
+      pending_cleanup
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .is_some_and(|message| message.contains("cleanup is still pending"))
+    );
+    binding
+      .lock()
+      .await
+      .session
+      .lock()
+      .expect("public session slot")
+      .cleanup_pending = false;
     assert!(access
       .authorize_request(
         "tools/call",
@@ -2369,10 +4312,12 @@ for line in sys.stdin:
       project_map.clone(),
     )
     .await
-    .expect("public exact read");
-    assert_eq!(
-      exact.pointer("/result/content/0/text").and_then(Value::as_str),
-      Some(std::str::from_utf8(&fixture.public_source).expect("public source is UTF-8"))
+    .expect("public exact-read rejection");
+    assert!(
+      exact
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .is_some_and(|message| message.contains("selector runtime"))
     );
     for (id, method) in [(6, "skills/list"), (16, "resources/list")] {
       let listing = dispatch_with_snapshot_context(
@@ -2527,12 +4472,31 @@ for line in sys.stdin:
       .expect("in-flight request completed before refresh")
       .expect("in-flight dispatch task completed")
       .expect("in-flight ping response");
-    assert!(in_flight_response.pointer("/result").is_some());
+    assert!(
+      in_flight_response
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .is_some_and(|message| message.contains("generation changed during request")),
+      "an in-flight response from a generation that was replaced must fail closed"
+    );
     let refreshed = tokio::time::timeout(Duration::from_secs(10), refresh)
       .await
       .expect("refresh completed after the in-flight request")
       .expect("refresh task completed")
       .expect("refresh rebinds only the existing public generation");
+    let (live_access, live_snapshot) = access
+      .pin_public_context()
+      .await
+      .expect("pin refreshed endpoint context");
+    assert_eq!(live_access.expected_epoch, refreshed.expected_epoch);
+    assert_eq!(
+      live_snapshot
+        .explicit_snapshot
+        .as_ref()
+        .expect("public snapshot")
+        .commit,
+      next_inputs.commit
+    );
     assert!(
       refreshed
         .session
@@ -2566,15 +4530,20 @@ for line in sys.stdin:
     );
     let new_exact = dispatch_with_snapshot_context(
       json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/skills/check-email.md","exact_source":true,"expected_snapshot_commit":next_inputs.commit}}}),
-      refreshed.clone(),
-      next.snapshot,
+      live_access,
+      live_snapshot,
       selector.clone(),
       skills_selector.clone(),
       project_map.clone(),
     )
     .await
-    .expect("new generation public exact read");
-    assert!(new_exact.pointer("/result/content/0/text").is_some());
+    .expect("new generation public exact read denial");
+    assert!(
+      new_exact
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .is_some_and(|message| message.contains("selector runtime is bound"))
+    );
     fs::write(&next_inputs.manifest, b"tampered after refresh").expect("tamper with the current public manifest");
     let stale_archive = dispatch_with_snapshot_context(
       json!({"jsonrpc":"2.0","id":8,"method":"initialize","params":{}}),
@@ -3053,6 +5022,213 @@ for line in sys.stdin:
       let arguments = fixed_project_arguments(name, json!({"project":"other-project","query":"hello"}));
       assert_eq!(arguments.get("project").and_then(Value::as_str), Some("sot-fixtures"));
     }
+  }
+
+  #[test]
+  fn public_session_slot_rejects_stale_epochs_and_retains_unconfirmed_cleanup() {
+    let mut slot = PublicSessionSlot::empty("a".repeat(40).as_str(), 7);
+    assert!(slot.validate("a".repeat(40).as_str(), 7).is_ok());
+    assert!(slot.validate("a".repeat(40).as_str(), 8).is_err());
+    assert!(slot.validate("b".repeat(40).as_str(), 7).is_err());
+
+    slot.cleanup_pending = true;
+    let unconfirmed = SupervisorCleanupOutcome {
+      reap_status: ReapStatus::Unconfirmed,
+      diagnostics: Some("synthetic unreaped child".into()),
+    };
+    assert!(finalize_public_session_cleanup(&mut slot, &unconfirmed).is_err());
+    assert!(slot.cleanup_pending, "unconfirmed cleanup keeps the slot unavailable");
+
+    let reaped = SupervisorCleanupOutcome {
+      reap_status: ReapStatus::Reaped,
+      diagnostics: None,
+    };
+    assert!(finalize_public_session_cleanup(&mut slot, &reaped).is_ok());
+    assert!(!slot.cleanup_pending);
+  }
+
+  #[tokio::test]
+  async fn public_replacement_preserves_the_generation_when_reaping_is_unconfirmed() {
+    let fixture = verified_public_fixture();
+    generate_fixture_manifest(&fixture).await;
+    let current = construct_verified_public_generation(&fixture.inputs, &fixture.runtime)
+      .await
+      .expect("current public generation");
+    let access =
+      BrokerAccess::public_only(current.archive.clone(), current.snapshot.clone()).expect("public scope binding");
+    let (next_inputs, _) = refreshed_public_inputs(&fixture);
+    generate_manifest_for(&next_inputs, &fixture.runtime).await;
+    let next = construct_verified_public_generation(&next_inputs, &fixture.runtime)
+      .await
+      .expect("replacement public generation");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    assert!(
+      access
+        .suspend_public_session(&next.archive, &next.snapshot, true, deadline)
+        .await
+        .is_err()
+    );
+    let generation = access.public_generation.as_ref().expect("public scope binding");
+    let slot = {
+      let mut active = generation.lock().await;
+      assert!(active.accepting, "reconnect rejects another commit before suspending");
+      active.accepting = false;
+      Arc::clone(&active.session)
+    };
+    {
+      let mut slot = slot.lock().expect("public session slot");
+      slot.cleanup_pending = true;
+      let outcome = SupervisorCleanupOutcome {
+        reap_status: ReapStatus::Unconfirmed,
+        diagnostics: Some("synthetic unreaped child".into()),
+      };
+      assert!(finalize_public_session_cleanup(&mut slot, &outcome).is_err());
+    }
+    let rejected = access
+      .replace_public_binding(next.archive, next.snapshot, deadline)
+      .await;
+    assert!(matches!(rejected, Err(message) if message.contains("confirmed teardown")));
+    let active = generation.lock().await;
+    assert_eq!(active.epoch, access.expected_epoch);
+    assert_eq!(active.archive.commit(), current.archive.commit());
+    assert!(!active.accepting, "no requests resume after unconfirmed teardown");
+    assert!(slot.lock().expect("public session slot").cleanup_pending);
+  }
+
+  #[tokio::test]
+  async fn public_replacement_waits_only_until_the_in_flight_request_deadline() {
+    let slot = Arc::new(Mutex::new(PublicSessionSlot::empty("pinned", 0)));
+    let request_slot = Arc::clone(&slot);
+    let (locked, request_started) = tokio::sync::oneshot::channel();
+    let (release, request_done) = std::sync::mpsc::channel();
+    let request = std::thread::spawn(move || {
+      let _guard = request_slot.lock().expect("hold the in-flight request slot");
+      locked.send(()).expect("announce in-flight request");
+      request_done.recv().expect("release in-flight request");
+    });
+    request_started.await.expect("in-flight request holds the slot");
+    let deadline = Instant::now() + Duration::from_millis(25);
+    let error = wait_and_retire_public_session(Arc::clone(&slot), deadline)
+      .await
+      .expect_err("an in-flight request holds the slot beyond the replacement deadline");
+    assert!(error.contains("in-flight public request"));
+    release.send(()).expect("release the in-flight request slot");
+    request.join().expect("in-flight request completed");
+    wait_and_retire_public_session(slot, Instant::now() + Duration::from_secs(1))
+      .await
+      .expect("replacement can retry after the in-flight request releases the slot");
+  }
+
+  #[tokio::test]
+  async fn delayed_public_cleanup_cannot_retire_the_reconnected_session() {
+    let fixture = verified_public_fixture();
+    generate_fixture_manifest(&fixture).await;
+    let current = construct_verified_public_generation(&fixture.inputs, &fixture.runtime)
+      .await
+      .expect("current public generation");
+    let access =
+      BrokerAccess::public_only(current.archive.clone(), current.snapshot.clone()).expect("public scope binding");
+    let generation = access.public_generation.as_ref().expect("public generation binding");
+    let old_slot = Arc::clone(&generation.lock().await.session);
+    let cleanup_slot = Arc::clone(&old_slot);
+    let (resume_cleanup, wait_to_clean) = std::sync::mpsc::channel();
+    let delayed_cleanup = std::thread::spawn(move || {
+      wait_to_clean.recv().expect("start the delayed cleanup after reconnect");
+      cleanup_abandoned_public_start(cleanup_slot);
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    access
+      .suspend_public_session(&current.archive, &current.snapshot, true, deadline)
+      .await
+      .expect("retire the old session slot");
+    let expired = access
+      .replace_public_binding(current.archive.clone(), current.snapshot.clone(), Instant::now())
+      .await;
+    assert!(matches!(expired, Err(message) if message.contains("deadline elapsed during retired public session slot")));
+    {
+      let active = generation.lock().await;
+      assert_eq!(active.epoch, access.expected_epoch);
+      assert!(Arc::ptr_eq(&old_slot, &active.session));
+    }
+    let held_slot = Arc::clone(&old_slot);
+    let (locked, wait_for_slot) = tokio::sync::oneshot::channel();
+    let (release_slot, hold_slot) = std::sync::mpsc::channel();
+    let holder = std::thread::spawn(move || {
+      let _guard = held_slot.lock().expect("hold the old slot in a delayed request");
+      locked.send(()).expect("announce the locked old slot");
+      hold_slot.recv().expect("wait to release the old slot");
+    });
+    wait_for_slot.await.expect("a delayed request holds the old slot");
+    let reconnect_access = access.clone();
+    let reconnect = tokio::spawn(async move {
+      reconnect_access
+        .replace_public_binding(current.archive, current.snapshot, deadline)
+        .await
+    });
+    tokio::time::timeout(Duration::from_secs(1), async {
+      while generation.try_lock().is_ok() {
+        tokio::task::yield_now().await;
+      }
+    })
+    .await
+    .expect("replacement waits for the old slot with the generation pinned");
+    release_slot.send(()).expect("release the old slot");
+    holder.join().expect("the delayed request released the old slot");
+    let rebound = reconnect
+      .await
+      .expect("replacement task completed")
+      .expect("bind the same commit in a new session epoch");
+    let (inputs, client_root, _) = super::super::public_session_client::synthetic_test_fixture();
+    let session = PublicMcpSession::start(inputs, deadline).expect("start the reconnected synthetic session");
+    let new_slot = Arc::clone(&generation.lock().await.session);
+    new_slot.lock().expect("reconnected session slot").client = Some(PublicSessionProcess::Ready(session));
+    resume_cleanup.send(()).expect("release the delayed cleanup");
+    delayed_cleanup.join().expect("delayed cleanup completed");
+
+    assert!(!Arc::ptr_eq(&new_slot, &old_slot));
+    assert!(public_session_ready(
+      &new_slot,
+      &fixture.inputs.commit,
+      rebound.expected_epoch
+    ));
+    wait_and_retire_public_session(new_slot, Instant::now() + Duration::from_secs(10))
+      .await
+      .expect("retire the successor explicitly");
+    remove_dir_all(client_root).expect("remove synthetic client fixture");
+  }
+
+  #[test]
+  fn public_exact_source_response_rejects_unbound_payloads_and_metadata() {
+    let body = "verified public source";
+    let commit = "a".repeat(40);
+    let response = json!({
+      "content":[{"type":"text","text":body}],
+      "structuredContent":{"source_sha256":sha256_hex(body.as_bytes()),"snapshot_commit":commit}
+    });
+    assert_eq!(public_exact_source_body(&response, &commit), Ok(body));
+
+    let mut extra_content = response.clone();
+    extra_content["content"]
+      .as_array_mut()
+      .expect("content array")
+      .push(json!({
+        "type":"text",
+        "text":"unverified private companion"
+      }));
+    assert!(public_exact_source_body(&extra_content, &commit).is_err());
+
+    let mut wrong_digest = response.clone();
+    wrong_digest["structuredContent"]["source_sha256"] = json!("0".repeat(64));
+    assert!(public_exact_source_body(&wrong_digest, &commit).is_err());
+
+    let mut wrong_generation = response.clone();
+    wrong_generation["structuredContent"]["snapshot_commit"] = json!("b".repeat(40));
+    assert!(public_exact_source_body(&wrong_generation, &commit).is_err());
+
+    let mut extra_metadata = response;
+    extra_metadata["isError"] = json!(true);
+    assert!(public_exact_source_body(&extra_metadata, &commit).is_err());
   }
 
   #[test]

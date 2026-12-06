@@ -1,5 +1,14 @@
 use crate::__internal::prelude::*;
 export_module!(app);
+#[cfg(target_os = "linux")]
+export_module!(manual => pub use crate::vault::{
+  PublicArchiveSpec,
+  PublicMcpBroker,
+  PublicMcpBrokerConfig,
+  PublicMcpBrokerStartError,
+  PublicServingRuntimePaths,
+  PublicVerifierRuntime,
+};);
 
 /// Start the web server and manage its configured notes service until shutdown.
 ///

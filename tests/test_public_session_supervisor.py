@@ -53,7 +53,7 @@ class PublicSessionSupervisorTest(unittest.TestCase):
         self.helper.chmod(0o700)
 
     def start_supervisor(
-        self, *, ignore_sigchld: bool = False
+        self, *, ignore_sigchld: bool = False, attest_cleanup: bool = False
     ) -> subprocess.Popen[bytes]:
         def ignore_children() -> None:
             signal.signal(signal.SIGCHLD, signal.SIG_IGN)
@@ -72,6 +72,7 @@ class PublicSessionSupervisorTest(unittest.TestCase):
                 str(self.helper),
                 "--config",
                 str(self.config),
+                *(["--attest-cleanup"] if attest_cleanup else []),
             ],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -107,7 +108,7 @@ class PublicSessionSupervisorTest(unittest.TestCase):
             "sys.stdout.buffer.flush()\n"
         )
         process = self.start_supervisor()
-        stdout, stderr = process.communicate(b'{}\n', timeout=12)
+        stdout, stderr = process.communicate(b"{}\n", timeout=12)
         self.assertEqual(process.returncode, 0, stderr.decode(errors="replace"))
         self.assertEqual(stdout, b'{"ok":true}\n')
 
@@ -136,12 +137,49 @@ class PublicSessionSupervisorTest(unittest.TestCase):
             "sys.stdout.buffer.flush()\n"
             "time.sleep(60)\n"
         )
-        process = self.start_supervisor()
+        process = self.start_supervisor(attest_cleanup=True)
         assert process.stdout is not None
         self.assertEqual(process.stdout.readline(), b'{"ready":true}\n')
         process.send_signal(signal.SIGTERM)
         process.communicate(timeout=5)
         self.assertNotEqual(process.returncode, 0)
+        self.assertNotEqual(process.returncode, supervisor.ATTESTED_CLEANUP_EXIT)
+
+    def test_attests_a_normal_eof_exit(self) -> None:
+        self.write_helper("import sys\nsys.stdin.buffer.read()\n")
+        process = self.start_supervisor(attest_cleanup=True)
+        _, stderr = process.communicate(timeout=8)
+        self.assertEqual(process.returncode, supervisor.ATTESTED_CLEANUP_EXIT, stderr)
+
+    def test_attestation_waits_for_an_adopted_child_with_closed_stdio(self) -> None:
+        marker = self.root / "adopted-child-exit"
+        self.write_helper(
+            "import os, sys, time\n"
+            "from pathlib import Path\n"
+            "sys.stdin.buffer.read()\n"
+            "reader, writer = os.pipe()\n"
+            "if os.fork() == 0:\n"
+            "    os.close(reader)\n"
+            "    os.setsid()\n"
+            "    for fd in (0, 1, 2): os.close(fd)\n"
+            "    os.write(writer, b'R')\n"
+            "    os.close(writer)\n"
+            "    time.sleep(0.3)\n"
+            f"    Path({str(marker)!r}).touch()\n"
+            "    os._exit(0)\n"
+            "os.close(writer)\n"
+            "assert os.read(reader, 1) == b'R'\n"
+        )
+        process = self.start_supervisor(attest_cleanup=True)
+        _, stderr = process.communicate(timeout=8)
+        self.assertEqual(process.returncode, supervisor.ATTESTED_CLEANUP_EXIT, stderr)
+        self.assertTrue(marker.is_file())
+
+    def test_a_helper_exit_code_cannot_attest_supervisor_cleanup(self) -> None:
+        self.write_helper(f"raise SystemExit({supervisor.ATTESTED_CLEANUP_EXIT})\n")
+        process = self.start_supervisor(attest_cleanup=True)
+        process.communicate(timeout=8)
+        self.assertEqual(process.returncode, 1)
 
     def test_setup_errors_do_not_block_on_nonreading_broker_stderr(self) -> None:
         long_runtime = "/tmp/" + "x" * 5000

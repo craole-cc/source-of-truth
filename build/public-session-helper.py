@@ -28,7 +28,6 @@ import hashlib
 import json
 import os
 import selectors
-import signal
 import stat
 import subprocess
 import sys
@@ -149,6 +148,16 @@ class Scratch:
 def _read_text_limited(
     path: Path, maximum: int, label: str, *, private: bool = False
 ) -> str:
+    content = _read_bytes_limited(path, maximum, label, private=private)
+    try:
+        return content.decode("utf-8", errors="strict")
+    except UnicodeDecodeError as error:
+        raise LaunchError(f"{label} is not valid UTF-8") from error
+
+
+def _read_bytes_limited(
+    path: Path, maximum: int, label: str, *, private: bool = False, stable: bool = False
+) -> bytes:
     try:
         fd = os.open(
             path,
@@ -164,6 +173,8 @@ def _read_text_limited(
             metadata.st_uid != os.geteuid() or stat.S_IMODE(metadata.st_mode) & 0o077
         ):
             raise LaunchError(f"{label} must be caller-owned and private")
+        if stable and metadata.st_size > maximum:
+            raise LaunchError(f"{label} exceeds its {maximum}-byte limit")
         content = bytearray()
         while len(content) <= maximum:
             chunk = os.read(fd, min(64 * 1024, maximum + 1 - len(content)))
@@ -172,10 +183,16 @@ def _read_text_limited(
             content.extend(chunk)
         if len(content) > maximum:
             raise LaunchError(f"{label} exceeds its {maximum}-byte limit")
-        try:
-            return content.decode("utf-8", errors="strict")
-        except UnicodeDecodeError as error:
-            raise LaunchError(f"{label} is not valid UTF-8") from error
+        if stable:
+            after = os.fstat(fd)
+            if (
+                len(content) != metadata.st_size
+                or after.st_size != metadata.st_size
+                or after.st_mtime_ns != metadata.st_mtime_ns
+                or after.st_ctime_ns != metadata.st_ctime_ns
+            ):
+                raise LaunchError(f"{label} changed while being read")
+        return bytes(content)
     finally:
         os.close(fd)
 
@@ -614,6 +631,19 @@ def _cleanup_sources(
     scratch.cleanup(umount_executable)
 
 
+def _assert_captured_topology(sources: dict[str, Source], mountinfo: str) -> None:
+    if _read_text_limited(Path("/proc/self/mountinfo"), MOUNTINFO_LIMIT, "mountinfo") != mountinfo:
+        raise LaunchError("mount topology changed after validation")
+    for source in sources.values():
+        current = os.fstat(source.fd)
+        if (
+            (current.st_dev, current.st_ino, stat.S_IFMT(current.st_mode)) != source.identity
+            or _descriptor_mount_id(source.fd) != source.mount_id
+            or os.readlink(f"/proc/self/fd/{source.fd}") != str(Path("/", *source.path))
+        ):
+            raise LaunchError(f"{source.label} source descriptor changed before exec")
+
+
 def _namespace_identity(fd: int, expected_type: int, label: str) -> tuple[int, int]:
     if fd <= 2:
         raise LaunchError(f"{label} namespace FD must not alias standard I/O")
@@ -699,7 +729,6 @@ def _run_bounded(
         stderr=subprocess.PIPE,
         close_fds=True,
         pass_fds=pass_fds,
-        start_new_session=True,
         env={"PATH": str(Path(argv[0]).parent), "LANG": "C", "LC_ALL": "C"},
     )
     captured: dict[Any, bytearray] = {}
@@ -732,10 +761,7 @@ def _run_bounded(
             bytes(captured[process.stderr]),
         )
     except BaseException:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        process.kill()
         try:
             process.wait(timeout=2)
         except subprocess.TimeoutExpired:
@@ -773,6 +799,7 @@ def _load_config(path: Path) -> dict[str, Any]:
         "repository",
         "public_source",
         "closure_manifest",
+        "closure_manifest_sha256",
         "public_generation",
         "public_manifest_sha256",
         "public_mirror_sha256",
@@ -781,6 +808,7 @@ def _load_config(path: Path) -> dict[str, Any]:
     if not isinstance(config, dict) or set(config) != expected:
         raise LaunchError("public runtime config has missing or unexpected fields")
     digest_fields = {
+        "closure_manifest_sha256",
         "public_generation",
         "public_manifest_sha256",
         "public_mirror_sha256",
@@ -1006,7 +1034,8 @@ def _read_state_receipt(state_root: Path) -> dict[str, Any]:
             f"could not read generation-bound state receipt: {error}"
         ) from error
     expected = {
-        "schema": "sot-basic-memory-state-v1",
+        "schema": "sot-basic-memory-state-v2",
+        "closure_manifest_sha256": "",
         "public_generation": "",
         "public_manifest_sha256": "",
         "public_mirror_sha256": "",
@@ -1021,6 +1050,7 @@ def _read_state_receipt(state_root: Path) -> dict[str, Any]:
         if value and document.get(field) != value:
             raise LaunchError(f"generation-bound state receipt has invalid {field}")
     for field in (
+        "closure_manifest_sha256",
         "public_generation",
         "public_manifest_sha256",
         "public_mirror_sha256",
@@ -1064,20 +1094,28 @@ def _path(config: dict[str, Any], key: str) -> Path:
     return path
 
 
-def _closure(config: dict[str, Any], roots: tuple[Path, ...]) -> tuple[Path, ...]:
+def _read_closure_manifest(path: Path) -> bytes:
+    return _read_bytes_limited(
+        path, CLOSURE_MANIFEST_LIMIT, "explicit Nix closure manifest", stable=True
+    )
+
+
+def _closure(
+    path: Path, roots: tuple[Path, ...], *, expected_sha256: str | None = None
+) -> tuple[tuple[Path, ...], str]:
+    manifest = _read_closure_manifest(path)
+    digest = hashlib.sha256(manifest).hexdigest()
+    if expected_sha256 is not None and digest != expected_sha256:
+        raise LaunchError("Nix closure manifest changed after Basic Memory index preparation")
     try:
         declared = tuple(
             sorted(
                 Path(line)
-                for line in _read_text_limited(
-                    _path(config, "closure_manifest"),
-                    CLOSURE_MANIFEST_LIMIT,
-                    "explicit Nix closure manifest",
-                ).splitlines()
+                for line in manifest.decode("utf-8", errors="strict").splitlines()
                 if line
             )
         )
-    except (UnicodeError, OSError) as error:
+    except UnicodeError as error:
         raise LaunchError(
             f"could not decode explicit Nix closure manifest: {error}"
         ) from error
@@ -1095,7 +1133,7 @@ def _closure(config: dict[str, Any], roots: tuple[Path, ...]) -> tuple[Path, ...
             raise LaunchError(f"closure member root must not be a symlink: {root}")
         if not (stat.S_ISDIR(metadata.st_mode) or stat.S_ISREG(metadata.st_mode)):
             raise LaunchError(f"closure member has unsupported type: {root}")
-    return declared
+    return declared, digest
 
 
 def _store_root(path: Path, store: Path = STORE) -> Path:
@@ -1260,6 +1298,7 @@ def _validate(
         if key
         not in {
             "outer_mount_namespace_fd",
+            "closure_manifest_sha256",
             "public_generation",
             "public_manifest_sha256",
             "public_mirror_sha256",
@@ -1302,6 +1341,8 @@ def _validate(
         raise LaunchError(
             "dedicated state receipt belongs to a different public generation"
         )
+    if receipt["closure_manifest_sha256"] != config["closure_manifest_sha256"]:
+        raise LaunchError("dedicated state receipt does not match the expected Nix closure manifest")
     mirror_digest = _bound_tree_digest(
         values["public_mirror"], config["public_generation"], "public mirror"
     )
@@ -1326,7 +1367,9 @@ def _validate(
             }
         )
     )
-    closure = _closure(config, roots)
+    closure, _ = _closure(
+        values["closure_manifest"], roots, expected_sha256=config["closure_manifest_sha256"]
+    )
     if _store_root(values["runtime_python"]) not in closure:
         raise LaunchError("runtime Python root is absent from enumerated closure")
     if _store_root(values["basic_memory"]) not in closure:
@@ -1404,7 +1447,11 @@ def _validate(
 
 
 def _fixed_bwrap_argv(
-    config: dict[str, Any], sources: dict[str, Source], closure: list[str]
+    config: dict[str, Any],
+    sources: dict[str, Source],
+    closure: list[str],
+    *,
+    preparation_command: tuple[str, ...] | None = None,
 ) -> list[str]:
     bubblewrap = str(_path(config, "bubblewrap"))
     args = [
@@ -1418,8 +1465,9 @@ def _fixed_bwrap_argv(
         "--dir",
         "/nix/store",
     ]
+    mirror_option = "--ro-bind-fd" if preparation_command is None else "--bind-fd"
     for label, destination, option in (
-        ("public mirror", "/workspace", "--ro-bind-fd"),
+        ("public mirror", "/workspace", mirror_option),
         ("dedicated state", "/state", "--bind-fd"),
     ):
         args.extend((option, str(sources[label].fd), destination))
@@ -1475,18 +1523,15 @@ def _fixed_bwrap_argv(
             "--setenv",
             "PYTHONDONTWRITEBYTECODE",
             "1",
-            "--setenv",
-            "PYTHONWARNINGS",
-            "error",
-            "--",
-            str(config["basic_memory"]),
-            "mcp",
-            "--transport",
-            "stdio",
-            "--project",
-            PROJECT,
         )
     )
+    if preparation_command is None:
+        args.extend(("--setenv", "PYTHONWARNINGS", "error"))
+        command = ("mcp", "--transport", "stdio", "--project", PROJECT)
+    else:
+        command = preparation_command
+    args.extend(("--", str(config["basic_memory"])))
+    args.extend(command)
     if "--ro-bind" in args or "--bind" in args:
         raise LaunchError("fixed public launch unexpectedly uses path-based binds")
     return args
@@ -1496,7 +1541,7 @@ def _open_checked_executable(
     config: dict[str, Any],
     key: str,
     sources: dict[str, Source],
-    expected_identity: tuple[int, int, int],
+    expected_identity: tuple[int, int, int] | None = None,
 ) -> int:
     executable = _path(config, key)
     root = _store_root(executable)
@@ -1514,7 +1559,7 @@ def _open_checked_executable(
         if (
             not stat.S_ISREG(metadata.st_mode)
             or not metadata.st_mode & 0o111
-            or identity != expected_identity
+            or (expected_identity is not None and identity != expected_identity)
             or _descriptor_mount_id(fd) != root_source.mount_id
         ):
             raise LaunchError(f"configured {key} executable changed before exec")
@@ -1554,25 +1599,7 @@ def launch(
         _prepare_tmpfs_scratch(mount_executable)
         sources, closure, mountinfo, executable_identities, scratch = _validate(config)
         argv = _fixed_bwrap_argv(config, sources, closure)
-        if (
-            _read_text_limited(
-                Path("/proc/self/mountinfo"), MOUNTINFO_LIMIT, "mountinfo"
-            )
-            != mountinfo
-        ):
-            raise LaunchError("mount topology changed after validation")
-        for source in sources.values():
-            current = os.fstat(source.fd)
-            if (
-                (current.st_dev, current.st_ino, stat.S_IFMT(current.st_mode))
-                != source.identity
-                or _descriptor_mount_id(source.fd) != source.mount_id
-                or os.readlink(f"/proc/self/fd/{source.fd}")
-                != str(Path("/", *source.path))
-            ):
-                raise LaunchError(
-                    f"{source.label} source descriptor changed before exec"
-                )
+        _assert_captured_topology(sources, mountinfo)
         operand_labels = {
             "public mirror",
             "dedicated state",

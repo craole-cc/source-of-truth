@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -91,6 +92,21 @@ class PublicSessionHelperTest(unittest.TestCase):
             probe._is_unshare_capability_rejection(0, b"NAMESPACE_PREFLIGHT_OK\n", b"")
         )
 
+    def test_fixture_runner_can_inherit_the_outer_process_group(self) -> None:
+        command = [sys.executable, "-c", "import os; print(os.getpid(), os.getpgrp())"]
+        status, stdout, stderr = probe.run_bounded(
+            command, timeout=5, own_process_group=False
+        )
+        self.assertEqual(status, 0, stderr)
+        pid, group = map(int, stdout.split())
+        self.assertEqual(group, os.getpgrp())
+        self.assertNotEqual(group, pid)
+
+        status, stdout, stderr = probe.run_bounded(command, timeout=5)
+        self.assertEqual(status, 0, stderr)
+        pid, group = map(int, stdout.split())
+        self.assertEqual(group, pid)
+
     def write_config(self, config: dict[str, object]) -> None:
         self.config_path.write_text(json.dumps(config), encoding="utf-8")
         self.config_path.chmod(0o600)
@@ -101,6 +117,7 @@ class PublicSessionHelperTest(unittest.TestCase):
         config.update(
             {
                 "public_generation": helper._generation_from_manifest(manifest_digest),
+                "closure_manifest_sha256": "d" * 64,
                 "public_manifest_sha256": manifest_digest,
                 "public_mirror_sha256": "b" * 64,
                 "state_digest": "c" * 64,
@@ -117,6 +134,79 @@ class PublicSessionHelperTest(unittest.TestCase):
         self.write_config(config)
         with self.assertRaisesRegex(helper.LaunchError, "missing or unexpected"):
             helper._load_config(self.config_path)
+
+    def test_state_receipt_requires_the_prepared_closure_digest(self) -> None:
+        config = self.base_config()
+        state = Path(self.paths["state_root"])
+        state.chmod(0o700)
+        probe.write_state_receipt(
+            state,
+            config["public_generation"],
+            config["public_manifest_sha256"],
+            config["public_mirror_sha256"],
+            "f" * 64,
+        )
+        with self.assertRaisesRegex(helper.LaunchError, "state receipt does not match"):
+            helper._validate(config)
+
+    def test_closure_manifest_checks_exact_bytes_before_parsing(self) -> None:
+        store = self.root / "store"
+        store.mkdir()
+        member = store / "runtime"
+        member.mkdir()
+        manifest = Path(self.paths["closure_manifest"])
+        original = f"{member}\n".encode()
+        manifest.write_bytes(original)
+        expected_digest = hashlib.sha256(original).hexdigest()
+        with mock.patch.object(helper, "STORE", store):
+            self.assertEqual(
+                helper._closure(manifest, (member,)),
+                ((member,), expected_digest),
+            )
+            # A different spelling of the same list must still change the digest.
+            manifest.write_bytes(original + b"\n")
+            with self.assertRaisesRegex(helper.LaunchError, "manifest changed after"):
+                helper._closure(manifest, (member,), expected_sha256=expected_digest)
+
+            with mock.patch.object(
+                helper, "_read_closure_manifest", return_value=original
+            ) as capture:
+                self.assertEqual(
+                    helper._closure(manifest, (member,), expected_sha256=expected_digest),
+                    ((member,), expected_digest),
+                )
+                capture.assert_called_once_with(manifest)
+
+    def test_closure_manifest_rejects_mutation_during_read(self) -> None:
+        manifest = Path(self.paths["closure_manifest"])
+        manifest.write_bytes(b"original")
+        read = os.read
+
+        def append_after_read(fd: int, size: int) -> bytes:
+            chunk = read(fd, size)
+            if chunk == b"original":
+                with manifest.open("ab") as stream:
+                    stream.write(b"extra")
+            return chunk
+
+        with (
+            mock.patch.object(helper.os, "read", side_effect=append_after_read),
+            self.assertRaisesRegex(helper.LaunchError, "changed while being read"),
+        ):
+            helper._read_closure_manifest(manifest)
+
+    def test_closure_manifest_rejects_oversize_files_and_symlinks(self) -> None:
+        manifest = Path(self.paths["closure_manifest"])
+        manifest.write_bytes(b"extra")
+        with (
+            mock.patch.object(helper, "CLOSURE_MANIFEST_LIMIT", 4),
+            self.assertRaisesRegex(helper.LaunchError, "exceeds its 4-byte limit"),
+        ):
+            helper._read_closure_manifest(manifest)
+        link = self.root / "closure-alias"
+        link.symlink_to(manifest)
+        with self.assertRaisesRegex(helper.LaunchError, "could not open"):
+            helper._read_closure_manifest(link)
 
     def test_fixed_argv_carries_namespace_fds_and_operator_ids(self) -> None:
         argv = [
@@ -505,6 +595,21 @@ class PublicSessionHelperTest(unittest.TestCase):
                 "sot-public",
             ],
         )
+        sources["repository"] = helper.Source(
+            "repository", 13, (1, 5, 0o040000), 4, "8:1", ("repo",), None, "directory"
+        )
+        command = ("project", "index", "sot-public")
+        prepare_argv = helper._fixed_bwrap_argv(
+            config, sources, ["/nix/store/abc"], preparation_command=command
+        )
+        self.assertEqual(prepare_argv[-5:], ["--", config["basic_memory"], *command])
+        self.assertEqual(
+            prepare_argv[9:18],
+            ["--bind-fd", "10", "/workspace", "--bind-fd", "11", "/state", "--ro-bind-fd", "12", "/nix/store/abc"],
+        )
+        self.assertNotIn("13", prepare_argv)
+        self.assertNotIn("--ro-bind", prepare_argv)
+        self.assertNotIn("--bind", prepare_argv)
 
     def test_launch_closes_outer_descriptor_when_private_setup_fails(self) -> None:
         config = self.base_config()

@@ -120,6 +120,7 @@ def run_bounded(
     pass_fds: tuple[int, ...] = (),
     input_bytes: bytes | None = None,
     env: dict[str, str] | None = None,
+    own_process_group: bool = True,
 ) -> tuple[int, bytes, bytes]:
     process = subprocess.Popen(
         argv,
@@ -128,7 +129,7 @@ def run_bounded(
         stderr=subprocess.PIPE,
         close_fds=True,
         pass_fds=pass_fds,
-        start_new_session=True,
+        start_new_session=own_process_group,
         env=env
         or {"PATH": str(Path(sys.executable).parent), "LANG": "C", "LC_ALL": "C"},
     )
@@ -164,10 +165,13 @@ def run_bounded(
             bytes(output[process.stderr]),
         )
     except BaseException:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        if own_process_group:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        else:
+            process.kill()
         try:
             process.wait(timeout=3)
         except subprocess.TimeoutExpired:
@@ -361,9 +365,11 @@ def write_state_receipt(
     public_generation: str,
     manifest_sha256: str,
     mirror_sha256: str,
+    closure_sha256: str,
 ) -> None:
     receipt = {
-        "schema": "sot-basic-memory-state-v1",
+        "schema": "sot-basic-memory-state-v2",
+        "closure_manifest_sha256": closure_sha256,
         "public_generation": public_generation,
         "public_manifest_sha256": manifest_sha256,
         "public_mirror_sha256": mirror_sha256,
@@ -977,6 +983,8 @@ def main() -> int:
             closure_manifest.write_text(
                 "".join(f"{path}\n" for path in closure), encoding="utf-8"
             )
+            closure_bytes = closure_manifest.read_bytes()
+            closure_digest = hashlib.sha256(closure_bytes).hexdigest()
             public_manifest = config_dir / "public-tree.manifest.json"
             verify_public_snapshot(
                 Path(sys.executable).resolve(strict=True),
@@ -1007,6 +1015,7 @@ def main() -> int:
                 "repository": str(repository),
                 "public_source": str(public_source),
                 "closure_manifest": str(closure_manifest),
+                "closure_manifest_sha256": closure_digest,
                 "public_generation": public_generation,
                 "public_manifest_sha256": manifest_digest,
             }
@@ -1038,6 +1047,7 @@ def main() -> int:
                 public_generation,
                 manifest_digest,
                 public_mirror_digest,
+                closure_digest,
             )
             values["public_mirror_sha256"] = public_mirror_digest
             values["state_digest"] = helper_state_digest(state, public_generation)
@@ -1076,6 +1086,14 @@ def main() -> int:
                 stale_values,
                 "dedicated state receipt belongs to a different public generation",
             )
+            wrong_closure = {**values, "closure_manifest_sha256": "f" * 64}
+            require_helper_rejection(
+                command,
+                (mount_fd, user_fd),
+                config,
+                wrong_closure,
+                "dedicated state receipt does not match the expected Nix closure manifest",
+            )
             tampered = state / "tampered-after-index.txt"
             tampered.write_text("tampered state", encoding="utf-8")
             require_helper_rejection(
@@ -1086,6 +1104,15 @@ def main() -> int:
                 "dedicated Basic Memory state is stale or tampered",
             )
             tampered.unlink()
+            closure_manifest.write_bytes(closure_bytes + b"\n")
+            require_helper_rejection(
+                command,
+                (mount_fd, user_fd),
+                config,
+                values,
+                "Nix closure manifest changed after Basic Memory index preparation",
+            )
+            closure_manifest.write_bytes(closure_bytes)
             write_config(config, values)
             exercise_mcp(
                 command,
@@ -1116,7 +1143,7 @@ def main() -> int:
             )
         print(
             "PASS: verified one synthetic Git public generation before and after indexing; "
-            "stale/tampered state was rejected; direct and supervised guarded Basic Memory "
+            "stale state and changes to state or closure bytes were rejected; direct and supervised guarded Basic Memory "
             "MCP served public data without the private companion canary"
         )
         return 0
