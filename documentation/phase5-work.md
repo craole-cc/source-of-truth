@@ -6,7 +6,7 @@ work is completed; do not mark acceptance from a partial check.
 
 ## Current Public Broker Gate
 
-The uncommitted public broker implementation is not accepted or ready to publish. Its explicit API prepares a fresh
+The public broker implementation is checkpointed but not accepted or ready for production use. Its explicit API prepares a fresh
 public index and binds a dedicated session, but preparation cancellation signals a process group without confirming
 that all descendants have stopped before the writable mirror can be reused. The serving supervisor retains the lease
 when cleanup is unconfirmed; some failed startups can therefore leave it held for the process lifetime. Resolve and
@@ -30,7 +30,7 @@ two-agent skill acceptance remain open.
 
 | Step | Status | Evidence Or Next Action |
 | --- | --- | --- |
-| Layout and migration | Partial | The migration fixture, tracked-file collision and relative-link examples, and isolated refresh trial are recorded in [baseline](baseline.md). General conflict and reference handling and owner vault migration remain open. |
+| Layout and migration | Partial | The migration fixture, tracked-file collision and relative-link examples, and isolated refresh trial are recorded in [baseline](baseline.md). On 2026-12-06, a local layout inspection found that this environment selects the sample vault and its three visibility directories use the new layout with no legacy type directories. This does not inspect or migrate a separately configured vault. General conflict and reference handling and owner vault migration remain open. |
 | Public/private content safety | Partial | Bounded resolved-companion checks catch exact full bodies and excerpts of at least 160 bytes; false positives and arbitrary private text or secrets require review. |
 | Rule delivery and enforcement | Partial | Scoped selection and the ninth Rust trial are recorded in the baseline. Cross-agent delivery and remaining mechanical checks are open. |
 | Skill bundle validation and broker delivery | Implemented, acceptance open | Bundle validation and snapshot-pinned broker wire tests are in the repository. Real client sidecar delivery remains unverified. |
