@@ -187,10 +187,10 @@ The current work sequence and partial evidence are tracked in [Phase 5 Work Trac
 
 ### 5a. Layout and schema
 
-- [ ] Move to the visibility-first layout (`memory/`, `rules/`, `skills/` inside each level). Update the validator,
-      mirror scripts, NoteDiscovery mount, tests, README, and schema. The layout, setup scaffolding, validator and
-      documentation are in place. Browser template creation under `public/memory/` passed on a synthetic vault; see
-      `documentation/baseline.md`. Migration acceptance remains open.
+- [x] Move to the visibility-first layout (`memory/`, `rules/`, `skills/` inside each level). The validator, mirror,
+      NoteDiscovery mount, tests and documentation use the layout. Browser template creation passed on a synthetic
+      vault; migration fixtures and their limits are in `documentation/baseline.md`. On 2026-12-06 the owner confirmed
+      the sample is the only vault; its three visibility directories use the new layout.
 - [x] Add entry types `rule` and `skill` to the schema, the id pattern, and the validator. See
       `documentation/schema.md` and `tests/validate-vault.sh`.
 - [x] Rule frontmatter: `scope` (languages, paths, task types), `summary` (one line), `always` (true for the short

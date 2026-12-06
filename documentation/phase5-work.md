@@ -25,12 +25,12 @@ tests; configured `treefmt --fail-on-change` and `git diff --check` passed. Cont
 150 passed, one failed and two ignored: a refresh test still expected a public exact skill read that the route now
 deliberately denies. Ordinary controller Clippy completed with warnings, including warnings in this work. These checks
 do not establish production acceptance. The corrected denial assertion passed when rerun individually; the full unit
-suite was not rerun after that test-only correction. Migration, rule delivery and enforcement, owner skill review and
-two-agent skill acceptance remain open.
+suite was not rerun after that test-only correction. Rule delivery and enforcement and two-agent skill acceptance
+remain open; the owner approved two skills, while the remaining private proposals need separate review.
 
 | Step | Status | Evidence Or Next Action |
 | --- | --- | --- |
-| Layout and migration | Partial | The migration fixture, tracked-file collision and relative-link examples, and isolated refresh trial are recorded in [baseline](baseline.md). On 2026-12-06, a local layout inspection found that this environment selects the sample vault and its three visibility directories use the new layout with no legacy type directories. This does not inspect or migrate a separately configured vault. General conflict and reference handling and owner vault migration remain open. |
+| Layout and migration | Layout complete; general migration remains manual | The migration fixture, tracked-file collision and relative-link examples, and isolated refresh trial are recorded in [baseline](baseline.md). On 2026-12-06, a local inspection found the sample vault uses the new layout with no legacy type directories, and the owner confirmed it is the only vault. General conflict and reference handling for future external vaults remains manual, as documented in `vault-migration.md`. |
 | Public/private content safety | Partial | Bounded resolved-companion checks catch exact full bodies and excerpts of at least 160 bytes; false positives and arbitrary private text or secrets require review. |
 | Rule delivery and enforcement | Partial | Scoped selection and the ninth Rust trial are recorded in the baseline. Cross-agent delivery and remaining mechanical checks are open. |
 | Skill bundle validation and broker delivery | Implemented, acceptance open | Bundle validation and snapshot-pinned broker wire tests are in the repository. Real client sidecar delivery remains unverified. |
