@@ -536,7 +536,10 @@ def _supervise_preparation(unshare: str) -> int:
         status = process.wait()
         if not supervisor._reap_owned_descendants(time.monotonic() + supervisor.REAP_GRACE_SECONDS):
             raise PreparationError("preparation descendants did not exit before the cleanup deadline")
-        return status if status >= 0 else 1
+        if status != 0:
+            print(f"preparation failed ({status}); owned descendants were reaped", file=sys.stderr)
+            return supervisor.ATTESTED_CLEANUP_EXIT
+        return 0
     except BaseException:
         if process.returncode is None:
             try:

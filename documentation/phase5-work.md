@@ -8,8 +8,10 @@ work is completed; do not mark acceptance from a partial check.
 
 The public broker implementation is checkpointed but not accepted or ready for production use. Preparation now holds
 an inode lock in a detached owner task, so cancellation does not release the mirror while work continues. A subreaper
-reports success only after its owned descendants exit; unconfirmed cleanup retains the mirror lock for the rest of the
-app process. Synthetic tests cover caller cancellation, lock retention and a detached descendant, and the real-host
+reports success only after its owned descendants exit. A naturally failed preparation can also attest that its owned
+descendants were reaped, releasing the mirror lease while retaining the failure diagnostic; unconfirmed cleanup retains
+the mirror lock for the rest of the app process. Synthetic tests cover caller cancellation, lock retention and a detached
+descendant, and the real-host
 preparation, start, reconnect, refresh and normal-shutdown fixture passed on 2026-12-06. The lock does not survive app
 process exit, so a crash or forced termination followed by a retry is not yet covered. The serving supervisor can now
 attest reaping after a helper fails naturally, while preserving the startup failure and diagnostic; forced or otherwise
@@ -22,7 +24,7 @@ dedicated session. A synthetic broker test covers valid, missing and stale pins,
 public rule selection remains disabled, so complete summary-first public rule delivery is not established. After the
 owner built the pinned Nix runtime and model, `nix develop -c cargo test -p sot-controller
 fresh_public_preparation_binds_verified_archive_and_serves_only_public_fixture --lib -- --ignored --nocapture` passed
-on the current tree in 140.55 seconds. The synthetic fixture exercises real preparation and the mirror-wrapper layout,
+before the latest preparation cleanup change in 140.55 seconds. The synthetic fixture exercises real preparation and the mirror-wrapper layout,
 manifest tampering, public/private canaries, broker start, reconnect, refresh and confirmed normal shutdown. It does
 not test cancellation cleanup or establish same-user and private-companion isolation.
 

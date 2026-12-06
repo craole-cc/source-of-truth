@@ -6,6 +6,7 @@ use crate::__internal::prelude::*;
 
 const OUTPUT_LIMIT: usize = 128 * 1024;
 const MAX_PREPARATION_DURATION: Duration = Duration::from_secs(600);
+const ATTESTED_CLEANUP_EXIT: i32 = 74;
 
 // A failed or cancelled preparation must not make a possibly writable mirror reusable.
 // Leaking the locked descriptor on unconfirmed cleanup quarantines this inode until process exit.
@@ -52,7 +53,10 @@ fn start_preparation_owner(
   tokio_spawn(async move {
     let mut lease = lease;
     let result = super::public_generation::run_bounded_public_process(command, deadline, &input).await;
-    if result.as_ref().is_ok_and(|output| output.status.success()) {
+    if result
+      .as_ref()
+      .is_ok_and(|output| output.status.success() || output.status.code() == Some(ATTESTED_CLEANUP_EXIT))
+    {
       lease.release_confirmed();
     }
     result
@@ -271,6 +275,24 @@ mod tests {
       "unconfirmed cleanup must retain the mirror lock"
     );
     remove_dir_all(root).expect("unlink fixture without reusing the quarantined inode");
+  }
+
+  #[tokio::test]
+  async fn attested_failed_preparation_releases_mirror_without_hiding_failure() {
+    let root = temp_dir().join(format!("sot-preparation-attested-{}-{:?}", id(), Instant::now()));
+    create_dir_all(&root).expect("create mirror fixture");
+    let lease = PreparationLease::acquire(&root).expect("acquire mirror lease");
+    let mut command = TokioCommand::new("sh");
+    command.args(["-c", "echo original-failure >&2; exit 74"]);
+    let output = start_preparation_owner(command, Instant::now() + Duration::from_secs(5), Vec::new(), lease)
+      .await
+      .expect("join owner")
+      .expect("run preparation fixture");
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("original-failure"));
+    let mut lease = PreparationLease::acquire(&root).expect("attested failure releases mirror lease");
+    lease.release_confirmed();
+    remove_dir_all(root).expect("remove mirror fixture");
   }
 
   #[test]

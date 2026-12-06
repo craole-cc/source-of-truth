@@ -36,6 +36,24 @@ class PreparationPrimitiveTests(unittest.TestCase):
             with self.assertRaises(PREPARE.PreparationError):
                 PREPARE._fixed_script(root, "public-session-supervisor.py")
 
+    def test_preparation_supervisor_attests_natural_failure_after_reaping(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            shutil.copyfile(SCRIPT.with_name("public-session-supervisor.py"), root / "public-session-supervisor.py")
+            fake = root / "fake-preparation.py"
+            fake.write_text("import sys\nprint('original failure', file=sys.stderr)\nsys.exit(7)\n", encoding="utf-8")
+            runner = textwrap.dedent(f"""
+                import runpy
+                module = runpy.run_path({str(SCRIPT)!r})
+                owner = module['_supervise_preparation']
+                owner.__globals__['__file__'] = {str(fake)!r}
+                raise SystemExit(owner('/unused'))
+            """)
+            result = subprocess.run([sys.executable, "-c", runner], capture_output=True, timeout=8, check=False)
+            self.assertEqual(result.returncode, 74)
+            self.assertIn(b"original failure", result.stderr)
+            self.assertIn(b"preparation failed (7); owned descendants were reaped", result.stderr)
+
     @unittest.skipUnless(hasattr(os, "pidfd_open"), "requires Linux pidfds")
     def test_preparation_supervisor_reaps_its_process_group_before_success(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -117,6 +135,7 @@ class PreparationPrimitiveTests(unittest.TestCase):
                 self.assertIsNotNone(child_fd, "detached child did not report readiness")
                 _, stderr = owner.communicate(timeout=8)
                 self.assertNotEqual(owner.returncode, 0, "live descendants cannot produce cleanup attestation")
+                self.assertNotEqual(owner.returncode, 74, "live descendants cannot release the mirror lease")
                 self.assertIn(b"descendants did not exit", stderr)
             finally:
                 if owner.poll() is None:
