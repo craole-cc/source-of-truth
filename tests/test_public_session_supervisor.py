@@ -151,6 +151,13 @@ class PublicSessionSupervisorTest(unittest.TestCase):
         _, stderr = process.communicate(timeout=8)
         self.assertEqual(process.returncode, supervisor.ATTESTED_CLEANUP_EXIT, stderr)
 
+    def test_failed_helper_can_attest_reaped_descendants(self) -> None:
+        self.write_helper("raise SystemExit(3)\n")
+        process = self.start_supervisor(attest_cleanup=True)
+        _, stderr = process.communicate(timeout=8)
+        self.assertEqual(process.returncode, supervisor.ATTESTED_CLEANUP_EXIT, stderr)
+        self.assertIn(b"helper exited unsuccessfully (3)", stderr)
+
     def test_attestation_waits_for_an_adopted_child_with_closed_stdio(self) -> None:
         marker = self.root / "adopted-child-exit"
         self.write_helper(

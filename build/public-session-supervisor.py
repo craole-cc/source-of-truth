@@ -557,7 +557,10 @@ def supervise(
         descendants_reaped = _reap_owned_descendants(
             time.monotonic() + REAP_GRACE_SECONDS
         )
-        if status == 0 and not forced_shutdown and descendants_reaped:
+        if status != ATTESTED_CLEANUP_EXIT and not forced_shutdown and descendants_reaped:
+            if status != 0:
+                message = f"helper exited unsuccessfully ({status}); owned descendants were reaped\n".encode()
+                stderr_capture.extend(message[: max(0, STDERR_CAPTURE_LIMIT - len(stderr_capture))])
             return ATTESTED_CLEANUP_EXIT
         if not descendants_reaped or status == ATTESTED_CLEANUP_EXIT:
             return 1

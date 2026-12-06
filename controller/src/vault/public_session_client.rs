@@ -286,6 +286,19 @@ mod tests {
   }
 
   #[test]
+  fn failed_startup_reports_error_and_confirms_reaped_workload() {
+    let (inputs, base) = fixture("raise SystemExit(3)\n");
+    let Err(mut error) = PublicMcpSession::start(inputs, Instant::now() + Duration::from_secs(10)) else {
+      panic!("failed helper unexpectedly started");
+    };
+    let outcome = error
+      .stop_before(Instant::now() + Duration::from_secs(10))
+      .expect("observe cleanup after failed startup");
+    assert_eq!(outcome.reap_status, ReapStatus::Reaped);
+    remove_dir_all(base).expect("remove fixture");
+  }
+
+  #[test]
   fn failed_handshake_retains_cleanup_handle() {
     let (inputs, base) = fixture(
       "import json,sys\nfor line in sys.stdin:\n r=json.loads(line)\n if 'id' in r: print(json.dumps({'jsonrpc':'2.0','id':r['id'],'result':{'protocolVersion':'wrong','capabilities':{},'serverInfo':{'name':'x','version':'1'}}}),flush=True)\n",

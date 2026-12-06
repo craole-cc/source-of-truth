@@ -11,8 +11,10 @@ an inode lock in a detached owner task, so cancellation does not release the mir
 reports success only after its owned descendants exit; unconfirmed cleanup retains the mirror lock for the rest of the
 app process. Synthetic tests cover caller cancellation, lock retention and a detached descendant, and the real-host
 preparation, start, reconnect, refresh and normal-shutdown fixture passed on 2026-12-06. The lock does not survive app
-process exit, so a crash or forced termination followed by a retry is not yet covered. The serving supervisor also
-retains its lease when cleanup is unconfirmed; some failed startups can leave it held for the process lifetime.
+process exit, so a crash or forced termination followed by a retry is not yet covered. The serving supervisor can now
+attest reaping after a helper fails naturally, while preserving the startup failure and diagnostic; forced or otherwise
+unconfirmed cleanup still retains the serving lease for the process lifetime. Python supervisor and Rust client tests
+cover the failed-startup path.
 
 Public skill selection and resource routes remain disabled until their selector and runtime are bound. Public rule
 reads now accept `exact_source` with the matching snapshot commit and return manifest-verified source through the
