@@ -212,9 +212,9 @@ The current work sequence and partial evidence are tracked in [Phase 5 Work Trac
 - [x] Split `documentation/rules/rust.md` into scoped rules under `library/public/rules/rust/`, plus an always-on core.
       The original guide remains for comparison; the macro rule requires project-aware delivery, which is not yet
       enforced by its scope metadata.
-- [ ] Rules for the owner's habits: `main.rs`, `lib.rs`, and `mod.rs` hold no logic, only orchestration; each defines
-      `__internal::prelude` and children import it; every crate has `error.rs` exporting exactly `Result`, `Error`, and
-      `Report` (thiserror and miette).
+- [x] Rules for the owner's habits: entry points hold only orchestration, modules use scoped preludes, and each crate
+      has an error module exporting `Result`, `Error`, and `Report`. The published entries are
+      `library/public/rules/rust/{entry-points,preludes,imports,error-module}.md`; mechanical coverage remains below.
 - [x] `nix.md` and `shell.md` are empty today. Seed the Nix rules (for example, attrset field access like
       `primary.name` over camelCase variables) and the shell rules from the owner, not from guesses. The Nix attrset
       seed is in `library/public/rules/nix/`. The owner's existing `.dots` Nix and shell guides are copied into the
