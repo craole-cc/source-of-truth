@@ -26,13 +26,12 @@ on the current tree in 140.55 seconds. The synthetic fixture exercises real prep
 manifest tampering, public/private canaries, broker start, reconnect, refresh and confirmed normal shutdown. It does
 not test cancellation cleanup or establish same-user and private-companion isolation.
 
-On the current tree, `nix develop -c python3 -m unittest discover -s tests -p 'test_public_session*.py'` passed 57
-tests; configured `treefmt --fail-on-change` and `git diff --check` passed. Controller unit tests initially reported
-150 passed, one failed and two ignored: a refresh test still expected a public exact skill read that the route now
-deliberately denies. Ordinary controller Clippy completed with warnings, including warnings in this work. These checks
-do not establish production acceptance. The corrected denial assertion passed when rerun individually; the full unit
-suite was not rerun after that test-only correction. Rule delivery and enforcement and two-agent skill acceptance
-remain open; the owner approved two skills, while the remaining private proposals need separate review.
+At the preparation-owner checkpoint, the controller suite passed 154 unit and two integration tests, with two host
+tests ignored; the real-host test named above passed separately. The Python session suites passed, as did the declared
+formatter and controller build. Ordinary controller Clippy completed with warnings. The subsequent failed-startup
+change passed its focused Rust test and all 61 Python session tests. These checks do not establish production
+acceptance. Rule delivery and enforcement and two-agent skill acceptance remain open; the owner approved two skills,
+while the remaining private proposals need separate review.
 
 | Step | Status | Evidence Or Next Action |
 | --- | --- | --- |
