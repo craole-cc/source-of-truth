@@ -33,6 +33,12 @@ passed before the latest preparation cleanup change in 140.55 seconds. The synth
 and the mirror-wrapper layout, manifest tampering, public/private canaries, broker start, reconnect, refresh and
 confirmed normal shutdown. It does not test cancellation cleanup or establish same-user and private-companion isolation.
 
+On 2026-12-06, isolated Pi and Hermes trials used local Ollama `qwen3:4b-instruct` and the synthetic public broker, with
+separate temporary homes and a three-minute limit per client. The recorded Pi MCP exchange selected `skill-synthetic`
+and read its source with the matching snapshot pin supplied in the prompt. Hermes initialized and listed tools but timed
+out without a skill call. The real-host test completed reconnect, refresh and shutdown after these trials. Two-client
+retrieval and public/private identity isolation remain open.
+
 At the preparation-owner checkpoint, the controller suite passed 154 unit and two integration tests, with two host
 tests ignored; the real-host test named above passed separately. The Python session suites passed, as did the declared
 formatter and controller build. Ordinary controller Clippy completed with warnings. The subsequent failed-startup
