@@ -32,7 +32,7 @@ CAPTURE_LIMIT = 1024 * 1024
 FRAME_LIMIT = 256 * 1024
 DEADLINE = 300
 PUBLIC_NOTE = "synthetic-public-note.md"
-PRIVATE_NOTE = "private-companion.md"
+PRIVATE_NOTE = "skills/private-companion.md"
 HELPER_PATH = Path(__file__).resolve().parents[1] / "build/public-session-helper.py"
 HELPER_SPEC = importlib.util.spec_from_file_location(
     "guarded_public_session_helper", HELPER_PATH
@@ -285,7 +285,7 @@ def create_public_snapshot(
     public = vault / "public"
     private = vault / "private"
     public.mkdir(parents=True)
-    private.mkdir()
+    (private / "skills").mkdir(parents=True)
     (public / PUBLIC_NOTE).write_text(
         "---\npermalink: sot-fixtures/synthetic-public-note\n---\n\n"
         f"# Synthetic Public Note\n\nPublic marker: {public_marker}\n",
@@ -295,7 +295,7 @@ def create_public_snapshot(
         ("---\nid: skill-private-companion\ntype: skill\ntitle: Synthetic Private Companion\n"
          "created: 2026-12-03\nmodified: 2026-12-03\nauthor: manual\nsource_tool: manual\n"
          "visibility: private\nlifecycle: active\nstatus: active\ndescription: Synthetic private companion.\n"
-         "tools: []\nagents: [pi]\nsecrets: []\nversion: 1\ntags: []\n---\n\n"
+         "tools: []\nagents: [pi, claude]\nsecrets: []\nversion: 1\ntags: []\n---\n\n"
          f"{private_marker}\n"),
         encoding="utf-8",
     )
@@ -315,7 +315,7 @@ def create_public_snapshot(
             "---\nid: skill-synthetic\ntype: skill\ntitle: Synthetic Skill\n"
             'created: "2026-12-03"\nmodified: "2026-12-03"\nauthor: manual\nsource_tool: manual\n'
             "visibility: public\nlifecycle: active\nstatus: active\ndescription: Synthetic fixture skill.\n"
-            "tools: []\nagents: [pi]\nsecrets: []\ncompanion: skill-private-companion\n"
+            "tools: []\nagents: [pi, claude]\nsecrets: []\ncompanion: skill-private-companion\n"
             "version: 1\ntags: []\n---\n\nSynthetic skill body.\n",
             encoding="utf-8",
         )
@@ -325,7 +325,7 @@ def create_public_snapshot(
             "id": "skill-synthetic-bundle", "type": "skill", "title": "Synthetic bundle",
             "created": "2026-12-03", "modified": "2026-12-03", "author": "manual", "source_tool": "manual",
             "visibility": "public", "lifecycle": "active", "tags": [], "version": 1,
-            "status": "active", "tools": [], "agents": ["pi"], "secrets": [],
+            "status": "active", "tools": [], "agents": ["pi", "claude"], "secrets": [],
         }
         sot = json.dumps(metadata, separators=(",", ":"))
         (bundle / "SKILL.md").write_text(

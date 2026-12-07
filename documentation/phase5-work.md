@@ -12,8 +12,14 @@ scoped Rust rule selection and pinned reads by both clients. Both complete host 
 and confirmed normal shutdown. Claude ran with a synthetic home, no built-in tools, a restricted Nix runtime closure,
 and only the public broker socket; it used local Ollama without account credentials. A third complete fixture added
 a real reference from the synthetic public skill to a synthetic private companion: both clients read the public skill,
-and the broker denied the private path and excluded its marker. This establishes the exercised restricted fixture,
-not same-user isolation or crash-safe descendant termination.
+and the broker denied the private path and excluded its marker. A later fixture corrected the companion to the
+schema-required `private/skills/` path and passed the host broker test; the two-client and corrected-path checks were
+separate runs. This establishes the exercised restricted fixture, not same-user isolation or crash-safe descendant
+termination.
+
+The Rust macro rule now carries its `source-of-truth` project scope in its own frontmatter, with the existing
+compatibility mapping retained. The selector suite verifies matching and non-matching projects both with and without
+the mapping; vault validation passed.
 
 On 2026-12-07 the combined real-host synthetic fixture passed with the pinned Basic Memory runtime and model:
 `nix develop -c cargo test -p sot-controller fresh_public_preparation_binds_verified_archive_and_serves_only_public_fixture --lib -- --ignored --nocapture`.
@@ -72,6 +78,8 @@ did not return the requested commands. The validator now explicitly rejects unre
 body, and its unit tests cover that failure. The temporary model was removed after the trial. Two wording experiments
 with the shell skill and `qwen3:4b-instruct` also failed; the approved source was restored. These failures do not
 prove that the skills fail with every agent or model.
+An isolated Claude Code run with `qwen3:4b-instruct` and the approved shell skill also failed the same synthetic
+argument-array task, adding unrelated flags and returning command strings.
 
 The public broker implementation is checkpointed but not accepted or ready for production use. Preparation now holds an
 inode lock in a detached owner task, so cancellation does not release the mirror while work continues. A subreaper

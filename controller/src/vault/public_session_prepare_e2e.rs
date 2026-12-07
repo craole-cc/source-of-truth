@@ -157,7 +157,7 @@ async fn fresh_public_preparation_binds_verified_archive_and_serves_only_public_
   );
   let private_read = session.call_tool(
     "bm_read",
-    &json!({"identifier":"private-companion.md", "project":"sot-public"}),
+    &json!({"identifier":"skills/private-companion.md", "project":"sot-public"}),
     Instant::now() + Duration::from_secs(30),
   );
   let cleanup = session.stop_before(Instant::now() + Duration::from_secs(15));
@@ -391,7 +391,7 @@ async fn fixture_exchange(client_path: &Path, fixture: &Value) -> StdResult<Vec<
       json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"bm_search","arguments":{"query":public_marker}}}),
       json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"bm_search","arguments":{"query":private_marker}}}),
       json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/synthetic-public-note.md"}}}),
-      json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"private/private-companion.md"}}}),
+      json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"private/skills/private-companion.md"}}}),
       json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"sot_rules_select","arguments":{"project":"source-of-truth","language":"rust"}}}),
       json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{"id":"skill-synthetic"}}}),
       json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/skills/synthetic.md","exact_source":true,"expected_snapshot_commit":fixture_string(fixture,"commit")}}}),
