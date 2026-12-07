@@ -22,6 +22,13 @@ Basic Memory runtime, model cache, and Bubblewrap. The enumerated-closure Nix ch
 probe both passed against that output. It supplies a runtime input; archive staging and app-owned broker lifecycle
 remain to be integrated.
 
+`build/prepare-public-generation.py` now stages a new public source and mirror from an explicit repository, full
+commit, and vault path, then uses the existing Git-backed verifier to produce a manifest. It rejects unsafe archive
+entries and bounds archive size and time; failures retain the private generation for diagnosis. Synthetic tests cover
+private exclusion, uncommitted changes, inherited Git overrides, symlinks, traversal, and archive attribute omission.
+The real-host public broker fixture passed with this stager, including reconnect, refresh, and confirmed normal
+shutdown. The application does not yet invoke the stager or own the resulting public broker.
+
 The Rust macro rule now carries its `source-of-truth` project scope in its own frontmatter, with the existing
 compatibility mapping retained. The selector suite verifies matching and non-matching projects both with and without
 the mapping; vault validation passed.
