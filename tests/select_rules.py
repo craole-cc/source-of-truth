@@ -240,6 +240,12 @@ class RuleSelectionTests(unittest.TestCase):
 
         self.assertNotIn("rule-rust-prelude-macros", [rule["id"] for rule in selected])
 
+    def test_current_macro_rule_scope_is_self_contained(self) -> None:
+        selected = SELECT_RULES.select_rules(ROOT / "library", "source-of-truth", "rust", "macros/procedural/src/lib.rs", None, {})
+        other = SELECT_RULES.select_rules(ROOT / "library", "other-project", "rust", "macros/procedural/src/lib.rs", None, {})
+        self.assertIn("rule-rust-prelude-macros", [rule["id"] for rule in selected])
+        self.assertNotIn("rule-rust-prelude-macros", [rule["id"] for rule in other])
+
     def test_macro_rule_is_selected_for_mapped_project(self) -> None:
         project_map = json.loads((ROOT / "build/rule-projects.json").read_text(encoding="utf-8"))
         selected = SELECT_RULES.select_rules(ROOT / "library", "source-of-truth", "rust", "macros/procedural/src/lib.rs", None, project_map)

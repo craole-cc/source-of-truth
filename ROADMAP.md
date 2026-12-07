@@ -210,8 +210,8 @@ The current work sequence and partial evidence are tracked in [Phase 5 Work Trac
 ### 5b. Rules first
 
 - [x] Split `documentation/rules/rust.md` into scoped rules under `library/public/rules/rust/`, plus an always-on core.
-      The original guide remains for comparison; the macro rule requires project-aware delivery, which is not yet
-      enforced by its scope metadata.
+      The original guide remains for comparison; the macro rule includes the `source-of-truth` project scope and
+      retains its compatibility mapping for older snapshots.
 - [x] Rules for the owner's habits: entry points hold only orchestration, modules use scoped preludes, and each crate
       has an error module exporting `Result`, `Error`, and `Report`. The published entries are
       `library/public/rules/rust/{entry-points,preludes,imports,error-module}.md`; mechanical coverage remains below.
