@@ -32,6 +32,45 @@ PREP_COMMAND_TIMEOUT = 240
 VERIFY_TIMEOUT = 40
 CATALOG_LIMIT = 4_000_000
 CATALOG_TIMEOUT = 10
+# Preserve the pinned Basic Memory runtime's default exclusions. Bundle files are
+# served as verified resources, not indexed or rewritten as vault notes.
+INDEX_IGNORE = b""".*
+*.db
+*.db-shm
+*.db-wal
+config.json
+.git
+.svn
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache
+.coverage
+*.egg-info
+.tox
+.mypy_cache
+.ruff_cache
+.venv
+venv
+env
+.env
+node_modules
+build
+dist
+.cache
+.idea
+.vscode
+.DS_Store
+Thumbs.db
+desktop.ini
+.obsidian
+*.tmp
+*.swp
+*.swo
+*~
+public/skills/*/**
+"""
 PREP_CONFIG_FIELDS = {
     "schema",
     "resource_root",
@@ -268,33 +307,42 @@ def _sealed_script(resource_root: Path, name: str, helper: Any) -> int:
 def _prepare_skill_catalog(
     config: dict[str, Any], paths: dict[str, Path], helper: Any, sources: dict[str, Any],
     closure: tuple[Path, ...], executable_fd: int, environment: dict[str, str], state_fd: int,
-) -> str:
+) -> tuple[str, str, str]:
     """Run the selector with only the captured public source and fixed runtime."""
     scripts: list[int] = []
     try:
-        for name in ("select-skills.py", "validate-skill-bundles.py"):
+        for name in ("select-skills.py", "validate-skill-bundles.py", "select-rules.py", "rule-projects.json"):
             scripts.append(_sealed_script(paths["resource_root"], name, helper))
         args = [str(paths["bubblewrap"]), "--die-with-parent", "--unshare-net", "--unshare-pid", "--new-session",
                 "--dir", "/nix", "--dir", "/nix/store", "--dir", "/scripts",
                 "--ro-bind-fd", str(sources["public source"].fd), "/workspace"]
         for path in closure:
             args.extend(("--ro-bind-fd", str(sources[f"closure {path.name}"].fd), str(path)))
-        for name, fd in zip(("select-skills.py", "validate-skill-bundles.py"), scripts, strict=True):
+        for name, fd in zip(("select-skills.py", "validate-skill-bundles.py", "select-rules.py", "rule-projects.json"), scripts, strict=True):
             args.extend(("--ro-bind-data", str(fd), f"/scripts/{name}"))
         args.extend(("--tmpfs", "/tmp", "--proc", "/proc", "--dev", "/dev", "--chdir", "/",
                      "--clearenv", "--setenv", "HOME", "/tmp", "--setenv", "PYTHONDONTWRITEBYTECODE", "1",
-                     "--", config["runtime_python"], "-I", "-B", "/scripts/select-skills.py",
-                     "--vault-root", "/workspace", "--catalog"))
+                     "--", config["runtime_python"], "-I", "-B"))
         descriptors = (sources["public source"].fd, *scripts, *(sources[f"closure {path.name}"].fd for path in closure))
-        status, stdout, stderr = _run_bounded(args, environment, CATALOG_TIMEOUT, pass_fds=descriptors,
-                                              executable_fd=executable_fd, output_limit=CATALOG_LIMIT + 4096)
-        if status or len(stdout) > CATALOG_LIMIT:
-            detail = stderr.decode("utf-8", errors="replace")[:4096]
-            raise PreparationError(f"public skill catalog preparation failed ({status}): {detail}")
-        fd = os.open("skill-catalog.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600, dir_fd=state_fd)
-        with os.fdopen(fd, "wb") as output:
-            output.write(stdout)
-        return hashlib.sha256(stdout).hexdigest()
+        digests = []
+        for name, command in (
+            ("skill-catalog.json", ("/scripts/select-skills.py", "--vault-root", "/workspace", "--catalog")),
+            ("bundle-catalog.txt", ("/scripts/validate-skill-bundles.py", "--public-records", "/workspace")),
+            ("rule-catalog.json", ("/scripts/select-rules.py", "--vault-root", "/workspace", "--catalog", "--project-map", "/scripts/rule-projects.json")),
+        ):
+            for fd in scripts:
+                os.lseek(fd, 0, os.SEEK_SET)
+            status, stdout, stderr = _run_bounded(args + list(command), environment, CATALOG_TIMEOUT,
+                                                  pass_fds=descriptors, executable_fd=executable_fd,
+                                                  output_limit=CATALOG_LIMIT + 4096)
+            if status or len(stdout) > CATALOG_LIMIT:
+                detail = stderr.decode("utf-8", errors="replace")[:4096]
+                raise PreparationError(f"public skill catalog preparation failed ({status}): {detail}")
+            fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600, dir_fd=state_fd)
+            with os.fdopen(fd, "wb") as output:
+                output.write(stdout)
+            digests.append(hashlib.sha256(stdout).hexdigest())
+        return digests[0], digests[1], digests[2]
     finally:
         for fd in scripts:
             os.close(fd)
@@ -495,6 +543,13 @@ def _index(
     try:
         for name in ("home", "config", "cache"):
             os.mkdir(name, mode=0o700, dir_fd=state_fd)
+        config_fd = os.open("config", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW, dir_fd=state_fd)
+        try:
+            ignore_fd = os.open(".bmignore", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600, dir_fd=config_fd)
+            with os.fdopen(ignore_fd, "wb") as ignore:
+                ignore.write(INDEX_IGNORE)
+        finally:
+            os.close(config_fd)
         for command in (
             ("project", "add", "sot-public", "/workspace", "--default", "--no-wait", "--local"),
             ("project", "index", "sot-public"),
@@ -511,7 +566,9 @@ def _index(
                 detail = (stdout + stderr).decode("utf-8", errors="replace")[:4096]
                 raise PreparationError(f"Basic Memory index preparation failed ({status}): {detail}")
         helper._assert_captured_topology(sources, mountinfo)
-        catalog_sha256 = _prepare_skill_catalog(config, paths, helper, sources, closure, executable_fd, environment, state_fd)
+        catalog_sha256, bundle_catalog_sha256, rule_catalog_sha256 = _prepare_skill_catalog(
+            config, paths, helper, sources, closure, executable_fd, environment, state_fd
+        )
     finally:
         os.close(executable_fd)
 
@@ -538,6 +595,8 @@ def _index(
         "state_root": str(paths["state_root"]),
         "state_digest": state_digest,
         "skill_catalog_sha256": catalog_sha256,
+        "bundle_catalog_sha256": bundle_catalog_sha256,
+        "rule_catalog_sha256": rule_catalog_sha256,
     }
 
 

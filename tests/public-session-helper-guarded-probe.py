@@ -296,6 +296,15 @@ def create_public_snapshot(
         encoding="utf-8",
     )
     if include_skill:
+        rules = public / "rules"
+        rules.mkdir()
+        (rules / "synthetic.md").write_text(
+            "---\nid: rule-synthetic\ntype: rule\ntitle: Synthetic Rule\n"
+            "created: 2026-12-03\nmodified: 2026-12-03\nauthor: manual\nsource_tool: manual\n"
+            "visibility: public\nlifecycle: active\ntags: []\nversion: 1\n"
+            "scope: {projects: [source-of-truth], languages: [rust]}\n"
+            "summary: Synthetic scoped rule.\n---\n\nSynthetic rule body.\n", encoding="utf-8"
+        )
         skills = public / "skills"
         skills.mkdir()
         (skills / "synthetic.md").write_text(
@@ -304,6 +313,23 @@ def create_public_snapshot(
             "visibility: public\nlifecycle: active\nstatus: active\ndescription: Synthetic fixture skill.\n"
             "tools: []\nagents: [pi]\nsecrets: []\nversion: 1\ntags: []\n---\n\nSynthetic skill body.\n",
             encoding="utf-8",
+        )
+        bundle = skills / "synthetic-bundle"
+        (bundle / "references").mkdir(parents=True)
+        metadata = {
+            "id": "skill-synthetic-bundle", "type": "skill", "title": "Synthetic bundle",
+            "created": "2026-12-03", "modified": "2026-12-03", "author": "manual", "source_tool": "manual",
+            "visibility": "public", "lifecycle": "active", "tags": [], "version": 1,
+            "status": "active", "tools": [], "agents": ["pi"], "secrets": [],
+        }
+        sot = json.dumps(metadata, separators=(",", ":"))
+        (bundle / "SKILL.md").write_text(
+            "---\nname: synthetic-bundle\ndescription: Synthetic bundle for public delivery.\n"
+            f"metadata:\n  sot: '{sot}'\n---\n\nRead the synthetic reference.\n",
+            encoding="utf-8",
+        )
+        (bundle / "references/guide.md").write_text(
+            "---\n- opaque resource, not note metadata\n---\n\nSynthetic sidecar content.\n", encoding="utf-8"
         )
     run_checked([str(git), "-C", str(repository), "init", "--quiet"], timeout=20)
     run_checked([str(git), "-C", str(repository), "add", "library"], timeout=20)
@@ -346,6 +372,7 @@ def verify_public_snapshot(
     manifest: Path,
     *,
     write_manifest: bool,
+    prepared_project: str = "sot-fixtures",
 ) -> bytes:
     args = [
         str(python),
@@ -356,6 +383,8 @@ def verify_public_snapshot(
         str(source_root),
         str(mirror_root),
         "--prepared-shape",
+        "--prepared-project",
+        prepared_project,
     ]
     args.extend(
         ("--manifest-out", str(manifest))

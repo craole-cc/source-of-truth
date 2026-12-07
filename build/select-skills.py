@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import importlib.util
 import json
 import math
@@ -153,12 +154,15 @@ def metadata_string(value: str) -> str:
     return value
 
 
-def fields(path: Path) -> tuple[dict[str, str], dict[str, list[str]], dict[str, str]]:
+def fields(path: Path, captured: bytes | None = None) -> tuple[dict[str, str], dict[str, list[str]], dict[str, str]]:
     if path.is_symlink():
         raise SkillError(f"refusing to read a symlinked skill entry: {path}")
     try:
-        with path.open("rb") as source_file:
-            raw = source_file.read(MAX_FRONTMATTER_BYTES)
+        if captured is None:
+            with path.open("rb") as source_file:
+                raw = source_file.read(MAX_FRONTMATTER_BYTES)
+        else:
+            raw = captured[:MAX_FRONTMATTER_BYTES]
     except (OSError, UnicodeError) as error:
         raise SkillError(f"cannot read skill entry: {error}") from error
     if not (raw.startswith(b"---\n") or raw.startswith(b"---\r\n")):
@@ -494,9 +498,18 @@ def select_skills(
     results: list[dict[str, str]] = []
     id_counts: dict[str, int] = {}
     for path in sorted(paths):
-        metadata, lists, raw_values = fields(path)
+        raw = None
+        if catalog:
+            with path.open("rb") as source_file:
+                raw = source_file.read(2_000_001)
+            if len(raw) > 2_000_000:
+                raise SkillError("public skill exceeds the source byte limit")
+        metadata, lists, raw_values = fields(path, raw)
         selected = validate_active_skill(path, metadata, lists, raw_values, vault)
         if selected is None:
+            if catalog:
+                results.append({"path": path.relative_to(vault).as_posix(), "active": False,
+                                "source_bytes": base64.b64encode(raw).decode("ascii")})
             continue
         id_counts[selected["id"]] = id_counts.get(selected["id"], 0) + 1
         if skill_id is not None and selected["id"] != skill_id:
@@ -505,6 +518,9 @@ def select_skills(
             continue
         if include_record:
             selected["source_record"] = source_record(metadata, lists, raw_values)
+        if catalog:
+            selected["active"] = True
+            selected["source_bytes"] = base64.b64encode(raw).decode("ascii")
         results.append(selected)
         if not catalog and len(results) > MAX_RESULTS:
             raise SkillError("more than 50 active public skills match; no partial list was returned")

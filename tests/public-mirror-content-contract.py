@@ -212,6 +212,12 @@ class ComparisonTests(unittest.TestCase):
         for path in ("public/a b.md", "public/a--b.md", "public/A.md"):
             with self.subTest(path=path), self.assertRaises(CONTRACT.ContractError):
                 CONTRACT.expected_permalink(path)
+        self.assertEqual(
+            CONTRACT.expected_permalink("public/skills/sample-bundle/SKILL.md", "sot-public"),
+            "sot-public/public/skills/sample-bundle/skill",
+        )
+        with self.assertRaises(CONTRACT.ContractError):
+            CONTRACT.expected_permalink("public/other/SKILL.md", "sot-public")
 
 
 class SampleVaultTests(unittest.TestCase):

@@ -52,6 +52,18 @@ def write_skill(
 
 
 class SkillSelectionTests(unittest.TestCase):
+    def test_catalog_captures_inactive_source_without_selecting_it(self) -> None:
+        import base64
+
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            entry = write_skill(vault, "public", "draft", status="draft")
+            records = json.loads(SELECT_SKILLS.catalog_bytes(vault))
+            self.assertEqual(len(records), 1)
+            self.assertFalse(records[0]["active"])
+            self.assertEqual(base64.b64decode(records[0]["source_bytes"]), entry.read_bytes())
+            self.assertEqual(SELECT_SKILLS.select_skills(vault), [])
+
     def test_catalog_is_complete_over_listing_limit_and_validates_all_entries(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             vault = Path(directory)

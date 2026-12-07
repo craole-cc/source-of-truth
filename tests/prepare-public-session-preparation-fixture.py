@@ -85,6 +85,7 @@ def refresh_inputs(
         mirror,
         manifest,
         write_manifest=True,
+        prepared_project="sot-public",
     )
     return {
         **first,
@@ -187,6 +188,7 @@ def prepare(base: Path, output: Path, *, include_refresh: bool) -> None:
         mirror,
         manifest,
         write_manifest=True,
+        prepared_project="sot-public",
     )
     closure = config_dir / "store-paths"
     status, stdout, stderr = PROBE.run_bounded(

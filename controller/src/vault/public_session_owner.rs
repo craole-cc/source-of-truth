@@ -781,7 +781,7 @@ mod tests {
     let config = base.join("config.json");
     write(
       &helper,
-      "import json, os, sys\nfor line in sys.stdin:\n r=json.loads(line)\n if 'id' not in r: continue\n m=r.get('method')\n result={'protocolVersion':'2024-11-05','capabilities':{},'serverInfo':{'name':'fixture','version':'1'}} if m=='initialize' else {'tools':[{'name':'bm_search'},{'name':'bm_read'}]} if m=='tools/list' else {}\n print(json.dumps({'jsonrpc':'2.0','id':r['id'],'result':result}), flush=True)\nos.write(2, b'teardown marker\\n')\n",
+      "import json, os, sys, time\nfor line in sys.stdin:\n r=json.loads(line)\n if 'id' not in r: continue\n m=r.get('method')\n result={'protocolVersion':'2024-11-05','capabilities':{},'serverInfo':{'name':'fixture','version':'1'}} if m=='initialize' else {'tools':[{'name':'bm_search'},{'name':'bm_read'}]} if m=='tools/list' else {}\n print(json.dumps({'jsonrpc':'2.0','id':r['id'],'result':result}), flush=True)\ntime.sleep(3)\nos.write(2, b'teardown marker\\n')\n",
     )
     .expect("write MCP helper");
     set_permissions(&helper, Permissions::from_mode(0o700)).expect("make helper executable");

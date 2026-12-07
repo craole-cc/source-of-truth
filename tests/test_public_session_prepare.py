@@ -47,7 +47,7 @@ class PreparationPrimitiveTests(unittest.TestCase):
                 for descriptor in kwargs["pass_fds"][1:]:
                     seals = fcntl.fcntl(descriptor, fcntl.F_GET_SEALS)
                     self.assertTrue(seals & fcntl.F_SEAL_WRITE)
-                return 0, b"[]\n", b""
+                return 0, (b"" if "--public-records" in argv else b"[]\n"), b""
 
             try:
                 with patch.object(PREPARE, "_run_bounded", side_effect=fake_run):
@@ -57,6 +57,8 @@ class PreparationPrimitiveTests(unittest.TestCase):
                         helper, {"public source": SimpleNamespace(fd=source_fd)}, (), 123, {}, state_fd,
                     )
                 self.assertEqual((state / "skill-catalog.json").read_bytes(), b"[]\n")
+                self.assertEqual((state / "bundle-catalog.txt").read_bytes(), b"")
+                self.assertEqual((state / "rule-catalog.json").read_bytes(), b"[]\n")
                 self.assertNotIn(str(SCRIPT.parents[1]), seen)
                 self.assertIn("/workspace", seen)
                 self.assertIn("--catalog", seen)
@@ -117,8 +119,10 @@ class PreparationPrimitiveTests(unittest.TestCase):
             try:
                 for _ in range(300):
                     if ready.exists():
-                        child_fd = os.pidfd_open(int(ready.read_text(encoding="ascii")))
-                        break
+                        value = ready.read_text(encoding="ascii")
+                        if value.isdecimal():
+                            child_fd = os.pidfd_open(int(value))
+                            break
                     if owner.poll() is not None:
                         self.fail("supervisor exited before the child reported readiness")
                     time.sleep(0.01)
@@ -164,8 +168,10 @@ class PreparationPrimitiveTests(unittest.TestCase):
             try:
                 for _ in range(300):
                     if ready.exists():
-                        child_fd = os.pidfd_open(int(ready.read_text(encoding="ascii")))
-                        break
+                        value = ready.read_text(encoding="ascii")
+                        if value.isdecimal():
+                            child_fd = os.pidfd_open(int(value))
+                            break
                     if owner.poll() is not None:
                         self.fail("supervisor exited before the child reported readiness")
                     time.sleep(0.01)

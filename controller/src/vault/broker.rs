@@ -93,6 +93,8 @@ struct PublicSessionSlot {
   retiring: bool,
   state_lock: Option<Arc<File>>,
   skill_catalog: Option<Arc<Vec<Value>>>,
+  bundle_catalog: Option<Arc<String>>,
+  rule_catalog: Option<Arc<Vec<Value>>>,
 }
 
 enum PublicSessionProcess {
@@ -110,6 +112,8 @@ impl PublicSessionSlot {
       retiring: false,
       state_lock: None,
       skill_catalog: None,
+      bundle_catalog: None,
+      rule_catalog: None,
     }
   }
 
@@ -357,6 +361,8 @@ impl BrokerAccess {
     let slot = Arc::clone(&active.session);
     let (commit, epoch) = (config.commit().to_owned(), active.epoch);
     let skill_catalog = config.skill_catalog();
+    let bundle_catalog = config.bundle_catalog();
+    let rule_catalog = config.rule_catalog();
     {
       let mut slot = slot
         .try_lock()
@@ -414,6 +420,8 @@ impl BrokerAccess {
             slot.cleanup_pending = !generation_matches;
             if generation_matches {
               slot.skill_catalog = Some(skill_catalog);
+              slot.bundle_catalog = Some(bundle_catalog);
+              slot.rule_catalog = Some(rule_catalog);
               Ok(())
             } else {
               Err("public MCP generation changed during client startup".into())
@@ -655,9 +663,6 @@ fn finalize_public_session_cleanup(
 
 fn public_only_route_denial(method: &str, request: &Value) -> Option<&'static str> {
   match method {
-    "skills/list" | "skills/get" | "resources/list" | "resources/read" => {
-      Some("public skill and resource routes remain unavailable until their selector and runtime are bound")
-    }
     "tools/call"
       if request.pointer("/params/name").and_then(Value::as_str) == Some("bm_read")
         && request
@@ -1777,6 +1782,120 @@ async fn dispatch_with_snapshot_context(
       return request_id.map(|id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"request snapshot does not match the bound public generation"}}));
     }
     let tool_name = request.pointer("/params/name").and_then(Value::as_str);
+    let protocol_method = matches!(
+      method,
+      "skills/list" | "skills/get" | "resources/list" | "resources/read"
+    );
+    if protocol_method {
+      let params = request.get("params").cloned().unwrap_or_else(|| json!({}));
+      let requested_uri = params.get("uri").and_then(Value::as_str).map(str::to_owned);
+      let valid = match method {
+        "skills/list" | "resources/list" => params.as_object().is_some_and(serde_json::Map::is_empty),
+        _ => {
+          params.as_object().is_some_and(|object| object.len() == 1)
+            && requested_uri
+              .as_ref()
+              .is_some_and(|uri| !uri.is_empty() && uri.len() <= 4096)
+        }
+      };
+      if !valid {
+        return request_id.map(
+          |id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,"message":"invalid skill protocol parameters"}}),
+        );
+      }
+      let catalogs = generation.session.try_lock().ok().and_then(|slot| {
+        (slot.validate(&bound_snapshot.commit, generation.epoch).is_ok()
+          && matches!(slot.client.as_ref(), Some(PublicSessionProcess::Ready(client)) if client.is_usable()))
+        .then(|| Some((slot.skill_catalog.clone()?, slot.bundle_catalog.clone()?)))
+        .flatten()
+      });
+      let Some((catalog, bundles)) = catalogs else {
+        return request_id.map(|id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"bound public skill catalogs are unavailable"}}));
+      };
+      let expected_commit = bound_snapshot.commit.clone();
+      let expected_epoch = generation.epoch;
+      let source_root = bound_snapshot.source_root.clone();
+      let archive = generation.archive.clone();
+      let method = method.to_owned();
+      drop(generation);
+      let deadline = Instant::now() + PUBLIC_MCP_REQUEST_TIMEOUT;
+      let result = await_public_deadline(deadline, "public skill protocol", async {
+        let commit = expected_commit.clone();
+        let generated = tokio::task::spawn_blocking(move || {
+          super::skills::public_protocol_result(
+            &source_root,
+            &catalog,
+            &bundles,
+            &commit,
+            &method,
+            requested_uri.as_deref(),
+          )
+        })
+        .await
+        .map_err(|_| "public skill manifest worker failed".to_owned())??;
+        archive
+          .verify_public_entries_with_prefixes(&generated.1, &generated.2)
+          .await
+          .map_err(|_| "public skill source verification failed".to_owned())?;
+        Ok::<Value, String>(generated.0)
+      })
+      .await
+      .and_then(|value| value);
+      let current = generation_cell.lock().await;
+      if !current.accepting || current.epoch != expected_epoch || current.archive.commit() != expected_commit {
+        return request_id.map(|id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"public generation changed during request"}}));
+      }
+      return request_id.map(|id| match result {
+        Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
+        Err(message) if message.starts_with("stale snapshot:") => json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"stale snapshot: select the current skill again"}}),
+        Err(_) => json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"public skill resources could not be verified"}}),
+      });
+    }
+    if method == "tools/call" && tool_name == Some("sot_rules_select") {
+      let catalog = generation.session.try_lock().ok().and_then(|slot| {
+        (slot.validate(&bound_snapshot.commit, generation.epoch).is_ok()
+          && matches!(slot.client.as_ref(), Some(PublicSessionProcess::Ready(client)) if client.is_usable()))
+        .then(|| slot.rule_catalog.clone())
+        .flatten()
+      });
+      let Some(catalog) = catalog else {
+        return request_id.map(|id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"bound public rule catalog is unavailable"}}));
+      };
+      let arguments = request
+        .pointer("/params/arguments")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+      let expected_commit = bound_snapshot.commit.clone();
+      let expected_epoch = generation.epoch;
+      let archive = generation.archive.clone();
+      drop(generation);
+      let result = await_public_deadline(
+        Instant::now() + PUBLIC_MCP_REQUEST_TIMEOUT,
+        "public rule selection",
+        async {
+          let commit = expected_commit.clone();
+          let (result, sources) =
+            tokio::task::spawn_blocking(move || super::rules::select_catalog(&catalog, &arguments, &commit))
+              .await
+              .map_err(|_| "public rule selection worker failed".to_owned())??;
+          archive
+            .verify_public_entries_with_prefixes(&sources, &["rules/".to_owned()])
+            .await
+            .map_err(|_| "public rule sources could not be verified".to_owned())?;
+          Ok::<Value, String>(result)
+        },
+      )
+      .await
+      .and_then(|value| value);
+      let current = generation_cell.lock().await;
+      if !current.accepting || current.epoch != expected_epoch || current.archive.commit() != expected_commit {
+        return request_id.map(|id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"public generation changed during request"}}));
+      }
+      return request_id.map(|id| match result {
+        Ok(result) => bounded_rule_selection_response(&id, &result),
+        Err(_) => json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"public rule summaries could not be verified"}}),
+      });
+    }
     let is_selection = method == "tools/call" && tool_name == Some("sot_skills_select");
     let exact_skill_path = (method == "tools/call" && tool_name == Some("bm_read"))
       .then(|| request.pointer("/params/arguments"))
@@ -1923,7 +2042,7 @@ async fn dispatch_with_authorized_scope(
   let result = match method {
     "initialize" if access.policy == BrokerPolicy::PublicOnly => Ok(json!({
       "protocolVersion":"2024-11-05",
-      "capabilities":{"tools":{"listChanged":false}},
+      "capabilities":{"tools":{"listChanged":false},"resources":{"listChanged":false},"extensions":{"io.modelcontextprotocol/skills":{}}},
       "serverInfo":{"name":"source-of-truth-vault","version":"0.1.0"}
     })),
     "initialize" => Ok(json!({
@@ -1954,6 +2073,24 @@ async fn dispatch_with_authorized_scope(
       {
         if let Some(search) = owner_tool_list().as_array().and_then(|tools| tools.first()).cloned() {
           tools.as_array_mut().expect("public tool list is an array").push(search);
+        }
+        let has_rule_catalog = public_session
+          .as_ref()
+          .is_some_and(|slot| slot.try_lock().is_ok_and(|slot| slot.rule_catalog.is_some()));
+        if has_rule_catalog
+          && let Some(selection) = owner_tool_list()
+            .as_array()
+            .and_then(|tools| {
+              tools
+                .iter()
+                .find(|tool| tool.get("name").and_then(Value::as_str) == Some("sot_rules_select"))
+            })
+            .cloned()
+        {
+          tools
+            .as_array_mut()
+            .expect("public tool list is an array")
+            .push(selection);
         }
         let has_catalog = public_session
           .as_ref()
@@ -3791,6 +3928,42 @@ for line in sys.stdin:
   }
 
   #[tokio::test]
+  async fn verified_public_generation_checks_batched_captured_bytes() {
+    let fixture = verified_public_fixture();
+    generate_fixture_manifest(&fixture).await;
+    let verified = construct_verified_public_generation(&fixture.inputs, &fixture.runtime)
+      .await
+      .expect("construct public generation");
+    let entry = ("skills/check-email.md".to_owned(), fixture.public_source.clone());
+    verified
+      .archive
+      .verify_public_entries(&[entry.clone()])
+      .await
+      .expect("valid public batch");
+    assert!(
+      verified
+        .archive
+        .verify_public_entries(&[(entry.0.clone(), b"changed".to_vec())])
+        .await
+        .is_err()
+    );
+    assert!(
+      verified
+        .archive
+        .verify_public_entries(&[entry.clone(), entry])
+        .await
+        .is_err()
+    );
+    assert!(
+      verified
+        .archive
+        .verify_public_entries(&[("../private.md".into(), Vec::new())])
+        .await
+        .is_err()
+    );
+  }
+
+  #[tokio::test]
   async fn verified_public_generation_binds_git_manifest_and_a_dedicated_session() {
     let fixture = verified_public_fixture();
     generate_fixture_manifest(&fixture).await;
@@ -4393,17 +4566,14 @@ for line in sys.stdin:
     .expect("no-ID notifications are ignored without waiting for verifier lock");
     assert!(notification.is_none());
     for request in [
-      json!({"jsonrpc":"2.0","id":21,"method":"skills/list","params":{}}),
-      json!({"jsonrpc":"2.0","id":22,"method":"skills/get","params":{"uri":"skill://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/example/SKILL.md"}}),
-      json!({"jsonrpc":"2.0","id":23,"method":"resources/list","params":{}}),
-      json!({"jsonrpc":"2.0","id":24,"method":"resources/read","params":{"uri":"skill://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/example/SKILL.md"}}),
+      json!({"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"private/secret.md","exact_source":true}}}),
     ] {
       let response = tokio::time::timeout(
         Duration::from_millis(100),
         dispatch_with_snapshot_context(request, access.clone(), verified.snapshot.clone(), None, None, None),
       )
       .await
-      .expect("unrouted public selector requests fail before waiting for generation lock")
+      .expect("out-of-scope exact reads fail before waiting for the generation lock")
       .expect("request-specific denial response");
       assert!(response.pointer("/error/message").is_some());
     }
@@ -4497,11 +4667,11 @@ for line in sys.stdin:
     .await
     .expect("PublicOnly initialization response");
     assert!(initialized.pointer("/result/capabilities/tools").is_some());
-    assert!(initialized.pointer("/result/capabilities/resources").is_none());
+    assert!(initialized.pointer("/result/capabilities/resources").is_some());
     assert!(
       initialized
         .pointer("/result/capabilities/extensions/io.modelcontextprotocol~1skills")
-        .is_none()
+        .is_some()
     );
 
     let search = dispatch_with_snapshot_context(
@@ -4584,8 +4754,8 @@ for line in sys.stdin:
       skill_detail
         .pointer("/error/message")
         .and_then(Value::as_str)
-        .is_some_and(|message| message.contains("selector and runtime are bound")),
-      "legacy detail should be rejected with its provenance reason: {skill_detail}"
+        .is_some_and(|message| message.contains("catalogs are unavailable")),
+      "legacy detail requires installed catalogs: {skill_detail}"
     );
     let resource_uri = format!("skill://{}/check-email/SKILL.md", fixture.inputs.commit);
     let resource = dispatch_with_snapshot_context(
@@ -4602,7 +4772,7 @@ for line in sys.stdin:
       resource
         .pointer("/error/message")
         .and_then(Value::as_str)
-        .is_some_and(|message| message.contains("selector and runtime are bound"))
+        .is_some_and(|message| message.contains("catalogs are unavailable"))
     );
 
     let marker = fixture

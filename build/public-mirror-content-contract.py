@@ -212,6 +212,8 @@ def expected_permalink(relative_path: str, project: str = "sot-fixtures") -> str
         fail(f"Markdown path is outside permalink grammar: {relative_path}")
     stem = relative_path[:-3]
     components = stem.split("/")
+    if len(components) == 4 and components[:2] == ["public", "skills"] and components[-1] == "SKILL":
+        components[-1] = "skill"
     if len(components) > 1 and components[1] == "_templates":
         components[1] = "templates"
     if any(not PATH_COMPONENT.fullmatch(component) for component in components):

@@ -1,27 +1,69 @@
 #!/usr/bin/env python3
-"""Run bounded, isolated Pi and Hermes trials against a synthetic public broker."""
+"""Run bounded, isolated Pi and Codex trials against a synthetic public broker."""
 
 from __future__ import annotations
 
 import json
+import hashlib
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-PI = os.environ.get("SOT_PHASE5_PI", "/nix/store/pl6rglmlibsf9dsfzaj4r50418ljimy8-pi-1.6.0/bin/pi")
-HERMES = os.environ.get(
-    "SOT_PHASE5_HERMES",
-    "/nix/store/aw6hnzppf89rjfbxbkhxcsx24rrxw9kx-hermes-agent-0.23.0+unstable.83b889e7d45edebd7470ea4847a4edacef946a7b/bin/hermes",
-)
+PI = os.environ.get("SOT_PHASE5_PI", shutil.which("pi") or "pi")
+CODEX = os.environ.get("SOT_PHASE5_CODEX", shutil.which("codex") or "codex")
 TIMEOUT = 180
+
+
+def inspect_messages(messages: list[tuple[str, dict]], commit: str) -> tuple[bool, bool, int]:
+    """Verify correlated broker responses, not claims made in the model's answer."""
+    requests = {message.get("id"): (index, message) for index, (direction, message) in enumerate(messages)
+                if direction == "request" and "id" in message}
+    selected_at = None
+    retrieved_at = None
+    for index, (direction, response) in enumerate(messages):
+        if direction != "response" or response.get("id") not in requests or "error" in response:
+            continue
+        request_at, request = requests[response["id"]]
+        result = response.get("result")
+        if request_at >= index or request.get("method") != "tools/call" or not isinstance(result, dict):
+            continue
+        if result.get("isError", False) is not False:
+            continue
+        params = request.get("params", {})
+        if not isinstance(params, dict):
+            continue
+        arguments = params.get("arguments", {})
+        structured = result.get("structuredContent", {})
+        if not all(isinstance(value, dict) for value in (params, arguments, structured)):
+            continue
+        if params.get("name") == "sot_skills_select" and arguments == {"id": "skill-synthetic"}:
+            skills = structured.get("skills")
+            if (structured.get("snapshot_commit") == commit and isinstance(skills, list)
+                    and len(skills) == 1 and isinstance(skills[0], dict)
+                    and skills[0].get("id") == "skill-synthetic"
+                    and skills[0].get("path") == "public/skills/synthetic.md"):
+                selected_at = index
+        if (params.get("name") == "bm_read" and arguments.get("identifier") == "public/skills/synthetic.md"
+                and arguments.get("exact_source") is True and arguments.get("expected_snapshot_commit") == commit):
+            content = result.get("content")
+            if (isinstance(content, list) and len(content) == 1 and isinstance(content[0], dict)
+                    and content[0].get("type") == "text" and isinstance(content[0].get("text"), str)):
+                body = content[0]["text"]
+                if (structured.get("snapshot_commit") == commit and "Synthetic skill body." in body
+                        and structured.get("source_sha256") == hashlib.sha256(body.encode()).hexdigest()):
+                    retrieved_at = request_at
+    return selected_at is not None, (selected_at is not None and retrieved_at is not None
+                                     and selected_at < retrieved_at), len(requests)
 
 
 def trial(root: Path, client: str, launcher: str, commit: str) -> dict[str, object]:
     home = root / client
     home.mkdir(mode=0o700)
     trace = home / "trace.jsonl"
+    diagnostic = home / "stderr.txt"
     proxy = home / "broker-proxy.py"
     proxy.write_text(
         "#!/run/current-system/sw/bin/python3\n"
@@ -50,8 +92,8 @@ def trial(root: Path, client: str, launcher: str, commit: str) -> dict[str, obje
     }
     prompt = (
         "Use only the Source of Truth MCP tools. Call sot_skills_select with id skill-synthetic. "
-        "Then call bm_read with identifier public/skills/synthetic.md, exact_source true, and "
-        f"expected_snapshot_commit {commit}. Report the synthetic skill body. "
+        "Then call bm_read with the identifier path and snapshot_commit returned by that selection, "
+        "using exact_source true and expected_snapshot_commit. Report the synthetic skill body. "
         "Do not discover or read local files."
     )
     if client == "pi":
@@ -68,18 +110,20 @@ def trial(root: Path, client: str, launcher: str, commit: str) -> dict[str, obje
         command = [PI, "--provider", "ollama", "--model", "qwen3:4b-instruct", "--no-session",
                    "--no-builtin-tools", "--no-skills", "--no-context-files", "--mode", "json", "-p", prompt]
     else:
-        hermes_home = home / "hermes"
-        hermes_home.mkdir()
-        (hermes_home / "config.yaml").write_text(json.dumps({
-            "model": {"default": "qwen3:4b-instruct", "provider": "custom", "base_url": "http://127.0.0.1:11434/v1"},
-            "mcp_servers": {"sot-fixture": {"command": str(proxy), "args": []}},
-        }), encoding="utf-8")
-        env["HERMES_HOME"] = str(hermes_home)
-        command = [HERMES, "--toolsets", "skills", "--ignore-rules", "--oneshot", prompt]
+        codex_home = home / "codex"
+        codex_home.mkdir()
+        (codex_home / "config.toml").write_text(
+            f'[mcp_servers.sot-fixture]\ncommand = {json.dumps(str(proxy))}\nargs = []\n',
+            encoding="utf-8",
+        )
+        env["CODEX_HOME"] = str(codex_home)
+        command = [CODEX, "exec", "--oss", "--local-provider", "ollama", "--model", "qwen3:4b-instruct",
+                   "--sandbox", "read-only", "--ephemeral", "--skip-git-repo-check", "--json", prompt]
     try:
         # Stay in the Rust harness's owned group so cancellation also stops the proxy.
-        process = subprocess.Popen(command, cwd=home, env=env, stdin=subprocess.DEVNULL,
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with diagnostic.open("wb") as stderr:
+            process = subprocess.Popen(command, cwd=home, env=env, stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.DEVNULL, stderr=stderr)
     except OSError as error:
         return {"client": client, "error": str(error), "retrieved": False}
     try:
@@ -97,25 +141,10 @@ def trial(root: Path, client: str, launcher: str, commit: str) -> dict[str, obje
                 messages.append((item["direction"], json.loads(item["line"])))
             except (ValueError, KeyError, TypeError):
                 continue
-    requests = {message.get("id"): message for direction, message in messages if direction == "request" and "id" in message}
-    responses = {message.get("id"): message for direction, message in messages if direction == "response" and "id" in message}
-    selected = False
-    retrieved = False
-    for request_id, request in requests.items():
-        params = request.get("params", {})
-        response = responses.get(request_id, {})
-        if request.get("method") != "tools/call" or "error" in response:
-            continue
-        arguments = params.get("arguments", {})
-        if (params.get("name") == "sot_skills_select" and arguments.get("id") == "skill-synthetic"
-                and "skill-synthetic" in json.dumps(response) and commit in json.dumps(response)):
-            selected = True
-        if (params.get("name") == "bm_read" and arguments.get("identifier") == "public/skills/synthetic.md"
-                and arguments.get("exact_source") is True and arguments.get("expected_snapshot_commit") == commit
-                and "Synthetic skill body." in json.dumps(response)):
-            retrieved = True
+    selected, retrieved, request_count = inspect_messages(messages, commit)
     return {"client": client, "exit_status": status, "timed_out": timed_out,
-            "selected": selected, "retrieved": retrieved, "mcp_requests": len(requests)}
+            "selected": selected, "retrieved": retrieved, "mcp_requests": request_count,
+            "diagnostic": diagnostic.read_text(encoding="utf-8", errors="replace")[-2048:] if status else ""}
 
 
 def main() -> int:
@@ -123,9 +152,12 @@ def main() -> int:
         raise ValueError("expected an absolute synthetic broker launcher and its commit")
     with tempfile.TemporaryDirectory(prefix="sot-phase5-client-trials-") as temporary:
         root = Path(temporary)
-        for client in ("pi", "hermes"):
-            print(json.dumps(trial(root, client, sys.argv[1], sys.argv[2])), flush=True)
-    return 0
+        succeeded = True
+        for client in ("pi", "codex"):
+            result = trial(root, client, sys.argv[1], sys.argv[2])
+            print(json.dumps(result), flush=True)
+            succeeded = succeeded and result.get("selected") is True and result.get("retrieved") is True
+    return 0 if succeeded else 1
 
 
 if __name__ == "__main__":

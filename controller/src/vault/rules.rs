@@ -99,6 +99,148 @@ pub(super) fn select_summaries(
   format_summaries(&selector_stdout, snapshot_commit)
 }
 
+/// Selects from the immutable metadata captured by the isolated preparation helper.
+pub(super) fn select_catalog(
+  catalog: &[Value],
+  arguments: &Value,
+  commit: &str,
+) -> StdResult<(Value, Vec<(String, Vec<u8>)>), String> {
+  let object = arguments
+    .as_object()
+    .ok_or_else(|| "rule selection arguments must be an object".to_owned())?;
+  if object
+    .keys()
+    .any(|key| !matches!(key.as_str(), "project" | "language" | "path" | "task"))
+  {
+    return Err("rule selection has unsupported arguments".into());
+  }
+  let project = required_string(arguments, "project", 128)?;
+  if !is_project_slug(project) {
+    return Err("project must be a lowercase hyphen-separated slug".into());
+  }
+  let language = optional_string(arguments, "language", 64)?;
+  let path = optional_string(arguments, "path", MAX_PATH_BYTES)?;
+  let task = optional_string(arguments, "task", 128)?;
+  if path.is_some_and(|value| !is_safe_relative_path(value)) {
+    return Err("path must be a project-relative POSIX path".into());
+  }
+  let mut rules = Vec::new();
+  let mut sources = Vec::new();
+  let mut budget = 2_000_000_usize;
+  for entry in catalog {
+    let source_path = entry.get("path").and_then(Value::as_str).ok_or("invalid rule path")?;
+    if !source_path.starts_with("public/rules/") || !is_safe_relative_path(source_path) {
+      return Err("invalid public rule path".into());
+    }
+    let source = entry
+      .get("source")
+      .and_then(Value::as_str)
+      .ok_or("missing rule source")?;
+    let source = BASE64_STANDARD
+      .decode(source)
+      .map_err(|_| "invalid rule source encoding")?;
+    sources.push((source_path.trim_start_matches("public/").to_owned(), source));
+    let active = entry
+      .get("active")
+      .and_then(Value::as_bool)
+      .ok_or("invalid rule status")?;
+    if !active {
+      continue;
+    }
+    let scope = entry
+      .get("scope")
+      .and_then(Value::as_object)
+      .ok_or("invalid rule catalog scope")?;
+    if let Some(mapped) = entry.get("mapped_project").filter(|value| !value.is_null()) {
+      if mapped.as_str().ok_or("invalid mapped project")? != project {
+        continue;
+      }
+    }
+    if let Some(projects) = scope.get("projects") {
+      let projects = projects.as_array().ok_or("invalid rule catalog projects")?;
+      if !projects.iter().any(|value| value.as_str() == Some(project)) {
+        continue;
+      }
+    }
+    let mut matches = true;
+    for (key, actual) in [("languages", language), ("paths", path), ("tasks", task)] {
+      if let Some(patterns) = scope.get(key) {
+        let patterns = patterns.as_array().ok_or("invalid rule catalog patterns")?;
+        let Some(actual) = actual else {
+          matches = false;
+          break;
+        };
+        let mut matched = false;
+        for pattern in patterns {
+          if glob_matches(actual, pattern.as_str().ok_or("invalid rule pattern")?, &mut budget)? {
+            matched = true;
+            break;
+          }
+        }
+        if !matched {
+          matches = false;
+          break;
+        }
+      }
+    }
+    if matches {
+      let id = entry.get("id").and_then(Value::as_str).ok_or("invalid rule ID")?;
+      let path = entry.get("path").and_then(Value::as_str).ok_or("invalid rule path")?;
+      let summary = entry
+        .get("summary")
+        .and_then(Value::as_str)
+        .ok_or("invalid rule summary")?;
+      if !path.starts_with("public/rules/") || !is_safe_relative_path(path) {
+        return Err("invalid public rule path".into());
+      }
+      rules.push(json!({"id":id,"path":path,"summary":summary}));
+      if rules.len() > MAX_RULE_RESULTS {
+        return Err("more than 50 rules match; narrow the project, language, path, or task scope".into());
+      }
+    }
+  }
+  let bytes = serde_json::to_vec(&rules).map_err(|_| "could not encode rule summaries")?;
+  Ok((format_summaries(&bytes, commit)?, sources))
+}
+
+fn glob_matches(value: &str, pattern: &str, budget: &mut usize) -> StdResult<bool, String> {
+  let text = value.chars().collect::<Vec<_>>();
+  let pattern = pattern.chars().collect::<Vec<_>>();
+  if pattern.len() > MAX_PATH_BYTES {
+    return Err("rule scope pattern exceeds its length limit".into());
+  }
+  let cost = (text.len() + 1).saturating_mul(pattern.len() + 1);
+  *budget = budget
+    .checked_sub(cost)
+    .ok_or("rule selection exceeds its matching budget")?;
+  let mut rows = vec![vec![false; text.len() + 1]; pattern.len() + 1];
+  rows[pattern.len()][text.len()] = true;
+  for i in (0..pattern.len()).rev() {
+    let mut slash_match = false;
+    for j in (0..=text.len()).rev() {
+      rows[i][j] = if pattern[i] == '*' {
+        if pattern.get(i + 1) == Some(&'*') {
+          if pattern.get(i + 2) == Some(&'/') {
+            if j < text.len() && text[j] == '/' && rows[i + 3][j + 1] {
+              slash_match = true;
+            }
+            rows[i + 3][j] || slash_match
+          } else {
+            rows[i + 2][j] || (j < text.len() && rows[i][j + 1])
+          }
+        } else {
+          rows[i + 1][j] || (j < text.len() && text[j] != '/' && rows[i][j + 1])
+        }
+      } else if pattern[i] == '?' {
+        j < text.len() && text[j] != '/' && rows[i + 1][j + 1]
+      } else {
+        j < text.len() && text[j] == pattern[i] && rows[i + 1][j + 1]
+      };
+    }
+  }
+  Ok(rows[0][0])
+}
+
 fn format_summaries(selector_stdout: &[u8], snapshot_commit: &str) -> StdResult<Value, String> {
   let rules: Vec<Value> =
     serde_json::from_slice(selector_stdout).map_err(|_| "rule selection returned an invalid result".to_owned())?;
@@ -186,6 +328,72 @@ fn is_safe_relative_path(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn catalog_scope_matches_python_selector_patterns() {
+    for (path, pattern, expected) in [
+      ("src/main.rs", "src/**/*.rs", true),
+      ("src/nested/main.rs", "src/**/*.rs", true),
+      ("src/nested/main.rs", "src/*.rs", false),
+      ("src/abc.rs", "src/???.rs", true),
+      ("src/a/b.rs", "src/???.rs", false),
+      ("ab", "**/b", false),
+      ("a/b", "**/b", true),
+      ("b", "**/b", true),
+      ("rust", "r*", true),
+    ] {
+      assert_eq!(
+        glob_matches(path, pattern, &mut 2_000_000).expect("match scope"),
+        expected,
+        "{path} {pattern}"
+      );
+    }
+    let catalog = vec![
+      json!({"id":"rule-one","path":"public/rules/one.md","summary":"One", "source":"", "active":true,
+        "scope":{"projects":["source-of-truth"],"languages":["rust"],"paths":["src/**/*.rs"]},"mapped_project":null}),
+      json!({"id":"rule-one","path":"public/rules/two.md","summary":"Two", "source":"", "active":true,
+        "scope":{"languages":["rust"]},"mapped_project":"other"}),
+      json!({"path":"public/rules/inactive.md","source":"", "active":false}),
+    ];
+    let (selected, sources) = select_catalog(
+      &catalog,
+      &json!({"project":"source-of-truth","language":"rust","path":"src/main.rs"}),
+      "abc",
+    )
+    .expect("select");
+    assert_eq!(
+      selected["structuredContent"]["rules"].as_array().expect("rules").len(),
+      1
+    );
+    assert_eq!(sources.len(), 3);
+    let (missing, _) = select_catalog(&catalog, &json!({"project":"source-of-truth"}), "abc").expect("select");
+    assert!(
+      missing["structuredContent"]["rules"]
+        .as_array()
+        .expect("rules")
+        .is_empty()
+    );
+    assert!(
+      select_catalog(
+        &catalog,
+        &json!({"project":"source-of-truth","visibility":"private"}),
+        "abc"
+      )
+      .is_err()
+    );
+  }
+
+  #[test]
+  fn catalog_rejects_partial_results_but_preserves_duplicate_ids() {
+    let entry = |index| json!({"id":"rule-same","path":format!("public/rules/{index}.md"),"summary":"same", "source":"", "active":true,"scope":{},"mapped_project":null});
+    let catalog = (0..=MAX_RULE_RESULTS).map(entry).collect::<Vec<_>>();
+    assert!(select_catalog(&catalog, &json!({"project":"example"}), "abc").is_err());
+    let (selected, _) = select_catalog(&catalog[..2], &json!({"project":"example"}), "abc").expect("select duplicates");
+    assert_eq!(
+      selected["structuredContent"]["rules"].as_array().expect("rules").len(),
+      2
+    );
+  }
 
   #[test]
   fn project_identity_must_be_an_explicit_slug() {

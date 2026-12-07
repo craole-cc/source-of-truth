@@ -72,6 +72,12 @@ break.md" 'newline fixture' 'synthetic/line-break'
   write_markdown "${fixture_vault}/public/alternate.MARKDOWN" 'markdown fixture' 'synthetic/alternate'
   printf '%s\n' '---' 'title: Supported' '---' '' 'Supported body' >"${fixture_vault}/public/supported.md"
   write_fixture "${fixture_vault}/public/asset.bin" 'binary fixture'
+  mkdir -p "${fixture_vault}/public/skills/example" "${fixture_vault}/public/rules"
+  write_fixture "${fixture_vault}/public/skills/example/a.txt" 'first resource'
+  write_fixture "${fixture_vault}/public/skills/example/b.txt" 'second resource'
+  write_markdown "${fixture_vault}/public/skills/example/SKILL.md" 'bundle fixture' 'synthetic/bundle'
+  write_markdown "${fixture_vault}/public/skills/standalone.md" 'standalone fixture' 'synthetic/standalone'
+  write_markdown "${fixture_vault}/public/rules/example.md" 'rule fixture' 'synthetic/rule'
   write_markdown "${fixture_vault}/public/executable.md" 'executable fixture' 'synthetic/executable'
   chmod 0755 "${fixture_vault}/public/executable.md"
   write_fixture "${fixture_vault}/internal/internal.md" 'internal marker'
@@ -102,6 +108,42 @@ break.md" 'newline fixture' 'synthetic/line-break'
   verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
     --verify-manifest "${manifest_path}" --verify-entry supported.md --verify-entry-size "${entry_size}" \
     <"${source_root}/public/supported.md"
+  python3 - "${source_root}/public" "${run_root}" <<'PY'
+import base64, json, pathlib, sys
+root, output = map(pathlib.Path, sys.argv[1:])
+records = [{"path": name, "data": base64.b64encode((root / name).read_bytes()).decode("ascii")}
+           for name in ("supported.md", "asset.bin")]
+(output / "batch.json").write_text(json.dumps(records), encoding="utf-8")
+inventory = [{"path": name, "data": base64.b64encode((root / name).read_bytes()).decode("ascii")}
+             for name in ("skills/example/a.txt", "skills/example/b.txt", "skills/example/SKILL.md", "rules/example.md", "skills/standalone.md")]
+(output / "inventory.json").write_text(json.dumps(inventory), encoding="utf-8")
+(output / "incomplete.json").write_text(json.dumps(inventory[:-2]), encoding="utf-8")
+(output / "empty.json").write_text('[]', encoding="utf-8")
+(output / "duplicate.json").write_text(json.dumps(records + [records[0]]), encoding="utf-8")
+private = [{"path": "../private/private.md", "data": ""}]
+(output / "private.json").write_text(json.dumps(private), encoding="utf-8")
+(output / "duplicate-key.json").write_text('[{"path":"supported.md","path":"asset.bin","data":""}]', encoding="utf-8")
+records[1]["data"] = base64.b64encode(b"tampered").decode("ascii")
+(output / "bad-batch.json").write_text(json.dumps(records), encoding="utf-8")
+PY
+  batch_size=$(wc -c <"${run_root}/batch.json")
+  verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
+    --verify-manifest "${manifest_path}" --verify-batch-size "${batch_size}" <"${run_root}/batch.json"
+  batch_size=$(wc -c <"${run_root}/inventory.json")
+  verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
+    --verify-manifest "${manifest_path}" --verify-batch-size "${batch_size}" \
+    --verify-complete-prefix skills/ --verify-complete-prefix skills/example/ --verify-complete-prefix skills/standalone/ --verify-complete-prefix rules/ <"${run_root}/inventory.json"
+  for incomplete in incomplete empty; do
+    batch_size=$(wc -c <"${run_root}/${incomplete}.json")
+    expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
+      --verify-manifest "${manifest_path}" --verify-batch-size "${batch_size}" \
+      --verify-complete-prefix skills/ --verify-complete-prefix skills/example/ --verify-complete-prefix skills/standalone/ --verify-complete-prefix rules/ <"${run_root}/${incomplete}.json"
+  done
+  for bad_batch in duplicate duplicate-key private bad-batch; do
+    batch_size=$(wc -c <"${run_root}/${bad_batch}.json")
+    expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
+      --verify-manifest "${manifest_path}" --verify-batch-size "${batch_size}" <"${run_root}/${bad_batch}.json"
+  done
   expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
     --verify-manifest "${manifest_path}" --verify-entry missing.md --verify-entry-size "${entry_size}" \
     <"${source_root}/public/supported.md"
@@ -369,6 +411,21 @@ with patch.object(module.os, 'read', side_effect=mutate_then_read):
         raise AssertionError('changed Markdown was not rejected')
     except module.VerificationError as error:
         assert 'changed' in str(error), error
+
+relative = Path('public/skills/sample/references/guide.md')
+for base in (source, mirror):
+    (base / relative).parent.mkdir(parents=True)
+    (base / relative).write_bytes(b'---\n- opaque resource, not note metadata\n---\n\nBody\n')
+shape = {(os.fsencode(relative), b'file')}
+limits = {'total_bytes': 0, 'max_total_bytes': 1000, 'max_file_bytes': 500}
+assert module.read_prepared_markdown(source, mirror, shape, limits, time.monotonic() + 10, 500, 'sot-public') == 1
+(mirror / relative).write_bytes(b'changed resource')
+limits['total_bytes'] = 0
+try:
+    module.read_prepared_markdown(source, mirror, shape, limits, time.monotonic() + 10, 500, 'sot-public')
+    raise AssertionError('changed bundle resource was accepted')
+except module.VerificationError as error:
+    assert 'bundle resource changed' in str(error), error
 PY
   rm -r "${root}/markdown-read-test"
   printf '%s\n' 'Xinary fixture' >"${mirror_root}/public/asset.bin"

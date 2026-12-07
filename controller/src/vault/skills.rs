@@ -24,6 +24,7 @@ pub(super) const MAX_RESOURCE_RESULT_BYTES: usize = 24 * 1024 * 1024;
 const MAX_BUNDLE_FILES: usize = 512;
 const MAX_BUNDLE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_BUNDLE_DEPTH: usize = 16;
+const MAX_BUNDLE_TREE_ENTRIES: usize = 2_048;
 const MAX_MATERIALIZER_MANIFEST_BYTES: usize = 4_000_000;
 const MAX_SKILL_MATERIALIZATION_TIME: Duration = Duration::from_secs(60);
 
@@ -231,6 +232,7 @@ struct ManifestResource {
   size: u64,
   mime_type: String,
   generated: Option<Vec<u8>>,
+  source_bytes: Option<Vec<u8>>,
 }
 
 pub(super) fn materialize_public_skill_bundle(
@@ -667,6 +669,69 @@ pub(super) fn protocol_result(
   requested_uri: Option<&str>,
 ) -> StdResult<Value, String> {
   let entries = manifest_entries(vault_root, selector, snapshot_commit)?;
+  render_protocol_result(vault_root, snapshot_commit, method, requested_uri, &entries, false)
+}
+
+/// Builds a public protocol response and retains the exact source bytes that produced it.
+pub(super) fn public_protocol_result(
+  vault_root: &Path,
+  catalog: &[Value],
+  bundles: &str,
+  snapshot_commit: &str,
+  method: &str,
+  requested_uri: Option<&str>,
+) -> StdResult<(Value, Vec<(String, Vec<u8>)>, Vec<String>), String> {
+  if catalog.len() > MAX_SKILL_RESULTS {
+    return Err("more than 50 public skills are available; no partial manifest was returned".into());
+  }
+  let mut names = HashSet::new();
+  let mut entries = legacy_manifest_entries(vault_root, snapshot_commit, catalog.to_vec(), &mut names, true)?;
+  let mut inactive_roots = Vec::new();
+  append_bundle_manifest_entries(vault_root, snapshot_commit, bundles, &mut names, &mut entries, true, &mut inactive_roots)?;
+  entries.sort_by(|left, right| left.uri.cmp(&right.uri));
+  check_public_manifest_limits(&entries)?;
+  let mut captured = inactive_roots;
+  let mut prefixes = vec!["skills/".to_owned()];
+  let mut seen = HashSet::new();
+  for (path, _) in &captured {
+    if !seen.insert(path.clone()) {
+      return Err("public skill manifest contains duplicate source paths".into());
+    }
+  }
+  for resource in entries.iter().flat_map(|entry| &entry.resources) {
+    let path = resource
+      .relative_path
+      .to_str()
+      .and_then(|path| path.strip_prefix("public/"))
+      .ok_or_else(|| "public skill resource path is invalid".to_owned())?;
+    if !seen.insert(path.to_owned()) {
+      return Err("public skill manifest contains duplicate source paths".into());
+    }
+    captured.push((
+      path.to_owned(),
+      resource
+        .source_bytes
+        .clone()
+        .ok_or_else(|| "public skill manifest lacks captured source bytes".to_owned())?,
+    ));
+  }
+  for entry in &entries {
+    if entry.resources.iter().any(|resource| resource.relative_path.components().count() >= 4) {
+      prefixes.push(format!("skills/{}/", entry.name));
+    }
+  }
+  let result = render_protocol_result(vault_root, snapshot_commit, method, requested_uri, &entries, true)?;
+  Ok((result, captured, prefixes))
+}
+
+fn render_protocol_result(
+  vault_root: &Path,
+  snapshot_commit: &str,
+  method: &str,
+  requested_uri: Option<&str>,
+  entries: &[ManifestEntry],
+  captured: bool,
+) -> StdResult<Value, String> {
   let result = match method {
     "skills/list" => json!({
       "resultType":"complete",
@@ -696,6 +761,10 @@ pub(super) fn protocol_result(
         .ok_or_else(|| uri_error(uri, snapshot_commit))?;
       let bytes = match &resource.generated {
         Some(bytes) => bytes.clone(),
+        None if captured => resource
+          .source_bytes
+          .clone()
+          .ok_or_else(|| "resource source was not captured".to_owned())?,
         None => read_snapshot_file(vault_root, &resource.relative_path, MAX_BUNDLE_BYTES)?,
       };
       let digest = digest(&bytes);
@@ -733,9 +802,9 @@ fn manifest_entries(
 ) -> StdResult<Vec<ManifestEntry>, String> {
   let summaries = select_manifest_summaries(vault_root, selector)?;
   let mut names = HashSet::new();
-  let mut entries = legacy_manifest_entries(vault_root, snapshot_commit, summaries, &mut names)?;
+  let mut entries = legacy_manifest_entries(vault_root, snapshot_commit, summaries, &mut names, false)?;
   let records = validate_public_bundles(vault_root, selector)?;
-  append_bundle_manifest_entries(vault_root, snapshot_commit, &records, &mut names, &mut entries)?;
+  append_bundle_manifest_entries(vault_root, snapshot_commit, &records, &mut names, &mut entries, false, &mut Vec::new())?;
   entries.sort_by(|left, right| left.uri.cmp(&right.uri));
   if entries.len() > 50 {
     return Err("more than 50 public skills are available; no partial manifest was returned".into());
@@ -748,6 +817,7 @@ fn legacy_manifest_entries(
   snapshot_commit: &str,
   summaries: Vec<Value>,
   names: &mut HashSet<String>,
+  capture: bool,
 ) -> StdResult<Vec<ManifestEntry>, String> {
   let mut entries = Vec::new();
   for summary in summaries {
@@ -781,6 +851,7 @@ fn legacy_manifest_entries(
       "SKILL.md",
       &generated,
       Some(generated.clone()),
+      capture.then_some(source),
     );
     entries.push(ManifestEntry {
       name: name.clone(),
@@ -788,6 +859,9 @@ fn legacy_manifest_entries(
       frontmatter,
       resources: vec![resource],
     });
+    if capture {
+      check_public_manifest_limits(&entries)?;
+    }
   }
   Ok(entries)
 }
@@ -821,17 +895,51 @@ fn append_bundle_manifest_entries(
   records: &str,
   names: &mut HashSet<String>,
   entries: &mut Vec<ManifestEntry>,
+  capture: bool,
+  inactive_roots: &mut Vec<(String, Vec<u8>)>,
 ) -> StdResult<(), String> {
+  let mut captured_bytes = entries
+    .iter()
+    .flat_map(|entry| &entry.resources)
+    .map(|resource| resource.source_bytes.as_ref().map_or(0, Vec::len))
+    .sum::<usize>();
+  let mut record_count = 0_usize;
+  let mut visited = 0_usize;
   for line in records.lines().filter(|line| !line.is_empty()) {
+    record_count = record_count.saturating_add(1);
+    if capture && record_count > MAX_BUNDLE_TREE_ENTRIES {
+      return Err("public bundle catalog exceeds its entry limit".into());
+    }
     let fields = line.split('\t').collect::<Vec<_>>();
-    if fields.len() != 5 || fields[2] != "public" {
+    if fields.len() != 5 || fields[1] != "skill" || fields[2] != "public" {
       return Err("public bundle validator returned an invalid record".into());
     }
-    if let Some(entry) = bundle_manifest_entry(vault_root, snapshot_commit, fields[4])? {
+    let path = fields[4].split('/').collect::<Vec<_>>();
+    if path.len() != 4
+      || path[0] != "public"
+      || path[1] != "skills"
+      || path[3] != "SKILL.md"
+      || !valid_skill_name(path[2])
+      || fields[0] != format!("skill-{}", path[2])
+    {
+      return Err("public bundle validator returned an invalid bundle path or ID".into());
+    }
+    if let Some(entry) = bundle_manifest_entry(
+      vault_root,
+      snapshot_commit,
+      fields[4],
+      capture,
+      &mut captured_bytes,
+      &mut visited,
+      inactive_roots,
+    )? {
       if !names.insert(entry.name.clone()) {
         return Err("public skills contain duplicate names; no partial manifest was returned".into());
       }
       entries.push(entry);
+      if capture {
+        check_public_manifest_limits(entries)?;
+      }
     }
   }
   Ok(())
@@ -841,6 +949,10 @@ fn bundle_manifest_entry(
   vault_root: &Path,
   snapshot_commit: &str,
   skill_path: &str,
+  capture: bool,
+  captured_bytes: &mut usize,
+  visited: &mut usize,
+  inactive_roots: &mut Vec<(String, Vec<u8>)>,
 ) -> StdResult<Option<ManifestEntry>, String> {
   let skill_path = Path::new(skill_path);
   let bundle_root = skill_path
@@ -855,6 +967,12 @@ fn bundle_manifest_entry(
     return Err("public bundle has an invalid name".into());
   }
   let skill_bytes = read_snapshot_file(vault_root, skill_path, MAX_BUNDLE_BYTES)?;
+  if capture {
+    *captured_bytes = captured_bytes.saturating_add(skill_bytes.len());
+    if *captured_bytes > MAX_BUNDLE_BYTES {
+      return Err("public skill manifest exceeds its aggregate resource limit".into());
+    }
+  }
   let frontmatter = bundle_frontmatter(&skill_bytes)?;
   if frontmatter.get("name").and_then(Value::as_str) != Some(name.as_str()) {
     return Err("public bundle frontmatter name does not match its directory".into());
@@ -870,13 +988,31 @@ fn bundle_manifest_entry(
   if sot.get("lifecycle").and_then(Value::as_str) != Some("active")
     || sot.get("status").and_then(Value::as_str) != Some("active")
   {
+    if capture {
+      let relative = skill_path.to_str().and_then(|path| path.strip_prefix("public/"))
+        .ok_or_else(|| "invalid public bundle root".to_owned())?;
+      inactive_roots.push((relative.to_owned(), skill_bytes));
+    }
     return Ok(None);
   }
-  let paths = bundle_resource_paths(vault_root, bundle_root)?;
+  let paths = if capture {
+    bundle_resource_paths_with_budget(vault_root, bundle_root, visited)?
+  } else {
+    bundle_resource_paths(vault_root, bundle_root)?
+  };
   if paths.len() > MAX_BUNDLE_FILES {
     return Err("public skill bundle exceeds the 512-resource limit".into());
   }
-  let resources = bundle_manifest_resources(vault_root, snapshot_commit, &name, bundle_root, &skill_bytes, paths)?;
+  let resources = bundle_manifest_resources(
+    vault_root,
+    snapshot_commit,
+    &name,
+    bundle_root,
+    &skill_bytes,
+    paths,
+    capture,
+    captured_bytes,
+  )?;
   let root_skill_uri = skill_uri(snapshot_commit, &name, "SKILL.md");
   if resources
     .iter()
@@ -901,11 +1037,19 @@ fn bundle_manifest_resources(
   bundle_root: &Path,
   skill_bytes: &[u8],
   paths: Vec<PathBuf>,
+  capture: bool,
+  captured_bytes: &mut usize,
 ) -> StdResult<Vec<ManifestResource>, String> {
   let mut resources = Vec::with_capacity(paths.len());
   let mut total_size = 0_u64;
   for path in paths {
     let bytes = read_snapshot_file(vault_root, &path, MAX_BUNDLE_BYTES)?;
+    if capture && path != bundle_root.join("SKILL.md") {
+      *captured_bytes = captured_bytes.saturating_add(bytes.len());
+      if *captured_bytes > MAX_BUNDLE_BYTES {
+        return Err("public skill manifest exceeds its aggregate resource limit".into());
+      }
+    }
     total_size = total_size.saturating_add(bytes.len() as u64);
     if total_size > MAX_BUNDLE_BYTES as u64 {
       return Err("public skill bundle exceeds the 16 MiB resource limit".into());
@@ -919,7 +1063,15 @@ fn bundle_manifest_resources(
     let uri_path = relative
       .to_str()
       .ok_or_else(|| "skill resource path is not UTF-8".to_owned())?;
-    resources.push(manifest_resource(snapshot_commit, name, &path, uri_path, &bytes, None));
+    resources.push(manifest_resource(
+      snapshot_commit,
+      name,
+      &path,
+      uri_path,
+      &bytes,
+      None,
+      capture.then(|| bytes.clone()),
+    ));
   }
   Ok(resources)
 }
@@ -1171,14 +1323,19 @@ fn collect_bundle_resource_paths(
   depth: usize,
   paths: &mut Vec<PathBuf>,
   total_bytes: &mut u64,
+  visited: &mut usize,
 ) -> StdResult<(), String> {
   if depth > MAX_BUNDLE_DEPTH {
     return Err("public skill bundle exceeds the path depth limit".into());
   }
-  let mut entries = read_dir(directory)
-    .map_err(|_| "public skill bundle directory cannot be read".to_owned())?
-    .collect::<StdResult<Vec<_>, _>>()
-    .map_err(|_| "public skill bundle directory cannot be read".to_owned())?;
+  let mut entries = Vec::new();
+  for entry in read_dir(directory).map_err(|_| "public skill bundle directory cannot be read".to_owned())? {
+    *visited = visited.saturating_add(1);
+    if *visited > MAX_BUNDLE_TREE_ENTRIES {
+      return Err("public skill bundle exceeds its tree entry limit".into());
+    }
+    entries.push(entry.map_err(|_| "public skill bundle directory cannot be read".to_owned())?);
+  }
   entries.sort_by_key(DirEntry::file_name);
   for entry in entries {
     let path = entry.path();
@@ -1187,7 +1344,7 @@ fn collect_bundle_resource_paths(
       return Err("public bundle contains a symlink".into());
     }
     if metadata.is_dir() {
-      collect_bundle_resource_paths(&path, vault_root, depth + 1, paths, total_bytes)?;
+      collect_bundle_resource_paths(&path, vault_root, depth + 1, paths, total_bytes, visited)?;
     } else if metadata.is_file() {
       *total_bytes = total_bytes.saturating_add(metadata.len());
       if *total_bytes > MAX_BUNDLE_BYTES as u64 || paths.len() >= MAX_BUNDLE_FILES {
@@ -1206,6 +1363,14 @@ fn collect_bundle_resource_paths(
 }
 
 fn bundle_resource_paths(vault_root: &Path, bundle_root: &Path) -> StdResult<Vec<PathBuf>, String> {
+  bundle_resource_paths_with_budget(vault_root, bundle_root, &mut 0)
+}
+
+fn bundle_resource_paths_with_budget(
+  vault_root: &Path,
+  bundle_root: &Path,
+  visited: &mut usize,
+) -> StdResult<Vec<PathBuf>, String> {
   let mut paths = Vec::new();
   let mut total_bytes = 0_u64;
   collect_bundle_resource_paths(
@@ -1214,6 +1379,7 @@ fn bundle_resource_paths(vault_root: &Path, bundle_root: &Path) -> StdResult<Vec
     0,
     &mut paths,
     &mut total_bytes,
+    visited,
   )?;
   paths.sort();
   Ok(paths)
@@ -1226,6 +1392,7 @@ fn manifest_resource(
   uri_path: &str,
   bytes: &[u8],
   generated: Option<Vec<u8>>,
+  source_bytes: Option<Vec<u8>>,
 ) -> ManifestResource {
   let uri = skill_uri(snapshot_commit, name, uri_path);
   ManifestResource {
@@ -1235,7 +1402,24 @@ fn manifest_resource(
     size: bytes.len() as u64,
     mime_type: mime_type(snapshot_path),
     generated,
+    source_bytes,
   }
+}
+
+fn check_public_manifest_limits(entries: &[ManifestEntry]) -> StdResult<(), String> {
+  if entries.len() > MAX_SKILL_RESULTS {
+    return Err("more than 50 public skills are available; no partial manifest was returned".into());
+  }
+  let mut count = 0_usize;
+  let mut total = 0_usize;
+  for resource in entries.iter().flat_map(|entry| &entry.resources) {
+    count = count.saturating_add(1);
+    total = total.saturating_add(resource.source_bytes.as_ref().map_or(0, Vec::len));
+    if count > MAX_BUNDLE_FILES || total > MAX_BUNDLE_BYTES {
+      return Err("public skill manifest exceeds its aggregate resource limit".into());
+    }
+  }
+  Ok(())
 }
 
 fn manifest_entry_value(entry: &ManifestEntry) -> Value {
@@ -1372,6 +1556,58 @@ fn yaml_single_quote(value: &str) -> String {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn inactive_bundle_root_is_captured_for_verification() {
+    let root = temp_dir().join(format!("sot-inactive-bundle-{}-{:?}", id(), Instant::now()));
+    let bundle = root.join("public/skills/example");
+    create_dir_all(&bundle).expect("create bundle fixture");
+    let source = b"---\nname: example\ndescription: Example\nmetadata:\n  sot: '{\"visibility\":\"public\",\"lifecycle\":\"active\",\"status\":\"draft\"}'\n---\n\nBody\n";
+    write(bundle.join("SKILL.md"), source).expect("write bundle fixture");
+    let (_, captured, prefixes) = public_protocol_result(
+      &root, &[], "skill-example\tskill\tpublic\t\tpublic/skills/example/SKILL.md", "commit", "skills/list", None,
+    ).expect("build inactive bundle result");
+    assert_eq!(captured, vec![("skills/example/SKILL.md".to_owned(), source.to_vec())]);
+    assert_eq!(prefixes, vec!["skills/".to_owned()]);
+    remove_dir_all(root).expect("remove bundle fixture");
+  }
+
+  #[test]
+  fn bundle_catalog_rejects_paths_and_ids_outside_public_bundles() {
+    for record in [
+      "skill-example\tskill\tpublic\t\tprivate/skills/example/SKILL.md",
+      "skill-other\tskill\tpublic\t\tpublic/skills/example/SKILL.md",
+      "skill-example\trule\tpublic\t\tpublic/skills/example/SKILL.md",
+      "skill-example\tskill\tpublic\t\tpublic/skills/example/../SKILL.md",
+    ] {
+      assert!(
+        append_bundle_manifest_entries(
+          Path::new("/unused"),
+          "commit",
+          record,
+          &mut HashSet::new(),
+          &mut Vec::new(),
+          true,
+          &mut Vec::new()
+        )
+        .is_err()
+      );
+    }
+  }
+
+  #[test]
+  fn bundle_resource_scan_bounds_empty_directories() {
+    let root = temp_dir().join(format!("sot-bundle-tree-{}-{:?}", id(), Instant::now()));
+    let bundle = root.join("public/skills/example");
+    create_dir_all(&bundle).expect("create bundle fixture");
+    for index in 0..=MAX_BUNDLE_TREE_ENTRIES {
+      create_dir(bundle.join(format!("empty-{index}"))).expect("create empty directory");
+    }
+    assert!(bundle_resource_paths(&root, Path::new("public/skills/example")).is_err());
+    let mut prior_visits = MAX_BUNDLE_TREE_ENTRIES - 1;
+    assert!(bundle_resource_paths_with_budget(&root, Path::new("public/skills/example"), &mut prior_visits).is_err());
+    remove_dir_all(root).expect("remove bundle fixture");
+  }
 
   #[test]
   fn complete_catalog_supports_exact_selection_over_list_limit() {
