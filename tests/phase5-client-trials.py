@@ -18,6 +18,7 @@ from pathlib import Path
 # Use the reviewed raw client for this host-only synthetic trial instead.
 PI = os.environ.get("SOT_PHASE5_PI", "/nix/store/pl6rglmlibsf9dsfzaj4r50418ljimy8-pi-1.6.0/bin/pi")
 CODEX = os.environ.get("SOT_PHASE5_CODEX", shutil.which("codex") or "codex")
+MODEL = os.environ.get("SOT_PHASE5_MODEL", "qwen3:4b-instruct")
 TIMEOUT = 360
 
 
@@ -67,7 +68,7 @@ def isolated_codex_command(root: Path, launcher: Path, executable: Path, prompt:
     for path in closure:
         command.extend(("--ro-bind", str(path), str(path)))
     command.extend(("--chdir", str(root / "codex"), "--setenv", "PATH", "/usr/bin", "--", str(codex),
-                    "exec", "--oss", "--local-provider", "ollama", "--model", "qwen3:4b-instruct",
+                    "exec", "--oss", "--local-provider", "ollama", "--model", MODEL,
                     "--sandbox", "danger-full-access", "--disable", "shell_tool", "--disable", "unified_exec",
                     "--disable", "view_image", "--disable", "browser_use", "--disable", "computer_use",
                     "--ephemeral", "--skip-git-repo-check", "--json", prompt))
@@ -200,10 +201,10 @@ def trial(root: Path, client: str, launcher: str, commit: str) -> dict[str, obje
         }}}), encoding="utf-8")
         (agent / "models.json").write_text(json.dumps({"providers": {"ollama": {
             "baseUrl": "http://127.0.0.1:11434/v1", "api": "openai-completions", "apiKey": "ollama",
-            "models": [{"id": "qwen3:4b-instruct", "contextWindow": 16384, "maxTokens": 2048}]
+            "models": [{"id": MODEL, "contextWindow": 16384, "maxTokens": 2048}]
         }}}), encoding="utf-8")
         env["PI_CODING_AGENT_DIR"] = str(agent)
-        command = [PI, "--provider", "ollama", "--model", "qwen3:4b-instruct", "--no-session",
+        command = [PI, "--provider", "ollama", "--model", MODEL, "--no-session",
                    "--no-builtin-tools", "--no-skills", "--no-context-files", "--mode", "json", "-p", prompt]
     else:
         codex_home = home / "codex"

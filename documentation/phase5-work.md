@@ -34,6 +34,16 @@ the returned snapshot pin and verified digest. Codex reached the broker, but tim
 selecting or reading. Its trace includes a rejected `server/discover` request; whether that affected discovery needs
 investigation. The two-client acceptance gate remains open.
 
+A 2026-12-07 retry used the same model weights with a temporary Ollama model configured for a 16,384-token
+context and deterministic temperature. Pi again selected and read the synthetic skill with the returned pin.
+Codex initialized and listed tools but timed out after 360 seconds without selecting or reading. Its trace again
+recorded a rejected `server/discover` request; causation remains unknown. The fixture therefore failed and did
+not reach its later reconnect and refresh checks. An earlier attempt with the unqualified temporary model name
+failed before Codex connected because its local-provider setup attempted to pull that name. The temporary model
+was removed. `SOT_PHASE5_MODEL` now allows a different locally available model in future trials; preserve the
+isolated mounts and correlated trace checks. Another usable isolated client or model is needed to advance
+cross-client acceptance.
+
 The controller suite ran with Hermes tests skipped: 163 passed, two host tests were ignored, and two deadline-sensitive
 tests failed while a local model probe was running. Both failed tests passed when rerun separately after the probe.
 The non-controller workspace suite passed with Hermes tests skipped. The workspace build and ordinary controller
