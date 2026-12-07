@@ -2,10 +2,12 @@
 
 ## Status And Scope
 
-This is a design proposal for a standalone broker over a public-only Source of Truth snapshot. It is not implemented
-or owner-accepted. The current mirror helper filters committed input under `public/`, and the app broker exposes a
-public skill selector, but neither establishes a per-agent public-only identity boundary. See the
-[Phase 5 work tracker](phase5-work.md) and [skill access requirements](skills.md).
+This document records the original design for a standalone broker over a public-only Source of Truth snapshot. A
+dedicated broker constructor now verifies a Git-backed public archive and owns a separate prepared session; synthetic
+host tests and isolated clients exercise it. It is not wired into the app as a production public endpoint, and it does
+not establish a per-agent or same-user identity boundary. The sections below retain the design and investigation
+history; where they describe implementation status, use the newer [Phase 5 work tracker](phase5-work.md) as the current
+record. See also the [skill access requirements](skills.md).
 
 The proposal covers source integrity, public scope enforcement, and the Basic Memory process boundary. It does not
 modify the selected vault, authenticate remote agents, resolve secrets, or authorize writes. Agents may prepare
