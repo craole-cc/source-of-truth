@@ -17,6 +17,11 @@ schema-required `private/skills/` path and passed the host broker test; the two-
 separate runs. This establishes the exercised restricted fixture, not same-user isolation or crash-safe descendant
 termination.
 
+The flake now exports `packages.<system>.public-broker-runtime-closure`, a Nix store-path manifest for the pinned
+Basic Memory runtime, model cache, and Bubblewrap. The enumerated-closure Nix check and a real-host synthetic MCP
+probe both passed against that output. It supplies a runtime input; archive staging and app-owned broker lifecycle
+remain to be integrated.
+
 The Rust macro rule now carries its `source-of-truth` project scope in its own frontmatter, with the existing
 compatibility mapping retained. The selector suite verifies matching and non-matching projects both with and without
 the mapping; vault validation passed.

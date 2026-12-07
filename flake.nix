@@ -98,12 +98,11 @@
         lix = inputs.nixpkgs.lib;
         inherit pkgs;
       };
-      basicMemoryServingClosurePrototype = pkgs.closureInfo {
+      publicBroker.runtimeClosure = pkgs.closureInfo {
         rootPaths = [
           basicMemoryRuntimePrototype
           fastEmbedModelCachePrototype
           pkgs.bubblewrap
-          ./tests/basic-memory-enumerated-closure-probe.py
         ];
       };
 
@@ -120,6 +119,7 @@
           then {
             basic-memory-runtime-prototype = basicMemoryRuntimePrototype;
             fastembed-model-cache-prototype = fastEmbedModelCachePrototype;
+            public-broker-runtime-closure = publicBroker.runtimeClosure;
           }
           else {}
         );
@@ -182,11 +182,10 @@
                 --runtime-python ${basicMemoryRuntimePrototype}/bin/python \
                 --bubblewrap ${pkgs.bubblewrap}/bin/bwrap \
                 --model-cache ${fastEmbedModelCachePrototype} \
-                --closure-paths ${basicMemoryServingClosurePrototype}/store-paths \
+                --closure-paths ${publicBroker.runtimeClosure}/store-paths \
                 --required-root ${basicMemoryRuntimePrototype} \
                 --required-root ${fastEmbedModelCachePrototype} \
-                --required-root ${pkgs.bubblewrap} \
-                --required-root ${./tests/basic-memory-enumerated-closure-probe.py}
+                --required-root ${pkgs.bubblewrap}
               touch "$out"
             '';
           }
