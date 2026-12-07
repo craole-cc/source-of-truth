@@ -6,6 +6,15 @@ work is completed; do not mark acceptance from a partial check.
 
 ## Current Public Broker Gate
 
+On 2026-12-07, Pi and Claude Code each selected and read the same synthetic public skill through the real
+public broker, using the returned snapshot pin; correlated traces verified the source digest. A separate run verified
+scoped Rust rule selection and pinned reads by both clients. Both complete host fixtures passed reconnect, refresh,
+and confirmed normal shutdown. Claude ran with a synthetic home, no built-in tools, a restricted Nix runtime closure,
+and only the public broker socket; it used local Ollama without account credentials. A third complete fixture added
+a real reference from the synthetic public skill to a synthetic private companion: both clients read the public skill,
+and the broker denied the private path and excluded its marker. This establishes the exercised restricted fixture,
+not same-user isolation or crash-safe descendant termination.
+
 On 2026-12-07 the combined real-host synthetic fixture passed with the pinned Basic Memory runtime and model:
 `nix develop -c cargo test -p sot-controller fresh_public_preparation_binds_verified_archive_and_serves_only_public_fixture --lib -- --ignored --nocapture`.
 It exercised scoped public rule selection and pinned reads, standalone and bundled skill resources, opaque Markdown
@@ -57,6 +66,13 @@ It used source SHA-256 `6f4952d6f515d3b584f4d4b937fa57cfefa855c417498bc64e5b7d54
 fixture is `tests/phase5-skill-behavior.py`; this tests one model and supplied skill text, not broker retrieval or
 native activation.
 
+A 2026-12-07 retry with `qwen2.5-coder:7b-instruct` failed both cases at the same source revisions. Its commit
+case did not follow the requested subject form and mentioned unrelated synthetic material in its body; its shell case
+did not return the requested commands. The validator now explicitly rejects unrelated synthetic changes in the commit
+body, and its unit tests cover that failure. The temporary model was removed after the trial. Two wording experiments
+with the shell skill and `qwen3:4b-instruct` also failed; the approved source was restored. These failures do not
+prove that the skills fail with every agent or model.
+
 The public broker implementation is checkpointed but not accepted or ready for production use. Preparation now holds an
 inode lock in a detached owner task, so cancellation does not release the mirror while work continues. A subreaper
 reports success only after its owned descendants exit. A naturally failed preparation can also attest that its owned
@@ -90,18 +106,18 @@ and read its source with the matching snapshot pin supplied in the prompt. Herme
 out without a skill call. The real-host test completed reconnect, refresh and shutdown after these trials. Two-client
 retrieval and public/private identity isolation remain open.
 
-At the preparation-owner checkpoint, the controller suite passed 154 unit and two integration tests, with two host
-tests ignored; the real-host test named above passed separately. The Python session suites passed, as did the declared
-formatter and controller build. Ordinary controller Clippy completed with warnings. The subsequent failed-startup
-change passed its focused Rust test and all 61 Python session tests. These checks do not establish production
-acceptance. Rule delivery and enforcement and two-agent skill acceptance remain open; the owner approved two skills,
-while the remaining private proposals need separate review.
+At the preparation-owner checkpoint, the controller suite passed 154 unit and two integration tests, with two host tests
+ignored; the real-host test named above passed separately. The Python session suites passed, as did the declared
+formatter and controller build. Ordinary controller Clippy completed with warnings. The subsequent failed-startup change
+passed its focused Rust test and all 61 Python session tests. These checks do not establish production acceptance at
+that checkpoint. Rule enforcement and broader public-only isolation remain open; the owner approved two skills, while
+the remaining private proposals need separate review.
 
 | Step | Status | Evidence Or Next Action |
 | --- | --- | --- |
 | Layout and migration | Layout complete; general migration remains manual | The migration fixture, tracked-file collision and relative-link examples, and isolated refresh trial are recorded in [baseline](baseline.md). On 2026-12-06, a local inspection found the sample vault uses the new layout with no legacy type directories, and the owner confirmed it is the only vault. General conflict and reference handling for future external vaults remains manual, as documented in `vault-migration.md`. |
 | Public/private content safety | Partial | Bounded resolved-companion checks catch exact full bodies and excerpts of at least 160 bytes; false positives and arbitrary private text or secrets require review. |
-| Rule delivery and enforcement | Partial | Scoped selection and the ninth Rust trial are recorded in the baseline. Cross-agent delivery and remaining mechanical checks are open. |
+| Rule delivery and enforcement | Cross-agent delivery passed; mechanical review open | Pi and Claude selected and read the scoped synthetic Rust rule through the real public broker. The ninth Rust trial is recorded in the baseline. The CLI crate root was moved to a focused module, but its rustdoc entry-point checker still reports the existing missing crate-root error module. Remaining mechanical checks are open. |
 | Skill bundle validation and broker delivery | Implemented, acceptance open | Bundle validation and snapshot-pinned broker wire tests are in the repository. Real client sidecar delivery remains unverified. |
 | Exact standalone skill selection | Implemented, verification passed | `nix develop --command python3 tests/select_skills.py` passed (25 tests); `cargo test -p sot-controller vault::broker::tests:: --locked` passed (25 tests), including 56 active skills with exact-ID selection and pinned exact read. `build/check.sh` passed workspace tests, ordinary Clippy, formatting, vault validation and the rules budget; `build/test.sh --all` passed all shell suites and workspace tests; `cargo build --workspace --locked` passed; targeted `treefmt --fail-on-change` passed. Strict `cargo clippy -p sot-controller --all-targets --locked -- -D warnings -D clippy::map_err_ignore` remains blocked by two existing diagnostics in `macros/procedural/src/module_definition/definition.rs:106` and `macros/procedural/src/tree/generate.rs:210`. Review corrections preserve unfiltered duplicate behavior, validate paths before selector startup, and exercise a switched snapshot and ID length boundaries. Bundles, identity authorization, public-only broker isolation and the fresh-machine gate remain outside this scope. |
 | Public-only standalone mirror | Tested, identity open | Synthetic and real Basic Memory trials are recorded in the baseline. Extracted public files are checked against pinned Git blobs, and the prepared mirror's paths, types, non-Markdown bytes, and Markdown contents are checked against the pristine source before serving-index preparation. Markdown checks use descriptor-relative stable reads, parser and aggregate limits, the shared deadline, and full-snapshot permalink collision detection. Broker dispatch supports an internally validated fixed snapshot; MCP child setup accepts a constructed command. Standalone public broker and agent isolation remain open. Scope and command-builder drafts were withheld after review: mount order can hide state, parent binds can undo masks, external vaults need separate masks, and lexical paths do not establish safe mounts. [Runtime namespace probes](baseline.md#basic-memory-runtime-namespace-probe) indexed a synthetic note without a host-root bind. A repeatable [descriptor probe](baseline.md#descriptor-backed-mount-probe) pinned a renamed synthetic directory and demonstrated a bind alias on this host. The [design proposal](public-broker-design.md#mount-alias-investigation) identifies assumptions and tests for a restricted topology model; descriptor identity, alias handling, runtime closure, and the serving boundary remain open. Same-user access is not an identity boundary. |
@@ -151,7 +167,7 @@ while the remaining private proposals need separate review.
 | Skill materialization | Implemented, acceptance open | Synthetic broker materialization, bounded MCP request and cleanup tests, CLI build, `.check`, and shell suites pass. Strict `map_err_ignore` Clippy is blocked by two existing procedural-macro diagnostics. Native client activation remains unverified. |
 | Owner skill proposals | Two approved, broader review open | On 2026-12-06 the owner approved adapting the commit-message and shell-utility drafts as public skills without companions. Both entries pass vault validation and exact-ID selection; the shell description was restored from its recorded historical source. The other drafts and broader corpus remain in the private review packet, with their own rights, dependency and owner decisions open. These approvals do not establish cross-agent retrieval or public-only isolation. |
 | Lifecycle, identity and secrets | Partial | The owner accepted the [identity design baseline](skills.md) on 2026-12-06; authority, credential lifecycle and deployment choices remain for implementation. Lifecycle and secret-handoff requirements are documented, but runtime enforcement and real-skill behavior are not established. |
-| Cross-agent acceptance | Open | Pi discovered a materialized synthetic skill and read its sidecar; a later [direct-skill trial](baseline.md#direct-pi-skill-sidecar-trial) also read a sidecar after explicit direction. A [direct Hermes attempt](baseline.md#direct-hermes-skill-sidecar-attempt) timed out without a tool call; a [direct Codex attempt](baseline.md#direct-codex-skill-sidecar-attempt) also timed out without a tool call. See the baseline. Verify the same skill across clients and establish a real public-only boundary before claiming private companion isolation. |
+| Cross-agent acceptance | Retrieval passed; broader boundary open | Pi and isolated Claude selected and read the same synthetic public skill through the real broker, including a public skill referencing a synthetic private companion. The tested broker denied its private path; same-user isolation remains unproved. Earlier, Pi discovered a materialized synthetic skill and read its sidecar; a later [direct-skill trial](baseline.md#direct-pi-skill-sidecar-trial) also read a sidecar after explicit direction. A [direct Hermes attempt](baseline.md#direct-hermes-skill-sidecar-attempt) timed out without a tool call; a [direct Codex attempt](baseline.md#direct-codex-skill-sidecar-attempt) also timed out without a tool call. See the baseline. Establish the intended deployed public-only boundary before claiming general private companion isolation. |
 
 Phase 4's fresh-machine test and Known-Good State remain open and are not part of this work. Do not access TheOracle
 for that test until the owner directs it.

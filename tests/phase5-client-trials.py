@@ -18,6 +18,7 @@ from pathlib import Path
 # Use the reviewed raw client for this host-only synthetic trial instead.
 PI = os.environ.get("SOT_PHASE5_PI", "/nix/store/pl6rglmlibsf9dsfzaj4r50418ljimy8-pi-1.6.0/bin/pi")
 CODEX = os.environ.get("SOT_PHASE5_CODEX", shutil.which("codex") or "codex")
+CLAUDE = os.environ.get("SOT_PHASE5_CLAUDE", shutil.which("claude") or "claude")
 MODEL = os.environ.get("SOT_PHASE5_MODEL", "qwen3:4b-instruct")
 TIMEOUT = 360
 
@@ -75,12 +76,38 @@ def isolated_codex_command(root: Path, launcher: Path, executable: Path, prompt:
     return command
 
 
-def inspect_messages(messages: list[tuple[str, dict]], commit: str) -> tuple[bool, bool, int]:
+def isolated_claude_command(root: Path, launcher: Path, executable: Path, prompt: str) -> list[str]:
+    """Run Claude with only synthetic files, the broker socket and runtime closure."""
+    socket = public_broker_socket(launcher)
+    python = Path(sys.executable).resolve(strict=True)
+    env_tool = Path(shutil.which("env") or "").resolve(strict=True)
+    claude = executable.resolve(strict=True)
+    closure = nix_closure(claude, python, env_tool)
+    command = ["bwrap", "--die-with-parent", "--new-session", "--unshare-pid", "--tmpfs", "/tmp",
+               "--proc", "/proc", "--dev", "/dev", "--dir", "/nix", "--dir", "/nix/store",
+               "--dir", "/usr", "--dir", "/usr/bin", "--dir", "/etc", "--dir", "/broker", "--dir", str(root),
+               "--bind", str(root), str(root), "--dir", str(socket.parent),
+               "--ro-bind", str(root / "hosts"), "/etc/hosts",
+               "--ro-bind", str(socket), str(socket), "--ro-bind", str(launcher), "/broker/launcher",
+               "--symlink", str(python), "/usr/bin/python3", "--symlink", str(env_tool), "/usr/bin/env"]
+    for path in closure:
+        command.extend(("--ro-bind", str(path), str(path)))
+    command.extend(("--chdir", str(root / "claude"), "--setenv", "PATH", "/usr/bin", "--", str(claude),
+                    "--bare", "--strict-mcp-config", "--mcp-config", str(root / "claude" / "mcp.json"),
+                    "--tools", "", "--permission-mode", "bypassPermissions", "--model", MODEL,
+                    "--max-turns", "8", "--output-format", "json", "--print", prompt))
+    return command
+
+
+def inspect_messages(messages: list[tuple[str, dict]], commit: str, kind: str = "skill") -> tuple[bool, bool, int]:
     """Verify correlated broker responses, not claims made in the model's answer."""
     requests = {message.get("id"): (index, message) for index, (direction, message) in enumerate(messages)
                 if direction == "request" and "id" in message}
     selected_at = None
     retrieved_at = None
+    path = f"public/{kind}s/synthetic.md"
+    selector = "sot_skills_select" if kind == "skill" else "sot_rules_select"
+    selection_args = {"id": "skill-synthetic"} if kind == "skill" else {"project": "source-of-truth", "language": "rust"}
     for index, (direction, response) in enumerate(messages):
         if direction != "response" or response.get("id") not in requests or "error" in response:
             continue
@@ -97,20 +124,20 @@ def inspect_messages(messages: list[tuple[str, dict]], commit: str) -> tuple[boo
         structured = result.get("structuredContent", {})
         if not all(isinstance(value, dict) for value in (params, arguments, structured)):
             continue
-        if params.get("name") == "sot_skills_select" and arguments == {"id": "skill-synthetic"}:
-            skills = structured.get("skills")
-            if (structured.get("snapshot_commit") == commit and isinstance(skills, list)
-                    and len(skills) == 1 and isinstance(skills[0], dict)
-                    and skills[0].get("id") == "skill-synthetic"
-                    and skills[0].get("path") == "public/skills/synthetic.md"):
+        if params.get("name") == selector and arguments == selection_args:
+            entries = structured.get(f"{kind}s")
+            if (structured.get("snapshot_commit") == commit and isinstance(entries, list)
+                    and len(entries) == 1 and isinstance(entries[0], dict)
+                    and entries[0].get("id") == f"{kind}-synthetic"
+                    and entries[0].get("path") == path):
                 selected_at = index
-        if (params.get("name") == "bm_read" and arguments.get("identifier") == "public/skills/synthetic.md"
+        if (params.get("name") == "bm_read" and arguments.get("identifier") == path
                 and arguments.get("exact_source") is True and arguments.get("expected_snapshot_commit") == commit):
             content = result.get("content")
             if (isinstance(content, list) and len(content) == 1 and isinstance(content[0], dict)
                     and content[0].get("type") == "text" and isinstance(content[0].get("text"), str)):
                 body = content[0]["text"]
-                if (structured.get("snapshot_commit") == commit and "Synthetic skill body." in body
+                if (structured.get("snapshot_commit") == commit and f"Synthetic {kind} body." in body
                         and structured.get("source_sha256") == hashlib.sha256(body.encode()).hexdigest()):
                     retrieved_at = request_at
     return selected_at is not None, (selected_at is not None and retrieved_at is not None
@@ -165,7 +192,7 @@ def trial(root: Path, client: str, launcher: str, commit: str) -> dict[str, obje
     proxy.write_text(
         f"#!{Path(sys.executable).resolve()}\n"
         "import json, subprocess, sys, threading\n"
-        f"child = subprocess.Popen([{('/broker/launcher' if client == 'codex' else launcher)!r}], stdin=subprocess.PIPE, stdout=subprocess.PIPE)\n"
+        f"child = subprocess.Popen([{('/broker/launcher' if client in ('codex', 'claude') else launcher)!r}], stdin=subprocess.PIPE, stdout=subprocess.PIPE)\n"
         f"trace = open({str(trace)!r}, 'a', encoding='utf-8', buffering=1)\n"
         "def forward_input():\n"
         "    try:\n"
@@ -193,6 +220,14 @@ def trial(root: Path, client: str, launcher: str, commit: str) -> dict[str, obje
         "using exact_source true and expected_snapshot_commit. Report the synthetic skill body. "
         "Do not discover or read local files."
     )
+    kind = os.environ.get("SOT_PHASE5_TRIAL_KIND", "skill")
+    if kind == "rule":
+        prompt = ("Use only the Source of Truth MCP tools. Call sot_rules_select with project source-of-truth "
+                  "and language rust. Then call bm_read using the selected rule path, exact_source true and "
+                  "expected_snapshot_commit from the selection. Report the synthetic rule body. "
+                  "Do not discover or read local files.")
+    elif kind != "skill":
+        raise ValueError("unsupported trial kind")
     if client == "pi":
         agent = home / "agent"
         agent.mkdir()
@@ -206,6 +241,14 @@ def trial(root: Path, client: str, launcher: str, commit: str) -> dict[str, obje
         env["PI_CODING_AGENT_DIR"] = str(agent)
         command = [PI, "--provider", "ollama", "--model", MODEL, "--no-session",
                    "--no-builtin-tools", "--no-skills", "--no-context-files", "--mode", "json", "-p", prompt]
+    elif client == "claude":
+        (root / "hosts").write_text("127.0.0.1 localhost\n::1 localhost\n", encoding="ascii")
+        (home / "mcp.json").write_text(json.dumps({"mcpServers": {"sot-fixture": {
+            "command": str(proxy), "args": []
+        }}}), encoding="utf-8")
+        env.update({"CLAUDE_CONFIG_DIR": str(home), "ANTHROPIC_BASE_URL": "http://127.0.0.1:11434",
+                    "ANTHROPIC_API_KEY": "ollama"})
+        command = isolated_claude_command(root, Path(launcher), Path(CLAUDE), prompt)
     else:
         codex_home = home / "codex"
         codex_home.mkdir()
@@ -238,7 +281,7 @@ def trial(root: Path, client: str, launcher: str, commit: str) -> dict[str, obje
                 messages.append((item["direction"], json.loads(item["line"])))
             except (ValueError, KeyError, TypeError):
                 continue
-    selected, retrieved, request_count = inspect_messages(messages, commit)
+    selected, retrieved, request_count = inspect_messages(messages, commit, kind)
     result = {"client": client, "exit_status": status, "timed_out": timed_out,
               "selected": selected, "retrieved": retrieved, "mcp_requests": request_count,
               "diagnostic": diagnostic.read_text(encoding="utf-8", errors="replace")[-2048:] if status else ""}
@@ -254,7 +297,10 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="sot-phase5-client-trials-") as temporary:
         root = Path(temporary)
         succeeded = True
-        for client in ("pi", "codex"):
+        clients = os.environ.get("SOT_PHASE5_CLIENTS", "pi,codex").split(",")
+        if len(clients) != 2 or len(set(clients)) != 2 or any(c not in {"pi", "codex", "claude"} for c in clients):
+            raise ValueError("select two distinct supported clients")
+        for client in clients:
             result = trial(root, client, sys.argv[1], sys.argv[2])
             print(json.dumps(result), flush=True)
             succeeded = succeeded and result.get("selected") is True and result.get("retrieved") is True

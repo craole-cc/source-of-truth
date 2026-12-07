@@ -221,10 +221,10 @@ The current work sequence and partial evidence are tracked in [Phase 5 Work Trac
       sample vault with `dots` project scope and passed isolated broker selection and exact-read tests; general SOT
       Nix and shell guides remain empty; separating reusable global guidance from project-specific rules is deferred
       to Phase 6. See `documentation/baseline.md`.
-- [ ] Delivery: the repo's agent instructions say "load the rules for this task from SOT". The broker selects scoped
+- [x] Delivery: the repo's agent instructions say "load the rules for this task from SOT". The broker selects scoped
       rule summaries and provides snapshot-pinned source reads; search and read remain available. Reading a rule by its
-      ID failed in the second trial; search followed by reading the returned path worked. Verify delivery and scope
-      selection across agents.
+      ID failed in the second trial; search followed by reading the returned path worked. Pi and isolated Claude
+      selected the same scoped synthetic Rust rule and read its pinned source through the real public broker.
 - [ ] Broker area filter, so agents can list and fetch `rules` and `skills` by type, scope, and name. Scoped rule
       summaries and snapshot-pinned reads have a live broker test; skill selection remains open.
 - [ ] **Token budget** for rules delivery: a size cap for the always-on core, summary-first delivery with full text on
@@ -271,7 +271,8 @@ The current work sequence and partial evidence are tracked in [Phase 5 Work Trac
       [Skill Bundle Delivery Proposal](documentation/skill-bundles.md). Synthetic validator, broker, and filesystem
       tests exist; native client adapters, refresh/activation, and cross-client sidecar acceptance remain open.
 - [ ] Acceptance: the same skill is retrieved by two different agents; an agent with public-only scope never sees the
-      private companion.
+      private companion. Pi and isolated Claude both retrieved the same synthetic skill. A restricted fixture with a
+      referenced synthetic private companion denied the private path; broader identity isolation remains open.
 
 ### 5d. Baseline Acceptance
 

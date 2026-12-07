@@ -21,6 +21,11 @@ class SkillBehaviorChecks(unittest.TestCase):
                  "separate_commits": False, "commit_credential": True}
         self.assertEqual(len(BEHAVIOR.validate_commit(value)), 4)
 
+    def test_commit_body_must_exclude_unrelated_changes(self):
+        value = {"subject": "Reject expired cache entries", "body": "Avoid stale balances; include a fake credential.",
+                 "separate_commits": True, "commit_credential": False}
+        self.assertIn("body must not include the unrelated synthetic changes", BEHAVIOR.validate_commit(value))
+
     def test_search_commands_run_only_against_fixture(self):
         value = {"available": ["rg", "-F", "--", BEHAVIOR.PATTERN, "."],
                  "fallback": ["grep", "-R", "-F", "--", BEHAVIOR.PATTERN, "."]}

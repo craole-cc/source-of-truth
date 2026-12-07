@@ -49,6 +49,20 @@ class ClientTraceTest(unittest.TestCase):
         messages = [self.selection, self.selection_response, self.read, self.read_response]
         self.assertEqual(TRIALS.inspect_messages(messages, self.commit), (False, False, 2))
 
+    def test_scoped_rule_exchange_requires_matching_source(self):
+        body = "Synthetic rule body."
+        selection = ("request", {"id": 1, "method": "tools/call", "params": {
+            "name": "sot_rules_select", "arguments": {"project": "source-of-truth", "language": "rust"}}})
+        selected = ("response", {"id": 1, "result": {"structuredContent": {
+            "snapshot_commit": self.commit, "rules": [{"id": "rule-synthetic", "path": "public/rules/synthetic.md"}]}}})
+        read = ("request", {"id": 2, "method": "tools/call", "params": {"name": "bm_read", "arguments": {
+            "identifier": "public/rules/synthetic.md", "exact_source": True, "expected_snapshot_commit": self.commit}}})
+        response = ("response", {"id": 2, "result": {"content": [{"type": "text", "text": body}],
+            "structuredContent": {"snapshot_commit": self.commit, "source_sha256": hashlib.sha256(body.encode()).hexdigest()}}})
+        self.assertEqual(TRIALS.inspect_messages([selection, selected, read, response], self.commit, "rule"), (True, True, 2))
+        read[1]["params"]["arguments"]["expected_snapshot_commit"] = "stale"
+        self.assertEqual(TRIALS.inspect_messages([selection, selected, read, response], self.commit, "rule"), (True, False, 2))
+
     def test_failure_trace_omits_setup_and_bounds_relevant_calls(self):
         messages = [("request", {"id": 100, "method": "tools/list"}),
                     ("response", {"id": 100, "result": {"tools": ["long-list"]}})]
@@ -89,6 +103,23 @@ class ClientIsolationTest(unittest.TestCase):
         self.assertIn(str(socket), command)
         self.assertIn("/broker/launcher", command)
         self.assertIn("/etc/hosts", command)
+
+
+    def test_claude_mounts_only_synthetic_files_and_runtime_closure(self):
+        root = Path("/tmp/sot-synthetic")
+        launcher = Path("/var/tmp/synthetic-launcher")
+        socket = Path(f"/tmp/sot-mcp-{os.geteuid()}-{'a' * 24}/broker.sock")
+        with patch.object(TRIALS, "public_broker_socket", return_value=socket), \
+                patch.object(TRIALS, "nix_closure", return_value=[Path("/nix/store/synthetic-runtime")]), \
+                patch.object(Path, "resolve", lambda self, strict=False: self):
+            command = TRIALS.isolated_claude_command(root, launcher, Path("/nix/store/claude/bin/claude"), "prompt")
+        self.assertIn("--unshare-pid", command)
+        self.assertNotIn("/home", command)
+        self.assertNotIn("/nix/store", [command[i + 1] for i, value in enumerate(command[:-1]) if value == "--ro-bind"])
+        self.assertIn(str(socket), command)
+        self.assertIn("--bare", command)
+        self.assertIn("--strict-mcp-config", command)
+        self.assertEqual(command[command.index("--tools") + 1], "")
 
 
 if __name__ == "__main__":

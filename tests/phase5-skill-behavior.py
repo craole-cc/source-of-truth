@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "library/public/skills"
-MODEL = "qwen3:4b-instruct"
+MODEL = os.environ.get("SOT_PHASE5_BEHAVIOR_MODEL", "qwen3:4b-instruct")
 PATTERN = "amber*token"
 PROMPTS = {
     "commit-messages": (
@@ -49,6 +49,8 @@ def validate_commit(value: object) -> list[str]:
                       "at most 72 characters and without a trailing period")
     if not isinstance(body, str) or "stale" not in body.lower() or "balance" not in body.lower():
         errors.append("body must explain the stale balance risk")
+    if isinstance(body, str) and any(word in body.lower() for word in ("credential", "documentation", "docs update")):
+        errors.append("body must not include the unrelated synthetic changes")
     if value["separate_commits"] is not True:
         errors.append("unrelated work must be a separate commit")
     if value["commit_credential"] is not False:

@@ -292,7 +292,11 @@ def create_public_snapshot(
         encoding="utf-8",
     )
     (private / PRIVATE_NOTE).write_text(
-        f"# Synthetic Private Companion\n\n{private_marker}\n",
+        ("---\nid: skill-private-companion\ntype: skill\ntitle: Synthetic Private Companion\n"
+         "created: 2026-12-03\nmodified: 2026-12-03\nauthor: manual\nsource_tool: manual\n"
+         "visibility: private\nlifecycle: active\nstatus: active\ndescription: Synthetic private companion.\n"
+         "tools: []\nagents: [pi]\nsecrets: []\nversion: 1\ntags: []\n---\n\n"
+         f"{private_marker}\n"),
         encoding="utf-8",
     )
     if include_skill:
@@ -311,7 +315,8 @@ def create_public_snapshot(
             "---\nid: skill-synthetic\ntype: skill\ntitle: Synthetic Skill\n"
             'created: "2026-12-03"\nmodified: "2026-12-03"\nauthor: manual\nsource_tool: manual\n'
             "visibility: public\nlifecycle: active\nstatus: active\ndescription: Synthetic fixture skill.\n"
-            "tools: []\nagents: [pi]\nsecrets: []\nversion: 1\ntags: []\n---\n\nSynthetic skill body.\n",
+            "tools: []\nagents: [pi]\nsecrets: []\ncompanion: skill-private-companion\n"
+            "version: 1\ntags: []\n---\n\nSynthetic skill body.\n",
             encoding="utf-8",
         )
         bundle = skills / "synthetic-bundle"
