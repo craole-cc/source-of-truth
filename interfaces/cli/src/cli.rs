@@ -24,18 +24,16 @@ enum Command {
   Help,
 }
 
-fn parse(arguments: impl IntoIterator<Item = String>) -> Report<(Command, Option<PathBuf>)> {
+fn parse(arguments: impl IntoIterator<Item = String>) -> Result<(Command, Option<PathBuf>)> {
   let mut input = arguments.into_iter();
   let mut config = None;
   let mut remaining = Vec::new();
   while let Some(argument) = input.next() {
     if argument == "-c" || argument == "--config" {
       if config.is_some() {
-        return Err(miette!("config may only be specified once"));
+        return Err(Error::DuplicateConfig);
       }
-      config = Some(PathBuf::from(
-        input.next().ok_or_else(|| miette!("{argument} requires a path"))?,
-      ));
+      config = Some(PathBuf::from(input.next().ok_or(Error::MissingPath { argument })?));
     } else {
       remaining.push(argument);
     }
@@ -52,11 +50,11 @@ fn parse(arguments: impl IntoIterator<Item = String>) -> Report<(Command, Option
           "--restart" if !restart => restart = true,
           "--browser" if !browser => browser = true,
           "--headless" if !headless => headless = true,
-          _ => return Err(miette!("usage: --open [--restart] [--browser | --headless]")),
+          _ => return Err(Error::InvalidOpenArguments),
         }
       }
       if browser && headless {
-        return Err(miette!("--browser and --headless cannot be combined"));
+        return Err(Error::ConflictingOpenModes);
       }
       Ok(Command::Open {
         restart,
@@ -67,36 +65,36 @@ fn parse(arguments: impl IntoIterator<Item = String>) -> Report<(Command, Option
     Some("--restart") => Ok(Command::Restart),
     Some("--setup") => {
       if arguments.next().is_some() {
-        return Err(miette!("usage: --setup"));
+        return Err(Error::InvalidSetupArguments);
       }
       Ok(Command::Setup)
     }
     Some("--materialize-skill") => {
-      let name = arguments
-        .next()
-        .ok_or_else(|| miette!("--materialize-skill requires a name"))?;
+      let name = arguments.next().ok_or(Error::MissingSkillName)?;
       let mut launcher = None;
       let mut destination = None;
       while let Some(argument) = arguments.next() {
-        let value = arguments.next().ok_or_else(|| miette!("{argument} requires a path"))?;
+        let Some(value) = arguments.next() else {
+          return Err(Error::MissingPath { argument });
+        };
         match argument.as_str() {
           "--launcher" if launcher.is_none() => launcher = Some(PathBuf::from(value)),
           "--destination" if destination.is_none() => destination = Some(PathBuf::from(value)),
           _ => {
-            return Err(miette!(
-              "usage: --materialize-skill <name> --launcher <path> --destination <new-directory>"
-            ));
+            return Err(Error::InvalidMaterializationArguments);
           }
         }
       }
       Ok(Command::MaterializeSkill {
         name,
-        launcher: launcher.ok_or_else(|| miette!("--materialize-skill requires --launcher"))?,
-        destination: destination.ok_or_else(|| miette!("--materialize-skill requires --destination"))?,
+        launcher: launcher.ok_or(Error::MissingLauncher)?,
+        destination: destination.ok_or(Error::MissingDestination)?,
       })
     }
     Some("--help" | "-h") => Ok(Command::Help),
-    Some(other) => Err(miette!("unknown option: {other}")),
+    Some(other) => Err(Error::UnknownOption {
+      option: other.to_owned(),
+    }),
     None => Ok(Command::Run),
   }?;
   Ok((command, config))
@@ -190,6 +188,31 @@ mod tests {
   fn rejects_missing_or_repeated_config() {
     assert!(parse(std::iter::once(String::from("-c"))).is_err());
     assert!(parse(["-c", "a", "--config", "b"].into_iter().map(String::from)).is_err());
+  }
+
+  #[test]
+  fn argument_failures_keep_their_specific_kind_and_context() {
+    let parse_args = |values: &[&str]| parse(values.iter().map(|value| (*value).to_owned()));
+    assert!(matches!(parse_args(&["-c"]), Err(Error::MissingPath { argument }) if argument == "-c"));
+    assert!(matches!(
+      parse_args(&["-c", "a", "-c", "b"]),
+      Err(Error::DuplicateConfig)
+    ));
+    assert!(matches!(
+      parse_args(&["--open", "--browser", "--headless"]),
+      Err(Error::ConflictingOpenModes)
+    ));
+    assert!(matches!(parse_args(&["--unknown"]), Err(Error::UnknownOption { option }) if option == "--unknown"));
+  }
+
+  #[test]
+  fn error_paths_share_the_same_type() {
+    let error: crate::CliError = crate::error::Error::DuplicateConfig;
+    let result: crate::prelude::CliResult<()> = Err(error);
+    assert!(matches!(
+      result,
+      Err(crate::__internal::prelude::Error::DuplicateConfig)
+    ));
   }
 
   #[test]

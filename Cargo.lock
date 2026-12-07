@@ -1296,6 +1296,7 @@ dependencies = [
  "dirs",
  "miette",
  "sot-controller",
+ "thiserror",
  "tokio",
 ]
 

@@ -1,8 +1,16 @@
 pub mod __internal {
   pub mod prelude {
     pub use {
+      crate::error::{
+        Error,
+        Report,
+        Result,
+      },
       dirs::home_dir,
-      miette::miette,
+      miette::{
+        Result as MietteResult,
+        miette,
+      },
       sot_controller::{
         app::{
           open_with_config,
@@ -13,7 +21,6 @@ pub mod __internal {
           ControllerVaultSetupRequest as VaultSetupRequest,
           ControllerVaultSetupSource as VaultSetupSource,
           ControllerVaultSetupState as VaultSetupState,
-          Report,
           controller_app_open,
           controller_app_open_headless,
           controller_app_open_with_browser,
@@ -41,12 +48,25 @@ pub mod __internal {
           Path,
           PathBuf,
         },
+        result::Result as StdResult,
       },
     };
   }
 }
 
 mod cli;
+pub mod error;
 mod setup;
 
-pub use cli::main;
+pub mod prelude {
+  pub use crate::error::{
+    Error as CliError,
+    Report as CliReport,
+    Result as CliResult,
+  };
+}
+
+pub use {
+  cli::main,
+  prelude::*,
+};

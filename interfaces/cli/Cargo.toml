@@ -8,6 +8,7 @@
   dirs.workspace = true
   miette.workspace = true
   sot-controller.workspace = true
+  thiserror.workspace = true
   tokio.workspace = true
 
 [lints]
