@@ -29,6 +29,11 @@ public selection tests pass. A further client trial must establish whether this 
 In a separate synthetic mock-broker trial, Pi selected the skill and issued a correctly pinned read after the pin was
 included in the text. This is diagnostic evidence, not a real-broker client acceptance result.
 
+The next real-broker trial at `32fdc48` passed for Pi: it selected `skill-synthetic` and read the matching source with
+the returned snapshot pin and verified digest. Codex reached the broker, but timed out after 360 seconds without
+selecting or reading. Its trace includes a rejected `server/discover` request; whether that affected discovery needs
+investigation. The two-client acceptance gate remains open.
+
 The controller suite ran with Hermes tests skipped: 163 passed, two host tests were ignored, and two deadline-sensitive
 tests failed while a local model probe was running. Both failed tests passed when rerun separately after the probe.
 The non-controller workspace suite passed with Hermes tests skipped. The workspace build and ordinary controller
