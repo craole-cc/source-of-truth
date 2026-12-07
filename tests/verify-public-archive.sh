@@ -72,11 +72,14 @@ break.md" 'newline fixture' 'synthetic/line-break'
   write_markdown "${fixture_vault}/public/alternate.MARKDOWN" 'markdown fixture' 'synthetic/alternate'
   printf '%s\n' '---' 'title: Supported' '---' '' 'Supported body' >"${fixture_vault}/public/supported.md"
   write_fixture "${fixture_vault}/public/asset.bin" 'binary fixture'
-  mkdir -p "${fixture_vault}/public/skills/example" "${fixture_vault}/public/rules"
+  mkdir -p "${fixture_vault}/public/skills/example/references" "${fixture_vault}/public/skills/standalone" "${fixture_vault}/public/rules"
   write_fixture "${fixture_vault}/public/skills/example/a.txt" 'first resource'
   write_fixture "${fixture_vault}/public/skills/example/b.txt" 'second resource'
+  write_fixture "${fixture_vault}/public/skills/example/references/guide.txt" 'nested resource'
   write_markdown "${fixture_vault}/public/skills/example/SKILL.md" 'bundle fixture' 'synthetic/bundle'
-  write_markdown "${fixture_vault}/public/skills/standalone.md" 'standalone fixture' 'synthetic/standalone'
+  write_markdown "${fixture_vault}/public/skills/standalone.md" 'standalone fixture' 'synthetic/s'
+  write_markdown "${fixture_vault}/public/skills/standalone/SKILL.md" 'bundle fixture' 'synthetic/b'
+  write_fixture "${fixture_vault}/public/skills/standalone/sidecar.txt" 'standalone bundle sidecar'
   write_markdown "${fixture_vault}/public/rules/example.md" 'rule fixture' 'synthetic/rule'
   write_markdown "${fixture_vault}/public/executable.md" 'executable fixture' 'synthetic/executable'
   chmod 0755 "${fixture_vault}/public/executable.md"
@@ -115,9 +118,10 @@ records = [{"path": name, "data": base64.b64encode((root / name).read_bytes()).d
            for name in ("supported.md", "asset.bin")]
 (output / "batch.json").write_text(json.dumps(records), encoding="utf-8")
 inventory = [{"path": name, "data": base64.b64encode((root / name).read_bytes()).decode("ascii")}
-             for name in ("skills/example/a.txt", "skills/example/b.txt", "skills/example/SKILL.md", "rules/example.md", "skills/standalone.md")]
+             for name in ("skills/example/a.txt", "skills/example/b.txt", "skills/example/references/guide.txt", "skills/example/SKILL.md", "rules/example.md", "skills/standalone.md", "skills/standalone/SKILL.md", "skills/standalone/sidecar.txt")]
 (output / "inventory.json").write_text(json.dumps(inventory), encoding="utf-8")
 (output / "incomplete.json").write_text(json.dumps(inventory[:-2]), encoding="utf-8")
+(output / "missing-standalone-sidecar.json").write_text(json.dumps(inventory[:-1]), encoding="utf-8")
 (output / "empty.json").write_text('[]', encoding="utf-8")
 (output / "duplicate.json").write_text(json.dumps(records + [records[0]]), encoding="utf-8")
 private = [{"path": "../private/private.md", "data": ""}]
@@ -132,12 +136,16 @@ PY
   batch_size=$(wc -c <"${run_root}/inventory.json")
   verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
     --verify-manifest "${manifest_path}" --verify-batch-size "${batch_size}" \
-    --verify-complete-prefix skills/ --verify-complete-prefix skills/example/ --verify-complete-prefix skills/standalone/ --verify-complete-prefix rules/ <"${run_root}/inventory.json"
+    --verify-complete-prefix skills/ --verify-complete-prefix skills/example/ --verify-complete-prefix skills/standalone/ --verify-complete-prefix @standalone-skills --verify-complete-prefix rules/ <"${run_root}/inventory.json"
+  batch_size=$(wc -c <"${run_root}/missing-standalone-sidecar.json")
+  expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
+    --verify-manifest "${manifest_path}" --verify-batch-size "${batch_size}" \
+    --verify-complete-prefix skills/standalone/ --verify-complete-prefix @standalone-skills <"${run_root}/missing-standalone-sidecar.json"
   for incomplete in incomplete empty; do
     batch_size=$(wc -c <"${run_root}/${incomplete}.json")
     expect_failure verify_fixture "${fixture_repo}" "${commit}" "${source_root}" "${mirror_root}" \
       --verify-manifest "${manifest_path}" --verify-batch-size "${batch_size}" \
-      --verify-complete-prefix skills/ --verify-complete-prefix skills/example/ --verify-complete-prefix skills/standalone/ --verify-complete-prefix rules/ <"${run_root}/${incomplete}.json"
+      --verify-complete-prefix skills/ --verify-complete-prefix skills/example/ --verify-complete-prefix skills/standalone/ --verify-complete-prefix @standalone-skills --verify-complete-prefix rules/ <"${run_root}/${incomplete}.json"
   done
   for bad_batch in duplicate duplicate-key private bad-batch; do
     batch_size=$(wc -c <"${run_root}/${bad_batch}.json")

@@ -211,20 +211,28 @@ impl BoundPublicSessionConfig {
     let mut skill_catalog = read_skill_catalog(&runtime.state_root, &preparation.skill_catalog_sha256)?;
     let mut sources = Vec::with_capacity(skill_catalog.len());
     for record in &skill_catalog {
-      let path = record.get("path").and_then(Value::as_str)
+      let path = record
+        .get("path")
+        .and_then(Value::as_str)
         .and_then(|path| path.strip_prefix("public/"))
         .filter(|path| path.starts_with("skills/") && !path["skills/".len()..].contains('/'))
         .ok_or_else(|| "invalid prepared standalone skill path".to_owned())?;
-      let bytes = record.get("source_bytes").and_then(Value::as_str)
+      let bytes = record
+        .get("source_bytes")
+        .and_then(Value::as_str)
         .ok_or_else(|| "prepared standalone skill source is missing".to_owned())?;
-      let bytes = BASE64_STANDARD.decode(bytes).map_err(|_| "invalid prepared standalone skill source".to_owned())?;
+      let bytes = BASE64_STANDARD
+        .decode(bytes)
+        .map_err(|_| "invalid prepared standalone skill source".to_owned())?;
       sources.push((path.to_owned(), bytes));
       if !record.get("active").is_some_and(Value::is_boolean) {
         return Err("prepared standalone skill status is invalid".into());
       }
     }
-    archive.verify_public_entries_with_prefixes(&sources, &["skills/standalone/".to_owned()])
-      .await.map_err(|error| format!("prepared standalone skill catalog failed Git verification: {error}"))?;
+    archive
+      .verify_public_entries_with_prefixes(&sources, &["@standalone-skills".to_owned()])
+      .await
+      .map_err(|error| format!("prepared standalone skill catalog failed Git verification: {error}"))?;
     skill_catalog.retain(|record| record.get("active").and_then(Value::as_bool) == Some(true));
     let bundle_catalog = read_bundle_catalog(&runtime.state_root, &preparation.bundle_catalog_sha256)?;
     let rule_catalog = read_rule_catalog(&runtime.state_root, &preparation.rule_catalog_sha256)?;

@@ -16,7 +16,7 @@ selected skill through snapshot-pinned `bm_read`. It does not resolve secret ide
 or inject values into an agent or tool. A skill listing or read therefore grants no secret access. The broker runs
 under the owning user's identity; these tools do not provide per-agent secret authorization.
 
-## Proposed Skill Lifecycle
+## Skill Lifecycle
 
 The skill schema has both the general `lifecycle` field and the skill-specific `status` field. The current selector
 lists and permits exact reads only when both fields are `active`; drafts, deprecated skills, superseded entries, and
@@ -24,15 +24,18 @@ expired entries are omitted. Keep `lifecycle` for the record's general state and
 for use: use `draft` while preparing a skill, `active` when a human has approved it for use, and `deprecated` when it
 should no longer be offered. Changing `status` does not change the record's `lifecycle` automatically.
 
-Portable bundles with supporting files need a separate storage and delivery contract; the current selector reads one
-Markdown entry at a time. [Skill Bundle Delivery Proposal](skill-bundles.md) describes a proposed directory layout,
-snapshot manifest, and resource safeguards. It has not been accepted or implemented.
+Standalone skill selection reads one Markdown entry at a time. The broker also supports snapshot-pinned bundle
+resources as described in [Skill Bundle Delivery Proposal](skill-bundles.md). Client activation and cross-client
+acceptance remain separate checks.
 
 Start a skill at version `1`. Increase its positive integer `version` for every committed change to its instructions or
 operational metadata, including `tools`, `agents`, `secrets`, or `companion`. Keep the stable skill ID across revisions.
 Treat the version as a revision counter; it does not promise compatibility or follow semantic versioning. A
 snapshot-pinned read identifies the exact source the agent selected, while the version tells a person which reviewed
 revision they have.
+
+The human reviewer checks the version change when accepting a revision; the current validator does not compare a
+revision with Git history to enforce increments.
 
 Agents may prepare or revise proposals, but only a human reviews and merges canonical vault changes. Before setting a
 proposed skill to `active`, the human should run its documented checks against synthetic fixtures: fake accounts and

@@ -267,7 +267,9 @@ fn format_summaries(selector_stdout: &[u8], snapshot_commit: &str) -> StdResult<
     })
     .collect::<StdResult<Vec<_>, _>>()?
     .join("\n");
-  let summary_text = format!("{count} matching rule summaries\n{summary_text}");
+  let summary_text = format!(
+    "{count} matching rule summaries\nsnapshot_commit: {snapshot_commit}\nRead a selected path with bm_read exact_source=true and expected_snapshot_commit set to this value.\n{summary_text}"
+  );
 
   Ok(json!({
     "content":[{"type":"text","text":summary_text}],
@@ -328,6 +330,28 @@ fn is_safe_relative_path(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn snapshot_pin_is_visible_in_text_for_owner_and_public_selection() {
+    let summaries = vec![json!({"id":"rule-example", "summary":"Example rule", "path":"public/rules/example.md"})];
+    let encoded = serde_json::to_vec(&summaries).expect("encode fixture");
+    let owner = format_summaries(&encoded, "owner-commit").expect("owner selection");
+    let catalog = vec![
+      json!({"id":"rule-example", "summary":"Example rule", "path":"public/rules/example.md",
+      "source":"", "active":true, "scope":{}, "mapped_project":null}),
+    ];
+    let (public, _) =
+      select_catalog(&catalog, &json!({"project":"example"}), "public-commit").expect("public selection");
+    for (response, commit) in [(owner, "owner-commit"), (public, "public-commit")] {
+      let text = response
+        .pointer("/content/0/text")
+        .and_then(Value::as_str)
+        .expect("text content");
+      assert!(text.contains(&format!("snapshot_commit: {commit}")));
+      assert!(text.contains("expected_snapshot_commit"));
+      assert_eq!(response["structuredContent"]["snapshot_commit"], commit);
+    }
+  }
 
   #[test]
   fn catalog_scope_matches_python_selector_patterns() {

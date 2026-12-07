@@ -17,6 +17,7 @@ MAX_TREE_ENTRIES = 2_048
 MAX_FRONTMATTER_BYTES = 65_536
 MAX_RESULTS = 50
 MAX_CATALOG_BYTES = 4_000_000
+MAX_CATALOG_SOURCE_BYTES = 3_000_000
 MAX_DESCRIPTION_BYTES = 512
 MAX_ID_BYTES = 256
 MAX_PATH_BYTES = 1_024
@@ -497,13 +498,17 @@ def select_skills(
 
     results: list[dict[str, str]] = []
     id_counts: dict[str, int] = {}
+    catalog_source_bytes = 0
     for path in sorted(paths):
         raw = None
         if catalog:
             with path.open("rb") as source_file:
-                raw = source_file.read(2_000_001)
+                raw = source_file.read(min(2_000_000, MAX_CATALOG_SOURCE_BYTES - catalog_source_bytes) + 1)
             if len(raw) > 2_000_000:
                 raise SkillError("public skill exceeds the source byte limit")
+            catalog_source_bytes += len(raw)
+            if catalog_source_bytes > MAX_CATALOG_SOURCE_BYTES:
+                raise SkillError("public skill catalog exceeds its aggregate source byte limit")
         metadata, lists, raw_values = fields(path, raw)
         selected = validate_active_skill(path, metadata, lists, raw_values, vault)
         if selected is None:

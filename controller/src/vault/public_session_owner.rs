@@ -9,6 +9,7 @@ use crate::__internal::prelude::*;
 const STDERR_LIMIT: usize = 64 * 1024;
 const POLL_INTERVAL: Duration = Duration::from_millis(20);
 const EOF_GRACE: Duration = Duration::from_secs(2);
+const SESSION_EOF_GRACE: Duration = Duration::from_secs(8);
 // The supervisor needs its own TERM grace, group cleanup and diagnostic flush.
 const TERM_GRACE: Duration = Duration::from_secs(6);
 const KILL_POLL: Duration = Duration::from_secs(1);
@@ -422,7 +423,7 @@ fn monitor_child(
       Err(RecvTimeoutError::Timeout) => {}
     }
   }
-  let result = terminate_with_diagnostics(&mut child, Some(stderr), &mut diagnostics);
+  let result = terminate_after_eof_grace(&mut child, Some(stderr), &mut diagnostics, SESSION_EOF_GRACE);
   let text = String::from_utf8_lossy(&diagnostics).into_owned();
   let _ = complete.send(cleanup_outcome(result, (!text.is_empty()).then_some(text)));
 }
@@ -477,11 +478,20 @@ fn close_stderr_and_reap(child: &mut ProcessChild, stderr: ProcessChildStderr) -
 
 fn terminate_with_diagnostics(
   child: &mut ProcessChild,
-  mut stderr: Option<ProcessChildStderr>,
+  stderr: Option<ProcessChildStderr>,
   diagnostics: &mut Vec<u8>,
 ) -> StdResult<ExitStatus, String> {
+  terminate_after_eof_grace(child, stderr, diagnostics, EOF_GRACE)
+}
+
+fn terminate_after_eof_grace(
+  child: &mut ProcessChild,
+  mut stderr: Option<ProcessChildStderr>,
+  diagnostics: &mut Vec<u8>,
+  eof_grace: Duration,
+) -> StdResult<ExitStatus, String> {
   child.stdin.take();
-  let eof_deadline = Instant::now() + EOF_GRACE;
+  let eof_deadline = Instant::now() + eof_grace;
   while Instant::now() < eof_deadline {
     if let Some(status) = retry_wait(child)? {
       if let Some(stderr) = stderr.as_mut() {
@@ -754,7 +764,7 @@ mod tests {
     }
     assert_eq!(ready, b"ready\n");
     let cleanup = owner
-      .stop_before(Instant::now() + Duration::from_secs(10))
+      .stop_before(Instant::now() + Duration::from_secs(17))
       .expect("bounded cancellation and reap");
     assert_eq!(cleanup.reap_status, ReapStatus::Unconfirmed);
     let diagnostic = cleanup.diagnostics.expect("forced-kill diagnostic");

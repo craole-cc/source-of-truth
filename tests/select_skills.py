@@ -52,6 +52,22 @@ def write_skill(
 
 
 class SkillSelectionTests(unittest.TestCase):
+    def test_catalog_bounds_aggregate_active_and_inactive_source_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            first = write_skill(vault, "public", "alpha")
+            second = write_skill(vault, "public", "beta", status="draft")
+            total = first.stat().st_size + second.stat().st_size
+            original = SELECT_SKILLS.MAX_CATALOG_SOURCE_BYTES
+            try:
+                SELECT_SKILLS.MAX_CATALOG_SOURCE_BYTES = total
+                self.assertEqual(len(json.loads(SELECT_SKILLS.catalog_bytes(vault))), 2)
+                SELECT_SKILLS.MAX_CATALOG_SOURCE_BYTES = total - 1
+                with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "aggregate source byte limit"):
+                    SELECT_SKILLS.catalog_bytes(vault)
+            finally:
+                SELECT_SKILLS.MAX_CATALOG_SOURCE_BYTES = original
+
     def test_catalog_captures_inactive_source_without_selecting_it(self) -> None:
         import base64
 

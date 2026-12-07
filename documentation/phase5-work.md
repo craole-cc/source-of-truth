@@ -6,6 +6,42 @@ work is completed; do not mark acceptance from a partial check.
 
 ## Current Public Broker Gate
 
+On 2026-12-07 the combined real-host synthetic fixture passed with the pinned Basic Memory runtime and model:
+`nix develop -c cargo test -p sot-controller fresh_public_preparation_binds_verified_archive_and_serves_only_public_fixture --lib -- --ignored --nocapture`.
+It exercised scoped public rule selection and pinned reads, standalone and bundled skill resources, opaque Markdown
+sidecars, tampering, stale requests, reconnect, refresh, and confirmed normal shutdown. The earlier run failed because
+inventory verification compared Git tree records with file resources; the corrected verifier compares blobs and its
+SHA-1 and SHA-256 regression suites pass. A three-second synthetic shutdown reproduced the former two-second owner grace
+failure; the eight-second grace passed the focused owner suite. A persistent mirror quarantine rejects retries after an
+unconfirmed preparation owner exit, including in a synthetic SIGKILL test. These checks do not establish same-user
+isolation, crash-safe descendant termination, or recovery after a quarantined crash. Two-client retrieval, real-skill
+behavior, and remaining acceptance gates still need evidence.
+
+The subsequent opt-in Pi/Codex client trial did not pass. Pi selected the synthetic skill but did not complete the
+verified pinned read; isolated Codex initially did not detect the local Ollama service. A synthetic loopback hosts file
+fixed connectivity in a namespace probe, but a second trial still did not establish retrieval: Pi again selected without
+a verified read, and Codex timed out without completing the exchange. The harness is being refined to report concise
+synthetic traces. Neither result establishes two-client acceptance.
+
+The selectors previously returned the snapshot pin only in `structuredContent`; clients that show a model only the
+text could not obtain the pin. Rule and skill selection now include it in both representations, and focused owner and
+public selection tests pass. A further client trial must establish whether this resolves Pi's missing read.
+In a separate synthetic mock-broker trial, Pi selected the skill and issued a correctly pinned read after the pin was
+included in the text. This is diagnostic evidence, not a real-broker client acceptance result.
+
+The controller suite ran with Hermes tests skipped: 163 passed, two host tests were ignored, and two deadline-sensitive
+tests failed while a local model probe was running. Both failed tests passed when rerun separately after the probe.
+The non-controller workspace suite passed with Hermes tests skipped. The workspace build and ordinary controller
+Clippy completed; Clippy reported warnings.
+
+An opt-in direct-text synthetic behavior trial on 2026-12-07 used local `qwen3:4b-instruct` with a 2,048-token
+context. The commit-message case passed its subject, rationale, unrelated-change, and synthetic-credential checks
+for source SHA-256 `f3d1558e83b3696b46540e01d290d33d300fd40320dd1da95d89212c84b4379e`. The shell-utility case
+failed: it returned command strings instead of argument arrays and added case-insensitive and filename-only options.
+It used source SHA-256 `6f4952d6f515d3b584f4d4b937fa57cfefa855c417498bc64e5b7d543eaf13c7`. The reproducible
+fixture is `tests/phase5-skill-behavior.py`; this tests one model and supplied skill text, not broker retrieval or
+native activation.
+
 The public broker implementation is checkpointed but not accepted or ready for production use. Preparation now holds an
 inode lock in a detached owner task, so cancellation does not release the mirror while work continues. A subreaper
 reports success only after its owned descendants exit. A naturally failed preparation can also attest that its owned
@@ -17,17 +53,17 @@ covered. The serving supervisor can now attest reaping after a helper fails natu
 failure and diagnostic; forced or otherwise unconfirmed cleanup still retains the serving lease for the process
 lifetime. Python supervisor and Rust client tests cover the failed-startup path.
 
-Public standalone skill selection now uses a bounded catalog prepared in the public-only Bubblewrap runtime from the
-verified source. Its captured digest and in-memory copy are bound to the prepared session; exact reads require the
-matching snapshot and catalog path, then verify source bytes against Git. The selector and schema files are captured
-from the explicitly selected trusted resource root and sealed before sandbox launch. On 2026-12-06 the real-host
-synthetic preparation and broker fixture passed in 139.19 seconds, including selection and exact reads after reconnect
-and refresh, stale-pin rejection and private canaries. It does not establish same-user isolation or prove
-operator-selected resource provenance. Public skill protocol and resource routes remain disabled. Public rule reads now
-accept `exact_source` with the matching snapshot commit and return manifest-verified source through the dedicated
-session. A synthetic broker test covers valid, missing and stale pins, traversal and skill-route denial; public rule
-selection remains disabled, so complete summary-first public rule delivery is not established. After the owner built the
-pinned Nix runtime and model,
+At the earlier standalone-skill checkpoint, public skill selection used a bounded catalog prepared in the public-only
+Bubblewrap runtime from the verified source. Its captured digest and in-memory copy are bound to the prepared session;
+exact reads require the matching snapshot and catalog path, then verify source bytes against Git. The selector and
+schema files are captured from the explicitly selected trusted resource root and sealed before sandbox launch. On
+2026-12-06 the real-host synthetic preparation and broker fixture passed in 139.19 seconds, including selection and
+exact reads after reconnect and refresh, stale-pin rejection and private canaries. It does not establish same-user
+isolation or prove operator-selected resource provenance. Public skill protocol and resource routes were then disabled.
+Public rule reads accept `exact_source` with the matching snapshot commit and return manifest-verified source through
+the dedicated session. A synthetic broker test covers valid, missing and stale pins, traversal and skill-route denial;
+public rule selection was then disabled. The combined fixture above now covers these routes and public rule selection.
+After the owner built the pinned Nix runtime and model,
 `nix develop -c cargo test -p sot-controller fresh_public_preparation_binds_verified_archive_and_serves_only_public_fixture --lib -- --ignored --nocapture`
 passed before the latest preparation cleanup change in 140.55 seconds. The synthetic fixture exercises real preparation
 and the mirror-wrapper layout, manifest tampering, public/private canaries, broker start, reconnect, refresh and

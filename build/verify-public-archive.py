@@ -992,13 +992,14 @@ def verify_served_batch(
             raw_prefix = prefix.encode("utf-8")
         except UnicodeError:
             fail("served public inventory prefix is not encodable")
-        if not prefix.endswith("/") or len(raw_prefix) > 1024:
-            fail("served public inventory prefix is invalid")
-        relative_components(raw_prefix[:-1])
-        if not (raw_prefix == b"rules/" or raw_prefix.startswith(b"skills/")):
-            fail("served public inventory prefix is out of scope")
+        if raw_prefix != b"@standalone-skills":
+            if not prefix.endswith("/") or len(raw_prefix) > 1024:
+                fail("served public inventory prefix is invalid")
+            relative_components(raw_prefix[:-1])
+            if not (raw_prefix == b"rules/" or raw_prefix.startswith(b"skills/")):
+                fail("served public inventory prefix is out of scope")
         def included(path: bytes) -> bool:
-            if raw_prefix == b"skills/standalone/":
+            if raw_prefix == b"@standalone-skills":
                 parts = path.split(b"/")
                 return len(parts) == 2 and parts[0] == b"skills" and parts[1].endswith(b".md")
             if not path.startswith(raw_prefix):
@@ -1010,7 +1011,9 @@ def verify_served_batch(
                 return len(parts) == 3 and parts[-1] == b"SKILL.md"
             return True
         expected = set()
-        for encoded in by_path:
+        for encoded, entry in by_path.items():
+            if entry.get("kind") != "blob":
+                continue
             try:
                 path = base64.b64decode(encoded, validate=True)
             except (ValueError, binascii.Error):

@@ -115,6 +115,23 @@ async fn fresh_public_preparation_binds_verified_archive_and_serves_only_public_
   let config = BoundPublicSessionConfig::bind(&archive, serving_runtime, prepared)
     .await
     .expect("bind config to verified archive and prepared state");
+  let (listing, captured, prefixes) = super::skills::public_protocol_result(
+    &path("source"),
+    &config.skill_catalog(),
+    &config.bundle_catalog(),
+    fixture["commit"].as_str().expect("fixture commit"),
+    "skills/list",
+    None,
+  )
+  .expect("construct public skill listing from the prepared catalogs");
+  archive
+    .verify_public_entries_with_prefixes(&captured, &prefixes)
+    .await
+    .expect("verify all public skill resources and their inventories against Git");
+  assert!(
+    listing.to_string().contains("synthetic/SKILL.md"),
+    "public listing: {listing}"
+  );
   let installed = config.write_config().await.expect("write fixed serving config");
   let mut session =
     match PublicMcpSession::start(installed.supervisor_inputs(), Instant::now() + Duration::from_secs(30)) {
@@ -214,7 +231,7 @@ async fn exercise_broker_fixture(root: &Path) {
         .arg(root.join("tests/phase5-client-trials.py"))
         .arg(&client_path)
         .arg(fixture_string(&fixture, "commit"));
-      let result = run_bounded_public_process(trial, Instant::now() + Duration::from_secs(390), b"")
+      let result = run_bounded_public_process(trial, Instant::now() + Duration::from_secs(750), b"")
         .await
         .map_err(|error| format!("run isolated client trials: {error}"))?;
       println!("{}", String::from_utf8_lossy(&result.stdout));
@@ -453,7 +470,11 @@ fn assert_fixture_exchange(responses: &[Value], fixture: &Value, public_source: 
   assert!(!by_id(9).to_string().contains(private_marker));
   assert!(by_id(10).get("error").is_some(), "stale skill reads must fail");
   assert!(by_id(11).get("error").is_some(), "visibility overrides must fail");
-  assert!(by_id(12).to_string().contains("synthetic/SKILL.md"));
+  assert!(
+    by_id(12).to_string().contains("synthetic/SKILL.md"),
+    "public skills/list response: {}",
+    by_id(12)
+  );
   assert!(by_id(13).to_string().contains("Synthetic skill body."));
   assert!(!by_id(13).to_string().contains(private_marker));
   assert!(

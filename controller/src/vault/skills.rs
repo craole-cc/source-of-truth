@@ -143,7 +143,9 @@ fn format_summaries(selector_stdout: &[u8], snapshot_commit: &str) -> StdResult<
     })
     .collect::<StdResult<Vec<_>, _>>()?
     .join("\n");
-  let summary_text = format!("{count} matching public skill summaries\n{summary_text}");
+  let summary_text = format!(
+    "{count} matching public skill summaries\nsnapshot_commit: {snapshot_commit}\nRead a selected path with bm_read exact_source=true and expected_snapshot_commit set to this value.\n{summary_text}"
+  );
 
   let result = json!({
     "content":[{"type":"text","text":summary_text}],
@@ -687,7 +689,15 @@ pub(super) fn public_protocol_result(
   let mut names = HashSet::new();
   let mut entries = legacy_manifest_entries(vault_root, snapshot_commit, catalog.to_vec(), &mut names, true)?;
   let mut inactive_roots = Vec::new();
-  append_bundle_manifest_entries(vault_root, snapshot_commit, bundles, &mut names, &mut entries, true, &mut inactive_roots)?;
+  append_bundle_manifest_entries(
+    vault_root,
+    snapshot_commit,
+    bundles,
+    &mut names,
+    &mut entries,
+    true,
+    &mut inactive_roots,
+  )?;
   entries.sort_by(|left, right| left.uri.cmp(&right.uri));
   check_public_manifest_limits(&entries)?;
   let mut captured = inactive_roots;
@@ -716,7 +726,11 @@ pub(super) fn public_protocol_result(
     ));
   }
   for entry in &entries {
-    if entry.resources.iter().any(|resource| resource.relative_path.components().count() >= 4) {
+    if entry
+      .resources
+      .iter()
+      .any(|resource| resource.relative_path.components().count() >= 4)
+    {
       prefixes.push(format!("skills/{}/", entry.name));
     }
   }
@@ -804,7 +818,15 @@ fn manifest_entries(
   let mut names = HashSet::new();
   let mut entries = legacy_manifest_entries(vault_root, snapshot_commit, summaries, &mut names, false)?;
   let records = validate_public_bundles(vault_root, selector)?;
-  append_bundle_manifest_entries(vault_root, snapshot_commit, &records, &mut names, &mut entries, false, &mut Vec::new())?;
+  append_bundle_manifest_entries(
+    vault_root,
+    snapshot_commit,
+    &records,
+    &mut names,
+    &mut entries,
+    false,
+    &mut Vec::new(),
+  )?;
   entries.sort_by(|left, right| left.uri.cmp(&right.uri));
   if entries.len() > 50 {
     return Err("more than 50 public skills are available; no partial manifest was returned".into());
@@ -989,7 +1011,9 @@ fn bundle_manifest_entry(
     || sot.get("status").and_then(Value::as_str) != Some("active")
   {
     if capture {
-      let relative = skill_path.to_str().and_then(|path| path.strip_prefix("public/"))
+      let relative = skill_path
+        .to_str()
+        .and_then(|path| path.strip_prefix("public/"))
         .ok_or_else(|| "invalid public bundle root".to_owned())?;
       inactive_roots.push((relative.to_owned(), skill_bytes));
     }
@@ -1558,6 +1582,61 @@ mod tests {
   use super::*;
 
   #[test]
+  fn snapshot_pin_is_visible_in_text_for_owner_and_public_selection() {
+    let records = vec![
+      json!({"id":"skill-example", "title":"Example", "description":"Example skill",
+      "version":"1", "path":"public/skills/example.md"}),
+    ];
+    let encoded = serde_json::to_vec(&records).expect("encode fixture");
+    let owner = format_summaries(&encoded, "owner-commit").expect("owner selection");
+    let public = select_catalog(&records, "public-commit", Some("skill-example")).expect("public selection");
+    for (response, commit) in [(owner, "owner-commit"), (public, "public-commit")] {
+      let text = response
+        .pointer("/content/0/text")
+        .and_then(Value::as_str)
+        .expect("text content");
+      assert!(text.contains(&format!("snapshot_commit: {commit}")));
+      assert!(text.contains("expected_snapshot_commit"));
+      assert_eq!(response["structuredContent"]["snapshot_commit"], commit);
+      assert!(serde_json::to_vec(&response).expect("encoded response").len() <= MAX_SELECTION_RESULT_BYTES);
+    }
+  }
+
+  #[test]
+  fn public_protocol_combines_standalone_and_bundle_sources() {
+    let root = temp_dir().join(format!("sot-public-skills-{}-{:?}", id(), Instant::now()));
+    let bundle = root.join("public/skills/synthetic-bundle");
+    create_dir_all(bundle.join("references")).expect("create bundle fixture");
+    write(
+      root.join("public/skills/synthetic.md"),
+      b"---\nid: skill-synthetic\n---\n\nSynthetic skill body.\n",
+    )
+    .expect("write standalone fixture");
+    write(bundle.join("SKILL.md"), b"---\nname: synthetic-bundle\ndescription: Synthetic bundle for public delivery.\nmetadata:\n  sot: '{\"visibility\":\"public\",\"lifecycle\":\"active\",\"status\":\"active\"}'\n---\n\nRead the synthetic reference.\n")
+      .expect("write bundle fixture");
+    write(
+      bundle.join("references/guide.md"),
+      b"---\n- opaque resource\n---\n\nSynthetic sidecar content.\n",
+    )
+    .expect("write sidecar fixture");
+    let catalog = vec![json!({"id":"skill-synthetic", "path":"public/skills/synthetic.md",
+      "description":"Synthetic fixture skill.", "source_record":{"id":"skill-synthetic"}})];
+    let (listing, captured, prefixes) = public_protocol_result(
+      &root,
+      &catalog,
+      "skill-synthetic-bundle\tskill\tpublic\t\tpublic/skills/synthetic-bundle/SKILL.md",
+      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "skills/list",
+      None,
+    )
+    .expect("list standalone and bundle");
+    assert!(listing.to_string().contains("synthetic/SKILL.md"));
+    assert_eq!(captured.len(), 3);
+    assert!(prefixes.contains(&"skills/synthetic-bundle/".to_owned()));
+    remove_dir_all(root).expect("remove public skill fixture");
+  }
+
+  #[test]
   fn inactive_bundle_root_is_captured_for_verification() {
     let root = temp_dir().join(format!("sot-inactive-bundle-{}-{:?}", id(), Instant::now()));
     let bundle = root.join("public/skills/example");
@@ -1565,8 +1644,14 @@ mod tests {
     let source = b"---\nname: example\ndescription: Example\nmetadata:\n  sot: '{\"visibility\":\"public\",\"lifecycle\":\"active\",\"status\":\"draft\"}'\n---\n\nBody\n";
     write(bundle.join("SKILL.md"), source).expect("write bundle fixture");
     let (_, captured, prefixes) = public_protocol_result(
-      &root, &[], "skill-example\tskill\tpublic\t\tpublic/skills/example/SKILL.md", "commit", "skills/list", None,
-    ).expect("build inactive bundle result");
+      &root,
+      &[],
+      "skill-example\tskill\tpublic\t\tpublic/skills/example/SKILL.md",
+      "commit",
+      "skills/list",
+      None,
+    )
+    .expect("build inactive bundle result");
     assert_eq!(captured, vec![("skills/example/SKILL.md".to_owned(), source.to_vec())]);
     assert_eq!(prefixes, vec!["skills/".to_owned()]);
     remove_dir_all(root).expect("remove bundle fixture");

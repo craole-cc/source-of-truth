@@ -17,6 +17,7 @@ MAX_RULE_TREE_ENTRIES = 2_048
 MAX_RESULTS = 50
 MAX_SUMMARY_BYTES = 512
 MAX_RULE_ID_BYTES = 256
+MAX_CATALOG_SOURCE_BYTES = 3_000_000
 SECRET_PATTERNS = (
     re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
     re.compile(r"gh[pousr]_[A-Za-z0-9_]{20,}"),
@@ -295,15 +296,19 @@ def public_catalog(vault: Path, project_map: dict[str, str]) -> list[dict[str, o
         if path.is_symlink():
             raise RuleError("refusing to read a symlinked public rule")
     catalog = []
+    source_bytes = 0
     for path in sorted(paths):
         if not path.is_file() or path.suffix != ".md":
             continue
         if not path.resolve(strict=True).is_relative_to(vault.resolve(strict=True)):
             raise RuleError("public rule resolves outside the selected vault")
         with path.open("rb") as source:
-            raw = source.read(2_000_001)
+            raw = source.read(min(2_000_000, MAX_CATALOG_SOURCE_BYTES - source_bytes) + 1)
         if len(raw) > 2_000_000:
             raise RuleError("public rule exceeds the source byte limit")
+        source_bytes += len(raw)
+        if source_bytes > MAX_CATALOG_SOURCE_BYTES:
+            raise RuleError("public rule catalog exceeds its aggregate source byte limit")
         _, fields = rule_matches(path, "catalog-validation", None, None, None, project_map, raw)
         entry_path = path.relative_to(vault).as_posix()
         if len(entry_path.encode("utf-8")) > 1024:

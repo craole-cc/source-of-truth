@@ -30,6 +30,22 @@ def write_rule(vault: Path, name: str, scope: str, path: str = "src/main.rs") ->
 
 
 class RuleSelectionTests(unittest.TestCase):
+    def test_public_catalog_bounds_aggregate_source_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            first = write_rule(vault, "first", "{languages: [rust]}")
+            second = write_rule(vault, "second", "{languages: [rust]}")
+            total = first.stat().st_size + second.stat().st_size
+            original = SELECT_RULES.MAX_CATALOG_SOURCE_BYTES
+            try:
+                SELECT_RULES.MAX_CATALOG_SOURCE_BYTES = total
+                self.assertEqual(len(SELECT_RULES.public_catalog(vault, {})), 2)
+                SELECT_RULES.MAX_CATALOG_SOURCE_BYTES = total - 1
+                with self.assertRaisesRegex(SELECT_RULES.RuleError, "aggregate source byte limit"):
+                    SELECT_RULES.public_catalog(vault, {})
+            finally:
+                SELECT_RULES.MAX_CATALOG_SOURCE_BYTES = original
+
     def test_public_catalog_captures_scope_and_all_note_bytes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             vault = Path(directory)
