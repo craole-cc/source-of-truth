@@ -3,25 +3,31 @@ pub mod __internal {
     pub use {
       dirs::home_dir,
       miette::miette,
-      sot_controller::prelude::{
-        ControllerVaultSetupOutcome as VaultSetupOutcome,
-        ControllerVaultSetupRequest as VaultSetupRequest,
-        ControllerVaultSetupSource as VaultSetupSource,
-        ControllerVaultSetupState as VaultSetupState,
-        Report,
-        controller_app_open,
-        controller_app_open_headless,
-        controller_app_open_with_browser,
-        controller_app_restart,
-        controller_app_run,
-        controller_app_stop,
-        controller_materialize_skill_bundle,
-        controller_probe_vault_setup as probe_vault_setup,
-        controller_save_vault_config as save_vault_config,
-        controller_selected_vault_path as selected_vault_path,
-        controller_setup_vault as setup_vault,
-        controller_validate_vault_config_name as validate_vault_config_name,
-        controller_workspace_root,
+      sot_controller::{
+        app::{
+          open_with_config,
+          run_with_config,
+        },
+        prelude::{
+          ControllerVaultSetupOutcome as VaultSetupOutcome,
+          ControllerVaultSetupRequest as VaultSetupRequest,
+          ControllerVaultSetupSource as VaultSetupSource,
+          ControllerVaultSetupState as VaultSetupState,
+          Report,
+          controller_app_open,
+          controller_app_open_headless,
+          controller_app_open_with_browser,
+          controller_app_restart,
+          controller_app_run,
+          controller_app_stop,
+          controller_materialize_skill_bundle,
+          controller_probe_vault_setup as probe_vault_setup,
+          controller_save_vault_config as save_vault_config,
+          controller_selected_vault_path as selected_vault_path,
+          controller_setup_vault as setup_vault,
+          controller_validate_vault_config_name as validate_vault_config_name,
+          controller_workspace_root,
+        },
       },
       std::{
         env::args,
@@ -40,238 +46,7 @@ pub mod __internal {
   }
 }
 
-use crate::__internal::prelude::*;
+mod cli;
 mod setup;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Command {
-  Run,
-  Stop,
-  Restart,
-  Setup,
-  MaterializeSkill {
-    name: String,
-    launcher: PathBuf,
-    destination: PathBuf,
-  },
-  Open {
-    restart: bool,
-    browser: bool,
-    headless: bool,
-  },
-  Help,
-}
-
-fn parse(arguments: impl IntoIterator<Item = String>) -> Report<(Command, Option<PathBuf>)> {
-  let mut input = arguments.into_iter();
-  let mut config = None;
-  let mut remaining = Vec::new();
-  while let Some(argument) = input.next() {
-    if argument == "-c" || argument == "--config" {
-      if config.is_some() {
-        return Err(miette!("config may only be specified once"));
-      }
-      config = Some(PathBuf::from(
-        input.next().ok_or_else(|| miette!("{argument} requires a path"))?,
-      ));
-    } else {
-      remaining.push(argument);
-    }
-  }
-  let mut arguments = remaining.into_iter();
-  let command = match arguments.next().as_deref() {
-    Some("--stop") => Ok(Command::Stop),
-    Some("--open") => {
-      let mut restart = false;
-      let mut browser = false;
-      let mut headless = false;
-      for argument in arguments {
-        match argument.as_str() {
-          "--restart" if !restart => restart = true,
-          "--browser" if !browser => browser = true,
-          "--headless" if !headless => headless = true,
-          _ => return Err(miette!("usage: --open [--restart] [--browser | --headless]")),
-        }
-      }
-      if browser && headless {
-        return Err(miette!("--browser and --headless cannot be combined"));
-      }
-      Ok(Command::Open {
-        restart,
-        browser,
-        headless,
-      })
-    }
-    Some("--restart") => Ok(Command::Restart),
-    Some("--setup") => {
-      if arguments.next().is_some() {
-        return Err(miette!("usage: --setup"));
-      }
-      Ok(Command::Setup)
-    }
-    Some("--materialize-skill") => {
-      let name = arguments
-        .next()
-        .ok_or_else(|| miette!("--materialize-skill requires a name"))?;
-      let mut launcher = None;
-      let mut destination = None;
-      while let Some(argument) = arguments.next() {
-        let value = arguments.next().ok_or_else(|| miette!("{argument} requires a path"))?;
-        match argument.as_str() {
-          "--launcher" if launcher.is_none() => launcher = Some(PathBuf::from(value)),
-          "--destination" if destination.is_none() => destination = Some(PathBuf::from(value)),
-          _ => {
-            return Err(miette!(
-              "usage: --materialize-skill <name> --launcher <path> --destination <new-directory>"
-            ));
-          }
-        }
-      }
-      Ok(Command::MaterializeSkill {
-        name,
-        launcher: launcher.ok_or_else(|| miette!("--materialize-skill requires --launcher"))?,
-        destination: destination.ok_or_else(|| miette!("--materialize-skill requires --destination"))?,
-      })
-    }
-    Some("--help" | "-h") => Ok(Command::Help),
-    Some(other) => Err(miette!("unknown option: {other}")),
-    None => Ok(Command::Run),
-  }?;
-  Ok((command, config))
-}
-
-/// Parse and execute the unified application's command-line arguments.
-///
-/// # Errors
-/// Returns an error for an unknown argument or a failed lifecycle operation.
-pub async fn main() -> Report<()> {
-  let (command, config) = parse(args().skip(1))?;
-  match command {
-    Command::Help => {
-      println!(
-        "Usage: cargo run -- [-c <file> | --config <file>] [--setup | --open [--restart] [--browser | --headless] | --restart | --stop | --materialize-skill <name> --launcher <path> --destination <new-directory> | --help]"
-      );
-    }
-    Command::Stop => {
-      controller_app_stop().await?;
-      println!("Stopped Source of Truth");
-    }
-    Command::Run => {
-      setup::setup_missing_vault(config.as_deref(), true).await?;
-      if let Some(path) = config.as_deref() {
-        sot_controller::app::run_with_config(path, false).await?;
-      } else {
-        controller_app_run().await?;
-      }
-    }
-    Command::Restart => {
-      setup::setup_missing_vault(config.as_deref(), true).await?;
-      if let Some(path) = config.as_deref() {
-        sot_controller::app::run_with_config(path, true).await?;
-      } else {
-        controller_app_restart().await?;
-      }
-    }
-    Command::Setup => setup::setup_command(config.as_deref()).await?,
-    Command::MaterializeSkill {
-      name,
-      launcher,
-      destination,
-    } => {
-      let path = controller_materialize_skill_bundle(&launcher, &name, &destination).await?;
-      println!("Materialized {name} to {}", path.display());
-    }
-    Command::Open {
-      restart,
-      browser,
-      headless,
-    } => {
-      setup::setup_missing_vault(config.as_deref(), !headless).await?;
-      if let Some(path) = config.as_deref() {
-        sot_controller::app::open_with_config(path, restart, browser, headless).await?;
-      } else if browser {
-        controller_app_open_with_browser(restart).await?;
-      } else if headless {
-        controller_app_open_headless(restart).await?;
-      } else {
-        controller_app_open(restart).await?;
-      }
-    }
-  }
-  Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-  use super::*;
-
-  #[test]
-  fn accepts_config_before_or_after_command() {
-    for args in [
-      vec!["-c", "custom.toml", "--open", "--headless"],
-      vec!["--open", "--config", "custom.toml", "--headless"],
-    ] {
-      let (command, config) = parse(args.into_iter().map(String::from)).unwrap();
-      assert_eq!(
-        command,
-        Command::Open {
-          restart: false,
-          browser: false,
-          headless: true
-        }
-      );
-      assert_eq!(config.as_deref(), Some(Path::new("custom.toml")));
-    }
-  }
-
-  #[test]
-  fn rejects_missing_or_repeated_config() {
-    assert!(parse(std::iter::once(String::from("-c"))).is_err());
-    assert!(parse(["-c", "a", "--config", "b"].into_iter().map(String::from)).is_err());
-  }
-
-  #[test]
-  fn parses_public_skill_materialization_arguments() {
-    let (command, config) = parse(
-      [
-        "--materialize-skill",
-        "check-email",
-        "--launcher",
-        "/state/mcp-client",
-        "--destination",
-        "/tmp/skills/check-email",
-      ]
-      .into_iter()
-      .map(String::from),
-    )
-    .unwrap();
-    assert_eq!(
-      command,
-      Command::MaterializeSkill {
-        name: "check-email".into(),
-        launcher: "/state/mcp-client".into(),
-        destination: "/tmp/skills/check-email".into(),
-      }
-    );
-    assert_eq!(config, None);
-  }
-
-  #[test]
-  fn materialization_requires_both_paths_and_rejects_extra_arguments() {
-    for args in [
-      vec!["--materialize-skill", "check-email"],
-      vec!["--materialize-skill", "check-email", "--launcher", "/state/mcp-client"],
-      vec![
-        "--materialize-skill",
-        "check-email",
-        "--launcher",
-        "/state/mcp-client",
-        "--destination",
-        "/tmp/skills/check-email",
-        "extra",
-      ],
-    ] {
-      assert!(parse(args.into_iter().map(String::from)).is_err());
-    }
-  }
-}
+pub use cli::main;
