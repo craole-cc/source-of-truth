@@ -29,6 +29,12 @@ pub enum Error {
   /// Setup received unexpected arguments.
   #[error("usage: --setup")]
   InvalidSetupArguments,
+  /// The public broker needs an explicit configuration file.
+  #[error("--public-broker requires a configuration path")]
+  MissingPublicBrokerConfig,
+  /// The public broker command received unexpected arguments.
+  #[error("usage: --public-broker <config.json>")]
+  InvalidPublicBrokerArguments,
   /// Materialization requires a skill name.
   #[error("--materialize-skill requires a name")]
   MissingSkillName,

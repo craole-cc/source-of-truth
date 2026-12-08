@@ -11,6 +11,10 @@ enum Command {
   Stop,
   Restart,
   Setup,
+  #[cfg(target_os = "linux")]
+  PublicBroker {
+    config: PathBuf,
+  },
   MaterializeSkill {
     name: String,
     launcher: PathBuf,
@@ -69,6 +73,16 @@ fn parse(arguments: impl IntoIterator<Item = String>) -> Result<(Command, Option
       }
       Ok(Command::Setup)
     }
+    #[cfg(target_os = "linux")]
+    Some("--public-broker") => {
+      let config = arguments.next().ok_or(Error::MissingPublicBrokerConfig)?;
+      if arguments.next().is_some() {
+        return Err(Error::InvalidPublicBrokerArguments);
+      }
+      Ok(Command::PublicBroker {
+        config: PathBuf::from(config),
+      })
+    }
     Some("--materialize-skill") => {
       let name = arguments.next().ok_or(Error::MissingSkillName)?;
       let mut launcher = None;
@@ -97,6 +111,10 @@ fn parse(arguments: impl IntoIterator<Item = String>) -> Result<(Command, Option
     }),
     None => Ok(Command::Run),
   }?;
+  #[cfg(target_os = "linux")]
+  if matches!(&command, Command::PublicBroker { .. }) && config.is_some() {
+    return Err(Error::InvalidPublicBrokerArguments);
+  }
   Ok((command, config))
 }
 
@@ -109,7 +127,7 @@ pub async fn main() -> Report<()> {
   match command {
     Command::Help => {
       println!(
-        "Usage: cargo run -- [-c <file> | --config <file>] [--setup | --open [--restart] [--browser | --headless] | --restart | --stop | --materialize-skill <name> --launcher <path> --destination <new-directory> | --help]"
+        "Usage: cargo run -- [-c <file> | --config <file>] [--setup | --open [--restart] [--browser | --headless] | --restart | --stop | --materialize-skill <name> --launcher <path> --destination <new-directory> | --public-broker <config.json> | --help]"
       );
     }
     Command::Stop => {
@@ -133,6 +151,8 @@ pub async fn main() -> Report<()> {
       }
     }
     Command::Setup => setup::setup_command(config.as_deref()).await?,
+    #[cfg(target_os = "linux")]
+    Command::PublicBroker { config } => crate::public_broker::serve(&config).await?,
     Command::MaterializeSkill {
       name,
       launcher,
@@ -212,6 +232,28 @@ mod tests {
     assert!(matches!(
       result,
       Err(crate::__internal::prelude::Error::DuplicateConfig)
+    ));
+  }
+
+  #[cfg(target_os = "linux")]
+  #[test]
+  fn public_broker_requires_one_config_path() {
+    let args = |values: &[&str]| parse(values.iter().map(|value| (*value).to_owned()));
+    assert!(matches!(
+      args(&["--public-broker", "/tmp/public.json"]),
+      Ok((Command::PublicBroker { .. }, None))
+    ));
+    assert!(matches!(
+      args(&["--public-broker"]),
+      Err(Error::MissingPublicBrokerConfig)
+    ));
+    assert!(matches!(
+      args(&["--public-broker", "a", "b"]),
+      Err(Error::InvalidPublicBrokerArguments)
+    ));
+    assert!(matches!(
+      args(&["--config", "a", "--public-broker", "b"]),
+      Err(Error::InvalidPublicBrokerArguments)
     ));
   }
 

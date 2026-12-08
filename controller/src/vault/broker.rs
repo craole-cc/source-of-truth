@@ -1123,6 +1123,24 @@ impl PublicMcpBroker {
     Ok(())
   }
 
+  /// Waits for the broker accept task to exit without stopping its session.
+  ///
+  /// The caller must still call [`Self::shutdown`] to retire the dedicated session.
+  /// Waiting is cancellation-safe: cancelling this future does not cancel the task.
+  ///
+  /// # Errors
+  /// Returns the accept task's failure, including a panic or cancellation.
+  pub async fn wait_for_exit(&mut self) -> StdResult<(), String> {
+    if !self.task_complete {
+      self.task_error = match (&mut self.task).await {
+        Ok(result) => result.err(),
+        Err(error) => Some(format!("public broker task failed: {error}")),
+      };
+      self.task_complete = true;
+    }
+    self.task_error.as_ref().map_or(Ok(()), |error| Err(error.clone()))
+  }
+
   /// Stops accepting requests and waits for the dedicated public process to be reaped.
   ///
   /// A timeout or unconfirmed cleanup preserves the broker and child owner, so the method may be
@@ -4418,7 +4436,9 @@ for line in sys.stdin:
     let state_lock = Arc::new(File::create(&lock_path).expect("create state lock"));
     let socket = broker_root.join("test.sock");
     fs::write(&socket, b"replacement path").expect("create replaced socket path");
+    let (release_task, task_release) = tokio::sync::oneshot::channel();
     let task = tokio::spawn(async move {
+      let _ = task_release.await;
       assert!(!panic_task, "synthetic accept loop failure");
       Err("public MCP broker accept failed: synthetic accept loop failure".to_owned())
     });
@@ -4433,6 +4453,17 @@ for line in sys.stdin:
       _state_lock: state_lock,
       stopped: false,
     };
+    assert!(
+      tokio::time::timeout(Duration::from_millis(25), broker.wait_for_exit())
+        .await
+        .is_err()
+    );
+    release_task.send(()).expect("release accept task after cancelled wait");
+    let observed = broker
+      .wait_for_exit()
+      .await
+      .expect_err("accept task failure must be observable");
+    assert!(observed.contains("synthetic accept loop failure"));
     let session_slot = Arc::clone(&generation.lock().await.session);
     let (guard_acquired_sender, guard_acquired_receiver) = std::sync::mpsc::channel();
     let (release_guard_sender, release_guard_receiver) = std::sync::mpsc::channel();

@@ -4,10 +4,11 @@
 
 This document records the original design for a standalone broker over a public-only Source of Truth snapshot. A
 dedicated broker constructor now verifies a Git-backed public archive and owns a separate prepared session; synthetic
-host tests and isolated clients exercise it. It is not wired into the app as a production public endpoint, and it does
-not establish a per-agent or same-user identity boundary. The sections below retain the design and investigation
-history; where they describe implementation status, use the newer [Phase 5 work tracker](phase5-work.md) as the current
-record. See also the [skill access requirements](skills.md).
+host tests and isolated clients exercise it. An opt-in Linux CLI can own this endpoint using explicitly supplied inputs;
+the normal application does not start it automatically. It does not establish a per-agent or same-user identity
+boundary. The sections below retain the design and investigation history; where they describe implementation status, use
+the newer [Phase 5 work tracker](phase5-work.md) as the current record. See the
+[operator guide](public-broker-operator.md) and [skill access requirements](skills.md).
 
 The proposal covers source integrity, public scope enforcement, and the Basic Memory process boundary. It does not
 modify the selected vault, authenticate remote agents, resolve secrets, or authorize writes. Agents may prepare

@@ -51,11 +51,49 @@ pub mod __internal {
         result::Result as StdResult,
       },
     };
+    #[cfg(target_os = "linux")]
+    pub use {
+      miette::{
+        IntoDiagnostic,
+        WrapErr,
+      },
+      rustix::fs::{
+        Mode,
+        OFlags,
+        open,
+      },
+      serde::Deserialize,
+      serde_json,
+      sot_controller::app::{
+        PublicArchiveSpec,
+        PublicMcpBroker,
+        PublicMcpBrokerConfig,
+        PublicServingRuntimePaths,
+        PublicVerifierRuntime,
+      },
+      std::{
+        fs::File,
+        io::Read,
+        time::{
+          Duration,
+          Instant,
+        },
+      },
+      tokio::{
+        select,
+        signal::unix::{
+          SignalKind,
+          signal,
+        },
+      },
+    };
   }
 }
 
 mod cli;
 pub mod error;
+#[cfg(target_os = "linux")]
+mod public_broker;
 mod setup;
 
 pub mod prelude {

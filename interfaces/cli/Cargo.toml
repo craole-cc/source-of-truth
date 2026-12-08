@@ -7,6 +7,9 @@
 [dependencies]
   dirs.workspace = true
   miette.workspace = true
+  rustix = { version = "1", features = ["fs"] }
+  serde.workspace = true
+  serde_json.workspace = true
   sot-controller.workspace = true
   thiserror.workspace = true
   tokio.workspace = true

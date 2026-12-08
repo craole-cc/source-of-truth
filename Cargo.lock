@@ -1295,6 +1295,9 @@ version = "0.1.0"
 dependencies = [
  "dirs",
  "miette",
+ "rustix",
+ "serde",
+ "serde_json",
  "sot-controller",
  "thiserror",
  "tokio",
