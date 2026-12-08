@@ -17,17 +17,21 @@ schema-required `private/skills/` path and passed the host broker test; the two-
 separate runs. This establishes the exercised restricted fixture, not same-user isolation or crash-safe descendant
 termination.
 
-The flake now exports `packages.<system>.public-broker-runtime-closure`, a Nix store-path manifest for the pinned
-Basic Memory runtime, model cache, and Bubblewrap. The enumerated-closure Nix check and a real-host synthetic MCP
-probe both passed against that output. It supplies a runtime input; archive staging and app-owned broker lifecycle
-remain to be integrated.
+The flake now exports `packages.<system>.public-broker-runtime-closure`, a Nix store-path manifest for the pinned Basic
+Memory runtime, model cache, and Bubblewrap. The enumerated-closure Nix check and a real-host synthetic MCP probe both
+passed against that output. It supplies a runtime input; automatic staging and default app-service integration remain
+open.
 
-`build/prepare-public-generation.py` now stages a new public source and mirror from an explicit repository, full
-commit, and vault path, then uses the existing Git-backed verifier to produce a manifest. It rejects unsafe archive
-entries and bounds archive size and time; failures retain the private generation for diagnosis. Synthetic tests cover
-private exclusion, uncommitted changes, inherited Git overrides, symlinks, traversal, and archive attribute omission.
-The real-host public broker fixture passed with this stager, including reconnect, refresh, and confirmed normal
-shutdown. The application does not yet invoke the stager or own the resulting public broker.
+`build/prepare-public-generation.py` now stages a new public source and mirror from an explicit repository, full commit,
+and vault path, then uses the existing Git-backed verifier to produce a manifest. It rejects unsafe archive entries and
+bounds archive size and time; failures retain the private generation for diagnosis. Synthetic tests cover private
+exclusion, uncommitted changes, inherited Git overrides, symlinks, traversal, and archive attribute omission. The
+real-host public broker fixture passed with this stager, including reconnect, refresh, and confirmed normal shutdown.
+The application does not yet invoke the stager automatically. An opt-in Linux CLI now owns the resulting public broker
+from an explicit configuration; its synthetic host fixture passed a pinned read, private denial, and SIGTERM shutdown.
+The same CLI fixture materialized the synthetic bundle through the public endpoint. In a separate opt-in step, Pi and
+Claude each ran in a sandbox with only a synthetic home, runtime closure, and the materialized bundle; correlated
+read-tool calls and results contained its sidecar. This was an explicitly directed read, not automatic skill activation.
 
 The Rust macro rule now carries its `source-of-truth` project scope in its own frontmatter, with the existing
 compatibility mapping retained. The selector suite verifies matching and non-matching projects both with and without
@@ -71,10 +75,14 @@ was removed. `SOT_PHASE5_MODEL` now allows a different locally available model i
 isolated mounts and correlated trace checks. Another usable isolated client or model is needed to advance
 cross-client acceptance.
 
-The controller suite ran with Hermes tests skipped: 163 passed, two host tests were ignored, and two deadline-sensitive
-tests failed while a local model probe was running. Both failed tests passed when rerun separately after the probe.
-The non-controller workspace suite passed with Hermes tests skipped. The workspace build and ordinary controller
-Clippy completed; Clippy reported warnings.
+An earlier controller suite used `--skip hermes`: 163 passed, two host tests were ignored, and two deadline-sensitive
+tests failed while a local model probe was running. Both failed tests passed when rerun separately. That name filter
+did not exclude `connection_checks_accept_the_app_broker`, which exercises the Hermes launcher-check function with a
+synthetic broker. A subsequent suite attempt repeated that test despite the owner’s exclusion and was stopped; neither
+attempt ran or reinstalled the Hermes application. Future runs exclude the complete connection-test module as well as
+Hermes-named tests. A serial controller run with both exclusions passed 154 unit tests and two integration tests; two
+host tests were ignored. The non-controller workspace suite previously passed with the name filter; the workspace build
+and ordinary controller Clippy completed, with Clippy warnings.
 
 An opt-in direct-text synthetic behavior trial on 2026-12-07 used local `qwen3:4b-instruct` with a 2,048-token
 context. The commit-message case passed its subject, rationale, unrelated-change, and synthetic-credential checks

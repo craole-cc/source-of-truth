@@ -269,10 +269,11 @@ The current work sequence and partial evidence are tracked in [Phase 5 Work Trac
       Owner acceptance and real-skill behavioral checks remain open.
 - [ ] **Skill bundles:** the proposed layout, snapshot-pinned broker API, and local one-bundle CLI materializer are in
       [Skill Bundle Delivery Proposal](documentation/skill-bundles.md). Synthetic validator, broker, and filesystem
-      tests exist; native client adapters, refresh/activation, and cross-client sidecar acceptance remain open.
-- [ ] Acceptance: the same skill is retrieved by two different agents; an agent with public-only scope never sees the
-      private companion. Pi and isolated Claude both retrieved the same synthetic skill. A restricted fixture with a
-      referenced synthetic private companion denied the private path; broader identity isolation remains open.
+      tests exist. Pi and Claude read a broker-materialized synthetic sidecar through correlated read-tool calls in
+      isolated client fixtures; automatic native activation and refresh remain open.
+- [x] Acceptance, at the tested public-data boundary: Pi and isolated Claude retrieved the same synthetic skill through
+      the public broker. A restricted fixture with a referenced synthetic private companion denied its private path and
+      excluded the private marker. These checks do not establish same-user or host-secret isolation.
 
 ### 5d. Baseline Acceptance
 
