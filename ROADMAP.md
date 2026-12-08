@@ -184,6 +184,7 @@ trusted. Skills follow in the same milestone. Both are read-only for agents here
 Agent-proposed rules and skills wait for Phase 8.
 
 The current work sequence and partial evidence are tracked in [Phase 5 Work Tracking](documentation/phase5-work.md).
+The latest continuation point is in the [2026-12-07 Phase 5 handoff](documentation/phase5-handoff-2026-12-07.md).
 
 ### 5a. Layout and schema
 
@@ -225,8 +226,10 @@ The current work sequence and partial evidence are tracked in [Phase 5 Work Trac
       rule summaries and provides snapshot-pinned source reads; search and read remain available. Reading a rule by its
       ID failed in the second trial; search followed by reading the returned path worked. Pi and isolated Claude
       selected the same scoped synthetic Rust rule and read its pinned source through the real public broker.
-- [ ] Broker area filter, so agents can list and fetch `rules` and `skills` by type, scope, and name. Scoped rule
-      summaries and snapshot-pinned reads have a live broker test; skill selection remains open.
+- [ ] Broker area filter, so agents can list and fetch `rules` and `skills` by type, scope, and name. Scoped rules and
+      public standalone skill selection and pinned reads have live broker tests. The owner-vault selector still supports
+      public skills only; internal and private skill selection and exact reads need implementation and public-scope
+      tests.
 - [ ] **Token budget** for rules delivery: a size cap for the always-on core, summary-first delivery with full text on
       demand, and stable, versioned blocks served byte for byte so prompt caching hits. Basic Memory normalized YAML in
       the isolated delivery test. A live broker test covers scoped summaries and exact-source reads. `.check` limits
@@ -257,7 +260,8 @@ The current work sequence and partial evidence are tracked in [Phase 5 Work Trac
 - [x] Adapt real skills from the owner's existing ones, splitting a public method and private companion where needed.
       The owner approved the public commit-message and shell-utility skills without companions on 2026-12-06; see
       `library/public/skills/` and `documentation/phase5-work.md`.
-- [ ] Serve skills through the broker with the same scopes as memory.
+- [ ] Serve skills through the broker with the same scopes as memory. The dedicated public broker is available through
+      an opt-in CLI and has synthetic host coverage; owner-vault selection remains restricted to public skills.
 - [ ] **Secrets rule:** skills name secrets, never hold them. The broker and local materializer serve public skill
       source only; they do not resolve or inject secrets. [Skill Access And Secret Handoff](documentation/skills.md)
       records this boundary and the requirements for a future runtime; provider integration remains unimplemented.
@@ -266,7 +270,8 @@ The current work sequence and partial evidence are tracked in [Phase 5 Work Trac
       authority, credential and deployment choices and implementation remain in Phases 8-12.
 - [ ] **Skill lifecycle:** versioning, deprecation, and a way to test a skill before agents rely on it. A proposed
       review and revision process is in `documentation/skills.md`; selector tests cover inactive states and versions.
-      Owner acceptance and real-skill behavioral checks remain open.
+      The approved commit-message skill passed one local-model fixture; the approved shell-utility skill failed its
+      synthetic behavior checks. Owner acceptance of the lifecycle process and broader behavior evidence remain open.
 - [ ] **Skill bundles:** the proposed layout, snapshot-pinned broker API, and local one-bundle CLI materializer are in
       [Skill Bundle Delivery Proposal](documentation/skill-bundles.md). Synthetic validator, broker, and filesystem
       tests exist. Pi and Claude read a broker-materialized synthetic sidecar through correlated read-tool calls in
