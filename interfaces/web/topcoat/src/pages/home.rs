@@ -5,7 +5,25 @@ pub const ROUTE_HOME_STYLESHEET: &str = "/styles/home.css";
 pub(crate) fn routes() -> Router {
   Router::new()
     .route(ROUTE, get(view))
+    .route("/docs", get(docs))
+    .route("/presentation", get(presentation))
+    .route("/presentation.pdf", get(presentation_pdf))
     .route(ROUTE_HOME_STYLESHEET, get(home_stylesheet))
+}
+
+pub(crate) async fn docs() -> impl IntoResponse {
+  Html(home_content::DOCS_PAGE)
+}
+
+pub(crate) async fn presentation() -> impl IntoResponse {
+  Html(home_content::PRESENTATION_PAGE)
+}
+
+pub(crate) async fn presentation_pdf() -> impl IntoResponse {
+  (
+    [(header::CONTENT_TYPE, "application/pdf")],
+    home_content::PRESENTATION_PDF,
+  )
 }
 
 pub async fn home_stylesheet() -> impl IntoResponse {
@@ -39,7 +57,10 @@ async fn render(notes_url: Option<String>, private_session: bool) -> Response {
                 <span>(BRAND)</span>
             </a>
             <span class="header-note">(HEADER_NOTE)</span>
-            <a class="header-link" href="#idea">(NAV_LABEL)</a>
+            <nav aria-label="Site navigation">
+                <a class="header-link" href="/docs">"Docs"</a>
+                <a class="header-link ml-3" href="/presentation">"Presentation"</a>
+            </nav>
         </header>
         <main>
             <section class="hero">

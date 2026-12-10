@@ -16,6 +16,9 @@ async fn current_notes_url(State(notes): State<NotesUrl>, mut request: Request, 
 pub(crate) fn local_router(notes_url: NotesUrl, vault: Arc<dyn VaultSearch>) -> Router {
   Router::new()
     .route("/", get(home::local_view))
+    .route("/docs", get(home::docs))
+    .route("/presentation", get(home::presentation))
+    .route("/presentation.pdf", get(home::presentation_pdf))
     .route(home::ROUTE_HOME_STYLESHEET, get(home::home_stylesheet))
     .merge(notes::routes())
     .merge(shared::routes())

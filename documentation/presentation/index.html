@@ -1469,7 +1469,7 @@
     <!-- Bottom Control Bar -->
     <div class="control-bar">
       <div class="ctrl-left">
-        <span class="ctrl-brand">SOT // DEV GUIDE</span>
+        <a class="ctrl-brand" href="/docs" style="text-decoration:none">← DOCS</a>
         <span class="ctrl-divider"></span>
         <span class="ctrl-section-name" id="ctrlSectionName">Introduction</span>
       </div>
@@ -1637,6 +1637,14 @@
         }
       });
 
+      function fitStage() {
+        const scale = Math.min(1, window.innerWidth / 1280, window.innerHeight / 780);
+        const shell = document.querySelector('.deck-shell');
+        shell.style.transformOrigin = 'top left';
+        shell.style.transform = `scale(${scale})`;
+      }
+      window.addEventListener('resize', fitStage);
+      fitStage();
       render();
     })();
   </script>

@@ -4,6 +4,18 @@ pub mod home {
 
   pub const TITLE: &str = app_content::TITLE;
   pub const LABEL: &str = "Home";
+  pub const DOCS_PAGE: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../documentation/presentation/docs.html"
+  ));
+  pub const PRESENTATION_PAGE: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../documentation/presentation/index.html"
+  ));
+  pub const PRESENTATION_PDF: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../documentation/presentation/source-of-truth.pdf"
+  ));
   pub const ROUTE: &str = "/";
   pub const STYLESHEET: &str = include_str!(concat!(env!("SOT_STYLES_DIR"), "home.css"));
   pub const EYEBROW: &str = "A home for the thoughts that stay";

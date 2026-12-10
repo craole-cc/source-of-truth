@@ -1507,4 +1507,19 @@ mod tests {
     );
     assert!(mock.setup_requests.lock().expect("setup request lock").is_empty());
   }
+
+  #[tokio::test]
+  async fn local_router_serves_developer_pages() {
+    let vault = Arc::new(MockVault::new(VaultSetupStatus::NotConfigured));
+    for (path, marker) in [("/docs", "Developer guide"), ("/presentation", "Source of Truth")] {
+      let router = local_router(Arc::new(Mutex::new(None)), vault.clone());
+      let response = request(router, "GET", path, "").await;
+      assert_eq!(response.status(), StatusCode::OK);
+      assert!(body_text(response).await.contains(marker));
+    }
+    let router = local_router(Arc::new(Mutex::new(None)), vault);
+    let response = request(router, "GET", "/presentation.pdf", "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CONTENT_TYPE], "application/pdf");
+  }
 }
