@@ -98,12 +98,15 @@ pub mod __internal {
         path::{
           Path,
           PathBuf,
+          StripPrefixError,
         },
         process::{
           Command,
+          Output,
           exit,
         },
         result::Result as StdResult,
+        str::Utf8Error,
         string::FromUtf8Error,
       },
       toml::de::Error as TomlError,
