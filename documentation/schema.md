@@ -82,6 +82,19 @@ metadata and some known credential patterns; it cannot reliably distinguish arbi
 detect every secret. YAML null, boolean, and numeric scalars in skill string lists must be quoted to remain strings.
 Never put secrets in entries. Skills live under `<visibility>/skills/`.
 
+### Owner Review Of Public References
+
+Before publishing a public entry that references a private entry, the owner reviews its ID, title, reference, other
+metadata and body against the private source. For a skill bundle, the review includes its description, companion ID
+and every sidecar. The review checks for sensitive names or values and private content, including short or paraphrased
+excerpts that the validator cannot detect. The owner records the reviewed revision and decision with the publication
+review. Run the validator as well; neither its pass nor a reference authorizes disclosure. Repeat this review whenever
+the public material or referenced private content changes in a way that could affect disclosure. For a public-only
+vault with an unresolved reference, the owner must review against the private source before publication.
+
+The owner accepted this review plus the documented detection limits as the Phase 5 validator acceptance boundary on
+2026-12-10. This is a review obligation, not a guarantee that automated scanning detects all sensitive material.
+
 ### Skill Bundles
 
 The validator accepts a bundle at `<visibility>/skills/<name>/SKILL.md` alongside legacy standalone skill files. The

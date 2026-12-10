@@ -6,6 +6,14 @@ work is completed; do not mark acceptance from a partial check.
 
 ## Current Public Broker Gate
 
+On 2026-12-10, the owner accepted owner review plus documented detection limits as the public-reference validator
+gate's acceptance boundary. The procedure is in [Entry Schema](schema.md#owner-review-of-public-references). At
+`d47fd71`, the sample has two owner-approved public skills, neither names a companion; it has no tracked private skill
+targets or public bundle sidecars. There is therefore no sample companion pair to review. Synthetic validator tests
+passed for resolved and unresolved references, exact copies, excerpt thresholds and chunk boundaries, and bundle
+sidecars, including an excerpt that must not appear in diagnostics. These tests do not prove arbitrary public text
+contains no sensitive information; the owner reviews future public references against their private sources.
+
 An opt-in isolated Pi 1.8.0 trial on 2026-12-10 started with an empty native skills directory, materialized a
 synthetic internal bundle through the live owner broker and CLI during the session, and confirmed the literal `/reload`
 command. With local `qwen3:4b-instruct`, correlated successful read calls and results covered the skill root and its

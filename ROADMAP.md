@@ -201,12 +201,13 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
       optional `companion` (id of a private skill), `version`, and `status` (draft, active, deprecated). The validator
       checks supported metadata shapes and resolved companion visibility; it cannot prove arbitrary names are not
       secrets or detect all quoted private content. See `documentation/schema.md` and `tests/validate-vault.sh`.
-- [ ] Validator rules: a public entry may reference a private one by id but never quote or embed it, and the reference
+- [x] Validator rules: a public entry may reference a private one by id but never quote or embed it, and the reference
       must not carry sensitive text (for example an address in the name). For resolved companions, the validator rejects
       exact full-body copies and reports contiguous excerpts of at least 160 normalized bytes for owner review,
       alongside some private-key and provider-token patterns. Shared boilerplate may trigger review. It cannot detect
-      shorter excerpts, paraphrases, all sensitive metadata, or all secrets. See `documentation/schema.md`. No secrets
-      belong in entries.
+      shorter excerpts, paraphrases, all sensitive metadata, or all secrets. The owner accepted review plus these
+      documented limits as the acceptance boundary on 2026-12-10; the procedure is in `documentation/schema.md`.
+      No secrets belong in entries.
 
 ### 5b. Rules first
 
