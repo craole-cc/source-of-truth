@@ -103,12 +103,29 @@ fn alias_ident(alias: &str, span: Span2) -> Result<Ident> {
   } else {
     alias.to_owned()
   };
-  syn::parse_str::<Ident>(&identifier).map_err(|_| {
-    Error::new(
+  syn::parse_str::<Ident>(&identifier).map_err(|source| {
+    let mut diagnostic = SynError::new(
       span,
       format!(
         "generated prelude alias `{alias}` is not a valid Rust identifier; choose different affixes or rename the source item",
       ),
-    )
+    );
+    diagnostic.combine(source);
+    Error::from(diagnostic)
   })
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn invalid_generated_alias_keeps_context_and_parser_diagnostic() {
+    let error = alias_ident("invalid alias", Span2::call_site()).expect_err("generated alias is invalid");
+    let Error::Macro(diagnostic) = error;
+    let emitted = diagnostic.to_compile_error().to_string();
+
+    assert!(emitted.contains("generated prelude alias"));
+    assert!(emitted.contains("unexpected token"));
+  }
 }
