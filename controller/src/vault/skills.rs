@@ -562,6 +562,16 @@ fn publish_materialized_resources(
   resources: Vec<(String, Vec<u8>)>,
   deadline: Instant,
 ) -> StdResult<(), String> {
+  publish_materialized_resources_with_cleanup(parent, requested_name, resources, deadline, remove_materialization_tree)
+}
+
+fn publish_materialized_resources_with_cleanup(
+  parent: &File,
+  requested_name: &str,
+  resources: Vec<(String, Vec<u8>)>,
+  deadline: Instant,
+  cleanup: fn(&File, &str) -> StdResult<(), String>,
+) -> StdResult<(), String> {
   let mut random = [0_u8; 16];
   getrandom(&mut random).map_err(|_| "could not allocate a private staging directory".to_owned())?;
   let mut stage_name = String::with_capacity(48);
@@ -576,36 +586,46 @@ fn publish_materialized_resources(
     stage_name: stage_name.clone(),
     committed: false,
   };
-  let stage = File::from(
-    openat(
+  let publication = (|| {
+    let stage = File::from(
+      openat(
+        parent,
+        stage_name.as_str(),
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+      )
+      .map_err(|_| "could not open the private skill staging directory".to_owned())?,
+    );
+    for (relative_path, bytes) in resources {
+      ensure_materialization_deadline(deadline)?;
+      write_materialized_resource(&stage, &relative_path, &bytes)?;
+    }
+    ensure_materialization_deadline(deadline)?;
+    stage
+      .sync_all()
+      .map_err(|_| "could not sync the completed skill bundle".to_owned())?;
+    ensure_materialization_deadline(deadline)?;
+    renameat_with(
       parent,
       stage_name.as_str(),
-      OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-      Mode::empty(),
+      parent,
+      requested_name,
+      RenameFlags::NOREPLACE,
     )
-    .map_err(|_| "could not open the private skill staging directory".to_owned())?,
-  );
-  for (relative_path, bytes) in resources {
-    ensure_materialization_deadline(deadline)?;
-    write_materialized_resource(&stage, &relative_path, &bytes)?;
+    .map_err(|_| "destination already exists or could not be published atomically".to_owned())?;
+    stage_guard.committed = true;
+    parent
+      .sync_all()
+      .map_err(|_| "skill bundle was published but its parent directory could not be synced".to_owned())?;
+    Ok(())
+  })();
+
+  if let Err(primary_error) = publication {
+    return match stage_guard.cleanup_with(cleanup) {
+      Ok(()) => Err(primary_error),
+      Err(cleanup_error) => Err(format!("{primary_error}; staging rollback failed: {cleanup_error}")),
+    };
   }
-  ensure_materialization_deadline(deadline)?;
-  stage
-    .sync_all()
-    .map_err(|_| "could not sync the completed skill bundle".to_owned())?;
-  ensure_materialization_deadline(deadline)?;
-  renameat_with(
-    parent,
-    stage_name.as_str(),
-    parent,
-    requested_name,
-    RenameFlags::NOREPLACE,
-  )
-  .map_err(|_| "destination already exists or could not be published atomically".to_owned())?;
-  parent
-    .sync_all()
-    .map_err(|_| "skill bundle was published but its parent directory could not be synced".to_owned())?;
-  stage_guard.committed = true;
   Ok(())
 }
 
@@ -613,6 +633,17 @@ struct SkillMaterializationStage {
   parent: File,
   stage_name: String,
   committed: bool,
+}
+
+impl SkillMaterializationStage {
+  fn cleanup_with(&mut self, cleanup: fn(&File, &str) -> StdResult<(), String>) -> StdResult<(), String> {
+    if self.committed {
+      return Ok(());
+    }
+    cleanup(&self.parent, self.stage_name.as_str())?;
+    self.committed = true;
+    Ok(())
+  }
 }
 
 impl Drop for SkillMaterializationStage {
@@ -2633,6 +2664,36 @@ for line in sys.stdin:
       b"replacement"
     );
     remove_dir_all(base).expect("remove cleanup fixture");
+  }
+
+  fn fail_materialization_cleanup(_parent: &File, _name: &str) -> StdResult<(), String> {
+    Err("could not remove the skill staging directory".into())
+  }
+
+  #[test]
+  fn materialization_reports_cleanup_failure_without_replacing_primary_error_or_leaving_staged_data() {
+    let base = temp_dir().join(format!("sot-skill-cleanup-failure-{}", id()));
+    let parent_path = base.join("output");
+    create_dir_all(&parent_path).expect("create controlled output parent");
+    let parent = File::open(&parent_path).expect("open controlled output parent");
+    let private_bytes = b"SYNTHETIC-PRIVATE-SKILL-CANARY";
+    let error = publish_materialized_resources_with_cleanup(
+      &parent,
+      "example-bundle",
+      vec![
+        ("references/guide.md".into(), private_bytes.to_vec()),
+        ("references/other.md".into(), b"second resource".to_vec()),
+      ],
+      Instant::now() + Duration::from_secs(60),
+      fail_materialization_cleanup,
+    )
+    .expect_err("duplicate resource directory creation must fail publication");
+
+    assert!(error.contains("could not create a skill resource directory"));
+    assert!(error.contains("staging rollback failed: could not remove the skill staging directory"));
+    assert!(!error.contains("SYNTHETIC-PRIVATE-SKILL-CANARY"));
+    assert_eq!(read_dir(&parent_path).expect("read output parent").count(), 0);
+    remove_dir_all(base).expect("remove rollback fixture");
   }
 
   #[test]
