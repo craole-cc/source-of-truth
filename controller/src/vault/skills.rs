@@ -35,6 +35,31 @@ pub(super) fn select_summaries(
   skill_id: Option<&str>,
   skill_path: Option<&str>,
 ) -> StdResult<Value, String> {
+  select_summaries_for_visibility(vault_root, selector, snapshot_commit, "public", skill_id, skill_path)
+}
+
+pub(super) fn select_owner_summaries(
+  vault_root: &Path,
+  selector: &Path,
+  snapshot_commit: &str,
+  visibility: &str,
+  skill_id: Option<&str>,
+  skill_path: Option<&str>,
+) -> StdResult<Value, String> {
+  if !matches!(visibility, "internal" | "private") {
+    return Err("owner skill selection visibility must be internal or private".into());
+  }
+  select_summaries_for_visibility(vault_root, selector, snapshot_commit, visibility, skill_id, skill_path)
+}
+
+fn select_summaries_for_visibility(
+  vault_root: &Path,
+  selector: &Path,
+  snapshot_commit: &str,
+  visibility: &str,
+  skill_id: Option<&str>,
+  skill_path: Option<&str>,
+) -> StdResult<Value, String> {
   let mut command = Command::new("python3");
   command
     .arg("-I")
@@ -42,6 +67,8 @@ pub(super) fn select_summaries(
     .arg(selector.as_os_str())
     .arg("--vault-root")
     .arg(vault_root.as_os_str())
+    .arg("--visibility")
+    .arg(visibility)
     .stdout(Stdio::piped())
     .stderr(Stdio::null());
 
@@ -99,16 +126,28 @@ pub(super) fn select_summaries(
     .join()
     .map_err(|_| "skill selection output reader failed".to_owned())??;
   if !output.status.success() || selector_stdout.len() > MAX_SELECTOR_OUTPUT_BYTES {
-    return Err("skill selection failed; check the active public skills metadata".into());
+    return Err(format!(
+      "skill selection failed; check the active {visibility} skills metadata"
+    ));
   }
-  format_summaries(&selector_stdout, snapshot_commit)
+  format_summaries_for_visibility(&selector_stdout, snapshot_commit, visibility)
 }
 
 fn format_summaries(selector_stdout: &[u8], snapshot_commit: &str) -> StdResult<Value, String> {
+  format_summaries_for_visibility(selector_stdout, snapshot_commit, "public")
+}
+
+fn format_summaries_for_visibility(
+  selector_stdout: &[u8],
+  snapshot_commit: &str,
+  visibility: &str,
+) -> StdResult<Value, String> {
   let skills: Vec<Value> =
     serde_json::from_slice(selector_stdout).map_err(|_| "skill selection returned an invalid result".to_owned())?;
   if skills.len() > MAX_SKILL_RESULTS {
-    return Err("more than 50 active public skills match; no partial list was returned".into());
+    return Err(format!(
+      "more than 50 active {visibility} skills match; no partial list was returned"
+    ));
   }
   let count = skills.len();
   let summary_text = skills
@@ -144,7 +183,7 @@ fn format_summaries(selector_stdout: &[u8], snapshot_commit: &str) -> StdResult<
     .collect::<StdResult<Vec<_>, _>>()?
     .join("\n");
   let summary_text = format!(
-    "{count} matching public skill summaries\nsnapshot_commit: {snapshot_commit}\nRead a selected path with bm_read exact_source=true and expected_snapshot_commit set to this value.\n{summary_text}"
+    "{count} matching {visibility} skill summaries\nsnapshot_commit: {snapshot_commit}\nRead a selected path with bm_read exact_source=true and expected_snapshot_commit set to this value.\n{summary_text}"
   );
 
   let result = json!({

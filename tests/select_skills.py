@@ -181,6 +181,34 @@ class SkillSelectionTests(unittest.TestCase):
             self.assertFalse(any("beta-bundle" in skill["path"] for skill in selected))
             self.assertFalse(any("staff" in skill["path"] or "account" in skill["path"] for skill in selected))
 
+    def test_owner_visibility_selects_only_active_skills_at_requested_level(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            write_skill(vault, "public", "public-only")
+            write_skill(vault, "internal", "staff")
+            write_skill(vault, "internal", "draft", status="draft")
+            write_skill(vault, "private", "account")
+
+            internal = SELECT_SKILLS.select_skills(vault, visibility="internal")
+            private = SELECT_SKILLS.select_skills(vault, visibility="private")
+
+            self.assertEqual([skill["id"] for skill in internal], ["skill-staff"])
+            self.assertEqual([skill["path"] for skill in internal], ["internal/skills/staff.md"])
+            self.assertEqual([skill["id"] for skill in private], ["skill-account"])
+            self.assertEqual(
+                SELECT_SKILLS.select_skills(
+                    vault,
+                    skill_path="private/skills/account.md",
+                    visibility="private",
+                )[0]["id"],
+                "skill-account",
+            )
+            for invalid in ("", "owner", "PRIVATE"):
+                with self.subTest(visibility=invalid), self.assertRaisesRegex(
+                    SELECT_SKILLS.SkillError, "visibility must be public, internal, or private"
+                ):
+                    SELECT_SKILLS.select_skills(vault, visibility=invalid)
+
     def test_active_summary_tracks_version_revisions(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             vault = Path(directory)

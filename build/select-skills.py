@@ -277,11 +277,12 @@ def validate_active_skill(
     lists: dict[str, list[str]],
     raw_values: dict[str, str],
     vault: Path,
+    visibility: str,
 ) -> dict[str, str] | None:
     if metadata.get("type") != "skill":
-        raise SkillError(f"entry under public/skills is not a skill: {path.relative_to(vault)}")
-    if metadata.get("visibility") != "public":
-        raise SkillError(f"skill visibility does not match public/skills placement: {path.relative_to(vault)}")
+        raise SkillError(f"entry under {visibility}/skills is not a skill: {path.relative_to(vault)}")
+    if metadata.get("visibility") != visibility:
+        raise SkillError(f"skill visibility does not match {visibility}/skills placement: {path.relative_to(vault)}")
     if metadata.get("status") not in {"draft", "active", "deprecated"}:
         raise SkillError(f"skill has an invalid status: {path.relative_to(vault)}")
     if metadata.get("lifecycle") not in {"draft", "active", "superseded", "expired"}:
@@ -416,7 +417,7 @@ def validate_source_record(record: dict[str, object]) -> None:
         _BUNDLE_SCHEMA_VALIDATOR.validate_sot(
             json.dumps(record, ensure_ascii=False, separators=(",", ":")),
             entry_id.removeprefix("skill-"),
-            "public",
+            str(record.get("visibility", "")),
         )
     except _BUNDLE_SCHEMA_VALIDATOR.BundleError as error:
         raise SkillError("active skill metadata does not match the supported SOT schema") from error
@@ -443,8 +444,11 @@ def select_skills(
     skill_path: str | None = None,
     *,
     catalog: bool = False,
+    visibility: str = "public",
 ) -> list[dict[str, object]]:
-    """Return active public skill summaries only, failing closed on malformed entries."""
+    """Return active standalone skill summaries for one visibility level."""
+    if visibility not in {"public", "internal", "private"}:
+        raise SkillError("skill visibility must be public, internal, or private")
     if skill_id is not None and skill_path is not None:
         raise SkillError("skill id and path filters cannot be combined")
     if skill_id is not None and (
@@ -453,7 +457,7 @@ def select_skills(
     ):
         raise SkillError("skill id must be a bounded lowercase skill identifier")
     if skill_path is not None:
-        prefix = "public/skills/"
+        prefix = f"{visibility}/skills/"
         name = skill_path.removeprefix(prefix)
         if (
             not skill_path.startswith(prefix)
@@ -461,33 +465,33 @@ def select_skills(
             or "/" in name
             or name in {".md", "..md"}
         ):
-            raise SkillError("skill path must name a standalone public skill")
+            raise SkillError(f"skill path must name a standalone {visibility} skill")
     if vault_root.is_symlink():
         raise SkillError("vault root must not be a symlink")
     vault = vault_root.resolve(strict=True)
     if not vault.is_dir():
         raise SkillError("vault root must name an existing directory")
-    public = vault / "public"
-    public_skills = vault / "public/skills"
-    if public.is_symlink() or public_skills.is_symlink():
-        raise SkillError("public skills path must not contain symlinks")
-    if public.exists() and not public.is_dir():
-        raise SkillError("public path must be a directory")
-    if not public_skills.exists():
+    visibility_root = vault / visibility
+    skills_root = vault / visibility / "skills"
+    if visibility_root.is_symlink() or skills_root.is_symlink():
+        raise SkillError(f"{visibility} skills path must not contain symlinks")
+    if visibility_root.exists() and not visibility_root.is_dir():
+        raise SkillError(f"{visibility} path must be a directory")
+    if not skills_root.exists():
         return []
-    if not public_skills.is_dir():
-        raise SkillError("public skills path must be a directory")
+    if not skills_root.is_dir():
+        raise SkillError(f"{visibility} skills path must be a directory")
 
     paths: list[Path] = []
     visited = 0
     # Bundles remain valid vault entries, but this selector serves only the
     # legacy standalone format until the manifest resource API is available.
-    for path in public_skills.iterdir():
+    for path in skills_root.iterdir():
         visited += 1
         if visited > MAX_TREE_ENTRIES:
-            raise SkillError(f"public skills tree exceeds the {MAX_TREE_ENTRIES}-entry scan limit")
+            raise SkillError(f"{visibility} skills tree exceeds the {MAX_TREE_ENTRIES}-entry scan limit")
         if path.is_symlink():
-            raise SkillError(f"refusing to read a symlinked public skill path: {path.relative_to(vault)}")
+            raise SkillError(f"refusing to read a symlinked {visibility} skill path: {path.relative_to(vault)}")
         if path.is_dir():
             continue
         if not path.is_file() or path.suffix != ".md":
@@ -510,7 +514,7 @@ def select_skills(
             if catalog_source_bytes > MAX_CATALOG_SOURCE_BYTES:
                 raise SkillError("public skill catalog exceeds its aggregate source byte limit")
         metadata, lists, raw_values = fields(path, raw)
-        selected = validate_active_skill(path, metadata, lists, raw_values, vault)
+        selected = validate_active_skill(path, metadata, lists, raw_values, vault, visibility)
         if selected is None:
             if catalog:
                 results.append({"path": path.relative_to(vault).as_posix(), "active": False,
@@ -528,10 +532,10 @@ def select_skills(
             selected["source_bytes"] = base64.b64encode(raw).decode("ascii")
         results.append(selected)
         if not catalog and len(results) > MAX_RESULTS:
-            raise SkillError("more than 50 active public skills match; no partial list was returned")
+            raise SkillError(f"more than 50 active {visibility} skills match; no partial list was returned")
     target_id = skill_id if skill_id is not None else (results[0]["id"] if skill_path is not None and results else None)
     if target_id is not None and id_counts.get(target_id, 0) > 1:
-        raise SkillError("multiple active public skills have the requested id")
+        raise SkillError(f"multiple active {visibility} skills have the requested id")
     return results
 
 
@@ -548,17 +552,24 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--vault-root", type=Path, required=True, help="root containing visibility directories")
     parser.add_argument("--include-record", action="store_true", help="include the complete skill metadata for broker manifests")
-    parser.add_argument("--id", help="exact active public standalone skill ID")
-    parser.add_argument("--path", help="exact active public standalone skill path")
+    parser.add_argument("--id", help="exact active standalone skill ID")
+    parser.add_argument("--path", help="exact active standalone skill path")
+    parser.add_argument("--visibility", choices=("public", "internal", "private"), default="public")
     parser.add_argument("--catalog", action="store_true", help="emit a complete bounded preparation catalog")
     arguments = parser.parse_args()
     try:
         if arguments.catalog:
-            if arguments.include_record or arguments.id is not None or arguments.path is not None:
+            if arguments.include_record or arguments.id is not None or arguments.path is not None or arguments.visibility != "public":
                 raise SkillError("catalog cannot be combined with selection options")
             sys.stdout.buffer.write(catalog_bytes(arguments.vault_root))
             return 0
-        selected = select_skills(arguments.vault_root, arguments.include_record, arguments.id, arguments.path)
+        selected = select_skills(
+            arguments.vault_root,
+            arguments.include_record,
+            arguments.id,
+            arguments.path,
+            visibility=arguments.visibility,
+        )
     except (OSError, UnicodeError, SkillError) as error:
         print(f"select-skills: {error}", file=sys.stderr)
         return 1

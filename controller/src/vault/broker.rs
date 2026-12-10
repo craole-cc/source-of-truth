@@ -686,9 +686,10 @@ fn public_only_route_denial(method: &str, request: &Value) -> Option<&'static st
 fn owner_tool_list() -> Value {
   json!([
     {"name":"bm_search","description":"Search the read-only Source of Truth vault.","inputSchema":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
-    {"name":"bm_read","description":"Read an entry from the read-only Source of Truth vault. Set exact_source=true to return original Markdown bytes from the active archive snapshot, with its commit and SHA-256.","inputSchema":{"type":"object","properties":{"identifier":{"type":"string"},"exact_source":{"type":"boolean","description":"Return exact UTF-8 source from the active archived snapshot for supported rule and public skill paths."},"expected_snapshot_commit":{"type":"string","description":"Reject the read if the active snapshot differs from the commit returned by a selection tool."}},"required":["identifier"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
+    {"name":"bm_read","description":"Read an entry from the read-only Source of Truth vault. Set exact_source=true to return original Markdown bytes from the active archive snapshot, with its commit and SHA-256.","inputSchema":{"type":"object","properties":{"identifier":{"type":"string"},"exact_source":{"type":"boolean","description":"Return exact UTF-8 source from the active archived snapshot for supported rule and selected skill paths."},"expected_snapshot_commit":{"type":"string","description":"Reject the read if the active snapshot differs from the commit returned by a selection tool."}},"required":["identifier"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
     {"name":"sot_rules_select","description":"Select scoped rule summaries from the active read-only vault snapshot. Full rule text is read separately with bm_read exact_source=true and expected_snapshot_commit.","inputSchema":{"type":"object","properties":{"project":{"type":"string","description":"Explicit stable project slug from trusted task/workspace context; never inferred from paths."},"language":{"type":"string"},"path":{"type":"string","description":"Project-relative POSIX source path."},"task":{"type":"string"}},"required":["project"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
-    {"name":"sot_skills_select","description":"List active public standalone skill summaries, optionally matching an exact skill ID, from the active read-only vault snapshot. Read a returned path with bm_read exact_source=true and expected_snapshot_commit.","inputSchema":{"type":"object","properties":{"id":{"type":"string","maxLength":256,"pattern":"^skill-[a-z0-9]+(-[a-z0-9]+)*$"}},"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}}
+    {"name":"sot_skills_select","description":"List active public standalone skill summaries, optionally matching an exact skill ID, from the active read-only vault snapshot. Read a returned path with bm_read exact_source=true and expected_snapshot_commit.","inputSchema":{"type":"object","properties":{"id":{"type":"string","maxLength":256,"pattern":"^skill-[a-z0-9]+(-[a-z0-9]+)*$"}},"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
+    {"name":"sot_owner_skills_select","description":"List active internal or private standalone skill summaries from the owner vault snapshot. Choose one visibility level and read a returned path with bm_read exact_source=true and expected_snapshot_commit.","inputSchema":{"type":"object","properties":{"visibility":{"type":"string","enum":["internal","private"]},"id":{"type":"string","maxLength":256,"pattern":"^skill-[a-z0-9]+(-[a-z0-9]+)*$"}},"required":["visibility"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}}
   ])
 }
 
@@ -2139,7 +2140,7 @@ async fn dispatch_with_authorized_scope(
         selector,
         skills_selector,
         project_map,
-        (access.policy != BrokerPolicy::PublicOnly, public_archive),
+        (access.policy, public_archive),
       )
       .await
     }
@@ -2152,9 +2153,18 @@ async fn dispatch_with_authorized_scope(
         && request
           .pointer("/params/name")
           .and_then(Value::as_str)
-          .is_some_and(|name| matches!(name, "sot_rules_select" | "sot_skills_select")) =>
+          .is_some_and(|name| {
+            matches!(
+              name,
+              "sot_rules_select" | "sot_skills_select" | "sot_owner_skills_select"
+            )
+          }) =>
     {
-      if request.pointer("/params/name").and_then(Value::as_str) == Some("sot_skills_select") {
+      if request
+        .pointer("/params/name")
+        .and_then(Value::as_str)
+        .is_some_and(|name| matches!(name, "sot_skills_select" | "sot_owner_skills_select"))
+      {
         bounded_skill_selection_response(&id, &result)
       } else {
         bounded_rule_selection_response(&id, &result)
@@ -2204,6 +2214,41 @@ async fn dispatch_skill_protocol_request(
   .unwrap_or_else(|_| Err("Skill protocol request did not complete.".to_owned()))
 }
 
+async fn dispatch_owner_skills_select(
+  session: Arc<Mutex<SessionSlot>>,
+  snapshot: SnapshotContext,
+  selector: Option<PathBuf>,
+  arguments: Option<&Value>,
+) -> StdResult<Value, String> {
+  let selection = parse_owner_skill_selection(arguments)?;
+  tokio::task::spawn_blocking(move || call_owner_skills_select(&session, &snapshot, selector.as_deref(), &selection))
+    .await
+    .unwrap_or_else(|_| Err("Owner skill selection did not complete.".to_owned()))
+}
+
+async fn dispatch_exact_owner_skill_source(
+  session: Arc<Mutex<SessionSlot>>,
+  snapshot: SnapshotContext,
+  selector: Option<PathBuf>,
+  arguments: Option<&Value>,
+  policy: BrokerPolicy,
+) -> StdResult<Value, String> {
+  if policy != BrokerPolicy::OwnerVault {
+    return Err("owner skill exact reads are available only through the owner vault connection".into());
+  }
+  let arguments = arguments
+    .cloned()
+    .ok_or_else(|| "owner skill exact read requires arguments".to_owned())?;
+  if arguments.get("expected_snapshot_commit").is_none() {
+    return Err("owner skill exact_source requires expected_snapshot_commit from sot_owner_skills_select".into());
+  }
+  tokio::task::spawn_blocking(move || {
+    call_exact_owner_skill_source(&session, &snapshot, &arguments, selector.as_deref())
+  })
+  .await
+  .unwrap_or_else(|_| Err("Owner skill exact read did not complete.".to_owned()))
+}
+
 async fn dispatch_tool_request(
   params: Value,
   session: Arc<Mutex<SessionSlot>>,
@@ -2211,21 +2256,19 @@ async fn dispatch_tool_request(
   selector: Option<PathBuf>,
   skills_selector: Option<PathBuf>,
   project_map: Option<PathBuf>,
-  scope: (bool, Option<super::public_generation::VerifiedPublicArchive>),
+  scope: (BrokerPolicy, Option<super::public_generation::VerifiedPublicArchive>),
 ) -> StdResult<Value, String> {
-  let (allow_reconnect, public_archive) = scope;
+  let (policy, public_archive) = scope;
   let name = params
     .get("name")
     .and_then(Value::as_str)
     .unwrap_or_default()
     .to_owned();
-  let exact_source =
-    name == "bm_read" && params.pointer("/arguments/exact_source").and_then(Value::as_bool) == Some(true);
-  let expected_snapshot = name == "bm_read" && params.pointer("/arguments/expected_snapshot_commit").is_some();
-  let public_skill_source = params
+  let owner_skill_source = params
     .pointer("/arguments/identifier")
     .and_then(Value::as_str)
-    .is_some_and(is_public_skill_path);
+    .is_some_and(is_owner_skill_path);
+  let exact_source = params.pointer("/arguments/exact_source").and_then(Value::as_bool) == Some(true);
   if name == "sot_rules_select" {
     let arguments = fixed_project_arguments(&name, params.get("arguments").cloned().unwrap_or_default());
     let snapshot = snapshot.clone();
@@ -2247,64 +2290,102 @@ async fn dispatch_tool_request(
     })
     .await
     .unwrap_or_else(|_| Err("Skill selection did not complete.".to_owned()))
-  } else if exact_source && public_skill_source && !expected_snapshot {
-    Err("public skill exact_source requires expected_snapshot_commit from sot_skills_select".to_owned())
-  } else if name == "bm_read" && expected_snapshot && !exact_source {
-    Err("expected_snapshot_commit requires exact_source: true".to_owned())
-  } else if matches!(name.as_str(), "bm_search" | "bm_read") {
-    let arguments = fixed_project_arguments(&name, params.get("arguments").cloned().unwrap_or_default());
-    let result = tokio::task::spawn_blocking(move || {
-      if exact_source {
-        if public_skill_source {
-          return call_exact_skill_source(&session, &snapshot, &arguments, skills_selector.as_deref());
-        }
-        return call_exact_source(&session, &snapshot, &arguments);
-      }
-      let mut session = session
-        .lock()
-        .map_err(|_| "Vault MCP session lock poisoned".to_owned())?;
-      let snapshot = pin_snapshot(
-        &mut session,
-        &snapshot,
-        "The active snapshot has no pristine source tree for tool delivery.",
-      )?;
-      let mut arguments = arguments;
-      if name == "bm_read"
-        && let Some(arguments) = arguments.as_object_mut()
-      {
-        arguments.remove("exact_source");
-        arguments.remove("expected_snapshot_commit");
-      }
-      let result = call_active_tool(&mut session, &snapshot, &name, &arguments, allow_reconnect);
-      drop(session);
-      result
-    })
-    .await
-    .unwrap_or_else(|error| Err(format!("MCP tool request failed: {error}")))?;
-    if exact_source
-      && public_skill_source
-      && let Some(public_archive) = public_archive
-    {
-      let identifier = params
-        .pointer("/arguments/identifier")
-        .and_then(Value::as_str)
-        .ok_or_else(|| "exact public source path is missing".to_owned())?;
-      let public_path = identifier
-        .strip_prefix("public/")
-        .ok_or_else(|| "exact public source path is invalid".to_owned())?;
-      let body = public_exact_source_body(&result, public_archive.commit())?;
-      public_archive
-        .verify_public_entry(public_path, body.as_bytes())
-        .await
-        .map_err(|_| "served public source differs from the verified Git manifest".to_owned())?;
+  } else if name == "sot_owner_skills_select" {
+    if policy != BrokerPolicy::OwnerVault {
+      return Err("owner skill selection is available only through the owner vault connection".into());
     }
-    Ok(result)
+    dispatch_owner_skills_select(session, snapshot, skills_selector, params.get("arguments")).await
+  } else if exact_source && owner_skill_source {
+    dispatch_exact_owner_skill_source(session, snapshot, skills_selector, params.get("arguments"), policy).await
+  } else if matches!(name.as_str(), "bm_search" | "bm_read") {
+    dispatch_read_tool(params, session, snapshot, skills_selector, policy, public_archive).await
   } else {
     Err(
-      "Only bm_search, bm_read, sot_rules_select, and sot_skills_select are exposed by the read-only vault connection."
+      "Only bm_search, bm_read, sot_rules_select, sot_skills_select, and sot_owner_skills_select are exposed by the read-only vault connection."
         .to_owned(),
     )
   }
+}
+
+async fn dispatch_read_tool(
+  params: Value,
+  session: Arc<Mutex<SessionSlot>>,
+  snapshot: SnapshotContext,
+  skills_selector: Option<PathBuf>,
+  policy: BrokerPolicy,
+  public_archive: Option<super::public_generation::VerifiedPublicArchive>,
+) -> StdResult<Value, String> {
+  let name = params
+    .get("name")
+    .and_then(Value::as_str)
+    .unwrap_or_default()
+    .to_owned();
+  let exact_source =
+    name == "bm_read" && params.pointer("/arguments/exact_source").and_then(Value::as_bool) == Some(true);
+  let expected_snapshot = name == "bm_read" && params.pointer("/arguments/expected_snapshot_commit").is_some();
+  let public_skill_source = params
+    .pointer("/arguments/identifier")
+    .and_then(Value::as_str)
+    .is_some_and(is_public_skill_path);
+  if exact_source && public_skill_source && !expected_snapshot {
+    return Err("public skill exact_source requires expected_snapshot_commit from sot_skills_select".to_owned());
+  }
+  if name == "bm_read" && expected_snapshot && !exact_source {
+    return Err("expected_snapshot_commit requires exact_source: true".to_owned());
+  }
+  let arguments = fixed_project_arguments(&name, params.get("arguments").cloned().unwrap_or_default());
+  let result = tokio::task::spawn_blocking(move || {
+    if exact_source {
+      if public_skill_source {
+        return call_exact_skill_source(&session, &snapshot, &arguments, skills_selector.as_deref());
+      }
+      return call_exact_source(&session, &snapshot, &arguments);
+    }
+    let mut session = session
+      .lock()
+      .map_err(|_| "Vault MCP session lock poisoned".to_owned())?;
+    let snapshot = pin_snapshot(
+      &mut session,
+      &snapshot,
+      "The active snapshot has no pristine source tree for tool delivery.",
+    )?;
+    let mut arguments = arguments;
+    if name == "bm_read"
+      && let Some(arguments) = arguments.as_object_mut()
+    {
+      arguments.remove("exact_source");
+      arguments.remove("expected_snapshot_commit");
+    }
+    let result = call_active_tool(
+      &mut session,
+      &snapshot,
+      &name,
+      &arguments,
+      policy != BrokerPolicy::PublicOnly,
+    );
+    drop(session);
+    result
+  })
+  .await
+  .unwrap_or_else(|error| Err(format!("MCP tool request failed: {error}")))?;
+  if exact_source
+    && public_skill_source
+    && let Some(public_archive) = public_archive
+  {
+    let identifier = params
+      .pointer("/arguments/identifier")
+      .and_then(Value::as_str)
+      .ok_or_else(|| "exact public source path is missing".to_owned())?;
+    let public_path = identifier
+      .strip_prefix("public/")
+      .ok_or_else(|| "exact public source path is invalid".to_owned())?;
+    let body = public_exact_source_body(&result, public_archive.commit())?;
+    public_archive
+      .verify_public_entry(public_path, body.as_bytes())
+      .await
+      .map_err(|_| "served public source differs from the verified Git manifest".to_owned())?;
+  }
+  Ok(result)
 }
 
 fn public_exact_source_body<'a>(response: &'a Value, expected_commit: &str) -> StdResult<&'a str, String> {
@@ -2758,7 +2839,7 @@ fn read_exact_source_snapshot(snapshot: &ResolvedSnapshot, arguments: &Value) ->
     .ok_or_else(|| "exact_source requires an entry path from bm_search".to_owned())?;
   super::snapshot::validate_vault_path(identifier)?;
   if !is_exact_source_path(identifier) {
-    return Err("exact_source is limited to Markdown entries under visibility-level rules or public skills.".into());
+    return Err("exact_source is limited to Markdown entries under visibility-level rules or selected skills.".into());
   }
   if let Some(expected) = arguments.get("expected_snapshot_commit") {
     let expected = expected
@@ -2873,6 +2954,133 @@ fn call_skills_select(
   result
 }
 
+fn call_owner_skills_select(
+  session: &Mutex<SessionSlot>,
+  context: &SnapshotContext,
+  selector: Option<&Path>,
+  selection: &OwnerSkillSelection,
+) -> StdResult<Value, String> {
+  let mut active = session
+    .lock()
+    .map_err(|_| "Vault MCP session lock poisoned".to_owned())?;
+  let snapshot = pin_snapshot(
+    &mut active,
+    context,
+    "The active snapshot has no pristine source tree for owner skill selection.",
+  )?;
+  let selector =
+    selector.ok_or_else(|| "Skill selection resources are unavailable in this app installation.".to_owned())?;
+  let result = super::skills::select_owner_summaries(
+    &snapshot.source_root,
+    selector,
+    &snapshot.commit,
+    &selection.visibility,
+    selection.skill_id.as_deref(),
+    None,
+  );
+  drop(active);
+  result
+}
+
+#[derive(Clone)]
+struct OwnerSkillSelection {
+  visibility: String,
+  skill_id: Option<String>,
+}
+
+fn parse_owner_skill_selection(arguments: Option<&Value>) -> StdResult<OwnerSkillSelection, String> {
+  let invalid =
+    || "sot_owner_skills_select requires visibility internal or private and an optional valid exact id".to_owned();
+  let object = arguments.and_then(Value::as_object).ok_or_else(invalid)?;
+  if object.keys().any(|key| !matches!(key.as_str(), "visibility" | "id")) {
+    return Err(invalid());
+  }
+  let visibility = object
+    .get("visibility")
+    .and_then(Value::as_str)
+    .filter(|visibility| matches!(*visibility, "internal" | "private"))
+    .ok_or_else(invalid)?;
+  let skill_id = match object.get("id") {
+    None => None,
+    Some(value) => {
+      let id = value.as_str().ok_or_else(invalid)?;
+      let valid = id.len() <= 256
+        && id.strip_prefix("skill-").is_some_and(|suffix| {
+          suffix.split('-').all(|part| {
+            !part.is_empty()
+              && part
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+          })
+        });
+      if !valid {
+        return Err(invalid());
+      }
+      Some(id)
+    }
+  };
+  Ok(OwnerSkillSelection {
+    visibility: visibility.to_owned(),
+    skill_id: skill_id.map(str::to_owned),
+  })
+}
+
+fn call_exact_owner_skill_source(
+  session: &Mutex<SessionSlot>,
+  context: &SnapshotContext,
+  arguments: &Value,
+  selector: Option<&Path>,
+) -> StdResult<Value, String> {
+  let mut active = session
+    .lock()
+    .map_err(|_| "Vault MCP session lock poisoned".to_owned())?;
+  let snapshot = pin_snapshot(
+    &mut active,
+    context,
+    "The active snapshot has no pristine source tree for owner skill delivery.",
+  )?;
+  let expected = arguments
+    .get("expected_snapshot_commit")
+    .and_then(Value::as_str)
+    .ok_or_else(|| {
+      "owner skill exact_source requires expected_snapshot_commit from sot_owner_skills_select".to_owned()
+    })?;
+  if expected != snapshot.commit {
+    return Err("The active snapshot changed after selection; select again.".into());
+  }
+  let identifier = arguments
+    .get("identifier")
+    .and_then(Value::as_str)
+    .ok_or_else(|| "exact_source requires an entry path from sot_owner_skills_select".to_owned())?;
+  let visibility = owner_skill_visibility(identifier)
+    .ok_or_else(|| "requested path is not an internal or private skill".to_owned())?;
+  super::snapshot::validate_vault_path(identifier)?;
+  let selector =
+    selector.ok_or_else(|| "Skill selection resources are unavailable in this app installation.".to_owned())?;
+  let selection = super::skills::select_owner_summaries(
+    &snapshot.source_root,
+    selector,
+    &snapshot.commit,
+    visibility,
+    None,
+    Some(identifier),
+  )?;
+  let selected = selection
+    .pointer("/structuredContent/skills")
+    .and_then(Value::as_array)
+    .is_some_and(|skills| {
+      skills
+        .iter()
+        .any(|skill| skill.get("path").and_then(Value::as_str) == Some(identifier))
+    });
+  if !selected {
+    return Err("requested path is not an active owner skill".into());
+  }
+  let result = read_exact_source_snapshot(&snapshot, arguments);
+  drop(active);
+  result
+}
+
 fn parse_skill_selection_id(arguments: Option<&Value>) -> StdResult<Option<&str>, String> {
   let invalid = || "sot_skills_select accepts only a valid exact id; visibility is fixed to public".to_owned();
   let skill_id = if let Some(arguments) = arguments {
@@ -2911,11 +3119,23 @@ fn is_rule_path(identifier: &str) -> bool {
 }
 
 fn is_exact_source_path(identifier: &str) -> bool {
-  is_rule_path(identifier) || is_public_skill_path(identifier)
+  is_rule_path(identifier) || is_public_skill_path(identifier) || is_owner_skill_path(identifier)
 }
 
 fn is_public_skill_path(identifier: &str) -> bool {
   identifier.split('/').next() == Some("public") && identifier.split('/').nth(1) == Some("skills")
+}
+
+fn is_owner_skill_path(identifier: &str) -> bool {
+  owner_skill_visibility(identifier).is_some()
+}
+
+fn owner_skill_visibility(identifier: &str) -> Option<&'static str> {
+  match (identifier.split('/').next(), identifier.split('/').nth(1)) {
+    (Some("internal"), Some("skills")) => Some("internal"),
+    (Some("private"), Some("skills")) => Some("private"),
+    _ => None,
+  }
 }
 
 fn pin_snapshot(
@@ -6212,6 +6432,201 @@ for line in sys.stdin:
   }
 
   #[tokio::test]
+  #[allow(clippy::too_many_lines)]
+  async fn owner_skill_selection_requires_active_visibility_and_snapshot_pin() {
+    let (state_dir, launcher, _) = temp_snapshot();
+    let snapshot =
+      ResolvedSnapshot::from_generation(&state_dir, &launcher, "The explicit snapshot has no source tree.")
+        .expect("resolve synthetic snapshot");
+    let context = SnapshotContext {
+      launcher_pointer: None,
+      explicit_snapshot: Some(snapshot.clone()),
+    };
+    let private_path = snapshot.source_root.join("private/skills/account.md");
+    fs::create_dir_all(private_path.parent().expect("private skills parent")).expect("create private skill fixture");
+    let private_source = "---\nid: skill-account\ntype: skill\ntitle: Account Skill\ncreated: 2026-12-10\nmodified: 2026-12-10\nauthor: manual\nsource_tool: manual\nvisibility: private\nlifecycle: active\nstatus: active\ndescription: Synthetic private skill.\ntools: []\nagents: []\nsecrets: []\nversion: 1\ntags: []\n---\n\nSynthetic private body.\n";
+    fs::write(&private_path, private_source).expect("write private skill");
+    let skills_selector = selector_resources().1.expect("skill selector");
+    let session = Mutex::new(SessionSlot::empty());
+    let private_arguments = json!({"visibility":"private"});
+    let selection = parse_owner_skill_selection(Some(&private_arguments)).expect("parse private visibility");
+    let selected =
+      call_owner_skills_select(&session, &context, Some(&skills_selector), &selection).expect("select private skill");
+    assert_eq!(
+      selected
+        .pointer("/structuredContent/skills/0/path")
+        .and_then(Value::as_str),
+      Some("private/skills/account.md")
+    );
+    assert_eq!(
+      selected
+        .pointer("/structuredContent/snapshot_commit")
+        .and_then(Value::as_str),
+      Some(snapshot.commit.as_str())
+    );
+
+    let exact = call_exact_owner_skill_source(
+      &session,
+      &context,
+      &json!({
+        "identifier":"private/skills/account.md",
+        "exact_source":true,
+        "expected_snapshot_commit":snapshot.commit
+      }),
+      Some(&skills_selector),
+    )
+    .expect("read selected source");
+    assert_eq!(
+      exact.pointer("/content/0/text").and_then(Value::as_str),
+      Some(private_source)
+    );
+
+    let internal_path = snapshot.source_root.join("internal/skills/staff.md");
+    fs::create_dir_all(internal_path.parent().expect("internal skills parent")).expect("create internal skill fixture");
+    let internal_source = private_source
+      .replace("skill-account", "skill-staff")
+      .replace("Account Skill", "Staff Skill")
+      .replace("visibility: private", "visibility: internal");
+    fs::write(&internal_path, &internal_source).expect("write internal skill");
+    let internal_arguments = json!({"visibility":"internal"});
+    let internal_selection = parse_owner_skill_selection(Some(&internal_arguments)).expect("parse internal visibility");
+    let internal = call_owner_skills_select(&session, &context, Some(&skills_selector), &internal_selection)
+      .expect("select internal skill");
+    assert_eq!(
+      internal
+        .pointer("/structuredContent/skills/0/path")
+        .and_then(Value::as_str),
+      Some("internal/skills/staff.md")
+    );
+
+    let public_policy_selection = dispatch_tool_request(
+      json!({"name":"sot_owner_skills_select","arguments":{"visibility":"private"}}),
+      Arc::new(Mutex::new(SessionSlot::empty())),
+      context.clone(),
+      None,
+      Some(skills_selector.clone()),
+      None,
+      (BrokerPolicy::PublicOnly, None),
+    )
+    .await;
+    assert!(
+      public_policy_selection.is_err(),
+      "public dispatch rejects owner selector calls"
+    );
+    let public_policy_read = dispatch_tool_request(
+      json!({"name":"bm_read","arguments":{
+        "identifier":"private/skills/account.md",
+        "exact_source":true,
+        "expected_snapshot_commit":snapshot.commit
+      }}),
+      Arc::new(Mutex::new(SessionSlot::empty())),
+      context.clone(),
+      None,
+      Some(skills_selector.clone()),
+      None,
+      (BrokerPolicy::PublicOnly, None),
+    )
+    .await;
+    assert!(public_policy_read.is_err(), "public dispatch rejects owner exact reads");
+
+    assert!(
+      call_exact_owner_skill_source(
+        &session,
+        &context,
+        &json!({
+          "identifier":"private/skills/account.md",
+          "exact_source":true,
+          "expected_snapshot_commit":"ffffffffffffffffffffffffffffffffffffffff"
+        }),
+        Some(&skills_selector),
+      )
+      .is_err()
+    );
+
+    fs::write(
+      &private_path,
+      private_source.replace("visibility: private", "visibility: internal"),
+    )
+    .expect("misdeclare the private path visibility");
+    assert!(call_owner_skills_select(&session, &context, Some(&skills_selector), &selection,).is_err());
+
+    fs::write(&private_path, private_source).expect("restore private skill fixture");
+    let (next_state_dir, next_launcher, _) = temp_snapshot();
+    let next_snapshot_dir = next_launcher.parent().expect("next snapshot generation");
+    let next_source_root = next_snapshot_dir.join("source/library");
+    fs::create_dir_all(next_source_root.join("private/skills")).expect("create next snapshot private skills");
+    fs::write(next_source_root.join("private/skills/account.md"), private_source)
+      .expect("write next snapshot private skill");
+    let next_commit = "b".repeat(40);
+    fs::write(next_snapshot_dir.join("snapshot.commit"), format!("{next_commit}\n")).expect("pin next snapshot commit");
+    let active_pointer = state_dir.join("active-launcher");
+    fs::write(&active_pointer, launcher.as_os_str().as_encoded_bytes()).expect("point at selected snapshot");
+    let active_context = SnapshotContext::active_pointer(active_pointer.clone());
+    let active_session = Mutex::new(SessionSlot::empty());
+    let active_selection =
+      call_owner_skills_select(&active_session, &active_context, Some(&skills_selector), &selection)
+        .expect("select from active snapshot");
+    let first_commit = active_selection
+      .pointer("/structuredContent/snapshot_commit")
+      .and_then(Value::as_str)
+      .expect("selection snapshot commit")
+      .to_owned();
+    fs::write(&active_pointer, next_launcher.as_os_str().as_encoded_bytes()).expect("switch active snapshot pointer");
+    assert!(
+      call_exact_owner_skill_source(
+        &Mutex::new(SessionSlot::empty()),
+        &active_context,
+        &json!({
+          "identifier":"private/skills/account.md",
+          "exact_source":true,
+          "expected_snapshot_commit":first_commit
+        }),
+        Some(&skills_selector),
+      )
+      .is_err()
+    );
+
+    fs::write(&private_path, private_source.replace("status: active", "status: draft"))
+      .expect("make synthetic skill inactive");
+    assert!(
+      call_exact_owner_skill_source(
+        &session,
+        &context,
+        &json!({
+          "identifier":"private/skills/account.md",
+          "exact_source":true,
+          "expected_snapshot_commit":snapshot.commit
+        }),
+        Some(&skills_selector),
+      )
+      .is_err()
+    );
+
+    let public_selection = json!({
+      "jsonrpc":"2.0","id":1,"method":"tools/call",
+      "params":{"name":"sot_owner_skills_select","arguments":{"visibility":"private"}}
+    });
+    assert!(
+      BrokerAccess::authorize_public_request("tools/call", &public_selection, Some(&snapshot.commit), true,).is_err()
+    );
+    let public_exact_read = json!({
+      "jsonrpc":"2.0","id":2,"method":"tools/call",
+      "params":{"name":"bm_read","arguments":{
+        "identifier":"private/skills/account.md",
+        "exact_source":true,
+        "expected_snapshot_commit":snapshot.commit
+      }}
+    });
+    assert!(
+      BrokerAccess::authorize_public_request("tools/call", &public_exact_read, Some(&snapshot.commit), true,).is_err()
+    );
+    assert!(parse_owner_skill_selection(Some(&json!({"visibility":"public"}))).is_err());
+
+    fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
+    fs::remove_dir_all(next_state_dir).expect("remove switched snapshot fixture");
+  }
+
+  #[tokio::test]
   async fn public_skill_selection_returns_public_summaries_only() {
     let (state_dir, pointer, _) = public_skill_snapshot();
     let session = Arc::new(Mutex::new(SessionSlot::empty()));
@@ -6991,7 +7406,7 @@ for line in sys.stdin:
     let private_exact = dispatch_tool_call(
       Value::from(4),
       "bm_read",
-      json!({"identifier":"private/skills/hidden.md","exact_source":true,"expected_snapshot_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}),
+      json!({"identifier":"private/notes/hidden.md","exact_source":true,"expected_snapshot_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}),
       Arc::clone(&session),
       pointer.clone(),
     )
@@ -7598,7 +8013,13 @@ for line in sys.stdin:
       .collect();
     assert_eq!(
       tool_names,
-      ["bm_search", "bm_read", "sot_rules_select", "sot_skills_select"]
+      [
+        "bm_search",
+        "bm_read",
+        "sot_rules_select",
+        "sot_skills_select",
+        "sot_owner_skills_select"
+      ]
     );
     fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
   }
@@ -7757,7 +8178,16 @@ for line in sys.stdin:
       .iter()
       .filter_map(|tool| tool.get("name").and_then(Value::as_str))
       .collect();
-    assert_eq!(names, ["bm_search", "bm_read", "sot_rules_select", "sot_skills_select"]);
+    assert_eq!(
+      names,
+      [
+        "bm_search",
+        "bm_read",
+        "sot_rules_select",
+        "sot_skills_select",
+        "sot_owner_skills_select"
+      ]
+    );
     input
       .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"bm_write\",\"arguments\":{}}}\n")
       .await
@@ -7769,7 +8199,8 @@ for line in sys.stdin:
       response
         .pointer("/error/message")
         .and_then(Value::as_str)
-        .is_some_and(|message| message.contains("Only bm_search, bm_read, sot_rules_select, and sot_skills_select"))
+        .is_some_and(|message| message
+          .contains("Only bm_search, bm_read, sot_rules_select, sot_skills_select, and sot_owner_skills_select"))
     );
 
     drop(input);

@@ -101,8 +101,13 @@ launcher; when the probe finds a matching entry, verification also reads it.
 
 The stable launcher lives in the owner-only vault state directory. It requires Python 3 on `PATH` and connects to a
 short, owner-only Unix socket path under `/tmp`, derived from that state directory so the path remains stable if the
-app's temporary directory changes between restarts. The broker exposes `bm_search`, `bm_read`, `sot_rules_select`, and
-`sot_skills_select` as read-only tools. It also serves the snapshot-pinned SEP-2640 methods `skills/list`, `skills/get`,
+app's temporary directory changes between restarts. The owner-vault broker exposes `bm_search`, `bm_read`,
+`sot_rules_select`, `sot_skills_select`, and `sot_owner_skills_select` as read-only tools. The owner-only
+`sot_owner_skills_select` lists active standalone skills from one selected `internal` or `private` visibility level.
+Read a returned path with `bm_read exact_source=true` and the selection's `expected_snapshot_commit`. This route is not
+exposed or authorized by the separate public broker. Owner-vault connections still run under the owning user's
+identity and do not provide per-agent isolation. The broker also serves the snapshot-pinned SEP-2640 methods
+`skills/list`, `skills/get`,
 `resources/list`, and `resources/read` for active public skills, including validated bundles and a generated resource
 view for legacy standalone skills. Skill manifest delivery runs the adjacent Python selectors and bundle validator, so
 Python 3 on `PATH` is required for those methods as well. Its stdio launcher stays stable while the app swaps the active
@@ -117,10 +122,11 @@ mirror means preparing a new snapshot and updating the client's launcher path. T
 
 `bm_read` keeps its normal Basic Memory response by default. Pass `exact_source: true` with an `identifier` path
 returned by `bm_search` or a selection tool to read an original UTF-8 entry from the current archived snapshot. This
-mode is limited to Markdown files under `public/rules/`, `internal/rules/`, `private/rules/`, or `public/skills/`.
-Public skill reads must also pass the `expected_snapshot_commit` returned by `sot_skills_select`; rule reads retain
-their existing optional pin behavior. Its `content` text
-preserves the source bytes, including frontmatter formatting and line endings; `structuredContent` supplies
+mode is limited to Markdown files under `public/rules/`, `internal/rules/`, `private/rules/`, or skill paths returned
+by the matching public or owner skill selector. Public skill reads must pass the `expected_snapshot_commit` returned
+by `sot_skills_select`; internal and private skill reads must pass the commit returned by
+`sot_owner_skills_select`. Rule reads retain their existing optional pin behavior. Its `content` text preserves the
+source bytes, including frontmatter formatting and line endings; `structuredContent` supplies
 `snapshot_commit` and `source_sha256` so clients can identify the exact version and verify the returned bytes. The
 broker rejects symlinks and limits entries to 2,000,000 bytes. The mirror helper extracts a second copy from the same
 pinned Git archive into `source/library/`; Basic Memory indexes its separate `mirror/library/` copy, which it may
@@ -156,11 +162,16 @@ Listing returns at most 50 entries and fails closed if its summary response exce
 can return one result when the tree has more than 50 active skills. An exact-source read validates the same full tree
 while selecting by the returned relative path, so it remains bounded when the tree has more than 50 active skills and
 rejects duplicate IDs matching the selected path. Draft and deprecated skills are not listed or readable through
-exact-source mode. The endpoint does not offer internal or private skill access and does not accept a caller-selected
-visibility. The broker still runs under the owning user's identity: existing `bm_search` and ordinary `bm_read` keep
-their full-vault owner boundary. Per-agent identity and visibility authorization remain future work; this public-only
-endpoint does not establish that boundary for the other tools. Skill reads return source only and do not resolve or
-inject the skill's named secrets; see [Skill Secret Handoff](skills.md) for the current boundary and future runtime
+exact-source mode.
+
+The owner-vault-only `sot_owner_skills_select` requires one `visibility` value (`internal` or `private`) and accepts
+an optional exact `id`. It lists active standalone entries only from that visibility's `skills/` directory. Exact
+reads reselect the returned path, validate the full tree and lifecycle metadata, and reject stale snapshot pins. The
+public broker does not list or authorize this selector, and its exact skill reads remain limited to the public tree.
+The broker still runs under the owning user's identity: existing `bm_search` and ordinary `bm_read` keep their
+full-vault owner boundary. Per-agent identity and visibility authorization remain future work. Skill reads return
+source only and do not resolve or inject the skill's named secrets; see [Skill Secret Handoff](skills.md) for the
+current boundary and future runtime
 requirements.
 
 The always-on rules budget check resolves the selected vault with the same configuration as vault validation, sums the

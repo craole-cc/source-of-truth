@@ -583,14 +583,20 @@ pub(super) fn validate_broker_tool_list(response: &Value) -> StdResult<(), Strin
     .pointer("/result/tools")
     .and_then(Value::as_array)
     .ok_or_else(|| "The read-only vault launcher did not return a tool list.".to_owned())?;
-  let expected = HashSet::from(["bm_search", "bm_read", "sot_rules_select", "sot_skills_select"]);
+  let expected = HashSet::from([
+    "bm_search",
+    "bm_read",
+    "sot_rules_select",
+    "sot_skills_select",
+    "sot_owner_skills_select",
+  ]);
   let names: HashSet<&str> = tools
     .iter()
     .filter_map(|tool| tool.get("name").and_then(Value::as_str))
     .collect();
   if tools.len() != expected.len() || names != expected {
     return Err(
-      "The read-only vault launcher must expose only bm_search, bm_read, sot_rules_select, and sot_skills_select."
+      "The read-only vault launcher must expose only bm_search, bm_read, sot_rules_select, sot_skills_select, and sot_owner_skills_select."
         .into(),
     );
   }
@@ -1181,9 +1187,10 @@ for line in sys.stdin:
   }
 
   #[test]
-  fn connection_check_accepts_the_public_skill_selector() {
+  fn connection_check_accepts_owner_skill_selection_tools() {
     let tools = json!({"result":{"tools":[
-      {"name":"bm_search"},{"name":"bm_read"},{"name":"sot_rules_select"},{"name":"sot_skills_select"}
+      {"name":"bm_search"},{"name":"bm_read"},{"name":"sot_rules_select"},{"name":"sot_skills_select"},
+      {"name":"sot_owner_skills_select"}
     ]}});
     assert!(validate_broker_tool_list(&tools).is_ok());
   }
