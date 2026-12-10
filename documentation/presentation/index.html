@@ -1,0 +1,1644 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Source of Truth (SOT) — Developer Architecture & Onboarding</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-canvas: #FAF8F5;
+      --bg-surface: #F2EFE9;
+      --bg-card: #FFFFFF;
+      --bg-dark: #161B22;
+      --ink-primary: #161B22;
+      --ink-secondary: #424A53;
+      --ink-muted: #6E7781;
+      --teal-700: #0F766E;
+      --teal-800: #115E59;
+      --teal-50: #F0FDFA;
+      --teal-100: #CCFBF1;
+      --caution-700: #B45309;
+      --caution-50: #FFFBEB;
+      --caution-200: #FDE68A;
+      --border-hairline: #E2DDD5;
+      --border-strong: #CEC7BC;
+      --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-body: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 1280px;
+      height: 780px;
+      overflow: hidden;
+      background: var(--bg-canvas);
+      color: var(--ink-primary);
+      font-family: var(--font-body);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .deck-shell {
+      width: 1280px;
+      height: 780px;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-canvas);
+      position: relative;
+    }
+
+    /* Slide Stage: 1280 x 724 */
+    .stage {
+      width: 1280px;
+      height: 724px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .slide {
+      position: absolute;
+      inset: 0;
+      padding: 44px 56px 36px 56px;
+      display: none;
+      flex-direction: column;
+      justify-content: space-between;
+      background: var(--bg-canvas);
+    }
+
+    .slide.active {
+      display: flex;
+    }
+
+    /* Slide Header */
+    .slide-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--teal-700);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .eyebrow::before {
+      content: '';
+      width: 18px;
+      height: 2px;
+      background: var(--teal-700);
+      display: inline-block;
+    }
+
+    .slide-num-pill {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+      background: var(--bg-surface);
+      padding: 3px 10px;
+      border-radius: 4px;
+      border: 1px solid var(--border-hairline);
+    }
+
+    h1, h2, h3 {
+      font-family: var(--font-display);
+      color: var(--ink-primary);
+      letter-spacing: -0.02em;
+    }
+
+    .slide-title {
+      font-size: 32px;
+      font-weight: 700;
+      line-height: 1.15;
+      margin-bottom: 8px;
+    }
+
+    .slide-lead {
+      font-size: 16px;
+      line-height: 1.5;
+      color: var(--ink-secondary);
+      max-width: 920px;
+    }
+
+    .slide-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      margin: 16px 0 12px 0;
+      min-height: 0;
+    }
+
+    /* Slide Footer */
+    .slide-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-hairline);
+      font-size: 11.5px;
+      color: var(--ink-muted);
+    }
+
+    .source-ref {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+    }
+
+    .source-ref strong {
+      color: var(--ink-secondary);
+      font-weight: 500;
+    }
+
+    /* Typography & Utility */
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.88em;
+      background: var(--bg-surface);
+      padding: 1px 5px;
+      border-radius: 3px;
+      border: 1px solid var(--border-hairline);
+      color: var(--ink-primary);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 4px;
+      letter-spacing: 0.02em;
+    }
+
+    .badge-teal {
+      background: var(--teal-50);
+      color: var(--teal-800);
+      border: 1px solid var(--teal-100);
+    }
+
+    .badge-caution {
+      background: var(--caution-50);
+      color: var(--caution-700);
+      border: 1px solid var(--caution-200);
+    }
+
+    .badge-neutral {
+      background: var(--bg-surface);
+      color: var(--ink-secondary);
+      border: 1px solid var(--border-hairline);
+    }
+
+    /* Layout Components */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+    }
+
+    .panel {
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: 8px;
+      padding: 20px 22px;
+    }
+
+    .panel-soft {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: 8px;
+      padding: 18px 20px;
+    }
+
+    .panel-caution {
+      background: var(--caution-50);
+      border: 1px solid var(--caution-200);
+      border-left: 4px solid var(--caution-700);
+      border-radius: 6px;
+      padding: 14px 18px;
+    }
+
+    .panel-teal {
+      background: var(--teal-50);
+      border: 1px solid var(--teal-100);
+      border-left: 4px solid var(--teal-700);
+      border-radius: 6px;
+      padding: 14px 18px;
+    }
+
+    .panel h3 {
+      font-size: 16px;
+      font-weight: 600;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .clean-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .clean-list li {
+      font-size: 13.5px;
+      line-height: 1.48;
+      color: var(--ink-secondary);
+      padding-left: 16px;
+      position: relative;
+    }
+
+    .clean-list li::before {
+      content: '→';
+      position: absolute;
+      left: 0;
+      color: var(--teal-700);
+      font-family: var(--font-mono);
+      font-weight: 600;
+    }
+
+    .clean-list li strong {
+      color: var(--ink-primary);
+      font-weight: 600;
+    }
+
+    /* Slide 1: Hero */
+    .hero-slide {
+      background: linear-gradient(135deg, #FAF8F5 0%, #F2EFE9 100%);
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.35fr 0.95fr;
+      gap: 44px;
+      align-items: center;
+      height: 100%;
+    }
+
+    .hero-title {
+      font-size: 52px;
+      font-weight: 700;
+      line-height: 1.06;
+      letter-spacing: -0.03em;
+      margin-bottom: 18px;
+      color: var(--ink-primary);
+    }
+
+    .hero-subtitle {
+      font-size: 20px;
+      font-weight: 500;
+      line-height: 1.42;
+      color: var(--teal-800);
+      margin-bottom: 20px;
+    }
+
+    .hero-desc {
+      font-size: 15px;
+      line-height: 1.6;
+      color: var(--ink-secondary);
+      margin-bottom: 28px;
+      max-width: 560px;
+    }
+
+    .hero-meta-row {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .hero-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .stack-layer {
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: 8px;
+      padding: 15px 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .stack-layer.canonical {
+      border-left: 4px solid var(--teal-700);
+    }
+
+    .stack-layer.derived {
+      border-left: 4px solid var(--ink-muted);
+    }
+
+    .stack-layer-title {
+      font-family: var(--font-display);
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      margin-bottom: 3px;
+    }
+
+    .stack-layer-sub {
+      font-size: 12.5px;
+      color: var(--ink-secondary);
+    }
+
+    /* Slide 3: Step Flow */
+    .steps-row {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 14px;
+      align-items: stretch;
+    }
+
+    .step-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: 8px;
+      padding: 18px 16px;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+
+    .step-num {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--teal-700);
+      background: var(--teal-50);
+      border: 1px solid var(--teal-100);
+      width: 28px;
+      height: 24px;
+      border-radius: 4px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 12px;
+    }
+
+    .step-title {
+      font-family: var(--font-display);
+      font-size: 15px;
+      font-weight: 700;
+      margin-bottom: 8px;
+      color: var(--ink-primary);
+    }
+
+    .step-cmd {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      background: var(--bg-dark);
+      color: #F0FDFA;
+      padding: 8px 10px;
+      border-radius: 5px;
+      margin: 8px 0 10px 0;
+      line-height: 1.45;
+      overflow-wrap: anywhere;
+    }
+
+    .step-desc {
+      font-size: 12.5px;
+      line-height: 1.45;
+      color: var(--ink-secondary);
+      flex: 1;
+    }
+
+    /* Diagrams */
+    .diagram-frame {
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: 8px;
+      padding: 14px 18px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      flex: 1;
+    }
+
+    .diagram-frame svg {
+      width: 100%;
+      height: auto;
+      max-height: 448px;
+      display: block;
+    }
+
+    /* Compact Table */
+    .clean-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    .clean-table th {
+      text-align: left;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--ink-muted);
+      padding: 8px 10px;
+      border-bottom: 2px solid var(--border-hairline);
+    }
+
+    .clean-table td {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border-hairline);
+      color: var(--ink-secondary);
+      vertical-align: top;
+      line-height: 1.4;
+    }
+
+    .clean-table td:first-child {
+      color: var(--ink-primary);
+      font-weight: 600;
+    }
+
+    /* Bottom Controls Bar: 56px */
+    .control-bar {
+      height: 56px;
+      background: var(--bg-dark);
+      color: #E6EDF3;
+      padding: 0 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-top: 1px solid #30363D;
+      z-index: 30;
+    }
+
+    .ctrl-left, .ctrl-center, .ctrl-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .ctrl-brand {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      color: #5EEAD4;
+      letter-spacing: 0.04em;
+    }
+
+    .ctrl-divider {
+      width: 1px;
+      height: 18px;
+      background: #30363D;
+      margin: 0 4px;
+    }
+
+    .ctrl-section-name {
+      font-size: 12.5px;
+      color: #8B949E;
+      max-width: 300px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .btn-ctrl {
+      background: #21262D;
+      color: #E6EDF3;
+      border: 1px solid #30363D;
+      border-radius: 5px;
+      padding: 6px 12px;
+      font-family: var(--font-body);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .btn-ctrl:hover:not(:disabled) {
+      background: #30363D;
+      border-color: #8B949E;
+    }
+
+    .btn-ctrl:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .btn-ctrl.active {
+      background: var(--teal-700);
+      border-color: #14B8A6;
+      color: #FFFFFF;
+    }
+
+    .slide-counter {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      color: #E6EDF3;
+      min-width: 58px;
+      text-align: center;
+    }
+
+    /* Speaker Notes Drawer */
+    .notes-drawer {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 56px;
+      height: 230px;
+      background: #1C2128;
+      color: #E6EDF3;
+      border-top: 2px solid var(--teal-700);
+      padding: 18px 36px;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      z-index: 25;
+      box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.25);
+      overflow-y: auto;
+    }
+
+    .notes-drawer.open {
+      display: flex;
+    }
+
+    .notes-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .notes-label {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #5EEAD4;
+      font-weight: 600;
+    }
+
+    .notes-body {
+      font-size: 13px;
+      line-height: 1.55;
+      color: #C9D1D9;
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 24px;
+    }
+
+    .notes-body code {
+      background: #2D333B;
+      border-color: #444C56;
+      color: #5EEAD4;
+    }
+
+    .notes-refs {
+      background: #22272E;
+      border: 1px solid #30363D;
+      border-radius: 6px;
+      padding: 10px 14px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: #8B949E;
+    }
+
+    /* Overview Grid Overlay */
+    .overview-modal {
+      position: absolute;
+      inset: 0 0 56px 0;
+      background: rgba(22, 27, 34, 0.94);
+      z-index: 28;
+      padding: 32px 48px;
+      display: none;
+      flex-direction: column;
+      gap: 18px;
+      overflow-y: auto;
+    }
+
+    .overview-modal.open {
+      display: flex;
+    }
+
+    .overview-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: #FFFFFF;
+    }
+
+    .overview-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+    }
+
+    .overview-tile {
+      background: #21262D;
+      border: 1px solid #30363D;
+      border-radius: 6px;
+      padding: 14px 16px;
+      cursor: pointer;
+      text-align: left;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .overview-tile:hover {
+      border-color: #5EEAD4;
+      background: #282E36;
+    }
+
+    .overview-tile.current {
+      border-color: #14B8A6;
+      background: #132A2E;
+    }
+
+    .overview-tile-num {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: #5EEAD4;
+      margin-bottom: 5px;
+    }
+
+    .overview-tile-title {
+      font-family: var(--font-display);
+      font-size: 13.5px;
+      font-weight: 600;
+      color: #F0F6FC;
+      line-height: 1.3;
+    }
+
+    @media print {
+      @page { size: 1280px 724px; margin: 0; }
+      html, body { width: 1280px; height: auto; overflow: visible; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+      .deck-shell, .stage { display: block; width: 1280px; height: auto; overflow: visible; }
+      .slide, .slide.active { position: relative; inset: auto; display: flex; width: 1280px; height: 724px; overflow: hidden; break-after: page; page-break-after: always; }
+      .slide:last-of-type { break-after: auto; page-break-after: auto; }
+      .control-bar, .notes-drawer, .overview-modal { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="deck-shell">
+    <div class="stage" id="stage">
+
+      <!-- SLIDE 1: TITLE -->
+      <section class="slide hero-slide active" data-title="Source of Truth (SOT)" data-section="Introduction">
+        <div class="hero-grid">
+          <div>
+            <div class="eyebrow" style="margin-bottom: 18px;">Developer Architecture &amp; Onboarding</div>
+            <h1 class="hero-title">Source of Truth</h1>
+            <p class="hero-subtitle">A Git-backed shared memory for humans and AI agents</p>
+            <p class="hero-desc">
+              SOT puts durable memory, standing rules, and on-demand skills in one canonical Markdown vault—versioned in Git, searchable by humans, and served read-only to AI agents.
+            </p>
+            <div class="hero-meta-row">
+              <span class="badge badge-teal">Canonical: library/ Markdown + Git</span>
+              <span class="badge badge-neutral">Derived: Mirrors, Indexes &amp; MCP</span>
+              <span class="badge badge-caution">Human-Gated Control</span>
+            </div>
+          </div>
+
+          <div class="hero-stack">
+            <div class="stack-layer canonical">
+              <div>
+                <div class="stack-layer-title">1. Canonical Vault (<code>library/</code>)</div>
+                <div class="stack-layer-sub">Plain Markdown + YAML frontmatter, tracked in Git</div>
+              </div>
+              <span class="badge badge-teal">Truth</span>
+            </div>
+            <div class="stack-layer derived">
+              <div>
+                <div class="stack-layer-title">2. Human Interfaces</div>
+                <div class="stack-layer-sub">Topcoat Vault Search + NoteDiscovery (<code>public/</code> only)</div>
+              </div>
+              <span class="badge badge-neutral">Derived</span>
+            </div>
+            <div class="stack-layer derived">
+              <div>
+                <div class="stack-layer-title">3. Snapshot &amp; Mirror Pipeline</div>
+                <div class="stack-layer-sub"><code>git archive HEAD</code> → Basic Memory index + pristine source</div>
+              </div>
+              <span class="badge badge-neutral">Rebuildable</span>
+            </div>
+            <div class="stack-layer derived">
+              <div>
+                <div class="stack-layer-title">4. Read-Only Agent Broker</div>
+                <div class="stack-layer-sub">Stable launcher + Bubblewrap-sandboxed MCP stdio</div>
+              </div>
+              <span class="badge badge-caution">Read-Only</span>
+            </div>
+          </div>
+        </div>
+        <div class="slide-footer">
+          <span class="source-ref"><strong>Repo:</strong> craole-cc/source-of-truth · <strong>Start:</strong> README.md · ROADMAP.md</span>
+          <span>Use ← / → to navigate · Press <strong>N</strong> for speaker notes</span>
+        </div>
+      </section>
+
+      <!-- SLIDE 2: PROBLEM & CANONICAL SOURCE -->
+      <section class="slide" data-title="The Problem & Canonical Source" data-section="1. Core Concept">
+        <div>
+          <div class="slide-top">
+            <span class="eyebrow">01 · Why SOT Exists</span>
+            <span class="slide-num-pill">02 / 12</span>
+          </div>
+          <h2 class="slide-title">One canonical Markdown vault; everything else is derived</h2>
+          <p class="slide-lead">AI agents suffer amnesia between runs and lack shared rules—forcing developers to repeat the same corrections across tools.</p>
+        </div>
+
+        <div class="slide-body">
+          <div class="grid-2" style="margin-bottom: 18px;">
+            <div class="panel">
+              <h3>What SOT Solves</h3>
+              <ul class="clean-list">
+                <li><strong>Shared, durable context:</strong> Memory, standing rules, and on-demand skills live in one place every agent and human reads.</li>
+                <li><strong>Plain files as truth:</strong> <code>library/</code> holds Markdown with YAML frontmatter; Git provides audit history and undo.</li>
+                <li><strong>Disposable caches:</strong> Search indexes, web UIs, and agent mirrors are derived and can be deleted and rebuilt anytime.</li>
+                <li><strong>Humans stay in control:</strong> Broker tools read committed snapshots; the agent write path remains planned.</li>
+              </ul>
+            </div>
+
+            <div class="panel">
+              <h3>Five Concerns in the Design</h3>
+              <table class="clean-table">
+                <thead>
+                  <tr><th>Concern</th><th>Role</th><th>Status</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td>Memory</td><td>Facts, decisions, procedures, people, projects</td><td><span class="badge badge-teal">Built</span></td></tr>
+                  <tr><td>Rules</td><td>Standing scoped constraints (always in force)</td><td><span class="badge badge-teal">Built</span></td></tr>
+                  <tr><td>Skills</td><td>On-demand capabilities &amp; bundles</td><td><span class="badge badge-caution">Built · Delivery WIP</span></td></tr>
+                  <tr><td>Tasks</td><td>Checkpointed units of work (outside vault)</td><td><span class="badge badge-neutral">Planned</span></td></tr>
+                  <tr><td>Sessions</td><td>Append-only agent run transcripts</td><td><span class="badge badge-neutral">Planned</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel-teal" style="display: flex; justify-content: space-between; align-items: center;">
+            <span style="font-size: 13.5px; color: var(--ink-primary);"><strong>Developer rule of thumb:</strong> The selected vault’s Markdown files are authoritative for vault content; <code>library/</code> is the checkout default.</span>
+            <span class="badge badge-caution">No secrets in entries—identifiers only</span>
+          </div>
+        </div>
+
+        <div class="slide-footer">
+          <span class="source-ref"><strong>Refs:</strong> README.md · ROADMAP.md §Decisions · documentation/schema.md</span>
+          <span>Slide 2 of 12</span>
+        </div>
+      </section>
+
+      <!-- SLIDE 3: DEVELOPER WORKFLOW -->
+      <section class="slide" data-title="Developer Workflow: Start to Agent" data-section="2. Developer Workflow">
+        <div>
+          <div class="slide-top">
+            <span class="eyebrow">02 · Day-to-Day Workflow</span>
+            <span class="slide-num-pill">03 / 12</span>
+          </div>
+          <h2 class="slide-title">From fresh clone to connected agent in five steps</h2>
+          <p class="slide-lead">Nix + direnv provide the pinned toolchain and dotted shortcuts (<code>.web</code>, <code>.check</code>, <code>.help</code>) for local development.</p>
+        </div>
+
+        <div class="slide-body">
+          <div class="steps-row">
+            <div class="step-card">
+              <span class="step-num">01</span>
+              <div class="step-title">Enter Dev Shell</div>
+              <div class="step-cmd">direnv allow<br/># or: nix develop<br/>.help</div>
+              <p class="step-desc">Loads pinned Rust nightly, Python 3.12, <code>ruamel.yaml</code>, <code>tiktoken</code>, and formatters.</p>
+            </div>
+
+            <div class="step-card">
+              <span class="step-num">02</span>
+              <div class="step-title">Start the App</div>
+              <div class="step-cmd">.web<br/># 127.0.0.1:4261<br/># --headless / --stop</div>
+              <p class="step-desc">Launches Topcoat UI, starts NoteDiscovery for <code>public/</code>, and prepares snapshot in background.</p>
+            </div>
+
+            <div class="step-card">
+              <span class="step-num">03</span>
+              <div class="step-title">Author &amp; Edit</div>
+              <div class="step-cmd">library/&lt;vis&gt;/<br/># or NoteDiscovery<br/># Templates in _templates/</div>
+              <p class="step-desc">Copy a template or use NoteDiscovery (public only). Update <code>modified</code> when editing by hand.</p>
+            </div>
+
+            <div class="step-card">
+              <span class="step-num">04</span>
+              <div class="step-title">Validate &amp; Commit</div>
+              <div class="step-cmd">build/validate-vault.sh<br/>build/vault-commit.sh</div>
+              <p class="step-desc">Enforces schema, visibility placement, and bundle limits; formats via <code>rumdl</code> and commits changed notes.</p>
+            </div>
+
+            <div class="step-card">
+              <span class="step-num">05</span>
+              <div class="step-title">Search &amp; Connect</div>
+              <div class="step-cmd">Vault Search UI<br/>→ Connect an app</div>
+              <p class="step-desc">Search working copy + index in browser, or merge MCP server config for Codex, Pi, Hermes, or VS Code.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="slide-footer">
+          <span class="source-ref"><strong>Refs:</strong> flake.nix · build/env.sh · build/web.sh · build/validate-vault.sh · build/vault-commit.sh</span>
+          <span>Full flags &amp; shortcuts in Speaker Notes (N) and Appendix</span>
+        </div>
+      </section>
+
+      <!-- SLIDE 4: ARCHITECTURE DIAGRAM -->
+      <section class="slide" data-title="System Architecture & Data Flow" data-section="3. Architecture">
+        <div>
+          <div class="slide-top">
+            <span class="eyebrow">03 · System Architecture</span>
+            <span class="slide-num-pill">04 / 12</span>
+          </div>
+          <h2 class="slide-title">Canonical store vs. derived mirrors, indexes &amp; interfaces</h2>
+          <p class="slide-lead">Data flows downward from canonical Markdown and Git history into rebuildable mirrors, indexes, and read-only agent sockets.</p>
+        </div>
+
+        <div class="slide-body">
+          <div class="diagram-frame">
+            <svg viewBox="0 0 1120 430" xmlns="http://www.w3.org/2000/svg" font-family="Inter, sans-serif">
+              <defs>
+                <marker id="arrow-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E" />
+                </marker>
+                <marker id="arrow-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#424A53" />
+                </marker>
+                <marker id="arrow-caution" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309" />
+                </marker>
+              </defs>
+
+              <!-- Tier Backgrounds -->
+              <rect x="10" y="6" width="1100" height="86" rx="8" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1.5" />
+              <text x="24" y="25" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" fill="#0F766E">CANONICAL (AUTHORITATIVE)</text>
+
+              <rect x="10" y="108" width="1100" height="314" rx="8" fill="#FAF8F5" stroke="#E2DDD5" stroke-width="1.5" stroke-dasharray="6 4" />
+              <text x="24" y="128" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" fill="#6E7781">DERIVED &amp; INTERFACES (REBUILDABLE FROM CANONICAL)</text>
+
+              <!-- Canonical Boxes -->
+              <rect x="260" y="22" width="420" height="56" rx="6" fill="#FFFFFF" stroke="#0F766E" stroke-width="2" />
+              <text x="470" y="45" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="15" font-weight="700" fill="#161B22">library/ Vault (Markdown + YAML Frontmatter)</text>
+              <text x="470" y="65" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11.5" fill="#424A53">public/  ·  internal/  ·  private/</text>
+
+              <rect x="760" y="22" width="260" height="56" rx="6" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.5" />
+              <text x="890" y="45" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#161B22">Git Repository (HEAD)</text>
+              <text x="890" y="65" text-anchor="middle" font-size="11.5" fill="#424A53">Audit log, history &amp; undo</text>
+
+              <!-- Arrow: library -> Git -->
+              <line x1="680" y1="50" x2="752" y2="50" stroke="#0F766E" stroke-width="2" marker-end="url(#arrow-teal)" />
+              <text x="716" y="40" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#0F766E">commit</text>
+
+              <!-- Middle Row: Human UIs + Snapshot Prep -->
+              <!-- NoteDiscovery -->
+              <rect x="36" y="150" width="250" height="78" rx="6" fill="#FFFFFF" stroke="#CEC7BC" stroke-width="1.5" />
+              <text x="161" y="175" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#161B22">NoteDiscovery UI</text>
+              <text x="161" y="194" text-anchor="middle" font-size="12" fill="#424A53">Mounts public/ ONLY</text>
+              <text x="161" y="212" text-anchor="middle" font-size="11" fill="#6E7781">Browser CRUD &amp; templates (never commits)</text>
+
+              <!-- Topcoat Web App -->
+              <rect x="326" y="150" width="270" height="78" rx="6" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.5" />
+              <text x="461" y="175" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#161B22">Topcoat Web App</text>
+              <text x="461" y="194" text-anchor="middle" font-size="12" fill="#424A53">Landing + Vault Search</text>
+              <text x="461" y="212" text-anchor="middle" font-size="11" fill="#0F766E">Includes working-copy edits</text>
+
+              <!-- Snapshot & Mirror Prep -->
+              <rect x="650" y="148" width="430" height="86" rx="6" fill="#FFFFFF" stroke="#0F766E" stroke-width="2" />
+              <text x="865" y="171" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#161B22">Snapshot &amp; Mirror Pipeline (State Dir)</text>
+              <text x="865" y="191" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#424A53">git archive(HEAD) → prep mirror (permalinks)</text>
+              <text x="865" y="211" text-anchor="middle" font-size="11.5" fill="#424A53">→ Read-only Basic Memory index + pristine source/library/</text>
+
+              <!-- Arrows from Canonical to Middle Row -->
+              <path d="M 320 78 L 320 116 L 161 116 L 161 144" fill="none" stroke="#424A53" stroke-width="1.7" marker-end="url(#arrow-ink)" />
+              <text x="235" y="111" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#424A53">public/ R/W</text>
+
+              <line x1="461" y1="78" x2="461" y2="144" stroke="#424A53" stroke-width="1.7" marker-end="url(#arrow-ink)" />
+              <text x="515" y="114" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#424A53">working copy</text>
+
+              <line x1="890" y1="78" x2="890" y2="142" stroke="#0F766E" stroke-width="2" marker-end="url(#arrow-teal)" />
+              <text x="955" y="114" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#0F766E">committed HEAD</text>
+
+              <!-- Bottom Left: Standalone Mirror Workflow (Distinct) -->
+              <rect x="36" y="282" width="320" height="114" rx="6" fill="#FFFBEB" stroke="#FDE68A" stroke-width="1.5" />
+              <text x="196" y="306" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="13.5" font-weight="700" fill="#B45309">Standalone Mirror Workflow (Separate)</text>
+              <text x="196" y="328" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#424A53">build/agent-mirror.sh</text>
+              <text x="196" y="348" text-anchor="middle" font-size="12" fill="#424A53">Creates a frozen-snapshot launcher.</text>
+              <text x="196" y="366" text-anchor="middle" font-size="11.5" fill="#6E7781">Refresh = new snapshot + new launcher path.</text>
+              <text x="196" y="384" text-anchor="middle" font-size="11" fill="#B45309">Distinct from the app-managed broker →</text>
+
+              <!-- Bottom Right: App-Managed Broker + Agents -->
+              <rect x="420" y="264" width="320" height="132" rx="6" fill="#FFFFFF" stroke="#0F766E" stroke-width="2" />
+              <text x="580" y="288" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#161B22">App-Managed Broker</text>
+              <text x="580" y="308" text-anchor="middle" font-size="11.5" fill="#0F766E">Owner-only Unix socket + Python launcher</text>
+              <text x="580" y="328" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#424A53">bm_search · bm_read · sot_rules_select</text>
+              <text x="580" y="345" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#424A53">sot_skills_select · sot_owner_skills_select</text>
+              <text x="580" y="364" text-anchor="middle" font-size="11" fill="#6E7781">Bubblewrap-sandboxed MCP stdio · Read-only</text>
+              <text x="580" y="382" text-anchor="middle" font-size="11" fill="#B45309">Rejects all Basic Memory write tools</text>
+
+              <!-- Agent Clients -->
+              <rect x="810" y="274" width="270" height="114" rx="6" fill="#161B22" stroke="#161B22" stroke-width="1.5" />
+              <text x="945" y="302" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF">Agent Clients</text>
+              <text x="945" y="324" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11.5" fill="#5EEAD4">Codex · Pi · Hermes · VS Code</text>
+              <text x="945" y="348" text-anchor="middle" font-size="11.5" fill="#C9D1D9">Connect via stable launcher path</text>
+              <text x="945" y="368" text-anchor="middle" font-size="11" fill="#FDE68A">Must be authorized for ALL visibility</text>
+
+              <!-- Arrows connecting Snapshot -> Broker -> Topcoat -> Agents -->
+              <path d="M 760 234 L 760 248 L 620 248 L 620 258" fill="none" stroke="#0F766E" stroke-width="2" marker-end="url(#arrow-teal)" />
+              <text x="720" y="244" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#0F766E">MCP stdio (bwrap)</text>
+
+              <line x1="596" y1="189" x2="644" y2="189" stroke="#0F766E" stroke-width="1.7" marker-end="url(#arrow-teal)" />
+              <text x="620" y="180" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" fill="#0F766E">index</text>
+
+              <line x1="810" y1="331" x2="746" y2="331" stroke="#0F766E" stroke-width="2" marker-end="url(#arrow-teal)" />
+              <text x="778" y="320" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#0F766E">MCP</text>
+            </svg>
+          </div>
+        </div>
+
+        <div class="slide-footer">
+          <span class="source-ref"><strong>Refs:</strong> controller/src/vault/{service,snapshot,mcp,broker,connect}.rs · build/agent-mirror.sh</span>
+          <span>Slide 4 of 12</span>
+        </div>
+      </section>
+
+      <!-- SLIDE 5: BASIC MEMORY & NOTEDISCOVERY -->
+      <section class="slide" data-title="Integrating Basic Memory & NoteDiscovery" data-section="4. Tool Integration">
+        <div>
+          <div class="slide-top">
+            <span class="eyebrow">04 · Embedded Upstream Tools</span>
+            <span class="slide-num-pill">05 / 12</span>
+          </div>
+          <h2 class="slide-title">How Basic Memory and NoteDiscovery are brought into SOT</h2>
+          <p class="slide-lead">SOT indexes a disposable mirror with Basic Memory. NoteDiscovery edits the public vault through its browser interface.</p>
+        </div>
+
+        <div class="slide-body">
+          <div class="grid-2">
+            <!-- Basic Memory -->
+            <div class="panel">
+              <h3>
+                <span>Basic Memory <span style="font-weight:400; color:var(--ink-muted); font-size:13px;">(Agent Read Index)</span></span>
+                <span class="badge badge-caution">Nix Runtime: Prototype</span>
+              </h3>
+              <ul class="clean-list">
+                <li><strong>Contributes:</strong> Document indexing and semantic search over MCP stdio (<code>bm_search</code>, <code>bm_read</code>). The SOT broker rejects all write tools.</li>
+                <li><strong>Dependency source:</strong> Pinned GitHub commit (<code>basicmachines-co/basic-memory</code>). The normal app currently resolves an <strong>installed</strong> Basic Memory executable; the pinned Nix build (<code>build/basic-memory-runtime-prototype.nix</code>) is a prototype.</li>
+                <li><strong>Why a mirror?</strong> Basic Memory rewrites files to add canonical permalinks (read-only indexing of a disposable fixture failed with <code>EACCES</code>).</li>
+                <li><strong>Launch &amp; config:</strong> <code>agent-mirror.sh</code> prepares a disposable copy, then <code>serve-mcp.sh</code> runs Basic Memory read-only inside <strong>Bubblewrap</strong> with networking disabled.</li>
+              </ul>
+            </div>
+
+            <!-- NoteDiscovery -->
+            <div class="panel">
+              <h3>
+                <span>NoteDiscovery <span style="font-weight:400; color:var(--ink-muted); font-size:13px;">(Human Public UI)</span></span>
+                <span class="badge badge-teal">Pinned v0.36.0</span>
+              </h3>
+              <ul class="clean-list">
+                <li><strong>Contributes:</strong> Browser CRUD over <code>library/public/</code> only, template creation, and a browser-only password gate (separate from Git access).</li>
+                <li><strong>Dependency source:</strong> Pinned GitHub tag <code>gamosoft/NoteDiscovery@v0.36.0</code>, built from source with nixpkgs Python 3.12 via <code>build/notediscovery.nix</code>.</li>
+                <li><strong>SOT customizations:</strong> Uses <code>NOTEDISCOVERY_CONFIG</code> pointing to a generated <code>config.yaml</code> in the state dir (upstream <code>run.py</code> is skipped) and patches template placement to default to <code>memory/</code>.</li>
+                <li><strong>Launch &amp; lifecycle:</strong> Unified app starts <code>uvicorn backend.main:app</code> by default and stops it on exit (leaving any pre-existing instance running).</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="slide-footer">
+          <span class="source-ref"><strong>Refs:</strong> flake.nix · build/notediscovery.nix · build/basic-memory-runtime-prototype.nix · documentation/{notediscovery,agent-access}.md</span>
+          <span>Slide 5 of 12</span>
+        </div>
+      </section>
+
+      <!-- SLIDE 6: REQUEST LIFECYCLE DIAGRAM -->
+      <section class="slide" data-title="Request Lifecycle: Search, Exact Reads & Refresh" data-section="5. Request Lifecycle">
+        <div>
+          <div class="slide-top">
+            <span class="eyebrow">05 · Process Flow</span>
+            <span class="slide-num-pill">06 / 12</span>
+          </div>
+          <h2 class="slide-title">Snapshot prep, broker routing, exact-source reads &amp; atomic refresh</h2>
+          <p class="slide-lead">Human Vault Search includes uncommitted working-copy changes; agent broker reads serve committed <code>HEAD</code> snapshots with optional byte-exact pinning.</p>
+        </div>
+
+        <div class="slide-body">
+          <div class="diagram-frame">
+            <svg viewBox="0 0 1120 430" xmlns="http://www.w3.org/2000/svg" font-family="Inter, sans-serif">
+              <defs>
+                <marker id="arr-t" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E" />
+                </marker>
+                <marker id="arr-k" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#424A53" />
+                </marker>
+                <marker id="arr-c" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309" />
+                </marker>
+              </defs>
+
+              <!-- Column 1: Agent -> Launcher -> Broker -->
+              <rect x="16" y="18" width="220" height="72" rx="6" fill="#161B22" />
+              <text x="126" y="47" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF">1. Agent Client</text>
+              <text x="126" y="68" text-anchor="middle" font-size="11.5" fill="#5EEAD4">Codex / Pi / Hermes / VS Code</text>
+
+              <rect x="16" y="128" width="220" height="76" rx="6" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.5" />
+              <text x="126" y="153" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="13.5" font-weight="700" fill="#161B22">2. Stable Launcher</text>
+              <text x="126" y="172" text-anchor="middle" font-size="11.5" fill="#424A53">Python 3 · Owner-only Unix socket</text>
+              <text x="126" y="189" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#0F766E">current-launcher pointer</text>
+
+              <rect x="16" y="242" width="220" height="92" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="2" />
+              <text x="126" y="268" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#161B22">3. SOT Broker</text>
+              <text x="126" y="288" text-anchor="middle" font-size="11.5" fill="#424A53">Routes search vs. exact read</text>
+              <text x="126" y="306" text-anchor="middle" font-size="11.5" fill="#424A53">Read-only; checks supplied commit pin</text>
+              <text x="126" y="323" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#B45309">Rejects write tools</text>
+
+              <line x1="126" y1="90" x2="126" y2="122" stroke="#0F766E" stroke-width="2" marker-end="url(#arr-t)" />
+              <line x1="126" y1="204" x2="126" y2="236" stroke="#0F766E" stroke-width="2" marker-end="url(#arr-t)" />
+
+              <!-- Column 2: Search & Index Path vs Exact-Source Path -->
+              <!-- Top: Basic Memory -->
+              <rect x="305" y="138" width="375" height="104" rx="6" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.5" />
+              <text x="492" y="162" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#161B22">4A. Basic Memory (Bubblewrap Sandbox)</text>
+              <text x="492" y="183" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#0F766E">bm_search · unpinned bm_read · sot_rules/skills</text>
+              <text x="492" y="204" text-anchor="middle" font-size="12" fill="#424A53">Queries read-only serving DB built from prepared mirror.</text>
+              <text x="492" y="222" text-anchor="middle" font-size="11" fill="#6E7781">Network disabled · Checkout hidden · DB outside mirror</text>
+
+              <!-- Bottom: Exact Source Read -->
+              <rect x="305" y="266" width="375" height="114" rx="6" fill="#FFFFFF" stroke="#B45309" stroke-width="1.5" />
+              <text x="492" y="290" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#161B22">4B. Archived Source (source/library/)</text>
+              <text x="492" y="311" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#B45309">bm_read exact_source=true + expected_snapshot_commit</text>
+              <text x="492" y="332" text-anchor="middle" font-size="12" fill="#424A53">Returns original UTF-8 bytes + snapshot_commit + sha256.</text>
+              <text x="492" y="350" text-anchor="middle" font-size="11" fill="#6E7781">Fails if refresh changed commit (client re-selects).</text>
+              <text x="492" y="367" text-anchor="middle" font-size="10.5" fill="#6E7781">Scoped to */rules/ or selected skill paths · ≤2 MB · no symlinks</text>
+
+              <!-- Arrows from Broker to 4A & 4B -->
+              <path d="M 236 270 L 270 270 L 270 190 L 299 190" fill="none" stroke="#0F766E" stroke-width="2" marker-end="url(#arr-t)" />
+              <path d="M 236 306 L 299 306" fill="none" stroke="#B45309" stroke-width="2" marker-end="url(#arr-c)" />
+
+              <!-- Column 3: Snapshot Prep & Atomic Refresh + Human Search Contrast -->
+              <rect x="740" y="18" width="364" height="148" rx="6" fill="#F2EFE9" stroke="#CEC7BC" stroke-width="1.5" />
+              <text x="922" y="42" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#161B22">Background Snapshot Preparation</text>
+              <text x="758" y="66" font-size="12" fill="#424A53">1. Export Git HEAD via <tspan font-family="JetBrains Mono, monospace" font-size="11">git archive</tspan></text>
+              <text x="758" y="88" font-size="12" fill="#424A53">2. Run Basic Memory writable on prep copy (permalinks)</text>
+              <text x="758" y="110" font-size="12" fill="#424A53">3. Index prepared copy read-only into serving DB</text>
+              <text x="758" y="132" font-size="12" fill="#424A53">4. Keep 2nd pristine <tspan font-family="JetBrains Mono, monospace" font-size="11">source/library/</tspan> for exact reads</text>
+              <text x="758" y="152" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#0F766E">Records snapshot.commit in $XDG_STATE_HOME/sot/vault/</text>
+
+              <!-- Atomic Refresh Box -->
+              <rect x="740" y="184" width="364" height="96" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.5" />
+              <text x="922" y="208" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="13.5" font-weight="700" fill="#0F766E">Atomic Refresh (Zero Client Restart)</text>
+              <text x="758" y="230" font-size="12" fill="#424A53"><tspan font-family="JetBrains Mono, monospace" font-size="11">current-launcher</tspan> switches atomically before</text>
+              <text x="758" y="249" font-size="12" fill="#424A53">the Basic Memory session is replaced. Existing</text>
+              <text x="758" y="268" font-size="12" fill="#424A53">clients keep using the same launcher path.</text>
+
+              <!-- Human Vault Search Contrast Box -->
+              <rect x="740" y="298" width="364" height="112" rx="6" fill="#FFFBEB" stroke="#FDE68A" stroke-width="1.5" />
+              <text x="922" y="322" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="13.5" font-weight="700" fill="#B45309">Human Vault Search vs. Broker Reads</text>
+              <text x="758" y="344" font-size="12" fill="#424A53">• <tspan font-weight="600">Vault Search (browser):</tspan> reuses one MCP session</text>
+              <text x="768" y="362" font-size="12" fill="#424A53">AND includes uncommitted working-copy edits.</text>
+              <text x="758" y="382" font-size="12" fill="#424A53">• <tspan font-weight="600">Broker (agents):</tspan> reads committed HEAD snapshots</text>
+              <text x="768" y="400" font-size="12" fill="#424A53">only—pre-commit edits stay private to humans.</text>
+
+              <!-- Connectors from Prep to 4A/4B -->
+              <path d="M 740 120 L 705 120 L 705 190 L 686 190" fill="none" stroke="#424A53" stroke-width="1.5" marker-end="url(#arr-k)" />
+              <path d="M 705 190 L 705 322 L 686 322" fill="none" stroke="#424A53" stroke-width="1.5" marker-end="url(#arr-k)" />
+            </svg>
+          </div>
+        </div>
+
+        <div class="slide-footer">
+          <span class="source-ref"><strong>Refs:</strong> controller/src/vault/{service,broker}.rs · build/agent-mirror.sh · documentation/agent-access.md</span>
+          <span>Slide 6 of 12</span>
+        </div>
+      </section>
+
+      <!-- SLIDE 7: RULES & SKILLS -->
+      <section class="slide" data-title="Rules & Skills: Scoped Context on Demand" data-section="5. Rules & Skills">
+        <div>
+          <div class="slide-top">
+            <span class="eyebrow">06 · Phase 5 Core</span>
+            <span class="slide-num-pill">07 / 12</span>
+          </div>
+          <h2 class="slide-title">Rules are always in force; skills are fetched on demand</h2>
+          <p class="slide-lead">SOT keeps agent context lean by returning summaries and pinned paths first, then serving byte-exact Markdown bodies only when needed.</p>
+        </div>
+
+        <div class="slide-body">
+          <div class="grid-2" style="margin-bottom: 16px;">
+            <div class="panel">
+              <h3>
+                <span>Rules (Standing Constraints)</span>
+                <span class="badge badge-teal">Budgeted</span>
+              </h3>
+              <ul class="clean-list">
+                <li><strong>Scope matching:</strong> Matched by <code>languages</code>, <code>paths</code>, <code>tasks</code>, and explicit <code>projects</code> slugs. All supplied dimensions must match.</li>
+                <li><strong>Selection tool:</strong> <code>sot_rules_select</code> scans <code>rules/</code> only (≤50 results, 5s limit) and returns one-line summaries + paths + <code>snapshot_commit</code>.</li>
+                <li><strong>Token budget:</strong> Always-on rules are capped at <strong>2,048 bytes / 512 <code>o200k_base</code> tokens</strong> (verified by <code>check-rules-budget.sh</code>).</li>
+                <li><strong>Exact fetch:</strong> Agent fetches full rule body via <code>bm_read exact_source=true</code> pinned to the returned commit.</li>
+              </ul>
+            </div>
+
+            <div class="panel">
+              <h3>
+                <span>Skills (On-Demand Capabilities)</span>
+                <span class="badge badge-caution">Activation WIP</span>
+              </h3>
+              <ul class="clean-list">
+                <li><strong>Visibility split:</strong> <code>sot_skills_select</code> serves active public skills; <code>sot_owner_skills_select</code> serves internal/private skills on owner brokers only.</li>
+                <li><strong>Skill bundles:</strong> <code>&lt;vis&gt;/skills/&lt;name&gt;/SKILL.md</code> + sidecars served via SEP-2640 (<code>skills/list|get</code>, <code>resources/list|read</code>) with manifest digest checks.</li>
+                <li><strong>Secrets discipline:</strong> Frontmatter may name secret identifiers (e.g. env var names), never values. Validator scans bundles for credential patterns.</li>
+                <li><strong>Open work:</strong> Cross-client native skill auto-activation and refresh remain open in Phase 5.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="panel-soft" style="display: flex; justify-content: space-between; align-items: center;">
+            <span style="font-size: 13px; color: var(--ink-secondary);"><strong>Why exact-source pinning matters:</strong> Byte-identical Markdown + stable frontmatter enables prompt-cache reuse across turns (proven in a local probe; not yet verified across all clients).</span>
+          </div>
+        </div>
+
+        <div class="slide-footer">
+          <span class="source-ref"><strong>Refs:</strong> documentation/{schema,rule-selection,skills,skill-bundles}.md · controller/src/vault/{rules,skills,skills_api}.rs</span>
+          <span>Slide 7 of 12</span>
+        </div>
+      </section>
+
+      <!-- SLIDE 8: VISIBILITY & SECURITY BOUNDARIES -->
+      <section class="slide" data-title="Visibility & Security Boundaries" data-section="6. Security Model">
+        <div>
+          <div class="slide-top">
+            <span class="eyebrow">07 · Security &amp; Isolation</span>
+            <span class="slide-num-pill">08 / 12</span>
+          </div>
+          <h2 class="slide-title">Three access planes, three gates—and explicit trust limits</h2>
+          <p class="slide-lead">Visibility (<code>public/</code>, <code>internal/</code>, <code>private/</code>) is the primary security boundary, enforced by directory placement and validator checks.</p>
+        </div>
+
+        <div class="slide-body">
+          <div class="grid-3" style="margin-bottom: 18px;">
+            <div class="panel">
+              <h3>1. Git Repo Access</h3>
+              <span class="badge badge-caution" style="margin-bottom: 10px;">Full Visibility</span>
+              <p style="font-size: 13px; line-height: 1.5; color: var(--ink-secondary);">Anyone with repo access sees <code>public/</code>, <code>internal/</code>, and <code>private/</code>. Grant repository access accordingly.</p>
+            </div>
+
+            <div class="panel">
+              <h3>2. NoteDiscovery UI</h3>
+              <span class="badge badge-teal" style="margin-bottom: 10px;">public/ Only</span>
+              <p style="font-size: 13px; line-height: 1.5; color: var(--ink-secondary);">Browser password gate protects the UI, not Git. NoteDiscovery mounts <code>library/public/</code> only; symlinks under <code>public/</code> are rejected.</p>
+            </div>
+
+            <div class="panel">
+              <h3>3. Broker / MCP</h3>
+              <span class="badge badge-caution" style="margin-bottom: 10px;">Owner Identity</span>
+              <p style="font-size: 13px; line-height: 1.5; color: var(--ink-secondary);">Runs as the owning user with read-only tools. Connect only agent clients authorized to read <strong>all</strong> committed vault entries.</p>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="panel-soft">
+              <h3 style="font-size: 14.5px; margin-bottom: 8px;">Non-Negotiable Invariants</h3>
+              <ul class="clean-list">
+                <li><strong>Public may point to private, never contain it:</strong> Validator rejects exact full-body copies and flags ≥160-byte contiguous excerpts for owner review.</li>
+                <li><strong>No secrets in entries:</strong> Broker resolves/injects zero secrets at runtime; future secret handoff is planned for Phases 8–12.</li>
+                <li><strong>State stays out of checkout:</strong> Mirrors and DBs live in <code>$XDG_STATE_HOME/sot/vault/</code> (0700/0600, symlink-refusing).</li>
+              </ul>
+            </div>
+
+            <div class="panel-caution">
+              <h3 style="font-size: 14.5px; margin-bottom: 8px; color: var(--caution-700);">Documented Detection Limits</h3>
+              <p style="font-size: 13px; line-height: 1.5; color: var(--ink-secondary);">
+                Automated checks cannot catch &lt;160-byte excerpts, paraphrases, reordered text, or unreferenced public skills. Bubblewrap guards against indexing accidents, <strong>not</strong> against the owning user or root. Owner review remains an obligation.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div class="slide-footer">
+          <span class="source-ref"><strong>Refs:</strong> documentation/schema.md §Visibility · documentation/agent-access.md · controller/src/vault/snapshot.rs</span>
+          <span>Slide 8 of 12</span>
+        </div>
+      </section>
+
+      <!-- SLIDE 9: CONNECTING AN AGENT CLIENT -->
+      <section class="slide" data-title="Connecting an Agent Client" data-section="2 & 6. Agent Setup">
+        <div>
+          <div class="slide-top">
+            <span class="eyebrow">08 · Agent Onboarding</span>
+            <span class="slide-num-pill">09 / 12</span>
+          </div>
+          <h2 class="slide-title">App-managed broker vs. standalone mirror connection</h2>
+          <p class="slide-lead">From Vault Search → <strong>Connect an app</strong>, SOT merges only the <code>source_of_truth</code> server entry into user-level client configs atomically.</p>
+        </div>
+
+        <div class="slide-body">
+          <div class="grid-2" style="margin-bottom: 16px;">
+            <div class="panel">
+              <h3>Supported Client Installers</h3>
+              <table class="clean-table">
+                <thead>
+                  <tr><th>Client</th><th>User Config</th><th>Method</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td>Codex</td><td><code>~/.codex/config.toml</code></td><td>Merge TOML</td></tr>
+                  <tr><td>Pi</td><td><code>~/.pi/agent/mcp.json</code></td><td>Merge JSON</td></tr>
+                  <tr><td>Hermes</td><td><code>~/.hermes/config.yaml</code></td><td>Native CLI</td></tr>
+                  <tr><td>VS Code Copilot</td><td><code>$COPILOT_HOME/mcp-config.json</code></td><td>Merge JSON</td></tr>
+                </tbody>
+              </table>
+              <p style="font-size: 12px; color: var(--ink-muted); margin-top: 10px;">Refuses symlinked or invalid configs; conflicts are reported without modifying existing settings. Reload client once after connecting.</p>
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 14px;">
+              <div class="panel-teal">
+                <h3 style="font-size: 14.5px; margin-bottom: 6px; color: var(--teal-800);">App-Managed Broker (Normal)</h3>
+                <p style="font-size: 13px; line-height: 1.5; color: var(--ink-secondary);">Clients connect to the stable launcher path. When the app refreshes the index, the broker switches snapshots atomically—no client restart required.</p>
+              </div>
+              <div class="panel-soft">
+                <h3 style="font-size: 14.5px; margin-bottom: 6px;">Standalone Mirror (<code>agent-mirror.sh</code>)</h3>
+                <p style="font-size: 13px; line-height: 1.5; color: var(--ink-secondary);">Separate workflow that creates a frozen-snapshot launcher outside the app. Refreshing requires building a new snapshot and updating the launcher path.</p>
+              </div>
+              <div class="panel-caution">
+                <p style="font-size: 12.5px; line-height: 1.45; color: var(--ink-secondary);"><strong style="color: var(--caution-700);">Client parity caveat:</strong> Client evidence is limited to recorded search, read, and refresh trials. Cross-client skill activation remains open.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="slide-footer">
+          <span class="source-ref"><strong>Refs:</strong> controller/src/vault/connect.rs · documentation/agent-access.md §Connect an app</span>
+          <span>Slide 9 of 12</span>
+        </div>
+      </section>
+
+      <!-- SLIDE 10: PROJECT STATUS -->
+      <section class="slide" data-title="Status: Available, In Verification & Planned" data-section="7. Project Status">
+        <div>
+          <div class="slide-top">
+            <span class="eyebrow">09 · Honest Project Status</span>
+            <span class="slide-num-pill">10 / 12</span>
+          </div>
+          <h2 class="slide-title">What works today, what is under verification, and what is planned</h2>
+          <p class="slide-lead">SOT separates verified capabilities from in-progress acceptance gates and future roadmap phases.</p>
+        </div>
+
+        <div class="slide-body">
+          <div class="grid-3">
+            <div class="panel" style="border-top: 3px solid var(--teal-700);">
+              <h3>Available Today</h3>
+              <ul class="clean-list">
+                <li><strong>Canonical vault:</strong> Schema validator, visibility layout, templates, <code>vault-commit.sh</code>.</li>
+                <li><strong>Web &amp; search:</strong> NoteDiscovery UI (<code>public/</code>) + Topcoat Vault Search with conflict detection.</li>
+                <li><strong>Read-only MCP broker:</strong> Search, read, and refresh have recorded client trials; see the baseline for scope.</li>
+                <li><strong>Scoped rules &amp; budgets:</strong> Rust rules + token caps; vault provisioning (local, remote, clone).</li>
+              </ul>
+            </div>
+
+            <div class="panel" style="border-top: 3px solid var(--caution-700);">
+              <h3>Under Verification / WIP</h3>
+              <ul class="clean-list">
+                <li><strong>Phase 4 acceptance incomplete:</strong> Earlier fresh-clone checks passed at a specific commit, but the full cross-machine VM/container gate is not yet run.</li>
+                <li><strong>Phase 5 open items:</strong> Cross-client skill auto-activation, public-broker refresh, and Cursor re-verification.</li>
+                <li><strong>Nix Basic Memory runtime:</strong> Flake build is a prototype; normal app uses an installed executable.</li>
+                <li><strong>Docker support in progress:</strong> Under active development; not yet verified end-to-end.</li>
+              </ul>
+            </div>
+
+            <div class="panel" style="border-top: 3px solid var(--ink-muted);">
+              <h3>Planned (Not Yet Built)</h3>
+              <ul class="clean-list">
+                <li><strong>Phase 6:</strong> Decouple vault from repo (sample vault).</li>
+                <li><strong>Phase 8 (Agent Write Path):</strong> Branch-based change proposals reviewed by humans—agents remain read-only today.</li>
+                <li><strong>Phases 7, 9, 10:</strong> Checkpoints, operational store (libsql), durable task runner.</li>
+                <li><strong>Phase 12+:</strong> NixOS server module, per-agent credentials, sops-nix secret handoff, publishing.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="slide-footer">
+          <span class="source-ref"><strong>Refs:</strong> documentation/baseline.md · ROADMAP.md · README.md §Status</span>
+          <span>Slide 10 of 12</span>
+        </div>
+      </section>
+
+      <!-- SLIDE 11: DEVELOPER TAKEAWAYS & SOURCE MAP -->
+      <section class="slide" data-title="Developer Takeaways & Source Map" data-section="Summary">
+        <div>
+          <div class="slide-top">
+            <span class="eyebrow">10 · Mental Model &amp; Navigation</span>
+            <span class="slide-num-pill">11 / 12</span>
+          </div>
+          <h2 class="slide-title">Three takeaways and where to trace every subsystem</h2>
+          <p class="slide-lead">When debugging or extending SOT, start from the canonical source and check <code>documentation/baseline.md</code> for verified evidence tiers.</p>
+        </div>
+
+        <div class="slide-body">
+          <div class="grid-3" style="margin-bottom: 18px;">
+            <div class="panel-teal">
+              <div style="font-family: var(--font-display); font-weight: 700; font-size: 14px; margin-bottom: 5px;">1. Files &gt; Caches</div>
+              <p style="font-size: 12.5px; color: var(--ink-secondary); line-height: 1.45;">Vault Markdown is authoritative for vault content; indexes and mirrors are derived.</p>
+            </div>
+            <div class="panel-soft">
+              <div style="font-family: var(--font-display); font-weight: 700; font-size: 14px; margin-bottom: 5px;">2. Read-Only Agents Today</div>
+              <p style="font-size: 12.5px; color: var(--ink-secondary); line-height: 1.45;">Agents read committed <code>HEAD</code> snapshots. Branch-based agent write proposals arrive in Phase 8.</p>
+            </div>
+            <div class="panel-soft">
+              <div style="font-family: var(--font-display); font-weight: 700; font-size: 14px; margin-bottom: 5px;">3. Verify Evidence Tiers</div>
+              <p style="font-size: 12.5px; color: var(--ink-secondary); line-height: 1.45;">Compilation ≠ HTTP check ≠ browser acceptance ≠ deployment. Check <code>baseline.md</code> before assuming.</p>
+            </div>
+          </div>
+
+          <div class="panel">
+            <table class="clean-table">
+              <thead>
+                <tr><th>Subsystem</th><th>Primary Repository Paths</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Vault Schema &amp; Validation</td><td><code>documentation/schema.md</code> · <code>build/validate-vault.sh</code> · <code>build/vault-commit.sh</code></td></tr>
+                <tr><td>Snapshot, Broker &amp; Connect</td><td><code>controller/src/vault/{service,snapshot,mcp,broker,connect}.rs</code> · <code>build/agent-mirror.sh</code></td></tr>
+                <tr><td>Rules &amp; Skills Delivery</td><td><code>documentation/{rule-selection,skills,skill-bundles}.md</code> · <code>controller/src/vault/{rules,skills,skills_api}.rs</code></td></tr>
+                <tr><td>Web App &amp; NoteDiscovery</td><td><code>controller/src/{app,supervisor}.rs</code> · <code>interfaces/web/{shared,topcoat}/</code> · <code>build/notediscovery.nix</code></td></tr>
+                <tr><td>Toolchain &amp; Checks</td><td><code>flake.nix</code> · <code>Cargo.toml</code> · <code>build/{check,test,env,toolchain}.sh</code> · <code>documentation/baseline.md</code></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="slide-footer">
+          <span class="source-ref"><strong>Start here:</strong> README.md → documentation/agent-access.md → documentation/baseline.md</span>
+          <span>Slide 11 of 12</span>
+        </div>
+      </section>
+
+      <!-- SLIDE 12: APPENDIX -->
+      <section class="slide" data-title="Appendix: Commands, Schema & Limits" data-section="Appendix">
+        <div>
+          <div class="slide-top">
+            <span class="eyebrow">Appendix · Reference</span>
+            <span class="slide-num-pill">12 / 12</span>
+          </div>
+          <h2 class="slide-title">Detailed commands, entry schema &amp; validation limits</h2>
+          <p class="slide-lead">Quick reference for daily development; see <code>documentation/schema.md</code> and <code>build/check.sh</code> for authoritative rules.</p>
+        </div>
+
+        <div class="slide-body">
+          <div class="grid-2">
+            <div class="panel">
+              <h3>Dev Shell &amp; Check Shortcuts</h3>
+              <table class="clean-table">
+                <tbody>
+                  <tr><td><code>.web</code> / <code>sot-web</code></td><td>Start/restart local app (<code>--headless</code>, <code>--browser</code>, <code>--stop</code>, <code>--service</code>)</td></tr>
+                  <tr><td><code>.watch</code> / <code>.dev</code></td><td>Restart app automatically when source files change</td></tr>
+                  <tr><td><code>.check</code></td><td><code>cargo test</code> + <code>clippy -D warnings</code> + Rust API checks + <code>nix fmt</code> + vault &amp; budget validation</td></tr>
+                  <tr><td><code>.test [--all]</code></td><td>Shell regression suites and/or workspace Rust tests</td></tr>
+                  <tr><td><code>nix flake check</code></td><td>Flake checks: fmt, NoteDiscovery placement, Basic Memory &amp; offline FastEmbed probes</td></tr>
+                  <tr><td><code>vault-commit.sh</code></td><td><code>--dry-run</code> previews <code>rumdl</code> edits; commits only changed notes</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="panel">
+              <h3>Entry Schema &amp; Validator Bounds</h3>
+              <ul class="clean-list">
+                <li><strong>Required frontmatter:</strong> <code>id</code> (<code>type-slug</code>), <code>type</code>, <code>title</code>, <code>created</code>, <code>modified</code>, <code>author</code>, <code>source_tool</code>, <code>visibility</code>, <code>lifecycle</code>, <code>tags</code>.</li>
+                <li><strong>Naming:</strong> <code>YYYY-MM-DD-slug.md</code> (dated) or <code>slug.md</code> (people, procedures, projects).</li>
+                <li><strong>Bundle limits:</strong> ≤512 files, ≤16 MiB total; scans for credential patterns without printing matched text.</li>
+                <li><strong>Exact-source read limits:</strong> ≤2,000,000 bytes; rejects symlinks; restricted to <code>*/rules/</code> or selected skill paths.</li>
+                <li><strong>NoteDiscovery caveat:</strong> Avoid <code>:</code> or <code>"</code> in template titles (un-escaped YAML substitution); move root notes into <code>memory/</code> before validation.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="slide-footer">
+          <span class="source-ref"><strong>Refs:</strong> documentation/schema.md · build/{check,test,validate-vault,vault-commit}.sh · AGENTS.md</span>
+          <span>Slide 12 of 12</span>
+        </div>
+      </section>
+
+    </div>
+
+    <!-- Speaker Notes Drawer -->
+    <div class="notes-drawer" id="notesDrawer">
+      <div class="notes-header">
+        <span class="notes-label" id="notesTitle">Speaker Notes</span>
+        <button class="btn-ctrl" id="closeNotesBtn" style="padding: 3px 9px; font-size: 11px;">Close (N)</button>
+      </div>
+      <div class="notes-body">
+        <div id="notesText"></div>
+        <div class="notes-refs" id="notesRefs"></div>
+      </div>
+    </div>
+
+    <!-- Overview Grid Modal -->
+    <div class="overview-modal" id="overviewModal">
+      <div class="overview-header">
+        <h3 style="color:#FFFFFF; font-size:18px;">All Slides (12)</h3>
+        <button class="btn-ctrl" id="closeOverviewBtn">Close (G)</button>
+      </div>
+      <div class="overview-grid" id="overviewGrid"></div>
+    </div>
+
+    <!-- Bottom Control Bar -->
+    <div class="control-bar">
+      <div class="ctrl-left">
+        <span class="ctrl-brand">SOT // DEV GUIDE</span>
+        <span class="ctrl-divider"></span>
+        <span class="ctrl-section-name" id="ctrlSectionName">Introduction</span>
+      </div>
+
+      <div class="ctrl-center">
+        <button class="btn-ctrl" id="prevBtn" title="Previous Slide (←)">← Prev</button>
+        <span class="slide-counter" id="slideCounter">01 / 12</span>
+        <button class="btn-ctrl" id="nextBtn" title="Next Slide (→)">Next →</button>
+      </div>
+
+      <div class="ctrl-right">
+        <button class="btn-ctrl" id="notesBtn" title="Toggle Speaker Notes (N)">Speaker Notes</button>
+        <button class="btn-ctrl" id="overviewBtn" title="Slide Overview (G)">Overview</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const notesData = [
+        {
+          text: "Welcome developers to Source of Truth (SOT). Emphasize the core mental model right away: plain Markdown + YAML frontmatter in the selected vault is authoritative for vault content. Everything else—search indexes, NoteDiscovery, Topcoat web UI, and MCP agent connections—is derived and rebuildable.",
+          refs: "Repo: craole-cc/source-of-truth\nKey docs: README.md, ROADMAP.md, documentation/schema.md"
+        },
+        {
+          text: "Explain the pain point: AI coding agents lose context between sessions and don't share standing rules. SOT separates five concerns: Memory, Rules, and Skills are built in Markdown/Git today; Tasks (durable queue) and Sessions (append-only event logs) are planned for Phases 7, 9, and 10. Note that a rule is always in force for its scope, whereas a skill is fetched on demand.",
+          refs: "ROADMAP.md §Decisions\ndocumentation/schema.md\nNote: No secrets ever live in vault entries—only secret identifiers (env var names)."
+        },
+        {
+          text: "Walk through a developer's first 10 minutes. <code>direnv allow</code> (or <code>nix develop</code>) loads Rust nightly + Python 3.12 + formatters from <code>flake.nix</code> and <code>Cargo.toml</code> <code>[workspace.metadata]</code>. <code>.web</code> starts Topcoat on <code>127.0.0.1:4261</code> (picking next free port if busy). Linux desktop users can also launch <code>Source of Truth.desktop</code> or enable <code>.web --service enable</code>.",
+          refs: "flake.nix · Cargo.toml · configuration/build.rs\nbuild/env.sh · build/web.sh · build/web-service.sh\nbuild/validate-vault.sh · build/vault-commit.sh"
+        },
+        {
+          text: "Walk through Diagram 1 top-to-bottom. Point out two crucial distinctions: (1) NoteDiscovery mounts <code>library/public/</code> ONLY and never commits to Git; (2) The app-managed broker serves live-refreshable snapshots over an owner-only Unix socket, whereas <code>build/agent-mirror.sh</code> is a separate standalone workflow that produces a frozen-snapshot launcher.",
+          refs: "controller/src/vault/{service,snapshot,mcp,broker,connect}.rs\nbuild/agent-mirror.sh\ninterfaces/web/topcoat/"
+        },
+        {
+          text: "Highlight why SOT wraps both upstream tools carefully. Basic Memory rewrites files to add permalinks (observed EACCES on a read-only fixture), so SOT runs it writable on a disposable mirror prep copy, then read-only in Bubblewrap. Note that the pinned Nix Basic Memory runtime (<code>build/basic-memory-runtime-prototype.nix</code>) is a prototype; the normal app resolves an installed Basic Memory executable. NoteDiscovery (<code>v0.36.0</code>) is built from source via Nix with <code>NOTEDISCOVERY_CONFIG</code> in the state dir.",
+          refs: "flake.nix · build/notediscovery.nix\nbuild/basic-memory-runtime-prototype.nix (prototype)\ndocumentation/{notediscovery,agent-access}.md"
+        },
+        {
+          text: "Walk through Diagram 2. Background prep runs <code>git archive HEAD</code> twice: once for the writable-then-read-only Basic Memory index, and once for a pristine <code>source/library/</code> tree. Agents connect via the stable Python launcher to the broker. Search uses Basic Memory; <code>bm_read exact_source=true</code> + <code>expected_snapshot_commit</code> reads original UTF-8 bytes + SHA-256 from <code>source/library/</code>. On refresh, <code>current-launcher</code> switches atomically before replacing the Basic Memory session.",
+          refs: "controller/src/vault/service.rs (prepare_snapshot, install_snapshot)\ncontroller/src/vault/broker.rs\ndocumentation/agent-access.md §Vault Search in the App"
+        },
+        {
+          text: "Rules vs. Skills: <code>sot_rules_select</code> scans <code>rules/</code> only (≤50 results, fail-closed, 5s limit) and returns summaries + commit; agents fetch bodies with <code>bm_read exact_source=true</code>. Always-on rules are capped at 2,048 bytes / 512 <code>o200k_base</code> tokens (current Rust core: 854 bytes / 217 tokens). Skills use <code>sot_skills_select</code> (public) and <code>sot_owner_skills_select</code> (owner-only internal/private), plus SEP-2640 for bundles. Cross-client native skill activation remains open in Phase 5.",
+          refs: "documentation/rule-selection.md · build/check-rules-budget.sh\ndocumentation/{skills,skill-bundles}.md\ncontroller/src/vault/{rules,skills,skills_api}.rs"
+        },
+        {
+          text: "Be candid about security boundaries. Three planes: Git repo = full visibility; NoteDiscovery = browser password gate, <code>public/</code> only; Broker = owner-user identity, read-only tools, so connect only clients authorized for all visibility levels. Public skills with a private <code>companion</code> are checked for exact copies and ≥160-byte excerpts, but shorter excerpts or paraphrases require owner review.",
+          refs: "documentation/schema.md §Visibility\ndocumentation/agent-access.md §Visibility and Access\ncontroller/src/vault/snapshot.rs"
+        },
+        {
+          text: "Explain how developers connect an agent from Vault Search → Connect an app. Installers merge only the <code>source_of_truth</code> entry atomically, preserving other settings and refusing symlinked/invalid configs. Verify connection tests MCP init, tool discovery, and search. Client evidence varies by workflow and snapshot; consult the baseline for the exact scope of each trial.",
+          refs: "controller/src/vault/connect.rs\ndocumentation/agent-access.md §Connect an app\ninterfaces/web/shared/src/content/"
+        },
+        {
+          text: "Keep status claims strictly accurate. Earlier fresh-clone checks passed at a specific commit, but Phase 4's final cross-machine VM/container acceptance gate is incomplete ('Known-Good State' unwritten). Phase 5 cross-client skill activation is open. Docker support is under active development (in progress—do not cite unverified ports, privileges, or platform claims). Agent write/proposal path is planned for Phase 8.",
+          refs: "documentation/baseline.md\nROADMAP.md Phases 1–16\nREADME.md §Status"
+        },
+        {
+          text: "Wrap up with the three rules of thumb and the repository map. Remind developers that <code>documentation/baseline.md</code> is the place to check what has actually been verified (compilation vs. HTTP check vs. browser acceptance vs. deployment).",
+          refs: "README.md · documentation/baseline.md\ndocumentation/rust-path-review.md\nAGENTS.md"
+        },
+        {
+          text: "Appendix reference slide for developers keeping this deck open during onboarding. Covers dev shell shortcuts (<code>.web</code>, <code>.check</code>, <code>.test</code>, <code>nix flake check</code>), required frontmatter fields, and validator/bundle/exact-read limits.",
+          refs: "documentation/schema.md\nbuild/{check,test,validate-vault,vault-commit}.sh\nbuild/validate-skill-bundles.py"
+        }
+      ];
+
+      const slides = Array.from(document.querySelectorAll('.slide'));
+      const total = slides.length;
+      let current = 0;
+      let notesOpen = false;
+      let overviewOpen = false;
+
+      const prevBtn = document.getElementById('prevBtn');
+      const nextBtn = document.getElementById('nextBtn');
+      const slideCounter = document.getElementById('slideCounter');
+      const ctrlSectionName = document.getElementById('ctrlSectionName');
+      const notesBtn = document.getElementById('notesBtn');
+      const notesDrawer = document.getElementById('notesDrawer');
+      const closeNotesBtn = document.getElementById('closeNotesBtn');
+      const notesTitle = document.getElementById('notesTitle');
+      const notesText = document.getElementById('notesText');
+      const notesRefs = document.getElementById('notesRefs');
+      const overviewBtn = document.getElementById('overviewBtn');
+      const overviewModal = document.getElementById('overviewModal');
+      const closeOverviewBtn = document.getElementById('closeOverviewBtn');
+      const overviewGrid = document.getElementById('overviewGrid');
+
+      function buildOverview() {
+        overviewGrid.innerHTML = '';
+        slides.forEach((slide, idx) => {
+          const btn = document.createElement('button');
+          btn.className = 'overview-tile' + (idx === current ? ' current' : '');
+          btn.innerHTML = `
+            <div class="overview-tile-num">${String(idx + 1).padStart(2, '0')} · ${slide.dataset.section || ''}</div>
+            <div class="overview-tile-title">${slide.dataset.title || 'Slide ' + (idx + 1)}</div>
+          `;
+          btn.addEventListener('click', () => {
+            goTo(idx);
+            toggleOverview(false);
+          });
+          overviewGrid.appendChild(btn);
+        });
+      }
+
+      function render() {
+        slides.forEach((s, i) => s.classList.toggle('active', i === current));
+        slideCounter.textContent = `${String(current + 1).padStart(2, '0')} / ${String(total).padStart(2, '0')}`;
+        ctrlSectionName.textContent = slides[current].dataset.title || '';
+        prevBtn.disabled = current === 0;
+        nextBtn.disabled = current === total - 1;
+
+        const note = notesData[current] || { text: '', refs: '' };
+        notesTitle.textContent = `Speaker Notes — Slide ${current + 1}: ${slides[current].dataset.title || ''}`;
+        notesText.innerHTML = note.text;
+        notesRefs.textContent = note.refs;
+
+        if (overviewOpen) buildOverview();
+      }
+
+      function goTo(idx) {
+        if (idx >= 0 && idx < total) {
+          current = idx;
+          render();
+        }
+      }
+
+      function toggleNotes(force) {
+        notesOpen = typeof force === 'boolean' ? force : !notesOpen;
+        notesDrawer.classList.toggle('open', notesOpen);
+        notesBtn.classList.toggle('active', notesOpen);
+      }
+
+      function toggleOverview(force) {
+        overviewOpen = typeof force === 'boolean' ? force : !overviewOpen;
+        overviewModal.classList.toggle('open', overviewOpen);
+        overviewBtn.classList.toggle('active', overviewOpen);
+        if (overviewOpen) buildOverview();
+      }
+
+      prevBtn.addEventListener('click', () => goTo(current - 1));
+      nextBtn.addEventListener('click', () => goTo(current + 1));
+      notesBtn.addEventListener('click', () => toggleNotes());
+      closeNotesBtn.addEventListener('click', () => toggleNotes(false));
+      overviewBtn.addEventListener('click', () => toggleOverview());
+      closeOverviewBtn.addEventListener('click', () => toggleOverview(false));
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight' || e.key === 'PageDown') {
+          e.preventDefault();
+          goTo(current + 1);
+        } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+          e.preventDefault();
+          goTo(current - 1);
+        } else if (e.key === 'n' || e.key === 'N') {
+          toggleNotes();
+        } else if (e.key === 'g' || e.key === 'G') {
+          toggleOverview();
+        } else if (e.key === 'Escape') {
+          if (overviewOpen) toggleOverview(false);
+          else if (notesOpen) toggleNotes(false);
+        }
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>
