@@ -39,17 +39,15 @@ pub mod prelude {
   pub use crate::{
     __generated::prelude::*,
     __generated_configuration_prelude::*,
-    __resolved::{
-      __internal::prelude::*,
-      prelude::{
-        RESOLVED_TAILWIND_STYLESHEET as CONFIGURATION_RESOLVED_TAILWIND_STYLESHEET,
-        resolved_public_notes_dir as configuration_resolved_public_notes_dir,
-        resolved_runtime_dir as configuration_resolved_runtime_dir,
-        resolved_server_port as configuration_resolved_server_port,
-        resolved_server_port_pinned as configuration_resolved_server_port_pinned,
-        resolved_server_ports as configuration_resolved_server_ports,
-        resolved_workspace_root as configuration_resolved_workspace_root,
-      },
+    __resolved::prelude::{
+      RESOLVED_STYLES_DIR as CONFIGURATION_RESOLVED_STYLES_DIR,
+      RESOLVED_TAILWIND_STYLESHEET as CONFIGURATION_RESOLVED_TAILWIND_STYLESHEET,
+      resolved_public_notes_dir as configuration_resolved_public_notes_dir,
+      resolved_runtime_dir as configuration_resolved_runtime_dir,
+      resolved_server_port as configuration_resolved_server_port,
+      resolved_server_port_pinned as configuration_resolved_server_port_pinned,
+      resolved_server_ports as configuration_resolved_server_ports,
+      resolved_workspace_root as configuration_resolved_workspace_root,
     },
     error::{
       Error as ConfigurationError,
@@ -130,6 +128,6 @@ mod tests {
     let _: Option<prelude::ConfigurationError> = None;
     assert_eq!(__generated::prelude::APP_NAME, "Source of Truth");
     assert_eq!(prelude::APP_NAME, "Source of Truth");
-    let _: fn() -> Result<u16, Error> = __internal::prelude::server_port;
+    let _: fn() -> Result<u16, Error> = __internal::prelude::resolved_server_port;
   }
 }
