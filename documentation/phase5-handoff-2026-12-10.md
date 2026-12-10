@@ -13,6 +13,9 @@ trial, the owner-approved public-reference review boundary, and several rule-enf
 for scope and evidence. Strict controller `map_err_ignore` Clippy still reports 127 unique sites; the workspace API
 checks have other findings. The public-bundle Pi sidecar trials remain failures, and other client and visibility
 activation checks remain open. The standing Hermes exclusion prevents running Hermes adapter acceptance.
+The web-shared and topcoat public-prelude checks now pass after contextual export changes; topcoat's error-export and
+entry-point checks also pass. The latest shell-skill behavior retries failed and the approved skill is unchanged. The
+working tree may contain a separate `ROADMAP.md` formatting change; inspect and preserve it before further edits.
 
 ## Progress
 
