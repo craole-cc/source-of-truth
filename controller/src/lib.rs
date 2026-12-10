@@ -233,6 +233,7 @@ pub mod __internal {
           File,
           OpenOptions,
           Permissions,
+          TryLockError,
           create_dir_all,
           read,
           read_dir,

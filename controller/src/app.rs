@@ -375,8 +375,15 @@ fn lock_application(run_dir: &Path) -> Result<File> {
     .truncate(false)
     .mode(0o600)
     .open(lock_path)?;
-  lock.try_lock().map_err(|_| Error::AlreadyStarting)?;
+  lock.try_lock().map_err(application_lock_error)?;
   Ok(lock)
+}
+
+fn application_lock_error(source: TryLockError) -> Error {
+  match source {
+    TryLockError::WouldBlock => Error::AlreadyStarting,
+    TryLockError::Error(source) => Error::ApplicationLock(source),
+  }
 }
 
 async fn bind_web_listener() -> Result<TcpListener> {
@@ -419,4 +426,24 @@ fn publish_registries(
       .expect("writing to a string cannot fail");
   }
   write_registry(registry, &record)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn application_lock_errors_classify_contention_and_preserve_other_sources() {
+    let contention = application_lock_error(TryLockError::WouldBlock);
+    assert!(matches!(contention, Error::AlreadyStarting));
+
+    let error = application_lock_error(TryLockError::Error(IOError::new(
+      ErrorKind::PermissionDenied,
+      "lock denied",
+    )));
+    match error {
+      Error::ApplicationLock(source) => assert_eq!(source.kind(), ErrorKind::PermissionDenied),
+      other => panic!("unexpected lock error: {other}"),
+    }
+  }
 }

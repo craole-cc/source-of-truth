@@ -28,6 +28,8 @@ pub mod definitions {
     AlreadyRunning,
     #[error("Source of Truth is already starting or running")]
     AlreadyStarting,
+    #[error("could not acquire the Source of Truth application lock")]
+    ApplicationLock(#[source] IOError),
     #[error("refusing symlinked application lock")]
     SymlinkedApplicationLock,
     #[error("no available web port")]

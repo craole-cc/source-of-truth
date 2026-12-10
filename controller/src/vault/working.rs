@@ -26,24 +26,30 @@ impl VaultLocation {
   }
 
   #[cfg(test)]
-  fn resolve_at(directory: &Path) -> StdResult<Self, String> {
+  fn resolve_at(directory: &Path) -> StdResult<Self, Error> {
     let dir = directory
       .canonicalize()
-      .map_err(|_| format!("The vault directory does not exist: {}", directory.display()))?;
+      .map_err(|source| Error::file("The vault directory does not exist", directory, source))?;
     let output = Command::new("git")
       .args(["rev-parse", "--show-toplevel"])
       .current_dir(&dir)
       .output()
-      .map_err(|_| format!("The vault is not inside a git repository: {}", dir.display()))?;
+      .map_err(|source| Error::file("Could not run Git for the vault", &dir, source))?;
     if !output.status.success() {
-      return Err(format!("The vault is not inside a git repository: {}", dir.display()));
+      return Err(Error::InvalidVaultSetup(format!(
+        "The vault is not inside a git repository: {}",
+        dir.display()
+      )));
     }
     let git = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim())
       .canonicalize()
-      .map_err(|_| format!("The vault is not inside a git repository: {}", dir.display()))?;
+      .map_err(|source| Error::file("Could not resolve the Git repository root for the vault", &dir, source))?;
     let rel = dir
       .strip_prefix(&git)
-      .map_err(|_| format!("The vault is not inside a git repository: {}", dir.display()))?
+      .map_err(|source| Error::Io {
+        context: "The vault is not inside a git repository",
+        source: IOError::other(source),
+      })?
       .to_string_lossy()
       .into_owned();
     Ok(Self { dir, git, rel })
@@ -494,6 +500,21 @@ mod tests {
 
     let error = VaultLocation::resolve_at(&directory.0).expect_err("directory should not resolve");
 
-    assert!(error.contains("not inside a git repository"));
+    assert!(error.to_string().contains("not inside a git repository"));
+  }
+
+  #[test]
+  fn directory_resolution_errors_preserve_the_filesystem_source() {
+    let directory = TestDirectory::new();
+    let missing = directory.0.join("missing-vault");
+
+    let error = VaultLocation::resolve_at(&missing).expect_err("missing directory should not resolve");
+
+    assert!(error.to_string().starts_with("The vault directory does not exist:"));
+    let source = match error {
+      Error::File { source, .. } => source,
+      other => panic!("unexpected resolution error: {other}"),
+    };
+    assert_eq!(source.kind(), ErrorKind::NotFound);
   }
 }
