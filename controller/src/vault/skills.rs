@@ -2298,6 +2298,165 @@ mod tests {
     assert!(validate_owner_active_metadata(&make_entry("private", "draft"), "example-bundle", "private").is_err());
   }
 
+  fn owner_materializer_fixture_launcher(base: &Path, visibility: &str, fault: Option<&str>) -> PathBuf {
+    let name = "example-bundle";
+    let commit = "a".repeat(40);
+    let other_commit = "b".repeat(40);
+    let root_uri = owner_skill_uri(&commit, visibility, name, "SKILL.md");
+    let sidecar_uri = match fault {
+      Some("resource-commit") => owner_skill_uri(&other_commit, visibility, name, "references/guide.md"),
+      Some("resource-visibility") => owner_skill_uri(
+        &commit,
+        if visibility == "private" { "internal" } else { "private" },
+        name,
+        "references/guide.md",
+      ),
+      _ => owner_skill_uri(&commit, visibility, name, "references/guide.md"),
+    };
+    let metadata = json!({
+      "id":format!("skill-{name}"),"type":"skill","title":"Synthetic fixture","created":"2026-12-10",
+      "modified":"2026-12-10","author":"manual","source_tool":"manual","visibility":visibility,
+      "lifecycle":"active","tags":[],"version":1,"status":"active","tools":[],"agents":[],"secrets":[]
+    });
+    let encoded_metadata = serde_json::to_string(&metadata).expect("encode fixture metadata");
+    let root_bytes = format!(
+      "---\nname: {name}\ndescription: Synthetic owner materializer fixture.\nmetadata:\n  sot: '{encoded_metadata}'\n---\n\nSynthetic root.\n"
+    )
+    .into_bytes();
+    let sidecar_bytes = b"Synthetic owner sidecar.\n".to_vec();
+    let mut root_digest = digest(&root_bytes);
+    let mut sidecar_digest = digest(&sidecar_bytes);
+    let sidecar_size = if fault == Some("sidecar-size") {
+      sidecar_bytes.len() + 1
+    } else {
+      sidecar_bytes.len()
+    };
+    if fault == Some("root-digest") {
+      root_digest = digest(b"wrong root bytes");
+    }
+    if fault == Some("sidecar-digest") {
+      sidecar_digest = digest(b"wrong sidecar bytes");
+    }
+    let entry = json!({
+      "uri":root_uri,
+      "frontmatter":{"name":name,"description":"Synthetic owner materializer fixture.","metadata":{"sot":encoded_metadata}},
+      "resources":[
+        {"uri":root_uri,"digest":root_digest,"size":root_bytes.len()},
+        {"uri":sidecar_uri,"digest":sidecar_digest,"size":sidecar_size}
+      ]
+    });
+    let selected_commit = if fault == Some("selection-commit") {
+      &other_commit
+    } else {
+      &commit
+    };
+    let selection = json!({
+      "content":[{"type":"text","text":format!("1 matching active {visibility} skill bundle\nsnapshot_commit: {selected_commit}")}],
+      "structuredContent":{"skills":[entry],"snapshot_commit":selected_commit}
+    });
+    let response_uri = if fault == Some("response-uri") {
+      owner_skill_uri(&commit, visibility, name, "references/other.md")
+    } else {
+      sidecar_uri.clone()
+    };
+    let resources = json!({
+      root_uri.clone():{"uri":root_uri,"text":String::from_utf8(root_bytes).expect("root is UTF-8")},
+      sidecar_uri:{"uri":response_uri,"text":String::from_utf8(sidecar_bytes).expect("sidecar is UTF-8")}
+    });
+    let fixture = json!({"selection":selection,"resources":resources});
+    let script = owner_materializer_broker_script(&fixture);
+    let broker_script = base.join("synthetic-owner-broker.py");
+    write(&broker_script, script).expect("write synthetic owner broker");
+    let launcher = base.join("synthetic-owner-broker");
+    write(
+      &launcher,
+      format!("#!/bin/sh\nexec python3 -I -B '{}'\n", broker_script.display()),
+    )
+    .expect("write synthetic owner broker launcher");
+    set_permissions(&launcher, Permissions::from_mode(0o700)).expect("make synthetic owner broker executable");
+    launcher
+  }
+
+  fn owner_materializer_broker_script(fixture: &Value) -> String {
+    let encoded_fixture = serde_json::to_string(fixture).expect("encode fake broker fixture");
+    let encoded_fixture_literal = serde_json::to_string(&encoded_fixture).expect("quote fake broker fixture");
+    r#"#!/usr/bin/env python3
+import json, sys
+fixture = json.loads(__FIXTURE__)
+for line in sys.stdin:
+    try:
+        request = json.loads(line)
+    except Exception:
+        continue
+    if "id" not in request:
+        continue
+    method = request.get("method")
+    params = request.get("params", {})
+    if method == "initialize":
+        result = {"protocolVersion":"2024-11-05","capabilities":{"tools":{"listChanged":False},"resources":{"listChanged":False}},"serverInfo":{"name":"synthetic-owner-fixture","version":"1"}}
+    elif method == "tools/list":
+        result = {"tools":[{"name":"bm_search"},{"name":"bm_read"}]}
+    elif method == "tools/call" and params.get("name") == "sot_owner_skill_bundles_select":
+        result = fixture["selection"]
+    elif method == "resources/read":
+        result = {"contents":[fixture["resources"][params.get("uri")]]} if params.get("uri") in fixture["resources"] else None
+    else:
+        result = None
+    response = {"jsonrpc":"2.0","id":request["id"]}
+    if result is None:
+        response["error"] = {"code":-32601,"message":"unsupported synthetic request"}
+    else:
+        response["result"] = result
+    print(json.dumps(response, separators=(",", ":")), flush=True)
+"#
+    .replace("__FIXTURE__", &encoded_fixture_literal)
+  }
+
+  #[test]
+  fn owner_materializer_rejects_snapshot_and_resource_mismatches_before_publication() {
+    for fault in [
+      "selection-commit",
+      "resource-commit",
+      "resource-visibility",
+      "root-digest",
+      "sidecar-digest",
+      "sidecar-size",
+      "response-uri",
+    ] {
+      let base = temp_dir().join(format!("sot-owner-materializer-{fault}-{}", id()));
+      let parent = base.join("output");
+      create_dir_all(&parent).expect("create controlled destination parent");
+      let launcher = owner_materializer_fixture_launcher(&base, "private", Some(fault));
+      let destination = parent.join("example-bundle");
+      let result = materialize_owner_skill_bundle(&launcher, "private", "example-bundle", &destination);
+      assert!(result.is_err(), "fault {fault} must reject materialization");
+      assert!(!destination.exists(), "fault {fault} must not publish a destination");
+      assert_eq!(
+        read_dir(&parent).expect("read failed publication parent").count(),
+        0,
+        "fault {fault} must leave no staged bundle"
+      );
+      remove_dir_all(base).expect("remove synthetic fixture");
+    }
+  }
+
+  #[test]
+  fn owner_materializer_accepts_internal_visibility_through_the_broker_protocol() {
+    let base = temp_dir().join(format!("sot-owner-materializer-internal-{}", id()));
+    let parent = base.join("output");
+    create_dir_all(&parent).expect("create controlled destination parent");
+    let launcher = owner_materializer_fixture_launcher(&base, "internal", None);
+    let destination = parent.join("example-bundle");
+    let materialized = materialize_owner_skill_bundle(&launcher, "internal", "example-bundle", &destination)
+      .expect("explicit internal visibility materializes");
+    assert_eq!(materialized, destination);
+    assert_eq!(
+      read(destination.join("references/guide.md")).expect("read materialized internal sidecar"),
+      b"Synthetic owner sidecar.\n"
+    );
+    remove_dir_all(base).expect("remove synthetic fixture");
+  }
+
   #[test]
   fn materializer_requires_root_frontmatter_to_match_the_manifest() {
     let root = b"---\nname: sample-bundle\ndescription: Synthetic bundle.\nmetadata:\n  sot: '{\"id\":\"skill-sample-bundle\",\"visibility\":\"public\",\"lifecycle\":\"active\",\"status\":\"active\"}'\n---\nBody.\n";

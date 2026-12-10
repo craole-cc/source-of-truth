@@ -176,11 +176,26 @@ bounded poll. The command checks the overall deadline between resource operation
 expired deadline is observed, it stops further MCP work and returns without publishing. This is not a hard wall-clock
 completion guarantee: process startup, filesystem operations, and cleanup are not preemptible.
 
-This first file-materializer slice accepts ASCII, non-hidden relative resource path components only. It does not edit
+To materialize an owner bundle, select its visibility explicitly and use the owner broker launcher:
+
+```sh
+cargo run -p sot-cli -- \
+  --materialize-owner-skill sample-bundle \
+  --visibility private \
+  --launcher /path/to/owner-mcp-client \
+  --destination /path/to/new-skills-root/sample-bundle
+```
+
+The owner route accepts `internal` or `private`. It selects one active bundle and verifies that its root and resources
+match the selected snapshot, visibility, name, sizes and digests before using the same staged publication process.
+The owner broker runs with the owner's vault access; this is not per-agent authorization. Choose an appropriately
+protected destination for the selected visibility.
+
+The file materializer accepts ASCII, non-hidden relative resource path components only. It does not edit
 client configuration, switch an active skills directory, or isolate the broker connection by agent identity. The
 explicit launcher may connect to the owner's full-vault broker; the materializer calls only the broker's public skill
 methods and separately checks the returned public/active metadata. This is not a general identity or private-vault
-isolation boundary. Internal/private bundles are not supported by the materializer yet. The local launcher child
+isolation boundary. The local launcher child
 inherits only `PATH` and a short connection timeout, and starts from its default working directory; no provider requests
 or secret resolution are performed.
 
@@ -233,4 +248,4 @@ Nix evaluation, or successful configuration activation.
 Broker tests cover synthetic public legacy and directory skills, owner-only internal/private directory bundles,
 manifest generation, text and binary resource reads, visibility/lifecycle checks, public-route rejection, and stale
 snapshot URIs. Full acceptance still requires validator edge-case coverage, adapter materialization and runtime checks
-listed above. No owner bundle is materialized or activated in a client by this broker route.
+listed above. Owner materialization does not activate the bundle in a client.

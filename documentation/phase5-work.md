@@ -6,6 +6,15 @@ work is completed; do not mark acceptance from a partial check.
 
 ## Current Public Broker Gate
 
+On 2026-12-10, the owner materializer gained an explicit CLI route requiring `internal` or `private` visibility.
+Its synthetic protocol tests cover internal materialization and reject mismatched selection and resource commits,
+visibility, digest, size, and response URI without publishing a destination. The disposable live owner-broker probe
+passed again for internal and private standalone and bundle reads. The serial controller library suite passed 163 tests
+with three ignored, excluding the complete `vault::connect::tests::` module and Hermes-named tests. The workspace build
+passed. The live probe does not exercise CLI materialization or native activation; those remain separate checks.
+An integration test also ran the CLI process against a synthetic protocol fixture and verified internal and private
+bundle roots and sidecars. It does not connect the CLI to the production owner service or test client activation.
+
 On 2026-12-10, an isolated Pi 1.8.0 session discovered a synthetic skill from a task description, read its
 `SKILL.md`, and read a synthetic sidecar with the expected marker using local `qwen3:4b-instruct`. The reusable
 `tests/phase5-pi-native-skill-trial.py` fixture and its four trace-validator tests passed. The passing trial set

@@ -47,6 +47,26 @@ pub enum Error {
   /// Materialization requires an output destination.
   #[error("--materialize-skill requires --destination")]
   MissingDestination,
+  /// Owner materialization requires a skill name.
+  #[error("--materialize-owner-skill requires a name")]
+  MissingOwnerSkillName,
+  /// Owner materialization requires an explicit internal or private visibility.
+  #[error("--materialize-owner-skill requires --visibility internal|private")]
+  MissingOwnerSkillVisibility,
+  /// The owner materialization visibility is not supported.
+  #[error("owner skill visibility must be internal or private")]
+  InvalidOwnerSkillVisibility,
+  /// Owner materialization requires a broker launcher.
+  #[error("--materialize-owner-skill requires --launcher")]
+  MissingOwnerLauncher,
+  /// Owner materialization requires an output destination.
+  #[error("--materialize-owner-skill requires --destination")]
+  MissingOwnerDestination,
+  /// Owner materialization arguments were invalid or repeated.
+  #[error(
+    "usage: --materialize-owner-skill <name> --visibility <internal|private> --launcher <path> --destination <new-directory>"
+  )]
+  InvalidOwnerMaterializationArguments,
   /// An unrecognized command was supplied.
   #[error("unknown option: {option}")]
   UnknownOption {

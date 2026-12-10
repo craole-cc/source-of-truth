@@ -228,8 +228,8 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
       selected the same scoped synthetic Rust rule and read its pinned source through the real public broker.
 - [ ] Broker area filter, so agents can list and fetch `rules` and `skills` by type, scope, and name. Scoped rules and
       public standalone skill selection and pinned reads have live broker tests. The owner broker now selects active
-      internal and private standalone skills and supports pinned exact reads; synthetic tests cover stale pins and
-      public-scope rejection. Live owner-vault verification remains open.
+      internal and private standalone skills and supports pinned exact reads; a disposable live owner-broker probe
+      covers both visibility levels and bundle resources. Synthetic tests cover stale pins and public-scope rejection.
 - [ ] **Token budget** for rules delivery: a size cap for the always-on core, summary-first delivery with full text on
       demand, and stable, versioned blocks served byte for byte so prompt caching hits. Basic Memory normalized YAML in
       the isolated delivery test. A live broker test covers scoped summaries and exact-source reads. `.check` limits
@@ -266,9 +266,9 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
       `library/public/skills/` and `documentation/phase5-work.md`.
 - [ ] Serve skills through the broker with the same scopes as memory. The dedicated public broker is available through
       an opt-in CLI and has synthetic host coverage; owner-vault internal and private standalone selection and pinned
-      reads have synthetic tests. Live owner verification and bundle scope remain open.
-- [ ] **Secrets rule:** skills name secrets, never hold them. The broker and local materializer serve public skill
-      source only; they do not resolve or inject secrets. [Skill Access And Secret Handoff](documentation/skills.md)
+      reads and bundle resources have a disposable live owner-broker probe. Client activation and refresh remain open.
+- [ ] **Secrets rule:** skills name secrets, never hold them. The broker and local materializer do not resolve or
+      inject secrets. [Skill Access And Secret Handoff](documentation/skills.md)
       records this boundary and the requirements for a future runtime; provider integration remains unimplemented.
 - [x] **Identity and access, designed now:** each agent has an identity and one of read-only, propose-only, or trusted,
       per visibility level. The owner accepted the design baseline in `documentation/skills.md` on 2026-12-06;

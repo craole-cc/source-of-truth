@@ -17,6 +17,7 @@ pub mod __internal {
           run_with_config,
         },
         prelude::{
+          ControllerOwnerSkillVisibility as OwnerSkillVisibility,
           ControllerVaultSetupOutcome as VaultSetupOutcome,
           ControllerVaultSetupRequest as VaultSetupRequest,
           ControllerVaultSetupSource as VaultSetupSource,
@@ -27,6 +28,7 @@ pub mod __internal {
           controller_app_restart,
           controller_app_run,
           controller_app_stop,
+          controller_materialize_owner_skill_bundle,
           controller_materialize_skill_bundle,
           controller_probe_vault_setup as probe_vault_setup,
           controller_save_vault_config as save_vault_config,

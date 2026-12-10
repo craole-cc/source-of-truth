@@ -20,6 +20,12 @@ enum Command {
     launcher: PathBuf,
     destination: PathBuf,
   },
+  MaterializeOwnerSkill {
+    name: String,
+    visibility: OwnerSkillVisibility,
+    launcher: PathBuf,
+    destination: PathBuf,
+  },
   Open {
     restart: bool,
     browser: bool,
@@ -105,6 +111,7 @@ fn parse(arguments: impl IntoIterator<Item = String>) -> Result<(Command, Option
         destination: destination.ok_or(Error::MissingDestination)?,
       })
     }
+    Some("--materialize-owner-skill") => parse_owner_skill_materialization(arguments),
     Some("--help" | "-h") => Ok(Command::Help),
     Some(other) => Err(Error::UnknownOption {
       option: other.to_owned(),
@@ -118,6 +125,36 @@ fn parse(arguments: impl IntoIterator<Item = String>) -> Result<(Command, Option
   Ok((command, config))
 }
 
+fn parse_owner_skill_materialization(mut arguments: impl Iterator<Item = String>) -> Result<Command> {
+  let name = arguments.next().ok_or(Error::MissingOwnerSkillName)?;
+  let mut visibility = None;
+  let mut launcher = None;
+  let mut destination = None;
+  while let Some(argument) = arguments.next() {
+    let Some(value) = arguments.next() else {
+      return Err(Error::MissingPath { argument });
+    };
+    match argument.as_str() {
+      "--visibility" if visibility.is_none() => {
+        visibility = Some(match value.as_str() {
+          "internal" => OwnerSkillVisibility::Internal,
+          "private" => OwnerSkillVisibility::Private,
+          _ => return Err(Error::InvalidOwnerSkillVisibility),
+        });
+      }
+      "--launcher" if launcher.is_none() => launcher = Some(PathBuf::from(value)),
+      "--destination" if destination.is_none() => destination = Some(PathBuf::from(value)),
+      _ => return Err(Error::InvalidOwnerMaterializationArguments),
+    }
+  }
+  Ok(Command::MaterializeOwnerSkill {
+    name,
+    visibility: visibility.ok_or(Error::MissingOwnerSkillVisibility)?,
+    launcher: launcher.ok_or(Error::MissingOwnerLauncher)?,
+    destination: destination.ok_or(Error::MissingOwnerDestination)?,
+  })
+}
+
 /// Parse and execute the unified application's command-line arguments.
 ///
 /// # Errors
@@ -127,7 +164,7 @@ pub async fn main() -> Report<()> {
   match command {
     Command::Help => {
       println!(
-        "Usage: cargo run -- [-c <file> | --config <file>] [--setup | --open [--restart] [--browser | --headless] | --restart | --stop | --materialize-skill <name> --launcher <path> --destination <new-directory> | --public-broker <config.json> | --help]"
+        "Usage: cargo run -- [-c <file> | --config <file>] [--setup | --open [--restart] [--browser | --headless] | --restart | --stop | --materialize-skill <name> --launcher <path> --destination <new-directory> | --materialize-owner-skill <name> --visibility <internal|private> --launcher <path> --destination <new-directory> | --public-broker <config.json> | --help]"
       );
     }
     Command::Stop => {
@@ -160,6 +197,19 @@ pub async fn main() -> Report<()> {
     } => {
       let path = controller_materialize_skill_bundle(&launcher, &name, &destination).await?;
       println!("Materialized {name} to {}", path.display());
+    }
+    Command::MaterializeOwnerSkill {
+      name,
+      visibility,
+      launcher,
+      destination,
+    } => {
+      let path = controller_materialize_owner_skill_bundle(&launcher, visibility, &name, &destination).await?;
+      let visibility_label = match visibility {
+        OwnerSkillVisibility::Internal => "internal",
+        OwnerSkillVisibility::Private => "private",
+      };
+      println!("Materialized {visibility_label} skill {name} to {}", path.display());
     }
     Command::Open {
       restart,
@@ -300,5 +350,98 @@ mod tests {
     ] {
       assert!(parse(args.into_iter().map(String::from)).is_err());
     }
+  }
+
+  #[test]
+  fn parses_owner_skill_materialization_arguments() {
+    for (visibility, expected) in [
+      ("internal", OwnerSkillVisibility::Internal),
+      ("private", OwnerSkillVisibility::Private),
+    ] {
+      let (command, config) = parse(
+        [
+          "--materialize-owner-skill",
+          "staff-guide",
+          "--visibility",
+          visibility,
+          "--launcher",
+          "/state/mcp-client",
+          "--destination",
+          "/tmp/skills/staff-guide",
+        ]
+        .into_iter()
+        .map(String::from),
+      )
+      .unwrap();
+      assert_eq!(
+        command,
+        Command::MaterializeOwnerSkill {
+          name: "staff-guide".into(),
+          visibility: expected,
+          launcher: "/state/mcp-client".into(),
+          destination: "/tmp/skills/staff-guide".into(),
+        }
+      );
+      assert_eq!(config, None);
+    }
+  }
+
+  #[test]
+  fn owner_materialization_requires_valid_visibility_and_paths() {
+    let args = |values: &[&str]| parse(values.iter().map(|value| (*value).to_owned()));
+    assert!(matches!(
+      args(&["--materialize-owner-skill"]),
+      Err(Error::MissingOwnerSkillName)
+    ));
+    assert!(matches!(
+      args(&[
+        "--materialize-owner-skill",
+        "staff-guide",
+        "--launcher",
+        "x",
+        "--destination",
+        "y"
+      ]),
+      Err(Error::MissingOwnerSkillVisibility)
+    ));
+    assert!(matches!(
+      args(&[
+        "--materialize-owner-skill",
+        "staff-guide",
+        "--visibility",
+        "public",
+        "--launcher",
+        "x",
+        "--destination",
+        "y"
+      ]),
+      Err(Error::InvalidOwnerSkillVisibility)
+    ));
+    assert!(matches!(
+      args(&[
+        "--materialize-owner-skill",
+        "staff-guide",
+        "--visibility",
+        "private",
+        "--launcher",
+        "x"
+      ]),
+      Err(Error::MissingOwnerDestination)
+    ));
+    assert!(
+      args(&[
+        "--materialize-owner-skill",
+        "staff-guide",
+        "--visibility",
+        "private",
+        "--launcher",
+        "x",
+        "--destination",
+        "y",
+        "--visibility",
+        "internal",
+      ])
+      .is_err()
+    );
   }
 }
