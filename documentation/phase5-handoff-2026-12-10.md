@@ -2,6 +2,9 @@
 
 ## Status
 
+The owner's subsequent Rust-only build/test and cross-platform runtime direction is recorded in the
+[Rust And Cross-Platform Migration Handoff](rust-cross-platform-migration-handoff.md). Read it before continuing.
+
 Phase 5 remains open. Continue from the `codex/phase5-unfinished-checkpoint` branch and check its current Git state
 before making changes. The roadmap remains the acceptance checklist; [Phase 5 Work Tracking](phase5-work.md) records
 the evidence and limits. Use synthetic fixtures and the sample vault only. Do not access the personal vault or
