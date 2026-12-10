@@ -94,12 +94,22 @@ class PublicPreludeTest(unittest.TestCase):
         self.assertTrue(any("glob re-export" in error for error in self.inspect(document(forward=False))))
 
     def test_rejects_leaf_without_root_prelude_import(self):
+        doc = document(leaf_import=False)
+        doc["index"]["13"] = {
+            "crate_id": 0,
+            "visibility": "inherited",
+            "span": {"filename": "src/ports.rs", "begin": [1, 1]},
+            "inner": {"use": {"source": "std::path::Path", "name": "Path", "id": 14, "is_glob": False}},
+        }
         self.assertTrue(
             any(
                 "no crate-root prelude glob import" in error
-                for error in CHECKER.check_leaf_imports(document(leaf_import=False))
+                for error in CHECKER.check_leaf_imports(doc)
             )
         )
+
+    def test_does_not_require_implementation_prelude_for_public_reexports_only(self):
+        self.assertEqual(CHECKER.check_leaf_imports(document(leaf_import=False)), [])
 
     def test_allows_documented_leaf_import_exception(self):
         self.assertEqual(
@@ -125,6 +135,60 @@ class PublicPreludeTest(unittest.TestCase):
             path = Path(directory) / "ports.rs"
             path.write_text("use super::ports::Item;\nuse crate::__internal::prelude::*;\n")
             self.assertFalse(CHECKER.first_grouped_use_contains(path, 2))
+
+    def test_checks_private_macro_generated_imports(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ports.rs"
+            path.write_text(
+                "#[sot_macros::prelude]\npub mod ports {\n"
+                "use std::fmt::Debug;\nuse crate::__internal::prelude::*;\n}\n"
+            )
+            doc = document()
+            doc["index"]["13"]["span"] = {"filename": str(path), "begin": [4, 1]}
+            doc["index"]["14"] = {
+                "crate_id": 0,
+                "visibility": "inherited",
+                "span": {"filename": str(path), "begin": [1, 1]},
+                "inner": {"use": {"source": "std::fmt::Debug", "name": "Debug", "id": 15, "is_glob": False}},
+            }
+            doc["index"]["8"]["span"] = {"filename": str(path), "begin": [5, 1]}
+            errors = CHECKER.check_leaf_imports(doc)
+            self.assertTrue(any("does not start its imports" in error for error in errors))
+
+    def test_checks_comment_prefixed_source_import_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ports.rs"
+            path.write_text(
+                "/* comment */ use std::fmt::Debug;\n"
+                "use crate::__internal::prelude::*;\n"
+                "pub fn parse_port() {}\n"
+            )
+            doc = document()
+            doc["index"]["13"]["span"] = {"filename": str(path), "begin": [2, 1]}
+            doc["index"]["14"] = {
+                "crate_id": 0,
+                "visibility": "inherited",
+                "span": {"filename": str(path), "begin": [1, 1]},
+                "inner": {"use": {"source": "std::fmt::Debug", "name": "Debug", "id": 15, "is_glob": False}},
+            }
+            doc["index"]["8"]["span"] = {"filename": str(path), "begin": [3, 1]}
+            errors = CHECKER.check_leaf_imports(doc)
+            self.assertTrue(any("does not start its imports" in error for error in errors))
+
+    def test_accepts_contextual_alias_for_double_underscore_owner_module(self):
+        doc = document(alias="configuration_resolved_port")
+        paths = doc["paths"]
+        doc["index"]["1"]["inner"]["module"]["items"] = [6]
+        doc["index"]["6"]["inner"]["use"]["name"] = "configuration_resolved_port"
+        paths["8"]["path"] = ["example", "__resolved", "port"]
+        self.assertFalse(any("owning module" in error for error in self.inspect(doc)))
+
+    def test_rejects_alias_with_owner_name_only_as_substring(self):
+        doc = document(alias="configuration_offsets_find")
+        doc["index"]["1"]["inner"]["module"]["items"] = [6]
+        doc["index"]["6"]["inner"]["use"]["name"] = "configuration_offsets_find"
+        doc["paths"]["8"]["path"] = ["example", "set", "find"]
+        self.assertTrue(any("owning module" in error for error in self.inspect(doc)))
 
 
 if __name__ == "__main__":
