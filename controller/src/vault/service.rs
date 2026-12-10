@@ -1195,7 +1195,7 @@ for line in sys.stdin:
     fs::write(
       root.join("SKILL.md"),
       format!(
-        "---\nname: {name}\ndescription: Synthetic {visibility} bundle.\nmetadata:\n  sot: {metadata}\n---\n\nSynthetic {visibility} bundle body.\n"
+        "---\nname: {name}\ndescription: Synthetic {visibility} bundle workflow. Use when asked to verify a synthetic {visibility} bundle delivery.\nmetadata:\n  sot: {metadata}\n---\n\nSynthetic {visibility} bundle body.\n\nTo verify delivery, use the read tool to open `/home/agent/agent/skills/{name}/references/guide.md` and report its marker exactly.\n"
       ),
     )
     .expect("write synthetic bundle skill");
@@ -1473,6 +1473,48 @@ for line in sys.stdin:
     .expect("owner materializer CLI worker completes")
   }
 
+  async fn run_live_pi_owner_skill_refresh(
+    cli: &Path,
+    launcher: &Path,
+    visibility: &str,
+    name: &str,
+  ) -> std::process::Output {
+    let cli = cli.to_path_buf();
+    let launcher = launcher.to_path_buf();
+    let visibility = visibility.to_owned();
+    let name = name.to_owned();
+    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+      .parent()
+      .expect("controller package is inside the repository")
+      .join("tests/phase5-pi-native-skill-refresh.py");
+    let pi = env::var_os("SOT_PHASE5_PI").expect("raw Pi executable env");
+    let model = env::var_os("SOT_PHASE5_MODEL");
+    tokio::task::spawn_blocking(move || {
+      let mut command = Command::new("timeout");
+      command
+        .args(["--signal=TERM", "--kill-after=3s", "300s", "python3", "-B"])
+        .arg(script)
+        .arg("--cli")
+        .arg(cli)
+        .arg("--launcher")
+        .arg(launcher)
+        .arg("--visibility")
+        .arg(visibility)
+        .arg("--skill")
+        .arg(name)
+        .env_clear()
+        .env("PATH", env::var_os("PATH").expect("test PATH"))
+        .env("LANG", "C.UTF-8")
+        .env("SOT_PHASE5_PI", pi);
+      if let Some(model) = model {
+        command.env("SOT_PHASE5_MODEL", model);
+      }
+      command.output().expect("run isolated Pi owner-skill refresh trial")
+    })
+    .await
+    .expect("isolated Pi refresh worker completes")
+  }
+
   #[tokio::test]
   #[ignore = "requires an isolated SOT_VAULT_STATE_DIR; run with tests/owner-broker-live-probe.py"]
   async fn live_owner_broker_selects_and_reads_synthetic_internal_and_private_skills() {
@@ -1530,6 +1572,15 @@ for line in sys.stdin:
           "materialized {visibility} resource {relative} must preserve source bytes"
         );
       }
+    }
+    if env::var_os("SOT_PHASE5_PI_NATIVE_REFRESH").is_some() {
+      let refresh = run_live_pi_owner_skill_refresh(&cli, &client, "internal", "staff-bundle").await;
+      assert!(
+        refresh.status.success(),
+        "isolated Pi owner-skill refresh failed: {}\n{}",
+        String::from_utf8_lossy(&refresh.stdout),
+        String::from_utf8_lossy(&refresh.stderr)
+      );
     }
     drop(service);
     fs::remove_dir_all(root).expect("remove synthetic project");

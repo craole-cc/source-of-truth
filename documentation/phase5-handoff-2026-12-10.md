@@ -16,7 +16,8 @@ from controller suites; a name-only Hermes filter is insufficient.
   authorization or host-secret isolation.
 - The owner accepted the documented skill lifecycle on 2026-12-10. Pi 1.8 discovered a synthetic local skill and
   read its sidecar. Two trials using a broker-materialized bundle discovered and read `SKILL.md`, but did not read
-  its sidecar; native bundle acceptance and refresh remain open.
+  its sidecar. A later isolated Pi trial materialized a synthetic internal owner bundle during a session, confirmed
+  `/reload`, and read both its root and sidecar. Other clients and visibility levels remain open.
 - A local Ollama probe reported 303 cached tokens out of 304 on a repeated request containing the exact published
   Rust core. This is bounded evidence for one local model and runtime, not provider-independent or product-level
   cache evidence.
