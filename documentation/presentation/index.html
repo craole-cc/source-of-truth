@@ -693,6 +693,7 @@
       line-height: 1.3;
     }
 
+    .mobile-flow { display: none; }
     @media screen and (max-width: 700px) {
       html, body { width: 100%; height: 100%; overflow: auto; }
       .deck-shell { width: 100%; height: auto; min-height: 100dvh; transform: none !important; }
@@ -705,15 +706,21 @@
       .hero-grid { height: auto; } .hero-title { font-size: 42px; }
       .panel, .panel-soft, .panel-caution, .panel-teal { min-width: 0; overflow-wrap: anywhere; }
       .clean-list li, .step-desc { font-size: 14px; }
-      .diagram-frame { display: block; overflow-x: auto; justify-content: initial; }
-      .diagram-frame svg { width: 800px; max-width: none; max-height: none; }
+      .diagram-frame { display: block; padding: 0; border: 0; background: transparent; }
+      .diagram-frame svg { display: none; }
+      .mobile-flow { display: flex; flex-direction: column; gap: 10px; }
+      .mobile-flow article { background: white; border: 1px solid var(--border-hairline); border-left: 3px solid var(--teal-700); border-radius: 6px; padding: 16px; }
+      .mobile-flow h3 { font-size: 16px; margin-bottom: 6px; }
+      .mobile-flow p { font-size: 14px; line-height: 1.5; color: var(--ink-secondary); }
+      .mobile-flow .flow-arrow { color: var(--teal-700); font-size: 20px; text-align: center; }
+      .mobile-flow .flow-note { border-left-color: var(--caution-700); }
       .slide-footer { align-items: flex-start; gap: 12px; flex-wrap: wrap; }
       .source-ref { overflow-wrap: anywhere; }
       .control-bar { position: sticky; bottom: 0; width: 100%; height: auto; min-height: 64px; padding: 8px 12px; gap: 8px; flex-wrap: wrap; }
       .ctrl-left, .ctrl-center, .ctrl-right { gap: 5px; } .ctrl-section-name, .ctrl-divider { display: none; }
       .btn-ctrl { padding: 8px; } .notes-drawer, .overview-modal { position: fixed; bottom: 64px; height: auto; max-height: 70dvh; }
       .notes-body { grid-template-columns: 1fr; } .overview-grid { grid-template-columns: repeat(2, 1fr); }
-      .clean-table { display: block; overflow-x: auto; }
+      .clean-table { display: block; overflow-x: auto; } .clean-table th, .clean-table td { min-width: 110px; overflow-wrap: normal; }
     }
     @media print {
       @page { size: 1280px 724px; margin: 0; }
@@ -904,6 +911,13 @@
 
         <div class="slide-body">
           <div class="diagram-frame">
+            <div class="mobile-flow" aria-label="Architecture flow">
+              <article><h3>Canonical vault and Git</h3><p>Markdown and frontmatter are authoritative for vault content. Git records committed history.</p></article><div class="flow-arrow" aria-hidden="true">↓</div>
+              <article><h3>Human interfaces</h3><p>NoteDiscovery reads and edits public notes. Vault Search also includes working-copy changes.</p></article>
+              <article><h3>Snapshot and mirror</h3><p>A committed snapshot produces a prepared Basic Memory index and a separate pristine source copy.</p></article><div class="flow-arrow" aria-hidden="true">↓</div>
+              <article><h3>Broker and agent clients</h3><p>Agents connect through a stable launcher. The owner broker supplies read-only search and source reads.</p></article>
+              <article class="flow-note"><h3>Standalone mirror</h3><p>This separate workflow has a frozen snapshot. Refreshing it requires a new launcher path.</p></article>
+            </div>
             <svg viewBox="0 0 1120 430" xmlns="http://www.w3.org/2000/svg" font-family="Inter, sans-serif">
               <defs>
                 <marker id="arrow-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -1071,6 +1085,13 @@
 
         <div class="slide-body">
           <div class="diagram-frame">
+            <div class="mobile-flow" aria-label="Agent request flow">
+              <article><h3>1. Agent client</h3><p>The client sends a request through the stable launcher to the owner broker.</p></article><div class="flow-arrow" aria-hidden="true">↓</div>
+              <article><h3>2. Broker chooses the read path</h3><p>Search and ordinary reads use Basic Memory’s prepared index. An exact-source read uses the separate archived source.</p></article><div class="flow-arrow" aria-hidden="true">↓</div>
+              <article><h3>3. Snapshot pin</h3><p>For selected rules and skills, pass the returned snapshot commit with the exact-source request. If the snapshot changed, select again.</p></article>
+              <article><h3>4. Refresh</h3><p>The app switches the active snapshot while retaining the launcher path. The standalone mirror follows a separate refresh process.</p></article>
+              <article class="flow-note"><h3>Working copy and committed snapshot</h3><p>Human Vault Search includes working-copy edits. Broker snapshot reads use committed content.</p></article>
+            </div>
             <svg viewBox="0 0 1120 430" xmlns="http://www.w3.org/2000/svg" font-family="Inter, sans-serif">
               <defs>
                 <marker id="arr-t" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -1619,6 +1640,7 @@
         if (idx >= 0 && idx < total) {
           current = idx;
           render();
+          if (window.innerWidth <= 700) { window.scrollTo(0, 0); document.body.scrollTop = 0; }
         }
       }
 
