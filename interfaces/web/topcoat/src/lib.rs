@@ -9,7 +9,7 @@ sot_macros::export_tree! {
       notes(inherit = crate::__internal::prelude::notes_content),
       vault(inherit = crate::__internal::prelude::vault_search_content),
     },
-    server(prefix = ""),
+    server(prefix = "server"),
   }
 }
 
@@ -38,6 +38,7 @@ pub mod __internal {
         },
       },
       getrandom::getrandom,
+      sot_configuration::Error as ConfigurationError,
       sot_macros::export_module,
       std::{
         fmt::Write as FmtWrite,
@@ -118,7 +119,11 @@ pub mod prelude {
 
   export_module!(crate, public);
   pub use crate::{
-    error::prelude::*,
+    error::{
+      Error as WebTopcoatError,
+      Report as WebTopcoatReport,
+      Result as WebTopcoatResult,
+    },
     pages::prelude::*,
   };
 }

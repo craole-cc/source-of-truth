@@ -1,3 +1,5 @@
+use crate::__internal::prelude::*;
+
 #[sot_macros::prelude(prefix = "web_topcoat")]
 mod definitions {
   use crate::_prelude::*;
@@ -15,7 +17,7 @@ mod definitions {
     #[error("Could not resolve the web server port")]
     Configuration {
       #[source]
-      source: sot_configuration::Error,
+      source: ConfigurationError,
     },
     #[error("Could not bind the web server to localhost:{port}")]
     Bind {
@@ -31,19 +33,17 @@ mod definitions {
   }
 }
 
+pub(crate) use definitions::__internal;
 pub use definitions::{
-  __internal,
-  __internal::prelude as _prelude,
   Error,
   Report,
   Result,
-  prelude,
 };
 
-impl From<sot_configuration::Error> for Error {
-  fn from(source: sot_configuration::Error) -> Self {
+impl From<ConfigurationError> for Error {
+  fn from(source: ConfigurationError) -> Self {
     match source {
-      sot_configuration::Error::InvalidServerPort(source) => Self::InvalidPort { source },
+      ConfigurationError::InvalidServerPort(source) => Self::InvalidPort { source },
       source => Self::Configuration { source },
     }
   }

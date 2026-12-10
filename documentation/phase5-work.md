@@ -173,6 +173,12 @@ It used source SHA-256 `6f4952d6f515d3b584f4d4b937fa57cfefa855c417498bc64e5b7d54
 fixture is `tests/phase5-skill-behavior.py`; this tests one model and supplied skill text, not broker retrieval or
 native activation.
 
+On 2026-12-10, the approved shell skill at the same source digest again failed the synthetic case with local
+`qwen3:4b-instruct`: it returned command strings and added filename-only and case-insensitive flags. A temporary
+clarification requiring content output and argument arrays also failed with that model. The installed `qwen3:0.6b`
+returned non-JSON. No model was pulled and the approved source was not changed; this does not establish behavior for
+other models. The behavior gate remains open.
+
 A 2026-12-07 retry with `qwen2.5-coder:7b-instruct` failed both cases at the same source revisions. Its commit
 case did not follow the requested subject form and mentioned unrelated synthetic material in its body; its shell case
 did not return the requested commands. The validator now explicitly rejects unrelated synthetic changes in the commit
