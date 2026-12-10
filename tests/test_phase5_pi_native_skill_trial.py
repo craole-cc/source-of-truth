@@ -57,6 +57,18 @@ class NativeSkillTraceTest(unittest.TestCase):
         events[2]["message"]["toolCallId"] = "unrelated"
         self.assertFalse(TRIAL.inspect_trace(events)["read_sidecar_with_matching_marker"])
 
+    def test_materialized_bundle_marker_must_be_returned_from_its_reference(self):
+        events = self.events()
+        events[2]["message"]["content"][0]["text"] = "Synthetic sidecar content."
+        self.assertTrue(
+            TRIAL.inspect_trace(events, marker="Synthetic sidecar content.")
+            ["read_sidecar_with_matching_marker"]
+        )
+        self.assertFalse(
+            TRIAL.inspect_trace(events, marker="different materialized content")
+            ["read_sidecar_with_matching_marker"]
+        )
+
     def test_failed_or_wrong_path_reads_do_not_pass(self):
         events = self.events()
         events[0]["message"]["content"][0]["arguments"]["path"] = "/outside/SKILL.md"

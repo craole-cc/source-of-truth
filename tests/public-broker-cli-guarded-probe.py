@@ -27,6 +27,9 @@ def main() -> int:
     fixture_path = root / "fixture.json"
     env = {"HOME": str(root), "PATH": os.environ["PATH"], "LANG": "C.UTF-8",
            "IN_NIX_SHELL": os.environ.get("IN_NIX_SHELL", "pure"), "SOT_PHASE5_ARCHIVE_STAGER": "1"}
+    for name in ("SOT_PHASE5_PI_NATIVE_SKILL", "SOT_PHASE5_PI", "SOT_PHASE5_MODEL"):
+        if name in os.environ:
+            env[name] = os.environ[name]
     owned = None
     cleaned = False
     try:

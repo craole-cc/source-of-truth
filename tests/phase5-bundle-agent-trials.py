@@ -117,6 +117,26 @@ def main():
             result = run(client, home, bundle)
             print(json.dumps(result), flush=True)
             results.append(result)
+        if os.environ.get("SOT_PHASE5_PI_NATIVE_SKILL") == "1":
+            native_trial = Path(__file__).with_name("phase5-pi-native-skill-trial.py")
+            result = subprocess.run(
+                [sys.executable, "-B", str(native_trial), str(bundle)],
+                capture_output=True,
+                text=True,
+                timeout=240,
+                env=os.environ.copy(),
+            )
+            if result.stdout:
+                print(result.stdout, end="", flush=True)
+            if result.returncode:
+                print(json.dumps({"client": "pi-native", "passed": False, "diagnostic": result.stderr[-1200:]}), flush=True)
+                results.append({"client": "pi-native", "passed": False})
+            else:
+                try:
+                    result_value = json.loads(result.stdout.splitlines()[-1])
+                except (ValueError, IndexError):
+                    result_value = {"client": "pi-native", "passed": False, "error": "invalid native trial result"}
+                results.append(result_value)
     return 0 if all(item["passed"] for item in results) else 1
 
 

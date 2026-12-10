@@ -234,7 +234,10 @@ The latest continuation point is in the [2026-12-07 Phase 5 handoff](documentati
       demand, and stable, versioned blocks served byte for byte so prompt caching hits. Basic Memory normalized YAML in
       the isolated delivery test. A live broker test covers scoped summaries and exact-source reads. `.check` limits
       always-on source to 2,048 bytes and 512 `o200k_base` tokens using a pinned offline vocabulary; the Rust core is
-      217 tokens. This does not include prompt framing or prove provider cache hits; verify caching separately.
+      217 tokens. The opt-in local Ollama probe embeds the exact published core bytes in byte-identical cold/warm
+      requests and observed 303 cached prompt tokens out of 304 on the warm request. This proves prefix reuse for that
+      local request only, not cross-agent or product-level prompt-cache reuse; see
+      [Phase 5 Work Tracking](documentation/phase5-work.md).
 - [ ] **Enforce mechanically** wherever possible (rustfmt, clippy, the validator, a check that fails when `lib.rs`
       contains function bodies or a crate lacks `error.rs`). A workspace rustdoc driver checks library shapes and
       prelude exports for the selected configuration; existing findings, binary `main` bodies, and remaining unchecked

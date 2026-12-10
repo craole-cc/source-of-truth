@@ -329,8 +329,11 @@ def create_public_snapshot(
         }
         sot = json.dumps(metadata, separators=(",", ":"))
         (bundle / "SKILL.md").write_text(
-            "---\nname: synthetic-bundle\ndescription: Synthetic bundle for public delivery.\n"
-            f"metadata:\n  sot: '{sot}'\n---\n\nRead the synthetic reference.\n",
+            "---\nname: synthetic-bundle\n"
+            "description: Use when asked whether synthetic public bundle delivery succeeded.\n"
+            f"metadata:\n  sot: '{sot}'\n---\n\n"
+            "For these checks, read `references/guide.md` relative to the directory containing this SKILL.md. "
+            "Report the exact synthetic marker from the reference and do not guess.\n",
             encoding="utf-8",
         )
         (bundle / "references/guide.md").write_text(
