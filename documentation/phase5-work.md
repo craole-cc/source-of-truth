@@ -35,13 +35,15 @@ The owner broker now also exposes `sot_owner_skill_bundles_select` for active in
 snapshot-bound `owner-skill://` manifests whose resources are readable only through the owner-vault route. Synthetic
 tests cover visibility and lifecycle, a switched snapshot, catalog limits, and public policy rejection. This follows
 the shared owner-user boundary and does not add per-agent authorization; materialization and client configuration are
-unchanged. The live owner-vault test passes for internal/private standalone selection and pinned exact reads. Repeat it
+unchanged. The live owner-vault test passes for internal/private standalone selection and pinned exact reads, plus
+internal/private bundle manifest selection and reads of each returned `owner-skill://` root and sidecar URI. Repeat it
 with `python3 -B tests/owner-broker-live-probe.py` from the checkout. It starts the real app-managed Unix MCP broker
 against a disposable project and raw synthetic archive; no Basic Memory process is started or faked. The runner clears
-vault/config/mirror overrides and cleans its temporary state. It does not access a user vault or settings, run Hermes,
-exercise refresh, or verify internal/private bundle delivery. The owner accepted the documented skill lifecycle on the
-same date. The sample vault and synthetic fixtures remain the scope for acceptance; remaining bundle and refresh checks
-should keep to this disposable boundary.
+vault/config/mirror overrides and cleans its temporary state. A separate unit test covers public-policy denial of owner
+bundle selection and resource reads; the live probe does not start a public-only socket. Neither test exercises refresh,
+bundle materialization, or client activation. No user vault or settings are accessed, and Hermes is not run. The owner
+accepted the documented skill lifecycle on the same date. The sample vault and synthetic fixtures remain the scope for
+acceptance; remaining bundle activation and refresh checks should keep to this disposable boundary.
 
 On 2026-12-07, Pi and Claude Code each selected and read the same synthetic public skill through the real
 public broker, using the returned snapshot pin; correlated traces verified the source digest. A separate run verified

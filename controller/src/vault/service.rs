@@ -1182,6 +1182,30 @@ for line in sys.stdin:
     fs::write(path, source).expect("write synthetic owner skill");
   }
 
+  fn write_live_owner_bundle(root: &Path, name: &str, visibility: &str) {
+    fs::create_dir_all(root.join("references")).expect("create synthetic bundle references");
+    let metadata = json!({
+      "id":format!("skill-{name}"),"type":"skill","title":format!("{name} bundle"),
+      "created":"2026-12-10","modified":"2026-12-10","author":"manual","source_tool":"manual",
+      "visibility":visibility,"lifecycle":"active","tags":[],"version":1,"status":"active",
+      "tools":[],"agents":[],"secrets":[]
+    });
+    let metadata = serde_json::to_string(&metadata).expect("encode synthetic bundle metadata");
+    let metadata = serde_json::to_string(&metadata).expect("quote synthetic bundle metadata");
+    fs::write(
+      root.join("SKILL.md"),
+      format!(
+        "---\nname: {name}\ndescription: Synthetic {visibility} bundle.\nmetadata:\n  sot: {metadata}\n---\n\nSynthetic {visibility} bundle body.\n"
+      ),
+    )
+    .expect("write synthetic bundle skill");
+    fs::write(
+      root.join("references/guide.md"),
+      format!("Synthetic {visibility} bundle sidecar.\n"),
+    )
+    .expect("write synthetic bundle sidecar");
+  }
+
   fn create_live_owner_fixture(state_dir: &Path) -> (PathBuf, PathBuf, String) {
     let root = state_dir
       .parent()
@@ -1199,6 +1223,7 @@ for line in sys.stdin:
       "build/select-rules.py",
       "build/select-skills.py",
       "build/rule-projects.json",
+      "build/validate-skill-bundles.py",
     ] {
       fs::copy(repository.join(relative), root.join(relative)).expect("copy trusted broker resources");
     }
@@ -1247,6 +1272,16 @@ for line in sys.stdin:
       "Synthetic private workflow.",
       "Synthetic private body.",
     );
+    write_live_owner_bundle(
+      &source_root.join("internal/skills/staff-bundle"),
+      "staff-bundle",
+      "internal",
+    );
+    write_live_owner_bundle(
+      &source_root.join("private/skills/account-bundle"),
+      "account-bundle",
+      "private",
+    );
     fs::write(
       state_dir.join("current-launcher"),
       launcher.as_os_str().as_encoded_bytes(),
@@ -1255,18 +1290,33 @@ for line in sys.stdin:
     (root, config, commit)
   }
 
-  fn live_owner_probe_requests(commit: &str) -> [Value; 6] {
-    [
+  fn live_owner_probe_requests(commit: &str) -> Vec<Value> {
+    vec![
       json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"synthetic-owner-probe","version":"1"}}}),
       json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
       json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"sot_owner_skills_select","arguments":{"visibility":"internal","id":"skill-staff-guide"}}}),
       json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"internal/skills/staff.md","exact_source":true,"expected_snapshot_commit":commit}}}),
       json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"sot_owner_skills_select","arguments":{"visibility":"private","id":"skill-account-guide"}}}),
       json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"private/skills/account.md","exact_source":true,"expected_snapshot_commit":commit}}}),
+      json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"sot_owner_skill_bundles_select","arguments":{"visibility":"internal","id":"skill-staff-bundle"}}}),
+      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"sot_owner_skill_bundles_select","arguments":{"visibility":"private","id":"skill-account-bundle"}}}),
     ]
   }
 
-  async fn run_live_owner_client(client: PathBuf, requests: [Value; 6]) -> Vec<Value> {
+  fn selected_bundle_resource(selection: &Value, suffix: &str) -> String {
+    selection
+      .pointer("/result/structuredContent/skills/0/resources")
+      .and_then(Value::as_array)
+      .and_then(|resources| {
+        resources.iter().find_map(|resource| {
+          let uri = resource.get("uri").and_then(Value::as_str)?;
+          uri.ends_with(suffix).then(|| uri.to_owned())
+        })
+      })
+      .expect("selected owner bundle contains requested resource")
+  }
+
+  async fn run_live_owner_client(client: PathBuf, requests: Vec<Value>) -> Vec<Value> {
     let mut input = Vec::new();
     for request in requests {
       input.extend(serde_json::to_vec(&request).expect("encode MCP request"));
@@ -1298,6 +1348,95 @@ for line in sys.stdin:
       .collect()
   }
 
+  fn live_owner_response(responses: &[Value], id: u64) -> &Value {
+    responses
+      .iter()
+      .find(|response| response.get("id") == Some(&json!(id)))
+      .expect("response id")
+  }
+
+  fn assert_live_standalone_reads(responses: &[Value], commit: &str) {
+    for (selection_id, read_id, path, body) in [
+      (2, 3, "internal/skills/staff.md", "Synthetic internal body."),
+      (4, 5, "private/skills/account.md", "Synthetic private body."),
+    ] {
+      let selection = live_owner_response(responses, selection_id);
+      assert_eq!(
+        selection
+          .pointer("/result/structuredContent/skills/0/path")
+          .and_then(Value::as_str),
+        Some(path),
+        "owner selector response: {selection}"
+      );
+      assert_eq!(
+        selection
+          .pointer("/result/structuredContent/snapshot_commit")
+          .and_then(Value::as_str),
+        Some(commit)
+      );
+      let read = live_owner_response(responses, read_id);
+      assert_eq!(
+        read
+          .pointer("/result/structuredContent/snapshot_commit")
+          .and_then(Value::as_str),
+        Some(commit)
+      );
+      assert!(
+        read
+          .pointer("/result/content/0/text")
+          .and_then(Value::as_str)
+          .is_some_and(|source| source.contains(body))
+      );
+    }
+  }
+
+  fn live_owner_bundle_read_requests(responses: &[Value], commit: &str) -> Vec<Value> {
+    let mut requests = vec![json!({
+      "jsonrpc":"2.0","id":1,"method":"initialize",
+      "params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"synthetic-owner-bundle-probe","version":"1"}}
+    })];
+    for (selection_id, skill_id) in [(6, "skill-staff-bundle"), (7, "skill-account-bundle")] {
+      let selection = live_owner_response(responses, selection_id);
+      assert_eq!(
+        selection
+          .pointer("/result/structuredContent/snapshot_commit")
+          .and_then(Value::as_str),
+        Some(commit)
+      );
+      assert_eq!(
+        selection
+          .pointer("/result/structuredContent/skills/0/id")
+          .and_then(Value::as_str),
+        Some(skill_id)
+      );
+      let root_uri = selected_bundle_resource(selection, "/SKILL.md");
+      let sidecar_uri = selected_bundle_resource(selection, "/references/guide.md");
+      assert!(root_uri.starts_with(&format!("owner-skill://{commit}/")));
+      assert!(sidecar_uri.starts_with(&format!("owner-skill://{commit}/")));
+      let response_id = 2 + ((selection_id - 6) * 2);
+      requests.push(json!({"jsonrpc":"2.0","id":response_id,"method":"resources/read","params":{"uri":root_uri}}));
+      requests
+        .push(json!({"jsonrpc":"2.0","id":response_id + 1,"method":"resources/read","params":{"uri":sidecar_uri}}));
+    }
+    requests
+  }
+
+  fn assert_live_owner_bundle_reads(responses: &[Value]) {
+    for (id, expected) in [
+      (2, "Synthetic internal bundle body."),
+      (3, "Synthetic internal bundle sidecar."),
+      (4, "Synthetic private bundle body."),
+      (5, "Synthetic private bundle sidecar."),
+    ] {
+      assert!(
+        live_owner_response(responses, id)
+          .pointer("/result/contents/0/text")
+          .and_then(Value::as_str)
+          .is_some_and(|text| text.contains(expected))
+      );
+    }
+  }
+
   #[tokio::test]
   #[ignore = "requires an isolated SOT_VAULT_STATE_DIR; run with tests/owner-broker-live-probe.py"]
   async fn live_owner_broker_selects_and_reads_synthetic_internal_and_private_skills() {
@@ -1322,45 +1461,11 @@ for line in sys.stdin:
         .await
         .expect("owner broker launcher is available"),
     );
-    let responses = run_live_owner_client(client, live_owner_probe_requests(&commit)).await;
-    let by_id = |id| {
-      responses
-        .iter()
-        .find(|response| response.get("id") == Some(&json!(id)))
-        .expect("response id")
-    };
-    for (selection_id, read_id, path, body) in [
-      (2, 3, "internal/skills/staff.md", "Synthetic internal body."),
-      (4, 5, "private/skills/account.md", "Synthetic private body."),
-    ] {
-      let selection = by_id(selection_id);
-      assert_eq!(
-        selection
-          .pointer("/result/structuredContent/skills/0/path")
-          .and_then(Value::as_str),
-        Some(path),
-        "owner selector response: {selection}"
-      );
-      assert_eq!(
-        selection
-          .pointer("/result/structuredContent/snapshot_commit")
-          .and_then(Value::as_str),
-        Some(commit.as_str())
-      );
-      let read = by_id(read_id);
-      assert_eq!(
-        read
-          .pointer("/result/structuredContent/snapshot_commit")
-          .and_then(Value::as_str),
-        Some(commit.as_str())
-      );
-      assert!(
-        read
-          .pointer("/result/content/0/text")
-          .and_then(Value::as_str)
-          .is_some_and(|source| source.contains(body))
-      );
-    }
+    let responses = run_live_owner_client(client.clone(), live_owner_probe_requests(&commit)).await;
+    assert_live_standalone_reads(&responses, &commit);
+    let requests = live_owner_bundle_read_requests(&responses, &commit);
+    let bundle_reads = run_live_owner_client(client, requests).await;
+    assert_live_owner_bundle_reads(&bundle_reads);
     drop(service);
     fs::remove_dir_all(root).expect("remove synthetic project");
     fs::remove_dir_all(state_dir).expect("remove isolated owner broker state");
