@@ -4,8 +4,8 @@ SOT is a Git-backed shared memory for humans and AI agents, growing into a durab
 sessions. It is meant to run on your own server as the one place every agent and system reads from, writes to, and
 coordinates through.
 
-**How to read this document.** Phases run in order. Each is tagged **[Core]** (needed for the owner's own use) or
-**[Adoption]** (needed only for wider use). Phases 1-3 are carried over from the previous roadmap and are re-checked in
+**How to read this document.** Phases run in order. Each is tagged **\[Core]** (needed for the owner's own use) or
+**\[Adoption]** (needed only for wider use). Phases 1-3 are carried over from the previous roadmap and are re-checked in
 Phase 4. The owner has reprioritized the remaining Phase 4 acceptance work, with fresh-machine testing last.
 Later phases are planned; vault provisioning has some implementation already. Items marked `[?]` are believed done
 but unverified.
@@ -133,7 +133,7 @@ The validator keeps enforcing that the top-level folder equals the entry's `visi
 - Collaborator browser acceptance and observation of HTTP 409 frequency are tracked in Phase 16.
 - Deferred: comments on documents; simultaneous multi-user editing; runtime fallback chain (Docker, Podman).
 
-## Phase 4: Baseline and Verification [Core]
+## Phase 4: Baseline and Verification \[Core]
 
 Goal: establish what works, with evidence in `documentation/baseline.md`. Complete the remaining acceptance work
 now. Run the fresh-machine test last, after the other checks; the Known-Good State remains unknown until it passes.
@@ -176,7 +176,7 @@ After the other Phase 4 acceptance work is complete:
 - [ ] Run the full new-machine test in a fresh VM or container.
 - [ ] Write the Known-Good State statement from the verified evidence.
 
-## Phase 5: Rules and Skills [Core]
+## Phase 5: Rules and Skills \[Core]
 
 Goal: stop correcting agent-written code by hand, then give every agent the same curated skills. Rules come first
 because they are the highest-value, lowest-risk item: Markdown plus a small schema addition, on machinery already
@@ -291,7 +291,7 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
 Phase 4 acceptance is now tracked under [Phase 4](#phase-4-baseline-and-verification-core). Preserve its evidence and
 remaining limits in `documentation/baseline.md`.
 
-## Phase 6: Vault Decoupling and Provisioning [Core]
+## Phase 6: Vault Decoupling and Provisioning \[Core]
 
 Goal: the vault can live anywhere, and creating one is a supported operation.
 
@@ -307,7 +307,7 @@ Goal: the vault can live anywhere, and creating one is a supported operation.
       by assumption. Keep the imported `.dots` guides project-scoped until that review is complete.
 - [ ] Document external-vault setups and update the README.
 
-## Phase 7: Checkpoint Layer [Core]
+## Phase 7: Checkpoint Layer \[Core]
 
 Goal: every task is tracked move by move, so a crash at any point resumes safely without losing or repeating work.
 
@@ -328,7 +328,7 @@ saved once), then one per email. A crash after email three resumes at email four
 - [ ] Acceptance test: the five-email task, killed at every step boundary, produces exactly five sends.
 - [ ] Gate: full new-machine test.
 
-## Phase 8: Agent Write Path [Core]
+## Phase 8: Agent Write Path \[Core]
 
 Goal: agents add and revise memory, rules, and skills safely; humans stay in control of what becomes canonical.
 
@@ -343,7 +343,7 @@ Goal: agents add and revise memory, rules, and skills safely; humans stay in con
 - [ ] Supersede handling when an accepted proposal replaces an entry.
 - [ ] Tests: path escape, scope denial, schema failure, concurrent proposals, vault byte-identical until merge.
 
-## Phase 9: Operational Store [Core]
+## Phase 9: Operational Store \[Core]
 
 Goal: durable, queryable state for tasks and sessions, outside the vault.
 
@@ -359,7 +359,7 @@ Goal: durable, queryable state for tasks and sessions, outside the vault.
 - [ ] Retention policy for old sessions; export to plain files.
 - [ ] Rebuild test: delete the database and document exactly what can and cannot be recovered.
 
-## Phase 10: Durable Runner [Core]
+## Phase 10: Durable Runner \[Core]
 
 Goal: a harness any agent can attach to that survives crashes. Builds on Phases 7 and 9.
 
@@ -375,7 +375,7 @@ Goal: a harness any agent can attach to that survives crashes. Builds on Phases 
 - [ ] Reference worker: attach a Pi agent (evaluate Pi Durable as the harness rather than rebuilding one).
 - [ ] Failure-injection tests: kill the worker at every checkpoint boundary, including between intent and outcome.
 
-## Phase 11: Observability and Tool Registry [Core]
+## Phase 11: Observability and Tool Registry \[Core]
 
 - [ ] A view of what ran, what failed, what it cost, and why; structured logs and health endpoints.
 - [ ] **Tool registry:** each tool's name, what it can touch, whether it is idempotent or verifiable, its required
@@ -383,7 +383,7 @@ Goal: a harness any agent can attach to that survives crashes. Builds on Phases 
       from it.
 - [ ] Queue depth, worker status, and per-task cost views.
 
-## Phase 12: Server Deployment [Core]
+## Phase 12: Server Deployment \[Core]
 
 - [ ] NixOS module (and optional container image) for the app, NoteDiscovery, broker, and runner.
 - [ ] Per-agent credentials and scopes, revocable tokens, authentication on every non-loopback endpoint.
@@ -394,20 +394,20 @@ Goal: a harness any agent can attach to that survives crashes. Builds on Phases 
 - [ ] Backup schedule and off-site strategy documented.
 - [ ] Gate: full new-machine test.
 
-## Phase 13: Publishing and Sharing [Core, partly Adoption]
+## Phase 13: Publishing and Sharing \[Core, partly Adoption]
 
 - [ ] Publish `public/` (rules, skills, and memory) as its own repo or a one-way mirror; private content must never
       ride along, enforced by the validator.
 - [ ] One-way publish from the vault to Google Docs; write the URL and Git commit hash back to `published`.
 - [ ] `reviewed_by` gate before first publish; no automatic import from the target suite.
 
-## Phase 14: Bring Your Own Models [Core, optional]
+## Phase 14: Bring Your Own Models \[Core, optional]
 
 - [ ] Model registry: local (for example Ollama) and remote providers behind one interface.
 - [ ] Models run as workers that claim tasks like any other agent; routing rules per task type.
 - [ ] Per-model scopes, so a local model can see `internal` while a remote one sees only `public`.
 
-## Phase 15: Agent, Swarm, and Harness Layer [Future]
+## Phase 15: Agent, Swarm, and Harness Layer \[Future]
 
 Goal: SOT hosts and coordinates agents, not only the memory they share. Scope is deliberately undecided; earlier
 phases leave room for it.
@@ -421,7 +421,7 @@ phases leave room for it.
 - [ ] Evaluation: replay recorded sessions to compare agents, prompts, or models.
 - [ ] Decision record: build inside SOT, or a separate crate or project that uses SOT's API.
 
-## Phase 16: Scale and Stability [Adoption]
+## Phase 16: Scale and Stability \[Adoption]
 
 Only needed if SOT is opened to many users. Not required for the owner's own use.
 
