@@ -20,9 +20,12 @@ mod vault;
 
 pub mod __internal {
   pub mod prelude {
-    pub(crate) use sot_macros::export_module;
     #[cfg(target_os = "linux")]
     pub(crate) use std::os::fd::AsFd;
+    pub(crate) use {
+      sot_macros::export_module,
+      thiserror::Error as ThisError,
+    };
     #[cfg(target_os = "linux")]
     pub(crate) use {
       std::mem::forget,
@@ -39,6 +42,7 @@ pub mod __internal {
     };
     #[cfg(test)]
     pub(crate) use std::{
+      error::Error as StdError,
       fs::{
         remove_dir_all,
         write,
@@ -104,6 +108,7 @@ pub mod __internal {
         },
       },
       base64::{
+        DecodeError as Base64DecodeError,
         Engine as Base64Engine,
         engine::general_purpose::STANDARD as BASE64_STANDARD,
       },
@@ -151,6 +156,7 @@ pub mod __internal {
       },
       serde_json::{
         self,
+        Error as JsonError,
         Value,
         json,
       },

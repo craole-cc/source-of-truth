@@ -1915,7 +1915,9 @@ async fn dispatch_with_snapshot_context(
           let (result, sources) =
             tokio::task::spawn_blocking(move || super::rules::select_catalog(&catalog, &arguments, &commit))
               .await
-              .map_err(|_| "public rule selection worker failed".to_owned())??;
+              // Public broker errors intentionally avoid exposing worker panic details.
+              .map_err(|_worker_error| "public rule selection worker failed".to_owned())?
+              .map_err(|error| error.to_string())?;
           archive
             .verify_public_entries_with_prefixes(&sources, &["rules/".to_owned()])
             .await
@@ -3063,7 +3065,8 @@ fn call_rules_select(
     project_map,
     arguments,
     &snapshot.commit,
-  );
+  )
+  .map_err(|error| error.to_string());
   drop(active);
   result
 }

@@ -9,13 +9,45 @@ const MAX_RULE_RESULTS: usize = 50;
 const MAX_SELECTOR_OUTPUT_BYTES: usize = 128_000;
 const SELECTOR_TIMEOUT_POLLS: usize = 200;
 
+#[derive(Debug, ThisError)]
+pub(super) enum RuleSelectionError {
+  #[error("{0}")]
+  Message(String),
+  #[error("rule selector is unavailable")]
+  SelectorSpawn(#[source] IOError),
+  #[error("could not read rule selector output")]
+  SelectorRead(#[source] IOError),
+  #[error("rule selection could not collect its result")]
+  SelectorWait(#[source] IOError),
+  #[error("rule selection output reader failed")]
+  OutputReaderPanicked,
+  #[error("invalid rule source encoding")]
+  InvalidSourceEncoding(#[source] Base64DecodeError),
+  #[error("could not encode rule summaries")]
+  EncodeSummaries(#[source] JsonError),
+  #[error("rule selection returned an invalid result")]
+  InvalidResult(#[source] JsonError),
+}
+
+impl From<String> for RuleSelectionError {
+  fn from(message: String) -> Self {
+    Self::Message(message)
+  }
+}
+
+impl From<&str> for RuleSelectionError {
+  fn from(message: &str) -> Self {
+    Self::Message(message.to_owned())
+  }
+}
+
 pub(super) fn select_summaries(
   vault_root: &Path,
   selector: &Path,
   project_map: &Path,
   arguments: &Value,
   snapshot_commit: &str,
-) -> StdResult<Value, String> {
+) -> StdResult<Value, RuleSelectionError> {
   let project = required_string(arguments, "project", 128)?;
   if !is_project_slug(project) {
     return Err("project must be a lowercase hyphen-separated slug".into());
@@ -49,7 +81,7 @@ pub(super) fn select_summaries(
   }
   command.stdout(Stdio::piped()).stderr(Stdio::null());
 
-  let mut child = command.spawn().map_err(|_| "rule selector is unavailable".to_owned())?;
+  let mut child = command.spawn().map_err(RuleSelectionError::SelectorSpawn)?;
   let mut stdout = child
     .stdout
     .take()
@@ -58,16 +90,14 @@ pub(super) fn select_summaries(
     let mut captured = Vec::with_capacity(MAX_SELECTOR_OUTPUT_BYTES + 1);
     let mut buffer = [0_u8; 8_192];
     loop {
-      let count = stdout
-        .read(&mut buffer)
-        .map_err(|_| "could not read rule selector output".to_owned())?;
+      let count = stdout.read(&mut buffer).map_err(RuleSelectionError::SelectorRead)?;
       if count == 0 {
         break;
       }
       let remaining = (MAX_SELECTOR_OUTPUT_BYTES + 1).saturating_sub(captured.len());
       captured.extend_from_slice(&buffer[..count.min(remaining)]);
     }
-    Ok::<_, String>(captured)
+    Ok::<_, RuleSelectionError>(captured)
   });
   let mut exited = false;
   for _ in 0..SELECTOR_TIMEOUT_POLLS {
@@ -87,12 +117,11 @@ pub(super) fn select_summaries(
     return Err("rule selection exceeded its time limit".into());
   }
 
-  let output = child
-    .wait_with_output()
-    .map_err(|_| "rule selection could not collect its result".to_owned())?;
+  let output = child.wait_with_output().map_err(RuleSelectionError::SelectorWait)?;
   let selector_stdout = stdout_reader
     .join()
-    .map_err(|_| "rule selection output reader failed".to_owned())??;
+    // The panic payload is not an Error and may include private selector details.
+    .map_err(|_panic_payload| RuleSelectionError::OutputReaderPanicked)??;
   if !output.status.success() || selector_stdout.len() > MAX_SELECTOR_OUTPUT_BYTES {
     return Err("rule selection failed; check the active vault's rule metadata".into());
   }
@@ -104,7 +133,7 @@ pub(super) fn select_catalog(
   catalog: &[Value],
   arguments: &Value,
   commit: &str,
-) -> StdResult<(Value, Vec<(String, Vec<u8>)>), String> {
+) -> StdResult<(Value, Vec<(String, Vec<u8>)>), RuleSelectionError> {
   let object = arguments
     .as_object()
     .ok_or_else(|| "rule selection arguments must be an object".to_owned())?;
@@ -138,7 +167,7 @@ pub(super) fn select_catalog(
       .ok_or("missing rule source")?;
     let source = BASE64_STANDARD
       .decode(source)
-      .map_err(|_| "invalid rule source encoding")?;
+      .map_err(RuleSelectionError::InvalidSourceEncoding)?;
     sources.push((source_path.trim_start_matches("public/").to_owned(), source));
     let active = entry
       .get("active")
@@ -199,7 +228,7 @@ pub(super) fn select_catalog(
       }
     }
   }
-  let bytes = serde_json::to_vec(&rules).map_err(|_| "could not encode rule summaries")?;
+  let bytes = serde_json::to_vec(&rules).map_err(RuleSelectionError::EncodeSummaries)?;
   Ok((format_summaries(&bytes, commit)?, sources))
 }
 
@@ -241,9 +270,8 @@ fn glob_matches(value: &str, pattern: &str, budget: &mut usize) -> StdResult<boo
   Ok(rows[0][0])
 }
 
-fn format_summaries(selector_stdout: &[u8], snapshot_commit: &str) -> StdResult<Value, String> {
-  let rules: Vec<Value> =
-    serde_json::from_slice(selector_stdout).map_err(|_| "rule selection returned an invalid result".to_owned())?;
+fn format_summaries(selector_stdout: &[u8], snapshot_commit: &str) -> StdResult<Value, RuleSelectionError> {
+  let rules: Vec<Value> = serde_json::from_slice(selector_stdout).map_err(RuleSelectionError::InvalidResult)?;
   if rules.len() > MAX_RULE_RESULTS {
     return Err("more than 50 rules match; narrow the project, language, path, or task scope".into());
   }
@@ -444,7 +472,7 @@ mod tests {
 
     let result = format_summaries(&output, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
 
-    assert!(result.is_err_and(|message| message.contains("narrow")));
+    assert!(result.is_err_and(|error| error.to_string().contains("narrow")));
   }
 
   #[test]
@@ -453,6 +481,36 @@ mod tests {
 
     let result = format_summaries(output, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
 
-    assert!(result.is_err_and(|message| message.contains("required fields")));
+    assert!(result.is_err_and(|error| error.to_string().contains("required fields")));
+  }
+
+  #[test]
+  fn rule_source_and_selector_json_errors_retain_typed_causes() {
+    let catalog = vec![json!({
+      "id":"rule-example",
+      "path":"public/rules/example.md",
+      "summary":"Example",
+      "source":"!",
+      "active":true,
+      "scope":{},
+      "mapped_project":null
+    })];
+    let decode_error = select_catalog(&catalog, &json!({"project":"example"}), "commit")
+      .expect_err("invalid source encoding should fail");
+    assert!(matches!(&decode_error, RuleSelectionError::InvalidSourceEncoding(_)));
+    assert!(
+      StdError::source(&decode_error)
+        .and_then(|source| source.downcast_ref::<Base64DecodeError>())
+        .is_some()
+    );
+
+    let json_error = format_summaries(b"{", "commit").expect_err("invalid JSON should fail");
+    assert!(matches!(&json_error, RuleSelectionError::InvalidResult(_)));
+    assert!(
+      StdError::source(&json_error)
+        .and_then(|source| source.downcast_ref::<JsonError>())
+        .is_some()
+    );
+    assert_eq!(json_error.to_string(), "rule selection returned an invalid result");
   }
 }
