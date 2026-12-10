@@ -113,6 +113,49 @@ a specific directory directly. `build/vault-commit.sh` currently validates and c
 The validator requires Python 3 and the adjacent `build/check-skill-companion-bodies.py` and
 `build/validate-skill-bundles.py`; keep all three files together when using the script outside this checkout.
 
+### Docker
+
+Docker or Docker Compose is the only host dependency for the container workflow:
+
+```sh
+docker compose up --build
+```
+
+The Compose file publishes both app listeners only on host loopback:
+
+- `http://127.0.0.1:4261/` is the public Notes-facing listener.
+- `http://127.0.0.1:4262/` is the private, authenticated Vault Search listener.
+
+At startup the container prints a one-use private bootstrap URL for port `4262`. Open that URL once in a browser.
+The URL expires after use or 90 seconds. Ordinary Docker port publishing alone is not sufficient to reach the private
+session because SOT normally uses an additional randomized loopback host; Docker mode explicitly opts in to
+`127.0.0.1:4262` and retains the one-use bootstrap and cookie checks.
+
+Vault data is stored in the `source-of-truth-vault` named volume at `/vault`; mirror/index state is stored in
+`source-of-truth-state` at `/state`. The first start copies the repository's sample vault into `/vault/library` and
+initializes a private Git repository. Later container replacements preserve both named volumes:
+
+```sh
+docker compose down
+docker compose up --build
+```
+
+Do not use `docker compose down -v`; that deletes the vault and index volumes. Back up the vault volume with the
+standard Docker volume tools or commit and back up the Git vault at `/vault` before replacement.
+
+Vault Search uses Basic Memory inside Bubblewrap. On Linux, first try the standard Compose file. If the runtime
+denies Bubblewrap user namespaces or mount operations, use:
+
+```sh
+docker compose -f compose.yaml -f compose.bubblewrap.yaml up --build
+```
+
+The Bubblewrap override makes the container privileged. It is an explicit, broader isolation tradeoff and is not
+recommended on untrusted or shared hosts. Rootless Docker, Docker Desktop, Windows, and macOS may not support the
+required nested namespace and mount operations; in that case public browser access may work, but Vault Search is
+expected to report isolation unavailable rather than silently disable it. Docker Engine or daemon access is required
+for all container checks.
+
 ## Development
 
 Install Nix with flakes enabled, then run `nix develop`. With direnv installed, run `direnv allow` to load the same

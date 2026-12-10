@@ -1,0 +1,3 @@
+services:
+  source-of-truth:
+    privileged: true

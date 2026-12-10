@@ -345,6 +345,12 @@ async fn serve_desktop(
     pending().await
   };
   if matches!(&mode, LocalMode::Headless) {
+    if env::var("SOT_DOCKER").ok().as_deref() == Some("1")
+      && let Some(url) = credentials.open_url(address)
+    {
+      println!("Docker private Source of Truth: {url}");
+      println!("Open this URL once, then use the private browser session.");
+    }
     tokio::spawn(mark_opened);
     return server.await.map_err(Into::into);
   }
@@ -388,8 +394,13 @@ fn application_lock_error(source: TryLockError) -> Error {
 
 async fn bind_web_listener() -> Result<TcpListener> {
   let explicit = server_port_pinned();
+  let host = if env::var("SOT_DOCKER").ok().as_deref() == Some("1") {
+    Ipv4Addr::UNSPECIFIED
+  } else {
+    Ipv4Addr::LOCALHOST
+  };
   for port in server_ports()? {
-    match TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {
+    match TcpListener::bind((host, port)).await {
       Ok(listener) => return Ok(listener),
       Err(error) if error.kind() == ErrorKind::AddrInUse && !explicit => (),
       Err(error) => return Err(error.into()),

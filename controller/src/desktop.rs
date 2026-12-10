@@ -48,6 +48,7 @@ impl DesktopSession {
         {
           return Err(Error::InvalidDesktopSession(record));
         }
+
         let stored = read_registry(&record);
         let address = stored
           .get("ADDRESS")
@@ -69,8 +70,18 @@ impl DesktopSession {
         {
           return Err(Error::file("could not reset browser launch state", &opened, error));
         }
-        let credentials = local_web::Credentials::new()?;
-        let listener = TcpListener::bind((credentials.address(), 0)).await?;
+        let (credentials, listener) = match container_local_session()? {
+          Some((address, port)) => {
+            let credentials = local_web::Credentials::fixed(address)?;
+            let listener = TcpListener::bind((address, port)).await?;
+            (credentials, listener)
+          }
+          None => {
+            let credentials = local_web::Credentials::new()?;
+            let listener = TcpListener::bind((credentials.address(), 0)).await?;
+            (credentials, listener)
+          }
+        };
         write_registry(
           &record,
           &format!(
@@ -95,6 +106,29 @@ impl DesktopSession {
       opened,
     })
   }
+}
+
+fn container_local_session() -> Result<Option<(Ipv4Addr, u16)>> {
+  if env::var("SOT_DOCKER").ok().as_deref() != Some("1") {
+    return Ok(None);
+  }
+  let address = env::var("SOT_LOCAL_ADDRESS")
+    .ok()
+    .unwrap_or_else(|| Ipv4Addr::LOCALHOST.to_string())
+    .parse::<Ipv4Addr>()
+    .map_err(|_| Error::InvalidDockerLocalAddress)?;
+  if address != Ipv4Addr::LOCALHOST {
+    return Err(Error::InvalidDockerLocalAddress);
+  }
+  let port = env::var("SOT_LOCAL_PORT")
+    .ok()
+    .unwrap_or_else(|| "4262".to_owned())
+    .parse::<u16>()
+    .map_err(|_| Error::InvalidDockerLocalPort)?;
+  if port == 0 {
+    return Err(Error::InvalidDockerLocalPort);
+  }
+  Ok(Some((address, port)))
 }
 
 fn session_directory(root: &Path, run_dir: &Path) -> Result<PathBuf> {

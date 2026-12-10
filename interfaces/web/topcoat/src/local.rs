@@ -44,12 +44,26 @@ impl Credentials {
     Self::resume(address, random_token()?)
   }
 
+  /// Create a container-private browser session on an explicitly selected loopback address.
+  ///
+  /// # Errors
+  /// Returns an error if random credentials cannot be generated.
+  pub fn fixed(address: Ipv4Addr) -> StdResult<Self, IOError> {
+    if address != Ipv4Addr::LOCALHOST {
+      return Err(IOError::new(
+        std::io::ErrorKind::InvalidInput,
+        "fixed private browser sessions require 127.0.0.1",
+      ));
+    }
+    Self::resume(address, random_token()?)
+  }
+
   /// Reuse a private host and cookie with a fresh one-use browser bootstrap.
   ///
   /// # Errors
   /// Returns an error if the stored credentials are invalid or random bytes are unavailable.
   pub fn resume(address: Ipv4Addr, session: String) -> StdResult<Self, IOError> {
-    if !matches!(address.octets(), [127, 64..=127, _, _])
+    if !matches!(address.octets(), [127, 64..=127, _, _] | [127, 0, 0, 1])
       || session.len() != 64
       || !session.bytes().all(|byte| byte.is_ascii_hexdigit())
     {
@@ -339,6 +353,13 @@ fn random_token() -> StdResult<String, IOError> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn fixed_container_credentials_require_loopback() {
+    let credentials = Credentials::fixed(Ipv4Addr::LOCALHOST).unwrap();
+    assert_eq!(credentials.address(), Ipv4Addr::LOCALHOST);
+    assert!(Credentials::fixed(Ipv4Addr::new(10, 0, 0, 2)).is_err());
+  }
 
   #[test]
   fn browser_launch_is_single_use_and_expires() {
