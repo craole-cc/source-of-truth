@@ -4,6 +4,8 @@ script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 repo=$(CDPATH='' cd -- "${script_dir}/.." && pwd -P)
 export PYTHONDONTWRITEBYTECODE=1
 
+python3 "${script_dir}/check-rust-entry-points.py"
+
 scratch=$(mktemp -d)
 trap 'python3 -c "import shutil,sys; shutil.rmtree(sys.argv[1])" "${scratch}"' EXIT HUP INT TERM
 mkdir -p "${scratch}/src/feature"
