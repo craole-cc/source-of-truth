@@ -15,10 +15,14 @@ The owner-vault broker lists active public skill summaries with `sot_skills_sele
 private standalone skill summaries through `sot_owner_skills_select`, which requires one explicit visibility level.
 Selected skill source is returned through `bm_read exact_source=true` pinned to the selector's snapshot commit; owner
 skill exact reads revalidate that the path is active at the requested visibility. The public broker retains its
-public-only selector and exact-read routes and does not expose `sot_owner_skills_select`. Neither broker resolves
-secret identifiers, connects to a secret store, or injects values into an agent or tool. A skill listing or read
-therefore grants no secret access. The owner-vault broker runs under the owning user's identity; these tools do not
-provide per-agent authorization.
+public-only selector and exact-read routes and does not expose either owner selector. The owner-vault broker also offers
+`sot_owner_skill_bundles_select`, requiring one explicit `internal` or `private` visibility; its complete manifest
+returns `owner-skill://` resource URIs that can be read through `resources/read` (and inspected with `skills/get`).
+Every owner bundle read revalidates the active visibility and snapshot. Public `skills/*` catalogs remain public-only,
+and the public broker rejects owner-skill URIs. Neither broker resolves secret identifiers, connects to a secret store,
+or injects values into an agent or tool. A skill listing or read therefore grants no secret access. The owner-vault
+broker runs under the owning user's identity; all clients attached to it share that authority, so these tools do not
+provide per-agent authorization or private isolation between agents.
 
 ## Skill Lifecycle
 

@@ -542,8 +542,31 @@ def main() -> int:
         except (OSError, UnicodeError, BundleError, ValueError):
             print("public bundle validation failed", file=sys.stderr)
             return 1
+    if len(sys.argv) == 4 and sys.argv[1] == "--owner-records":
+        visibility = sys.argv[2]
+        if visibility not in {"internal", "private"}:
+            print("owner bundle visibility must be internal or private", file=sys.stderr)
+            return 2
+        try:
+            vault = Path(sys.argv[3]).resolve(strict=True)
+            records, problems = scan(vault, (visibility,))
+            for problem in problems:
+                print(f"{problem}: bundle validation failed", file=sys.stderr)
+            if problems:
+                return 1
+            for entry_id, entry_type, record_visibility, companion, path in records:
+                relative = Path(path).relative_to(vault).as_posix()
+                print(f"{entry_id}\t{entry_type}\t{record_visibility}\t{companion}\t{relative}")
+            return 0
+        except (OSError, UnicodeError, BundleError, ValueError):
+            print("owner bundle validation failed", file=sys.stderr)
+            return 1
     if len(sys.argv) != 3:
-        print("Usage: validate-skill-bundles.py VAULT_ROOT BUNDLE_RECORDS", file=sys.stderr)
+        print(
+            "Usage: validate-skill-bundles.py [--public-records | --owner-records internal|private] VAULT_ROOT"
+            " [BUNDLE_RECORDS]",
+            file=sys.stderr,
+        )
         return 2
     vault = Path(sys.argv[1]).resolve(strict=True)
     output = Path(sys.argv[2])

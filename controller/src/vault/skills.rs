@@ -732,6 +732,8 @@ pub(super) fn public_protocol_result(
     vault_root,
     snapshot_commit,
     bundles,
+    "public",
+    None,
     &mut names,
     &mut entries,
     true,
@@ -775,6 +777,93 @@ pub(super) fn public_protocol_result(
   }
   let result = render_protocol_result(vault_root, snapshot_commit, method, requested_uri, &entries, true)?;
   Ok((result, captured, prefixes))
+}
+
+pub(super) fn owner_bundle_selection_result(
+  vault_root: &Path,
+  selector: &Path,
+  snapshot_commit: &str,
+  visibility: &str,
+  skill_id: Option<&str>,
+) -> StdResult<Value, String> {
+  if !matches!(visibility, "internal" | "private") {
+    return Err("owner bundle visibility must be internal or private".into());
+  }
+  let records = validate_owner_bundles(vault_root, selector, visibility)?;
+  let mut names = HashSet::new();
+  let mut entries = Vec::new();
+  append_bundle_manifest_entries(
+    vault_root,
+    snapshot_commit,
+    &records,
+    visibility,
+    skill_id,
+    &mut names,
+    &mut entries,
+    false,
+    &mut Vec::new(),
+  )?;
+  entries.sort_by(|left, right| left.uri.cmp(&right.uri));
+  check_owner_manifest_limits(&entries, visibility)?;
+  let skills = entries
+    .iter()
+    .map(|entry| {
+      let mut manifest = manifest_entry_value(entry);
+      let name = entry.name.clone();
+      let skill_id = format!("skill-{name}");
+      manifest["id"] = json!(skill_id);
+      manifest["path"] = json!(format!("{visibility}/skills/{name}/SKILL.md"));
+      manifest
+    })
+    .collect::<Vec<_>>();
+  let result = json!({
+    "content":[{"type":"text","text":format!(
+      "{} matching active {visibility} skill bundles\nsnapshot_commit: {snapshot_commit}\nUse the returned owner-skill URI with resources/read.",
+      skills.len()
+    )}],
+    "structuredContent":{"skills":skills,"snapshot_commit":snapshot_commit}
+  });
+  if serde_json::to_vec(&result).map_or(usize::MAX, |bytes| bytes.len()) > MAX_MANIFEST_RESULT_BYTES {
+    return Err("owner skill bundle manifest exceeds its delivery limit; no partial result was returned".into());
+  }
+  Ok(result)
+}
+
+pub(super) fn owner_bundle_protocol_result(
+  vault_root: &Path,
+  selector: &Path,
+  snapshot_commit: &str,
+  visibility: &str,
+  method: &str,
+  requested_uri: Option<&str>,
+) -> StdResult<Value, String> {
+  if !matches!(visibility, "internal" | "private") {
+    return Err("owner bundle visibility must be internal or private".into());
+  }
+  let skill_id = if matches!(method, "skills/get" | "resources/read") {
+    requested_uri
+      .and_then(owner_skill_uri_name)
+      .map(|name| format!("skill-{name}"))
+  } else {
+    None
+  };
+  let records = validate_owner_bundles(vault_root, selector, visibility)?;
+  let mut names = HashSet::new();
+  let mut entries = Vec::new();
+  append_bundle_manifest_entries(
+    vault_root,
+    snapshot_commit,
+    &records,
+    visibility,
+    skill_id.as_deref(),
+    &mut names,
+    &mut entries,
+    false,
+    &mut Vec::new(),
+  )?;
+  entries.sort_by(|left, right| left.uri.cmp(&right.uri));
+  check_owner_manifest_limits(&entries, visibility)?;
+  render_protocol_result(vault_root, snapshot_commit, method, requested_uri, &entries, false)
 }
 
 fn render_protocol_result(
@@ -861,6 +950,8 @@ fn manifest_entries(
     vault_root,
     snapshot_commit,
     &records,
+    "public",
+    None,
     &mut names,
     &mut entries,
     false,
@@ -928,17 +1019,29 @@ fn legacy_manifest_entries(
 }
 
 fn validate_public_bundles(vault_root: &Path, selector: &Path) -> StdResult<String, String> {
+  validate_bundles_for_visibility(vault_root, selector, "public")
+}
+
+fn validate_owner_bundles(vault_root: &Path, selector: &Path, visibility: &str) -> StdResult<String, String> {
+  if !matches!(visibility, "internal" | "private") {
+    return Err("owner bundle visibility must be internal or private".into());
+  }
+  validate_bundles_for_visibility(vault_root, selector, visibility)
+}
+
+fn validate_bundles_for_visibility(vault_root: &Path, selector: &Path, visibility: &str) -> StdResult<String, String> {
   let bundle_validator = selector
     .parent()
     .ok_or_else(|| "skill selector path has no parent".to_owned())?
     .join("validate-skill-bundles.py");
   let mut validator = Command::new("python3");
-  validator
-    .arg("-I")
-    .arg("-B")
-    .arg(&bundle_validator)
-    .arg("--public-records")
-    .arg(vault_root);
+  validator.arg("-I").arg("-B").arg(&bundle_validator);
+  if visibility == "public" {
+    validator.arg("--public-records");
+  } else {
+    validator.arg("--owner-records").arg(visibility);
+  }
+  validator.arg(vault_root);
   let validator_output = run_bounded_stdout(
     &mut validator,
     MAX_MANIFEST_OUTPUT_BYTES,
@@ -954,6 +1057,8 @@ fn append_bundle_manifest_entries(
   vault_root: &Path,
   snapshot_commit: &str,
   records: &str,
+  visibility: &str,
+  skill_id: Option<&str>,
   names: &mut HashSet<String>,
   entries: &mut Vec<ManifestEntry>,
   capture: bool,
@@ -972,23 +1077,27 @@ fn append_bundle_manifest_entries(
       return Err("public bundle catalog exceeds its entry limit".into());
     }
     let fields = line.split('\t').collect::<Vec<_>>();
-    if fields.len() != 5 || fields[1] != "skill" || fields[2] != "public" {
-      return Err("public bundle validator returned an invalid record".into());
+    if fields.len() != 5 || fields[1] != "skill" || fields[2] != visibility {
+      return Err("skill bundle validator returned an invalid record".into());
     }
     let path = fields[4].split('/').collect::<Vec<_>>();
     if path.len() != 4
-      || path[0] != "public"
+      || path[0] != visibility
       || path[1] != "skills"
       || path[3] != "SKILL.md"
       || !valid_skill_name(path[2])
       || fields[0] != format!("skill-{}", path[2])
     {
-      return Err("public bundle validator returned an invalid bundle path or ID".into());
+      return Err("skill bundle validator returned an invalid bundle path or ID".into());
+    }
+    if skill_id.is_some_and(|skill_id| skill_id != fields[0]) {
+      continue;
     }
     if let Some(entry) = bundle_manifest_entry(
       vault_root,
       snapshot_commit,
       fields[4],
+      visibility,
       capture,
       &mut captured_bytes,
       &mut visited,
@@ -1000,6 +1109,10 @@ fn append_bundle_manifest_entries(
       entries.push(entry);
       if capture {
         check_public_manifest_limits(entries)?;
+      } else if visibility != "public" && entries.len() > MAX_SKILL_RESULTS {
+        return Err(format!(
+          "more than 50 active {visibility} skill bundles match; no partial manifest was returned"
+        ));
       }
     }
   }
@@ -1010,6 +1123,7 @@ fn bundle_manifest_entry(
   vault_root: &Path,
   snapshot_commit: &str,
   skill_path: &str,
+  visibility: &str,
   capture: bool,
   captured_bytes: &mut usize,
   visited: &mut usize,
@@ -1018,33 +1132,33 @@ fn bundle_manifest_entry(
   let skill_path = Path::new(skill_path);
   let bundle_root = skill_path
     .parent()
-    .ok_or_else(|| "public bundle path is invalid".to_owned())?;
+    .ok_or_else(|| "skill bundle path is invalid".to_owned())?;
   let name = bundle_root
     .file_name()
     .and_then(OsStr::to_str)
     .ok_or_else(|| "public bundle name is invalid".to_owned())?
     .to_owned();
   if !valid_skill_name(&name) {
-    return Err("public bundle has an invalid name".into());
+    return Err("skill bundle has an invalid name".into());
   }
   let skill_bytes = read_snapshot_file(vault_root, skill_path, MAX_BUNDLE_BYTES)?;
   if capture {
     *captured_bytes = captured_bytes.saturating_add(skill_bytes.len());
     if *captured_bytes > MAX_BUNDLE_BYTES {
-      return Err("public skill manifest exceeds its aggregate resource limit".into());
+      return Err("skill manifest exceeds its aggregate resource limit".into());
     }
   }
   let frontmatter = bundle_frontmatter(&skill_bytes)?;
   if frontmatter.get("name").and_then(Value::as_str) != Some(name.as_str()) {
-    return Err("public bundle frontmatter name does not match its directory".into());
+    return Err("skill bundle frontmatter name does not match its directory".into());
   }
   let sot = frontmatter
     .pointer("/metadata/sot")
     .and_then(Value::as_str)
     .and_then(|value| serde_json::from_str::<Value>(value).ok())
-    .ok_or_else(|| "public bundle SOT metadata is invalid".to_owned())?;
-  if sot.get("visibility").and_then(Value::as_str) != Some("public") {
-    return Err("public bundle visibility does not match its placement".into());
+    .ok_or_else(|| "skill bundle SOT metadata is invalid".to_owned())?;
+  if sot.get("visibility").and_then(Value::as_str) != Some(visibility) {
+    return Err("skill bundle visibility does not match its placement".into());
   }
   if sot.get("lifecycle").and_then(Value::as_str) != Some("active")
     || sot.get("status").and_then(Value::as_str) != Some("active")
@@ -1052,8 +1166,8 @@ fn bundle_manifest_entry(
     if capture {
       let relative = skill_path
         .to_str()
-        .and_then(|path| path.strip_prefix("public/"))
-        .ok_or_else(|| "invalid public bundle root".to_owned())?;
+        .and_then(|path| path.strip_prefix(&format!("{visibility}/")))
+        .ok_or_else(|| "invalid skill bundle root".to_owned())?;
       inactive_roots.push((relative.to_owned(), skill_bytes));
     }
     return Ok(None);
@@ -1064,7 +1178,7 @@ fn bundle_manifest_entry(
     bundle_resource_paths(vault_root, bundle_root)?
   };
   if paths.len() > MAX_BUNDLE_FILES {
-    return Err("public skill bundle exceeds the 512-resource limit".into());
+    return Err("skill bundle exceeds the 512-resource limit".into());
   }
   let resources = bundle_manifest_resources(
     vault_root,
@@ -1076,14 +1190,31 @@ fn bundle_manifest_entry(
     capture,
     captured_bytes,
   )?;
-  let root_skill_uri = skill_uri(snapshot_commit, &name, "SKILL.md");
+  let mut resources = resources;
+  if visibility != "public" {
+    let bundle_root = Path::new(visibility).join("skills").join(&name);
+    for resource in &mut resources {
+      let relative_path = resource
+        .relative_path
+        .strip_prefix(&bundle_root)
+        .map_err(|_| "owner skill resource path escaped its bundle".to_owned())?
+        .to_str()
+        .ok_or_else(|| "owner skill resource path is not UTF-8".to_owned())?;
+      resource.uri = owner_skill_uri(snapshot_commit, visibility, &name, relative_path);
+    }
+  }
+  let root_skill_uri = if visibility == "public" {
+    skill_uri(snapshot_commit, &name, "SKILL.md")
+  } else {
+    owner_skill_uri(snapshot_commit, visibility, &name, "SKILL.md")
+  };
   if resources
     .iter()
     .filter(|resource| resource.uri == root_skill_uri)
     .count()
     != 1
   {
-    return Err("public bundle manifest must contain one root SKILL.md".into());
+    return Err("skill bundle manifest must contain one root SKILL.md".into());
   }
   Ok(Some(ManifestEntry {
     name,
@@ -1485,6 +1616,26 @@ fn check_public_manifest_limits(entries: &[ManifestEntry]) -> StdResult<(), Stri
   Ok(())
 }
 
+fn check_owner_manifest_limits(entries: &[ManifestEntry], visibility: &str) -> StdResult<(), String> {
+  if entries.len() > MAX_SKILL_RESULTS {
+    return Err(format!(
+      "more than 50 active {visibility} skill bundles match; no partial manifest was returned"
+    ));
+  }
+  let mut count = 0_usize;
+  let mut total = 0_u64;
+  for resource in entries.iter().flat_map(|entry| &entry.resources) {
+    count = count.saturating_add(1);
+    total = total.saturating_add(resource.size);
+    if count > MAX_BUNDLE_FILES || total > MAX_BUNDLE_BYTES as u64 {
+      return Err(format!(
+        "active {visibility} bundle catalog exceeds its aggregate 512-resource or 16-MiB limit"
+      ));
+    }
+  }
+  Ok(())
+}
+
 fn manifest_entry_value(entry: &ManifestEntry) -> Value {
   json!({
     "uri":entry.uri,
@@ -1559,6 +1710,58 @@ fn skill_uri(snapshot_commit: &str, name: &str, path: &str) -> String {
   format!("skill://{snapshot_commit}/{name}/{}", encode_uri_path(path))
 }
 
+fn owner_skill_uri(snapshot_commit: &str, visibility: &str, name: &str, path: &str) -> String {
+  format!(
+    "owner-skill://{snapshot_commit}/{visibility}/{name}/{}",
+    encode_uri_path(path)
+  )
+}
+
+pub(super) fn owner_skill_uri_visibility(uri: &str) -> Option<&'static str> {
+  let remainder = uri.strip_prefix("owner-skill://")?;
+  let mut components = remainder.split('/');
+  let commit = components.next()?;
+  let visibility = components.next()?;
+  let name = components.next()?;
+  let path = components.collect::<Vec<_>>();
+  if uri.chars().any(|character| matches!(character, '?' | '#' | '\\'))
+    || !matches!(visibility, "internal" | "private")
+    || !matches!(commit.len(), 40 | 64)
+    || !commit
+      .bytes()
+      .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+    || !valid_skill_name(name)
+    || path.is_empty()
+    || path.len() > MAX_BUNDLE_DEPTH
+    || path.iter().any(|part| {
+      part.is_empty()
+        || *part == "."
+        || *part == ".."
+        || !part
+          .bytes()
+          .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'~' | b'%'))
+    })
+  {
+    return None;
+  }
+  if path.join("/").len() > 1_024 {
+    return None;
+  }
+  Some(if visibility == "internal" {
+    "internal"
+  } else {
+    "private"
+  })
+}
+
+fn owner_skill_uri_name(uri: &str) -> Option<&str> {
+  let mut components = uri.strip_prefix("owner-skill://")?.split('/');
+  components.next()?;
+  components.next()?;
+  let name = components.next()?;
+  valid_skill_name(name).then_some(name)
+}
+
 fn encode_uri_path(path: &str) -> String {
   path
     .bytes()
@@ -1570,12 +1773,14 @@ fn encode_uri_path(path: &str) -> String {
 }
 
 fn uri_error(uri: &str, snapshot_commit: &str) -> String {
-  if uri
+  let uri_commit = uri
     .strip_prefix("skill://")
-    .and_then(|value| value.split('/').next())
-    .is_some_and(|commit| commit != snapshot_commit)
-  {
+    .or_else(|| uri.strip_prefix("owner-skill://"))
+    .and_then(|value| value.split('/').next());
+  if uri_commit.is_some_and(|commit| commit != snapshot_commit) {
     "stale snapshot: skill URI belongs to a different vault commit".into()
+  } else if uri.starts_with("owner-skill://") {
+    "invalid params: URI does not identify a listed owner skill bundle resource".into()
   } else {
     "invalid params: URI does not identify a listed public skill resource".into()
   }
@@ -1709,6 +1914,8 @@ mod tests {
           Path::new("/unused"),
           "commit",
           record,
+          "public",
+          None,
           &mut HashSet::new(),
           &mut Vec::new(),
           true,
@@ -1717,6 +1924,29 @@ mod tests {
         .is_err()
       );
     }
+  }
+
+  #[test]
+  fn owner_bundle_catalog_enforces_aggregate_manifest_limits() {
+    let entry = |resource_count: usize, resource_size: u64| ManifestEntry {
+      name: "synthetic".into(),
+      uri: "owner-skill://commit/private/synthetic/SKILL.md".into(),
+      frontmatter: json!({}),
+      resources: (0..resource_count)
+        .map(|_| ManifestResource {
+          uri: "owner-skill://commit/private/synthetic/resource".into(),
+          relative_path: PathBuf::from("private/skills/synthetic/resource"),
+          digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000".into(),
+          size: resource_size,
+          mime_type: "application/octet-stream".into(),
+          generated: None,
+          source_bytes: None,
+        })
+        .collect(),
+    };
+
+    assert!(check_owner_manifest_limits(&[entry(MAX_BUNDLE_FILES + 1, 1)], "private").is_err());
+    assert!(check_owner_manifest_limits(&[entry(2, (MAX_BUNDLE_BYTES / 2 + 1) as u64)], "internal").is_err());
   }
 
   #[test]
