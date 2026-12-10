@@ -693,6 +693,28 @@
       line-height: 1.3;
     }
 
+    @media screen and (max-width: 700px) {
+      html, body { width: 100%; height: 100%; overflow: auto; }
+      .deck-shell { width: 100%; height: auto; min-height: 100dvh; transform: none !important; }
+      .stage { width: 100%; height: auto; min-height: calc(100dvh - 64px); overflow: visible; }
+      .slide, .slide.active { position: relative; width: 100%; min-height: calc(100dvh - 64px); padding: 24px 20px 30px; }
+      .slide { display: none; } .slide.active { display: flex; }
+      .slide-body { display: block; margin: 24px 0; }
+      .slide-title { font-size: 27px; } .slide-lead { font-size: 15px; }
+      .hero-grid, .grid-2, .grid-3, .steps-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+      .hero-grid { height: auto; } .hero-title { font-size: 42px; }
+      .panel, .panel-soft, .panel-caution, .panel-teal { min-width: 0; overflow-wrap: anywhere; }
+      .clean-list li, .step-desc { font-size: 14px; }
+      .diagram-frame { display: block; overflow-x: auto; justify-content: initial; }
+      .diagram-frame svg { width: 800px; max-width: none; max-height: none; }
+      .slide-footer { align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+      .source-ref { overflow-wrap: anywhere; }
+      .control-bar { position: sticky; bottom: 0; width: 100%; height: auto; min-height: 64px; padding: 8px 12px; gap: 8px; flex-wrap: wrap; }
+      .ctrl-left, .ctrl-center, .ctrl-right { gap: 5px; } .ctrl-section-name, .ctrl-divider { display: none; }
+      .btn-ctrl { padding: 8px; } .notes-drawer, .overview-modal { position: fixed; bottom: 64px; height: auto; max-height: 70dvh; }
+      .notes-body { grid-template-columns: 1fr; } .overview-grid { grid-template-columns: repeat(2, 1fr); }
+      .clean-table { display: block; overflow-x: auto; }
+    }
     @media print {
       @page { size: 1280px 724px; margin: 0; }
       html, body { width: 1280px; height: auto; overflow: visible; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
@@ -1638,7 +1660,7 @@
       });
 
       function fitStage() {
-        const scale = Math.min(1, window.innerWidth / 1280, window.innerHeight / 780);
+        const scale = window.innerWidth <= 700 ? 1 : Math.min(1, window.innerWidth / 1280, window.innerHeight / 780);
         const shell = document.querySelector('.deck-shell');
         shell.style.transformOrigin = 'top left';
         shell.style.transform = `scale(${scale})`;
