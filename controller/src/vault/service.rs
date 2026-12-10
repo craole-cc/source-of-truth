@@ -1437,12 +1437,51 @@ for line in sys.stdin:
     }
   }
 
+  async fn run_live_owner_cli_materialization(
+    cli: &Path,
+    launcher: &Path,
+    visibility: &str,
+    name: &str,
+    destination: &Path,
+  ) -> std::process::Output {
+    let cli = cli.to_path_buf();
+    let launcher = launcher.to_path_buf();
+    let visibility = visibility.to_owned();
+    let name = name.to_owned();
+    let destination = destination.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+      Command::new("timeout")
+        .args(["--signal=TERM", "--kill-after=2s", "90s"])
+        .arg(cli)
+        .args([
+          "--materialize-owner-skill",
+          &name,
+          "--visibility",
+          &visibility,
+          "--launcher",
+        ])
+        .arg(launcher)
+        .arg("--destination")
+        .arg(destination)
+        .env_clear()
+        .env("PATH", env::var_os("PATH").expect("test PATH"))
+        .env("LANG", "C.UTF-8")
+        .output()
+        .expect("run owner materializer CLI against the live synthetic broker")
+    })
+    .await
+    .expect("owner materializer CLI worker completes")
+  }
+
   #[tokio::test]
   #[ignore = "requires an isolated SOT_VAULT_STATE_DIR; run with tests/owner-broker-live-probe.py"]
   async fn live_owner_broker_selects_and_reads_synthetic_internal_and_private_skills() {
     let state_dir = PathBuf::from(env::var_os("SOT_VAULT_STATE_DIR").expect("isolated state directory env"))
       .canonicalize()
       .expect("resolve isolated state directory");
+    let cli = PathBuf::from(env::var_os("SOT_PHASE5_SOT_CLI").expect("built CLI binary path env"))
+      .canonicalize()
+      .expect("resolve CLI binary path");
     assert!(
       env::var_os("SOT_VAULT_ROOT").is_none(),
       "the live probe must not inherit a vault override"
@@ -1464,8 +1503,34 @@ for line in sys.stdin:
     let responses = run_live_owner_client(client.clone(), live_owner_probe_requests(&commit)).await;
     assert_live_standalone_reads(&responses, &commit);
     let requests = live_owner_bundle_read_requests(&responses, &commit);
-    let bundle_reads = run_live_owner_client(client, requests).await;
+    let bundle_reads = run_live_owner_client(client.clone(), requests).await;
     assert_live_owner_bundle_reads(&bundle_reads);
+
+    let output_root = state_dir.join("materialized-owner-bundles");
+    fs::create_dir(&output_root).expect("create synthetic CLI output parent");
+    fs::set_permissions(&output_root, Permissions::from_mode(0o700)).expect("secure synthetic CLI output parent");
+    let source_root = state_dir.join("source-of-truth-memory.synthetic/source/library");
+    for (visibility, name) in [("internal", "staff-bundle"), ("private", "account-bundle")] {
+      let destination = output_root.join(name);
+      let output = run_live_owner_cli_materialization(&cli, &client, visibility, name, &destination).await;
+      assert!(
+        output.status.success(),
+        "CLI failed for {visibility} {name}: {}",
+        String::from_utf8_lossy(&output.stderr)
+      );
+      assert!(
+        String::from_utf8_lossy(&output.stdout).contains(&format!("Materialized {visibility} skill {name}")),
+        "CLI success output must identify the selected owner skill"
+      );
+      for relative in ["SKILL.md", "references/guide.md"] {
+        assert_eq!(
+          fs::read(destination.join(relative)).expect("read materialized owner resource"),
+          fs::read(source_root.join(format!("{visibility}/skills/{name}/{relative}")))
+            .expect("read synthetic source owner resource"),
+          "materialized {visibility} resource {relative} must preserve source bytes"
+        );
+      }
+    }
     drop(service);
     fs::remove_dir_all(root).expect("remove synthetic project");
     fs::remove_dir_all(state_dir).expect("remove isolated owner broker state");

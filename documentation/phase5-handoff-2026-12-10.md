@@ -32,8 +32,9 @@ passed after the slice. The opt-in owner broker probe passed for internal/privat
 materialized Pi sidecar trials failed as described above.
 
 The owner materializer now has an explicit internal/private CLI route. Synthetic protocol tests cover resource and
-snapshot rejection and a CLI process round trip; the disposable live owner-broker probe covers selection and reads,
-not CLI materialization. The serial controller library suite and workspace build passed after the change. See the work
+snapshot rejection and a CLI process round trip; the disposable live owner-broker probe also materializes internal and
+private bundles through the CLI and verifies their bytes. The serial controller library suite and workspace build passed
+after the initial change. See the work
 tracker for checks and limits. `cargo rustc --lib -- -D missing_docs` previously reported 97 existing undocumented
 items. Continue with live materialized bundle activation and refresh, rule enforcement findings, skill behavior,
 validator review, and the other unchecked roadmap gates. Do not close Phase 5 by deferring or weakening its remaining
