@@ -15,6 +15,14 @@ passed. An integration test also ran the CLI process against a synthetic protoco
 subsequently ran the CLI through the real owner broker for both visibility levels and compared the resulting roots and
 sidecars byte-for-byte with the synthetic archive. It starts no Basic Memory process and does not test client activation.
 
+The materializer API now lives outside the vault module entry point, preserving its public paths. The controller
+rustdoc entry-point checker no longer reports those functions, although other findings remain. Macro alias diagnostics
+now retain their parser errors, and vault configuration failures retain their underlying I/O, UTF-8, and path-prefix
+errors. The procedural-macro and configuration package tests and strict Clippy checks passed. The controller strict
+check progressed past those crates and reported an error mapping in web topcoat. That mapping now deliberately drops
+the poisoned lock guard rather than retaining a possible bootstrap token in diagnostics; a focused poison test and
+strict topcoat Clippy passed. The workspace enforcement gate remains open.
+
 On 2026-12-10, an isolated Pi 1.8.0 session discovered a synthetic skill from a task description, read its
 `SKILL.md`, and read a synthetic sidecar with the expected marker using local `qwen3:4b-instruct`. The reusable
 `tests/phase5-pi-native-skill-trial.py` fixture and its four trace-validator tests passed. The passing trial set

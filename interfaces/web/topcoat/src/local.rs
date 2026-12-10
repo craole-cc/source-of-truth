@@ -105,10 +105,11 @@ impl Credentials {
     }
     let token = random_token()?;
     let url = format!("http://{address}{BOOTSTRAP}{token}");
-    let mut bootstrap = self
-      .bootstrap
-      .lock()
-      .map_err(|_| IOError::other("private browser launch state is unavailable"))?;
+    let mut bootstrap = self.bootstrap.lock().map_err(|poisoned| {
+      // The poison error owns a guard that may expose the private bootstrap token in diagnostics.
+      drop(poisoned.into_inner());
+      IOError::other("private browser launch state is unavailable")
+    })?;
     *bootstrap = Some(Bootstrap {
       token,
       expires: Instant::now() + Duration::from_secs(90),
@@ -393,5 +394,24 @@ mod tests {
     assert!(!credentials.redeem(first_token));
     assert!(credentials.redeem(second_token));
     assert!(!credentials.redeem(second_token));
+  }
+
+  #[test]
+  fn poisoned_bootstrap_lock_drops_secret_bearing_guard_from_error() {
+    let credentials = Credentials::new().unwrap();
+    let bootstrap_token = credentials.bootstrap.lock().unwrap().as_ref().unwrap().token.clone();
+    let poisoned = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+      let _guard = credentials.bootstrap.lock().unwrap();
+      panic!("poison bootstrap lock");
+    }));
+    assert!(poisoned.is_err());
+
+    let address = SocketAddr::from((credentials.address(), 1234));
+    let error = credentials
+      .issue_open_url(address, credentials.session_token())
+      .unwrap_err();
+
+    assert_eq!(error.to_string(), "private browser launch state is unavailable");
+    assert!(!format!("{error:?}").contains(&bootstrap_token));
   }
 }
