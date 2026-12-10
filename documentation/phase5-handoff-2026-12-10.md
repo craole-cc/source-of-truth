@@ -8,6 +8,12 @@ the evidence and limits. Use synthetic fixtures and the sample vault only. Do no
 TheOracle, or test or reinstall Hermes. Exclude the complete `vault::connect::tests::` module and Hermes-named tests
 from controller suites; a name-only Hermes filter is insufficient.
 
+The latest continuation added verified owner CLI materialization, a passing isolated Pi internal-bundle `/reload`
+trial, the owner-approved public-reference review boundary, and several rule-enforcement fixes. See the work tracker
+for scope and evidence. Strict controller `map_err_ignore` Clippy still reports 127 unique sites; the workspace API
+checks have other findings. The public-bundle Pi sidecar trials remain failures, and other client and visibility
+activation checks remain open. The standing Hermes exclusion prevents running Hermes adapter acceptance.
+
 ## Progress
 
 - The owner broker selects and reads active internal and private standalone skills and bundles with snapshot pins.

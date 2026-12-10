@@ -41,6 +41,14 @@ check progressed past those crates and reported an error mapping in web topcoat.
 the poisoned lock guard rather than retaining a possible bootstrap token in diagnostics; a focused poison test and
 strict topcoat Clippy passed. The workspace enforcement gate remains open.
 
+Subsequent focused changes preserved application lock and test-vault path errors, reported staging rollback failures,
+and retained rule-selector source errors internally while keeping public broker messages generic. The rule selector
+tests and focused owner/public broker policy tests passed. A synthetic malformed-catalog test exercises the public
+selection branch and confirms its generic failure message. Configuration's public-prelude checker now passes after
+removing its internal glob and adding the
+contextual styles alias. Strict controller `map_err_ignore` Clippy still reports 127 unique sites across other modules;
+this count is not evidence that those remaining sites are all safe to discard.
+
 On 2026-12-10, an isolated Pi 1.8.0 session discovered a synthetic skill from a task description, read its
 `SKILL.md`, and read a synthetic sidecar with the expected marker using local `qwen3:4b-instruct`. The reusable
 `tests/phase5-pi-native-skill-trial.py` fixture and its four trace-validator tests passed. The passing trial set

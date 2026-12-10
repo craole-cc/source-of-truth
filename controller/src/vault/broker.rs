@@ -4548,7 +4548,41 @@ for line in sys.stdin:
       PublicMcpSession::start(inputs, Instant::now() + Duration::from_secs(10)).expect("start public client");
     let access = BrokerAccess::public_only(verified.archive.clone(), verified.snapshot.clone()).expect("public access");
     let generation = Arc::clone(access.public_generation.as_ref().expect("public generation"));
-    generation.lock().await.session.lock().expect("public slot").client = Some(PublicSessionProcess::Ready(client));
+    {
+      let generation_state = generation.lock().await;
+      let mut slot = generation_state.session.lock().expect("public slot");
+      slot.client = Some(PublicSessionProcess::Ready(client));
+      slot.rule_catalog = Some(Arc::new(vec![json!({
+        "id":"rule-synthetic",
+        "path":"public/rules/synthetic.md",
+        "summary":"Synthetic public rule",
+        "source":"!",
+        "active":true,
+        "scope":{},
+        "mapped_project":null
+      })]));
+    }
+
+    let selection = dispatch_with_snapshot_context(
+      json!({
+        "jsonrpc":"2.0",
+        "id":40,
+        "method":"tools/call",
+        "params":{"name":"sot_rules_select","arguments":{"project":"source-of-truth"}}
+      }),
+      access.clone(),
+      verified.snapshot.clone(),
+      None,
+      None,
+      None,
+    )
+    .await
+    .expect("public rule selection returns a JSON-RPC response");
+    assert_eq!(selection.pointer("/error/code").and_then(Value::as_i64), Some(-32001));
+    assert_eq!(
+      selection.pointer("/error/message").and_then(Value::as_str),
+      Some("public rule summaries could not be verified")
+    );
 
     for (id, expected, succeeds) in [
       (1, Some(fixture.inputs.commit.as_str()), true),
