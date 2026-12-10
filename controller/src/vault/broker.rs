@@ -7636,6 +7636,19 @@ for line in sys.stdin:
     .expect("materialization worker completes")
   }
 
+  async fn materialize_owner_skill_for_test(
+    launcher: PathBuf,
+    visibility: &'static str,
+    name: &'static str,
+    destination: PathBuf,
+  ) -> StdResult<PathBuf, String> {
+    spawn_blocking(move || {
+      super::super::skills::materialize_owner_skill_bundle(&launcher, visibility, name, &destination)
+    })
+    .await
+    .expect("owner materialization worker completes")
+  }
+
   fn collect_materialized_paths(root: &Path, directory: &Path, paths: &mut Vec<String>) {
     for entry in fs::read_dir(directory).expect("read materialized directory") {
       let entry = entry.expect("read materialized directory entry");
@@ -7793,6 +7806,60 @@ for line in sys.stdin:
       "materializer refuses a symlinked output parent"
     );
 
+    drop(broker);
+  }
+
+  #[tokio::test]
+  async fn owner_skill_materialization_requires_explicit_visibility_and_keeps_public_default_unchanged() {
+    let (state_dir, _pointer) = bundle_skill_snapshot();
+    let _cleanup = BrokerStateCleanup(state_dir.clone());
+    let source_root = state_dir.join("source-of-truth-memory.fixture/source/library");
+    let bundle = source_root.join("private/skills/private-bundle");
+    fs::create_dir_all(bundle.join("references")).expect("create owner bundle references");
+    let metadata = json!({
+      "id":"skill-private-bundle","type":"skill","title":"Private bundle","created":"2026-12-10",
+      "modified":"2026-12-10","author":"manual","source_tool":"manual","visibility":"private",
+      "lifecycle":"active","tags":[],"version":1,"status":"active","tools":[],"agents":[],"secrets":[]
+    });
+    let encoded = serde_json::to_string(&metadata).expect("encode owner bundle metadata");
+    let yaml = serde_json::to_string(&encoded).expect("quote owner bundle metadata");
+    fs::write(
+      bundle.join("SKILL.md"),
+      format!("---\nname: private-bundle\ndescription: Synthetic private bundle.\nmetadata:\n  sot: {yaml}\n---\n\nPrivate synthetic body.\n"),
+    )
+    .expect("write private bundle root");
+    fs::write(bundle.join("references/guide.md"), b"Private synthetic sidecar.\n").expect("write private sidecar");
+
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
+    let (broker, launcher) = Broker::start(&state_dir, &repository_root(), session).expect("owner broker starts");
+    let parent = state_dir.join("owner-materialized");
+    fs::create_dir_all(&parent).expect("create owner destination parent");
+    let destination = parent.join("private-bundle");
+    let path = materialize_owner_skill_for_test(launcher.clone(), "private", "private-bundle", destination.clone())
+      .await
+      .expect("explicit private owner skill selection materializes");
+    assert_eq!(path, destination);
+    assert_eq!(
+      fs::read(destination.join("references/guide.md")).expect("read materialized owner sidecar"),
+      b"Private synthetic sidecar.\n"
+    );
+    assert_eq!(
+      fs::read(destination.join("SKILL.md")).expect("read materialized owner root"),
+      fs::read(bundle.join("SKILL.md")).expect("read source owner root")
+    );
+    assert!(
+      materialize_owner_skill_for_test(launcher.clone(), "public", "private-bundle", parent.join("invalid"))
+        .await
+        .is_err(),
+      "owner materializer rejects implicit or public visibility"
+    );
+    let public_path = parent.join("sample-bundle");
+    materialize_skill_for_test(launcher.clone(), public_path.clone())
+      .await
+      .expect("existing public materializer still selects the public bundle by default");
+    let public_root = fs::read_to_string(public_path.join("SKILL.md")).expect("read public materialized root");
+    assert!(public_root.contains("Synthetic bundle for broker delivery."));
+    assert!(!public_root.contains("Private synthetic body."));
     drop(broker);
   }
 

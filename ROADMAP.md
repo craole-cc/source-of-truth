@@ -184,7 +184,7 @@ trusted. Skills follow in the same milestone. Both are read-only for agents here
 Agent-proposed rules and skills wait for Phase 8.
 
 The current work sequence and partial evidence are tracked in [Phase 5 Work Tracking](documentation/phase5-work.md).
-The latest continuation point is in the [2026-12-07 Phase 5 handoff](documentation/phase5-handoff-2026-12-07.md).
+The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentation/phase5-handoff-2026-12-10.md).
 
 ### 5a. Layout and schema
 

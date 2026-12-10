@@ -1,0 +1,40 @@
+# Phase 5 Handoff: 2026-12-10
+
+## Status
+
+Phase 5 remains open. Continue from the `codex/phase5-unfinished-checkpoint` branch and check its current Git state
+before making changes. The roadmap remains the acceptance checklist; [Phase 5 Work Tracking](phase5-work.md) records
+the evidence and limits. Use synthetic fixtures and the sample vault only. Do not access the personal vault or
+TheOracle, or test or reinstall Hermes. Exclude the complete `vault::connect::tests::` module and Hermes-named tests
+from controller suites; a name-only Hermes filter is insufficient.
+
+## Progress
+
+- The owner broker selects and reads active internal and private standalone skills and bundles with snapshot pins.
+  Public policy rejects the owner routes. A disposable opt-in live probe exercises standalone and bundle reads over
+  the real owner socket; it starts no Basic Memory process. This is the shared owner-user boundary, not per-agent
+  authorization or host-secret isolation.
+- The owner accepted the documented skill lifecycle on 2026-12-10. Pi 1.8 discovered a synthetic local skill and
+  read its sidecar. Two trials using a broker-materialized bundle discovered and read `SKILL.md`, but did not read
+  its sidecar; native bundle acceptance and refresh remain open.
+- A local Ollama probe reported 303 cached tokens out of 304 on a repeated request containing the exact published
+  Rust core. This is bounded evidence for one local model and runtime, not provider-independent or product-level
+  cache evidence.
+- The workspace rustdoc driver is wired into the project check. The CLI and procedural-macro targets passed the
+  latest scan; five targets had findings needing review. Strict Clippy has existing controller warnings, and
+  `-D clippy::map_err_ignore` is blocked by two existing procedural-macro diagnostics.
+
+## Verification And Remaining Work
+
+Before the owner-materializer slice, the serial controller suite passed 158 tests with three ignored and the excluded
+connection/Hermes tests filtered out. Workspace build and vault validation passed at that point. The pinned formatter
+passed after the slice. The opt-in owner broker probe passed for internal/private standalone and bundle reads. The
+materialized Pi sidecar trials failed as described above.
+
+The owner materializer is an in-progress library-level slice: it adds explicit internal/private visibility and reuses
+the staged publisher, but has no CLI entry point or activation. Review its diff, snapshot and resource verification,
+the independent review, and broader checks before treating it as complete. Focused URI, snapshot consistency, and
+materialization round-trip tests passed; the independent review found a missing snapshot comparison, which was then
+fixed. `cargo rustc --lib -- -D missing_docs` reported 97 existing undocumented items. Continue with live materialized bundle
+activation and refresh, rule enforcement findings, skill behavior, validator review, and the other unchecked roadmap
+gates. Do not close Phase 5 by deferring or weakening its remaining criteria without the owner's direction.

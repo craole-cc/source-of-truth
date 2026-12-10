@@ -295,6 +295,129 @@ pub(super) fn materialize_public_skill_bundle(
   Ok(destination.to_path_buf())
 }
 
+pub(super) fn materialize_owner_skill_bundle(
+  launcher: &Path,
+  visibility: &str,
+  requested_name: &str,
+  destination: &Path,
+) -> StdResult<PathBuf, String> {
+  let deadline = Instant::now() + MAX_SKILL_MATERIALIZATION_TIME;
+  if !matches!(visibility, "internal" | "private") || !valid_skill_name(requested_name) || !destination.is_absolute() {
+    return Err("owner skill visibility, name, or destination path is invalid".into());
+  }
+  if destination.file_name().and_then(OsStr::to_str) != Some(requested_name) {
+    return Err("destination directory name must match the selected skill".into());
+  }
+  let parent = open_materialization_parent(destination)?;
+  let resources = fetch_owner_skill_resources(launcher, visibility, requested_name, deadline)?;
+  ensure_materialization_deadline(deadline)?;
+  publish_materialized_resources(&parent, requested_name, resources, deadline)?;
+  Ok(destination.to_path_buf())
+}
+
+fn fetch_owner_skill_resources(
+  launcher: &Path,
+  visibility: &str,
+  requested_name: &str,
+  deadline: Instant,
+) -> StdResult<Vec<(String, Vec<u8>)>, String> {
+  let session = McpSession::connect_isolated(launcher, deadline)?;
+  let selection = owner_broker_result(
+    &session,
+    "tools/call",
+    &json!({
+      "name":"sot_owner_skill_bundles_select",
+      "arguments":{"visibility":visibility,"id":format!("skill-{requested_name}")}
+    }),
+    deadline,
+  )?;
+  validate_materializer_manifest_size(&selection)?;
+  let entry = selection
+    .pointer("/structuredContent/skills")
+    .and_then(Value::as_array)
+    .filter(|skills| skills.len() == 1)
+    .and_then(|skills| skills.first())
+    .ok_or_else(|| "owner broker did not return exactly the selected skill bundle".to_owned())?;
+  validate_owner_active_metadata(entry, requested_name, visibility)?;
+  let skill_uri = entry
+    .get("uri")
+    .and_then(Value::as_str)
+    .ok_or_else(|| "selected owner skill manifest has no root URI".to_owned())?;
+  let (commit, root_path) = parse_owner_skill_uri(skill_uri, requested_name, visibility)?;
+  validate_owner_selection_commit(&selection, &commit)?;
+  if root_path != "SKILL.md" {
+    return Err("selected owner skill manifest root must be SKILL.md".into());
+  }
+  let resource_records = entry
+    .get("resources")
+    .and_then(Value::as_array)
+    .filter(|resources| !resources.is_empty() && resources.len() <= MAX_BUNDLE_FILES)
+    .ok_or_else(|| "selected owner skill has no bounded resource manifest".to_owned())?;
+  let mut resource_paths = HashSet::new();
+  let mut resources = Vec::with_capacity(resource_records.len());
+  let mut total_size = 0_u64;
+  let mut has_root = false;
+  for record in resource_records {
+    let uri = record
+      .get("uri")
+      .and_then(Value::as_str)
+      .ok_or_else(|| "owner skill resource has no URI".to_owned())?;
+    let (resource_commit, relative_path) = parse_owner_skill_uri(uri, requested_name, visibility)?;
+    if resource_commit != commit {
+      return Err("owner skill resources do not share one snapshot commit".into());
+    }
+    if relative_path == "SKILL.md" {
+      has_root = true;
+    }
+    if !resource_paths.insert(relative_path.clone()) {
+      return Err("owner skill manifest contains duplicate resource paths".into());
+    }
+    let size = record
+      .get("size")
+      .and_then(Value::as_u64)
+      .ok_or_else(|| "owner skill resource has an invalid byte size".to_owned())?;
+    let digest_value = record
+      .get("digest")
+      .and_then(Value::as_str)
+      .ok_or_else(|| "owner skill resource has no digest".to_owned())?;
+    if !valid_sha256(digest_value) || size > MAX_BUNDLE_BYTES as u64 {
+      return Err("owner skill resource exceeds its size limit or has an invalid digest".into());
+    }
+    total_size = total_size
+      .checked_add(size)
+      .ok_or_else(|| "owner skill bundle byte size overflowed".to_owned())?;
+    if total_size > MAX_BUNDLE_BYTES as u64 {
+      return Err("owner skill bundle exceeds the 16 MiB materialization limit".into());
+    }
+    let response = owner_broker_result(&session, "resources/read", &json!({"uri":uri}), deadline)?;
+    let contents = response
+      .get("contents")
+      .and_then(Value::as_array)
+      .filter(|contents| contents.len() == 1)
+      .and_then(|contents| contents.first())
+      .ok_or_else(|| "owner broker resource response must contain exactly one item".to_owned())?;
+    if contents.get("uri").and_then(Value::as_str) != Some(uri) {
+      return Err("owner broker resource response URI does not match the manifest".into());
+    }
+    let bytes = match (contents.get("text"), contents.get("blob")) {
+      (Some(Value::String(text)), None) => text.as_bytes().to_vec(),
+      (None, Some(Value::String(blob))) => BASE64_STANDARD
+        .decode(blob)
+        .map_err(|_| "owner broker returned an invalid binary resource".to_owned())?,
+      _ => return Err("owner broker resource response must contain one text or binary value".into()),
+    };
+    if bytes.len() as u64 != size || digest(&bytes) != digest_value {
+      return Err("owner skill resource bytes do not match the manifest digest and size".into());
+    }
+    resources.push((relative_path, bytes));
+  }
+  if !has_root {
+    return Err("owner skill manifest omits its root SKILL.md resource".into());
+  }
+  validate_root_frontmatter(&resources, entry)?;
+  Ok(resources)
+}
+
 fn open_materialization_parent(destination: &Path) -> StdResult<File, String> {
   let parent_path = destination
     .parent()
@@ -554,6 +677,22 @@ fn broker_result(session: &McpSession, method: &str, params: &Value, deadline: I
     .ok_or_else(|| "public skill broker returned no result".into())
 }
 
+fn owner_broker_result(
+  session: &McpSession,
+  method: &str,
+  params: &Value,
+  deadline: Instant,
+) -> StdResult<Value, String> {
+  let response = session.request_method_before(method, params, deadline)?;
+  if response.get("error").is_some() {
+    return Err("owner skill broker request failed".into());
+  }
+  response
+    .get("result")
+    .cloned()
+    .ok_or_else(|| "owner skill broker returned no result".into())
+}
+
 fn ensure_materialization_deadline(deadline: Instant) -> StdResult<(), String> {
   if Instant::now() >= deadline {
     return Err("public skill materialization exceeded its overall deadline".into());
@@ -562,19 +701,113 @@ fn ensure_materialization_deadline(deadline: Instant) -> StdResult<(), String> {
 }
 
 fn validate_public_active_metadata(entry: &Value, name: &str) -> StdResult<(), String> {
+  validate_active_metadata(entry, name, "public")
+}
+
+fn validate_owner_active_metadata(entry: &Value, name: &str, visibility: &str) -> StdResult<(), String> {
+  if !matches!(visibility, "internal" | "private") {
+    return Err("owner skill visibility must be internal or private".into());
+  }
+  validate_active_metadata(entry, name, visibility)
+}
+
+fn validate_active_metadata(entry: &Value, name: &str, visibility: &str) -> StdResult<(), String> {
   let metadata = entry
     .pointer("/frontmatter/metadata/sot")
     .and_then(Value::as_str)
     .ok_or_else(|| "skill manifest has no SOT metadata".to_owned())?;
   let record: Value = serde_json::from_str(metadata).map_err(|_| "skill SOT metadata is invalid".to_owned())?;
   if record.get("id").and_then(Value::as_str) != Some(format!("skill-{name}").as_str())
-    || record.get("visibility").and_then(Value::as_str) != Some("public")
+    || record.get("visibility").and_then(Value::as_str) != Some(visibility)
     || record.get("lifecycle").and_then(Value::as_str) != Some("active")
     || record.get("status").and_then(Value::as_str) != Some("active")
   {
-    return Err("selected skill is not an active public skill".into());
+    return Err(format!("selected skill is not an active {visibility} skill"));
   }
   Ok(())
+}
+
+fn parse_owner_skill_uri(
+  uri: &str,
+  expected_name: &str,
+  expected_visibility: &str,
+) -> StdResult<(String, String), String> {
+  let remainder = uri
+    .strip_prefix("owner-skill://")
+    .ok_or_else(|| "owner skill resource URI has an invalid scheme".to_owned())?;
+  let mut components = remainder.split('/');
+  let commit = components.next().unwrap_or_default();
+  let visibility = components.next().unwrap_or_default();
+  let name = components.next().unwrap_or_default();
+  let path_components = components.collect::<Vec<_>>();
+  if !matches!(commit.len(), 40 | 64)
+    || !commit
+      .bytes()
+      .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+    || visibility != expected_visibility
+    || !matches!(visibility, "internal" | "private")
+    || name != expected_name
+    || path_components.is_empty()
+    || path_components.len() > MAX_BUNDLE_DEPTH
+  {
+    return Err("owner skill resource URI does not match the selected bundle".into());
+  }
+  let encoded_path = path_components.join("/");
+  let decoded = path_components
+    .into_iter()
+    .map(decode_owner_uri_component)
+    .collect::<StdResult<Vec<_>, _>>()?;
+  let path = decoded.join("/");
+  if path.len() > 1_024 || encode_uri_path(&path) != encoded_path {
+    return Err("owner skill resource URI path exceeds its byte limit".into());
+  }
+  Ok((commit.to_owned(), path))
+}
+
+fn validate_owner_selection_commit(selection: &Value, uri_commit: &str) -> StdResult<(), String> {
+  let selection_commit = selection
+    .pointer("/structuredContent/snapshot_commit")
+    .and_then(Value::as_str)
+    .ok_or_else(|| "owner skill selection has no snapshot commit".to_owned())?;
+  if selection_commit != uri_commit {
+    return Err("owner skill root URI does not match its selected snapshot commit".into());
+  }
+  Ok(())
+}
+
+fn decode_owner_uri_component(component: &str) -> StdResult<String, String> {
+  let mut bytes = Vec::with_capacity(component.len());
+  let mut encoded = component.bytes();
+  while let Some(byte) = encoded.next() {
+    if byte == b'%' {
+      let high = encoded
+        .next()
+        .ok_or_else(|| "owner resource URI has an invalid escape".to_owned())?;
+      let low = encoded
+        .next()
+        .ok_or_else(|| "owner resource URI has an invalid escape".to_owned())?;
+      let high = (high as char)
+        .to_digit(16)
+        .ok_or_else(|| "owner resource URI has an invalid escape".to_owned())?;
+      let low = (low as char)
+        .to_digit(16)
+        .ok_or_else(|| "owner resource URI has an invalid escape".to_owned())?;
+      bytes.push(u8::try_from((high << 4) | low).map_err(|_| "owner resource URI escape is invalid".to_owned())?);
+    } else {
+      bytes.push(byte);
+    }
+  }
+  let decoded = from_utf8(&bytes).map_err(|_| "owner resource URI path is not valid UTF-8".to_owned())?;
+  if decoded.is_empty()
+    || decoded == "."
+    || decoded == ".."
+    || decoded.contains('/')
+    || decoded.contains('\\')
+    || decoded.chars().any(char::is_control)
+  {
+    return Err("owner skill resource URI contains an unsafe path component".into());
+  }
+  Ok(decoded.to_owned())
 }
 
 fn validate_materializer_manifest_size(manifest: &Value) -> StdResult<(), String> {
@@ -2024,6 +2257,45 @@ mod tests {
       invalid["frontmatter"]["metadata"]["sot"] = Value::String(record.to_string());
       assert!(validate_public_active_metadata(&invalid, "sample-bundle").is_err());
     }
+  }
+
+  #[test]
+  fn owner_materializer_uris_bind_visibility_and_decode_safe_paths() {
+    let commit = "a".repeat(40);
+    let uri = format!("owner-skill://{commit}/private/example-bundle/.notes/quick%20start.md");
+    assert_eq!(
+      parse_owner_skill_uri(&uri, "example-bundle", "private").expect("safe encoded owner path"),
+      (commit.clone(), ".notes/quick start.md".to_owned())
+    );
+    assert!(parse_owner_skill_uri(&uri, "example-bundle", "internal").is_err());
+    assert!(parse_owner_skill_uri(&uri.replace("%20", "%2F"), "example-bundle", "private").is_err());
+    assert!(parse_owner_skill_uri(&uri.replace("%20", "%2e0"), "example-bundle", "private").is_err());
+    assert!(parse_owner_skill_uri(&format!("{uri}?query"), "example-bundle", "private").is_err());
+    assert!(parse_owner_skill_uri(&format!("{uri}#fragment"), "example-bundle", "private").is_err());
+    let selection = json!({"structuredContent":{"snapshot_commit":commit}});
+    assert!(validate_owner_selection_commit(&selection, &"a".repeat(40)).is_ok());
+    assert!(validate_owner_selection_commit(&selection, &"b".repeat(40)).is_err());
+    assert!(
+      parse_owner_skill_uri(
+        &uri.replace("quick%20start.md", "%2E%2E%2Fsecret"),
+        "example-bundle",
+        "private"
+      )
+      .is_err()
+    );
+  }
+
+  #[test]
+  fn owner_materializer_requires_matching_active_visibility_metadata() {
+    let make_entry = |visibility: &str, lifecycle: &str| {
+      let sot = json!({
+        "id":"skill-example-bundle","visibility":visibility,"lifecycle":lifecycle,"status":"active"
+      });
+      json!({"frontmatter":{"metadata":{"sot":serde_json::to_string(&sot).expect("encode SOT metadata")}}})
+    };
+    assert!(validate_owner_active_metadata(&make_entry("private", "active"), "example-bundle", "private").is_ok());
+    assert!(validate_owner_active_metadata(&make_entry("internal", "active"), "example-bundle", "private").is_err());
+    assert!(validate_owner_active_metadata(&make_entry("private", "draft"), "example-bundle", "private").is_err());
   }
 
   #[test]
