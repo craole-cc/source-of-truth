@@ -28,7 +28,7 @@ def reexport(source, name, target_id, is_glob=False):
     }
 
 
-def document(contextual=True, forward=True, direct_root_export=False, leaf_import=True, alias=None):
+def document(contextual=True, forward=True, direct_root_export=False, leaf_import=True, alias=None, leaf_import_source="crate::__internal::prelude"):
     index = {
         "0": public_module("example", [1, 2, 3]),
         "1": public_module("prelude", [4]),
@@ -52,7 +52,7 @@ def document(contextual=True, forward=True, direct_root_export=False, leaf_impor
             "crate_id": 0,
             "visibility": "inherited",
             "span": {"filename": "src/ports.rs", "begin": [1, 1]},
-            "inner": {"use": {"source": "crate::__internal::prelude", "name": "prelude", "id": 14, "is_glob": True}},
+            "inner": {"use": {"source": leaf_import_source, "name": "prelude", "id": 14, "is_glob": True}},
         }
     root_items = [1, 2, 10, 11, 12]
     if forward:
@@ -106,6 +106,25 @@ class PublicPreludeTest(unittest.TestCase):
             CHECKER.check_leaf_imports(document(leaf_import=False), {"src/ports.rs": "private import cycle"}),
             [],
         )
+
+    def test_rejects_unrelated_module_with_internal_prelude_suffix(self):
+        errors = CHECKER.check_leaf_imports(document(leaf_import_source="dependency::__internal::prelude"))
+        self.assertTrue(any("no crate-root prelude glob import" in error for error in errors))
+
+    def test_accepts_parent_module_internal_prelude(self):
+        self.assertEqual(CHECKER.check_leaf_imports(document(leaf_import_source="super::__internal::prelude")), [])
+
+    def test_accepts_crate_prelude_inside_first_grouped_import(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ports.rs"
+            path.write_text("use {\n  super::ports::Item,\n  crate::__internal::prelude::*,\n};\n")
+            self.assertTrue(CHECKER.first_grouped_use_contains(path, 3))
+
+    def test_rejects_crate_prelude_after_an_earlier_import_statement(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ports.rs"
+            path.write_text("use super::ports::Item;\nuse crate::__internal::prelude::*;\n")
+            self.assertFalse(CHECKER.first_grouped_use_contains(path, 2))
 
 
 if __name__ == "__main__":

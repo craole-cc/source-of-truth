@@ -18,6 +18,27 @@ EOF
 rustdoc --edition 2024 --crate-name export_smoke -Z unstable-options --output-format json \
   --document-private-items -o "${scratch}" "${scratch}/lib.rs"
 python3 "${repo}/build/check-error-exports.py" "${scratch}/export_smoke.json"
+# Public children of a private parent are not externally visible exports.
+cat >"${scratch}/lib.rs" <<'EOF'
+mod error;
+EOF
+cat >"${scratch}/error.rs" <<'EOF'
+pub struct Error;
+pub struct Report;
+pub struct Result;
+pub fn internal_helper() {}
+EOF
+rustdoc --edition 2024 --crate-name export_smoke -Z unstable-options --output-format json \
+  --document-private-items -o "${scratch}" "${scratch}/lib.rs"
+if python3 "${repo}/build/check-error-exports.py" "${scratch}/export_smoke.json" 2>"${scratch}/error"; then
+  printf '%s\n' 'Expected the private error module to fail the public export check' >&2
+  exit 1
+fi
+rg -F 'crate-root error module is not publicly visible' "${scratch}/error" >/dev/null
+if rg -F 'internal_helper' "${scratch}/error" >/dev/null; then
+  printf '%s\n' 'A public child of a private module was reported as an external export' >&2
+  exit 1
+fi
 # A second public item in the error module is rejected by the same real output format.
 cat >"${scratch}/lib.rs" <<'EOF'
 pub mod error {

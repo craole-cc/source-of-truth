@@ -227,17 +227,18 @@ The latest continuation point is in the [2026-12-07 Phase 5 handoff](documentati
       ID failed in the second trial; search followed by reading the returned path worked. Pi and isolated Claude
       selected the same scoped synthetic Rust rule and read its pinned source through the real public broker.
 - [ ] Broker area filter, so agents can list and fetch `rules` and `skills` by type, scope, and name. Scoped rules and
-      public standalone skill selection and pinned reads have live broker tests. The owner-vault selector still supports
-      public skills only; internal and private skill selection and exact reads need implementation and public-scope
-      tests.
+      public standalone skill selection and pinned reads have live broker tests. The owner broker now selects active
+      internal and private standalone skills and supports pinned exact reads; synthetic tests cover stale pins and
+      public-scope rejection. Live owner-vault verification remains open.
 - [ ] **Token budget** for rules delivery: a size cap for the always-on core, summary-first delivery with full text on
       demand, and stable, versioned blocks served byte for byte so prompt caching hits. Basic Memory normalized YAML in
       the isolated delivery test. A live broker test covers scoped summaries and exact-source reads. `.check` limits
       always-on source to 2,048 bytes and 512 `o200k_base` tokens using a pinned offline vocabulary; the Rust core is
       217 tokens. This does not include prompt framing or prove provider cache hits; verify caching separately.
 - [ ] **Enforce mechanically** wherever possible (rustfmt, clippy, the validator, a check that fails when `lib.rs`
-      contains function bodies or a crate lacks `error.rs`). Opt-in rustdoc checks cover these library shapes and
-      prelude exports for the selected configuration; review binary `main` bodies and remaining unchecked rules.
+      contains function bodies or a crate lacks `error.rs`). A workspace rustdoc driver checks library shapes and
+      prelude exports for the selected configuration; existing findings, binary `main` bodies, and remaining unchecked
+      rules need review.
 - [x] Supply Rust and the owner's `.dots` Nix and shell rule sets in the sample vault for a fresh clone. The ninth Rust
       trial and the isolated `.dots` guide delivery test used fresh clones; see `documentation/baseline.md` and
       `tests/select_rules.py`.
@@ -261,17 +262,18 @@ The latest continuation point is in the [2026-12-07 Phase 5 handoff](documentati
       The owner approved the public commit-message and shell-utility skills without companions on 2026-12-06; see
       `library/public/skills/` and `documentation/phase5-work.md`.
 - [ ] Serve skills through the broker with the same scopes as memory. The dedicated public broker is available through
-      an opt-in CLI and has synthetic host coverage; owner-vault selection remains restricted to public skills.
+      an opt-in CLI and has synthetic host coverage; owner-vault internal and private standalone selection and pinned
+      reads have synthetic tests. Live owner verification and bundle scope remain open.
 - [ ] **Secrets rule:** skills name secrets, never hold them. The broker and local materializer serve public skill
       source only; they do not resolve or inject secrets. [Skill Access And Secret Handoff](documentation/skills.md)
       records this boundary and the requirements for a future runtime; provider integration remains unimplemented.
 - [x] **Identity and access, designed now:** each agent has an identity and one of read-only, propose-only, or trusted,
       per visibility level. The owner accepted the design baseline in `documentation/skills.md` on 2026-12-06;
       authority, credential and deployment choices and implementation remain in Phases 8-12.
-- [ ] **Skill lifecycle:** versioning, deprecation, and a way to test a skill before agents rely on it. A proposed
-      review and revision process is in `documentation/skills.md`; selector tests cover inactive states and versions.
-      The approved commit-message skill passed one local-model fixture; the approved shell-utility skill failed its
-      synthetic behavior checks. Owner acceptance of the lifecycle process and broader behavior evidence remain open.
+- [ ] **Skill lifecycle:** versioning, deprecation, and a way to test a skill before agents rely on it. The owner
+      accepted the review and revision process in `documentation/skills.md` on 2026-12-10; selector tests cover inactive
+      states and versions. The approved commit-message skill passed one local-model fixture; the approved shell-utility
+      skill failed its synthetic behavior checks. Broader behavior evidence remains open.
 - [ ] **Skill bundles:** the proposed layout, snapshot-pinned broker API, and local one-bundle CLI materializer are in
       [Skill Bundle Delivery Proposal](documentation/skill-bundles.md). Synthetic validator, broker, and filesystem
       tests exist. Pi and Claude read a broker-materialized synthetic sidecar through correlated read-tool calls in

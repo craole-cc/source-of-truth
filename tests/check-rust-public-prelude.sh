@@ -28,7 +28,10 @@ pub use ports::parse_port;
 pub use prelude::*;
 EOF
 cat >"${scratch}/src/ports.rs" <<'EOF'
-use crate::__internal::prelude::*;
+use {
+    std::fmt::Debug,
+    crate::__internal::prelude::*,
+};
 
 pub fn parse_port(input: String) -> String {
     input

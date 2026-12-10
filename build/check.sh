@@ -8,6 +8,7 @@ set -eu
 cd "${PRJ_ROOT}"
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
+python3 "${PRJ_SCRIPTS}/check-rust-api.py"
 nix fmt -- --fail-on-change
 "${PRJ_SCRIPTS}/validate-vault.sh"
 "${PRJ_SCRIPTS}/check-rules-budget.sh"

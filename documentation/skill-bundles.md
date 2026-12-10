@@ -40,11 +40,11 @@ what the skill does and when to use it. Keep top-level frontmatter to fields def
 Source of Truth record (`id`, `type`, `title`, dates, authorship, visibility, lifecycle, tags, `version`, `status`,
 `tools`, `agents`, `secrets`, and optional `companion`) in the standard `metadata` string map under one namespaced key,
 proposed here as `sot`. Encode that value as deterministic JSON, then validate its fields against the Source of Truth
-schema. This requires a schema and validator change; the current schema expects these fields at the top level and does
-not accept this bundle layout. The standard metadata map accepts string values only, so the JSON encoding is part of the
-proposal. Strict Agent Skills consumers may reject arbitrary top-level Source of Truth fields; do not claim conformance
-until the generated or stored file passes the standard validator and real host tests. Do not copy the Source of Truth
-`tools` list into Agent Skills `allowed-tools`.
+schema. The bundle validator accepts the documented `metadata.sot` encoding; see
+[Schema](schema.md) for the supported fields and validation limits. The standard metadata map accepts string values
+only, so the JSON encoding is part of the delivery contract. Do not claim conformance with a particular Agent Skills
+consumer until the generated or stored file passes that consumer's validation and host tests. Do not copy the Source of
+Truth `tools` list into Agent Skills `allowed-tools`.
 
 Legacy standalone entries keep their current fields. The broker builds a deterministic portable `SKILL.md` view from
 them, deriving Agent Skills `name` from the existing stable `id`, projecting only Agent Skills top-level fields, and

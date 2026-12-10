@@ -25,6 +25,31 @@ nix develop -c python3 build/check-error-exports.py target/doc/<crate_name>.json
 ```
 
 Replace `<package>` with the Cargo package name and `<crate_name>` with its library crate name, using underscores in
-place of hyphens. If `CARGO_TARGET_DIR` is set, use that directory's `doc/` instead. These checks are opt-in for an
-individual crate and do not inspect cfg-disabled code. The error-export check verifies names only; the error rule's
-types, source preservation, and diagnostics still require tests and review.
+place of hyphens. If `CARGO_TARGET_DIR` is set, use that directory's `doc/` instead. These commands are useful when
+checking one crate directly; the workspace driver below runs the same checks for every library target. They do not
+inspect cfg-disabled code. The error-export check verifies names only; the error rule's types, source preservation,
+and diagnostics still require tests and review.
+
+Run `python3 build/check-rust-api.py` from the declared Nix development environment to check every workspace library
+target, including `rlib`, `dylib`, `cdylib`, `staticlib`, and procedural-macro outputs. The driver discovers workspace
+members and crate types from Cargo metadata, generates private-item rustdoc JSON with the pinned toolchain, and applies
+the entry-point, error-export, and public-prelude checkers. It removes stale JSON before generation, honors Cargo's
+reported target directory, and fails if generation, artifact discovery, or any checker fails. `build/check.sh` runs
+this driver as part of the project check, and
+`tests/check-rust-api.sh` covers its target selection and command construction without building or testing the
+workspace.
+
+The driver has no per-crate skip list and does not convert checker findings into exceptions. Findings require review
+against each target's actual API constraints before they are treated as rule violations. The checkers identify
+procedural-macro targets from their root macro items: the entry-point check permits those required root definitions,
+the error-export check does not count public children of a private error module as external exports, and the
+public-prelude check reviews crate-root and ancestor-local internal imports without requiring an ordinary public
+module prelude. For proc-macro roots it also checks direct private imports in `lib.rs`, while allowing the internal
+prelude glob. A grouped `use { ... }` statement counts as the first import when it includes the prelude glob, in
+keeping with the pinned formatter's grouped-import layout. These target-aware rules are covered by
+`tests/check-rust-proc-macro.sh`; they do not suppress unrelated root logic or other findings. An internal-prelude
+path must be rooted at the crate, current module, or an ancestor module; a dependency path with the same suffix does
+not satisfy the import check.
+The driver does not check binary targets, compile cfg-disabled code, or establish semantic behavior that rustdoc JSON
+cannot expose. It also does not replace the prescribed review of error sources, public API types, test-target
+preludes, or qualified imports that the path checker cannot detect.

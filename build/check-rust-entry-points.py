@@ -4,8 +4,10 @@
 `lib.rs`, `main.rs`, and `mod.rs` are wiring files. They may contain module
 declarations, imports/re-exports, and macro invocations that install generated
 modules. `main.rs` may additionally define the program's `main` function,
-which is the binary orchestration boundary. This checks item kinds and spans;
-it cannot determine whether a `main` body contains too much application logic.
+which is the binary orchestration boundary. Procedural-macro functions in
+`lib.rs` are also allowed because Rust requires them at the crate root. This
+checks item kinds and spans; it cannot determine whether a `main` body
+contains too much application logic.
 The result covers only the cfg set selected by rustdoc; conditionally compiled
 items removed by that configuration are absent from rustdoc JSON.
 """
@@ -16,6 +18,7 @@ from pathlib import Path
 
 
 ENTRYPOINT_FILES = {"lib.rs", "main.rs", "mod.rs"}
+PROC_MACRO_KINDS = {"proc_macro", "proc_macro_attribute", "proc_macro_derive"}
 IMPLEMENTATION_KINDS = {
     "constant",
     "enum",
@@ -45,6 +48,11 @@ def check(path: Path) -> list[str]:
         if index[str(item_id)].get("name") == "main"
         and "function" in index[str(item_id)].get("inner", {})
     }
+    root_proc_macro_ids = {
+        str(item_id)
+        for item_id in root.get("inner", {}).get("module", {}).get("items", [])
+        if PROC_MACRO_KINDS.intersection(index[str(item_id)].get("inner", {}))
+    }
     problems: list[str] = []
 
     entrypoint_items: dict[str, list[tuple[str, dict]]] = {}
@@ -71,6 +79,11 @@ def check(path: Path) -> list[str]:
                 and name == "main"
                 and item_id in root_main_ids
             ):
+                continue
+            # Rust procedural macros must be defined at the crate root. Their
+            # root-level macro functions are the API wiring required by Rust,
+            # not application logic that can move to a child module.
+            if basename == "lib.rs" and item_id in root_proc_macro_ids:
                 continue
             span = record.get("span") or {}
             line = (span.get("begin") or [None])[0]
