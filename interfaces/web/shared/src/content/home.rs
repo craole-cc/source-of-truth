@@ -1,8 +1,8 @@
 #[sot_macros::prelude(prefix = "home")]
 pub mod home {
-  use super::app;
+  use crate::__internal::prelude::*;
 
-  pub const TITLE: &str = app::TITLE;
+  pub const TITLE: &str = app_content::TITLE;
   pub const LABEL: &str = "Home";
   pub const ROUTE: &str = "/";
   pub const STYLESHEET: &str = include_str!(concat!(env!("SOT_STYLES_DIR"), "home.css"));
