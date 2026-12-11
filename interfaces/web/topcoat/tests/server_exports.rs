@@ -29,6 +29,7 @@ async fn public_site_serves_developer_pages_and_pdf() {
     tower::ServiceExt,
   };
   for (path, content_type, marker) in [
+    ("/", "text/html", "Give your work a memory."),
     ("/docs", "text/html", "Developer guide"),
     ("/presentation", "text/html", "Source of Truth"),
     ("/presentation.pdf", "application/pdf", "%PDF-"),

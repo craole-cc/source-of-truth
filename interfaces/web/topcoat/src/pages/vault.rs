@@ -1511,7 +1511,7 @@ mod tests {
   #[tokio::test]
   async fn local_router_serves_developer_pages() {
     let vault = Arc::new(MockVault::new(VaultSetupStatus::NotConfigured));
-    for (path, marker) in [("/docs", "Developer guide"), ("/presentation", "Source of Truth")] {
+    for (path, marker) in [("/", "Vault Search"), ("/docs", "Developer guide"), ("/presentation", "Source of Truth")] {
       let router = local_router(Arc::new(Mutex::new(None)), vault.clone());
       let response = request(router, "GET", path, "").await;
       assert_eq!(response.status(), StatusCode::OK);

@@ -56,80 +56,64 @@ async fn render(notes_url: Option<String>, private_session: bool) -> Response {
                 <span class="brand-mark" aria-hidden="true">"✳"</span>
                 <span>(BRAND)</span>
             </a>
-            <span class="header-note">(HEADER_NOTE)</span>
-            <nav aria-label="Site navigation">
-                <a class="header-link" href="/docs">"Docs"</a>
-                <a class="header-link ml-3" href="/presentation">"Presentation"</a>
+            <nav class="site-nav" aria-label="Site navigation">
+                for (url, label) in home_content::HOME_NAV { <a href=(url)>(label)</a> }
             </nav>
         </header>
         <main>
             <section class="hero">
                 <div class="hero-copy">
-                    <p class="eyebrow">
-                        <span class="dot"></span>
-                        (EYEBROW)
-                    </p>
-                    <h1>(HEADLINE)</h1>
-                    <p class="intro">(INTRO)</p>
-                    <a class="button" href="#idea">(ACTION)</a>
-                    if notes_url.is_some() {
-                        <a class="button ml-3" href="/notes">(NOTES_LINK)</a>
-                    }
-                    if private_session {
-                        <a class="button ml-3" href=(vault_search_content::ROUTE)>
-                            (vault_search_content::TITLE)
-                        </a>
-                    }
-                    <p class="hero-caption">(HERO_CAPTION)</p>
-                </div>
-                <div class="artwork" aria-hidden="true">
-                    <div class="orbit orbit-one"></div>
-                    <div class="orbit orbit-two"></div>
-                    <div class="paper paper-back"><span>(CONTEXT)</span></div>
-                    <div class="paper paper-front">
-                        <span class="paper-label">(PAPER_LABEL)</span>
-                        <div class="paper-symbol">"✳"</div>
-                        <span class="paper-heading">(PAPER_TITLE)</span>
-                        <span class="paper-line"></span>
-                        <span class="paper-line short"></span>
-                        <span class="paper-footer">(PAPER_FOOTER)</span>
+                    <p class="eyebrow">(home_content::HOME_EYEBROW)</p>
+                    <h1>(home_content::HOME_HEADLINE)</h1>
+                    <p class="hero-lead">(home_content::HOME_INTRO)</p>
+                    <div class="hero-actions">
+                        <a class="button" href="/docs">"Explore the docs"</a>
+                        <a class="button-secondary" href="#how-it-works">"See how it works"</a>
+                        if notes_url.is_some() {
+                            <a class="button-secondary" href="/notes">(NOTES_LINK)</a>
+                        }
+                        if private_session {
+                            <a class="button-secondary private-action" href=(vault_search_content::ROUTE)>(vault_search_content::TITLE)</a>
+                        }
                     </div>
-                    <span class="art-caption">(ART_CAPTION)</span>
+                </div>
+                <aside class="hero-aside" aria-label="Source of Truth architecture">
+                    <p class="eyebrow">(home_content::HOME_ARCHITECTURE_LABEL)</p>
+                    <div class="architecture">
+                        for (title, description) in home_content::HOME_ARCHITECTURE {
+                            <div class="flow-step"><strong>(title)</strong><span>(description)</span></div>
+                        }
+                    </div>
+                    <p>(home_content::HOME_ARCHITECTURE_NOTE)</p>
+                </aside>
+            </section>
+            <section class="page-section" id="why-source-of-truth">
+                <div class="section-heading"><p class="eyebrow">(home_content::HOME_SECTIONS[0].0)</p><h2>(home_content::HOME_SECTIONS[0].1)</h2><p>(home_content::HOME_SECTIONS[0].2)</p></div>
+                <div class="feature-grid">
+                    for (number, title, description) in home_content::HOME_FEATURES {
+                        <article class="feature"><span class="eyebrow">(number)</span><h3>(title)</h3><p>(description)</p></article>
+                    }
                 </div>
             </section>
-            <section class="note">
-                <span class="note-icon" aria-hidden="true">"✳"</span>
-                <div>
-                    <h2>(NOTE_TITLE)</h2>
-                    <p>(NOTE)</p>
+            <section class="page-section" id="how-it-works">
+                <div class="section-heading"><p class="eyebrow">(home_content::HOME_SECTIONS[1].0)</p><h2>(home_content::HOME_SECTIONS[1].1)</h2><p>(home_content::HOME_SECTIONS[1].2)</p></div>
+                <div class="workflow">
+                    for (number, title, description) in home_content::HOME_STEPS {
+                        <article class="workflow-item"><span class="eyebrow">(number)</span><div><h3>(title)</h3><p>(description)</p></div></article>
+                    }
                 </div>
-                <span class="note-tag">(NOTE_TAG)</span>
+                <div class="boundary"><h3>"Access is a deliberate choice."</h3><p>(home_content::HOME_BOUNDARY)</p></div>
             </section>
-            <section id="idea" class="idea">
-                <div class="section-intro">
-                    <p class="eyebrow">(SECTION_LABEL)</p>
-                    <h2>(SECTION_TITLE)</h2>
-                    <p>(SECTION_BODY)</p>
-                </div>
-                <div class="principles">
-                    for (number, title, description) in PRINCIPLES {
-                        <article>
-                            <span class="number">(number)</span>
-                            <h3>(title)</h3>
-                            <p>(description)</p>
-                        </article>
+            <section class="page-section" id="resources">
+                <div class="section-heading"><p class="eyebrow">(home_content::HOME_SECTIONS[2].0)</p><h2>(home_content::HOME_SECTIONS[2].1)</h2><p>(home_content::HOME_STATUS)</p></div>
+                <div class="resource-grid">
+                    for (url, label, title, description, action) in home_content::HOME_RESOURCES {
+                        <a class="resource" href=(url)><span class="eyebrow">(label)</span><h3>(title)</h3><p>(description)</p><span>(action)</span></a>
                     }
                 </div>
             </section>
         </main>
-        <footer>
-            <div class="footer-brand">
-                <span class="brand-mark" aria-hidden="true">"✳"</span>
-                <span>(BRAND)</span>
-            </div>
-            <p class="footer-copy">(FOOTER)</p>
-            <span class="status">(STATUS)</span>
-        </footer>
+        <footer class="site-footer"><a class="brand" href="/">(BRAND)</a><p>"Knowledge that stays useful."</p><a href="https://github.com/craole-cc/source-of-truth">"View the repository ↗"</a></footer>
     },
   );
   match document.single().await {
