@@ -53,7 +53,7 @@ async fn render(notes_available: bool, private_session: bool) -> Response {
     "antialiased",
     view! {
         <a class="skip-link" href="#main-content">"Skip to content"</a>
-        (home_header(cx, notes_available))
+        (home_header(cx, notes_available, private_session))
         <main id="main-content">
             (home_hero(cx, notes_available, private_session))
             (home_model_section(cx))
@@ -76,21 +76,51 @@ async fn render(notes_available: bool, private_session: bool) -> Response {
   }
 }
 
-fn home_header(cx: &Cx, notes_available: bool) -> Child<'_> {
+fn home_header(cx: &Cx, notes_available: bool, private_session: bool) -> Child<'_> {
   Child::new(view! {
     <header class="site-header">
         <a class="brand" href="/" aria-label=(LABEL)>
             <span class="brand-mark" aria-hidden="true">"✳"</span>
             <span>(BRAND)</span>
         </a>
-        <nav class="site-nav" aria-label="Site navigation">
+        <nav class="site-nav site-nav-desktop" aria-label="Site navigation">
             for (url, label) in home_content::HOME_NAV {
                 <a href=(url)>(label)</a>
             }
             if notes_available {
                 <a class="site-nav-private" href="/notes">(home_content::NOTES_LINK)</a>
             }
+            if private_session {
+                <a class="site-nav-private" href=(vault_search_content::ROUTE)>
+                    (vault_search_content::TITLE)
+                </a>
+            }
         </nav>
+        <details class="site-menu">
+            <summary aria-label="Open site navigation">
+                <span class="site-menu-label">"Menu"</span>
+                <span class="site-menu-icon" aria-hidden="true">
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                </span>
+            </summary>
+            <nav class="site-nav site-nav-mobile" aria-label="Site navigation">
+                for (url, label) in home_content::HOME_NAV {
+                    <a href=(url)>(label)</a>
+                }
+                if notes_available {
+                    <a class="site-nav-private" href="/notes">
+                        (home_content::NOTES_LINK)
+                    </a>
+                }
+                if private_session {
+                    <a class="site-nav-private" href=(vault_search_content::ROUTE)>
+                        (vault_search_content::TITLE)
+                    </a>
+                }
+            </nav>
+        </details>
     </header>
 })
 }
@@ -339,7 +369,6 @@ fn home_status_section(cx: &Cx) -> Child<'_> {
                 </article>
             }
         </div>
-        <p class="status-detail reveal">(home_content::HOME_STATUS)</p>
     </section>
 })
 }

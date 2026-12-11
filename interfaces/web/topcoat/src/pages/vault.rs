@@ -1392,6 +1392,18 @@ mod tests {
     String::from_utf8(bytes.to_vec()).expect("HTML body")
   }
 
+  fn site_nav<'a>(html: &'a str, variant: &str) -> &'a str {
+    let marker = format!("<nav class=\"site-nav {variant}\"");
+    let start = html
+      .find(&marker)
+      .unwrap_or_else(|| panic!("missing {variant} navigation"));
+    let offset = html[start..]
+      .find("</nav>")
+      .unwrap_or_else(|| panic!("unterminated {variant} navigation"));
+    let end = start + offset + "</nav>".len();
+    &html[start..end]
+  }
+
   async fn request(app: Router, method: &str, uri: &str, body: &str) -> Response {
     app
       .oneshot(
@@ -1515,8 +1527,12 @@ mod tests {
     let response = request(router, "GET", "/", "").await;
     assert_eq!(response.status(), StatusCode::OK);
     let html = body_text(response).await;
-    assert!(html.contains("href=\"/vault\""));
-    assert!(!html.contains("href=\"/notes\""));
+    assert!(html.contains("<details class=\"site-menu\">"));
+    for variant in ["site-nav-desktop", "site-nav-mobile"] {
+      let nav = site_nav(&html, variant);
+      assert!(nav.contains("href=\"/vault\""), "{variant}");
+      assert!(!nav.contains("href=\"/notes\""), "{variant}");
+    }
 
     let router = local_router(
       Arc::new(Mutex::new(Some("https://notes.example.test".into()))),
@@ -1525,8 +1541,11 @@ mod tests {
     let response = request(router, "GET", "/", "").await;
     assert_eq!(response.status(), StatusCode::OK);
     let html = body_text(response).await;
-    assert!(html.contains("href=\"/vault\""));
-    assert!(html.contains("href=\"/notes\""));
+    for variant in ["site-nav-desktop", "site-nav-mobile"] {
+      let nav = site_nav(&html, variant);
+      assert!(nav.contains("href=\"/vault\""), "{variant}");
+      assert!(nav.contains("href=\"/notes\""), "{variant}");
+    }
 
     for (path, marker) in [("/docs", "Developer guide"), ("/presentation", "Source of Truth")] {
       let router = local_router(Arc::new(Mutex::new(None)), vault.clone());

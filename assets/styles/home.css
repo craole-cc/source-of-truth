@@ -109,6 +109,10 @@ a:focus-visible {
 	min-width: 0;
 }
 
+.site-menu {
+	display: none;
+}
+
 .site-nav a {
 	display: inline-flex;
 	color: #52635f;
@@ -1420,5 +1424,389 @@ a:focus-visible {
 		animation: none !important;
 		scroll-behavior: auto !important;
 		transition: none !important;
+	}
+}
+
+/* Keep the small-screen experience useful without shrinking the desktop page. */
+@media (min-width: 761px) {
+	.site-nav-desktop {
+		display: flex;
+	}
+}
+
+@media (max-width: 760px) {
+	.site-header {
+		position: sticky;
+		top: 0;
+		min-height: 64px;
+		flex-wrap: nowrap;
+		gap: 0.5rem;
+		padding-block: 0.45rem;
+		background: rgb(245 244 238 / 96%);
+		box-shadow: 0 4px 18px rgb(16 42 40 / 7%);
+	}
+
+	.site-menu {
+		position: relative;
+		display: block;
+		flex: 0 0 auto;
+	}
+
+	.site-nav-desktop {
+		display: none;
+	}
+
+	.site-menu > summary {
+		display: inline-flex;
+		min-width: 48px;
+		min-height: 48px;
+		align-items: center;
+		justify-content: center;
+		gap: 0.55rem;
+		padding: 0.55rem 0.7rem;
+		border: 1px solid #aabbb0;
+		border-radius: 7px;
+		background: var(--home-paper);
+		color: var(--home-ink);
+		cursor: pointer;
+		font-size: 0.83rem;
+		font-weight: 700;
+		list-style: none;
+	}
+
+	.site-menu > summary::-webkit-details-marker {
+		display: none;
+	}
+
+	.site-menu > summary:focus-visible {
+		outline: 3px solid #beea76;
+		outline-offset: 3px;
+	}
+
+	.site-menu-icon {
+		display: grid;
+		width: 1.05rem;
+		gap: 3px;
+	}
+
+	.site-menu-icon span {
+		display: block;
+		height: 2px;
+		border-radius: 2px;
+		background: currentColor;
+	}
+
+	.site-menu[open] .site-menu-icon span:nth-child(2) {
+		width: 70%;
+	}
+
+	.site-nav {
+		position: absolute;
+		top: calc(100% + 0.65rem);
+		right: 0;
+		display: none;
+		width: min(21rem, calc(100vw - 2 * var(--home-gutter)));
+		align-items: stretch;
+		flex-direction: column;
+		gap: 0.15rem;
+		padding: 0.55rem;
+		border: 1px solid #cbd6cc;
+		border-radius: 10px;
+		background: var(--home-paper);
+		box-shadow: 0 1rem 2.5rem rgb(16 42 40 / 16%);
+	}
+
+	.site-menu[open] .site-nav {
+		display: flex;
+	}
+
+	.site-nav a {
+		min-height: 48px;
+		align-items: center;
+		padding: 0.6rem 0.8rem;
+		border-radius: 6px;
+		color: var(--home-ink);
+		font-size: 0.9rem;
+	}
+
+	.site-nav a:hover,
+	.site-nav a:focus-visible {
+		background: var(--home-teal-soft);
+		color: var(--home-teal-dark);
+	}
+
+	.brand {
+		gap: 0.55rem;
+		font-size: 0.92rem;
+	}
+
+	.brand-mark {
+		width: 2rem;
+		height: 2rem;
+	}
+
+	.hero {
+		gap: 1.65rem;
+		padding: 3.2rem var(--home-gutter) 3.6rem;
+	}
+
+	.hero h1 {
+		max-width: 12ch;
+		margin: 1rem 0 1.1rem;
+		font-size: clamp(2.75rem, 10.8vw, 4.1rem);
+		line-height: 1.02;
+	}
+
+	.hero-lead {
+		max-width: 38rem;
+		font-size: clamp(1rem, 4.2vw, 1.12rem);
+		line-height: 1.65;
+	}
+
+	.hero-actions {
+		max-width: 31rem;
+		gap: 0.65rem;
+		margin-top: 1.4rem;
+	}
+
+	.hero-actions .button,
+	.hero-actions .button-secondary {
+		min-height: 3.35rem;
+		font-size: 0.92rem;
+	}
+
+	.hero-footnote {
+		margin-top: 1.2rem;
+		font-size: 0.76rem;
+		line-height: 1.6;
+	}
+
+	.hero-aside {
+		min-height: 0;
+		gap: 0.85rem;
+		padding: 1rem;
+		border-radius: 14px;
+	}
+
+	.architecture-heading {
+		gap: 0.65rem;
+	}
+
+	.architecture-heading > div > span {
+		font-size: 0.9rem;
+	}
+
+	.architecture-mark {
+		width: 2.45rem;
+		height: 2.45rem;
+	}
+
+	.architecture {
+		gap: 0.45rem;
+		padding: 0.55rem;
+	}
+
+	.flow-step {
+		min-height: 0;
+		grid-template-columns: 1.7rem minmax(0, 1fr);
+		align-content: center;
+		gap: 0.1rem 0.6rem;
+		padding: 0.65rem 0.7rem;
+	}
+
+	.flow-index {
+		grid-row: span 2;
+		align-self: center;
+		font-size: 0.75rem;
+	}
+
+	.flow-step strong {
+		font-size: 0.91rem;
+	}
+
+	.flow-step > span:last-child {
+		font-size: 0.82rem;
+		line-height: 1.4;
+	}
+
+	.architecture-note {
+		font-size: 0.83rem;
+		line-height: 1.5;
+	}
+
+	.decorative-code {
+		font-size: 0.7rem;
+	}
+
+	.page-section {
+		padding-block: 2.75rem;
+	}
+
+	.section-heading {
+		margin-bottom: 1.3rem;
+	}
+
+	.section-heading h2 {
+		font-size: clamp(2.35rem, 9.5vw, 3.5rem);
+		line-height: 1.03;
+	}
+
+	.section-heading > p:last-child {
+		font-size: 0.97rem;
+		line-height: 1.65;
+	}
+
+	.feature-grid,
+	.delivery-grid,
+	.privacy-grid,
+	.resource-grid {
+		gap: 0.75rem;
+	}
+
+	.feature,
+	.delivery-card,
+	.privacy-card,
+	.resource {
+		min-height: 0;
+		padding: 1.1rem;
+	}
+
+	.feature p,
+	.delivery-card p,
+	.privacy-card > p:not(.eyebrow),
+	.resource > p,
+	.data-stage p:not(.eyebrow),
+	.workflow-item p,
+	.boundary p,
+	.feature h3,
+	.delivery-card h3,
+	.privacy-card h3,
+	.resource h3,
+	.data-stage h3,
+	.workflow-item h3 {
+		font-size: 1.15rem;
+		line-height: 1.3;
+	}
+
+	.workflow-list {
+		gap: 1.3rem;
+	}
+
+	.workflow-item {
+		padding-bottom: 0.15rem;
+	}
+
+	.data-stage {
+		padding: 1.15rem;
+	}
+
+	.privacy-card {
+		gap: 0.7rem;
+	}
+
+	.privacy-card a {
+		min-height: 44px;
+		align-self: flex-start;
+		padding-block: 0.55rem;
+	}
+
+	.boundary {
+		gap: 0.65rem;
+		margin-top: 1.2rem;
+		padding: 1.1rem;
+	}
+
+	.start-callout {
+		margin-top: 2rem;
+		padding: 1.2rem;
+	}
+
+	.site-footer {
+		gap: 0.65rem;
+		padding-block: 1.25rem;
+	}
+}
+
+@media (max-width: 360px) {
+	.site-header {
+		--home-gutter: 1rem;
+	}
+
+	.site-menu > summary {
+		padding-inline: 0.6rem;
+	}
+
+	.hero {
+		padding-top: 2.8rem;
+	}
+
+	.hero h1 {
+		font-size: clamp(2.65rem, 11vw, 3.2rem);
+	}
+
+	.hero-aside {
+		padding: 0.75rem;
+	}
+
+	.flow-step > span:last-child {
+		font-size: 0.78rem;
+	}
+}
+
+@media (max-width: 1020px) {
+	.data-stage p:not(.eyebrow),
+	.privacy-card > p:not(.eyebrow) {
+		font-size: 1rem;
+		line-height: 1.6;
+	}
+}
+
+@media (max-height: 540px) and (orientation: landscape) and (max-width: 900px) {
+	.site-header {
+		min-height: 58px;
+	}
+
+	.hero {
+		grid-template-columns: minmax(0, 1.1fr) minmax(260px, 0.9fr);
+		gap: 1.4rem;
+		padding-block: 1.8rem 2.6rem;
+	}
+
+	.hero h1 {
+		max-width: 18ch;
+		font-size: clamp(2.45rem, 7.5vh, 3.2rem);
+	}
+
+	.hero-aside {
+		min-height: 0;
+	}
+
+	.architecture {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.flow-step {
+		min-height: 0;
+		grid-template-columns: 1.7rem minmax(0, 1fr);
+		align-content: center;
+		gap: 0.1rem 0.6rem;
+		padding: 0.6rem 0.7rem;
+	}
+
+	.flow-index {
+		grid-row: span 2;
+		align-self: center;
+	}
+
+	.flow-step > span:last-child {
+		font-size: 0.9rem;
+	}
+
+	.architecture-heading .eyebrow {
+		font-size: 0.78rem;
+	}
+
+	.data-stage {
+		min-height: 0;
 	}
 }

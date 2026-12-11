@@ -1,5 +1,17 @@
 use sot_web_topcoat as web;
 
+fn site_nav<'a>(html: &'a str, variant: &str) -> &'a str {
+  let marker = format!("<nav class=\"site-nav {variant}\"");
+  let start = html
+    .find(&marker)
+    .unwrap_or_else(|| panic!("missing {variant} navigation"));
+  let offset = html[start..]
+    .find("</nav>")
+    .unwrap_or_else(|| panic!("unterminated {variant} navigation"));
+  let end = start + offset + "</nav>".len();
+  &html[start..end]
+}
+
 #[test]
 fn server_exports_are_available_at_the_crate_root() {
   let _: fn(Option<String>) -> axum::Router = web::server::router;
@@ -76,7 +88,14 @@ async fn public_homepage_links_to_public_resources_without_private_search() {
   let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await.unwrap().to_vec()).unwrap();
 
   assert!(html.contains("<main"));
-  assert!(html.contains("href=\"/docs\""));
-  assert!(html.contains("href=\"/presentation.pdf\""));
+  assert!(html.contains("<details class=\"site-menu\">"));
+  assert!(html.contains("<summary aria-label=\"Open site navigation\">"));
+  assert!(!html.contains("<details class=\"site-menu\" open>"));
+  for variant in ["site-nav-desktop", "site-nav-mobile"] {
+    let nav = site_nav(&html, variant);
+    assert!(nav.contains("href=\"/docs\""), "{variant}");
+    assert!(nav.contains("href=\"/presentation.pdf\""), "{variant}");
+    assert!(!nav.contains("href=\"/vault\""), "{variant}");
+  }
   assert!(!html.contains("href=\"/vault\""));
 }
