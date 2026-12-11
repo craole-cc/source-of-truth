@@ -29,7 +29,6 @@ async fn public_site_serves_developer_pages_and_pdf() {
     tower::ServiceExt,
   };
   for (path, content_type, marker) in [
-    ("/", "text/html", "Give your work a memory."),
     ("/docs", "text/html", "Developer guide"),
     ("/presentation", "text/html", "Source of Truth"),
     ("/presentation.pdf", "application/pdf", "%PDF-"),
@@ -51,4 +50,33 @@ async fn public_site_serves_developer_pages_and_pdf() {
       "{path}"
     );
   }
+}
+
+#[tokio::test]
+async fn public_homepage_links_to_public_resources_without_private_search() {
+  use {
+    axum::{
+      body::{
+        Body,
+        to_bytes,
+      },
+      http::{
+        Request,
+        StatusCode,
+      },
+    },
+    tower::ServiceExt,
+  };
+
+  let response = web::server::router(None)
+    .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
+    .await
+    .unwrap();
+  assert_eq!(response.status(), StatusCode::OK);
+  let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await.unwrap().to_vec()).unwrap();
+
+  assert!(html.contains("<main"));
+  assert!(html.contains("href=\"/docs\""));
+  assert!(html.contains("href=\"/presentation.pdf\""));
+  assert!(!html.contains("href=\"/vault\""));
 }
