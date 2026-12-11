@@ -4,7 +4,7 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends build-essential ca-certificates curl git pkg-config libssl-dev \
   && rm -rf /var/lib/apt/lists/*
 
-RUN rustup toolchain install nightly-2026-11-25 --profile minimal --component rustfmt rust-src clippy \
+RUN rustup toolchain install nightly-2026-11-25 --profile minimal --component rustfmt --component rust-src --component clippy \
   && rustup default nightly-2026-11-25
 
 WORKDIR /src
@@ -20,21 +20,21 @@ RUN apt-get update \
 RUN python3 -m venv /opt/sot/venv \
   && /opt/sot/venv/bin/pip install --no-cache-dir \
     basic-memory==1.0.0 \
-    notediscovery==0.36.0 \
+    git+https://github.com/gamosoft/NoteDiscovery@v0.36.0 \
     ruamel.yaml==0.19.1 \
-    tiktoken==0.12.0
+    tiktoken==0.12.0 \
+  && cd /tmp && git clone --depth 1 --branch v0.36.0 https://github.com/gamosoft/NoteDiscovery.git \
+  && cp -r /tmp/NoteDiscovery/frontend /opt/sot/venv/lib/python3.13/site-packages/frontend \
+  && cp -r /tmp/NoteDiscovery/themes /opt/sot/venv/lib/python3.13/site-packages/themes \
+  && cp -r /tmp/NoteDiscovery/locales /opt/sot/venv/lib/python3.13/site-packages/locales \
+  && cp /tmp/NoteDiscovery/config.yaml /opt/sot/venv/lib/python3.13/site-packages/config.yaml \
+  && cp /tmp/NoteDiscovery/VERSION /opt/sot/venv/lib/python3.13/site-packages/VERSION \
+  && /opt/sot/venv/bin/python /tmp/NoteDiscovery/scripts/vendor_assets.py --dest /opt/sot/venv/lib/python3.13/site-packages/frontend/vendor \
+  && rm -rf /tmp/NoteDiscovery
 
 WORKDIR /app
 COPY --from=build /src/target/release/sot-cli /usr/local/bin/source-of-truth
 COPY --from=build /src/build /app/build
-COPY --from=build /src/assets /app/assets
-COPY --from=build /src/configuration /app/configuration
-COPY --from=build /src/controller /app/controller
-COPY --from=build /src/interfaces /app/interfaces
-COPY --from=build /src/macros /app/macros
-COPY --from=build /src/documentation /app/documentation
-COPY --from=build /src/Cargo.toml /app/Cargo.toml
-COPY --from=build /src/Cargo.lock /app/Cargo.lock
 COPY --from=build /src/library /seed/library
 
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint
@@ -50,6 +50,7 @@ ENV SOT_DOCKER=1 \
   PRJ_ROOT=/app \
   PRJ_SCRIPTS=/app/build \
   SOT_BASIC_MEMORY=/opt/sot/venv/bin/basic-memory \
+  HF_HOME=/opt/sot/models \
   PATH=/opt/sot/venv/bin:/usr/local/bin:/usr/bin:/bin
 
 EXPOSE 4261 4262

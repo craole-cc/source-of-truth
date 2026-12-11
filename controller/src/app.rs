@@ -394,11 +394,7 @@ fn application_lock_error(source: TryLockError) -> Error {
 
 async fn bind_web_listener() -> Result<TcpListener> {
   let explicit = server_port_pinned();
-  let host = if env::var("SOT_DOCKER").ok().as_deref() == Some("1") {
-    Ipv4Addr::UNSPECIFIED
-  } else {
-    Ipv4Addr::LOCALHOST
-  };
+  let host = Ipv4Addr::LOCALHOST;
   for port in server_ports()? {
     match TcpListener::bind((host, port)).await {
       Ok(listener) => return Ok(listener),

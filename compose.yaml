@@ -9,7 +9,9 @@ services:
     volumes:
       - source-of-truth-vault:/vault
       - source-of-truth-state:/state
+      - source-of-truth-models:/opt/sot/models
 
 volumes:
   source-of-truth-vault:
   source-of-truth-state:
+  source-of-truth-models:

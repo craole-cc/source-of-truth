@@ -122,6 +122,22 @@ end-to-end verification. A collaborator can try it with Docker Engine and the Co
 docker compose up --build
 ```
 
+#### Host Prerequisites
+
+Vault Search runs Basic Memory inside Bubblewrap and requires the host to provide:
+
+- **Kernel user namespaces:** `kernel.unprivileged_userns_clone=1` (Linux). On most distributions this is the default;
+  if disabled, enable it with `sysctl -w kernel.unprivileged_userns_clone=1` or the distribution's equivalent.
+- **FUSE device:** `/dev/fuse` must exist and be accessible. The compose file mounts it into the container.
+- **Subuid/Subgid mappings (rootless):** When running rootless Docker or Podman, the user needs subordinate UID/GID
+  ranges in `/etc/subuid` and `/etc/subgid` (typically 65536 entries starting at a high UID). Without them,
+  Bubblewrap user namespace isolation cannot start.
+- **Docker Desktop / Windows / macOS:** Vault Search is **unavailable** on Docker Desktop, Windows, and macOS because
+  the required nested user namespace and mount operations are not supported. The public Notes interface on port 4261
+  may still work; Vault Search will report isolation unavailable.
+
+#### Compose Configuration
+
 The Compose file publishes both app listeners only on host loopback:
 
 - `http://127.0.0.1:4261/` is the intended public Notes-facing address.
@@ -133,29 +149,30 @@ the private session because SOT normally uses an additional randomized loopback 
 `127.0.0.1:4262` and retains the one-use bootstrap and cookie checks. Container-to-host access is not yet verified.
 
 Vault data is stored in the `source-of-truth-vault` named volume at `/vault`; mirror/index state is stored in
-`source-of-truth-state` at `/state`. The first start copies the repository's sample vault into `/vault/library` and
-initializes a private Git repository. Later container replacements preserve both named volumes:
+`source-of-truth-state` at `/state`; model cache is stored in `source-of-truth-models` at `/opt/sot/models`. The first
+start copies the repository's sample vault into `/vault/library` and initializes a private Git repository. Later
+container replacements preserve all three named volumes:
 
 ```sh
 docker compose down
 docker compose up --build
 ```
 
-Do not use `docker compose down -v`; that deletes the vault and index volumes. Back up the vault volume with the
-standard Docker volume tools or commit and back up the Git vault at `/vault` before replacement.
+Do not use `docker compose down -v`; that deletes the vault, index, and model volumes. Back up the vault volume with
+the standard Docker volume tools or commit and back up the Git vault at `/vault` before replacement.
 
-Vault Search uses Basic Memory inside Bubblewrap. On Linux, first try the standard Compose file. If the runtime
-denies Bubblewrap user namespaces or mount operations, use:
+On Linux, first try the standard Compose file. If the runtime denies Bubblewrap user namespaces or mount operations,
+use the Bubblewrap override (which requires the host prerequisites above):
 
 ```sh
 docker compose -f compose.yaml -f compose.bubblewrap.yaml up --build
 ```
 
-The Bubblewrap override makes the container privileged. It is an explicit, broader isolation tradeoff and is not
-recommended on untrusted or shared hosts. Rootless Docker, Docker Desktop, Windows, and macOS may not support the
-required nested namespace and mount operations; in that case public browser access may work, but Vault Search is
-expected to report isolation unavailable rather than silently disable it. Docker Engine or daemon access is required
-for all container checks.
+The Bubblewrap override adds minimal capabilities (`SYS_ADMIN`, `DAC_OVERRIDE`, `SYS_RESOURCE`), `seccomp:unconfined`,
+and the `/dev/fuse` device. It is an explicit, broader isolation tradeoff and is not recommended on untrusted or
+shared hosts. Rootless Docker, Docker Desktop, Windows, and macOS may not support the required nested namespace and
+mount operations; in that case public browser access may work, but Vault Search is expected to report isolation
+unavailable rather than silently disable it. Docker Engine or daemon access is required for all container checks.
 
 #### Collaborator Verification
 
