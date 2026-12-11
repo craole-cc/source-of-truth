@@ -217,6 +217,9 @@ fn scaffold_vault(path: &Path) -> Result<Vec<PathBuf>> {
     let folder = path.join(directory);
     create_dir_all(&folder)
       .map_err(|error| Error::file("could not create vault visibility directory", &folder, error))?;
+    if directory.ends_with("/skills") {
+      continue;
+    }
     let marker = PathBuf::from(directory).join(".gitkeep");
     let marker_path = path.join(&marker);
     let mut marker_options = OpenOptions::new();
@@ -870,9 +873,10 @@ mod tests {
     assert!(committed.contains("internal/.gitkeep"));
     assert!(committed.contains("private/.gitkeep"));
     for visibility in ["public", "internal", "private"] {
-      for area in ["memory", "rules", "skills"] {
+      for area in ["memory", "rules"] {
         assert!(committed.contains(&format!("{visibility}/{area}/.gitkeep")));
       }
+      assert!(!committed.contains(&format!("{visibility}/skills/.gitkeep")));
     }
     assert_eq!(
       String::from_utf8_lossy(&git_output(&vault, &["status", "--porcelain"]).stdout),
