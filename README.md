@@ -60,6 +60,11 @@ agents, coordinating swarms, and hosting harnesses is planned on top. See the [r
 | Publishing | Share `public/`; one-way publish to Google Docs | Planned (Phase 13) |
 | Own models, swarms, harnesses | Models and agents as managed workers | Future |
 
+The public homepage introduces the vault, access boundaries, workflow, and current project status. It links to the
+developer guide and presentation; Public Notes appears when configured, while Vault Search is available only in the
+local app session. The homepage serves its Fraunces, Inter, Lilex, and Plus Jakarta Sans font subsets locally from
+`assets/fonts/`; their SIL Open Font License texts are included beside the files.
+
 ## Project Structure
 
 Current layout:

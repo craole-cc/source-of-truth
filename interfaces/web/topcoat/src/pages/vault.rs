@@ -1392,15 +1392,10 @@ mod tests {
     String::from_utf8(bytes.to_vec()).expect("HTML body")
   }
 
-  fn site_nav<'a>(html: &'a str, variant: &str) -> &'a str {
-    let marker = format!("<nav class=\"site-nav {variant}\"");
-    let start = html
-      .find(&marker)
-      .unwrap_or_else(|| panic!("missing {variant} navigation"));
-    let offset = html[start..]
-      .find("</nav>")
-      .unwrap_or_else(|| panic!("unterminated {variant} navigation"));
-    let end = start + offset + "</nav>".len();
+  fn site_nav<'a>(html: &'a str, class: &str) -> &'a str {
+    let marker = format!("<nav class=\"{class}\"");
+    let start = html.find(&marker).expect("navigation start");
+    let end = html[start..].find("</nav>").expect("navigation end") + start;
     &html[start..end]
   }
 
@@ -1527,11 +1522,10 @@ mod tests {
     let response = request(router, "GET", "/", "").await;
     assert_eq!(response.status(), StatusCode::OK);
     let html = body_text(response).await;
-    assert!(html.contains("<details class=\"site-menu\">"));
-    for variant in ["site-nav-desktop", "site-nav-mobile"] {
-      let nav = site_nav(&html, variant);
-      assert!(nav.contains("href=\"/vault\""), "{variant}");
-      assert!(!nav.contains("href=\"/notes\""), "{variant}");
+    for class in ["desktop-nav", "drawer-links"] {
+      let nav = site_nav(&html, class);
+      assert!(nav.contains("href=\"/vault\""), "{class}");
+      assert!(!nav.contains("href=\"/notes\""), "{class}");
     }
 
     let router = local_router(
@@ -1541,10 +1535,10 @@ mod tests {
     let response = request(router, "GET", "/", "").await;
     assert_eq!(response.status(), StatusCode::OK);
     let html = body_text(response).await;
-    for variant in ["site-nav-desktop", "site-nav-mobile"] {
-      let nav = site_nav(&html, variant);
-      assert!(nav.contains("href=\"/vault\""), "{variant}");
-      assert!(nav.contains("href=\"/notes\""), "{variant}");
+    for class in ["desktop-nav", "drawer-links"] {
+      let nav = site_nav(&html, class);
+      assert!(nav.contains("href=\"/vault\""), "{class}");
+      assert!(nav.contains("href=\"/notes\""), "{class}");
     }
 
     for (path, marker) in [("/docs", "Developer guide"), ("/presentation", "Source of Truth")] {

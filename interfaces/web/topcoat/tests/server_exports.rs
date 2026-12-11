@@ -1,17 +1,5 @@
 use sot_web_topcoat as web;
 
-fn site_nav<'a>(html: &'a str, variant: &str) -> &'a str {
-  let marker = format!("<nav class=\"site-nav {variant}\"");
-  let start = html
-    .find(&marker)
-    .unwrap_or_else(|| panic!("missing {variant} navigation"));
-  let offset = html[start..]
-    .find("</nav>")
-    .unwrap_or_else(|| panic!("unterminated {variant} navigation"));
-  let end = start + offset + "</nav>".len();
-  &html[start..end]
-}
-
 #[test]
 fn server_exports_are_available_at_the_crate_root() {
   let _: fn(Option<String>) -> axum::Router = web::server::router;
@@ -45,6 +33,9 @@ async fn public_site_serves_developer_pages_and_pdf() {
     ("/presentation", "text/html", "Source of Truth"),
     ("/presentation.pdf", "application/pdf", "%PDF-"),
     ("/scripts/home-nav.js", "text/javascript", "aria-expanded"),
+    ("/styles/home.css", "text/css", "--bg-cream"),
+    ("/fonts/fraunces-normal.woff2", "font/woff2", "wOF2"),
+    ("/fonts/inter-normal.woff2", "font/woff2", "wOF2"),
   ] {
     let response = web::server::router(None)
       .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
@@ -89,23 +80,22 @@ async fn public_homepage_links_to_public_resources_without_private_search() {
   let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await.unwrap().to_vec()).unwrap();
 
   assert!(html.contains("<main"));
-  assert!(html.contains("<details class=\"site-menu\">"));
-  assert!(
-    html
-      .contains("<summary aria-label=\"Site navigation\" aria-controls=\"mobile-navigation\" aria-expanded=\"false\">")
-  );
+  assert!(html.contains("id=\"menuOpenBtn\""));
+  assert!(html.contains("aria-controls=\"mobileDrawer\""));
+  assert!(html.contains("aria-expanded=\"false\""));
   assert!(html.contains("src=\"/scripts/home-nav.js\""));
   assert!(html.contains("id=\"example\""));
-  assert_eq!(html.matches("class=\"journey-item reveal\"").count(), 4);
-  assert_eq!(html.matches("class=\"workflow-item reveal\"").count(), 5);
-  assert!(html.contains("Read-only MCP through the owner broker"));
-  assert!(html.contains("Visibility follows repository access"));
-  assert!(!html.contains("<details class=\"site-menu\" open>"));
-  for variant in ["site-nav-desktop", "site-nav-mobile"] {
-    let nav = site_nav(&html, variant);
-    assert!(nav.contains("href=\"/docs\""), "{variant}");
-    assert!(nav.contains("href=\"/presentation.pdf\""), "{variant}");
-    assert!(!nav.contains("href=\"/vault\""), "{variant}");
-  }
+  assert!(html.contains("Say it once."));
+  assert!(html.contains("Every conversation starts from zero."));
+  assert!(html.contains("NEXT · NOT SHIPPED"));
+  assert!(html.contains("library/internal/memory/decisions/"));
+  assert!(!html.contains("If it speaks MCP, it can join."));
+  let route = html.split("id=\"note-to-tool\"").nth(1).expect("route section");
+  let route = route.split("</section>").next().expect("route section end");
+  assert!(route.contains("id=\"workflow\""));
+  assert!(html.contains("class=\"desktop-nav\""));
+  assert!(html.contains("class=\"drawer-links\""));
+  assert!(html.contains("href=\"/docs\""));
+  assert!(html.contains("href=\"/presentation.pdf\""));
   assert!(!html.contains("href=\"/vault\""));
 }

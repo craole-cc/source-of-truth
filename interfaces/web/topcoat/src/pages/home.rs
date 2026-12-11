@@ -3,6 +3,11 @@ export_module!(pages::home);
 
 pub const ROUTE_HOME_STYLESHEET: &str = "/styles/home.css";
 pub const ROUTE_HOME_NAV_SCRIPT: &str = "/scripts/home-nav.js";
+pub const ROUTE_FONT_FRAUNCES_NORMAL: &str = "/fonts/fraunces-normal.woff2";
+pub const ROUTE_FONT_FRAUNCES_ITALIC: &str = "/fonts/fraunces-italic.woff2";
+pub const ROUTE_FONT_INTER_NORMAL: &str = "/fonts/inter-normal.woff2";
+pub const ROUTE_FONT_PLUS_JAKARTA_NORMAL: &str = "/fonts/plus-jakarta-sans-normal.woff2";
+pub const ROUTE_FONT_LILEX_NORMAL: &str = "/fonts/lilex-normal.woff2";
 
 pub(crate) fn routes() -> Router {
   Router::new()
@@ -12,6 +17,40 @@ pub(crate) fn routes() -> Router {
     .route("/presentation.pdf", get(presentation_pdf))
     .route(ROUTE_HOME_STYLESHEET, get(home_stylesheet))
     .route(ROUTE_HOME_NAV_SCRIPT, get(home_nav_script))
+    .merge(font_routes())
+}
+
+pub(crate) fn font_routes() -> Router {
+  Router::new()
+    .route(ROUTE_FONT_FRAUNCES_NORMAL, get(font_fraunces_normal))
+    .route(ROUTE_FONT_FRAUNCES_ITALIC, get(font_fraunces_italic))
+    .route(ROUTE_FONT_INTER_NORMAL, get(font_inter_normal))
+    .route(ROUTE_FONT_PLUS_JAKARTA_NORMAL, get(font_plus_jakarta_normal))
+    .route(ROUTE_FONT_LILEX_NORMAL, get(font_lilex_normal))
+}
+
+fn font_response(bytes: &'static [u8]) -> Response {
+  ([(header::CONTENT_TYPE, "font/woff2")], bytes).into_response()
+}
+
+async fn font_fraunces_normal() -> Response {
+  font_response(home_content::HOME_FONTS[0].1)
+}
+
+async fn font_fraunces_italic() -> Response {
+  font_response(home_content::HOME_FONTS[1].1)
+}
+
+async fn font_inter_normal() -> Response {
+  font_response(home_content::HOME_FONTS[2].1)
+}
+
+async fn font_plus_jakarta_normal() -> Response {
+  font_response(home_content::HOME_FONTS[3].1)
+}
+
+async fn font_lilex_normal() -> Response {
+  font_response(home_content::HOME_FONTS[4].1)
 }
 
 pub(crate) async fn docs() -> impl IntoResponse {
@@ -54,29 +93,39 @@ pub(crate) async fn local_view(Extension(notes_url): Extension<Option<String>>) 
 async fn render(notes_available: bool, private_session: bool) -> Response {
   let context = Cx::default();
   let cx = &context;
-  let document = layout(
-    cx,
-    TITLE,
-    Some(home_content::HOME_INTRO),
-    ROUTE_HOME_STYLESHEET,
-    "antialiased",
-    view! {
-        <a class="skip-link" href="#main-content">"Skip to content"</a>
-        (home_header(cx, notes_available, private_session))
-        <main id="main-content">
-            (home_hero(cx, notes_available, private_session))
-            (home_model_section(cx))
-            (home_journey_section(cx))
-            (home_architecture_section(cx))
-            (home_workflow_section(cx))
-            (home_privacy_section(cx, notes_available, private_session))
-            (home_status_section(cx))
-            (home_resources_section(cx))
-        </main>
-        (home_footer(cx))
-        <script src=(ROUTE_HOME_NAV_SCRIPT) defer=""></script>
-    },
-  );
+  let document = view! {
+    <!DOCTYPE html>
+    <html lang="en">
+        <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <meta name="description" content=(home_content::HERO_COPY)>
+            <title>(format!("SOT - {TITLE}"))</title>
+            <link rel="stylesheet" href=(ROUTE_HOME_STYLESHEET)>
+        </head>
+        <body class="home-page">
+            <a class="skip-link" href="#main-content">
+                (home_content::SKIP_LINK_LABEL)
+            </a>
+            (home_header(cx, notes_available, private_session))
+            <main id="main-content">
+                (home_hero(cx, notes_available, private_session))
+                (home_old_way_section(cx))
+                (home_rooms_section(cx))
+                (home_specimen_section(cx))
+                (home_route_section(cx))
+                (home_knowledge_section(cx))
+                (home_connect_section(cx, private_session))
+                (home_proposal_section(cx))
+                (home_tools_section(cx))
+                (home_status_section(cx))
+                (home_closing_section(cx))
+            </main>
+            (home_footer(cx))
+            <script src=(ROUTE_HOME_NAV_SCRIPT) defer=""></script>
+        </body>
+    </html>
+};
 
   match document.single().await {
     Ok(page) => Html(page.render(cx)).into_response(),
@@ -89,389 +138,544 @@ async fn render(notes_available: bool, private_session: bool) -> Response {
 
 fn home_header(cx: &Cx, notes_available: bool, private_session: bool) -> Child<'_> {
   Child::new(view! {
-      <header class="site-header">
-          <a class="brand" href="/" aria-label=(LABEL)>
-              <span class="brand-mark" aria-hidden="true">"✳"</span>
-              <span>(BRAND)</span>
-          </a>
-          <nav class="site-nav site-nav-desktop" aria-label="Site navigation">
-              for (url, label) in home_content::HOME_NAV {
-                  <a href=(url)>(label)</a>
-              }
-              if notes_available {
-                  <a class="site-nav-private" href="/notes">(home_content::NOTES_LINK)</a>
-              }
-              if private_session {
-                  <a class="site-nav-private" href=(vault_search_content::ROUTE)>
-                      (vault_search_content::TITLE)
-                  </a>
-              }
-          </nav>
-          <details class="site-menu">
-              <summary aria-label="Site navigation" aria-controls="mobile-navigation" aria-expanded="false">
-                  <span class="site-menu-label">"Menu"</span>
-                  <span class="site-menu-icon" aria-hidden="true">
-                      <span></span>
-                      <span></span>
-                      <span></span>
-                  </span>
-              </summary>
-              <nav class="site-nav site-nav-mobile" id="mobile-navigation" aria-label="Site navigation">
-                  for (url, label) in home_content::HOME_NAV {
-                      <a href=(url)>(label)</a>
-                  }
-                  if notes_available {
-                      <a class="site-nav-private" href="/notes">
-                          (home_content::NOTES_LINK)
-                      </a>
-                  }
-                  if private_session {
-                      <a class="site-nav-private" href=(vault_search_content::ROUTE)>
-                          (vault_search_content::TITLE)
-                      </a>
-                  }
-              </nav>
-          </details>
-      </header>
-  })
+    <header class="site-header">
+        <div class="container header-inner">
+            <a class="brand-link" href="#top" aria-label=(home_content::BRAND)>
+                <span class="brand-mark" aria-hidden="true">"▤"</span>
+                <span>(home_content::BRAND)</span>
+            </a>
+            <nav class="desktop-nav" aria-label=(home_content::DESKTOP_NAV_LABEL)>
+                for (url, label) in home_content::HOME_NAV {
+                    <a class="nav-link" href=(url)>(label)</a>
+                }
+                if notes_available {
+                    <a class="nav-link" href="/notes">(home_content::NOTES_LINK)</a>
+                }
+                if private_session {
+                    <a class="nav-link" href=(vault_search_content::ROUTE)>
+                        (vault_search_content::TITLE)
+                    </a>
+                }
+            </nav>
+            <button
+                class="nav-toggle"
+                id="menuOpenBtn"
+                type="button"
+                aria-expanded="false"
+                aria-controls="mobileDrawer"
+                aria-label=(home_content::NAV_LABEL_OPEN)
+            >
+                <span aria-hidden="true">"☰ "</span>
+                (home_content::NAV_TOGGLE_OPEN)
+            </button>
+        </div>
+    </header>
+    <div
+        class="mobile-drawer"
+        id="mobileDrawer"
+        aria-label=(home_content::DRAWER_NAV_LABEL)
+    >
+        <div class="drawer-top">
+            <span class="brand-link">(home_content::BRAND)</span>
+            <button
+                id="menuCloseBtn"
+                class="nav-toggle"
+                type="button"
+                aria-label=(home_content::NAV_LABEL_CLOSE)
+            >
+                <span aria-hidden="true">"× "</span>
+                (home_content::NAV_TOGGLE_CLOSE)
+            </button>
+        </div>
+        <nav class="drawer-links" aria-label=(home_content::DRAWER_NAV_LABEL)>
+            for (url, label) in home_content::HOME_NAV {
+                <a class="drawer-link" href=(url)>
+                    (label)
+                    <span aria-hidden="true">" →"</span>
+                </a>
+            }
+            if notes_available {
+                <a class="drawer-link" href="/notes">(home_content::NOTES_LINK)</a>
+            }
+            if private_session {
+                <a class="drawer-link" href=(vault_search_content::ROUTE)>
+                    (vault_search_content::TITLE)
+                </a>
+            }
+        </nav>
+        <div class="drawer-cta-group">
+            <a class="btn btn-primary" href="#resources">
+                (home_content::HERO_CLOSING_ACTION)
+            </a>
+            <a class="btn btn-secondary" href="/docs">
+                (home_content::HERO_DOCS_LABEL)
+            </a>
+            <a
+                class="btn btn-secondary"
+                href="/presentation.pdf"
+                download="source-of-truth.pdf"
+            >
+                (home_content::HERO_PDF_LABEL)
+            </a>
+        </div>
+    </div>
+})
 }
 
 fn home_hero(cx: &Cx, notes_available: bool, private_session: bool) -> Child<'_> {
   Child::new(view! {
-      <section class="hero">
-          <div class="hero-copy reveal">
-              <p class="eyebrow">
-                  <span class="status-dot"></span>
-                  (home_content::HOME_EYEBROW)
-              </p>
-              <h1>(home_content::HOME_HEADLINE)</h1>
-              <p class="hero-lead">(home_content::HOME_INTRO)</p>
-              <div class="hero-actions">
-                  <a class="button" href="/docs">"Start with the developer docs"</a>
-        <a class="button-secondary" href="/presentation.pdf" download="source-of-truth.pdf">"Download the overview PDF"</a>
-                  if notes_available {
-                      <a class="button-secondary" href="/notes">
-                          (home_content::NOTES_LINK)
-                      </a>
-                  }
-                  if private_session {
-                      <a
-                          class="button-secondary private-action"
-                          href=(vault_search_content::ROUTE)
-                      >
-                          (vault_search_content::TITLE)
-                      </a>
-                  }
-              </div>
-              <p class="hero-footnote">
-                  "Local-first by design"
-                  <span>"·"</span>
-                  "Markdown is canonical"
-                  <span>"·"</span>
-                  "Git keeps the history"
-              </p>
-          </div>
-        <aside class="hero-aside reveal" aria-label="Synthetic example of a Markdown entry and an agent reading through the MCP broker">
-              <figure class="hero-artifact" aria-label="Synthetic example of a Markdown entry and an agent reading through the MCP broker">
-                  <div class="artifact-bar">
-                      <span class="artifact-path">"library/internal/decisions/api-versioning.md"</span>
-                    <span class="artifact-tag">"Synthetic excerpt"</span>
-                  </div>
-                  <div class="artifact-split">
-                      <div class="artifact-pane">
-                          <div class="artifact-pane-label">"Canonical Markdown (Git)"</div>
-                          <pre class="code-snippet">"---\nid: decision-api-versioning\ntype: decision\nvisibility: internal\nlifecycle: active\n---\nUse URI path versioning (/v1/) for external HTTP endpoints."</pre>
-                      </div>
-                      <div class="artifact-pane">
-                    <div class="artifact-pane-label">"Agent Read (MCP Broker)"</div>
-                        <pre class="code-snippet">"tool: bm_read\naccess: read-only\n\nThe client can search and read entries exposed by the broker."</pre>
-                      </div>
-                  </div>
-                  <figcaption class="artifact-caption">
-                        "Synthetic excerpt, not a live file or complete entry. Markdown stays canonical; search indexes and mirrors are derived."
-                  </figcaption>
-              </figure>
-          </aside>
-          <a class="scroll-cue" href="#model">
-              <span aria-hidden="true">"↓"</span>
-              "Scroll to explore"
-          </a>
-      </section>
-  })
+    <section class="hero" id="top">
+        <div class="container hero-grid">
+            <div class="hero-copy">
+                <p class="eyebrow">(home_content::HERO_EYEBROW)</p>
+                <h1 class="display-xl">(home_content::HERO_TAGLINE)</h1>
+                <p class="lead">(home_content::HERO_COPY)</p>
+                <p class="hero-subhead">(home_content::HERO_SUBHEAD)</p>
+                <div class="hero-actions">
+                    <a class="btn btn-primary" href=(home_content::HERO_PRIMARY_LINK)>
+                        (home_content::HERO_PRIMARY_ACTION)
+                    </a>
+                    <a class="quiet-link" href="/docs">
+                        (home_content::HERO_DOCS_ACTION)
+                    </a>
+                    <a
+                        class="quiet-link"
+                        href="/presentation.pdf"
+                        download="source-of-truth.pdf"
+                    >
+                        (home_content::HERO_PDF_ACTION)
+                    </a>
+                    if notes_available {
+                        <a class="quiet-link" href="/notes">
+                            (home_content::NOTES_LINK)
+                        </a>
+                    }
+                    if private_session {
+                        <a class="quiet-link" href=(vault_search_content::ROUTE)>
+                            (vault_search_content::TITLE)
+                        </a>
+                    }
+                </div>
+                <p class="hero-footnote">(home_content::HERO_FOOTNOTE)</p>
+            </div>
+            <div class="crafted-desk">
+                <div class="desk-stack">
+                    for (label, copy) in home_content::HERO_SUBDRAWERS {
+                        <article class="desk-card chat-hero-card">
+                            <div class="plain-strip">(label)</div>
+                            <p>(copy)</p>
+                        </article>
+                    }
+                </div>
+                <aside class="ledger-margin">
+                    <span class="ink-stamp">(home_content::HERO_CARD_LABEL)</span>
+                    <p>(home_content::HERO_TEAM_NOTE)</p>
+                    <p class="desk-note">(home_content::HERO_DESK_NOTE)</p>
+                </aside>
+            </div>
+        </div>
+    </section>
+})
 }
 
-fn home_model_section(cx: &Cx) -> Child<'_> {
+fn home_old_way_section(cx: &Cx) -> Child<'_> {
   Child::new(view! {
-      <section class="chapter model-section page-section" id="model">
-          <div class="section-heading reveal">
-              <p class="eyebrow">(home_content::HOME_SECTIONS[0].0)</p>
-              <h2>(home_content::HOME_SECTIONS[0].1)</h2>
-              <p>(home_content::HOME_SECTIONS[0].2)</p>
-          </div>
-          <div class="feature-grid">
-              for (number, title, description) in home_content::HOME_FEATURES {
-                  <article class="feature reveal">
-                      <span class="feature-index">(number)</span>
-                      <h3>(title)</h3>
-                      <p>(description)</p>
-                      <span class="feature-rule" aria-hidden="true"></span>
-                  </article>
-              }
-          </div>
-          <p class="section-afterword reveal">
-              "Your interface may change. The reviewed Markdown and its history stay legible."
-          </p>
-      </section>
-  })
+    <section class="editorial-split band-cream" id="old-way">
+        <aside class="ledger-margin">
+            <span class="anchor-alias" id="model"></span>
+            <span class="ledger-num">"§ 02"</span>
+            <p class="ledger-note">(home_content::OLD_WAY_NOTE)</p>
+        </aside>
+        <div class="editorial-copy">
+            <p class="eyebrow">(home_content::SECTION_OLD_WAY_EYEBROW)</p>
+            <h2 class="display-editorial">(home_content::OLD_WAY_TITLE)</h2>
+            <p>(home_content::SECTION_OLD_WAY_COPY)</p>
+            <p class="semantic-example">
+                (home_content::OLD_WAY_EXAMPLE_LABEL)
+                (home_content::HERO_EXAMPLE)
+            </p>
+            <div class="punishment-lines" aria-hidden="true">
+                for line in home_content::HOME_REPEAT_LINES {
+                    <p class="punishment-line">(line)</p>
+                }
+            </div>
+            <p class="tally-marks" aria-hidden="true">(home_content::OLD_WAY_TALLY)</p>
+            <p class="tally-caption" aria-hidden="true">
+                (home_content::OLD_WAY_TALLY_CAPTION)
+            </p>
+        </div>
+    </section>
+})
 }
 
-fn home_journey_section(cx: &Cx) -> Child<'_> {
+fn home_rooms_section(cx: &Cx) -> Child<'_> {
   Child::new(view! {
-      <section class="chapter journey-section page-section" id="example">
-          <div class="section-heading reveal">
-              <p class="eyebrow">"A CONCRETE JOURNEY"</p>
-              <h2>"From a decision to an answer."</h2>
-              <p>
-                  "Follow one small decision through the files, Git, search index, and read-only access path. The example illustrates the workflow; it is not a live client trace."
-              </p>
-          </div>
-          <ol class="journey-list">
-              for (number, title, description) in home_content::HOME_JOURNEY {
-                  <li class="journey-item reveal">
-                      <span class="journey-number">(number)</span>
-                      <h3>(title)</h3>
-                      <p>(description)</p>
-                  </li>
-              }
-          </ol>
-      </section>
-  })
+    <section class="editorial-split editorial-split--reversed band-sand" id="rooms">
+        <aside class="ledger-margin">
+            <span class="anchor-alias" id="example"></span>
+            <span class="anchor-alias" id="privacy"></span>
+            <span class="ledger-num">"§ 03"</span>
+            <p class="ledger-note">(home_content::ROOMS_NOTE)</p>
+        </aside>
+        <div class="editorial-copy">
+            <p class="eyebrow">(home_content::SECTION_ROOMS_EYEBROW)</p>
+            <h2 class="display-editorial">(home_content::ROOMS_TITLE)</h2>
+            <p>(home_content::SECTION_ROOMS_COPY)</p>
+            <p class="section-caption">(home_content::ROOMS_SECTION_LABEL)</p>
+            <div class="redaction-doc" aria-label=(home_content::ROOMS_FINE_PRINT)>
+                for (label, example, note, stamp) in home_content::HOME_ROOMS_COLUMNS {
+                    <div class="redaction-col">
+                        <div class="redaction-col-head">
+                            <span class="redaction-viewer">(label)</span>
+                            if stamp == "ask-first" {
+                                <span class="ink-stamp" data-status="ask-first">
+                                    (home_content::STAMP_ASK_FIRST)
+                                </span>
+                            } else {
+                                <span class="ink-stamp">(label)</span>
+                            }
+                        </div>
+                        <p class="redaction-line">(example)</p>
+                        <p>(note)</p>
+                    </div>
+                }
+            </div>
+            <p class="fine-print">(home_content::ROOMS_FINE_PRINT)</p>
+        </div>
+    </section>
+})
 }
 
-fn home_architecture_section(cx: &Cx) -> Child<'_> {
+fn home_specimen_section(cx: &Cx) -> Child<'_> {
   Child::new(view! {
-      <section class="chapter architecture-section page-section" id="architecture">
-          <div class="section-heading section-heading-left reveal">
-              <p class="eyebrow">(home_content::HOME_SECTIONS[1].0)</p>
-              <h2>(home_content::HOME_SECTIONS[1].1)</h2>
-              <p>(home_content::HOME_SECTIONS[1].2)</p>
-          </div>
-          <div class="arch-flow" role="region" aria-label="Source of Truth architecture">
-              <section class="arch-tier">
-                  <h3 class="arch-tier-label">"1. Canonical source"</h3>
-                  <div class="arch-nodes arch-nodes-2">
-                      <article class="arch-node">
-                          <h4>"Markdown vault (library/)"</h4>
-                          <p>"Plain Markdown with YAML frontmatter, arranged by public, internal, and private visibility."</p>
-                      </article>
-                      <article class="arch-node">
-                          <h4>"Git repository (HEAD)"</h4>
-                          <p>"Records committed changes and supplies the source snapshot used to prepare search."</p>
-                      </article>
-                  </div>
-              </section>
-              <p class="arch-connector"><span aria-hidden="true">"↓ "</span>"Working files to browser · committed snapshot to index"<span aria-hidden="true">" ↓"</span></p>
-              <section class="arch-tier">
-                  <h3 class="arch-tier-label">"2. Derived interfaces and index"</h3>
-                  <div class="arch-nodes arch-nodes-3">
-                      <article class="arch-node">
-                          <h4>"Vault Search"</h4>
-                          <p>"Local search includes working-copy changes so people can inspect and edit drafts."</p>
-                      </article>
-                      <article class="arch-node">
-                          <h4>"Public Notes"</h4>
-                          <p>"A separate browser interface serves the public area only when configured."</p>
-                      </article>
-                      <article class="arch-node">
-                          <h4>"Prepared Basic Memory mirror"</h4>
-                          <p>"Preparation builds a derived mirror and search index; the prepared mirror is exposed read-only for agent access."</p>
-                      </article>
-                  </div>
-              </section>
-              <p class="arch-connector"><span aria-hidden="true">"↓ "</span>"Read-only MCP through the owner broker"<span aria-hidden="true">" ↓"</span></p>
-              <section class="arch-tier">
-                  <h3 class="arch-tier-label">"3. Agent access"</h3>
-                  <div class="arch-nodes arch-nodes-2">
-                      <article class="arch-node">
-                          <h4>"Local MCP broker"</h4>
-                          <p>"Provides search and read tools to connected clients. It runs as the same user and does not isolate clients from one another."</p>
-                      </article>
-                      <article class="arch-node">
-                          <h4>"Connected agents"</h4>
-                          <p>"Clients can retrieve entries within the broker’s available scope. Cross-client skill acceptance remains under verification."</p>
-                      </article>
-                  </div>
-              </section>
-          </div>
-          <div class="arch-distinction reveal">
-              <div class="distinction-box">
-                  <strong>"Canonical vs. derived"</strong>
-                  "Markdown tracked in Git is authoritative; mirrors and indexes can be rebuilt."
-              </div>
-              <div class="distinction-box">
-                  <strong>"Working copy vs. committed snapshot"</strong>
-                  "People can search uncommitted edits locally; broker reads use a prepared Git snapshot."
-              </div>
-              <div class="distinction-box">
-                  <strong>"Access vs. isolation"</strong>
-                  "The broker is read-only, but same-user isolation has not been established."
-              </div>
-          </div>
-      </section>
-  })
+    <section class="editorial-split band-sage" id="note-close">
+        <aside class="ledger-margin">
+            <span class="anchor-alias" id="specimen"></span>
+            <span class="ledger-num">"§ 04"</span>
+            <p class="ledger-note">(home_content::SPECIMEN_NOTE)</p>
+        </aside>
+        <div class="editorial-copy">
+            <p class="eyebrow">(home_content::SECTION_SPECIMEN_EYEBROW)</p>
+            <h2 class="display-editorial">(home_content::SPECIMEN_TITLE)</h2>
+            <p>(home_content::SECTION_SPECIMEN_COPY)</p>
+            <div class="specimen-plate">
+                <article class="specimen-card">
+                    <span class="ink-stamp">(home_content::STAMP_SYNTHETIC)</span>
+                    <p class="specimen-card-quote">(home_content::HERO_EXAMPLE)</p>
+                </article>
+                <dl class="specimen-annotations">
+                    for (key, value) in home_content::SPECIMEN_ROWS {
+                        <div class="specimen-row">
+                            <dt class="specimen-key">(key)</dt>
+                            <dd class="specimen-val">(value)</dd>
+                        </div>
+                    }
+                </dl>
+            </div>
+            <details class="hood-drawer">
+                <summary class="hood-tab">(home_content::HOOD_LABEL)</summary>
+                <div class="hood-body">
+                    <pre class="cmd-code">(home_content::SPECIMEN_EXAMPLE)</pre>
+                    <p>(home_content::SPECIMEN_HOOD)</p>
+                    <a class="hood-docs-link" href="/docs">
+                        (home_content::HOOD_DOCS_LINK)
+                    </a>
+                </div>
+            </details>
+        </div>
+    </section>
+})
 }
 
-fn home_workflow_section(cx: &Cx) -> Child<'_> {
+fn home_route_section(cx: &Cx) -> Child<'_> {
   Child::new(view! {
-      <section class="chapter workflow-section page-section" id="workflow">
-          <div class="section-heading reveal">
-              <p class="eyebrow">(home_content::HOME_SECTIONS[2].0)</p>
-              <h2>(home_content::HOME_SECTIONS[2].1)</h2>
-              <p>(home_content::HOME_SECTIONS[2].2)</p>
-          </div>
-          <ol class="workflow-list">
-              for (number, title, description) in home_content::HOME_STEPS {
-                  <li class="workflow-item reveal">
-                      <span class="workflow-number">(number)</span>
-                      <div>
-                          <h3>(title)</h3>
-                          <p>(description)</p>
-                      </div>
-                  </li>
-              }
-          </ol>
-          <div class="start-callout reveal">
-              <span class="callout-label">"A developer checkout"</span>
-              <p>
-                  "Enter the Nix development environment, then start the local app with"
-                  <code>".web"</code>
-                  ". The app opens a browser only on first use; Vault Search prepares its private index when you open it."
-              </p>
-              <a href="/docs">"Setup details and prerequisites →"</a>
-          </div>
-      </section>
-  })
+    <section
+        class="editorial-split editorial-split--reversed band-cream"
+        id="note-to-tool"
+    >
+        <aside class="ledger-margin">
+            <span class="anchor-alias" id="architecture"></span>
+            <span class="anchor-alias" id="workflow"></span>
+            <span class="ledger-num">"§ 05"</span>
+            <p class="ledger-note">(home_content::ROUTE_NOTE)</p>
+        </aside>
+        <div class="editorial-copy">
+            <p class="eyebrow">(home_content::SECTION_ROUTE_EYEBROW)</p>
+            <h2 class="display-editorial">(home_content::ROUTE_TITLE)</h2>
+            <p>(home_content::SECTION_ROUTE_COPY)</p>
+            <ol class="route-ledger" aria-label=(home_content::ROUTE_STATIONS_LABEL)>
+                for (num, title, note, strength) in home_content::HOME_ROUTE_STATIONS {
+                    <li data-strength=(strength)>
+                        <span class="route-num">(num)</span>
+                        <span class="route-label">(title)</span>
+                        <span class="route-note">(note)</span>
+                    </li>
+                }
+            </ol>
+            <details class="hood-drawer">
+                <summary class="hood-tab">(home_content::HOOD_LABEL)</summary>
+                <div class="hood-body">
+                    <p>(home_content::ROUTE_HOOD)</p>
+                    <p>(home_content::ROUTE_HOOD_BROKER)</p>
+                    <a class="hood-docs-link" href="/docs">
+                        (home_content::HOOD_DOCS_LINK)
+                    </a>
+                </div>
+            </details>
+        </div>
+    </section>
+})
 }
 
-fn home_privacy_section(cx: &Cx, notes_available: bool, private_session: bool) -> Child<'_> {
+fn home_knowledge_section(cx: &Cx) -> Child<'_> {
   Child::new(view! {
-      <section class="chapter privacy-section page-section" id="privacy">
-          <div class="section-heading section-heading-left reveal">
-              <p class="eyebrow">(home_content::HOME_SECTIONS[3].0)</p>
-              <h2>(home_content::HOME_SECTIONS[3].1)</h2>
-              <p>(home_content::HOME_SECTIONS[3].2)</p>
-          </div>
-          <div class="privacy-grid">
-              <article class="privacy-card public-card reveal">
-                  <span class="privacy-symbol" aria-hidden="true">"↗"</span>
-                  <p class="eyebrow">"PUBLIC"</p>
-                  <h3>"Made for sharing"</h3>
-                  <p>
-                      "The public notes interface serves the public area only. Public references can point to a private entry without copying its contents."
-                  </p>
-                  if notes_available {
-                      <a href="/notes">"Open public notes →"</a>
-                  } else {
-                      <span class="availability-note">
-                          "Public notes link not configured"
-                      </span>
-                  }
-              </article>
-            <article class="privacy-card internal-card reveal">
-                <span class="privacy-symbol" aria-hidden="true">"⌂"</span>
-                <p class="eyebrow">"INTERNAL"</p>
-                <h3>"Shared with repository collaborators"</h3>
-                <p>
-                    "Internal entries are stored in the shared repository. People with access to that checkout can read them; review visibility before sharing the project."
-                </p>
-                <span class="availability-note">"Visibility follows repository access"</span>
+    <section class="editorial-split band-sand" id="what-tools-learn">
+        <aside class="ledger-margin">
+            <span class="anchor-alias" id="knowledge"></span>
+            <span class="ledger-num">"§ 06"</span>
+            <p class="ledger-note">(home_content::KNOWING_NOTE)</p>
+        </aside>
+        <div class="editorial-copy">
+            <p class="eyebrow">(home_content::SECTION_KNOWING_EYEBROW)</p>
+            <h2 class="display-editorial">(home_content::KNOWING_TITLE)</h2>
+            <p>(home_content::SECTION_KNOWING_COPY)</p>
+            <div
+                class="catalogue-fan"
+                role="group"
+                aria-label=(home_content::KNOWING_CATALOGUE_LABEL)
+            >
+                for (title, subtitle, detail, number) in home_content::HOME_KNOWING {
+                    <article class="catalogue-drawer">
+                        <div class="catalogue-tab">
+                            <span>(title)</span>
+                            <span>(number)</span>
+                        </div>
+                        <div class="catalogue-body">
+                            <strong>(subtitle)</strong>
+                            <span>(detail)</span>
+                        </div>
+                    </article>
+                }
+            </div>
+            <details class="hood-drawer">
+                <summary class="hood-tab">(home_content::HOOD_LABEL)</summary>
+                <div class="hood-body">
+                    <p>(home_content::KNOWING_HOOD)</p>
+                    <a class="hood-docs-link" href="/docs">
+                        (home_content::HOOD_DOCS_LINK)
+                    </a>
+                </div>
+            </details>
+        </div>
+    </section>
+})
+}
+
+fn home_connect_section(cx: &Cx, private_session: bool) -> Child<'_> {
+  Child::new(view! {
+    <section class="editorial-split editorial-split--reversed band-sage" id="connect">
+        <aside class="ledger-margin">
+            <span class="anchor-alias" id="broker"></span>
+            <span class="ledger-num">"§ 07"</span>
+            <p class="ledger-note">(home_content::CONNECT_NOTE)</p>
+        </aside>
+        <div class="editorial-copy">
+            <p class="eyebrow">(home_content::SECTION_CONNECT_EYEBROW)</p>
+            <h2 class="display-editorial">(home_content::CONNECT_TITLE)</h2>
+            <p>(home_content::SECTION_CONNECT_COPY)</p>
+            <div class="connect-panel">
+                <div class="connect-panel-title">
+                    <span>(home_content::CONNECT_PANEL_EYEBROW)</span>
+                    <span class="ink-stamp">(home_content::STAMP_READ_ONLY)</span>
+                </div>
+                <div class="connect-clients">
+                    for (client, status) in home_content::HOME_CONNECT_CLIENTS {
+                        <div class="connect-client-row">
+                            <span>(client)</span>
+                            <span class="client-status">(status)</span>
+                        </div>
+                    }
+                </div>
+                <div class="connect-body">
+                    <p>(home_content::CONNECT_PANEL_NOTE)</p>
+                    if private_session {
+                        <a class="quiet-link" href=(vault_search_content::ROUTE)>
+                            (home_content::CONNECT_PANEL_LINK)
+                        </a>
+                    }
+                </div>
+            </div>
+            <p class="scope-note">(home_content::CONNECT_SCOPE)</p>
+            <details class="hood-drawer">
+                <summary class="hood-tab">(home_content::HOOD_LABEL)</summary>
+                <div class="hood-body">
+                    <p>(home_content::CONNECT_HOOD)</p>
+                    <a class="hood-docs-link" href="/docs">
+                        (home_content::HOOD_DOCS_LINK)
+                    </a>
+                </div>
+            </details>
+        </div>
+    </section>
+})
+}
+
+fn home_proposal_section(cx: &Cx) -> Child<'_> {
+  Child::new(view! {
+    <section class="editorial-split band-cream" id="propose">
+        <aside class="ledger-margin">
+            <span class="anchor-alias" id="proposals"></span>
+            <span class="ledger-num">"§ 08"</span>
+            <p class="ledger-note">(home_content::PROPOSAL_NOTE)</p>
+        </aside>
+        <div class="editorial-copy">
+            <p class="eyebrow">(home_content::SECTION_PROPOSAL_EYEBROW)</p>
+            <h2 class="display-editorial">(home_content::PROPOSAL_TITLE)</h2>
+            <p>(home_content::SECTION_PROPOSAL_COPY)</p>
+            <article class="proposal-slip">
+                <span class="ink-stamp" data-status="next">
+                    (home_content::STAMP_NEXT)
+                </span>
+                <p class="proposal-source">(home_content::PROPOSAL_SLIP_SOURCE)</p>
+                <h3>(home_content::PROPOSAL_SLIP_LABEL)</h3>
+                <pre class="proposal-diff">(home_content::PROPOSAL_SLIP_DIFF)</pre>
+                <div class="proposal-actions">
+                    for action in home_content::PROPOSAL_ACTIONS {
+                        <button type="button" disabled=(true)>(action)</button>
+                    }
+                </div>
+                <p>(home_content::PROPOSAL_SLIP_STATIC)</p>
             </article>
-              <article class="privacy-card private-card reveal">
-                  <span class="privacy-symbol" aria-hidden="true">"⌑"</span>
-                  <p class="eyebrow">"PRIVATE WORKSPACE"</p>
-                  <h3>"Kept in your local session"</h3>
-                  <p>
-                      "Vault Search uses a separate local browser session and per-checkout mirror. The owner broker reads the vault for clients you explicitly connect."
-                  </p>
-                  if private_session {
-                      <a href=(vault_search_content::ROUTE)>
-                          (vault_search_content::TITLE)
-                          " →"
-                      </a>
-                  } else {
-                      <span class="availability-note">
-                          "Available from the local app"
-                      </span>
-                  }
-              </article>
-          </div>
-          <aside class="boundary reveal">
-              <span class="boundary-icon" aria-hidden="true">"!"</span>
-              <div>
-                  <h3>"Access is deliberate. Isolation is still being verified."</h3>
-                  <p>(home_content::HOME_BOUNDARY)</p>
-              </div>
-          </aside>
-      </section>
-  })
+            <details class="hood-drawer">
+                <summary class="hood-tab">(home_content::HOOD_LABEL)</summary>
+                <div class="hood-body">
+                    <p>(home_content::PROPOSAL_HOOD)</p>
+                    <a class="hood-docs-link" href="/docs">
+                        (home_content::HOOD_DOCS_LINK)
+                    </a>
+                </div>
+            </details>
+        </div>
+    </section>
+})
+}
+
+fn home_tools_section(cx: &Cx) -> Child<'_> {
+  Child::new(view! {
+    <section class="editorial-split editorial-split--reversed band-sand" id="tools">
+        <aside class="ledger-margin">
+            <span class="ledger-num">"§ 09"</span>
+            <p class="ledger-note">(home_content::TOOLS_NOTE)</p>
+        </aside>
+        <div class="editorial-copy">
+            <p class="eyebrow">(home_content::SECTION_TOOLS_EYEBROW)</p>
+            <h2 class="display-editorial">(home_content::TOOLS_TITLE)</h2>
+            <p>(home_content::SECTION_TOOLS_COPY)</p>
+            <p class="section-caption">(home_content::TOOLS_TABLE_LABEL)</p>
+            <dl class="toc-list">
+                for (label, value) in home_content::HOME_TOOL_ROWS {
+                    <div class="toc-row">
+                        <dt>(label)</dt>
+                        <dd>(value)</dd>
+                    </div>
+                }
+            </dl>
+            <p class="section-invite">(home_content::TOOLS_INVITE)</p>
+            <p class="fine-print">(home_content::TOOLS_FINE_PRINT)</p>
+        </div>
+    </section>
+})
 }
 
 fn home_status_section(cx: &Cx) -> Child<'_> {
   Child::new(view! {
-      <section class="chapter status-section page-section" id="status">
-          <div class="section-heading reveal">
-              <p class="eyebrow">(home_content::HOME_SECTIONS[4].0)</p>
-              <h2>(home_content::HOME_SECTIONS[4].1)</h2>
-              <p>(home_content::HOME_SECTIONS[4].2)</p>
-          </div>
-          <div class="delivery-grid">
-              for (label, title, description) in home_content::HOME_DELIVERY {
-                  <article class="delivery-card reveal">
-                      <span class="delivery-label">(label)</span>
-                      <h3>(title)</h3>
-                      <p>(description)</p>
-                  </article>
-              }
-          </div>
-      </section>
-  })
+    <section class="editorial-split band-cream" id="status">
+        <aside class="ledger-margin">
+            <span class="ledger-num">"§ 10"</span>
+            <p class="ledger-note">(home_content::STATUS_NOTE)</p>
+        </aside>
+        <div class="editorial-copy">
+            <p class="eyebrow">(home_content::SECTION_STATUS_EYEBROW)</p>
+            <h2 class="display-editorial">(home_content::STATUS_TITLE)</h2>
+            <p>(home_content::SECTION_STATUS_COPY)</p>
+            <div class="ledger-sheet">
+                <div class="ledger-heading">
+                    <strong>(home_content::LEDGER_TITLE)</strong>
+                    <span>(home_content::LEDGER_DATE)</span>
+                </div>
+                <div class="ledger-group-title">(home_content::LEDGER_GROUP)</div>
+                for (item, status, state) in home_content::HOME_LEDGER_ROWS {
+                    <div class="ledger-row">
+                        <span>(item)</span>
+                        <span class="ink-stamp" data-status=(state)>(status)</span>
+                    </div>
+                }
+            </div>
+            <p class="fine-print">(home_content::STATUS_FINE_PRINT)</p>
+        </div>
+    </section>
+})
 }
 
-fn home_resources_section(cx: &Cx) -> Child<'_> {
+fn home_closing_section(cx: &Cx) -> Child<'_> {
   Child::new(view! {
-      <section class="resources-section page-section" id="resources">
-          <div class="section-heading reveal">
-              <p class="eyebrow">"NEXT STEPS"</p>
-              <h2>"See the details."</h2>
-              <p>
-                  "Use the implementation docs to set up a working copy, and the presentation when you want to share the architecture."
-              </p>
-          </div>
-          <div class="resource-grid">
-              for (url, label, title, description, action) in home_content::HOME_RESOURCES {
-                  <a class="resource reveal" href=(url)>
-                      <span class="eyebrow">(label)</span>
-                      <h3>(title)</h3>
-                      <p>(description)</p>
-                      <span class="resource-link">(action)</span>
-                  </a>
-              }
-          </div>
-      </section>
-  })
+    <section class="closing-editorial band-deep" id="resources">
+        <div class="closing-copy">
+            <span class="anchor-alias" id="closing"></span>
+            <p class="eyebrow">(home_content::CLOSING_EYEBROW)</p>
+            <h2 class="display-editorial">(home_content::CLOSING_HEADLINE)</h2>
+            <p>(home_content::SECTION_CLOSING_COPY)</p>
+            <div class="closing-commands">
+                for (command, label) in home_content::HOME_COPY_COMMANDS {
+                    <div class="cmd-line-row">
+                        <code class="cmd-code">(command)</code>
+                        <button
+                            type="button"
+                            class="cmd-copy-btn"
+                            data-copy=(command)
+                            aria-label=(label)
+                        >
+                            (home_content::COPY_BUTTON_LABEL)
+                        </button>
+                    </div>
+                }
+            </div>
+            <p class="fine-print">(home_content::CLOSING_FINE_PRINT)</p>
+            <div class="hero-actions">
+                <a class="btn btn-primary" href="/docs">
+                    (home_content::CLOSING_ACTIONS[0].1)
+                </a>
+                <a
+                    class="btn btn-secondary"
+                    href="/presentation.pdf"
+                    download="source-of-truth.pdf"
+                >
+                    (home_content::CLOSING_ACTIONS[1].1)
+                </a>
+                <a class="quiet-link" href=(home_content::LICENSE_URL)>
+                    (home_content::LICENSE_NAME)
+                </a>
+            </div>
+        </div>
+    </section>
+})
 }
 
 fn home_footer(cx: &Cx) -> Child<'_> {
   Child::new(view! {
-      <footer class="site-footer">
-          <a class="brand" href="/">
-              <span class="brand-mark" aria-hidden="true">"✳"</span>
-              <span>(BRAND)</span>
-          </a>
-          <p>"Knowledge stays in files you can read and review."</p>
-          <a href="https://github.com/craole-cc/source-of-truth">
-              "View the repository ↗"
-          </a>
-      </footer>
-  })
+    <footer class="site-footer">
+        <div class="container">
+            <a class="brand-link" href="#top">
+                <span class="brand-mark" aria-hidden="true">"▤"</span>
+                <span>(home_content::BRAND)</span>
+            </a>
+            <p>(home_content::FOOTER_TAGLINE)</p>
+            <nav class="footer-links" aria-label=(home_content::FOOTER_NAV_LABEL)>
+                for (url, label) in home_content::FOOTER_LINKS {
+                    <a href=(url)>(label)</a>
+                }
+            </nav>
+        </div>
+    </footer>
+})
 }

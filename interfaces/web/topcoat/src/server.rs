@@ -21,6 +21,7 @@ pub(crate) fn local_router(notes_url: NotesUrl, vault: Arc<dyn VaultSearch>) -> 
     .route("/presentation.pdf", get(home::presentation_pdf))
     .route(home::ROUTE_HOME_STYLESHEET, get(home::home_stylesheet))
     .route(home::ROUTE_HOME_NAV_SCRIPT, get(home::home_nav_script))
+    .merge(home::font_routes())
     .merge(notes::routes())
     .merge(shared::routes())
     .merge(vault::routes())
