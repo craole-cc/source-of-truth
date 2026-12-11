@@ -309,10 +309,11 @@ untouched until the Phase 6 tests pass.
       by assumption. Keep the imported `.dots` guides project-scoped until that review is complete.
 - [x] Document external-vault setups and update the README: [vault migration](documentation/vault-migration.md),
       [README](README.md).
-- [ ] **After Phase 6 acceptance only:** use an app-supported migration flow to establish CCKI as an SOT vault,
-      preserving its existing material in a backup folder in that repository. If the app does not yet offer that
-      backup flow, implement and test it before migrating. Do not perform this migration through manual file moves;
-      validate the resulting vault through the app before treating it as complete.
+- [ ] **CCKI adoption:** the app-supported existing-repository backup flow is implemented and passed a synthetic
+      browser-driven adoption, validator, and restart check. Use that flow to establish CCKI as an SOT vault and
+      preserve its existing material in a private backup folder inside the repository. CCKI remains untouched until
+      the updated app can run with its owner’s filesystem access; do not perform manual file moves. Validate the
+      resulting vault through the app before treating this step as complete.
 
 ## Phase 7: Checkpoint Layer [Core]
 
