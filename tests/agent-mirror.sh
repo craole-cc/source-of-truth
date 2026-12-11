@@ -337,6 +337,61 @@ run_mirror full "${root}/output-full"
 run_mirror public "${root}/output-public"
 run_mirror public-manifest "${root}/output-public-manifest"
 
+# Vault selection follows the app: SOT_CONFIG selects the nested vault,
+# SOT_VAULT_ROOT wins over config, --config selects explicitly, and a missing
+# explicit config fails even when SOT_VAULT_ROOT is set.
+printf "default = 'external'\n[vaults.external]\npath = '%s'\n" "${vault}" >"${root}/mirror-config.toml"
+mkdir -p "${root}/output-config-vault"
+: >"${FAKE_CONFIG_LOG}"
+: >"${FAKE_MIRROR_LOG}"
+if FAKE_EXPECT_PUBLIC_ONLY=true env -u SOT_VAULT_ROOT SOT_CONFIG="${root}/mirror-config.toml" \
+  sh "${script}" --public-only "${root}/output-config-vault" "${fake_bin}/basic-memory" >"${root}/config-output" 2>&1; then
+  :
+else
+  cat "${root}/config-output" >&2
+  exit 1
+fi
+rg -F 'Visibility: public only' "${root}/config-output" >/dev/null
+config_mirror_library=$(awk '/^Snapshot: / {sub(/^Snapshot: /, ""); print; exit}' "${root}/config-output")
+[ -n "${config_mirror_library}" ] && [ -f "${config_mirror_library}/public/public canary.md" ]
+mkdir -p "${root}/output-explicit-config-vault"
+if FAKE_EXPECT_PUBLIC_ONLY=true env -u SOT_VAULT_ROOT -u SOT_CONFIG \
+  sh "${script}" --public-only --config "${root}/mirror-config.toml" "${root}/output-explicit-config-vault" "${fake_bin}/basic-memory" >"${root}/explicit-config-output" 2>&1; then
+  :
+else
+  cat "${root}/explicit-config-output" >&2
+  exit 1
+fi
+explicit_config_mirror=$(awk '/^Snapshot: / {sub(/^Snapshot: /, ""); print; exit}' "${root}/explicit-config-output")
+[ -n "${explicit_config_mirror}" ] && [ -f "${explicit_config_mirror}/public/public canary.md" ]
+mkdir -p "${root}/output-explicit-vault-root"
+if env -u SOT_VAULT_ROOT SOT_CONFIG="${root}/missing-inherited.toml" FAKE_EXPECT_PUBLIC_ONLY=true \
+  sh "${script}" --public-only --vault-root "${vault}" "${root}/output-explicit-vault-root" \
+  "${fake_bin}/basic-memory" >"${root}/explicit-vault-root-output" 2>&1; then
+  :
+else
+  cat "${root}/explicit-vault-root-output" >&2
+  exit 1
+fi
+rg -F 'Visibility: public only' "${root}/explicit-vault-root-output" >/dev/null
+printf "default = 'missing'\n[vaults.missing]\npath = '%s'\n" "${root}/missing-vault" >"${root}/mirror-wrong-config.toml"
+mkdir -p "${root}/output-env-over-config"
+if FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" SOT_CONFIG="${root}/mirror-wrong-config.toml" \
+  sh "${script}" --public-only "${root}/output-env-over-config" "${fake_bin}/basic-memory" >"${root}/env-over-config-output" 2>&1; then
+  :
+else
+  cat "${root}/env-over-config-output" >&2
+  exit 1
+fi
+rg -F 'Visibility: public only' "${root}/env-over-config-output" >/dev/null
+mkdir -p "${root}/output-missing-config"
+if FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" SOT_CONFIG="${root}/missing.toml" \
+  sh "${script}" --public-only "${root}/output-missing-config" "${fake_bin}/basic-memory" >"${root}/missing-config-output" 2>&1; then
+  printf '%s\n' 'Expected a missing config to fail even with SOT_VAULT_ROOT' >&2
+  exit 1
+fi
+rg -F 'could not read the vault config' "${root}/missing-config-output" >/dev/null
+
 wrong_git_repo="${root}/wrong-git-environment"
 mkdir -p "${root}/output-public-poisoned-git-env" "${wrong_git_repo}"
 git -C "${wrong_git_repo}" init -q

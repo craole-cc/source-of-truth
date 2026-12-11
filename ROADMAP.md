@@ -4,16 +4,17 @@ SOT is a Git-backed shared memory for humans and AI agents, growing into a durab
 sessions. It is meant to run on your own server as the one place every agent and system reads from, writes to, and
 coordinates through.
 
-**How to read this document.** Phases run in order. Each is tagged **[Core]** (needed for the owner's own use) or
-**[Adoption]** (needed only for wider use). Phases 1-3 are carried over from the previous roadmap and are re-checked in
-Phase 4. The owner has reprioritized the remaining Phase 4 acceptance work, with fresh-machine testing last.
-Later phases are planned; vault provisioning has some implementation already. Items marked `[?]` are believed done
-but unverified.
+**How to read this document.** Phases are followed in order except for explicit owner reprioritization. Each is tagged
+**[Core]** (needed for the owner's own use) or **[Adoption]** (needed only for wider use). Phases 1-3 are carried over
+from the previous roadmap and are re-checked in Phase 4. The Phase 4 fresh-machine gate is deferred, and Phase 6
+vault-root decoupling is prioritized before the remaining Phase 5 work. Phase 5 must be resumed before Phase 7.
+Later phases are planned; vault provisioning has some implementation already. Items marked `[?]` are believed done but
+unverified.
 
 ## Known-Good State
 
-*Unknown until Phase 4 finishes.* Phase 4 replaces this line with a short statement of exactly what works today,
-backed by evidence in `documentation/baseline.md`.
+*Unknown until the verified evidence is summarized here.* Record exactly what works and its limits from
+`documentation/baseline.md`; this statement does not imply that the deferred Phase 4 fresh-machine gate has passed.
 
 ## Standing Rules
 
@@ -23,7 +24,9 @@ These apply to every phase. A box is not checked until its rules are met.
   dependence on the home directory, personal environment variables, or services already running. Anything
   machine-specific (paths, ports, credentials, tool locations) lives in configuration or environment variables, never in
   code or scripts. Full new-machine tests (fresh VM or container, install from scratch) run at named gates: the end of
-  Phase 4, the end of Phase 7, before Phase 12, and before any public release.
+  Phase 7, before Phase 12, and before any public release. The Phase 4 fresh-machine gate is deferred by owner direction
+  and does not block the prioritized Phase 6 work; Phase 4 remains partial until that gate is completed or explicitly
+  retired.
 - **Evidence.** A checked box names its evidence: a command, a test, or a file. Compilation, HTTP checks, browser
   acceptance, and deployment are separate evidence.
 - **Schema first.** Changes to entry types, frontmatter, or layout update `documentation/schema.md`, the validator, and
@@ -135,8 +138,9 @@ The validator keeps enforcing that the top-level folder equals the entry's `visi
 
 ## Phase 4: Baseline and Verification [Core]
 
-Goal: establish what works, with evidence in `documentation/baseline.md`. Complete the remaining acceptance work
-now. Run the fresh-machine test last, after the other checks; the Known-Good State remains unknown until it passes.
+Goal: establish what works, with evidence in `documentation/baseline.md`. The owner deferred the fresh-machine gate so
+work can proceed to Phase 6. This does not complete Phase 4; keep the gate open and the Known-Good State scoped to
+verified evidence.
 
 - [x] CI job clones fresh and runs the checks on every push: `.github/workflows/fresh-clone.yml`;
       [run 46985035936](https://github.com/craole-cc/source-of-truth/actions/runs/46985035936) passed on `02a5e6c`.
@@ -169,14 +173,19 @@ Record evidence for these checks in `documentation/baseline.md`.
 - [x] Move the separate collaborator and HTTP 409 frequency observations to Phase 16; the owner chose this scope on
       2026-12-03. The single stale-hash behavior test is recorded in `documentation/baseline.md`.
 
-### Phase 4 Final Testing Gate
+### Phase 4 Deferred Final Testing Gate
 
-After the other Phase 4 acceptance work is complete:
+This gate is deferred by owner direction. It does not block Phase 6, but Phase 4 remains partial until the gate is
+completed or explicitly retired:
 
 - [ ] Run the full new-machine test in a fresh VM or container.
 - [ ] Write the Known-Good State statement from the verified evidence.
 
 ## Phase 5: Rules and Skills [Core]
+
+**Status: paused by owner direction.** Phase 6 is prioritized first. Resume and complete the open Phase 5 safety,
+delivery, enforcement, skill lifecycle, and acceptance work before starting Phase 7. Do not expose rules or skills
+through a newly selected external vault until the applicable visibility and safety gates pass.
 
 Goal: stop correcting agent-written code by hand, then give every agent the same curated skills. Rules come first
 because they are the highest-value, lowest-risk item: Markdown plus a small schema addition, on machinery already
@@ -281,18 +290,29 @@ remaining limits in `documentation/baseline.md`.
 ## Phase 6: Vault Decoupling and Provisioning [Core]
 
 Goal: the vault can live anywhere, and creating one is a supported operation.
+**Priority: next.** Use the sample vault or disposable test vaults for implementation and acceptance; leave CCKI
+untouched until the Phase 6 tests pass.
 
-- [ ] `SOT_VAULT_ROOT` is the single source for the vault location; no hardcoded `library/` assumptions in the
-      configuration crate, controller, `build/*.sh`, or tests.
-- [ ] `agent-mirror.sh`, `validate-vault.sh`, and `vault-commit.sh` operate on the vault's own Git root.
+- [x] Resolve the selected vault from `SOT_VAULT_ROOT`, the selected config, or the sample `library/` default;
+      configuration, controller, and validation/mirror/commit helpers use the selected vault root. Evidence:
+      `cargo test --locked -p sot-configuration -p sot-controller --lib`, `tests/validate-vault.sh`,
+      `tests/vault-commit.sh`, and `tests/agent-mirror.sh` (2026-12-11).
+- [x] `agent-mirror.sh`, `validate-vault.sh`, and `vault-commit.sh` support a vault inside its own Git root or nested
+      in a larger repository. Evidence: the same focused helper suites, including root-vault and nested-vault cases.
 - [ ] Move example entries and templates to a sample vault used by tests and demos.
-- [ ] Vault provisioning: guided terminal and missing-vault web setup exist for local creation, cloning, and private
-      GitHub or GitLab creation; an existing local Git vault can also be selected. Add acceptance tests for setups A,
-      B, and C, complete the `SOT_VAULT_ROOT` work above, and address gaps found in the baseline run.
+- [x] Vault provisioning: guided terminal and missing-vault web setup support local creation, cloning, and private
+      GitHub or GitLab creation; an existing local Git vault can also be selected. Setup A/B/C acceptance and hosted
+      provider evidence are recorded in `documentation/baseline.md`; `tests/serve.sh` rechecked local vault setup and
+      external-vault selection on 2026-12-11.
 - [ ] Support two roots (memory vs skills and rules) only if sharing proves it is needed.
 - [ ] With the owner, separate reusable global rules from project-specific guidance without broadening a rule's scope
       by assumption. Keep the imported `.dots` guides project-scoped until that review is complete.
-- [ ] Document external-vault setups and update the README.
+- [x] Document external-vault setups and update the README: [vault migration](documentation/vault-migration.md),
+      [README](README.md).
+- [ ] **After Phase 6 acceptance only:** use an app-supported migration flow to establish CCKI as an SOT vault,
+      preserving its existing material in a backup folder in that repository. If the app does not yet offer that
+      backup flow, implement and test it before migrating. Do not perform this migration through manual file moves;
+      validate the resulting vault through the app before treating it as complete.
 
 ## Phase 7: Checkpoint Layer [Core]
 
@@ -319,7 +339,8 @@ saved once), then one per email. A crash after email three resumes at email four
 
 Goal: agents add and revise memory, rules, and skills safely; humans stay in control of what becomes canonical.
 
-- [ ] Write-path design note: threat model, trust levels, and which scopes each identity may touch.
+- [x] Write-path design note:
+      [threat model, trust levels, scopes, proposal lifecycle, policy controls, and acceptance gates](documentation/agent-write-path.md).
 - [ ] `propose_note`, `propose_edit`, and equivalents for rules and skills (MCP and HTTP), writing only to a proposal
       branch or worktree, never the checked-out vault.
 - [ ] Commits authored as `sot-agent`, with agent, session, and task in the message trailer.

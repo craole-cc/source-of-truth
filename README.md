@@ -50,7 +50,7 @@ agents, coordinating swarms, and hosting harnesses is planned on top. See the [r
 | Agent read access | Basic Memory over MCP, read-only mirror, local broker | Built; client acceptance in progress |
 | Human interface | NoteDiscovery for public notes, Topcoat web landing page | Built; collaborator trial pending |
 | Rules and skills | New entry types, visibility-first layout, broker area filter | Planned (Phase 5) |
-| Vault provisioning | Guided local, clone, GitHub, and GitLab setup | Built; acceptance and decoupling pending |
+| Vault provisioning | Guided local, clone, GitHub, and GitLab setup | Implemented; external-root checks passed, see [baseline](documentation/baseline.md) |
 | Checkpoint layer | Write-ahead step records, idempotency keys, approvals | Planned (Phase 7) |
 | Agent write path | Proposals on a branch, human review and merge | Planned (Phase 8) |
 | Operational store | Tasks and sessions database outside the vault | Planned (Phase 9) |
@@ -96,20 +96,23 @@ Vault layout: visibility first, then area. Rules are supported; skills are reser
 1. Clone this repository.
 2. Enter the development shell (see [Development](#development)).
 3. Run `.web` and open the app. Vault Search prepares a snapshot of the committed vault in the background.
-4. Add or edit notes under `library/public/memory/` using templates in `library/public/_templates/`, then commit with
-   `build/vault-commit.sh`.
+4. Use **Vault Search** to configure or set up the selected Git vault, then add or edit notes in its `public/` tree.
+   Run `build/vault-commit.sh` from this checkout to validate and commit changed public notes in the selected vault.
 5. Connect agent tools using [Agent Access](documentation/agent-access.md).
 
 Guided setup in the terminal and the missing-vault web flow can initialize a local Git vault, clone a repository, or
 create a private GitHub or GitLab repository. Hosted setup adds the remote but does not push vault content. Set
 `GITHUB_TOKEN` for GitHub or `GITLAB_TOKEN` (or `GITLAB_PRIVATE_TOKEN`) for GitLab. GitLab accepts OAuth and access
 tokens with the `api` scope and project-creation permission through the `Authorization: Bearer` header. An existing
-local Git vault can be selected through configuration or `SOT_VAULT_ROOT`. These paths still need baseline acceptance
-testing, and full external-vault support remains a roadmap milestone.
+local Git vault can be selected through configuration or `SOT_VAULT_ROOT`; the app and validation/mirror helpers resolve
+the vault directory separately from its Git root. Hosted GitHub and GitLab setup, and the Phase 6 external-root checks,
+have passed; evidence is in [the baseline](documentation/baseline.md).
 
 Run `build/validate-vault.sh` to validate the selected vault. It follows the app's configuration and
 `SOT_VAULT_ROOT` precedence; use `--config FILE` for an explicit configuration or `--vault-root PATH` to validate
-a specific directory directly. `build/vault-commit.sh` currently validates and commits this checkout's `library/`.
+a specific directory directly. `build/vault-commit.sh` validates and commits changed public notes from that vault's own
+Git repository; it never pushes. With no external selection, the checkout's `library/` is the default vault and the
+fixture used by the repository's tests.
 The validator requires Python 3 and the adjacent `build/check-skill-companion-bodies.py` and
 `build/validate-skill-bundles.py`; keep all three files together when using the script outside this checkout.
 
@@ -132,8 +135,9 @@ into the vault in Phase 5.
 | `build/toolchain.sh describe` | Show the selected toolchain |
 | `build/toolchain.sh check` | Check the active compiler and components |
 
-`build/validate-vault.sh` enforces the entry schema on every Markdown file under `library/`. It runs as part of
-`build/check.sh` and prints `vault: N entries valid` on success. The schema is in
+`build/validate-vault.sh` enforces the entry schema on every Markdown file under the selected vault. With no external
+selection, `build/check.sh` validates the repository's sample vault and prints `vault: N entries valid` on success. The
+schema is in
 [documentation/schema.md](documentation/schema.md).
 
 For the Rust item-placement check and its limits around binary `main` orchestration, see
@@ -163,8 +167,8 @@ Runtime and storage details are in
 
 ### Configuration
 
-- `SOT_VAULT_ROOT`: vault location override. Without it, configuration selects the vault or defaults to this checkout's
-  `library/`.
+- `SOT_VAULT_ROOT`: vault location override. Without it, configuration selects the configured vault or defaults to
+  this checkout's `library/`.
 - `PORT`: require a specific port.
 - `SOT_NOTES_URL`: use another notes URL, or set it empty to hide the link.
 - `NOTEDISCOVERY_SRC`, `NOTEDISCOVERY_PYTHON`: NoteDiscovery installation and Python environment. The Nix shell
@@ -187,8 +191,8 @@ dirty. Formatting and fixes never create commits automatically. Run `.help` for 
 ## Status
 
 **Early-stage, in active development.** The canonical store, schema validation, read-only agent access, and the human
-editing interface exist, and are being re-verified in a baseline pass (roadmap Phase 4). Next come rules and skills,
-vault decoupling, and the checkpoint layer; the agent write path, task and session store, durable runner, and server
+editing interface exist. The owner has prioritized Phase 6 vault-root decoupling; Phase 5 rules and skills are paused
+until that work is complete. The checkpoint layer, agent write path, task and session store, durable runner, and server
 deployment follow. See the [roadmap](ROADMAP.md).
 
 ## License

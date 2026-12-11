@@ -443,7 +443,7 @@ while IFS= read -r file; do
                 sub("/.*", "", first)
                 if (first == "public" || first == "internal" || first == "private") {
                     if (first != visibility) {
-                        violation("visibility", "file is in library/" first "/ but visibility is " visibility)
+                        violation("visibility", "file is in " first "/ but visibility is " visibility)
                     }
                     rest = substr(rel, length(first) + 2)
                     area = rest
@@ -451,7 +451,7 @@ while IFS= read -r file; do
                     expected = (fields["type"] == "rule" ? "rules" : (fields["type"] == "skill" ? "skills" : "memory"))
                     if (area != expected || rest !~ /\//) violation("placement", "entry must be under " first "/" expected "/")
                 } else {
-                    violation("visibility", "file is not under library/public/, library/internal/, or library/private/")
+                    violation("visibility", "file is not under public/, internal/, or private/")
                 }
             }
         }

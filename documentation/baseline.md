@@ -1044,3 +1044,30 @@ not run Basic Memory or index a real Git archive. It tested the broker's actual 
 Codex, Pi, Hermes, or VS Code. This does not establish agent-driven skill loading, adapter behavior, identity isolation,
 or a general private-content/secret detection guarantee. The broker fixture, temporary source copy, build target, and
 process were removed after the run; no trial fixture or harness files remain in the shared checkout.
+
+## Phase 6 External Vault Root Checks
+
+On 2026-12-11, the configuration and controller library tests passed: 18 configuration tests and 159 controller tests
+passed, with two controller tests ignored. A later focused controller test passed after adding a vault directory whose
+name begins with Git pathspec syntax and contains glob characters. It checked both the tracked-file diff and the
+tracked/untracked overlay: notes inside the selected vault were selected, and notes in a similarly matching sibling
+directory were excluded.
+
+The focused helper suites `tests/validate-vault.sh`, `tests/vault-commit.sh`, and `tests/agent-mirror.sh` passed inside
+`nix develop`, using disposable repositories and a temporary directory outside the source checkout on the same
+filesystem. They exercised config and environment selection, invalid or missing config, a vault at its Git root, a
+nested vault, validation of the selected root, commits limited to that vault's public Markdown, and public-only mirror
+selection. `tests/serve.sh` also passed, including local vault setup and selection of a configured external vault.
+ShellCheck passed for the changed shell helpers and tests; `git diff --check` passed.
+
+In a follow-up on the same date, `tests/serve.sh` passed with the app launched using an explicit valid `--config` and
+an inherited `SOT_CONFIG` pointing to a missing file. The app passed its already-resolved vault root to the mirror
+helper explicitly, avoiding the unrelated inherited config. `tests/vault-commit.sh` passed additional calls through
+the actual checkout helper for `SOT_CONFIG`, explicit `--config`, and a missing explicit config. `tests/agent-mirror.sh`
+passed an explicit `--vault-root` call with a missing inherited config. The app-level test uses a helper stub that
+checks the arguments; the standalone mirror test exercises the real helper's explicit-root behavior.
+
+These checks used the repository's `library/` fixture and disposable local repositories. They did not exercise CCKI,
+move the sample vault out of the checkout, or verify an app flow that backs up and adopts an existing repo. The full
+workspace `cargo fmt --all -- --check` was also attempted but remains blocked by formatting differences in existing
+modified files under `interfaces/web/topcoat`; no broad formatting changes were applied.

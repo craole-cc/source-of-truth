@@ -2,7 +2,8 @@
 #DOC Exercise vault commits using an isolated temporary Git repository.
 set -eu
 repo=$(mktemp -d)
-trap 'rm -rf "$repo"' EXIT HUP INT TERM
+repo2=
+trap 'rm -rf "$repo"; if [ -n "${repo2}" ]; then rm -rf "$repo2"; fi' EXIT HUP INT TERM
 today=$(date +%F) || exit 1
 assert_head_is() {
   current_head=$(git rev-parse HEAD) || return 1
@@ -205,10 +206,96 @@ git reset --hard -q HEAD
 printf 'invalid\n' >library/public/memory/invalid.md
 mkdir -p "${repo}/external/public"
 before=$(git rev-parse HEAD)
+# SOT_VAULT_ROOT selects the external vault nested in this Git repository;
+# the invalid note in the default library/ is outside the selected vault.
+PRJ_ROOT="${repo}" SOT_VAULT_ROOT="${repo}/external" build/vault-commit.sh >"${repo}/external-output"
+rg -F 'vault-commit: no changed public Markdown notes' "${repo}/external-output"
+assert_head_is "${before}"
+mkdir -p "${repo}/external/public/memory"
+printf 'invalid\n' >"${repo}/external/public/memory/invalid.md"
 if PRJ_ROOT="${repo}" SOT_VAULT_ROOT="${repo}/external" build/vault-commit.sh >"${repo}/invalid-output"; then
-  printf '%s\n' 'Expected invalid note to block commit' >&2
+  printf '%s\n' 'Expected invalid note in selected vault to block commit' >&2
   exit 1
 fi
 assert_head_is "${before}"
-rg -F 'library/public/memory/invalid.md: frontmatter:' "${repo}/invalid-output"
+rg -F 'external/public/memory/invalid.md: frontmatter:' "${repo}/invalid-output"
+rm "${repo}/external/public/memory/invalid.md"
+sed 's/fact-independent/fact-external-vault/' library/public/memory/independent.md >"${repo}/external/public/memory/external.md"
+printf '\nExternal change.\n' >>"${repo}/external/public/memory/external.md"
+PRJ_ROOT="${repo}" build/vault-commit.sh --vault-root "${repo}/external" >"${repo}/external-commit-output"
+git cat-file -e 'HEAD:external/public/memory/external.md'
+git show 'HEAD:external/public/memory/external.md' | rg -F "modified: ${today}"
+git show 'HEAD:external/public/memory/external.md' | rg -F 'External change.'
+if git cat-file -e 'HEAD:library/public/memory/invalid.md' 2>/dev/null; then exit 1; fi
+rm library/public/memory/invalid.md
+
+# Exercise the real checkout helper's config-resolution path. The fixture's
+# copied helper above intentionally has no toolchain/configuration crate.
+config_file="${repo}/selected-vault.toml"
+printf "default = 'external'\n[vaults.external]\npath = '%s'\n" "${repo}/external" >"${config_file}"
+printf 'invalid\n' >"${repo}/external/public/memory/config-selected-invalid.md"
+if env -u SOT_VAULT_ROOT PRJ_ROOT="${repo}" SOT_CONFIG="${config_file}" \
+  "${source_dir}/build/vault-commit.sh" --dry-run >"${repo}/config-output" 2>&1; then
+  printf '%s\n' 'Expected config-selected invalid note to block commit' >&2
+  exit 1
+fi
+rg -F 'external/public/memory/config-selected-invalid.md: frontmatter:' "${repo}/config-output"
+if env -u SOT_VAULT_ROOT -u SOT_CONFIG PRJ_ROOT="${repo}" \
+  "${source_dir}/build/vault-commit.sh" --dry-run --config "${config_file}" >"${repo}/explicit-config-output" 2>&1; then
+  printf '%s\n' 'Expected explicit-config invalid note to block commit' >&2
+  exit 1
+fi
+rg -F 'external/public/memory/config-selected-invalid.md: frontmatter:' "${repo}/explicit-config-output"
+if env -u SOT_VAULT_ROOT -u SOT_CONFIG PRJ_ROOT="${repo}" \
+  "${source_dir}/build/vault-commit.sh" --config "${repo}/missing.toml" >"${repo}/missing-config-output" 2>&1; then
+  printf '%s\n' 'Expected missing explicit config to fail' >&2
+  exit 1
+fi
+rg -F 'could not read the vault config' "${repo}/missing-config-output"
+rm "${repo}/external/public/memory/config-selected-invalid.md"
+printf '\nConfig selected change.\n' >>"${repo}/external/public/memory/external.md"
+printf 'still staged\n' >>unrelated.txt
+git add unrelated.txt
+before=$(git rev-parse HEAD)
+env -u SOT_VAULT_ROOT PRJ_ROOT="${repo}" SOT_CONFIG="${config_file}" \
+  "${source_dir}/build/vault-commit.sh" >"${repo}/config-commit-output"
+git cat-file -e 'HEAD:external/public/memory/external.md'
+git show 'HEAD:external/public/memory/external.md' | rg -F 'Config selected change.'
+git diff --cached --quiet -- unrelated.txt && exit 1
+after=$(git rev-parse HEAD)
+[ "${after}" != "${before}" ]
+
+# A vault at its Git root uses public/ directly as the repository prefix.
+repo2=$(mktemp -d)
+mkdir -p "${repo2}/build" "${repo2}/public/memory"
+cp "${source_dir}/build/validate-vault.sh" "${source_dir}/build/vault-commit.sh" \
+  "${source_dir}/build/check-skill-companion-bodies.py" \
+  "${source_dir}/build/validate-skill-bundles.py" "${repo2}/build/"
+cp "${source_dir}/.rumdl.toml" "${repo2}/"
+cd "${repo2}"
+git init -q
+git config user.name 'Vault test'
+git config user.email 'vault-test@example.invalid'
+cat >public/memory/root.md <<'NOTE'
+---
+id: fact-root-vault
+type: fact
+title: Root vault
+created: 2020-01-01
+modified: 2020-01-01
+author: manual
+source_tool: manual
+visibility: public
+lifecycle: draft
+tags: []
+---
+
+Original.
+NOTE
+git add .
+git commit -qm 'Initial root vault'
+printf '\nRoot change.\n' >>public/memory/root.md
+PRJ_ROOT="${repo2}" SOT_VAULT_ROOT="${repo2}" build/vault-commit.sh >"${repo2}/output"
+git show 'HEAD:public/memory/root.md' | rg -F "modified: ${today}"
+git show 'HEAD:public/memory/root.md' | rg -F 'Root change.'
 printf '%s\n' 'vault commit helper: passed'

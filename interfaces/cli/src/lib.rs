@@ -4,6 +4,7 @@ pub mod __internal {
       dirs::home_dir,
       miette::miette,
       sot_controller::prelude::{
+        ControllerOpenMode as OpenMode,
         ControllerVaultSetupOutcome as VaultSetupOutcome,
         ControllerVaultSetupRequest as VaultSetupRequest,
         ControllerVaultSetupSource as VaultSetupSource,
@@ -58,6 +59,7 @@ enum Command {
     restart: bool,
     browser: bool,
     headless: bool,
+    tailscale: bool,
   },
   Help,
 }
@@ -85,12 +87,18 @@ fn parse(arguments: impl IntoIterator<Item = String>) -> Report<(Command, Option
       let mut restart = false;
       let mut browser = false;
       let mut headless = false;
+      let mut tailscale = false;
       for argument in arguments {
         match argument.as_str() {
           "--restart" if !restart => restart = true,
           "--browser" if !browser => browser = true,
           "--headless" if !headless => headless = true,
-          _ => return Err(miette!("usage: --open [--restart] [--browser | --headless]")),
+          "--tailscale" if !tailscale => tailscale = true,
+          _ => {
+            return Err(miette!(
+              "usage: --open [--restart] [--browser | --headless] [--tailscale]"
+            ));
+          }
         }
       }
       if browser && headless {
@@ -100,6 +108,7 @@ fn parse(arguments: impl IntoIterator<Item = String>) -> Report<(Command, Option
         restart,
         browser,
         headless,
+        tailscale,
       })
     }
     Some("--restart") => Ok(Command::Restart),
@@ -149,7 +158,7 @@ pub async fn main() -> Report<()> {
   match command {
     Command::Help => {
       println!(
-        "Usage: cargo run -- [-c <file> | --config <file>] [--setup | --open [--restart] [--browser | --headless] | --restart | --stop | --materialize-skill <name> --launcher <path> --destination <new-directory> | --help]"
+        "Usage: cargo run -- [-c <file> | --config <file>] [--setup | --open [--restart] [--browser | --headless] [--tailscale] | --restart | --stop | --materialize-skill <name> --launcher <path> --destination <new-directory> | --help]"
       );
     }
     Command::Stop => {
@@ -185,16 +194,24 @@ pub async fn main() -> Report<()> {
       restart,
       browser,
       headless,
+      tailscale,
     } => {
       setup::setup_missing_vault(config.as_deref(), !headless).await?;
-      if let Some(path) = config.as_deref() {
-        sot_controller::app::open_with_config(path, restart, browser, headless).await?;
+      let mode = if headless {
+        OpenMode::Headless
       } else if browser {
-        controller_app_open_with_browser(restart).await?;
-      } else if headless {
-        controller_app_open_headless(restart).await?;
+        OpenMode::Browser
       } else {
-        controller_app_open(restart).await?;
+        OpenMode::Reuse
+      };
+      if let Some(path) = config.as_deref() {
+        sot_controller::app::open_with_config(path, restart, mode, tailscale).await?;
+      } else if browser {
+        controller_app_open_with_browser(restart, tailscale).await?;
+      } else if headless {
+        controller_app_open_headless(restart, tailscale).await?;
+      } else {
+        controller_app_open(restart, tailscale).await?;
       }
     }
   }
@@ -217,11 +234,27 @@ mod tests {
         Command::Open {
           restart: false,
           browser: false,
-          headless: true
+          headless: true,
+          tailscale: false,
         }
       );
       assert_eq!(config.as_deref(), Some(Path::new("custom.toml")));
     }
+  }
+
+  #[test]
+  fn parses_tailscale_with_headless() {
+    let (command, config) = parse(["--open", "--headless", "--tailscale"].into_iter().map(String::from)).unwrap();
+    assert_eq!(
+      command,
+      Command::Open {
+        restart: false,
+        browser: false,
+        headless: true,
+        tailscale: true,
+      }
+    );
+    assert_eq!(config, None);
   }
 
   #[test]

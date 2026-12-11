@@ -62,6 +62,16 @@ SH
 chmod +x "${test_base}/bin/xdg-open"
 cat >"${test_base}/mirror-helper.sh" <<'SH'
 #!/bin/sh
+if [ "${1-}" != '--vault-root' ] || [ "${2-}" != "${SOT_VAULT_ROOT}" ]; then
+  printf '%s\n' 'app did not pass the resolved vault root explicitly to the mirror helper' >&2
+  exit 2
+fi
+if [ "${SOT_TEST_EXPECT_EXPLICIT_ROOT:-0}" = 1 ]; then
+  if [ -z "${SOT_CONFIG:-}" ] || [ -f "${SOT_CONFIG}" ]; then
+    printf '%s\n' 'test did not pass an unrelated missing config to the mirror helper' >&2
+    exit 2
+  fi
+fi
 printf '%s\n' "${SOT_VAULT_ROOT}" >>"${SOT_TEST_MIRROR_MARKER}"
 exit 1
 SH
@@ -101,7 +111,8 @@ wait_url() {
 
 # A desktop-login launch starts VaultService, its MCP broker, and index
 # preparation without launching a browser or creating an opened marker.
-"${app}" --config "${config_file}" --open --headless >"${test_base}/headless.log" 2>&1 &
+SOT_TEST_EXPECT_EXPLICIT_ROOT=1 SOT_CONFIG="${test_base}/missing-inherited.toml" \
+  "${app}" --config "${config_file}" --open --headless >"${test_base}/headless.log" 2>&1 &
 headless=$!
 count=0
 until fd -t f '^session\.env$' "${XDG_RUNTIME_DIR}" >/dev/null 2>&1 &&

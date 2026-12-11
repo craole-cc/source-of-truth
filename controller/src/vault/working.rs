@@ -51,14 +51,18 @@ impl VaultLocation {
 
   pub(super) fn fallback(root: &Path) -> Self {
     Self {
-      dir: root.join("library"),
+      dir: root.join(DEFAULT_VAULT_ROOT),
       git: root.to_path_buf(),
-      rel: "library".into(),
+      rel: DEFAULT_VAULT_ROOT.into(),
     }
   }
 
-  fn pathspec(&self) -> &str {
-    if self.rel.is_empty() { "." } else { &self.rel }
+  fn pathspec(&self) -> String {
+    if self.rel.is_empty() {
+      ".".into()
+    } else {
+      format!(":(literal){}", self.rel)
+    }
   }
 
   fn strip<'a>(&self, git_path: &'a str) -> Option<&'a str> {
@@ -223,6 +227,7 @@ fn replace_file(
 }
 
 pub(super) fn overlay_paths(loc: &VaultLocation, commit: Option<&str>) -> StdResult<HashSet<String>, String> {
+  let pathspec = loc.pathspec();
   let mut paths = if let Some(commit) = commit {
     git_paths(
       loc,
@@ -234,15 +239,15 @@ pub(super) fn overlay_paths(loc: &VaultLocation, commit: Option<&str>) -> StdRes
         "-z",
         commit,
         "--",
-        loc.pathspec(),
+        &pathspec,
       ],
     )?
   } else {
-    git_paths(loc, &["ls-files", "--cached", "-z", "--", loc.pathspec()])?
+    git_paths(loc, &["ls-files", "--cached", "-z", "--", &pathspec])?
   };
   paths.extend(git_paths(
     loc,
-    &["ls-files", "--others", "--exclude-standard", "-z", "--", loc.pathspec()],
+    &["ls-files", "--others", "--exclude-standard", "-z", "--", &pathspec],
   )?);
   Ok(paths)
 }
@@ -420,6 +425,16 @@ mod tests {
   }
 
   #[test]
+  fn fallback_uses_the_configured_sample_vault_root() {
+    let root = Path::new("/workspace");
+
+    let location = VaultLocation::fallback(root);
+
+    assert_eq!(location.dir, root.join(DEFAULT_VAULT_ROOT));
+    assert_eq!(location.rel, DEFAULT_VAULT_ROOT);
+  }
+
+  #[test]
   fn resolves_vault_at_repository_top() {
     let repo = TestDirectory::new();
     make_repo(&repo.0);
@@ -459,6 +474,33 @@ mod tests {
     assert!(paths.contains("public/note.md"));
     assert!(paths.contains("public/new.md"));
     assert!(!paths.contains("README.md"));
+  }
+
+  #[test]
+  fn overlay_paths_treat_pathspec_magic_in_vault_name_as_literal() {
+    let repo = TestDirectory::new();
+    make_repo(&repo.0);
+    let vault = repo.0.join(":(glob)vault[1]*");
+    let sibling = repo.0.join("vault1-other");
+    write_note(&vault.join("public/note.md"));
+    write_note(&sibling.join("public/unrelated.md"));
+    commit(&repo.0);
+    write_note(&vault.join("public/new.md"));
+    write_note(&sibling.join("public/unrelated-new.md"));
+    fs::write(vault.join("public/note.md"), "selected edit\n").expect("selected note should be edited");
+    fs::write(sibling.join("public/unrelated.md"), "sibling edit\n").expect("sibling note should be edited");
+
+    let location = VaultLocation::resolve_at(&vault).expect("vault with pathspec characters should resolve");
+    let paths = overlay_paths(&location, None).expect("vault paths should be listed");
+
+    assert!(paths.contains("public/note.md"));
+    assert!(paths.contains("public/new.md"));
+    assert!(!paths.contains("public/unrelated.md"));
+    assert!(!paths.contains("public/unrelated-new.md"));
+
+    let changed = overlay_paths(&location, Some("HEAD")).expect("changed vault paths should be listed");
+    assert!(changed.contains("public/note.md"));
+    assert!(!changed.contains("public/unrelated.md"));
   }
 
   #[test]

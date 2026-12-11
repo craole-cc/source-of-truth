@@ -5,6 +5,8 @@ set -eu
 
 public_only=false
 public_manifest=false
+config_file=
+explicit_vault=
 while [ "$#" -gt 0 ]; do
   case $1 in
   --public-only)
@@ -15,9 +17,29 @@ while [ "$#" -gt 0 ]; do
     public_manifest=true
     shift
     ;;
+  --config)
+    if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+      printf '%s\n' 'Error: --config requires a file argument.' >&2
+      exit 2
+    fi
+    config_file=$2
+    shift 2
+    ;;
+  --vault-root)
+    if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+      printf '%s\n' 'Error: --vault-root requires a directory argument.' >&2
+      exit 2
+    fi
+    explicit_vault=$2
+    shift 2
+    ;;
   *) break ;;
   esac
 done
+if [ -n "${config_file}" ] && [ -n "${explicit_vault}" ]; then
+  printf '%s\n' 'Error: --config and --vault-root cannot be used together.' >&2
+  exit 2
+fi
 if [ "${public_manifest}" = true ] && [ "${public_only}" != true ]; then
   printf '%s\n' 'Error: --public-manifest requires --public-only.' >&2
   exit 2
@@ -50,9 +72,12 @@ git_vault() {
 }
 
 usage() {
-  printf 'Usage: %s [--public-only [--public-manifest]] EXISTING_PARENT BASIC_MEMORY_COMMAND [MODEL_CACHE_SEED_DIR]\n' "$0" >&2
+  printf 'Usage: %s [--public-only [--public-manifest]] [--config FILE | --vault-root PATH] EXISTING_PARENT BASIC_MEMORY_COMMAND [MODEL_CACHE_SEED_DIR]\n' "$0" >&2
   printf '  EXISTING_PARENT must be outside the source-of-truth checkout.\n' >&2
-  printf '  SOT_VAULT_ROOT selects the vault directory (default: <repo>/library); it must be inside a git repository.\n' >&2
+  printf '  Vault selection follows the app: SOT_VAULT_ROOT, then the selected config (SOT_CONFIG,\n' >&2
+  printf '  SOT_CONFIG_HOME, or the platform config), then <repo>/library. --config and --vault-root\n' >&2
+  printf '  select explicitly. The vault must be inside a git repository; a vault nested in a larger\n' >&2
+  printf '  repository is archived through its repository-relative path.\n' >&2
   printf '  BASIC_MEMORY_COMMAND is an installed executable path or command name.\n' >&2
   printf '  --public-only archives only committed entries under public/.\n' >&2
   printf '  --public-manifest writes and rechecks a bounded manifest as preparation evidence only.\n' >&2
@@ -84,7 +109,25 @@ fi
 
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 repo=$(CDPATH='' cd -- "${script_dir}/.." && pwd -P)
-vault_root_arg=${SOT_VAULT_ROOT:-${repo}/library}
+# Resolve through the same Rust configuration code as the application. The
+# toolchain lives in this checkout; fall back to the environment only when
+# this script has been copied away from the configuration crate.
+if [ -n "${explicit_vault}" ]; then
+  vault_root_arg=${explicit_vault}
+elif [ -x "${script_dir}/toolchain.sh" ] && [ -f "${repo}/configuration/Cargo.toml" ]; then
+  if [ -n "${config_file}" ]; then
+    vault_root_arg=$(PRJ_ROOT="${repo}" "${script_dir}/toolchain.sh" vault-root "${repo}" "${config_file}") || exit 1
+  else
+    vault_root_arg=$(PRJ_ROOT="${repo}" "${script_dir}/toolchain.sh" vault-root "${repo}") || exit 1
+  fi
+elif [ -n "${config_file}" ]; then
+  printf '%s\n' 'Error: --config requires build/toolchain.sh from a source-of-truth checkout.' >&2
+  exit 2
+elif [ -n "${SOT_VAULT_ROOT:-}" ]; then
+  vault_root_arg=${SOT_VAULT_ROOT}
+else
+  vault_root_arg=${repo}/library
+fi
 [ -d "${vault_root_arg}" ] || {
   printf 'Error: vault directory does not exist: %s\n' "${vault_root_arg}" >&2
   exit 2

@@ -113,12 +113,19 @@ pub mod __internal {
 
 #[cfg(test)]
 mod tests {
-  use super::{
-    __generated,
-    __internal,
-    Error,
-    prelude,
-    server_port,
+  use {
+    super::{
+      __generated,
+      __internal,
+      __resolved::public_notes_dir,
+      Error,
+      prelude,
+      server_port,
+    },
+    __internal::prelude::{
+      DEFAULT_VAULT_PUBLIC,
+      Path,
+    },
   };
 
   #[test]
@@ -128,5 +135,12 @@ mod tests {
     assert_eq!(__generated::prelude::APP_NAME, "Source of Truth");
     assert_eq!(prelude::APP_NAME, "Source of Truth");
     let _: fn() -> Result<u16, Error> = __internal::prelude::server_port;
+  }
+
+  #[test]
+  fn public_notes_directory_uses_the_selected_vault_root() {
+    let vault_root = Path::new("/external/knowledge");
+
+    assert_eq!(public_notes_dir(vault_root), vault_root.join(DEFAULT_VAULT_PUBLIC));
   }
 }

@@ -3,6 +3,11 @@
 The rules layout places entries under a visibility and an area. Existing external vaults are not migrated by SOT.
 Their owner must review and move their contents before validating them with the new schema.
 
+This is the generic manual procedure for owners who choose to migrate a vault themselves. It is not the CCKI
+migration plan. CCKI remains untouched until Phase 6 acceptance is complete. Its migration must use an app-supported
+flow that preserves the existing material in a backup folder; that in-app backup-and-adoption flow has not yet been
+verified, so do not use the steps below for CCKI.
+
 1. Back up the vault, including untracked files, and check `git status` in its Git repository. Record its current
    commit. Resolve or separately preserve existing changes before starting; a Git commit does not include untracked
    files.
@@ -35,6 +40,6 @@ Their owner must review and move their contents before validating them with the 
    explicit paths. Relative links can also change meaning when their source moves: check each link from its new
    location and update it when necessary. The validator does not establish that links resolve.
 
-The SOT `build/vault-commit.sh` helper currently operates on the app checkout's `library/public/`, not an external
-vault. Review and commit an external vault using its own Git repository. Push it only when you intend to publish its
-contents to that remote.
+The SOT `build/vault-commit.sh` helper validates and commits changed public notes in the selected vault
+(`SOT_VAULT_ROOT`, the selected config, or the checkout's `library/` by default) using that vault's own Git
+repository; it never pushes. Push only when you intend to publish its contents to that remote.

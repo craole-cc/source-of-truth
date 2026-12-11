@@ -238,7 +238,7 @@ if PRJ_ROOT="${case3}" "$(dirname "$0")/../build/validate-vault.sh" >"${case3}/r
   exit 1
 fi
 rg -F 'public-in-internal.md' "${case3}/result"
-rg -F 'file is in library/internal/ but visibility is public' "${case3}/result"
+rg -F 'file is in internal/ but visibility is public' "${case3}/result"
 printf '%s\n' 'public entry in internal: passed'
 
 # 4. internal entry in public/ fails
@@ -250,7 +250,7 @@ if PRJ_ROOT="${case4}" "$(dirname "$0")/../build/validate-vault.sh" >"${case4}/r
   exit 1
 fi
 rg -F 'internal-in-public.md' "${case4}/result"
-rg -F 'file is in library/public/ but visibility is internal' "${case4}/result"
+rg -F 'file is in public/ but visibility is internal' "${case4}/result"
 printf '%s\n' 'internal entry in public: passed'
 
 # 5. private entry in internal/ fails
@@ -262,7 +262,7 @@ if PRJ_ROOT="${case5}" "$(dirname "$0")/../build/validate-vault.sh" >"${case5}/r
   exit 1
 fi
 rg -F 'private-in-internal.md' "${case5}/result"
-rg -F 'file is in library/internal/ but visibility is private' "${case5}/result"
+rg -F 'file is in internal/ but visibility is private' "${case5}/result"
 printf '%s\n' 'private entry in internal: passed'
 
 # 6. stray .md file at library/ root fails
@@ -287,7 +287,7 @@ if PRJ_ROOT="${case6}" "$(dirname "$0")/../build/validate-vault.sh" >"${case6}/r
   exit 1
 fi
 rg -F 'stray.md' "${case6}/result"
-rg -F 'file is not under library/public/, library/internal/, or library/private/' "${case6}/result"
+rg -F 'file is not under public/, internal/, or private/' "${case6}/result"
 printf '%s\n' 'stray file at library root: passed'
 
 unknown_visibility="${root}/unknown-visibility-skill-path"

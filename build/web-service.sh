@@ -76,6 +76,7 @@ status() {
 }
 
 write_unit() {
+  _tailnet=${1:-false}
   _nix=$(command -v nix 2>/dev/null || :)
   case ${_nix} in
   /*) ;;
@@ -110,14 +111,14 @@ write_unit() {
     printf 'WorkingDirectory=%s\n' "$(unit_path "${root}")"
     printf 'Environment=PRJ_ROOT=%s\n' "$(unit_quote "${root}")"
     printf 'Environment=PRJ_SCRIPTS=%s\n' "$(unit_quote "${root}/build")"
-    printf 'ExecStart=%s %s %s %s %s %s %s\n' \
+    printf 'ExecStart=%s %s %s %s %s %s --headless%s\n' \
       "$(unit_quote "${_nix}")" \
       "$(unit_quote develop)" \
       "$(unit_quote --no-write-lock-file)" \
       "$(unit_quote "${root}")" \
       "$(unit_quote --command)" \
       "$(unit_quote "${root}/build/web.sh")" \
-      "$(unit_quote --headless)"
+      "$([ "${_tailnet}" != true ] || printf ' --tailscale')"
     printf '%s\n' 'Restart=on-failure' 'RestartSec=5s' 'TimeoutStopSec=20s'
     printf '\n%s\n' '[Install]'
     printf '%s\n' 'WantedBy=graphical-session.target'
@@ -130,20 +131,31 @@ write_unit() {
 case ${1:-status} in
 --help | -h)
   printf '%s\n' \
-    'Usage: .web --service [enable | disable | status [--json]]' \
-    'Enable quiet startup at desktop sign-in, disable it, or show its status.'
+    'Usage: .web --service [enable [--tailscale] | disable | status [--json]]' \
+    'Enable quiet startup at desktop sign-in, disable it, or show its status.' \
+    '--tailscale publishes the public app on the tailnet using its bound port.'
   ;;
 status)
   [ "$#" -le 2 ] || fail 'usage: status [--json]'
   case ${2:-} in '') status ;; --json) status 1 ;; *) fail 'usage: status [--json]' ;; esac
   ;;
 enable)
-  [ "$#" -eq 1 ] || fail 'usage: enable'
+  _tailnet=false
+  case ${2:-} in
+  '') ;;
+  --tailscale) _tailnet=true ;;
+  *) fail 'usage: enable [--tailscale]' ;;
+  esac
+  [ "$#" -le 2 ] || fail 'usage: enable [--tailscale]'
   manager_available || fail 'the per-user systemd manager is unavailable'
-  write_unit
+  write_unit "${_tailnet}"
   systemctl --user daemon-reload || fail 'systemd could not reload user units'
   systemctl --user enable "${unit}" || fail 'systemd could not enable desktop startup'
-  printf 'Enabled quiet desktop sign-in startup (%s). It starts at the next desktop sign-in.\n' "${unit}"
+  if [ "${_tailnet}" = true ]; then
+    printf 'Enabled desktop sign-in startup with tailnet publishing (%s).\n' "${unit}"
+  else
+    printf 'Enabled quiet desktop sign-in startup (%s). It starts at the next desktop sign-in.\n' "${unit}"
+  fi
   ;;
 disable)
   [ "$#" -eq 1 ] || fail 'usage: disable'

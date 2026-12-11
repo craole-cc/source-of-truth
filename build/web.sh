@@ -9,7 +9,7 @@ case ${1:-} in
   exec "${PRJ_ROOT}/build/web-service.sh" "$@"
   ;;
 --help)
-  printf '%s\n' 'Usage: .web [--restart | --browser | --headless | --stop | --service [enable | disable | status] | --help]'
+  printf '%s\n' 'Usage: .web [--restart | --browser | --headless [--tailscale] | --stop | --service [enable [--tailscale] | disable | status] | --help]'
   exit 0
   ;;
 --stop)
@@ -20,17 +20,8 @@ case ${1:-} in
   [ "$#" -eq 1 ] || exit 2
   exec cargo run --locked -- --open --restart
   ;;
---browser)
-  [ "$#" -eq 1 ] || exit 2
-  exec cargo run --locked -- --open --browser
-  ;;
---headless)
-  [ "$#" -eq 1 ] || exit 2
-  exec cargo run --locked -- --open --headless
-  ;;
 '') exec cargo run --locked -- --open ;;
 *)
-  printf '%s\n' 'Usage: .web [--restart | --browser | --headless | --stop | --help]' >&2
-  exit 2
+  exec cargo run --locked -- --open "$@"
   ;;
 esac

@@ -53,10 +53,10 @@ pub mod __resolved {
     Ok(requested..=last)
   }
 
-  /// Directory of public notes inside a repository root.
+  /// Directory of public notes inside the selected vault root.
   #[must_use]
-  pub fn public_notes_dir(root: &Path) -> PathBuf {
-    root.join(DEFAULT_VAULT_ROOT).join(DEFAULT_VAULT_PUBLIC)
+  pub fn public_notes_dir(vault_root: &Path) -> PathBuf {
+    vault_root.join(DEFAULT_VAULT_PUBLIC)
   }
 
   /// Resolve the web server port from the environment or workspace defaults.

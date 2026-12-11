@@ -414,6 +414,8 @@ impl VaultService {
     let mut command = tokio::process::Command::new("sh");
     command
       .arg(&self.helper)
+      .arg("--vault-root")
+      .arg(&self.vault.dir)
       .arg(&self.state_dir)
       .arg(&self.basic_memory)
       .current_dir(&self.root)

@@ -10,12 +10,22 @@ export_module!(manual => pub use crate::vault::{
   PublicVerifierRuntime,
 };);
 
+/// How the local app presents itself when it starts.
+pub enum OpenMode {
+  /// Open a browser tab only when no browsable session is known.
+  Reuse,
+  /// Always open a browser tab.
+  Browser,
+  /// Serve without opening a browser.
+  Headless,
+}
+
 /// Start the web server and manage its configured notes service until shutdown.
 ///
 /// # Errors
 /// Returns an error if startup, serving, or configuration fails.
 pub async fn run() -> Result<()> {
-  run_with_paths(resolve()?, None, None).await
+  run_with_paths(resolve()?, None, None, false).await
 }
 
 /// Stop the running application, including any notes process it owns.
@@ -39,29 +49,29 @@ pub fn is_running() -> bool {
 pub async fn restart() -> Result<()> {
   let paths = resolve()?;
   stop_with_paths(&paths).await?;
-  run_with_paths(paths, None, None).await
+  run_with_paths(paths, None, None, false).await
 }
 
 /// Start the local app and open a browser on first use, optionally restarting it first.
 /// # Errors
 /// Returns an error if stopping, startup, or serving fails.
-pub async fn open(restart: bool) -> Result<()> {
-  open_local(restart, LocalMode::Reuse, None).await
+pub async fn open(restart: bool, tailscale: bool) -> Result<()> {
+  open_local(restart, OpenMode::Reuse, None, tailscale).await
 }
 
 /// Start the local app and explicitly open a browser tab.
 /// # Errors
 /// Returns an error if stopping, startup, or serving fails.
-pub async fn open_with_browser(restart: bool) -> Result<()> {
-  open_local(restart, LocalMode::OpenBrowser, None).await
+pub async fn open_with_browser(restart: bool, tailscale: bool) -> Result<()> {
+  open_local(restart, OpenMode::Browser, None, tailscale).await
 }
 
 /// Start the authenticated local app without opening a browser.
 ///
 /// # Errors
 /// Returns an error if stopping, startup, serving, or configuration fails.
-pub async fn open_headless(restart: bool) -> Result<()> {
-  open_local(restart, LocalMode::Headless, None).await
+pub async fn open_headless(restart: bool, tailscale: bool) -> Result<()> {
+  open_local(restart, OpenMode::Headless, None, tailscale).await
 }
 
 /// Start the app with an explicitly selected configuration file.
@@ -74,31 +84,18 @@ pub async fn run_with_config(config: &Path, restart: bool) -> Result<()> {
   if restart {
     stop_with_paths(&paths).await?;
   }
-  run_with_paths(paths, None, Some(config.to_path_buf())).await
+  run_with_paths(paths, None, Some(config.to_path_buf()), false).await
 }
 
 /// Open the local app with an explicitly selected configuration file.
 ///
 /// # Errors
 /// Returns an error if configuration, startup, or serving fails.
-pub async fn open_with_config(config: &Path, restart: bool, browser: bool, headless: bool) -> Result<()> {
-  let mode = if headless {
-    LocalMode::Headless
-  } else if browser {
-    LocalMode::OpenBrowser
-  } else {
-    LocalMode::Reuse
-  };
-  open_local(restart, mode, Some(config.to_path_buf())).await
+pub async fn open_with_config(config: &Path, restart: bool, mode: OpenMode, tailscale: bool) -> Result<()> {
+  open_local(restart, mode, Some(config.to_path_buf()), tailscale).await
 }
 
-enum LocalMode {
-  Reuse,
-  OpenBrowser,
-  Headless,
-}
-
-async fn open_local(restart: bool, mode: LocalMode, config: Option<PathBuf>) -> Result<()> {
+async fn open_local(restart: bool, mode: OpenMode, config: Option<PathBuf>, tailscale: bool) -> Result<()> {
   let paths = resolve()?;
   if let Some(path) = config.as_deref() {
     probe_vault_setup(&paths.root, Some(path))?;
@@ -112,13 +109,25 @@ async fn open_local(restart: bool, mode: LocalMode, config: Option<PathBuf>) -> 
     let (address, browser_opened, session) = DesktopSession::existing(&paths.root, &paths.run_dir)?;
     let stable_url = format!("http://{address}/");
     println!("Local Source of Truth (Vault Search): {stable_url}");
-    if matches!(&mode, LocalMode::Headless) || (matches!(&mode, LocalMode::Reuse) && browser_opened) {
+    if tailscale
+      && let Some(public) = public_address(&paths.registry)
+      && let Err(error) = publish_tailnet(public).await
+    {
+      eprintln!("Tailnet publishing skipped: {error}");
+    }
+    if matches!(&mode, OpenMode::Headless) || (matches!(&mode, OpenMode::Reuse) && browser_opened) {
       return Ok(());
     }
     let url = local_web::request_open_url(address, &session).await?;
     return Desktop::open_existing(&url).await;
   }
-  run_with_paths(paths, Some(mode), config).await
+  run_with_paths(paths, Some(mode), config, tailscale).await
+}
+
+fn public_address(registry: &Path) -> Option<SocketAddr> {
+  let url = read_registry(registry).get("URL")?.clone();
+  let authority = url.strip_prefix("http://")?.trim_end_matches('/');
+  authority.parse().ok()
 }
 
 async fn stop_with_paths(paths: &Paths) -> Result<()> {
@@ -126,7 +135,12 @@ async fn stop_with_paths(paths: &Paths) -> Result<()> {
   stop_legacy(&paths.run_dir).await
 }
 
-async fn run_with_paths(paths: Paths, local_mode: Option<LocalMode>, config: Option<PathBuf>) -> Result<()> {
+async fn run_with_paths(
+  paths: Paths,
+  local_mode: Option<OpenMode>,
+  config: Option<PathBuf>,
+  tailscale: bool,
+) -> Result<()> {
   let Paths {
     root,
     run_dir,
@@ -155,6 +169,7 @@ async fn run_with_paths(paths: Paths, local_mode: Option<LocalMode>, config: Opt
     .and_then(|id| identity(id).map(|token| (id, token)));
   let notes_url = Arc::new(Mutex::new(url.clone()));
   let address = listener.local_addr()?;
+  let published_tailnet = start_tailnet(tailscale, address).await;
   let published = publish_registries(
     &registry,
     &notes_registry,
@@ -222,7 +237,79 @@ async fn run_with_paths(paths: Paths, local_mode: Option<LocalMode>, config: Opt
     }
   };
   finish_notes(owned, &notes_registry, notes_identity).await;
+  stop_tailnet(published_tailnet).await;
   outcome
+}
+
+async fn stop_tailnet(port: Option<u16>) {
+  if let Some(port) = port {
+    withdraw_tailnet(port).await;
+  }
+}
+
+async fn start_tailnet(enabled: bool, address: SocketAddr) -> Option<u16> {
+  if !enabled {
+    return None;
+  }
+  match publish_tailnet(address).await {
+    Ok(()) => Some(address.port()),
+    Err(error) => {
+      eprintln!("Tailnet publishing skipped: {error}");
+      None
+    }
+  }
+}
+
+async fn publish_tailnet(address: SocketAddr) -> Result<()> {
+  let port = address.port();
+  let target = format!("tcp://{address}");
+  let args: [&str; 4] = ["serve", "--bg", &format!("--tcp={port}"), &target];
+  if !run_tailscale(&args).await? {
+    let user = current_user();
+    eprintln!("Tailscale refused the serve config. Run once, then retry: sudo tailscale set --operator={user}");
+    return Err(Error::Io {
+      context: "tailscale serve failed",
+      source: IOError::other("serve config denied"),
+    });
+  }
+  println!("Published tailnet port {port} (http://{address}/)");
+  Ok(())
+}
+
+async fn withdraw_tailnet(port: u16) {
+  let args: [&str; 3] = ["serve", &format!("--tcp={port}"), "off"];
+  let _ = run_tailscale(&args).await;
+}
+
+/// Runs `tailscale` unprivileged, then once with `sudo -n` so a warm sudo
+/// session or a passwordless rule works without ever prompting in a service.
+async fn run_tailscale(args: &[&str]) -> Result<bool> {
+  let status = TokioCommand::new("tailscale")
+    .args(args)
+    .status()
+    .await
+    .map_err(|source| Error::Io {
+      context: "could not run tailscale",
+      source,
+    })?;
+  if status.success() {
+    return Ok(true);
+  }
+  let elevated = TokioCommand::new("sudo")
+    .arg("-n")
+    .arg("tailscale")
+    .args(args)
+    .stdout(Stdio::null())
+    .stderr(Stdio::null())
+    .status()
+    .await;
+  Ok(matches!(elevated, Ok(status) if status.success()))
+}
+
+fn current_user() -> String {
+  var("USER")
+    .or_else(|_| var("LOGNAME"))
+    .unwrap_or_else(|_| "$USER".to_owned())
 }
 
 async fn prepare_registry(registry: &Path) -> Result<(u32, String, RegistryGuard)> {
@@ -323,7 +410,7 @@ async fn serve_desktop(
   root: PathBuf,
   run_dir: &Path,
   notes_url: sot_web_topcoat::server::NotesUrl,
-  mode: LocalMode,
+  mode: OpenMode,
   vault: Arc<SetupService>,
 ) -> Result<()> {
   let DesktopSession {
@@ -344,11 +431,11 @@ async fn serve_desktop(
     }
     pending().await
   };
-  if matches!(&mode, LocalMode::Headless) {
+  if matches!(&mode, OpenMode::Headless) {
     tokio::spawn(mark_opened);
     return server.await.map_err(Into::into);
   }
-  if matches!(&mode, LocalMode::Reuse) && opened.is_file() {
+  if matches!(&mode, OpenMode::Reuse) && opened.is_file() {
     return server.await.map_err(Into::into);
   }
 
@@ -363,7 +450,11 @@ async fn serve_desktop(
 
 fn lock_application(run_dir: &Path) -> Result<File> {
   create_dir_all(run_dir)?;
-  set_permissions(run_dir, Permissions::from_mode(0o700))?;
+  if let Err(error) = set_permissions(run_dir, Permissions::from_mode(0o700))
+    && error.kind() != ErrorKind::PermissionDenied
+  {
+    return Err(error.into());
+  }
   let lock_path = run_dir.join(APP_LOCK_FILE);
   if lock_path.is_symlink() {
     return Err(Error::SymlinkedApplicationLock);

@@ -1,29 +1,91 @@
 #!/bin/sh
-#DOC Validate and commit public Markdown notes. Use --dry-run to preview and --include-moves for moves.
+#DOC Validate and commit public notes from the selected vault. Use --dry-run to preview and --include-moves for moves.
 set -eu
 
 dry_run=false
 include_moves=false
-for argument; do
-  case "${argument}" in
-  --dry-run) dry_run=true ;;
-  --include-moves) include_moves=true ;;
+config_file=
+explicit_root=
+while [ "$#" -gt 0 ]; do
+  case $1 in
+  --dry-run)
+    dry_run=true
+    shift
+    ;;
+  --include-moves)
+    include_moves=true
+    shift
+    ;;
+  --config)
+    if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+      printf 'usage: %s [--dry-run] [--include-moves] [--config FILE | --vault-root PATH]\n' "$0" >&2
+      exit 2
+    fi
+    config_file=$2
+    shift 2
+    ;;
+  --vault-root)
+    if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+      printf 'usage: %s [--dry-run] [--include-moves] [--config FILE | --vault-root PATH]\n' "$0" >&2
+      exit 2
+    fi
+    explicit_root=$2
+    shift 2
+    ;;
   *)
-    printf 'usage: %s [--dry-run] [--include-moves]\n' "$0" >&2
+    printf 'usage: %s [--dry-run] [--include-moves] [--config FILE | --vault-root PATH]\n' "$0" >&2
     exit 2
     ;;
   esac
 done
+if [ -n "${config_file}" ] && [ -n "${explicit_root}" ]; then
+  printf '%s\n' 'vault-commit: --config and --vault-root cannot be used together' >&2
+  exit 2
+fi
 script_dir=$(CDPATH='' cd "$(dirname "$0")" && pwd -P)
 PRJ_ROOT=${PRJ_ROOT:-$(dirname "${script_dir}")}
 PRJ_ROOT=$(CDPATH='' cd "${PRJ_ROOT}" && pwd -P)
 export PRJ_ROOT
-cd "${PRJ_ROOT}"
-git_root=$(git rev-parse --show-toplevel) || exit 1
-[ "${git_root}" = "${PRJ_ROOT}" ] || {
-  printf '%s\n' 'vault-commit: PRJ_ROOT must be the Git repository root' >&2
+# Resolve the vault through the same precedence as the app where the
+# toolchain is available (SOT_VAULT_ROOT, selected config, then
+# <project>/library); otherwise fall back to SOT_VAULT_ROOT or the default.
+if [ -n "${explicit_root}" ]; then
+  VAULT_ROOT=${explicit_root}
+elif [ -x "${script_dir}/toolchain.sh" ] && [ -f "$(dirname "${script_dir}")/configuration/Cargo.toml" ]; then
+  toolchain_root=$(dirname "${script_dir}")
+  vault_project_root=${PRJ_ROOT}
+  if [ -n "${config_file}" ]; then
+    VAULT_ROOT=$(PRJ_ROOT="${toolchain_root}" "${script_dir}/toolchain.sh" vault-root "${vault_project_root}" "${config_file}") || exit 1
+  else
+    VAULT_ROOT=$(PRJ_ROOT="${toolchain_root}" "${script_dir}/toolchain.sh" vault-root "${vault_project_root}") || exit 1
+  fi
+elif [ -n "${config_file}" ]; then
+  printf '%s\n' 'vault-commit: --config requires toolchain.sh from a source-of-truth checkout' >&2
+  exit 2
+elif [ -n "${SOT_VAULT_ROOT:-}" ]; then
+  VAULT_ROOT=${SOT_VAULT_ROOT}
+else
+  VAULT_ROOT=${PRJ_ROOT}/library
+fi
+[ -d "${VAULT_ROOT}" ] || {
+  printf '%s\n' "vault-commit: vault directory does not exist: ${VAULT_ROOT}" >&2
   exit 1
 }
+VAULT_ROOT=$(CDPATH='' cd "${VAULT_ROOT}" && pwd -P)
+vault_git=$(git -C "${VAULT_ROOT}" rev-parse --show-toplevel 2>/dev/null) || {
+  printf '%s\n' "vault-commit: vault is not inside a git repository: ${VAULT_ROOT}" >&2
+  exit 1
+}
+vault_git=$(CDPATH='' cd "${vault_git}" && pwd -P)
+vault_rel=${VAULT_ROOT#"${vault_git}"}
+vault_rel=${vault_rel#/}
+if [ -n "${vault_rel}" ]; then
+  public_prefix="${vault_rel}/public"
+else
+  public_prefix=public
+fi
+export public_prefix
+cd "${vault_git}"
 tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/vault-commit.XXXXXXXX")
 trap 'rm -rf "$tmp_dir"' EXIT HUP INT TERM
 git status --porcelain=v1 -z --untracked-files=all >"${tmp_dir}/status"
@@ -42,14 +104,14 @@ xargs -0 sh -c '
       rm "$tmp_dir/next-path" "$tmp_dir/destination"
       if [ "$kind" = rename ]; then
         case "$record:$destination" in
-          library/public/*.md:*|*:library/public/*.md)
+          "${public_prefix}"/*.md:*|*:"${public_prefix}"/*.md)
             printf "  %s\n  %s\n" "$record" "$destination" >> "$tmp_dir/warnings"
             : > "$tmp_dir/deleted"
             if [ "$include_moves" = true ]; then
-              case "$record" in library/public/*.md) ;; *) printf "vault-commit: rename crosses public boundary: %s\n" "$record" >&2; exit 1 ;; esac
-              case "$destination" in library/public/*.md) ;; *) printf "vault-commit: rename crosses public boundary: %s\n" "$destination" >&2; exit 1 ;; esac
+              case "$record" in "${public_prefix}"/*.md) ;; *) printf "vault-commit: rename crosses public boundary: %s\n" "$record" >&2; exit 1 ;; esac
+              case "$destination" in "${public_prefix}"/*.md) ;; *) printf "vault-commit: rename crosses public boundary: %s\n" "$destination" >&2; exit 1 ;; esac
               case "$record:$destination" in
-                library/public/_templates/*:*|library/public/*/_templates/*:*|*:library/public/_templates/*|*:library/public/*/_templates/*)
+                "${public_prefix}"/_templates/*:*|"${public_prefix}"/*/_templates/*:*|*:"${public_prefix}"/_templates/*|*:"${public_prefix}"/*/_templates/*)
                   printf "vault-commit: handle template moves manually\n" >&2; exit 1 ;;
               esac
               if [ -L "$destination" ] || { [ -e "$destination" ] && [ ! -f "$destination" ]; }; then
@@ -63,7 +125,7 @@ xargs -0 sh -c '
             ;;
         esac
         case "$destination" in
-          library/public/*.md)
+          "${public_prefix}"/*.md)
             digest=$(printf "%s" "$destination" | sha256sum)
             : > "$tmp_dir/skip.${digest%% *}"
             ;;
@@ -78,12 +140,12 @@ xargs -0 sh -c '
       *C*) printf copy > "$tmp_dir/next-path"; printf "%sX" "$path" > "$tmp_dir/destination" ;;
       *D*)
         case "$path" in
-          library/public/*.md)
+          "${public_prefix}"/*.md)
             printf "  %s\n" "$path" >> "$tmp_dir/warnings"
             : > "$tmp_dir/deleted"
             if [ "$include_moves" = true ]; then
               case "$path" in
-                library/public/_templates/*|library/public/*/_templates/*)
+                "${public_prefix}"/_templates/*|"${public_prefix}"/*/_templates/*)
                   printf "vault-commit: handle template deletions manually\n" >&2; exit 1 ;;
               esac
               printf "%s\0" "$path" >> "$tmp_dir/moves"
@@ -103,13 +165,14 @@ if [ -s "${tmp_dir}/warnings" ]; then
     printf '%s\n' 're-run with --include-moves to commit these'
   fi
 fi
-"${script_dir}/validate-vault.sh" --vault-root "${PRJ_ROOT}/library"
+"${script_dir}/validate-vault.sh" --vault-root "${VAULT_ROOT}"
 
 files="${tmp_dir}/files"
 : >"${files}"
 export files
 export GIT_LITERAL_PATHSPECS=1
-find library/public -type d -name _templates -prune -o -type f -name '*.md' -exec sh -c '
+if [ -d "${public_prefix}" ]; then
+  find "${public_prefix}" -type d -name _templates -prune -o -type f -name '*.md' -exec sh -c '
   for file do
     digest=$(printf "%s" "$file" | sha256sum)
     if [ "$include_moves" = false ] && [ -f "$tmp_dir/skip.${digest%% *}" ]; then continue; fi
@@ -137,6 +200,7 @@ find library/public -type d -name _templates -prune -o -type f -name '*.md' -exe
     printf "%s\n" "$file"
   done
 ' sh {} +
+fi
 if [ ! -s "${files}" ] && [ ! -s "${tmp_dir}/moves" ]; then
   printf '%s\n' 'vault-commit: no changed public Markdown notes'
   exit 0
@@ -229,7 +293,7 @@ xargs -0 sh -c '
     if ! cmp -s "$file" "$tmp_dir/note"; then mv "$tmp_dir/note" "$file"; fi
   done
 ' sh <"${files}"
-"${script_dir}/validate-vault.sh" --vault-root "${PRJ_ROOT}/library"
+"${script_dir}/validate-vault.sh" --vault-root "${VAULT_ROOT}"
 if [ -s "${tmp_dir}/add" ]; then
   git add -A --pathspec-from-file="${tmp_dir}/add" --pathspec-file-nul
 fi
