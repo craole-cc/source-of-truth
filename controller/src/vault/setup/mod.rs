@@ -7,6 +7,15 @@ use crate::__internal::prelude::*;
 pub enum VaultSetupSource {
   /// Create a local Git repository without publishing any existing files.
   Local,
+  /// Adopt the existing Git repository at the selected path as the vault.
+  ///
+  /// Requires explicit caller confirmation because existing files move into a backup folder.
+  ExistingRepository {
+    /// Whether the caller confirmed that existing files may move into the backup folder.
+    confirmed: bool,
+    /// Digest of the root entries shown in the preview that the caller confirmed.
+    expected_digest: Option<[u8; 32]>,
+  },
   /// Clone an existing Git repository.
   Clone { url: String },
   /// Create a private GitHub repository and attach it as `origin`.
@@ -33,6 +42,8 @@ pub struct VaultSetupOutcome {
   pub path: PathBuf,
   /// The configured remote URL, when the repository has one.
   pub remote_url: Option<String>,
+  /// The folder holding files moved out of an adopted repository, when adoption moved any.
+  pub backup_path: Option<PathBuf>,
 }
 
 /// Whether the configured vault path is absent or already usable.
@@ -55,10 +66,86 @@ pub use config::{
   validate_vault_config_name,
 };
 
-/// Creates a local repository, clones an existing remote, or creates a private hosted repository.
+/// Read-only inventory of what adopting an existing repository would back up.
+///
+/// Adoption supports only regular files, directories, and symlinks. Hardlinked files, nested
+/// Git repositories, and special files fail closed during both preview and adoption.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VaultAdoptionPreview {
+  /// The absolute repository path that would be adopted.
+  pub path: PathBuf,
+  /// The backup folder adoption would create, when it has anything to move.
+  pub backup_path: Option<PathBuf>,
+  /// Top-level entry names that would be moved, in sorted order.
+  pub top_level_entries: Vec<String>,
+  /// Regular files at the repository root; selected directories move as intact trees.
+  pub files: u64,
+  /// Directories at the repository root.
+  pub directories: u64,
+  /// Symlinks at the repository root; links inside selected directories are preserved as-is.
+  pub symlinks: u64,
+  /// Size of regular files at the repository root, in bytes.
+  pub bytes: u64,
+}
+
+/// Previews adopting the existing Git repository at `path`, changing nothing.
+///
+/// # Errors
+/// Returns an error if the folder is not an adoptable Git repository root, has staged changes,
+/// or holds a file type adoption does not support.
+pub fn preview_vault_adoption(root: &Path, path: &Path) -> Result<VaultAdoptionPreview> {
+  Ok(preview_vault_adoption_with_snapshot(root, path)?.0)
+}
+
+/// Refuses adoption when an explicit or resolved config file is inside the repository.
+///
+/// # Errors
+/// Returns an error when a config path resolves inside the repository or cannot be inspected.
+pub fn validate_vault_config_outside(path: &Path, explicit_config: Option<&Path>) -> Result<()> {
+  git::validate_config_outside(path, explicit_config)
+}
+
+/// Previews adoption and also returns a digest of the internal per-entry snapshot.
+///
+/// The digest covers metadata and content hashes for root files plus symlink targets. Directories
+/// are moved intact as atomic top-level entries and their children are never traversed.
+///
+/// # Errors
+/// Returns an error when the path is not adoptable, the selected vault override disagrees, or a
+/// root file cannot be safely read for the confirmation digest.
+pub fn preview_vault_adoption_with_snapshot(root: &Path, path: &Path) -> Result<(VaultAdoptionPreview, [u8; 32])> {
+  let path = normalize_vault_setup_path(root, path)?;
+  // Preview must resolve the selected vault exactly as confirmation will: a path that
+  // SOT_VAULT_ROOT overrides cannot be adopted, so it cannot be previewed for adoption either.
+  let selected = var("SOT_VAULT_ROOT").ok();
+  ensure_selected_path_matches(root, selected.as_deref(), &path)?;
+  let inventory = git::adoption_inventory(&path)?;
+  let digest = git::adoption_content_digest(&inventory.top_level, &path)?;
+  Ok((
+    VaultAdoptionPreview {
+      path,
+      backup_path: inventory.backup_path,
+      top_level_entries: inventory
+        .top_level
+        .iter()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect(),
+      files: inventory.files,
+      directories: inventory.directories,
+      symlinks: inventory.symlinks,
+      bytes: inventory.bytes,
+    },
+    digest,
+  ))
+}
+
+/// Creates a local repository, adopts an existing repository, clones an existing remote, or
+/// creates a private hosted repository.
 ///
 /// This operation never stages or pushes existing vault files. Hosted setup creates a baseline
-/// commit containing only generated visibility markers; callers can review content before pushing.
+/// commit containing only generated visibility markers. Adoption instead copies existing files
+/// into a backup folder using same-filesystem renames, preserving filesystem metadata; nothing
+/// is committed, so callers can review the backup before recording it.
 ///
 /// # Errors
 /// Returns an error if the target, Git operation, provider request, or authentication fails.
@@ -97,14 +184,8 @@ fn setup_vault_blocking_with_override(
 ) -> Result<VaultSetupOutcome> {
   validate_name(&request.name)?;
   let path = normalize_vault_setup_path(root, &request.path)?;
-  if let Some(selected) = selected_override {
-    let selected = selected.trim();
-    if !selected.is_empty() && normalize_vault_setup_path(root, Path::new(selected))? != path {
-      return Err(Error::InvalidVaultSetup(
-        "the SOT_VAULT_ROOT environment variable selects a different vault path".into(),
-      ));
-    }
-  }
+  ensure_selected_path_matches(root, selected_override, &path)?;
+  ensure_adoption_confirmed(&request.source)?;
   match request.source {
     VaultSetupSource::Clone { url } => {
       validate_remote_url(&url)?;
@@ -133,11 +214,24 @@ fn setup_vault_blocking_with_override(
       Ok(VaultSetupOutcome {
         path,
         remote_url: Some(url),
+        backup_path: None,
+      })
+    }
+    VaultSetupSource::ExistingRepository { expected_digest, .. } => {
+      let backup_path = git::adopt_existing_repository(&path, expected_digest)?;
+      Ok(VaultSetupOutcome {
+        path,
+        remote_url: None,
+        backup_path,
       })
     }
     VaultSetupSource::Local => {
       git::initialize_local_repo(&path)?;
-      Ok(VaultSetupOutcome { path, remote_url: None })
+      Ok(VaultSetupOutcome {
+        path,
+        remote_url: None,
+        backup_path: None,
+      })
     }
     VaultSetupSource::GitHub { owner, repository } => {
       validate_provider_path(&owner, &repository)?;
@@ -158,6 +252,7 @@ fn setup_vault_blocking_with_override(
       Ok(VaultSetupOutcome {
         path,
         remote_url: Some(remote_url),
+        backup_path: None,
       })
     }
     VaultSetupSource::GitLab { namespace, repository } => {
@@ -179,9 +274,43 @@ fn setup_vault_blocking_with_override(
       Ok(VaultSetupOutcome {
         path,
         remote_url: Some(remote_url),
+        backup_path: None,
       })
     }
   }
+}
+
+fn ensure_selected_path_matches(root: &Path, selected_override: Option<&str>, path: &Path) -> Result<()> {
+  let Some(selected) = selected_override else {
+    return Ok(());
+  };
+  let selected = selected.trim();
+  if !selected.is_empty() && normalize_vault_setup_path(root, Path::new(selected))? != path {
+    return Err(Error::InvalidVaultSetup(
+      "the SOT_VAULT_ROOT environment variable selects a different vault path".into(),
+    ));
+  }
+  Ok(())
+}
+
+fn ensure_adoption_confirmed(source: &VaultSetupSource) -> Result<()> {
+  if matches!(source, VaultSetupSource::ExistingRepository { confirmed: false, .. }) {
+    return Err(Error::InvalidVaultSetup(
+      "adopting an existing repository requires confirmation that existing files will move into a backup folder".into(),
+    ));
+  }
+  if matches!(
+    source,
+    VaultSetupSource::ExistingRepository {
+      expected_digest: None,
+      ..
+    }
+  ) {
+    return Err(Error::InvalidVaultSetup(
+      "adopting an existing repository requires a matching preview confirmation".into(),
+    ));
+  }
+  Ok(())
 }
 
 fn validate_name(name: &str) -> Result<()> {
@@ -319,6 +448,18 @@ mod tests {
   #[test]
   fn encodes_nested_gitlab_namespace() {
     assert!(validate_provider_path("group/subgroup", "notes").is_ok());
+  }
+
+  #[test]
+  fn selected_path_override_must_match_preview_and_setup_path() {
+    let root = std::env::temp_dir();
+    let selected_path = root.join("sot-selected-vault");
+    assert!(ensure_selected_path_matches(&root, Some("sot-selected-vault"), &selected_path).is_ok());
+    assert!(ensure_selected_path_matches(&root, Some(""), &selected_path).is_ok());
+    assert!(ensure_selected_path_matches(&root, None, &selected_path).is_ok());
+    let error = ensure_selected_path_matches(&root, Some("sot-other-vault"), &selected_path)
+      .expect_err("a conflicting override should be refused");
+    assert!(error.to_string().contains("SOT_VAULT_ROOT"), "{error}");
   }
 
   #[test]

@@ -28,9 +28,10 @@ async fn setup_interactive(config: Option<&Path>, selected_path: Option<PathBuf>
   println!("2) Clone an existing Git remote");
   println!("3) Create a private GitHub repository");
   println!("4) Create a private GitLab project");
-  let choice = prompt("Choose 1–4", Some("1"))?;
+  println!("5) Use an existing local Git repository");
+  let choice = prompt("Choose 1–5", Some("1"))?;
   if !setup_choice_is_valid(&choice) {
-    return Err(miette!("choose 1, 2, 3, or 4"));
+    return Err(miette!("choose 1, 2, 3, 4, or 5"));
   }
   let default_path = match selected_path {
     Some(path) => path,
@@ -66,6 +67,26 @@ async fn setup_interactive(config: Option<&Path>, selected_path: Option<PathBuf>
       let repository = prompt("Project name", Some(&suggested_name))?;
       VaultSetupSource::GitLab { namespace, repository }
     }
+    "5" => {
+      let root = controller_workspace_root()?;
+      let adopted_path = normalize_vault_setup_path(&root, &path)?;
+      validate_vault_config_outside(&adopted_path, config)?;
+      let (preview, preview_digest) = preview_vault_adoption_with_snapshot(&root, &path)?;
+      println!("{}", adoption_preview_message(&preview));
+      if prompt("Type yes to adopt this repository", None)? != "yes" {
+        return Err(miette!("adoption cancelled; the repository was not changed"));
+      }
+      let (confirmed_preview, confirmed_digest) = preview_vault_adoption_with_snapshot(&root, &path)?;
+      if confirmed_preview != preview || confirmed_digest != preview_digest {
+        return Err(miette!(
+          "the repository changed since it was previewed; run setup again and preview it before confirming"
+        ));
+      }
+      VaultSetupSource::ExistingRepository {
+        confirmed: true,
+        expected_digest: Some(preview_digest),
+      }
+    }
     _ => unreachable!("setup choice was validated"),
   };
 
@@ -82,11 +103,35 @@ async fn setup_interactive(config: Option<&Path>, selected_path: Option<PathBuf>
   .await?;
   let config_path = save_vault_config_with_retry(config, &name, &outcome)?;
   println!("Vault ready at {}", outcome.path.display());
+  if let Some(backup) = &outcome.backup_path {
+    println!("Existing files moved to {}", backup.display());
+  }
   if let Some(remote) = outcome.remote_url {
     println!("Remote: {remote}");
   }
   println!("Configuration saved to {}", config_path.display());
   Ok(())
+}
+
+fn adoption_preview_message(preview: &VaultAdoptionPreview) -> String {
+  let backup = preview.backup_path.as_ref().map_or_else(
+    || "no existing files need to move".to_owned(),
+    |backup| {
+      format!(
+        "{} will be moved to {}",
+        preview.top_level_entries.join(", "),
+        backup.display()
+      )
+    },
+  );
+  format!(
+    "Adoption preview for {}: {} root files, {} root directories, and {} root symlinks ({} root-file bytes). Each listed entry, including its full contents and filesystem metadata, moves into the backup folder; .git and earlier numbered sot-backup folders stay in place. A folder that already has the complete vault layout is refused instead. Nothing is committed or pushed. ({backup})",
+    preview.path.display(),
+    preview.files,
+    preview.directories,
+    preview.symlinks,
+    preview.bytes,
+  )
 }
 
 fn save_vault_config_with_retry(config: Option<&Path>, name: &str, outcome: &VaultSetupOutcome) -> Report<PathBuf> {
@@ -129,7 +174,7 @@ fn require_terminal_interactive(input: bool, output: bool) -> Report<()> {
 }
 
 fn setup_choice_is_valid(choice: &str) -> bool {
-  matches!(choice, "1" | "2" | "3" | "4")
+  matches!(choice, "1" | "2" | "3" | "4" | "5")
 }
 
 fn valid_config_name(name: &str) -> bool {
@@ -205,10 +250,11 @@ mod tests {
 
   #[test]
   fn setup_rejects_a_missing_or_unknown_choice() {
-    for choice in ["", "0", "5", "local"] {
+    for choice in ["", "0", "6", "local"] {
       assert!(!setup_choice_is_valid(choice));
     }
     assert!(setup_choice_is_valid("1"));
+    assert!(setup_choice_is_valid("5"));
   }
 
   #[test]
@@ -233,10 +279,50 @@ mod tests {
   }
 
   #[test]
+  fn adoption_preview_message_states_root_counts_and_backup() {
+    let preview = VaultAdoptionPreview {
+      path: PathBuf::from("/tmp/existing-repository"),
+      backup_path: Some(PathBuf::from("/tmp/existing-repository/sot-backup")),
+      top_level_entries: vec!["notes.txt".into(), "old".into()],
+      files: 3,
+      directories: 1,
+      symlinks: 1,
+      bytes: 42,
+    };
+    let message = adoption_preview_message(&preview);
+
+    assert!(message.contains("/tmp/existing-repository/sot-backup"), "{message}");
+    assert!(message.contains("notes.txt, old"), "{message}");
+    assert!(
+      message.contains("3 root files, 1 root directories, and 1 root symlinks (42 root-file bytes)"),
+      "{message}"
+    );
+    assert!(message.contains("filesystem metadata"), "{message}");
+    assert!(message.contains("Nothing is committed or pushed"), "{message}");
+  }
+
+  #[test]
+  fn adoption_preview_message_handles_an_empty_repository() {
+    let preview = VaultAdoptionPreview {
+      path: PathBuf::from("/tmp/empty-repository"),
+      backup_path: None,
+      top_level_entries: Vec::new(),
+      files: 0,
+      directories: 0,
+      symlinks: 0,
+      bytes: 0,
+    };
+    let message = adoption_preview_message(&preview);
+
+    assert!(message.contains("no existing files need to move"), "{message}");
+  }
+
+  #[test]
   fn partial_save_failure_reports_repository_and_safe_recovery() {
     let outcome = VaultSetupOutcome {
       path: PathBuf::from("/tmp/vault"),
       remote_url: Some("https://example.com/owner/repo.git".into()),
+      backup_path: None,
     };
     let message = partial_save_failure_message(&outcome, "config was read-only");
 

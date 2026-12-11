@@ -27,6 +27,11 @@ pub struct VaultStatus {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum VaultSetupSource {
   Local,
+  /// Adopt the existing Git repository at the selected path as the vault.
+  ExistingRepository {
+    /// Whether the caller confirmed that existing files may move into a backup folder.
+    confirmed: bool,
+  },
   Clone { url: String },
   GitHub { owner: String, repository: String },
   GitLab { namespace: String, repository: String },
@@ -45,6 +50,27 @@ pub struct VaultSetupRequest {
 pub struct VaultSetupOutcome {
   pub path: PathBuf,
   pub remote_url: Option<String>,
+  /// The folder holding files moved out of an adopted repository, when adoption moved any.
+  pub backup_path: Option<PathBuf>,
+}
+
+/// Read-only inventory of what adopting an existing repository would back up.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VaultAdoptionPreview {
+  /// The resolved absolute repository path that would be adopted.
+  pub path: PathBuf,
+  /// The backup folder adoption would create, when it has anything to copy.
+  pub backup_path: Option<PathBuf>,
+  /// Top-level entry names that would be copied, in sorted order.
+  pub top_level_entries: Vec<String>,
+  /// Regular files under those entries.
+  pub files: u64,
+  /// Directories under those entries, including the top-level ones.
+  pub directories: u64,
+  /// Symlinks under those entries.
+  pub symlinks: u64,
+  /// Total size of the regular files, in bytes.
+  pub bytes: u64,
 }
 
 /// Whether the local app has a configured vault, independently of index health.
@@ -168,6 +194,10 @@ pub trait VaultSearch: Send + Sync {
   /// Prepares a local or remote vault and makes it the selected vault.
   fn setup(&self, _request: VaultSetupRequest) -> VaultFuture<'_, Result<VaultSetupOutcome, String>> {
     Box::pin(async { Err("Vault setup is unavailable.".into()) })
+  }
+  /// Inventories the existing repository at `path` for adoption preview, changing nothing.
+  fn adoption_preview(&self, _path: PathBuf) -> VaultFuture<'_, Result<VaultAdoptionPreview, String>> {
+    Box::pin(async { Err("Adoption preview is unavailable.".into()) })
   }
   fn status(&self) -> VaultFuture<'_, VaultStatus>;
   fn search(&self, query: String, limit: usize) -> VaultFuture<'_, Result<Vec<VaultSearchResult>, String>>;

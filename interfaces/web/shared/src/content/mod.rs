@@ -7,6 +7,7 @@ include!("vault_search_api.rs");
 pub mod __internal {
   pub mod prelude {
     pub use super::super::{
+      VaultAdoptionPreview,
       VaultDraft,
       VaultEntry,
       VaultFuture,
@@ -29,6 +30,7 @@ pub mod __internal {
 
 pub mod prelude {
   pub use super::__internal::prelude::{
+    VaultAdoptionPreview,
     VaultDraft,
     VaultEntry,
     VaultFuture,

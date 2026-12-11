@@ -961,3 +961,26 @@ if PRJ_ROOT="${bundle_bytes}" "$(dirname "$0")/../build/validate-vault.sh" >"${b
 fi
 rg -F 'bundle exceeds the 16 MiB size limit' "${bundle_bytes}/result" >/dev/null
 printf '%s\n' 'bundle size limit: passed'
+
+# Adoption backup folders at the vault root are excluded from validation.
+backup_case="${root}/backup-exclusion"
+mkdir -p "${backup_case}/library/sot-backup" "${backup_case}/library/sot-backup-1"
+printf 'invalid backup entry\n' >"${backup_case}/library/sot-backup/note.md"
+printf 'invalid backup entry\n' >"${backup_case}/library/sot-backup-1/note.md"
+PRJ_ROOT="${backup_case}" "$(dirname "$0")/../build/validate-vault.sh"
+printf '%s\n' 'adoption backup exclusion: passed'
+mkdir -p "${backup_case}/library/sot-backup-project"
+printf 'invalid ordinary folder\n' >"${backup_case}/library/sot-backup-project/note.md"
+if PRJ_ROOT="${backup_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${backup_case}/ordinary-folder-result"; then
+  printf '%s\n' 'Expected ordinary sot-backup-project directory to be validated' >&2
+  exit 1
+fi
+rg -F 'sot-backup-project/note.md' "${backup_case}/ordinary-folder-result" >/dev/null
+printf '%s\n' 'ordinary backup-like folder validation boundary: passed'
+printf 'invalid entry\n' >"${backup_case}/library/outside-backup.md"
+if PRJ_ROOT="${backup_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${backup_case}/result"; then
+  printf '%s\n' 'Expected a violation outside the backup folders' >&2
+  exit 1
+fi
+rg -F 'outside-backup.md' "${backup_case}/result"
+printf '%s\n' 'adoption backup exclusion boundary: passed'

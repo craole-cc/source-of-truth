@@ -9,6 +9,7 @@ pub struct SetupService {
   service: Mutex<Option<Arc<VaultService>>>,
   setup_status: Mutex<VaultSetupStatus>,
   pending: Mutex<Option<(String, WebVaultSetupOutcome)>>,
+  pending_adoption_preview: Mutex<Option<(VaultAdoptionPreview, [u8; 32])>>,
   setup_lock: AsyncMutex<()>,
 }
 
@@ -39,8 +40,38 @@ impl SetupService {
       service: Mutex::new(service),
       setup_status: Mutex::new(status),
       pending: Mutex::new(None),
+      pending_adoption_preview: Mutex::new(None),
       setup_lock: AsyncMutex::new(()),
     }
+  }
+
+  /// Refuses adoption when this service's explicit config file lies inside the adopted tree.
+  fn ensure_config_outside_adopted(&self, adopted_path: &Path) -> StdResult<(), String> {
+    crate::vault::setup::validate_vault_config_outside(adopted_path, self.config.as_deref())
+      .map_err(|error| error.to_string())
+  }
+
+  /// Consumes the stored preview for adoption confirmation.
+  ///
+  /// Confirmation is bound to the exact preview the caller reviewed: a fresh inventory must
+  /// still match it (same resolved path, backup path, entries, counts, and bytes), or adoption
+  /// is refused and the caller must preview again. The preview is single-use.
+  fn consume_matching_adoption_preview(&self, path: &Path) -> StdResult<[u8; 32], String> {
+    let stored = self
+      .pending_adoption_preview
+      .lock()
+      .map_err(|_| "vault setup lock poisoned".to_owned())?
+      .take()
+      .ok_or_else(|| "Preview this repository before confirming adoption.".to_owned())?;
+    let (fresh_preview, fresh_digest) =
+      crate::vault::setup::preview_vault_adoption_with_snapshot(&self.root, path).map_err(|error| error.to_string())?;
+    if (fresh_preview, fresh_digest) != stored {
+      return Err(format!(
+        "{} changed since it was previewed; preview it again before confirming adoption.",
+        path.display()
+      ));
+    }
+    Ok(fresh_digest)
   }
 
   fn active(&self) -> StdResult<Arc<VaultService>, String> {
@@ -68,14 +99,23 @@ impl VaultSearch for SetupService {
   fn setup(&self, request: WebVaultSetupRequest) -> VaultFuture<'_, StdResult<WebVaultSetupOutcome, String>> {
     Box::pin(async move {
       let _guard = self.setup_lock.lock().await;
-      if !matches!(
-        *self.setup_status.lock().map_err(|_| "vault setup lock poisoned")?,
-        VaultSetupStatus::NotConfigured
-      ) {
+      // Adopting an existing repository is also available from a configured vault: it is the
+      // deliberate way to switch the selected vault to an external repository, after the
+      // config-name check below and the core confirmation gate.
+      let adopting = matches!(request.source, WebVaultSetupSource::ExistingRepository { .. });
+      if !adopting
+        && !matches!(
+          *self.setup_status.lock().map_err(|_| "vault setup lock poisoned")?,
+          VaultSetupStatus::NotConfigured
+        )
+      {
         return Err("Vault setup is only available when the selected vault is missing.".into());
       }
       let path = normalize_vault_setup_path(&self.root, &request.path).map_err(|error| error.to_string())?;
       validate_vault_config_name(self.config.as_deref(), &request.name, &path).map_err(|error| error.to_string())?;
+      if matches!(request.source, WebVaultSetupSource::ExistingRepository { .. }) {
+        self.ensure_config_outside_adopted(&path)?;
+      }
       let pending = self.pending.lock().map_err(|_| "vault setup lock poisoned")?.clone();
       let outcome = if let Some((name, outcome)) = pending {
         if name != request.name || outcome.path != path {
@@ -86,8 +126,17 @@ impl VaultSearch for SetupService {
         }
         outcome
       } else {
+        let expected_digest = if matches!(request.source, WebVaultSetupSource::ExistingRepository { .. }) {
+          Some(self.consume_matching_adoption_preview(&path)?)
+        } else {
+          None
+        };
         let source = match request.source {
           WebVaultSetupSource::Local => VaultSetupSource::Local,
+          WebVaultSetupSource::ExistingRepository { confirmed } => VaultSetupSource::ExistingRepository {
+            confirmed,
+            expected_digest,
+          },
           WebVaultSetupSource::Clone { url } => VaultSetupSource::Clone { url },
           WebVaultSetupSource::GitHub { owner, repository } => VaultSetupSource::GitHub { owner, repository },
           WebVaultSetupSource::GitLab { namespace, repository } => VaultSetupSource::GitLab { namespace, repository },
@@ -105,6 +154,7 @@ impl VaultSearch for SetupService {
         let outcome = WebVaultSetupOutcome {
           path: result.path,
           remote_url: result.remote_url,
+          backup_path: result.backup_path,
         };
         *self.pending.lock().map_err(|_| "vault setup lock poisoned")? = Some((request.name.clone(), outcome.clone()));
         outcome
@@ -120,6 +170,29 @@ impl VaultSearch for SetupService {
         remote_url: outcome.remote_url.clone(),
       };
       Ok(outcome)
+    })
+  }
+
+  fn adoption_preview(&self, path: PathBuf) -> VaultFuture<'_, StdResult<WebVaultAdoptionPreview, String>> {
+    Box::pin(async move {
+      // Preview is read-only, so it is available whether or not a vault is already configured.
+      let adopted_path = normalize_vault_setup_path(&self.root, &path).map_err(|error| error.to_string())?;
+      self.ensure_config_outside_adopted(&adopted_path)?;
+      let (preview, digest) = crate::vault::setup::preview_vault_adoption_with_snapshot(&self.root, &path)
+        .map_err(|error| error.to_string())?;
+      *self
+        .pending_adoption_preview
+        .lock()
+        .map_err(|_| "vault setup lock poisoned".to_owned())? = Some((preview.clone(), digest));
+      Ok(WebVaultAdoptionPreview {
+        path: preview.path,
+        backup_path: preview.backup_path,
+        top_level_entries: preview.top_level_entries,
+        files: preview.files,
+        directories: preview.directories,
+        symlinks: preview.symlinks,
+        bytes: preview.bytes,
+      })
     })
   }
 
@@ -202,5 +275,266 @@ impl VaultSearch for SetupService {
   }
   fn local_service_action(&self, enable: bool) -> VaultFuture<'_, StdResult<String, String>> {
     Box::pin(async move { self.active()?.local_service_action(enable).await })
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use {
+    super::*,
+    std::time::{
+      SystemTime,
+      UNIX_EPOCH,
+    },
+  };
+  static TEST_ROOT_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+  struct TestRoot(PathBuf);
+
+  impl TestRoot {
+    fn new() -> Self {
+      for _ in 0..100 {
+        let nonce = SystemTime::now()
+          .duration_since(UNIX_EPOCH)
+          .expect("clock should be after epoch")
+          .as_nanos();
+        let sequence = TEST_ROOT_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("sot-setup-service-{}-{nonce}-{sequence}", std::process::id()));
+        match std::fs::create_dir(&path) {
+          Ok(()) => return Self(path),
+          Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+          Err(error) => panic!("test root should be created: {error}"),
+        }
+      }
+      panic!("could not allocate a unique test root")
+    }
+
+    fn service(&self) -> SetupService {
+      let config = self.0.join("config.toml");
+      std::fs::write(&config, "").expect("empty config should be written");
+      SetupService::new(self.0.clone(), Some(config))
+    }
+
+    fn service_with_config(&self, config: &Path) -> SetupService {
+      if !config.exists() {
+        std::fs::write(config, "").expect("empty config should be written");
+      }
+      SetupService::new(self.0.clone(), Some(config.to_path_buf()))
+    }
+
+    fn repository(&self) -> PathBuf {
+      let repository = self.0.join("existing-repository");
+      std::fs::create_dir_all(&repository).expect("repository should be created");
+      Command::new("git")
+        .args(["init", "--quiet"])
+        .current_dir(&repository)
+        .status()
+        .expect("git init should run");
+      std::fs::write(repository.join("notes.txt"), "notes\n").expect("note should be written");
+      repository
+    }
+  }
+
+  impl Drop for TestRoot {
+    fn drop(&mut self) {
+      let _ = std::fs::remove_dir_all(&self.0);
+    }
+  }
+
+  fn adoption_request(path: &Path) -> WebVaultSetupRequest {
+    WebVaultSetupRequest {
+      name: "adopted".into(),
+      path: path.to_path_buf(),
+      source: WebVaultSetupSource::ExistingRepository { confirmed: true },
+    }
+  }
+
+  #[tokio::test]
+  async fn adoption_without_a_preview_is_refused_without_changes() {
+    if std::env::var_os("SOT_VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
+      return; // Binding tests assume no vault is preselected through the environment.
+    }
+    let root = TestRoot::new();
+    let repository = root.repository();
+    let service = root.service();
+
+    let error = service
+      .setup(adoption_request(&repository))
+      .await
+      .expect_err("adoption without preview should be refused");
+
+    assert!(
+      error.contains("Preview this repository before confirming adoption"),
+      "{error}"
+    );
+    assert_eq!(
+      std::fs::read_to_string(repository.join("notes.txt")).unwrap(),
+      "notes\n"
+    );
+    assert!(!repository.join("sot-backup").exists());
+  }
+
+  #[tokio::test]
+  async fn adoption_refuses_an_explicit_config_inside_the_repository() {
+    if std::env::var_os("SOT_VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
+      return;
+    }
+    let root = TestRoot::new();
+    let repository = root.repository();
+    // The config path need not exist yet; its location alone must refuse adoption.
+    let service = root.service_with_config(&repository.join("config.toml"));
+
+    let preview_error = service
+      .adoption_preview(repository.clone())
+      .await
+      .expect_err("preview should refuse a config file inside the repository");
+    assert!(preview_error.contains("config file"), "{preview_error}");
+    assert!(preview_error.contains("inside the repository"), "{preview_error}");
+
+    let setup_error = service
+      .setup(adoption_request(&repository))
+      .await
+      .expect_err("setup should refuse a config file inside the repository");
+    assert!(setup_error.contains("inside the repository"), "{setup_error}");
+    assert_eq!(
+      std::fs::read_to_string(repository.join("notes.txt")).unwrap(),
+      "notes\n"
+    );
+    assert!(!repository.join("sot-backup").exists());
+  }
+
+  #[tokio::test]
+  async fn adoption_with_a_matching_preview_succeeds() {
+    if std::env::var_os("SOT_VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
+      return; // Binding tests assume no vault is preselected through the environment.
+    }
+    let root = TestRoot::new();
+    let repository = root.repository();
+    let service = root.service();
+    let preview = service
+      .adoption_preview(repository.clone())
+      .await
+      .expect("repository should be previewable");
+    assert_eq!(preview.backup_path, Some(repository.join("sot-backup")));
+
+    let outcome = service
+      .setup(adoption_request(&repository))
+      .await
+      .expect("adoption with a matching preview should succeed");
+
+    assert_eq!(outcome.path, repository);
+    assert_eq!(outcome.backup_path, Some(repository.join("sot-backup")));
+    assert_eq!(
+      std::fs::read_to_string(repository.join("sot-backup/notes.txt")).unwrap(),
+      "notes\n"
+    );
+    assert!(!repository.join("notes.txt").exists());
+    assert!(root.0.join("config.toml").exists());
+    assert_eq!(
+      service.setup_status().await,
+      VaultSetupStatus::Configured {
+        path: repository,
+        remote_url: None,
+      }
+    );
+  }
+
+  #[tokio::test]
+  async fn adoption_after_same_length_rewrite_with_restored_mtime_is_refused() {
+    if std::env::var_os("SOT_VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
+      return;
+    }
+    let root = TestRoot::new();
+    let repository = root.repository();
+    let service = root.service();
+    let notes = repository.join("notes.txt");
+    let metadata = std::fs::symlink_metadata(&notes).expect("note metadata should be read");
+    let (seconds, nanos) = (metadata.mtime(), metadata.mtime_nsec());
+    service
+      .adoption_preview(repository.clone())
+      .await
+      .expect("repository should be previewable");
+    // Same length, different content, original timestamps restored: only the content
+    // fingerprint in the bound snapshot can detect this edit.
+    std::fs::write(&notes, "n0tes\n").expect("note should be rewritten");
+    let status = Command::new("python3")
+      .args([
+        "-c",
+        "import os,sys; os.utime(sys.argv[1], ns=(int(sys.argv[2])*1_000_000_000+int(sys.argv[3]),)*2)",
+        "notes.txt",
+        &seconds.to_string(),
+        &nanos.to_string(),
+      ])
+      .current_dir(&repository)
+      .status()
+      .expect("python3 should run");
+    assert!(status.success());
+
+    let error = service
+      .setup(adoption_request(&repository))
+      .await
+      .expect_err("rewritten repository should be refused");
+
+    assert!(error.contains("changed since it was previewed"), "{error}");
+    assert_eq!(std::fs::read_to_string(&notes).unwrap(), "n0tes\n");
+    assert!(!repository.join("sot-backup").exists());
+  }
+
+  #[tokio::test]
+  async fn adoption_after_repository_changes_since_preview_is_refused() {
+    if std::env::var_os("SOT_VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
+      return; // Binding tests assume no vault is preselected through the environment.
+    }
+    let root = TestRoot::new();
+    let repository = root.repository();
+    let service = root.service();
+    service
+      .adoption_preview(repository.clone())
+      .await
+      .expect("repository should be previewable");
+    std::fs::write(repository.join("extra.txt"), "extra\n").expect("extra file should be written");
+
+    let error = service
+      .setup(adoption_request(&repository))
+      .await
+      .expect_err("changed repository should be refused");
+
+    assert!(error.contains("changed since it was previewed"), "{error}");
+    assert_eq!(
+      std::fs::read_to_string(repository.join("notes.txt")).unwrap(),
+      "notes\n"
+    );
+    assert_eq!(
+      std::fs::read_to_string(repository.join("extra.txt")).unwrap(),
+      "extra\n"
+    );
+    assert!(!repository.join("sot-backup").exists());
+  }
+
+  #[tokio::test]
+  async fn adoption_after_backup_path_is_taken_is_refused() {
+    if std::env::var_os("SOT_VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
+      return; // Binding tests assume no vault is preselected through the environment.
+    }
+    let root = TestRoot::new();
+    let repository = root.repository();
+    let service = root.service();
+    service
+      .adoption_preview(repository.clone())
+      .await
+      .expect("repository should be previewable");
+    std::fs::create_dir(repository.join("sot-backup")).expect("backup folder should be created");
+
+    let error = service
+      .setup(adoption_request(&repository))
+      .await
+      .expect_err("taken backup path should be refused");
+
+    assert!(error.contains("changed since it was previewed"), "{error}");
+    assert_eq!(
+      std::fs::read_to_string(repository.join("notes.txt")).unwrap(),
+      "notes\n"
+    );
+    assert!(!repository.join("sot-backup-1").exists());
   }
 }

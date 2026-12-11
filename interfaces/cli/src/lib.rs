@@ -5,6 +5,7 @@ pub mod __internal {
       miette::miette,
       sot_controller::prelude::{
         ControllerOpenMode as OpenMode,
+        ControllerVaultAdoptionPreview as VaultAdoptionPreview,
         ControllerVaultSetupOutcome as VaultSetupOutcome,
         ControllerVaultSetupRequest as VaultSetupRequest,
         ControllerVaultSetupSource as VaultSetupSource,
@@ -17,11 +18,15 @@ pub mod __internal {
         controller_app_run,
         controller_app_stop,
         controller_materialize_skill_bundle,
+        controller_normalize_vault_setup_path as normalize_vault_setup_path,
+        controller_preview_vault_adoption as preview_vault_adoption,
+        controller_preview_vault_adoption_with_snapshot as preview_vault_adoption_with_snapshot,
         controller_probe_vault_setup as probe_vault_setup,
         controller_save_vault_config as save_vault_config,
         controller_selected_vault_path as selected_vault_path,
         controller_setup_vault as setup_vault,
         controller_validate_vault_config_name as validate_vault_config_name,
+        controller_validate_vault_config_outside as validate_vault_config_outside,
         controller_workspace_root,
       },
       std::{

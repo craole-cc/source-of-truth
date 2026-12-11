@@ -64,7 +64,8 @@ if [ -d "${VAULT_ROOT}/public" ]; then
 fi
 
 find "${VAULT_ROOT}" \
-  -type d \( -path "${VAULT_ROOT}/.meta" -o -path "${VAULT_ROOT}/public/_templates" \
+  -type d \( -path "${VAULT_ROOT}/.meta" -o -path "${VAULT_ROOT}/sot-backup" -o -regex "^${VAULT_ROOT}/sot-backup-[0-9]+$" \
+  -o -path "${VAULT_ROOT}/public/_templates" \
   -o -path "${VAULT_ROOT}/public/skills/*" -o -path "${VAULT_ROOT}/internal/skills/*" \
   -o -path "${VAULT_ROOT}/private/skills/*" \) -prune -o \
   -type f -name '*.md' -print >"${FILES}"

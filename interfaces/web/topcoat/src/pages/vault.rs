@@ -12,6 +12,7 @@ pub(crate) fn routes() -> Router {
   Router::new()
     .route(ROUTE, get(view).post(refresh))
     .route(SETUP_ROUTE, get(setup_view).post(setup_action))
+    .route(ADOPT_ROUTE, get(adopt_view).post(adopt_action))
     .route(CONNECT_ROUTE, get(connect_view))
     .route(CONNECT_VERIFY_ROUTE, axum::routing::post(verify_connection))
     .route(CONNECT_CLIENT_ACTION_ROUTE, axum::routing::post(connect_client_action))
@@ -28,6 +29,7 @@ pub(crate) fn routes() -> Router {
 }
 
 pub const ROUTE_STYLESHEET: &str = "/styles/vault.css";
+const ADOPT_ROUTE: &str = "/vault/adopt";
 const STATUS_ROUTE: &str = "/vault/status";
 const STATUS_SCRIPT_ROUTE: &str = "/vault/status.js";
 
@@ -122,8 +124,31 @@ async fn setup_action(
   let Some(path) = form.get("path").filter(|value| !value.trim().is_empty()) else {
     return render_setup(Some("Enter a local folder for this vault.".into())).await;
   };
+  if form.get("action").map(String::as_str) == Some("preview") {
+    if form.get("source").map(String::as_str) != Some("existing") {
+      return render_setup(Some(
+        "Preview is available only for an existing local Git repository.".into(),
+      ))
+      .await;
+    }
+    let requested = PathBuf::from(path.trim());
+    return match vault.adoption_preview(requested).await {
+      Ok(preview) => render_adoption_preview(name.trim().to_owned(), preview, SETUP_ROUTE).await,
+      Err(error) => render_setup(Some(error)).await,
+    };
+  }
   let source = match form.get("source").map(String::as_str) {
     Some("local") => VaultSetupSource::Local,
+    Some("existing") => {
+      if form.get("adopt-confirm").map(String::as_str) != Some("yes") {
+        return render_setup(Some(
+          "Preview this repository first, then confirm that existing files will move into a sot-backup folder before this folder becomes your vault."
+            .into(),
+        ))
+        .await;
+      }
+      VaultSetupSource::ExistingRepository { confirmed: true }
+    }
     Some("clone") => match form.get("url").filter(|value| !value.trim().is_empty()) {
       Some(url) => VaultSetupSource::Clone {
         url: url.trim().to_owned(),
@@ -214,6 +239,9 @@ fn setup_layout<'a>(message: Option<&'a str>, cx: &'a Cx) -> impl View + 'a {
                     <label for="vault-source">"Source"</label>
                     <select id="vault-source" name="source">
                         <option value="local">"Start a local Git repository"</option>
+                        <option value="existing">
+                            "Use an existing local Git repository"
+                        </option>
                         <option value="clone">"Clone an existing repository"</option>
                         <option value="github">
                             "Create a private GitHub repository"
@@ -237,8 +265,14 @@ fn setup_layout<'a>(message: Option<&'a str>, cx: &'a Cx) -> impl View + 'a {
                     <label for="vault-repository">"Repository name"</label>
                     <input id="vault-repository" name="repository" autocomplete="off">
                     <p class="vault-connect-state">
+                        "Adoption keeps .git and earlier numbered sot-backup folders in place and moves everything else, including hidden entries and incomplete legacy public, internal, or private folders, into a new sot-backup folder. Same-filesystem moves preserve contents and filesystem metadata. A folder that already has the complete vault layout is refused instead. Nothing is committed or pushed. Choose Preview adoption first to review what will move, then confirm on the preview page."
+                    </p>
+                    <p class="vault-connect-state">
                         "New GitHub and GitLab repositories are private. Remote creation uses GITHUB_TOKEN or GITLAB_TOKEN from the server environment and does not push your local vault content."
                     </p>
+                    <button class="vault-button" type="submit" name="action" value="preview">
+                        "Preview adoption"
+                    </button>
                     <button class="vault-button" type="submit">"Set up vault"</button>
                 </form>
             </main>
@@ -251,6 +285,193 @@ async fn render_setup(message: Option<String>) -> Response {
   let context = Cx::default();
   let cx = &context;
   render_document(setup_layout(message.as_deref(), cx), cx, "vault setup").await
+}
+
+fn adoption_preview_layout<'a>(
+  name: &'a str,
+  preview: &'a VaultAdoptionPreview,
+  action_route: &'a str,
+  cx: &'a Cx,
+) -> impl View + 'a {
+  let resolved_path = preview.path.display().to_string();
+  let backup_path = preview.backup_path.as_ref().map_or_else(
+    || "No backup folder is needed; there is nothing to move.".to_owned(),
+    |path| path.display().to_string(),
+  );
+  let entries = if preview.top_level_entries.is_empty() {
+    "Nothing to move.".to_owned()
+  } else {
+    preview.top_level_entries.join(", ")
+  };
+  let files = preview.files.to_string();
+  let directories = preview.directories.to_string();
+  let symlinks = preview.symlinks.to_string();
+  let bytes = preview.bytes.to_string();
+  layout(
+    cx,
+    "Preview adoption",
+    Some("Review what adoption will move before confirming."),
+    ROUTE_STYLESHEET,
+    "vault-page",
+    view! {
+        <div class="vault-shell">
+            <header class="vault-header">
+                <a class="brand vault-brand" href="/" aria-label=(home_content::LABEL)>
+                    <span class="brand-mark" aria-hidden="true">"✳"</span>
+                    <span>(BRAND)</span>
+                </a>
+                <nav class="header-actions" aria-label="Local navigation">
+                    <a href="/">(HOME_LINK)</a>
+                </nav>
+            </header>
+            <main class="vault-main vault-entry">
+                <h1>"Preview adoption"</h1>
+                <p class="vault-description">
+                    "Nothing has been changed yet. Counts below describe entries at the repository root. Confirming moves each listed top-level entry with its full contents and filesystem metadata into the backup folder, then adds the vault layout. Nothing is committed or pushed."
+                </p>
+                <dl class="vault-preview">
+                    <dt>"Repository"</dt>
+                    <dd>(resolved_path.as_str())</dd>
+                    <dt>"Backup folder"</dt>
+                    <dd>(backup_path.as_str())</dd>
+                    <dt>"Entries that will be moved"</dt>
+                    <dd>(entries.as_str())</dd>
+                    <dt>"Files"</dt>
+                    <dd>(files.as_str())</dd>
+                    <dt>"Directories"</dt>
+                    <dd>(directories.as_str())</dd>
+                    <dt>"Symlinks"</dt>
+                    <dd>(symlinks.as_str())</dd>
+                    <dt>"Bytes"</dt>
+                    <dd>(bytes.as_str())</dd>
+                </dl>
+                <form class="vault-setup-form" method="post" action=(action_route)>
+                    <input type="hidden" name="name" value=(name)>
+                    <input type="hidden" name="path" value=(resolved_path.as_str())>
+                    <input type="hidden" name="source" value="existing">
+                    <input type="hidden" name="adopt-confirm" value="yes">
+                    <input type="hidden" name="action" value="confirm">
+                    <button class="vault-button" type="submit">"Confirm adoption"</button>
+                </form>
+                <p class="vault-connect-state">
+                    <a href=(action_route)>"Back"</a>
+                </p>
+            </main>
+        </div>
+    },
+  )
+}
+
+async fn render_adoption_preview(name: String, preview: VaultAdoptionPreview, action_route: &str) -> Response {
+  let context = Cx::default();
+  let cx = &context;
+  render_document(
+    adoption_preview_layout(&name, &preview, action_route, cx),
+    cx,
+    "preview adoption",
+  )
+  .await
+}
+
+async fn adopt_view() -> Response {
+  render_adopt(None).await
+}
+
+async fn adopt_action(
+  Extension(vault): Extension<Arc<dyn VaultSearch>>,
+  axum::extract::Form(form): axum::extract::Form<HashMap<String, String>>,
+) -> Response {
+  let Some(name) = form.get("name").filter(|value| !value.trim().is_empty()) else {
+    return render_adopt(Some("Enter a name for this vault.".into())).await;
+  };
+  let Some(path) = form.get("path").filter(|value| !value.trim().is_empty()) else {
+    return render_adopt(Some("Enter the existing repository folder.".into())).await;
+  };
+  if form.get("action").map(String::as_str) == Some("preview") {
+    let requested = PathBuf::from(path.trim());
+    return match vault.adoption_preview(requested).await {
+      Ok(preview) => render_adoption_preview(name.trim().to_owned(), preview, ADOPT_ROUTE).await,
+      Err(error) => render_adopt(Some(error)).await,
+    };
+  }
+  if form.get("adopt-confirm").map(String::as_str) != Some("yes") {
+    return render_adopt(Some(
+      "Preview this repository first, then confirm that existing files will move into a sot-backup folder before this folder becomes your vault."
+        .into(),
+    ))
+    .await;
+  }
+  let request = VaultSetupRequest {
+    name: name.trim().to_owned(),
+    path: PathBuf::from(path.trim()),
+    source: VaultSetupSource::ExistingRepository { confirmed: true },
+  };
+  match vault.setup(request).await {
+    Ok(_) => (StatusCode::SEE_OTHER, [(header::LOCATION, ROUTE)]).into_response(),
+    Err(error) => render_adopt(Some(error)).await,
+  }
+}
+
+fn adopt_layout<'a>(message: Option<&'a str>, cx: &'a Cx) -> impl View + 'a {
+  layout(
+    cx,
+    "Adopt an existing repository",
+    Some("Switch this app to an existing local Git repository as your vault."),
+    ROUTE_STYLESHEET,
+    "vault-page",
+    view! {
+        <div class="vault-shell">
+            <header class="vault-header">
+                <a class="brand vault-brand" href="/" aria-label=(home_content::LABEL)>
+                    <span class="brand-mark" aria-hidden="true">"✳"</span>
+                    <span>(BRAND)</span>
+                </a>
+                <nav class="header-actions" aria-label="Local navigation">
+                    <a href="/">(HOME_LINK)</a>
+                </nav>
+            </header>
+            <main class="vault-main vault-entry">
+                <h1>"Adopt an existing repository"</h1>
+                <p class="vault-description">
+                    "Enter the folder of an existing local Git repository. Preview shows what adoption will move into a sot-backup folder inside that repository; confirming switches the selected vault to it. Nothing is committed or pushed. A name already used for a different folder cannot be repointed."
+                </p>
+                if let Some(message) = message {
+                    <section class="vault-error" role="alert"><p>(message)</p></section>
+                }
+                <form class="vault-setup-form" method="post" action=(ADOPT_ROUTE)>
+                    <label for="adopt-name">"Vault name"</label>
+                    <input
+                        id="adopt-name"
+                        name="name"
+                        required=(true)
+                        maxlength="80"
+                        autocomplete="off"
+                    >
+                    <label for="adopt-path">"Existing repository folder"</label>
+                    <input
+                        id="adopt-path"
+                        name="path"
+                        required=(true)
+                        autocomplete="off"
+                        placeholder="/home/you/existing-repository"
+                    >
+                    <button class="vault-button" type="submit" name="action" value="preview">
+                        "Preview adoption"
+                    </button>
+                </form>
+                <p class="vault-connect-state">
+                    <a href=(ROUTE)>"Back to your vault"</a>
+                </p>
+            </main>
+        </div>
+    },
+  )
+}
+
+async fn render_adopt(message: Option<String>) -> Response {
+  let context = Cx::default();
+  let cx = &context;
+  render_document(adopt_layout(message.as_deref(), cx), cx, "adopt a repository").await
 }
 
 async fn refresh(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Response {
@@ -290,6 +511,7 @@ async fn render_search(
                 </a>
                 <nav class="header-actions" aria-label="Local navigation">
                     <a href="/">(HOME_LINK)</a>
+                    <a href=(ADOPT_ROUTE)>"Adopt a repository"</a>
                     <a href=(CONNECT_ROUTE)>(CONNECT_LABEL)</a>
                     if notes_url.is_some() {
                         <a href="/notes">(NOTES_LINK)</a>
@@ -1298,6 +1520,7 @@ mod tests {
   struct MockVault {
     setup_status: VaultSetupStatus,
     setup_requests: Mutex<Vec<VaultSetupRequest>>,
+    preview_requests: Mutex<Vec<PathBuf>>,
   }
 
   impl MockVault {
@@ -1305,6 +1528,7 @@ mod tests {
       Self {
         setup_status,
         setup_requests: Mutex::new(Vec::new()),
+        preview_requests: Mutex::new(Vec::new()),
       }
     }
   }
@@ -1321,6 +1545,26 @@ mod tests {
         Ok(VaultSetupOutcome {
           path: PathBuf::from("/vault"),
           remote_url: None,
+          backup_path: None,
+        })
+      })
+    }
+
+    fn adoption_preview(&self, path: PathBuf) -> VaultFuture<'_, StdResult<VaultAdoptionPreview, String>> {
+      self
+        .preview_requests
+        .lock()
+        .expect("preview request lock")
+        .push(path.clone());
+      Box::pin(async move {
+        Ok(VaultAdoptionPreview {
+          backup_path: Some(path.join("sot-backup")),
+          path,
+          top_level_entries: vec!["notes.txt".into(), "old".into()],
+          files: 3,
+          directories: 2,
+          symlinks: 1,
+          bytes: 42,
         })
       })
     }
@@ -1444,6 +1688,14 @@ mod tests {
         },
       ),
       (
+        "name=Notes&path=%2Ftmp%2Fnotes&source=existing&adopt-confirm=yes",
+        VaultSetupRequest {
+          name: "Notes".into(),
+          path: PathBuf::from("/tmp/notes"),
+          source: VaultSetupSource::ExistingRepository { confirmed: true },
+        },
+      ),
+      (
         "name=Notes&path=%2Ftmp%2Fnotes&source=clone&url=https%3A%2F%2Fexample.test%2Fnotes.git",
         VaultSetupRequest {
           name: "Notes".into(),
@@ -1504,6 +1756,149 @@ mod tests {
       body_text(response)
         .await
         .contains("Enter the GitHub owner or organization.")
+    );
+    assert!(mock.setup_requests.lock().expect("setup request lock").is_empty());
+  }
+
+  #[tokio::test]
+  async fn unconfirmed_adoption_is_refused_without_invocation() {
+    let mock = Arc::new(MockVault::new(VaultSetupStatus::NotConfigured));
+    let response = request(
+      app(mock.clone()),
+      "POST",
+      SETUP_ROUTE,
+      "name=Notes&path=%2Ftmp%2Fnotes&source=existing",
+    )
+    .await;
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(
+      body_text(response)
+        .await
+        .contains("Preview this repository first, then confirm that existing files will move into a sot-backup folder")
+    );
+    assert!(mock.setup_requests.lock().expect("setup request lock").is_empty());
+  }
+
+  #[tokio::test]
+  async fn adoption_preview_shows_resolved_inventory_without_invoking_setup() {
+    let mock = Arc::new(MockVault::new(VaultSetupStatus::NotConfigured));
+    let response = request(
+      app(mock.clone()),
+      "POST",
+      SETUP_ROUTE,
+      "name=Notes&path=%2Ftmp%2Fnotes&source=existing&action=preview",
+    )
+    .await;
+
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = body_text(response).await;
+    assert!(body.contains("/tmp/notes"), "{body}");
+    assert!(body.contains("/tmp/notes/sot-backup"), "{body}");
+    assert!(body.contains("notes.txt, old"), "{body}");
+    assert!(body.contains("Confirm adoption"), "{body}");
+    assert_eq!(
+      *mock.preview_requests.lock().expect("preview request lock"),
+      vec![PathBuf::from("/tmp/notes")]
+    );
+    assert!(mock.setup_requests.lock().expect("setup request lock").is_empty());
+  }
+
+  #[tokio::test]
+  async fn adoption_preview_is_only_for_existing_repositories() {
+    let mock = Arc::new(MockVault::new(VaultSetupStatus::NotConfigured));
+    let response = request(
+      app(mock.clone()),
+      "POST",
+      SETUP_ROUTE,
+      "name=Notes&path=%2Ftmp%2Fnotes&source=local&action=preview",
+    )
+    .await;
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(
+      body_text(response)
+        .await
+        .contains("Preview is available only for an existing local Git repository.")
+    );
+    assert!(mock.preview_requests.lock().expect("preview request lock").is_empty());
+    assert!(mock.setup_requests.lock().expect("setup request lock").is_empty());
+  }
+
+  #[tokio::test]
+  async fn configured_vault_page_links_to_adoption() {
+    let mock = Arc::new(MockVault::new(VaultSetupStatus::Configured {
+      path: PathBuf::from("/tmp/current-vault"),
+      remote_url: None,
+    }));
+    let vault: Arc<dyn VaultSearch> = mock.clone();
+    let response = request(app(vault), "GET", ROUTE, "").await;
+
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = body_text(response).await;
+    assert!(body.contains(ADOPT_ROUTE), "{body}");
+    assert!(body.contains("Adopt a repository"), "{body}");
+  }
+
+  #[tokio::test]
+  async fn adoption_preview_and_confirm_work_when_configured() {
+    let mock = Arc::new(MockVault::new(VaultSetupStatus::Configured {
+      path: PathBuf::from("/tmp/current-vault"),
+      remote_url: None,
+    }));
+    let preview_response = request(
+      app(mock.clone()),
+      "POST",
+      ADOPT_ROUTE,
+      "name=Adopted&path=%2Ftmp%2Fnotes&action=preview",
+    )
+    .await;
+
+    assert_eq!(preview_response.status(), StatusCode::OK);
+    let body = body_text(preview_response).await;
+    assert!(body.contains("/tmp/notes/sot-backup"), "{body}");
+    assert!(body.contains("Confirm adoption"), "{body}");
+    assert!(mock.setup_requests.lock().expect("setup request lock").is_empty());
+
+    let confirm_response = request(
+      app(mock.clone()),
+      "POST",
+      ADOPT_ROUTE,
+      "name=Adopted&path=%2Ftmp%2Fnotes&source=existing&adopt-confirm=yes&action=confirm",
+    )
+    .await;
+
+    assert_eq!(confirm_response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(confirm_response.headers()[header::LOCATION], ROUTE);
+    assert_eq!(
+      *mock.setup_requests.lock().expect("setup request lock"),
+      vec![VaultSetupRequest {
+        name: "Adopted".into(),
+        path: PathBuf::from("/tmp/notes"),
+        source: VaultSetupSource::ExistingRepository { confirmed: true },
+      }]
+    );
+  }
+
+  #[tokio::test]
+  async fn adoption_confirm_without_preview_is_refused_when_configured() {
+    let mock = Arc::new(MockVault::new(VaultSetupStatus::Configured {
+      path: PathBuf::from("/tmp/current-vault"),
+      remote_url: None,
+    }));
+    let response = request(
+      app(mock.clone()),
+      "POST",
+      ADOPT_ROUTE,
+      "name=Adopted&path=%2Ftmp%2Fnotes&action=confirm",
+    )
+    .await;
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(
+      body_text(response)
+        .await
+        .contains("Preview this repository first, then confirm")
     );
     assert!(mock.setup_requests.lock().expect("setup request lock").is_empty());
   }
