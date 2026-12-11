@@ -17,75 +17,102 @@ pub mod home {
     "/../../../documentation/presentation/source-of-truth.pdf"
   ));
 
-  pub const HOME_EYEBROW: &str = "A local knowledge system for people and agents";
-  pub const HOME_HEADLINE: &str = "Your work, with its memory intact.";
-  pub const HOME_INTRO: &str = "Source of Truth keeps the context behind your work in a Markdown vault tracked with Git, then makes that knowledge searchable in a browser and available to authorized agents.";
-  pub const HOME_NAV: [(&str, &str); 4] = [
+  pub const HOME_EYEBROW: &str = "Git-backed shared knowledge for people and AI agents";
+  pub const HOME_HEADLINE: &str = "Keep what you decide. Share it with your tools.";
+  pub const HOME_INTRO: &str = "Keep useful context in readable Markdown, review its history with Git, and make it searchable in a browser or available to agents you choose to connect.";
+  pub const HOME_NAV: [(&str, &str); 8] = [
+    ("#example", "Example Journey"),
     ("#architecture", "Architecture"),
+    ("#workflow", "Workflow"),
     ("#privacy", "Privacy"),
+    ("#status", "Status"),
     ("/docs", "Docs"),
     ("/presentation.pdf", "Presentation PDF"),
+    ("https://github.com/craole-cc/source-of-truth", "GitHub"),
   ];
-  pub const HOME_ARCHITECTURE_LABEL: &str = "One source, useful views";
+  pub const HOME_ARCHITECTURE_LABEL: &str = "A small, inspectable path";
   pub const HOME_ARCHITECTURE: [(&str, &str, &str); 3] = [
     ("01", "Canonical vault", "Markdown files + Git history"),
     ("02", "Derived services", "Basic Memory mirror + search index"),
     ("03", "Everyday access", "Browser UI + read-only MCP broker"),
   ];
   pub const HOME_ARCHITECTURE_NOTE: &str =
-    "The Markdown vault is canonical. Mirrors, indexes, and interfaces can be rebuilt from it.";
+    "Git-backed Markdown stays canonical. Mirrors and search indexes are derived and can be rebuilt.";
 
   pub const HOME_SECTIONS: [(&str, &str, &str); 5] = [
     (
       "01 / THE MODEL",
-      "Files stay in charge.",
-      "The vault is a set of plain Markdown entries with YAML frontmatter. Git records their history; search indexes are derived from those files, and Vault Search can write edits back to the working Markdown for review and commit.",
+      "Context gets lost between tools and sessions.",
+      "Keep the decisions behind your work in a readable Markdown vault. Git records its history, while the local Vault Search editor writes to working files for review and commit.",
     ),
     (
       "02 / THE ARCHITECTURE",
-      "A clear path from note to answer.",
-      "Source of Truth connects familiar tools through a small, inspectable chain. Each part has one job, and the original files remain the place to review and curate changes.",
+      "From a written decision to an agent’s answer.",
+      "A Git-backed vault feeds a prepared search mirror. People use the browser; connected agents use a read-only broker for scoped search and reads. The original files remain reviewable.",
     ),
     (
       "03 / THE WORKFLOW",
-      "Capture it. Review it. Find it again.",
-      "Add context as Markdown, validate and commit it with Git, then use the browser or an authorized agent to find what is relevant.",
+      "Capture it. Commit it. Find it again.",
+      "Write context as Markdown, validate it, and review the Git diff. Search in the local browser or ask a connected agent to find the relevant entry.",
     ),
     (
       "04 / PRIVACY",
-      "Visibility is part of the design.",
-      "Entries are marked public, internal, or private. Public notes have their own route; local Vault Search and the owner broker use a separate private path.",
+      "Visibility and access stay explicit.",
+      "Entries are marked public, internal, or private. Public Notes serves the public area; local Vault Search and the owner broker use a separate private path with access limits still under verification.",
     ),
     (
       "05 / PROJECT STATUS",
-      "Working software, still being verified.",
-      "The local vault, search, browser editing, and read-only agent access are implemented. Rules and skills delivery is being advanced and acceptance is still in progress.",
+      "Working software with open acceptance gates.",
+      "The canonical vault, local search and browser editing, and read-only broker are implemented. Cross-client skill acceptance and same-user isolation remain open.",
     ),
   ];
 
   pub const HOME_FEATURES: [(&str, &str, &str); 3] = [
     (
       "01",
-      "A canonical Markdown vault",
-      "Store facts, decisions, procedures, preferences, rules, and skills as ordinary files. Git makes changes reviewable, portable, and recoverable.",
+      "Readable files you own",
+      "Store decisions, procedures, preferences, and rules as ordinary Markdown files. Git makes each change reviewable and recoverable.",
     ),
     (
       "02",
-      "Search and edit in a browser",
-      "Vault Search builds a private Basic Memory mirror and index for discovery. The local app can edit working files while preserving their frontmatter.",
+      "Search without giving up the source",
+      "Vault Search builds a private Basic Memory mirror and index for discovery. The local app edits working files while preserving their frontmatter.",
     ),
     (
       "03",
-      "Read access for connected agents",
-      "A local MCP broker serves search and reads. Scoped rules and skills delivery are being verified; agent write proposals and automated task execution are future work.",
+      "Shared access for connected tools",
+      "The local MCP broker serves search and reads. Scoped rules and skills delivery are being verified; agent writes and automated task execution remain planned.",
     ),
   ];
 
-  pub const HOME_STEPS: [(&str, &str, &str); 4] = [
+  pub const HOME_JOURNEY: [(&str, &str, &str); 4] = [
+    (
+      "01",
+      "Write the decision",
+      "Capture why an API uses versioned paths as a Markdown decision with an owner and visibility.",
+    ),
+    (
+      "02",
+      "Review the change",
+      "Validate the entry, inspect its diff, and commit it so Git records the canonical version.",
+    ),
+    (
+      "03",
+      "Find it in search",
+      "Vault Search uses a prepared Basic Memory mirror to find the committed decision by topic.",
+    ),
+    (
+      "04",
+      "Read the source",
+      "A connected client can read entries exposed by the broker; skill and cross-client acceptance remain under verification.",
+    ),
+  ];
+
+  pub const HOME_STEPS: [(&str, &str, &str); 5] = [
     (
       "01",
       "Start the local app",
-      "Use the repository's Nix development environment and run `.web`. It starts the app and opens its local browser address.",
+      "Use the repository's Nix development environment and run `.web`. It starts or restarts the app and opens a browser only on first use.",
     ),
     (
       "02",
@@ -99,13 +126,18 @@ pub mod home {
     ),
     (
       "04",
-      "Search or connect",
-      "Use Vault Search in the local app, or connect a supported agent to the read-only MCP broker from its client setup page.",
+      "Search the vault",
+      "Use local Vault Search to find entries in the prepared mirror and inspect working-copy edits.",
+    ),
+    (
+      "05",
+      "Connect a client",
+      "Connect a supported agent to the read-only MCP broker. Cross-client acceptance and isolation checks remain in progress.",
     ),
   ];
 
-  pub const HOME_BOUNDARY: &str = "Public Notes reads only the public area. Vault Search is a local private-session feature and can edit working files; the owner broker provides search and reads for clients you choose to connect. Scoped rules and skills delivery remain under verification. A public reference to a private entry does not publish its contents. Same-user access is not an identity boundary, so connect only trusted clients and treat isolation guarantees as an active verification area.";
-  pub const HOME_STATUS: &str = "Implemented today: canonical Markdown with Git history, schema validation, the local web app, public notes, local Vault Search, browser editing, and read-only MCP access. In progress: scoped rules and skills delivery, cross-client acceptance, and remaining privacy and lifecycle verification. Planned: agent write proposals, a task and session store, a durable runner, and hosted server deployment.";
+  pub const HOME_BOUNDARY: &str = "Public Notes serves only the public area. Vault Search is a separate local feature that can edit working files; the owner broker serves search and reads for clients you connect. Scoped rules and skills delivery remain under verification. A public reference to a private entry does not publish its contents. The broker runs under the same user identity and does not provide per-agent isolation, so connect only trusted clients while isolation guarantees remain open.";
+  pub const HOME_STATUS: &str = "Implemented: canonical Markdown with Git history, schema validation, the local web app, public notes, local Vault Search, browser editing, and read-only MCP access. Under verification: scoped rules and skills delivery, cross-client acceptance, and privacy and lifecycle checks. Planned: agent write proposals, a task and session store, a durable runner, and hosted deployment.";
   pub const HOME_DELIVERY: [(&str, &str, &str); 3] = [
     (
       "Available now",
@@ -114,8 +146,8 @@ pub mod home {
     ),
     (
       "In progress",
-      "Broader acceptance",
-      "Scoped rules and skills delivery, client integration, and remaining privacy and lifecycle checks are still being verified.",
+      "Cross-client acceptance",
+      "Scoped rules and skills delivery, Codex and Pi client acceptance, and privacy and lifecycle checks remain under verification. Hermes setup has not been tested in this phase.",
     ),
     (
       "Planned",
@@ -143,6 +175,10 @@ pub mod home {
 
   pub const ROUTE: &str = "/";
   pub const STYLESHEET: &str = include_str!(concat!(env!("SOT_STYLES_DIR"), "home.css"));
+  pub const NAV_SCRIPT: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../assets/scripts/home-nav.js"
+  ));
 
   // Retain the original content exports for consumers that still use them.
   pub const EYEBROW: &str = "A home for the thoughts that stay";

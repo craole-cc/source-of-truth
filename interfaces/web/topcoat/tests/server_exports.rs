@@ -44,6 +44,7 @@ async fn public_site_serves_developer_pages_and_pdf() {
     ("/docs", "text/html", "Developer guide"),
     ("/presentation", "text/html", "Source of Truth"),
     ("/presentation.pdf", "application/pdf", "%PDF-"),
+    ("/scripts/home-nav.js", "text/javascript", "aria-expanded"),
   ] {
     let response = web::server::router(None)
       .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
@@ -89,7 +90,16 @@ async fn public_homepage_links_to_public_resources_without_private_search() {
 
   assert!(html.contains("<main"));
   assert!(html.contains("<details class=\"site-menu\">"));
-  assert!(html.contains("<summary aria-label=\"Open site navigation\">"));
+  assert!(
+    html
+      .contains("<summary aria-label=\"Site navigation\" aria-controls=\"mobile-navigation\" aria-expanded=\"false\">")
+  );
+  assert!(html.contains("src=\"/scripts/home-nav.js\""));
+  assert!(html.contains("id=\"example\""));
+  assert_eq!(html.matches("class=\"journey-item reveal\"").count(), 4);
+  assert_eq!(html.matches("class=\"workflow-item reveal\"").count(), 5);
+  assert!(html.contains("Read-only MCP through the owner broker"));
+  assert!(html.contains("Visibility follows repository access"));
   assert!(!html.contains("<details class=\"site-menu\" open>"));
   for variant in ["site-nav-desktop", "site-nav-mobile"] {
     let nav = site_nav(&html, variant);
