@@ -1,16 +1,16 @@
 ---
-id: rule-nix-dots-modules
+id: rule-nix-modules
 type: rule
-title: Nix module style for dots
+title: Nix module style
 created: 2026-12-03
 modified: 2026-12-03
 author: manual
 source_tool: codex
 visibility: public
 lifecycle: active
-tags: [nix, rules, dots]
-scope: {languages: [nix], projects: [dots], paths: ["Modules/nix/**/*.nix"]}
-summary: Follow the dots Nix module style.
+tags: [nix, rules]
+scope: {languages: [nix], paths: ["Modules/nix/**/*.nix"]}
+summary: Follow the Nix module style.
 always: false
 version: 1
 ---

@@ -22,11 +22,13 @@ pub mod __internal {
         controller_preview_vault_adoption as preview_vault_adoption,
         controller_preview_vault_adoption_with_snapshot as preview_vault_adoption_with_snapshot,
         controller_probe_vault_setup as probe_vault_setup,
-        controller_save_vault_config as save_vault_config,
+        controller_save_vault_config_with_seed as save_vault_config_with_seed,
+        controller_seed_starter_vault as seed_starter_vault,
         controller_selected_vault_path as selected_vault_path,
         controller_setup_vault as setup_vault,
         controller_validate_vault_config_name as validate_vault_config_name,
         controller_validate_vault_config_outside as validate_vault_config_outside,
+        controller_vault_seed_default as vault_seed_default,
         controller_workspace_root,
       },
       std::{
@@ -54,7 +56,8 @@ enum Command {
   Run,
   Stop,
   Restart,
-  Setup,
+  Setup { seed: Option<bool> },
+  Seed,
   MaterializeSkill {
     name: String,
     launcher: PathBuf,
@@ -118,11 +121,16 @@ fn parse(arguments: impl IntoIterator<Item = String>) -> Report<(Command, Option
     }
     Some("--restart") => Ok(Command::Restart),
     Some("--setup") => {
-      if arguments.next().is_some() {
-        return Err(miette!("usage: --setup"));
-      }
-      Ok(Command::Setup)
+      let seed = match arguments.next().as_deref() {
+        None => None,
+        Some("--seed") => Some(true),
+        Some("--no-seed") => Some(false),
+        _ => return Err(miette!("usage: --setup [--seed | --no-seed]")),
+      };
+      if arguments.next().is_some() { return Err(miette!("usage: --setup [--seed | --no-seed]")); }
+      Ok(Command::Setup { seed })
     }
+    Some("--seed") if arguments.next().is_none() => Ok(Command::Seed),
     Some("--materialize-skill") => {
       let name = arguments
         .next()
@@ -163,7 +171,7 @@ pub async fn main() -> Report<()> {
   match command {
     Command::Help => {
       println!(
-        "Usage: cargo run -- [-c <file> | --config <file>] [--setup | --open [--restart] [--browser | --headless] [--tailscale] | --restart | --stop | --materialize-skill <name> --launcher <path> --destination <new-directory> | --help]"
+        "Usage: cargo run -- [-c <file> | --config <file>] [--setup [--seed | --no-seed] | --seed | --open [--restart] [--browser | --headless] [--tailscale] | --restart | --stop | --materialize-skill <name> --launcher <path> --destination <new-directory> | --help]"
       );
     }
     Command::Stop => {
@@ -186,7 +194,14 @@ pub async fn main() -> Report<()> {
         controller_app_restart().await?;
       }
     }
-    Command::Setup => setup::setup_command(config.as_deref()).await?,
+    Command::Setup { seed } => setup::setup_command(config.as_deref(), seed).await?,
+    Command::Seed => {
+      let root = controller_workspace_root()?;
+      let path = selected_vault_path(&root, config.as_deref())?;
+      let (added, skipped) = seed_starter_vault(&path).map_err(|error| miette!("{error}"))?;
+      println!("Starter entries: {added} added, {skipped} skipped.");
+      eprintln!("Vault validation has not run: the available validator requires Python.");
+    }
     Command::MaterializeSkill {
       name,
       launcher,
@@ -226,6 +241,19 @@ pub async fn main() -> Report<()> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn parses_seed_options_and_rejects_conflicts() {
+    for (args, expected) in [
+      (vec!["--seed"], Command::Seed),
+      (vec!["--setup", "--seed"], Command::Setup { seed: Some(true) }),
+      (vec!["--setup", "--no-seed"], Command::Setup { seed: Some(false) }),
+      (vec!["--setup"], Command::Setup { seed: None }),
+    ] {
+      assert_eq!(parse(args.into_iter().map(String::from)).unwrap().0, expected);
+    }
+    assert!(parse(["--setup", "--seed", "--no-seed"].into_iter().map(String::from)).is_err());
+  }
 
   #[test]
   fn accepts_config_before_or_after_command() {

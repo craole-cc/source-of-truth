@@ -1,16 +1,16 @@
 ---
-id: rule-nix-dots-index
+id: rule-nix-index
 type: rule
-title: Nix style guide index for dots
+title: Nix style guide index
 created: 2026-12-03
 modified: 2026-12-03
 author: manual
 source_tool: codex
 visibility: public
 lifecycle: active
-tags: [nix, rules, dots]
-scope: {languages: [nix], projects: [dots]}
-summary: Find the dots Nix style guides by concern.
+tags: [nix, rules]
+scope: {languages: [nix]}
+summary: Find the Nix style guides by concern.
 always: false
 version: 1
 ---

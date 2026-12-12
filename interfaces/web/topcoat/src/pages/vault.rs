@@ -13,6 +13,7 @@ pub(crate) fn routes() -> Router {
     .route(ROUTE, get(view).post(refresh))
     .route(SETUP_ROUTE, get(setup_view).post(setup_action))
     .route(ADOPT_ROUTE, get(adopt_view).post(adopt_action))
+    .route("/vault/starter", axum::routing::post(seed_starter))
     .route(CONNECT_ROUTE, get(connect_view))
     .route(CONNECT_VERIFY_ROUTE, axum::routing::post(verify_connection))
     .route(CONNECT_CLIENT_ACTION_ROUTE, axum::routing::post(connect_client_action))
@@ -187,8 +188,14 @@ async fn setup_action(
     path: PathBuf::from(path.trim()),
     source,
   };
-  match vault.setup(request).await {
-    Ok(_) => (StatusCode::SEE_OTHER, [(header::LOCATION, ROUTE)]).into_response(),
+  let seed = match form.get("seed").map(String::as_str) {
+    None | Some("auto") => None,
+    Some("yes") => Some(true),
+    Some("no") => Some(false),
+    _ => return render_setup(Some("Choose whether to add starter entries.".into())).await,
+  };
+  match vault.setup_with_seed(request, seed).await {
+    Ok(outcome) => setup_response(outcome).await,
     Err(error) => render_setup(Some(error)).await,
   }
 }
@@ -249,6 +256,12 @@ fn setup_layout<'a>(message: Option<&'a str>, cx: &'a Cx) -> impl View + 'a {
                         <option value="gitlab">
                             "Create a private GitLab repository"
                         </option>
+                    </select>
+                    <label for="vault-seed">"Seed with common starter rules and skills?"</label>
+                    <select id="vault-seed" name="seed">
+                        <option value="auto">"Use saved default (yes for new vaults, no for clones)"</option>
+                        <option value="yes">"Yes"</option>
+                        <option value="no">"No"</option>
                     </select>
                     <label for="vault-url">"Existing repository URL (clone)"</label>
                     <input
@@ -351,6 +364,12 @@ fn adoption_preview_layout<'a>(
                     <input type="hidden" name="source" value="existing">
                     <input type="hidden" name="adopt-confirm" value="yes">
                     <input type="hidden" name="action" value="confirm">
+                    <label for="adopt-seed">"Seed with common starter rules and skills?"</label>
+                    <select id="adopt-seed" name="seed">
+                        <option value="auto">"Use saved default (yes when empty)"</option>
+                        <option value="yes">"Yes"</option>
+                        <option value="no">"No"</option>
+                    </select>
                     <button class="vault-button" type="submit">"Confirm adoption"</button>
                 </form>
                 <p class="vault-connect-state">
@@ -406,8 +425,14 @@ async fn adopt_action(
     path: PathBuf::from(path.trim()),
     source: VaultSetupSource::ExistingRepository { confirmed: true },
   };
-  match vault.setup(request).await {
-    Ok(_) => (StatusCode::SEE_OTHER, [(header::LOCATION, ROUTE)]).into_response(),
+  let seed = match form.get("seed").map(String::as_str) {
+    None | Some("auto") => None,
+    Some("yes") => Some(true),
+    Some("no") => Some(false),
+    _ => return render_adopt(Some("Choose whether to add starter entries.".into())).await,
+  };
+  match vault.setup_with_seed(request, seed).await {
+    Ok(outcome) => setup_response(outcome).await,
     Err(error) => render_adopt(Some(error)).await,
   }
 }
@@ -433,7 +458,7 @@ fn adopt_layout<'a>(message: Option<&'a str>, cx: &'a Cx) -> impl View + 'a {
             <main class="vault-main vault-entry">
                 <h1>"Adopt an existing repository"</h1>
                 <p class="vault-description">
-                    "Enter the folder of an existing local Git repository. Preview shows what adoption will move into a sot-backup folder inside that repository; confirming switches the selected vault to it. Nothing is committed or pushed. A name already used for a different folder cannot be repointed."
+                    "Enter the folder of an existing local Git repository. Preview shows what adoption will move into a sot-backup folder inside that repository; confirming switches the selected vault to it and adds public starter rules and skills. Nothing is committed or pushed. A name already used for a different folder cannot be repointed."
                 </p>
                 if let Some(message) = message {
                     <section class="vault-error" role="alert"><p>(message)</p></section>
@@ -472,6 +497,42 @@ async fn render_adopt(message: Option<String>) -> Response {
   let context = Cx::default();
   let cx = &context;
   render_document(adopt_layout(message.as_deref(), cx), cx, "adopt a repository").await
+}
+
+async fn setup_response(outcome: VaultSetupOutcome) -> Response {
+  let Some((added, skipped)) = outcome.seed_summary else {
+    return (StatusCode::SEE_OTHER, [(header::LOCATION, ROUTE)]).into_response();
+  };
+  let context = Cx::default();
+  let cx = &context;
+  let message = format!("Starter entries: {added} added, {skipped} skipped.");
+  let document = layout(cx, "Vault ready", None, ROUTE_STYLESHEET, "vault-page", view! {
+    <main class="vault-main vault-entry">
+      <h1>"Vault ready"</h1>
+      <p>(message)</p>
+      <p>"Vault validation has not run: the available validator requires Python."</p>
+      <a href=(ROUTE)>"Open your vault"</a>
+    </main>
+  });
+  render_document(document, cx, "vault setup result").await
+}
+
+async fn seed_starter(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Response {
+  let result = vault.seed_starter().await;
+  let context = Cx::default();
+  let cx = &context;
+  let (title, message) = match result {
+    Ok(message) => ("Starter entries installed", message),
+    Err(error) => ("Could not install starter entries", error),
+  };
+  let document = layout(cx, title, None, ROUTE_STYLESHEET, "vault-page", view! {
+    <main class="vault-main vault-entry">
+      <h1>(title)</h1>
+      <p>(message)</p>
+      <a href=(ROUTE)>"Back to your vault"</a>
+    </main>
+  });
+  render_document(document, cx, "starter entries").await
 }
 
 async fn refresh(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Response {
@@ -539,6 +600,10 @@ async fn render_search(
                     <button class="vault-button" type="submit" disabled=(waiting)>
                         (SEARCH_BUTTON)
                     </button>
+                </form>
+                <form method="post" action="/vault/starter">
+                    <p>"Add the public starter rules and skills. Existing files are kept; nothing is committed or pushed."</p>
+                    <button class="vault-button" type="submit">"Add starter rules and skills"</button>
                 </form>
                 <div id="vault-index-status" data-status-url=(STATUS_ROUTE)>
                     (index_controls(&status, cx))
@@ -1546,6 +1611,7 @@ mod tests {
           path: PathBuf::from("/vault"),
           remote_url: None,
           backup_path: None,
+          seed_summary: None,
         })
       })
     }
@@ -1567,6 +1633,10 @@ mod tests {
           bytes: 42,
         })
       })
+    }
+
+    fn seed_starter(&self) -> VaultFuture<'_, StdResult<String, String>> {
+      Box::pin(async { Ok("21 entries added".into()) })
     }
 
     fn status(&self) -> VaultFuture<'_, VaultStatus> {
@@ -1648,6 +1718,16 @@ mod tests {
       )
       .await
       .expect("router response")
+  }
+
+  #[tokio::test]
+  async fn starter_action_reports_the_result() {
+    let vault = Arc::new(MockVault::new(VaultSetupStatus::Configured { path: PathBuf::from("/vault"), remote_url: None }));
+    let response = request(app(vault), "POST", "/vault/starter", "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = body_text(response).await;
+    assert!(html.contains("Starter entries installed"));
+    assert!(html.contains("21 entries added"));
   }
 
   #[tokio::test]

@@ -98,7 +98,6 @@ pub mod __internal {
             VaultSetupState,
             normalize_vault_setup_path,
             probe_vault_setup,
-            save_vault_config,
             setup_vault,
             validate_vault_config_name,
           },
@@ -385,6 +384,7 @@ pub mod prelude {
       },
       vault::{
         materialize_skill_bundle as controller_materialize_skill_bundle,
+        seed_starter_vault as controller_seed_starter_vault,
         setup::{
           VaultAdoptionPreview as ControllerVaultAdoptionPreview,
           VaultSetupOutcome as ControllerVaultSetupOutcome,
@@ -396,10 +396,12 @@ pub mod prelude {
           preview_vault_adoption_with_snapshot as controller_preview_vault_adoption_with_snapshot,
           probe_vault_setup as controller_probe_vault_setup,
           save_vault_config as controller_save_vault_config,
+          save_vault_config_with_seed as controller_save_vault_config_with_seed,
           selected_vault_path as controller_selected_vault_path,
           setup_vault as controller_setup_vault,
           validate_vault_config_name as controller_validate_vault_config_name,
           validate_vault_config_outside as controller_validate_vault_config_outside,
+          vault_seed_default as controller_vault_seed_default,
         },
       },
     },

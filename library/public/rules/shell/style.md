@@ -1,16 +1,16 @@
 ---
-id: rule-shell-dots-style
+id: rule-shell-style
 type: rule
-title: Shell scripting style for dots
+title: Shell scripting style
 created: 2026-12-03
 modified: 2026-12-03
 author: manual
 source_tool: codex
 visibility: public
 lifecycle: active
-tags: [shell, rules, dots]
-scope: {languages: [shell], projects: [dots]}
-summary: Follow the dots shell scripting style guide.
+tags: [shell, rules]
+scope: {languages: [shell]}
+summary: Follow the shell scripting style guide.
 always: false
 version: 1
 ---

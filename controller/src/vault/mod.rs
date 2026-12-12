@@ -29,12 +29,22 @@ mod public_session_prepare_e2e;
 #[allow(dead_code)]
 mod public_session_transport;
 mod rules;
+mod seed;
+mod starter_manifest;
 mod service;
 pub mod setup;
 mod setup_service;
 mod skills;
 mod snapshot;
 mod working;
+
+/// Install the embedded starter set without replacing existing entries.
+///
+/// # Errors
+/// Returns an error when the vault cannot be inspected or an entry cannot be installed safely.
+pub fn seed_starter_vault(path: &Path) -> StdResult<(usize, usize), String> {
+  seed::install(path)
+}
 
 /// Materialize one active public skill from the broker into a new bundle directory.
 ///

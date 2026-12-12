@@ -62,8 +62,10 @@ mod provider;
 pub use config::{
   probe_vault_setup,
   save_vault_config,
+  save_vault_config_with_seed,
   selected_vault_path,
   validate_vault_config_name,
+  vault_seed_default,
 };
 
 /// Read-only inventory of what adopting an existing repository would back up.

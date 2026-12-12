@@ -1,16 +1,16 @@
 ---
-id: rule-nix-dots-shared
+id: rule-nix-shared
 type: rule
-title: Shared Nix style for dots
+title: Shared Nix style
 created: 2026-12-03
 modified: 2026-12-03
 author: manual
 source_tool: codex
 visibility: public
 lifecycle: active
-tags: [nix, rules, dots]
-scope: {languages: [nix], projects: [dots]}
-summary: Follow the shared Nix style for the dots project.
+tags: [nix, rules]
+scope: {languages: [nix]}
+summary: Follow the shared Nix style.
 always: false
 version: 1
 ---

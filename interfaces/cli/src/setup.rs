@@ -8,19 +8,19 @@ pub async fn setup_missing_vault(config: Option<&Path>, allow_prompt: bool) -> R
   }
   let root = controller_workspace_root()?;
   match probe_vault_setup(&root, config)? {
-    VaultSetupState::Missing { path } => setup_interactive(config, Some(path)).await,
+    VaultSetupState::Missing { path } => setup_interactive(config, Some(path), None).await,
     VaultSetupState::Ready { .. } => Ok(()),
   }
 }
 
-pub async fn setup_command(config: Option<&Path>) -> Report<()> {
+pub async fn setup_command(config: Option<&Path>, seed: Option<bool>) -> Report<()> {
   require_terminal_interactive(stdin().is_terminal(), stdout().is_terminal())?;
   let root = controller_workspace_root()?;
   let selected_path = Some(selected_vault_path(&root, config)?);
-  setup_interactive(config, selected_path).await
+  setup_interactive(config, selected_path, seed).await
 }
 
-async fn setup_interactive(config: Option<&Path>, selected_path: Option<PathBuf>) -> Report<()> {
+async fn setup_interactive(config: Option<&Path>, selected_path: Option<PathBuf>, seed_flag: Option<bool>) -> Report<()> {
   require_terminal_interactive(stdin().is_terminal(), stdout().is_terminal())?;
 
   println!("Set up a Source of Truth vault.");
@@ -52,6 +52,7 @@ async fn setup_interactive(config: Option<&Path>, selected_path: Option<PathBuf>
     ));
   }
 
+  let mut adoption_empty = false;
   let source = match choice.as_str() {
     "1" => VaultSetupSource::Local,
     "2" => VaultSetupSource::Clone {
@@ -72,6 +73,7 @@ async fn setup_interactive(config: Option<&Path>, selected_path: Option<PathBuf>
       let adopted_path = normalize_vault_setup_path(&root, &path)?;
       validate_vault_config_outside(&adopted_path, config)?;
       let (preview, preview_digest) = preview_vault_adoption_with_snapshot(&root, &path)?;
+      adoption_empty = preview.top_level_entries.is_empty();
       println!("{}", adoption_preview_message(&preview));
       if prompt("Type yes to adopt this repository", None)? != "yes" {
         return Err(miette!("adoption cancelled; the repository was not changed"));
@@ -90,6 +92,24 @@ async fn setup_interactive(config: Option<&Path>, selected_path: Option<PathBuf>
     _ => unreachable!("setup choice was validated"),
   };
 
+  let built_in_default = match choice.as_str() {
+    "2" => false,
+    "5" => adoption_empty,
+    _ => true,
+  };
+  let seed = if let Some(seed) = seed_flag {
+    seed
+  } else {
+    let default = vault_seed_default(config)?.unwrap_or(built_in_default);
+    let answer = prompt("Seed with common starter rules and skills?", Some(if default { "Y/n" } else { "y/N" }))?;
+    match answer.to_ascii_lowercase().as_str() {
+      "y" | "yes" => true,
+      "n" | "no" => false,
+      "y/n" | "n/y" => default,
+      _ => return Err(miette!("enter yes or no")),
+    }
+  };
+
   let root = controller_workspace_root()?;
   validate_vault_config_name(config, &name, &path)?;
   let outcome = setup_vault(
@@ -101,7 +121,12 @@ async fn setup_interactive(config: Option<&Path>, selected_path: Option<PathBuf>
     },
   )
   .await?;
-  let config_path = save_vault_config_with_retry(config, &name, &outcome)?;
+  if seed {
+    let (added, skipped) = seed_starter_vault(&outcome.path).map_err(|error| miette!("{error}"))?;
+    println!("Starter entries: {added} added, {skipped} skipped.");
+    eprintln!("Vault validation has not run: the available validator requires Python.");
+  }
+  let config_path = save_vault_config_with_retry(config, &name, &outcome, seed)?;
   println!("Vault ready at {}", outcome.path.display());
   if let Some(backup) = &outcome.backup_path {
     println!("Existing files moved to {}", backup.display());
@@ -134,10 +159,10 @@ fn adoption_preview_message(preview: &VaultAdoptionPreview) -> String {
   )
 }
 
-fn save_vault_config_with_retry(config: Option<&Path>, name: &str, outcome: &VaultSetupOutcome) -> Report<PathBuf> {
+fn save_vault_config_with_retry(config: Option<&Path>, name: &str, outcome: &VaultSetupOutcome, seed: bool) -> Report<PathBuf> {
   let mut config_file = config.map(Path::to_path_buf);
   loop {
-    match save_vault_config(config_file.as_deref(), name, &outcome.path) {
+    match save_vault_config_with_seed(config_file.as_deref(), name, &outcome.path, Some(seed)) {
       Ok(path) => return Ok(path),
       Err(error) => {
         let message = partial_save_failure_message(outcome, &error.to_string());

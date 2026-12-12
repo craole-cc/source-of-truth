@@ -49,6 +49,9 @@
     [workspace.dependencies.serde_json]
       version = "1.0.154"
 
+    [workspace.dependencies.serde_yaml]
+      version = "0.9"
+
     [workspace.dependencies.sot-configuration]
       path = "configuration"
 

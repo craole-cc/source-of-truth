@@ -1,16 +1,16 @@
 ---
-id: rule-nix-dots-api
+id: rule-nix-api
 type: rule
-title: Nix API style for dots
+title: Nix API style
 created: 2026-12-03
 modified: 2026-12-03
 author: manual
 source_tool: codex
 visibility: public
 lifecycle: active
-tags: [nix, rules, dots]
-scope: {languages: [nix], projects: [dots], paths: ["API/nix/**/*.nix"]}
-summary: Follow the dots Nix API data style.
+tags: [nix, rules]
+scope: {languages: [nix], paths: ["API/nix/**/*.nix"]}
+summary: Follow the Nix API data style.
 always: false
 version: 1
 ---

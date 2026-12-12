@@ -1,16 +1,16 @@
 ---
-id: rule-nix-dots-libraries
+id: rule-nix-libraries
 type: rule
-title: Nix library style for dots
+title: Nix library style
 created: 2026-12-03
 modified: 2026-12-03
 author: manual
 source_tool: codex
 visibility: public
 lifecycle: active
-tags: [nix, rules, dots]
-scope: {languages: [nix], projects: [dots], paths: ["Libraries/nix/**/*.nix"]}
-summary: Follow the dots Nix library style.
+tags: [nix, rules]
+scope: {languages: [nix], paths: ["Libraries/nix/**/*.nix"]}
+summary: Follow the Nix library style.
 always: false
 version: 1
 ---

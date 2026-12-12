@@ -55,6 +55,19 @@ pub fn probe_vault_setup(root: &Path, config_file: Option<&Path>) -> Result<Vaul
 /// # Errors
 /// Returns an error if the configuration cannot be read, parsed, or written.
 pub fn save_vault_config(config_file: Option<&Path>, name: &str, path: &Path) -> Result<PathBuf> {
+  save_vault_config_with_seed(config_file, name, path, None)
+}
+
+/// Save the selected vault and, when provided, the default starter-set choice.
+///
+/// # Errors
+/// Returns an error if the existing configuration cannot be safely merged or written.
+pub fn save_vault_config_with_seed(
+  config_file: Option<&Path>,
+  name: &str,
+  path: &Path,
+  seed: Option<bool>,
+) -> Result<PathBuf> {
   validate_name(name)?;
   if !path.is_absolute() {
     return Err(Error::InvalidVaultSetup("vault path must be absolute".into()));
@@ -118,8 +131,35 @@ pub fn save_vault_config(config_file: Option<&Path>, name: &str, path: &Path) ->
   entry_table["path"] = value(path.to_string_lossy().as_ref());
   vaults.insert(name, entry);
   document["default"] = value(name);
+  if let Some(seed) = seed {
+    document["seed"] = value(seed);
+  }
   write_config_atomically(&config_path, original.as_deref(), document.to_string().as_bytes())?;
   Ok(config_path)
+}
+
+/// Read the optional starter-set default from the selected application config.
+///
+/// # Errors
+/// Returns an error if the configuration is unreadable, invalid, or has a non-boolean seed value.
+pub fn vault_seed_default(config_file: Option<&Path>) -> Result<Option<bool>> {
+  let Some(path) = config_file.map(Path::to_path_buf).or_else(config_path) else {
+    return Ok(None);
+  };
+  let text = match read_to_string(&path) {
+    Ok(text) => text,
+    Err(error) if error.kind() == ErrorKind::NotFound && config_file.is_none()
+      && var_os("SOT_CONFIG").is_none_or(|value| value.is_empty()) => return Ok(None),
+    Err(error) => return Err(Error::file("could not read the vault config", &path, error)),
+  };
+  let document = text.parse::<DocumentMut>().map_err(|error| Error::VaultSetupOperation {
+    operation: "parse vault config",
+    detail: error.to_string(),
+  })?;
+  match document.get("seed") {
+    None => Ok(None),
+    Some(item) => item.as_bool().map(Some).ok_or_else(|| Error::InvalidVaultSetup("the seed config value must be a boolean".into())),
+  }
 }
 
 /// Validates the selected vault name and path against the existing config without writing it.
@@ -231,6 +271,20 @@ mod tests {
   use super::*;
 
   #[test]
+  fn seed_default_round_trips_and_rejects_invalid_values() {
+    let directory = TestDirectory::new();
+    let config = directory.0.join("config.toml");
+    let vault = directory.0.join("vault");
+    write(&config, "# preserved\n").unwrap();
+    assert_eq!(vault_seed_default(Some(&config)).unwrap(), None);
+    save_vault_config_with_seed(Some(&config), "test", &vault, Some(false)).unwrap();
+    assert_eq!(vault_seed_default(Some(&config)).unwrap(), Some(false));
+    assert!(read_to_string(&config).unwrap().contains("# preserved"));
+    write(&config, "seed = 'yes'\n").unwrap();
+    assert!(vault_seed_default(Some(&config)).is_err());
+  }
+
+  #[test]
   fn saves_config_without_a_vaults_table() {
     let directory = TestDirectory::new();
     let config = directory.0.join("config.toml");
@@ -306,15 +360,24 @@ mod tests {
 
   struct TestDirectory(PathBuf);
 
+  static TEST_DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
   impl TestDirectory {
     fn new() -> Self {
-      let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("clock should be after epoch")
-        .as_nanos();
-      let path = temp_dir().join(format!("sot-vault-config-{}-{nonce}", id()));
-      create_dir_all(&path).expect("test directory should be created");
-      Self(path)
+      for _ in 0..100 {
+        let nonce = SystemTime::now()
+          .duration_since(UNIX_EPOCH)
+          .expect("clock should be after epoch")
+          .as_nanos();
+        let sequence = TEST_DIRECTORY_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let path = temp_dir().join(format!("sot-vault-config-{}-{nonce}-{sequence}", id()));
+        match create_dir(&path) {
+          Ok(()) => return Self(path),
+          Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+          Err(error) => panic!("test directory should be created: {error}"),
+        }
+      }
+      panic!("could not allocate a unique test directory")
     }
   }
 

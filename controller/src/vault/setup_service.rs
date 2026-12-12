@@ -97,12 +97,28 @@ impl VaultSearch for SetupService {
   }
 
   fn setup(&self, request: WebVaultSetupRequest) -> VaultFuture<'_, StdResult<WebVaultSetupOutcome, String>> {
+    self.setup_with_seed(request, None)
+  }
+
+  fn setup_with_seed(&self, request: WebVaultSetupRequest, seed_choice: Option<bool>) -> VaultFuture<'_, StdResult<WebVaultSetupOutcome, String>> {
     Box::pin(async move {
       let _guard = self.setup_lock.lock().await;
       // Adopting an existing repository is also available from a configured vault: it is the
       // deliberate way to switch the selected vault to an external repository, after the
       // config-name check below and the core confirmation gate.
       let adopting = matches!(request.source, WebVaultSetupSource::ExistingRepository { .. });
+      let built_in_default = if adopting {
+        self.pending_adoption_preview.lock().map_err(|_| "vault setup lock poisoned")?
+          .as_ref().is_some_and(|(preview, _)| preview.top_level_entries.is_empty())
+      } else {
+        !matches!(request.source, WebVaultSetupSource::Clone { .. })
+      };
+      let seed = match seed_choice {
+        Some(seed) => seed,
+        None => crate::vault::setup::vault_seed_default(self.config.as_deref())
+          .map_err(|error| error.to_string())?
+          .unwrap_or(built_in_default),
+      };
       if !adopting
         && !matches!(
           *self.setup_status.lock().map_err(|_| "vault setup lock poisoned")?,
@@ -117,7 +133,7 @@ impl VaultSearch for SetupService {
         self.ensure_config_outside_adopted(&path)?;
       }
       let pending = self.pending.lock().map_err(|_| "vault setup lock poisoned")?.clone();
-      let outcome = if let Some((name, outcome)) = pending {
+      let mut outcome = if let Some((name, outcome)) = pending {
         if name != request.name || outcome.path != path {
           return Err(format!(
             "A vault was already created at {}; retry with the same name and path to finish saving its configuration.",
@@ -155,11 +171,15 @@ impl VaultSearch for SetupService {
           path: result.path,
           remote_url: result.remote_url,
           backup_path: result.backup_path,
+          seed_summary: None,
         };
         *self.pending.lock().map_err(|_| "vault setup lock poisoned")? = Some((request.name.clone(), outcome.clone()));
         outcome
       };
-      save_vault_config(self.config.as_deref(), &request.name, &outcome.path).map_err(|error| {
+      if seed {
+        outcome.seed_summary = Some(super::seed::install(&outcome.path).map_err(|error| format!("Vault was prepared at {} but starter entries could not be installed: {error} Retry setup with the same name and path.", outcome.path.display()))?);
+      }
+      crate::vault::setup::save_vault_config_with_seed(self.config.as_deref(), &request.name, &outcome.path, Some(seed)).map_err(|error| {
         format!("Vault was created at {}{} but its configuration could not be saved: {error}. Retry with the same name and path after fixing the error.", outcome.path.display(), outcome.remote_url.as_ref().map_or_else(String::new, |url| format!(" with remote {url}")))
       })?;
       *self.pending.lock().map_err(|_| "vault setup lock poisoned")? = None;
@@ -193,6 +213,22 @@ impl VaultSearch for SetupService {
         symlinks: preview.symlinks,
         bytes: preview.bytes,
       })
+    })
+  }
+
+  fn seed_starter(&self) -> VaultFuture<'_, StdResult<String, String>> {
+    Box::pin(async move {
+      let _guard = self.setup_lock.lock().await;
+      let location = super::working::VaultLocation::resolve(&self.root, self.config.as_deref())?;
+      let (added, existing) = super::seed::install(&location.dir)?;
+      self.active()?.refresh().await.map_err(|error| {
+        format!(
+          "Starter entries were installed ({added} added, {existing} existing paths kept), but refresh failed: {error}"
+        )
+      })?;
+      Ok(format!(
+        "Starter entries installed: {added} added, {existing} existing paths kept. Existing files were not replaced. Vault validation has not run: the available validator requires Python."
+      ))
     })
   }
 
@@ -429,6 +465,8 @@ mod tests {
       "notes\n"
     );
     assert!(!repository.join("notes.txt").exists());
+    assert!(!repository.join("public/rules/rust/core.md").exists());
+    assert!(!repository.join("public/skills/commit-messages.md").exists());
     assert!(root.0.join("config.toml").exists());
     assert_eq!(
       service.setup_status().await,

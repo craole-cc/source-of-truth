@@ -32,9 +32,17 @@ pub enum VaultSetupSource {
     /// Whether the caller confirmed that existing files may move into a backup folder.
     confirmed: bool,
   },
-  Clone { url: String },
-  GitHub { owner: String, repository: String },
-  GitLab { namespace: String, repository: String },
+  Clone {
+    url: String,
+  },
+  GitHub {
+    owner: String,
+    repository: String,
+  },
+  GitLab {
+    namespace: String,
+    repository: String,
+  },
 }
 
 /// User-entered details for selecting or creating a vault.
@@ -52,6 +60,8 @@ pub struct VaultSetupOutcome {
   pub remote_url: Option<String>,
   /// The folder holding files moved out of an adopted repository, when adoption moved any.
   pub backup_path: Option<PathBuf>,
+  /// Counts of starter entries added and skipped, when seeding was selected.
+  pub seed_summary: Option<(usize, usize)>,
 }
 
 /// Read-only inventory of what adopting an existing repository would back up.
@@ -195,9 +205,17 @@ pub trait VaultSearch: Send + Sync {
   fn setup(&self, _request: VaultSetupRequest) -> VaultFuture<'_, Result<VaultSetupOutcome, String>> {
     Box::pin(async { Err("Vault setup is unavailable.".into()) })
   }
+  /// Set up a vault with an explicit starter-set choice or the configured default.
+  fn setup_with_seed(&self, request: VaultSetupRequest, _seed: Option<bool>) -> VaultFuture<'_, Result<VaultSetupOutcome, String>> {
+    self.setup(request)
+  }
   /// Inventories the existing repository at `path` for adoption preview, changing nothing.
   fn adoption_preview(&self, _path: PathBuf) -> VaultFuture<'_, Result<VaultAdoptionPreview, String>> {
     Box::pin(async { Err("Adoption preview is unavailable.".into()) })
+  }
+  /// Adds the bundled public starter rules and skills to the selected vault.
+  fn seed_starter(&self) -> VaultFuture<'_, Result<String, String>> {
+    Box::pin(async { Err("Starter entries are unavailable.".into()) })
   }
   fn status(&self) -> VaultFuture<'_, VaultStatus>;
   fn search(&self, query: String, limit: usize) -> VaultFuture<'_, Result<Vec<VaultSearchResult>, String>>;

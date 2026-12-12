@@ -5,7 +5,6 @@ use {
   rustix::fs::{
     mkdirat,
     openat,
-    renameat,
   },
 };
 
@@ -262,7 +261,6 @@ pub(super) struct AdoptionInventory {
   pub(super) directories: u64,
   pub(super) symlinks: u64,
   pub(super) bytes: u64,
-  pub(super) snapshot: Vec<EntryFingerprint>,
 }
 
 /// Identity and metadata captured for one entry at inventory time.
@@ -305,10 +303,8 @@ pub(super) fn adoption_inventory(path: &Path) -> Result<AdoptionInventory> {
   for entry in &top_level {
     inventory_entry(&entry.path(), true, &mut counts)?;
   }
-  let snapshot = snapshot_top_level(&top_level, path)?;
   Ok(AdoptionInventory {
     root_directory,
-    snapshot,
     backup_path: if top_level.is_empty() {
       None
     } else {
@@ -329,10 +325,15 @@ pub(super) fn adoption_inventory(path: &Path) -> Result<AdoptionInventory> {
 /// and runtime entries and incomplete legacy
 /// `public`/`internal`/`private` directories. A repository that already has the complete vault
 /// layout is refused instead (see `validate_adoption_target`). Renames preserve bytes, modes,
-/// ownership, timestamps, extended attributes, and symlink targets. Each entry is compared
-/// with its preview fingerprint before it is moved. No originals are recursively deleted, so
-/// partial failure leaves already-moved entries recoverable in the backup. Nothing is staged,
-/// committed, or pushed.
+/// ownership, timestamps, extended attributes, and symlink targets. Each entry is first
+/// renamed into the backup under a quarantine name, its moved tree is fingerprinted through
+/// opened directory handles and compared with the fingerprint taken just before the rename,
+/// and only then does it take its final backup name; a mismatch renames it back where safe.
+/// No originals are recursively deleted, so partial failure leaves already-moved entries
+/// recoverable in the backup. The preview digest binds top-level metadata and root-file
+/// contents; nested contents inside a moved directory are preserved by the rename but are
+/// bound only from the fingerprint taken at adoption time. Nothing is staged, committed, or
+/// pushed.
 ///
 /// Returns the backup folder, or none when the repository had nothing to move.
 pub(super) fn adopt_existing_repository(path: &Path, expected_digest: Option<[u8; 32]>) -> Result<Option<PathBuf>> {
@@ -371,29 +372,7 @@ pub(super) fn adopt_existing_repository(path: &Path, expected_digest: Option<[u8
     )
     .map_err(|error| Error::file("could not open vault backup directory", &backup, error.into()))?,
   );
-  for entry in &inventory.top_level {
-    let current = snapshot_entry(&entry.path(), path)?;
-    let expected = inventory
-      .snapshot
-      .iter()
-      .filter(|fingerprint| fingerprint.relative.starts_with(entry.file_name()))
-      .cloned()
-      .collect::<Vec<_>>();
-    if current != expected {
-      return Err(Error::InvalidVaultSetup(format!(
-        "{} changed during adoption; entries not yet moved were left unchanged and the backup at {} is intact",
-        entry.path().display(),
-        backup.display()
-      )));
-    }
-    renameat(root_directory, entry.file_name(), &backup_directory, entry.file_name()).map_err(|error| {
-      Error::InvalidVaultSetup(format!(
-        "the backup at {} is intact, but moving {} into it failed: {error}; already moved entries remain recoverable there",
-        backup.display(),
-        entry.path().display()
-      ))
-    })?;
-  }
+  quarantine_entries_into_backup(root_directory, &backup_directory, &inventory.top_level, &backup)?;
   scaffold_vault(path).map_err(|error| {
     Error::InvalidVaultSetup(format!(
       "the verified backup at {} is intact, but creating the vault layout failed: {error}",
@@ -407,6 +386,92 @@ pub(super) fn adopt_existing_repository(path: &Path, expected_digest: Option<[u8
     ))
   })?;
   Ok(Some(backup))
+}
+
+
+/// Moves each top-level entry through quarantine into the backup.
+///
+/// One entry at a time: fingerprint through opened handles, rename to a quarantine name,
+/// fingerprint the moved tree the same way, then rename to the final backup name. A mismatch
+/// renames the entry back to its original name where safe; otherwise it stays recoverable
+/// under its quarantine name in the backup and the error says where.
+fn quarantine_entries_into_backup(
+  root_directory: &File,
+  backup_directory: &File,
+  top_level: &[DirEntry],
+  backup: &Path,
+) -> Result<()> {
+  for (index, entry) in top_level.iter().enumerate() {
+    let name = entry.file_name();
+    let mut expected = Vec::new();
+    fingerprint_tree_at(root_directory, &name, Path::new(&name), &mut expected).map_err(|error| {
+      Error::InvalidVaultSetup(format!(
+        "{} changed during adoption ({error}); entries not yet moved were left unchanged and the backup at {} is intact",
+        entry.path().display(),
+        backup.display()
+      ))
+    })?;
+    // Quarantine first: the entry lands at a reservation-only name inside the private backup
+    // before it earns its final backup name, so a mismatch can still be undone by one rename.
+    let quarantine_name = format!(".sot-quarantine-{index}");
+    renameat_with(
+      root_directory,
+      &name,
+      backup_directory,
+      quarantine_name.as_str(),
+      RenameFlags::NOREPLACE,
+    )
+    .map_err(|error| {
+      Error::InvalidVaultSetup(format!(
+        "the backup at {} is intact, but moving {} into it failed: {error}; already moved entries remain recoverable there",
+        backup.display(),
+        entry.path().display()
+      ))
+    })?;
+    let mut moved = Vec::new();
+    let comparison = fingerprint_tree_at(
+      backup_directory,
+      std::ffi::OsStr::new(quarantine_name.as_str()),
+      Path::new(&name),
+      &mut moved,
+    );
+    if comparison.is_err() || moved != expected {
+      let quarantined = backup.join(&quarantine_name);
+      return Err(match renameat_with(
+        backup_directory,
+        quarantine_name.as_str(),
+        root_directory,
+        &name,
+        RenameFlags::NOREPLACE,
+      ) {
+        Ok(()) => Error::InvalidVaultSetup(format!(
+          "{} changed during adoption; it was restored to its original location, entries not yet moved were left unchanged, and the backup at {} is intact",
+          entry.path().display(),
+          backup.display()
+        )),
+        Err(restore_error) => Error::InvalidVaultSetup(format!(
+          "{} changed during adoption and could not be restored ({restore_error}); it remains recoverable in the backup at {}, and entries not yet moved were left unchanged",
+          entry.path().display(),
+          quarantined.display()
+        )),
+      });
+    }
+    renameat_with(
+      backup_directory,
+      quarantine_name.as_str(),
+      backup_directory,
+      &name,
+      RenameFlags::NOREPLACE,
+    )
+    .map_err(|error| {
+      Error::InvalidVaultSetup(format!(
+        "{} was verified in quarantine but could not take its backup name: {error}; it remains recoverable at {}",
+        entry.path().display(),
+        backup.join(&quarantine_name).display()
+      ))
+    })?;
+  }
+  Ok(())
 }
 
 fn validate_adoption_target(path: &Path) -> Result<(Vec<DirEntry>, File)> {
@@ -613,12 +678,6 @@ fn snapshot_top_level(top_level: &[DirEntry], vault: &Path) -> Result<Vec<EntryF
   Ok(snapshot)
 }
 
-fn snapshot_entry(path: &Path, vault: &Path) -> Result<Vec<EntryFingerprint>> {
-  let mut snapshot = Vec::new();
-  snapshot_entry_into(path, vault, &mut snapshot)?;
-  Ok(snapshot)
-}
-
 fn snapshot_entry_into(path: &Path, _vault: &Path, snapshot: &mut Vec<EntryFingerprint>) -> Result<()> {
   let metadata = symlink_metadata(path)
     .map_err(|error| Error::file("could not inspect existing file during adoption snapshot", path, error))?;
@@ -645,6 +704,71 @@ fn snapshot_entry_into(path: &Path, _vault: &Path, snapshot: &mut Vec<EntryFinge
       None
     },
   });
+  Ok(())
+}
+
+/// Fingerprints one tree by walking opened directory handles.
+///
+/// Every level is opened with `openat` relative to its parent handle using `O_NOFOLLOW`, and
+/// directory listings come from the child handle, so a directory swapped for a symlink cannot
+/// redirect the walk outside the tree being fingerprinted. Relative paths in the result are
+/// rooted at `relative`, letting a tree fingerprinted before and after a quarantine rename be
+/// compared directly.
+fn fingerprint_tree_at(
+  parent: &File,
+  name: &std::ffi::OsStr,
+  relative: &Path,
+  out: &mut Vec<EntryFingerprint>,
+) -> Result<()> {
+  let view = directory_handle_path(parent, Path::new(""));
+  let entry_path = view.join(name);
+  let metadata = symlink_metadata(&entry_path)
+    .map_err(|error| Error::file("could not inspect entry during adoption fingerprint", relative, error))?;
+  let file_type = metadata.file_type();
+  let (device, inode, modified_seconds, modified_nanos) = unix_identity(&metadata);
+  out.push(EntryFingerprint {
+    relative: relative.to_path_buf(),
+    kind: match (file_type.is_symlink(), file_type.is_dir(), file_type.is_file()) {
+      (true, _, _) => 3,
+      (_, true, _) => 2,
+      (_, _, true) => 1,
+      _ => 0,
+    },
+    device,
+    inode,
+    mode: permission_mode(&metadata),
+    length: metadata.len(),
+    modified_seconds,
+    modified_nanos,
+    link_target: if file_type.is_symlink() {
+      std::fs::read_link(&entry_path).ok()
+    } else {
+      None
+    },
+  });
+  if file_type.is_dir() {
+    let directory = File::from(
+      openat(
+        parent,
+        name,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+      )
+      .map_err(|error| Error::file("could not open directory during adoption fingerprint", relative, error.into()))?,
+    );
+    let mut children = Vec::new();
+    for child in read_dir(directory_handle_path(&directory, Path::new("")))
+      .map_err(|error| Error::file("could not list directory during adoption fingerprint", relative, error))?
+    {
+      let child = child
+        .map_err(|error| Error::file("could not list directory during adoption fingerprint", relative, error))?;
+      children.push(child.file_name());
+    }
+    children.sort();
+    for child_name in children {
+      fingerprint_tree_at(&directory, &child_name, &relative.join(&child_name), out)?;
+    }
+  }
   Ok(())
 }
 
@@ -986,6 +1110,14 @@ mod tests {
     assert!(status.contains("D notes.txt"), "{status}");
     assert!(status.contains("?? sot-backup/"), "{status}");
     assert!(status.contains("?? public/.gitkeep"), "{status}");
+    for entry in read_dir(&backup).expect("backup should be listed") {
+      let entry = entry.expect("backup entry should be readable");
+      assert!(
+        !entry.file_name().to_string_lossy().starts_with(".sot-quarantine-"),
+        "quarantine name should be finalized: {}",
+        entry.file_name().to_string_lossy()
+      );
+    }
   }
 
   #[test]
@@ -1277,16 +1409,17 @@ mod tests {
     let directory = TestDirectory::new();
     let vault = existing_repository(&directory.0);
     let inventory = adoption_inventory(&vault).expect("repository should be inventoried");
+    let original = snapshot_top_level(&inventory.top_level, &vault).expect("snapshot should be taken");
 
     write(vault.join("notes.txt"), "tracked notes\nchanged\n").expect("note should be edited");
     let edited = snapshot_top_level(&inventory.top_level, &vault).expect("snapshot should be taken");
-    assert!(ensure_unchanged(&edited, &inventory.snapshot, &vault).is_err());
+    assert!(ensure_unchanged(&edited, &original, &vault).is_err());
 
     write(vault.join("notes.txt"), "tracked notes\n").expect("note should be restored");
     remove_file(vault.join("notes.txt")).expect("note should be removed");
     std::os::unix::fs::symlink("old/draft.md", vault.join("notes.txt")).expect("symlink should be created");
     let replaced = snapshot_top_level(&inventory.top_level, &vault).expect("snapshot should be taken");
-    assert!(ensure_unchanged(&replaced, &inventory.snapshot, &vault).is_err());
+    assert!(ensure_unchanged(&replaced, &original, &vault).is_err());
   }
 
   #[test]
@@ -1382,6 +1515,47 @@ mod tests {
     let inventory = adoption_inventory(path)?;
     let digest = adoption_content_digest(&inventory.top_level, path)?;
     adopt_existing_repository(path, Some(digest))
+  }
+
+  #[test]
+  fn tree_fingerprint_detects_a_directory_replaced_by_a_symlink() {
+    let directory = TestDirectory::new();
+    let vault = existing_repository(&directory.0);
+    create_dir_all(vault.join("tree/sub")).expect("tree should be created");
+    write(vault.join("tree/sub/file.txt"), "inside\n").expect("nested file should be written");
+    let root_directory = open_directory_nofollow(&vault).expect("repository root should open");
+    let fingerprint = |name: &str| {
+      let mut out = Vec::new();
+      fingerprint_tree_at(&root_directory, std::ffi::OsStr::new(name), Path::new(name), &mut out)
+        .expect("tree should be fingerprinted");
+      out
+    };
+    let expected = fingerprint("tree");
+    assert!(expected == fingerprint("tree"));
+    assert_eq!(expected.len(), 3);
+
+    remove_dir_all(vault.join("tree/sub")).expect("subdirectory should be removed");
+    std::os::unix::fs::symlink("../../outside", vault.join("tree/sub"))
+      .expect("replacement symlink should be created");
+    assert!(expected != fingerprint("tree"));
+  }
+
+  #[test]
+  fn config_overlap_resolves_symlinked_parents() {
+    let directory = TestDirectory::new();
+    let repository = directory.0.join("repository");
+    create_dir_all(&repository).expect("repository should be created");
+    let repository = repository.canonicalize().expect("repository should resolve");
+    let outside = directory.0.join("outside");
+    create_dir_all(&outside).expect("outside folder should be created");
+    std::os::unix::fs::symlink(&repository, outside.join("link")).expect("parent link should be created");
+    // The config file itself need not exist; its symlinked parent resolves into the repository.
+    let config = outside.join("link/custom-name.toml");
+
+    let error = validate_config_outside(&repository, Some(&config))
+      .expect_err("config through a symlinked parent should be refused");
+
+    assert!(error.to_string().contains("inside the repository"), "{error}");
   }
 
   fn mode_of(path: &Path) -> u32 {
