@@ -718,6 +718,30 @@ PY
 fi
 printf '%s\n' 'private companion body in bundle sidecar rejection: passed'
 
+bundle_companion_excerpt="${root}/bundle-private-companion-sidecar-excerpt"
+write_skill "${bundle_companion_excerpt}/library/private/skills/private-companion.md" private skill-private-companion "" "${private_body}"
+write_bundle "${bundle_companion_excerpt}" public public-bundle skill-private-companion
+mkdir -p "${bundle_companion_excerpt}/library/public/skills/public-bundle/references"
+printf '%s\n' "Public guide begins. ${private_excerpt} Public guide ends." \
+  >"${bundle_companion_excerpt}/library/public/skills/public-bundle/references/guide.md"
+if PRJ_ROOT="${bundle_companion_excerpt}" "$(dirname "$0")/../build/validate-vault.sh" \
+  >"${bundle_companion_excerpt}/result"; then
+  printf '%s\n' 'Expected a private companion excerpt in a public bundle sidecar to require review' >&2
+  exit 1
+fi
+rg -F 'public/skills/public-bundle/SKILL.md: companion: possible exact private companion excerpt of at least 160 bytes; owner review required' \
+  "${bundle_companion_excerpt}/result" >/dev/null
+if python3 - "${bundle_companion_excerpt}/result" "${private_excerpt}" <<'PY'; then
+from pathlib import Path
+import sys
+
+raise SystemExit(int(sys.argv[2].encode() not in Path(sys.argv[1]).read_bytes()))
+PY
+  printf '%s\n' 'Bundle excerpt diagnostic must not include private text' >&2
+  exit 1
+fi
+printf '%s\n' 'private companion excerpt in bundle sidecar review: passed'
+
 bundle_invalid="${root}/invalid-skill-bundles"
 write_bundle "${bundle_invalid}" public review-workflow
 sed -i 's/^name: review-workflow$/name: different-name/' \

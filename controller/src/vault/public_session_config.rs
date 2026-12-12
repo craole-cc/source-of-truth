@@ -158,6 +158,8 @@ pub(super) struct BoundPublicSessionConfig {
   manifest_sha256: String,
   public_generation: String,
   skill_catalog: Arc<Vec<Value>>,
+  bundle_catalog: Arc<String>,
+  rule_catalog: Arc<Vec<Value>>,
 }
 
 /// Configuration whose private on-disk file was created and synced successfully.
@@ -206,7 +208,34 @@ impl BoundPublicSessionConfig {
     {
       return Err("prepared public index does not match the verified archive and runtime".into());
     }
-    let skill_catalog = read_skill_catalog(&runtime.state_root, &preparation.skill_catalog_sha256)?;
+    let mut skill_catalog = read_skill_catalog(&runtime.state_root, &preparation.skill_catalog_sha256)?;
+    let mut sources = Vec::with_capacity(skill_catalog.len());
+    for record in &skill_catalog {
+      let path = record
+        .get("path")
+        .and_then(Value::as_str)
+        .and_then(|path| path.strip_prefix("public/"))
+        .filter(|path| path.starts_with("skills/") && !path["skills/".len()..].contains('/'))
+        .ok_or_else(|| "invalid prepared standalone skill path".to_owned())?;
+      let bytes = record
+        .get("source_bytes")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "prepared standalone skill source is missing".to_owned())?;
+      let bytes = BASE64_STANDARD
+        .decode(bytes)
+        .map_err(|_| "invalid prepared standalone skill source".to_owned())?;
+      sources.push((path.to_owned(), bytes));
+      if !record.get("active").is_some_and(Value::is_boolean) {
+        return Err("prepared standalone skill status is invalid".into());
+      }
+    }
+    archive
+      .verify_public_entries_with_prefixes(&sources, &["@standalone-skills".to_owned()])
+      .await
+      .map_err(|error| format!("prepared standalone skill catalog failed Git verification: {error}"))?;
+    skill_catalog.retain(|record| record.get("active").and_then(Value::as_bool) == Some(true));
+    let bundle_catalog = read_bundle_catalog(&runtime.state_root, &preparation.bundle_catalog_sha256)?;
+    let rule_catalog = read_rule_catalog(&runtime.state_root, &preparation.rule_catalog_sha256)?;
     let helper_path = fixed_resource(&runtime.resource_root, "build/public-session-helper.py")?;
     let supervisor_path = fixed_resource(&runtime.resource_root, "build/public-session-supervisor.py")?;
     let config = json!({
@@ -246,6 +275,8 @@ impl BoundPublicSessionConfig {
       manifest_sha256,
       public_generation,
       skill_catalog: Arc::new(skill_catalog),
+      bundle_catalog: Arc::new(bundle_catalog),
+      rule_catalog: Arc::new(rule_catalog),
     })
   }
 
@@ -266,6 +297,14 @@ impl BoundPublicSessionConfig {
 
   pub(super) fn skill_catalog(&self) -> Arc<Vec<Value>> {
     Arc::clone(&self.skill_catalog)
+  }
+
+  pub(super) fn rule_catalog(&self) -> Arc<Vec<Value>> {
+    Arc::clone(&self.rule_catalog)
+  }
+
+  pub(super) fn bundle_catalog(&self) -> Arc<String> {
+    Arc::clone(&self.bundle_catalog)
   }
 
   /// Revalidates the archive expectation, then creates and syncs the config exclusively with owner-only permissions.
@@ -289,7 +328,36 @@ impl BoundPublicSessionConfig {
 }
 
 fn read_skill_catalog(state_root: &Path, expected_digest: &str) -> StdResult<Vec<Value>, String> {
-  let bytes = super::skills::read_snapshot_file(state_root, Path::new("skill-catalog.json"), SKILL_CATALOG_LIMIT)?;
+  let bytes = read_verified_catalog(state_root, "skill-catalog.json", expected_digest)?;
+  let catalog: Vec<Value> = serde_json::from_slice(&bytes)
+    .map_err(|error| format!("prepared public skill catalog is invalid JSON: {error}"))?;
+  if catalog.len() > 2_048 {
+    return Err("prepared public skill catalog exceeds its entry limit".into());
+  }
+  Ok(catalog)
+}
+
+fn read_rule_catalog(state_root: &Path, expected_digest: &str) -> StdResult<Vec<Value>, String> {
+  let bytes = read_verified_catalog(state_root, "rule-catalog.json", expected_digest)?;
+  let catalog: Vec<Value> =
+    serde_json::from_slice(&bytes).map_err(|error| format!("prepared public rule catalog is invalid JSON: {error}"))?;
+  if catalog.len() > 2_048 {
+    return Err("prepared public rule catalog exceeds its entry limit".into());
+  }
+  Ok(catalog)
+}
+
+fn read_bundle_catalog(state_root: &Path, expected_digest: &str) -> StdResult<String, String> {
+  let bytes = read_verified_catalog(state_root, "bundle-catalog.txt", expected_digest)?;
+  let catalog = String::from_utf8(bytes).map_err(|error| format!("prepared bundle catalog is not UTF-8: {error}"))?;
+  if catalog.lines().count() > 2_048 {
+    return Err("prepared public bundle catalog exceeds its entry limit".into());
+  }
+  Ok(catalog)
+}
+
+fn read_verified_catalog(state_root: &Path, name: &str, expected_digest: &str) -> StdResult<Vec<u8>, String> {
+  let bytes = super::skills::read_snapshot_file(state_root, Path::new(name), SKILL_CATALOG_LIMIT)?;
   let mut digest = String::with_capacity(64);
   for byte in Sha256::digest(&bytes) {
     write!(&mut digest, "{byte:02x}").expect("writing to a string cannot fail");
@@ -297,12 +365,7 @@ fn read_skill_catalog(state_root: &Path, expected_digest: &str) -> StdResult<Vec
   if digest != expected_digest {
     return Err("prepared public skill catalog does not match its captured digest".into());
   }
-  let catalog: Vec<Value> = serde_json::from_slice(&bytes)
-    .map_err(|error| format!("prepared public skill catalog is invalid JSON: {error}"))?;
-  if catalog.len() > 2_048 {
-    return Err("prepared public skill catalog exceeds its entry limit".into());
-  }
-  Ok(catalog)
+  Ok(bytes)
 }
 
 fn validate_runtime_paths(

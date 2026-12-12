@@ -28,12 +28,18 @@ pub mod definitions {
     AlreadyRunning,
     #[error("Source of Truth is already starting or running")]
     AlreadyStarting,
+    #[error("could not acquire the Source of Truth application lock")]
+    ApplicationLock(#[source] IOError),
     #[error("refusing symlinked application lock")]
     SymlinkedApplicationLock,
     #[error("no available web port")]
     NoAvailableWebPort,
     #[error("could not prepare a browser launch URL")]
     MissingBrowserLaunchUrl,
+    #[error("SOT_LOCAL_ADDRESS must be 127.0.0.1 in Docker mode")]
+    InvalidDockerLocalAddress,
+    #[error("SOT_LOCAL_PORT must be a valid non-zero port in Docker mode")]
+    InvalidDockerLocalPort,
     #[error("invalid private browser session record at {}", .0.display())]
     InvalidDesktopSession(PathBuf),
     #[error("invalid vault setup: {0}")]

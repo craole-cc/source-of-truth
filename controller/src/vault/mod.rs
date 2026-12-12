@@ -34,6 +34,7 @@ mod service;
 pub mod setup;
 mod setup_service;
 mod skills;
+mod skills_api;
 mod snapshot;
 mod starter_manifest;
 mod working;
@@ -46,20 +47,11 @@ pub fn seed_starter_vault(path: &Path) -> StdResult<(usize, usize), String> {
   seed::install(path)
 }
 
-/// Materialize one active public skill from the broker into a new bundle directory.
-///
-/// # Errors
-/// Returns an error when the broker response is invalid, a resource does not match its
-/// manifest digest, or the destination cannot be published safely.
-pub async fn materialize_skill_bundle(launcher: &Path, name: &str, destination: &Path) -> Result<PathBuf> {
-  let launcher = launcher.to_path_buf();
-  let name = name.to_owned();
-  let destination = destination.to_path_buf();
-  spawn_blocking(move || skills::materialize_public_skill_bundle(&launcher, &name, &destination))
-    .await
-    .map_err(|error| Error::SkillMaterialization(format!("materialization worker failed: {error}")))?
-    .map_err(Error::SkillMaterialization)
-}
+pub use skills_api::{
+  OwnerSkillVisibility,
+  materialize_owner_skill_bundle,
+  materialize_skill_bundle,
+};
 
 #[cfg(target_os = "linux")]
 export_module!(manual => pub use {

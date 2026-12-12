@@ -30,6 +30,37 @@ def write_rule(vault: Path, name: str, scope: str, path: str = "src/main.rs") ->
 
 
 class RuleSelectionTests(unittest.TestCase):
+    def test_public_catalog_bounds_aggregate_source_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            first = write_rule(vault, "first", "{languages: [rust]}")
+            second = write_rule(vault, "second", "{languages: [rust]}")
+            total = first.stat().st_size + second.stat().st_size
+            original = SELECT_RULES.MAX_CATALOG_SOURCE_BYTES
+            try:
+                SELECT_RULES.MAX_CATALOG_SOURCE_BYTES = total
+                self.assertEqual(len(SELECT_RULES.public_catalog(vault, {})), 2)
+                SELECT_RULES.MAX_CATALOG_SOURCE_BYTES = total - 1
+                with self.assertRaisesRegex(SELECT_RULES.RuleError, "aggregate source byte limit"):
+                    SELECT_RULES.public_catalog(vault, {})
+            finally:
+                SELECT_RULES.MAX_CATALOG_SOURCE_BYTES = original
+
+    def test_public_catalog_captures_scope_and_all_note_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            rule = write_rule(vault, "fixture", "{languages: [rust], paths: [src/**/*.rs]}")
+            inactive = write_rule(vault, "inactive", "{languages: [rust]}")
+            inactive.write_text(inactive.read_text().replace("lifecycle: active", "lifecycle: deprecated"))
+            catalog = SELECT_RULES.public_catalog(vault, {"rule-fixture": "source-of-truth"})
+            self.assertEqual(len(catalog), 2)
+            active = next(item for item in catalog if item["active"])
+            import base64
+            self.assertEqual(base64.b64decode(active["source"]), rule.read_bytes())
+            self.assertEqual(active["scope"]["paths"], ["src/**/*.rs"])
+            self.assertEqual(active["mapped_project"], "source-of-truth")
+            self.assertTrue(any(not item["active"] for item in catalog))
+
     def test_imported_dots_guides_keep_source_bytes_and_project_scope(self) -> None:
         expected = {
             "nix/dots-index.md": "0de8ac69fc3152e959f6119b021b87e02013325519abf58e2241c7c5d47c0282",
@@ -208,6 +239,12 @@ class RuleSelectionTests(unittest.TestCase):
         selected = SELECT_RULES.select_rules(ROOT / "library", "other-project", "rust", "macros/tree.rs", None, project_map)
 
         self.assertNotIn("rule-rust-prelude-macros", [rule["id"] for rule in selected])
+
+    def test_current_macro_rule_scope_is_self_contained(self) -> None:
+        selected = SELECT_RULES.select_rules(ROOT / "library", "source-of-truth", "rust", "macros/procedural/src/lib.rs", None, {})
+        other = SELECT_RULES.select_rules(ROOT / "library", "other-project", "rust", "macros/procedural/src/lib.rs", None, {})
+        self.assertIn("rule-rust-prelude-macros", [rule["id"] for rule in selected])
+        self.assertNotIn("rule-rust-prelude-macros", [rule["id"] for rule in other])
 
     def test_macro_rule_is_selected_for_mapped_project(self) -> None:
         project_map = json.loads((ROOT / "build/rule-projects.json").read_text(encoding="utf-8"))

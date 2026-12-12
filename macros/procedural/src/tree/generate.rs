@@ -206,8 +206,12 @@ fn module_aliases(
       alias.clone()
     } else if let Some(prefix) = prefix {
       let alias = format!("{}_{}", prefix.value(), name.unraw());
-      syn::parse_str::<Ident>(&alias)
-        .map_err(|_| Error::new_spanned(prefix, format!("module alias `{alias}` is not a valid Rust identifier")))?
+      syn::parse_str::<Ident>(&alias).map_err(|source| {
+        let mut diagnostic =
+          SynError::new_spanned(prefix, format!("module alias `{alias}` is not a valid Rust identifier"));
+        diagnostic.combine(source);
+        Error::from(diagnostic)
+      })?
     } else {
       continue;
     };
@@ -243,4 +247,33 @@ fn public(exports: &[Export]) -> Vec<proc_macro2::TokenStream> {
       quote! { #(#conditions)* pub use super::__internal::prelude::#name as #alias; }
     })
     .collect()
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn invalid_generated_module_alias_keeps_context_and_parser_diagnostic() {
+    let name: Ident = parse_quote!(example);
+    let module = Module {
+      name,
+      alias: None,
+      prefix: None,
+      suffix: None,
+      path_prefix: None,
+      inherit: None,
+      children: Vec::new(),
+    };
+    let prefix = syn::LitStr::new("invalid prefix", Span2::call_site());
+    let mut internal = Vec::new();
+    let mut public = Vec::new();
+    let error = module_aliases(&[module], Some(&prefix), &mut internal, &mut public)
+      .expect_err("generated module alias is invalid");
+    let Error::Macro(diagnostic) = error;
+    let emitted = diagnostic.to_compile_error().to_string();
+
+    assert!(emitted.contains("module alias `invalid prefix_example` is not a valid Rust identifier"));
+    assert!(emitted.contains("unexpected token"));
+  }
 }

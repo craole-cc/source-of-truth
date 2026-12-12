@@ -1198,4 +1198,416 @@ for line in sys.stdin:
     assert!(state.work == RefreshWork::Idle);
     assert_eq!(state.status.last_error.as_deref(), Some("retry failed"));
   }
+
+  fn write_live_owner_skill(path: &Path, id: &str, title: &str, visibility: &str, description: &str, body: &str) {
+    let source = format!(
+      "---\nid: {id}\ntype: skill\ntitle: {title}\ncreated: 2026-12-10\nmodified: 2026-12-10\nauthor: manual\nsource_tool: manual\nvisibility: {visibility}\nlifecycle: active\nstatus: active\ndescription: {description}\ntools: []\nagents: []\nsecrets: []\nversion: 1\ntags: []\n---\n\n{body}\n"
+    );
+    fs::write(path, source).expect("write synthetic owner skill");
+  }
+
+  fn write_live_owner_bundle(root: &Path, name: &str, visibility: &str) {
+    fs::create_dir_all(root.join("references")).expect("create synthetic bundle references");
+    let metadata = json!({
+      "id":format!("skill-{name}"),"type":"skill","title":format!("{name} bundle"),
+      "created":"2026-12-10","modified":"2026-12-10","author":"manual","source_tool":"manual",
+      "visibility":visibility,"lifecycle":"active","tags":[],"version":1,"status":"active",
+      "tools":[],"agents":[],"secrets":[]
+    });
+    let metadata = serde_json::to_string(&metadata).expect("encode synthetic bundle metadata");
+    let metadata = serde_json::to_string(&metadata).expect("quote synthetic bundle metadata");
+    fs::write(
+      root.join("SKILL.md"),
+      format!(
+        "---\nname: {name}\ndescription: Synthetic {visibility} bundle workflow. Use when asked to verify a synthetic {visibility} bundle delivery.\nmetadata:\n  sot: {metadata}\n---\n\nSynthetic {visibility} bundle body.\n\nTo verify delivery, use the read tool to open `/home/agent/agent/skills/{name}/references/guide.md` and report its marker exactly.\n"
+      ),
+    )
+    .expect("write synthetic bundle skill");
+    fs::write(
+      root.join("references/guide.md"),
+      format!("Synthetic {visibility} bundle sidecar.\n"),
+    )
+    .expect("write synthetic bundle sidecar");
+  }
+
+  fn create_live_owner_fixture(state_dir: &Path) -> (PathBuf, PathBuf, String) {
+    let root = state_dir
+      .parent()
+      .expect("isolated state parent")
+      .join(format!("synthetic-project-{}", id()));
+    fs::create_dir(&root).expect("create synthetic project root");
+    fs::create_dir_all(root.join("build")).expect("create synthetic project");
+    fs::create_dir_all(root.join("custom-vault")).expect("create synthetic vault");
+    let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+      .join("..")
+      .canonicalize()
+      .expect("resolve test repository");
+    for relative in [
+      "build/agent-mirror.sh",
+      "build/select-rules.py",
+      "build/select-skills.py",
+      "build/rule-projects.json",
+      "build/validate-skill-bundles.py",
+    ] {
+      fs::copy(repository.join(relative), root.join(relative)).expect("copy trusted broker resources");
+    }
+    assert!(
+      Command::new("git")
+        .args(["init", "--quiet"])
+        .current_dir(&root)
+        .status()
+        .expect("initialize synthetic project")
+        .success()
+    );
+    let root = root.canonicalize().expect("canonicalize synthetic project");
+    fs::write(state_dir.join("repository.root"), root.as_os_str().as_encoded_bytes())
+      .expect("mark synthetic state owner");
+    let config = state_dir.join("vault.toml");
+    fs::write(
+      &config,
+      format!(
+        "default = 'synthetic'\n[vaults.synthetic]\npath = '{}/custom-vault'\n",
+        root.display()
+      ),
+    )
+    .expect("write synthetic vault config");
+
+    let generation = state_dir.join("source-of-truth-memory.synthetic");
+    let source_root = generation.join("source/library");
+    fs::create_dir_all(source_root.join("internal/skills")).expect("create internal skill fixture");
+    fs::create_dir_all(source_root.join("private/skills")).expect("create private skill fixture");
+    let commit = "c".repeat(40);
+    fs::write(generation.join("snapshot.commit"), format!("{commit}\n")).expect("write snapshot pin");
+    let launcher = generation.join("serve-mcp.sh");
+    fs::write(&launcher, "synthetic launcher metadata\n").expect("write launcher marker");
+    write_live_owner_skill(
+      &source_root.join("internal/skills/staff.md"),
+      "skill-staff-guide",
+      "Staff Guide",
+      "internal",
+      "Synthetic internal workflow.",
+      "Synthetic internal body.",
+    );
+    write_live_owner_skill(
+      &source_root.join("private/skills/account.md"),
+      "skill-account-guide",
+      "Account Guide",
+      "private",
+      "Synthetic private workflow.",
+      "Synthetic private body.",
+    );
+    write_live_owner_bundle(
+      &source_root.join("internal/skills/staff-bundle"),
+      "staff-bundle",
+      "internal",
+    );
+    write_live_owner_bundle(
+      &source_root.join("private/skills/account-bundle"),
+      "account-bundle",
+      "private",
+    );
+    fs::write(
+      state_dir.join("current-launcher"),
+      launcher.as_os_str().as_encoded_bytes(),
+    )
+    .expect("activate synthetic snapshot");
+    (root, config, commit)
+  }
+
+  fn live_owner_probe_requests(commit: &str) -> Vec<Value> {
+    vec![
+      json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"synthetic-owner-probe","version":"1"}}}),
+      json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+      json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"sot_owner_skills_select","arguments":{"visibility":"internal","id":"skill-staff-guide"}}}),
+      json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"internal/skills/staff.md","exact_source":true,"expected_snapshot_commit":commit}}}),
+      json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"sot_owner_skills_select","arguments":{"visibility":"private","id":"skill-account-guide"}}}),
+      json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"private/skills/account.md","exact_source":true,"expected_snapshot_commit":commit}}}),
+      json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"sot_owner_skill_bundles_select","arguments":{"visibility":"internal","id":"skill-staff-bundle"}}}),
+      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"sot_owner_skill_bundles_select","arguments":{"visibility":"private","id":"skill-account-bundle"}}}),
+    ]
+  }
+
+  fn selected_bundle_resource(selection: &Value, suffix: &str) -> String {
+    selection
+      .pointer("/result/structuredContent/skills/0/resources")
+      .and_then(Value::as_array)
+      .and_then(|resources| {
+        resources.iter().find_map(|resource| {
+          let uri = resource.get("uri").and_then(Value::as_str)?;
+          uri.ends_with(suffix).then(|| uri.to_owned())
+        })
+      })
+      .expect("selected owner bundle contains requested resource")
+  }
+
+  async fn run_live_owner_client(client: PathBuf, requests: Vec<Value>) -> Vec<Value> {
+    let mut input = Vec::new();
+    for request in requests {
+      input.extend(serde_json::to_vec(&request).expect("encode MCP request"));
+      input.push(b'\n');
+    }
+    let output = tokio::task::spawn_blocking(move || {
+      let mut process = Command::new("timeout")
+        .args(["--signal=TERM", "--kill-after=2s", "20s"])
+        .arg(client)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+      process.stdin.take().expect("broker stdin").write_all(&input)?;
+      process.wait_with_output()
+    })
+    .await
+    .expect("broker client worker completes")
+    .expect("collect MCP responses");
+    assert!(
+      output.status.success(),
+      "broker stderr: {}",
+      String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout)
+      .expect("broker stdout is UTF-8")
+      .lines()
+      .map(|line| serde_json::from_str(line).expect("broker response is JSON"))
+      .collect()
+  }
+
+  fn live_owner_response(responses: &[Value], id: u64) -> &Value {
+    responses
+      .iter()
+      .find(|response| response.get("id") == Some(&json!(id)))
+      .expect("response id")
+  }
+
+  fn assert_live_standalone_reads(responses: &[Value], commit: &str) {
+    for (selection_id, read_id, path, body) in [
+      (2, 3, "internal/skills/staff.md", "Synthetic internal body."),
+      (4, 5, "private/skills/account.md", "Synthetic private body."),
+    ] {
+      let selection = live_owner_response(responses, selection_id);
+      assert_eq!(
+        selection
+          .pointer("/result/structuredContent/skills/0/path")
+          .and_then(Value::as_str),
+        Some(path),
+        "owner selector response: {selection}"
+      );
+      assert_eq!(
+        selection
+          .pointer("/result/structuredContent/snapshot_commit")
+          .and_then(Value::as_str),
+        Some(commit)
+      );
+      let read = live_owner_response(responses, read_id);
+      assert_eq!(
+        read
+          .pointer("/result/structuredContent/snapshot_commit")
+          .and_then(Value::as_str),
+        Some(commit)
+      );
+      assert!(
+        read
+          .pointer("/result/content/0/text")
+          .and_then(Value::as_str)
+          .is_some_and(|source| source.contains(body))
+      );
+    }
+  }
+
+  fn live_owner_bundle_read_requests(responses: &[Value], commit: &str) -> Vec<Value> {
+    let mut requests = vec![json!({
+      "jsonrpc":"2.0","id":1,"method":"initialize",
+      "params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"synthetic-owner-bundle-probe","version":"1"}}
+    })];
+    for (selection_id, skill_id) in [(6, "skill-staff-bundle"), (7, "skill-account-bundle")] {
+      let selection = live_owner_response(responses, selection_id);
+      assert_eq!(
+        selection
+          .pointer("/result/structuredContent/snapshot_commit")
+          .and_then(Value::as_str),
+        Some(commit)
+      );
+      assert_eq!(
+        selection
+          .pointer("/result/structuredContent/skills/0/id")
+          .and_then(Value::as_str),
+        Some(skill_id)
+      );
+      let root_uri = selected_bundle_resource(selection, "/SKILL.md");
+      let sidecar_uri = selected_bundle_resource(selection, "/references/guide.md");
+      assert!(root_uri.starts_with(&format!("owner-skill://{commit}/")));
+      assert!(sidecar_uri.starts_with(&format!("owner-skill://{commit}/")));
+      let response_id = 2 + ((selection_id - 6) * 2);
+      requests.push(json!({"jsonrpc":"2.0","id":response_id,"method":"resources/read","params":{"uri":root_uri}}));
+      requests
+        .push(json!({"jsonrpc":"2.0","id":response_id + 1,"method":"resources/read","params":{"uri":sidecar_uri}}));
+    }
+    requests
+  }
+
+  fn assert_live_owner_bundle_reads(responses: &[Value]) {
+    for (id, expected) in [
+      (2, "Synthetic internal bundle body."),
+      (3, "Synthetic internal bundle sidecar."),
+      (4, "Synthetic private bundle body."),
+      (5, "Synthetic private bundle sidecar."),
+    ] {
+      assert!(
+        live_owner_response(responses, id)
+          .pointer("/result/contents/0/text")
+          .and_then(Value::as_str)
+          .is_some_and(|text| text.contains(expected))
+      );
+    }
+  }
+
+  async fn run_live_owner_cli_materialization(
+    cli: &Path,
+    launcher: &Path,
+    visibility: &str,
+    name: &str,
+    destination: &Path,
+  ) -> std::process::Output {
+    let cli = cli.to_path_buf();
+    let launcher = launcher.to_path_buf();
+    let visibility = visibility.to_owned();
+    let name = name.to_owned();
+    let destination = destination.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+      Command::new("timeout")
+        .args(["--signal=TERM", "--kill-after=2s", "90s"])
+        .arg(cli)
+        .args([
+          "--materialize-owner-skill",
+          &name,
+          "--visibility",
+          &visibility,
+          "--launcher",
+        ])
+        .arg(launcher)
+        .arg("--destination")
+        .arg(destination)
+        .env_clear()
+        .env("PATH", env::var_os("PATH").expect("test PATH"))
+        .env("LANG", "C.UTF-8")
+        .output()
+        .expect("run owner materializer CLI against the live synthetic broker")
+    })
+    .await
+    .expect("owner materializer CLI worker completes")
+  }
+
+  async fn run_live_pi_owner_skill_refresh(
+    cli: &Path,
+    launcher: &Path,
+    visibility: &str,
+    name: &str,
+  ) -> std::process::Output {
+    let cli = cli.to_path_buf();
+    let launcher = launcher.to_path_buf();
+    let visibility = visibility.to_owned();
+    let name = name.to_owned();
+    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+      .parent()
+      .expect("controller package is inside the repository")
+      .join("tests/phase5-pi-native-skill-refresh.py");
+    let pi = env::var_os("SOT_PHASE5_PI").expect("raw Pi executable env");
+    let model = env::var_os("SOT_PHASE5_MODEL");
+    tokio::task::spawn_blocking(move || {
+      let mut command = Command::new("timeout");
+      command
+        .args(["--signal=TERM", "--kill-after=3s", "300s", "python3", "-B"])
+        .arg(script)
+        .arg("--cli")
+        .arg(cli)
+        .arg("--launcher")
+        .arg(launcher)
+        .arg("--visibility")
+        .arg(visibility)
+        .arg("--skill")
+        .arg(name)
+        .env_clear()
+        .env("PATH", env::var_os("PATH").expect("test PATH"))
+        .env("LANG", "C.UTF-8")
+        .env("SOT_PHASE5_PI", pi);
+      if let Some(model) = model {
+        command.env("SOT_PHASE5_MODEL", model);
+      }
+      command.output().expect("run isolated Pi owner-skill refresh trial")
+    })
+    .await
+    .expect("isolated Pi refresh worker completes")
+  }
+
+  #[tokio::test]
+  #[ignore = "requires an isolated SOT_VAULT_STATE_DIR; run with tests/owner-broker-live-probe.py"]
+  async fn live_owner_broker_selects_and_reads_synthetic_internal_and_private_skills() {
+    let state_dir = PathBuf::from(env::var_os("SOT_VAULT_STATE_DIR").expect("isolated state directory env"))
+      .canonicalize()
+      .expect("resolve isolated state directory");
+    let cli = PathBuf::from(env::var_os("SOT_PHASE5_SOT_CLI").expect("built CLI binary path env"))
+      .canonicalize()
+      .expect("resolve CLI binary path");
+    assert!(
+      env::var_os("SOT_VAULT_ROOT").is_none(),
+      "the live probe must not inherit a vault override"
+    );
+    assert!(
+      fs::read_dir(&state_dir)
+        .expect("inspect isolated state directory")
+        .next()
+        .is_none()
+    );
+    let (root, config, commit) = create_live_owner_fixture(&state_dir);
+    let service = VaultService::with_config(root.clone(), Some(&config));
+    let client = PathBuf::from(
+      service
+        .connection_command()
+        .await
+        .expect("owner broker launcher is available"),
+    );
+    let responses = run_live_owner_client(client.clone(), live_owner_probe_requests(&commit)).await;
+    assert_live_standalone_reads(&responses, &commit);
+    let requests = live_owner_bundle_read_requests(&responses, &commit);
+    let bundle_reads = run_live_owner_client(client.clone(), requests).await;
+    assert_live_owner_bundle_reads(&bundle_reads);
+
+    let output_root = state_dir.join("materialized-owner-bundles");
+    fs::create_dir(&output_root).expect("create synthetic CLI output parent");
+    fs::set_permissions(&output_root, Permissions::from_mode(0o700)).expect("secure synthetic CLI output parent");
+    let source_root = state_dir.join("source-of-truth-memory.synthetic/source/library");
+    for (visibility, name) in [("internal", "staff-bundle"), ("private", "account-bundle")] {
+      let destination = output_root.join(name);
+      let output = run_live_owner_cli_materialization(&cli, &client, visibility, name, &destination).await;
+      assert!(
+        output.status.success(),
+        "CLI failed for {visibility} {name}: {}",
+        String::from_utf8_lossy(&output.stderr)
+      );
+      assert!(
+        String::from_utf8_lossy(&output.stdout).contains(&format!("Materialized {visibility} skill {name}")),
+        "CLI success output must identify the selected owner skill"
+      );
+      for relative in ["SKILL.md", "references/guide.md"] {
+        assert_eq!(
+          fs::read(destination.join(relative)).expect("read materialized owner resource"),
+          fs::read(source_root.join(format!("{visibility}/skills/{name}/{relative}")))
+            .expect("read synthetic source owner resource"),
+          "materialized {visibility} resource {relative} must preserve source bytes"
+        );
+      }
+    }
+    if env::var_os("SOT_PHASE5_PI_NATIVE_REFRESH").is_some() {
+      let refresh = run_live_pi_owner_skill_refresh(&cli, &client, "internal", "staff-bundle").await;
+      assert!(
+        refresh.status.success(),
+        "isolated Pi owner-skill refresh failed: {}\n{}",
+        String::from_utf8_lossy(&refresh.stdout),
+        String::from_utf8_lossy(&refresh.stderr)
+      );
+    }
+    drop(service);
+    fs::remove_dir_all(root).expect("remove synthetic project");
+    fs::remove_dir_all(state_dir).expect("remove isolated owner broker state");
+  }
 }

@@ -15,6 +15,56 @@ pub mod error {
     #[error("{0}")]
     Vault(String),
 
+    /// The selected vault directory could not be canonicalized.
+    #[error("The vault directory does not exist: {}", .path.display())]
+    CanonicalizeVaultDirectory {
+      /// The selected directory.
+      path: PathBuf,
+      /// The operating-system error.
+      #[source]
+      source: IOError,
+    },
+
+    /// The Git command could not be started for the selected vault.
+    #[error("could not run git in the vault directory {}", .directory.display())]
+    StartGit {
+      /// The directory from which Git would have been run.
+      directory: PathBuf,
+      /// The process-start error.
+      #[source]
+      source: IOError,
+    },
+
+    /// Git returned a repository path that was not valid UTF-8.
+    #[error("git returned a repository path that was not valid UTF-8")]
+    InvalidGitRepositoryPath(#[source] Utf8Error),
+
+    /// The Git repository path returned by Git could not be canonicalized.
+    #[error("could not resolve git repository path {}", .path.display())]
+    CanonicalizeGitRepository {
+      /// The repository path returned by Git.
+      path: PathBuf,
+      /// The operating-system error.
+      #[source]
+      source: IOError,
+    },
+
+    /// The vault path could not be made relative to the selected Git repository.
+    #[error(
+      "the vault directory {} is not inside git repository {}",
+      .vault.display(),
+      .repository.display()
+    )]
+    VaultOutsideGitRepository {
+      /// The canonical vault directory.
+      vault: PathBuf,
+      /// The canonical Git repository directory.
+      repository: PathBuf,
+      /// The path-prefix error.
+      #[source]
+      source: StripPrefixError,
+    },
+
     /// The workspace root could not be resolved.
     #[error("could not resolve workspace root")]
     ResolveWorkspaceRoot(#[source] IOError),

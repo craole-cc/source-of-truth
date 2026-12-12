@@ -52,6 +52,34 @@ def write_skill(
 
 
 class SkillSelectionTests(unittest.TestCase):
+    def test_catalog_bounds_aggregate_active_and_inactive_source_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            first = write_skill(vault, "public", "alpha")
+            second = write_skill(vault, "public", "beta", status="draft")
+            total = first.stat().st_size + second.stat().st_size
+            original = SELECT_SKILLS.MAX_CATALOG_SOURCE_BYTES
+            try:
+                SELECT_SKILLS.MAX_CATALOG_SOURCE_BYTES = total
+                self.assertEqual(len(json.loads(SELECT_SKILLS.catalog_bytes(vault))), 2)
+                SELECT_SKILLS.MAX_CATALOG_SOURCE_BYTES = total - 1
+                with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "aggregate source byte limit"):
+                    SELECT_SKILLS.catalog_bytes(vault)
+            finally:
+                SELECT_SKILLS.MAX_CATALOG_SOURCE_BYTES = original
+
+    def test_catalog_captures_inactive_source_without_selecting_it(self) -> None:
+        import base64
+
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            entry = write_skill(vault, "public", "draft", status="draft")
+            records = json.loads(SELECT_SKILLS.catalog_bytes(vault))
+            self.assertEqual(len(records), 1)
+            self.assertFalse(records[0]["active"])
+            self.assertEqual(base64.b64decode(records[0]["source_bytes"]), entry.read_bytes())
+            self.assertEqual(SELECT_SKILLS.select_skills(vault), [])
+
     def test_catalog_is_complete_over_listing_limit_and_validates_all_entries(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             vault = Path(directory)
@@ -152,6 +180,34 @@ class SkillSelectionTests(unittest.TestCase):
             self.assertNotIn("Synthetic body", str(selected))
             self.assertFalse(any("beta-bundle" in skill["path"] for skill in selected))
             self.assertFalse(any("staff" in skill["path"] or "account" in skill["path"] for skill in selected))
+
+    def test_owner_visibility_selects_only_active_skills_at_requested_level(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            write_skill(vault, "public", "public-only")
+            write_skill(vault, "internal", "staff")
+            write_skill(vault, "internal", "draft", status="draft")
+            write_skill(vault, "private", "account")
+
+            internal = SELECT_SKILLS.select_skills(vault, visibility="internal")
+            private = SELECT_SKILLS.select_skills(vault, visibility="private")
+
+            self.assertEqual([skill["id"] for skill in internal], ["skill-staff"])
+            self.assertEqual([skill["path"] for skill in internal], ["internal/skills/staff.md"])
+            self.assertEqual([skill["id"] for skill in private], ["skill-account"])
+            self.assertEqual(
+                SELECT_SKILLS.select_skills(
+                    vault,
+                    skill_path="private/skills/account.md",
+                    visibility="private",
+                )[0]["id"],
+                "skill-account",
+            )
+            for invalid in ("", "owner", "PRIVATE"):
+                with self.subTest(visibility=invalid), self.assertRaisesRegex(
+                    SELECT_SKILLS.SkillError, "visibility must be public, internal, or private"
+                ):
+                    SELECT_SKILLS.select_skills(vault, visibility=invalid)
 
     def test_active_summary_tracks_version_revisions(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -432,6 +432,12 @@ async fn serve_desktop(
     pending().await
   };
   if matches!(&mode, OpenMode::Headless) {
+    if env::var("SOT_DOCKER").ok().as_deref() == Some("1")
+      && let Some(url) = credentials.open_url(address)
+    {
+      println!("Docker private Source of Truth: {url}");
+      println!("Open this URL once, then use the private browser session.");
+    }
     tokio::spawn(mark_opened);
     return server.await.map_err(Into::into);
   }
@@ -466,14 +472,22 @@ fn lock_application(run_dir: &Path) -> Result<File> {
     .truncate(false)
     .mode(0o600)
     .open(lock_path)?;
-  lock.try_lock().map_err(|_| Error::AlreadyStarting)?;
+  lock.try_lock().map_err(application_lock_error)?;
   Ok(lock)
+}
+
+fn application_lock_error(source: TryLockError) -> Error {
+  match source {
+    TryLockError::WouldBlock => Error::AlreadyStarting,
+    TryLockError::Error(source) => Error::ApplicationLock(source),
+  }
 }
 
 async fn bind_web_listener() -> Result<TcpListener> {
   let explicit = server_port_pinned();
+  let host = Ipv4Addr::LOCALHOST;
   for port in server_ports()? {
-    match TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {
+    match TcpListener::bind((host, port)).await {
       Ok(listener) => return Ok(listener),
       Err(error) if error.kind() == ErrorKind::AddrInUse && !explicit => (),
       Err(error) => return Err(error.into()),
@@ -510,4 +524,24 @@ fn publish_registries(
       .expect("writing to a string cannot fail");
   }
   write_registry(registry, &record)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn application_lock_errors_classify_contention_and_preserve_other_sources() {
+    let contention = application_lock_error(TryLockError::WouldBlock);
+    assert!(matches!(contention, Error::AlreadyStarting));
+
+    let error = application_lock_error(TryLockError::Error(IOError::new(
+      ErrorKind::PermissionDenied,
+      "lock denied",
+    )));
+    match error {
+      Error::ApplicationLock(source) => assert_eq!(source.kind(), ErrorKind::PermissionDenied),
+      other => panic!("unexpected lock error: {other}"),
+    }
+  }
 }

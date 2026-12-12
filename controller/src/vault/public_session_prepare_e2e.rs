@@ -115,6 +115,23 @@ async fn fresh_public_preparation_binds_verified_archive_and_serves_only_public_
   let config = BoundPublicSessionConfig::bind(&archive, serving_runtime, prepared)
     .await
     .expect("bind config to verified archive and prepared state");
+  let (listing, captured, prefixes) = super::skills::public_protocol_result(
+    &path("source"),
+    &config.skill_catalog(),
+    &config.bundle_catalog(),
+    fixture["commit"].as_str().expect("fixture commit"),
+    "skills/list",
+    None,
+  )
+  .expect("construct public skill listing from the prepared catalogs");
+  archive
+    .verify_public_entries_with_prefixes(&captured, &prefixes)
+    .await
+    .expect("verify all public skill resources and their inventories against Git");
+  assert!(
+    listing.to_string().contains("synthetic/SKILL.md"),
+    "public listing: {listing}"
+  );
   let installed = config.write_config().await.expect("write fixed serving config");
   let mut session =
     match PublicMcpSession::start(installed.supervisor_inputs(), Instant::now() + Duration::from_secs(30)) {
@@ -140,7 +157,7 @@ async fn fresh_public_preparation_binds_verified_archive_and_serves_only_public_
   );
   let private_read = session.call_tool(
     "bm_read",
-    &json!({"identifier":"private-companion.md", "project":"sot-public"}),
+    &json!({"identifier":"skills/private-companion.md", "project":"sot-public"}),
     Instant::now() + Duration::from_secs(30),
   );
   let cleanup = session.stop_before(Instant::now() + Duration::from_secs(15));
@@ -205,6 +222,7 @@ async fn exercise_broker_fixture(root: &Path) {
   let client_path = broker.client_path().to_path_buf();
   let observed = async {
     let tampered = fixture_tampered_exchange(&client_path, &fixture_path(&fixture, "manifest")).await?;
+    let tampered_resource = fixture_tampered_resource_exchange(&client_path, &fixture).await?;
     let initial = fixture_exchange(&client_path, &fixture).await?;
 
     if env::var_os("SOT_PHASE5_CLIENT_TRIALS").is_some() {
@@ -213,7 +231,7 @@ async fn exercise_broker_fixture(root: &Path) {
         .arg(root.join("tests/phase5-client-trials.py"))
         .arg(&client_path)
         .arg(fixture_string(&fixture, "commit"));
-      let result = run_bounded_public_process(trial, Instant::now() + Duration::from_secs(390), b"")
+      let result = run_bounded_public_process(trial, Instant::now() + Duration::from_secs(750), b"")
         .await
         .map_err(|error| format!("run isolated client trials: {error}"))?;
       println!("{}", String::from_utf8_lossy(&result.stdout));
@@ -244,7 +262,7 @@ async fn exercise_broker_fixture(root: &Path) {
       return Err("refresh changed the generated client path".to_owned());
     }
     let refreshed = fixture_exchange(&client_path, refreshed_fixture).await?;
-    Ok((tampered, initial, reconnected, refreshed))
+    Ok((tampered, tampered_resource, initial, reconnected, refreshed))
   }
   .await;
   if let Err(error) = broker.shutdown(Instant::now() + Duration::from_secs(20)).await {
@@ -255,9 +273,19 @@ async fn exercise_broker_fixture(root: &Path) {
   }
   remove_dir_all(&broker_base).expect("remove broker fixture after confirmed shutdown");
 
-  let (tampered, initial, reconnected, refreshed) =
+  let (tampered, tampered_resource, initial, reconnected, refreshed) =
     observed.expect("complete the public broker exchanges and transitions");
   assert!(tampered.first().is_some_and(|response| response.get("error").is_some()));
+  assert!(
+    tampered_resource
+      .first()
+      .is_some_and(|response| response.get("error").is_some())
+  );
+  assert!(
+    !tampered_resource
+      .iter()
+      .any(|response| response.to_string().contains("TAMPERED_SIDECAR"))
+  );
   assert_fixture_exchange(&initial, &fixture, &first_public_source);
   assert_fixture_exchange(&reconnected, &fixture, &first_public_source);
   assert_fixture_exchange(&refreshed, refreshed_fixture, &second_public_source);
@@ -331,6 +359,22 @@ async fn fixture_tampered_exchange(client: &Path, manifest: &Path) -> StdResult<
   responses
 }
 
+async fn fixture_tampered_resource_exchange(client: &Path, fixture: &Value) -> StdResult<Vec<Value>, String> {
+  let sidecar = fixture_path(fixture, "source").join("public/skills/synthetic-bundle/references/guide.md");
+  let original = read(&sidecar).map_err(|error| format!("read synthetic sidecar: {error}"))?;
+  write(&sidecar, b"TAMPERED_SIDECAR").map_err(|error| format!("tamper synthetic sidecar: {error}"))?;
+  let response = invoke_stdio_client_async(
+    client.to_path_buf(),
+    vec![json!({
+      "jsonrpc":"2.0","id":1,"method":"resources/read",
+    "params":{"uri":format!("skill://{}/synthetic-bundle/references/guide.md", fixture_string(fixture, "commit"))}
+    })],
+  )
+  .await;
+  write(sidecar, original).map_err(|error| format!("restore synthetic sidecar: {error}"))?;
+  response
+}
+
 async fn fixture_exchange(client_path: &Path, fixture: &Value) -> StdResult<Vec<Value>, String> {
   let public_marker = fixture_string(fixture, "public_marker");
   let private_marker = fixture_string(fixture, "private_marker");
@@ -347,12 +391,23 @@ async fn fixture_exchange(client_path: &Path, fixture: &Value) -> StdResult<Vec<
       json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"bm_search","arguments":{"query":public_marker}}}),
       json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"bm_search","arguments":{"query":private_marker}}}),
       json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/synthetic-public-note.md"}}}),
-      json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"private/private-companion.md"}}}),
-      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"sot_rules_select","arguments":{"project":"source-of-truth"}}}),
+      json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"private/skills/private-companion.md"}}}),
+      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"sot_rules_select","arguments":{"project":"source-of-truth","language":"rust"}}}),
       json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{"id":"skill-synthetic"}}}),
       json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/skills/synthetic.md","exact_source":true,"expected_snapshot_commit":fixture_string(fixture,"commit")}}}),
       json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/skills/synthetic.md","exact_source":true,"expected_snapshot_commit":"stale"}}}),
       json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{"visibility":"private"}}}),
+      json!({"jsonrpc":"2.0","id":12,"method":"skills/list","params":{}}),
+      json!({"jsonrpc":"2.0","id":13,"method":"resources/read","params":{"uri":format!("skill://{}/synthetic/SKILL.md", fixture_string(fixture,"commit"))}}),
+      json!({"jsonrpc":"2.0","id":14,"method":"resources/read","params":{"uri":"skill://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/synthetic/SKILL.md"}}),
+      json!({"jsonrpc":"2.0","id":15,"method":"resources/read","params":{"uri":format!("skill://{}/synthetic-bundle/references/guide.md", fixture_string(fixture,"commit"))}}),
+      json!({"jsonrpc":"2.0","id":16,"method":"skills/get","params":{"uri":format!("skill://{}/synthetic-bundle/SKILL.md", fixture_string(fixture,"commit"))}}),
+      json!({"jsonrpc":"2.0","id":17,"method":"resources/list","params":{}}),
+      json!({"jsonrpc":"2.0","id":18,"method":"resources/read","params":{"uri":format!("skill://{}/synthetic-bundle/SKILL.md", fixture_string(fixture,"commit")),"visibility":"private"}}),
+      json!({"jsonrpc":"2.0","id":19,"method":"resources/read","params":{"uri":format!("skill://{}/synthetic-bundle/%2e%2e/private.md", fixture_string(fixture,"commit"))}}),
+      json!({"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"bm_search","arguments":{"query":"Synthetic sidecar content"}}}),
+      json!({"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"sot_rules_select","arguments":{"project":"another-project","language":"rust"}}}),
+      json!({"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/rules/synthetic.md","exact_source":true,"expected_snapshot_commit":fixture_string(fixture,"commit")}}}),
     ],
   )
   .await
@@ -375,7 +430,10 @@ fn assert_fixture_exchange(responses: &[Value], fixture: &Value, public_source: 
     .iter()
     .filter_map(|tool| tool.get("name").and_then(Value::as_str))
     .collect();
-  assert_eq!(tool_names, ["bm_read", "bm_search", "sot_skills_select"]);
+  assert_eq!(
+    tool_names,
+    ["bm_read", "bm_search", "sot_rules_select", "sot_skills_select"]
+  );
   assert!(by_id(3).get("result").is_some(), "verified public search succeeds");
   assert!(by_id(3).to_string().contains(public_marker));
   assert!(!by_id(3).to_string().contains(private_marker));
@@ -397,7 +455,11 @@ fn assert_fixture_exchange(responses: &[Value], fixture: &Value, public_source: 
     by_id(6).get("error").is_some(),
     "private path is denied without fallback"
   );
-  assert!(by_id(7).get("error").is_some(), "unbound selector remains denied");
+  assert_eq!(
+    by_id(7)["result"]["structuredContent"]["rules"][0]["id"],
+    "rule-synthetic"
+  );
+  assert_eq!(by_id(7)["result"]["structuredContent"]["snapshot_commit"], commit);
   assert_eq!(
     by_id(8)["result"]["structuredContent"]["skills"][0]["id"],
     "skill-synthetic"
@@ -408,6 +470,31 @@ fn assert_fixture_exchange(responses: &[Value], fixture: &Value, public_source: 
   assert!(!by_id(9).to_string().contains(private_marker));
   assert!(by_id(10).get("error").is_some(), "stale skill reads must fail");
   assert!(by_id(11).get("error").is_some(), "visibility overrides must fail");
+  assert!(
+    by_id(12).to_string().contains("synthetic/SKILL.md"),
+    "public skills/list response: {}",
+    by_id(12)
+  );
+  assert!(by_id(13).to_string().contains("Synthetic skill body."));
+  assert!(!by_id(13).to_string().contains(private_marker));
+  assert!(
+    by_id(14).to_string().contains("stale snapshot"),
+    "stale resource URI must fail"
+  );
+  assert!(by_id(15).to_string().contains("Synthetic sidecar content."));
+  assert!(!by_id(15).to_string().contains(private_marker));
+  assert!(by_id(16).to_string().contains("synthetic-bundle/SKILL.md"));
+  assert!(by_id(17).to_string().contains("synthetic-bundle/references/guide.md"));
+  assert!(by_id(18).get("error").is_some());
+  assert!(by_id(19).get("error").is_some());
+  assert!(by_id(20).get("result").is_some(), "sidecar search must complete");
+  assert!(!by_id(20).to_string().contains("Synthetic sidecar content"));
+  assert!(
+    by_id(21)["result"]["structuredContent"]["rules"]
+      .as_array()
+      .is_some_and(Vec::is_empty)
+  );
+  assert!(by_id(22).to_string().contains("Synthetic rule body."));
 }
 
 fn fixture_base(label: &str) -> PathBuf {

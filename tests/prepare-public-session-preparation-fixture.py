@@ -85,6 +85,7 @@ def refresh_inputs(
         mirror,
         manifest,
         write_manifest=True,
+        prepared_project="sot-public",
     )
     return {
         **first,
@@ -168,26 +169,41 @@ def prepare(base: Path, output: Path, *, include_refresh: bool) -> None:
     commit = PROBE.create_public_snapshot(
         git, repository, source_staging, mirror, public_marker, private_marker, include_skill=True
     )
-    generation = snapshot_state / f"source-of-truth-memory.{commit}"
-    source = generation / "source" / "library"
-    source.parent.mkdir(parents=True)
-    shutil.move(str(source_staging), str(source))
-    (generation / "snapshot.commit").write_text(f"{commit}\n", encoding="ascii")
-    launcher = generation / "serve-mcp.sh"
-    launcher.write_text("#!/bin/sh\nexit 0\n", encoding="ascii")
-    launcher.chmod(0o700)
-    manifest = config_dir / "public-tree.manifest.json"
-    PROBE.verify_public_snapshot(
-        python,
-        ROOT / "build/verify-public-archive.py",
-        git,
-        repository,
-        commit,
-        source,
-        mirror,
-        manifest,
-        write_manifest=True,
-    )
+    if os.environ.get("SOT_PHASE5_ARCHIVE_STAGER") == "1":
+        status, stdout, stderr = PROBE.run_bounded(
+            [str(Path(sys.executable).resolve(strict=True)), str(ROOT / "build/prepare-public-generation.py"),
+             "--repository", str(repository), "--commit", commit, "--vault", "library",
+             "--parent", str(snapshot_state), "--git", str(git),
+             "--verifier", str(ROOT / "build/verify-public-archive.py")], timeout=180,
+        )
+        if status:
+            raise RuntimeError(f"public archive stager failed: {stderr.decode(errors='replace')}")
+        staged = json.loads(stdout)
+        source = Path(staged["source"])
+        mirror = Path(staged["mirror"])
+        manifest = Path(staged["manifest"])
+    else:
+        generation = snapshot_state / f"source-of-truth-memory.{commit}"
+        source = generation / "source" / "library"
+        source.parent.mkdir(parents=True)
+        shutil.move(str(source_staging), str(source))
+        (generation / "snapshot.commit").write_text(f"{commit}\n", encoding="ascii")
+        launcher = generation / "serve-mcp.sh"
+        launcher.write_text("#!/bin/sh\nexit 0\n", encoding="ascii")
+        launcher.chmod(0o700)
+        manifest = config_dir / "public-tree.manifest.json"
+        PROBE.verify_public_snapshot(
+            python,
+            ROOT / "build/verify-public-archive.py",
+            git,
+            repository,
+            commit,
+            source,
+            mirror,
+            manifest,
+            write_manifest=True,
+            prepared_project="sot-public",
+        )
     closure = config_dir / "store-paths"
     status, stdout, stderr = PROBE.run_bounded(
         [

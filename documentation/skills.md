@@ -11,12 +11,23 @@ The vault validator checks supported metadata shapes and some known credential p
 secret or determine whether an arbitrary string is a secret value. Keep secret values out of skill files, Git history,
 fixtures, and generated documentation.
 
-The current broker lists active public skill summaries with `sot_skills_select` and returns the exact source of a
-selected skill through snapshot-pinned `bm_read`. It does not resolve secret identifiers, connect to a secret store,
-or inject values into an agent or tool. A skill listing or read therefore grants no secret access. The broker runs
-under the owning user's identity; these tools do not provide per-agent secret authorization.
+The owner-vault broker lists active public skill summaries with `sot_skills_select`. It also lists active internal or
+private standalone skill summaries through `sot_owner_skills_select`, which requires one explicit visibility level.
+Selected skill source is returned through `bm_read exact_source=true` pinned to the selector's snapshot commit; owner
+skill exact reads revalidate that the path is active at the requested visibility. The public broker retains its
+public-only selector and exact-read routes and does not expose either owner selector. The owner-vault broker also offers
+`sot_owner_skill_bundles_select`, requiring one explicit `internal` or `private` visibility; its complete manifest
+returns `owner-skill://` resource URIs that can be read through `resources/read` (and inspected with `skills/get`).
+Every owner bundle read revalidates the active visibility and snapshot. Public `skills/*` catalogs remain public-only,
+and the public broker rejects owner-skill URIs. Neither broker resolves secret identifiers, connects to a secret store,
+or injects values into an agent or tool. A skill listing or read therefore grants no secret access. The owner-vault
+broker runs under the owning user's identity; all clients attached to it share that authority, so these tools do not
+provide per-agent authorization or private isolation between agents.
 
-## Proposed Skill Lifecycle
+## Skill Lifecycle
+
+The owner accepted this review and revision process on 2026-12-10. Behavior evidence for individual skills remains a
+separate acceptance requirement.
 
 The skill schema has both the general `lifecycle` field and the skill-specific `status` field. The current selector
 lists and permits exact reads only when both fields are `active`; drafts, deprecated skills, superseded entries, and
@@ -24,15 +35,18 @@ expired entries are omitted. Keep `lifecycle` for the record's general state and
 for use: use `draft` while preparing a skill, `active` when a human has approved it for use, and `deprecated` when it
 should no longer be offered. Changing `status` does not change the record's `lifecycle` automatically.
 
-Portable bundles with supporting files need a separate storage and delivery contract; the current selector reads one
-Markdown entry at a time. [Skill Bundle Delivery Proposal](skill-bundles.md) describes a proposed directory layout,
-snapshot manifest, and resource safeguards. It has not been accepted or implemented.
+Standalone skill selection reads one Markdown entry at a time. The broker also supports snapshot-pinned bundle
+resources as described in [Skill Bundle Delivery Proposal](skill-bundles.md). Client activation and cross-client
+acceptance remain separate checks.
 
 Start a skill at version `1`. Increase its positive integer `version` for every committed change to its instructions or
 operational metadata, including `tools`, `agents`, `secrets`, or `companion`. Keep the stable skill ID across revisions.
 Treat the version as a revision counter; it does not promise compatibility or follow semantic versioning. A
 snapshot-pinned read identifies the exact source the agent selected, while the version tells a person which reviewed
 revision they have.
+
+The human reviewer checks the version change when accepting a revision; the current validator does not compare a
+revision with Git history to enforce increments.
 
 Agents may prepare or revise proposals, but only a human reviews and merges canonical vault changes. Before setting a
 proposed skill to `active`, the human should run its documented checks against synthetic fixtures: fake accounts and

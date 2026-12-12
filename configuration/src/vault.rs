@@ -112,26 +112,17 @@ pub mod vault {
     let dir = choice
       .path
       .canonicalize()
-      .map_err(|_| Error::Vault(format!("The vault directory does not exist: {}", choice.path.display())))?;
+      .map_err(|source| Error::CanonicalizeVaultDirectory {
+        path: choice.path.clone(),
+        source,
+      })?;
     let git_error = || Error::Vault(format!("The vault is not inside a git repository: {}", dir.display()));
-    let output = Command::new("git")
-      .args(["rev-parse", "--show-toplevel"])
-      .current_dir(&dir)
-      .output()
-      .map_err(|_| git_error())?;
+    let output = git_repository_root_output(&dir, Path::new("git"))?;
     if !output.status.success() {
       return Err(git_error());
     }
-    let top = std::str::from_utf8(&output.stdout).map_err(|_| git_error())?;
-    let git = Path::new(top.trim_end_matches(['\r', '\n']))
-      .canonicalize()
-      .map_err(|_| git_error())?;
-    let rel = dir
-      .strip_prefix(&git)
-      .map_err(|_| git_error())?
-      .to_str()
-      .ok_or_else(git_error)?
-      .to_owned();
+    let git = canonicalize_git_repository(&output.stdout)?;
+    let rel = vault_relative_path(&dir, &git)?;
     #[cfg(windows)]
     let rel = rel.replace('\\', "/");
     Ok(VaultLocation {
@@ -140,6 +131,38 @@ pub mod vault {
       rel,
       source: choice.source.clone(),
     })
+  }
+
+  fn git_repository_root_output(directory: &Path, executable: &Path) -> Result<Output> {
+    Command::new(executable)
+      .args(["rev-parse", "--show-toplevel"])
+      .current_dir(directory)
+      .output()
+      .map_err(|source| Error::StartGit {
+        directory: directory.to_path_buf(),
+        source,
+      })
+  }
+
+  fn canonicalize_git_repository(output: &[u8]) -> Result<PathBuf> {
+    let top = std::str::from_utf8(output).map_err(Error::InvalidGitRepositoryPath)?;
+    let path = PathBuf::from(top.trim_end_matches(['\r', '\n']));
+    path
+      .canonicalize()
+      .map_err(|source| Error::CanonicalizeGitRepository { path, source })
+  }
+
+  fn vault_relative_path(vault: &Path, repository: &Path) -> Result<String> {
+    vault
+      .strip_prefix(repository)
+      .map_err(|source| Error::VaultOutsideGitRepository {
+        vault: vault.to_path_buf(),
+        repository: repository.to_path_buf(),
+        source,
+      })?
+      .to_str()
+      .map(str::to_owned)
+      .ok_or_else(|| Error::Vault(format!("The vault is not inside a git repository: {}", vault.display())))
   }
 
   // The boolean records whether the user selected a specific file, which must exist.
@@ -422,13 +445,70 @@ pub mod vault {
     #[test]
     fn rejects_missing_directory() {
       let dir = temporary_dir();
+      let missing = dir.join("missing");
+      let error = locate_vault(&choice(&missing)).unwrap_err();
+      assert!(error.to_string().contains("does not exist"));
+      assert!(matches!(
+        &error,
+        Error::CanonicalizeVaultDirectory { path, .. } if path == &missing
+      ));
       assert!(
-        locate_vault(&choice(&dir.join("missing")))
-          .unwrap_err()
-          .to_string()
-          .contains("does not exist")
+        StdError::source(&error)
+          .and_then(|source| source.downcast_ref::<IOError>())
+          .is_some_and(|source| source.kind() == std::io::ErrorKind::NotFound)
       );
       std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn preserves_errors_from_git_startup_and_repository_output() {
+      let dir = temporary_dir();
+      let error = git_repository_root_output(&dir, &dir.join("missing-git")).unwrap_err();
+      assert!(matches!(
+        &error,
+        Error::StartGit { directory, .. } if directory == &dir
+      ));
+      assert!(
+        StdError::source(&error)
+          .and_then(|source| source.downcast_ref::<IOError>())
+          .is_some_and(|source| source.kind() == std::io::ErrorKind::NotFound)
+      );
+
+      let error = canonicalize_git_repository(&[0xff]).unwrap_err();
+      assert!(matches!(error, Error::InvalidGitRepositoryPath(_)));
+      assert!(
+        StdError::source(&error)
+          .and_then(|source| source.downcast_ref::<Utf8Error>())
+          .is_some()
+      );
+
+      let missing_root = dir.join("missing-repository");
+      let error = canonicalize_git_repository(format!("{}\n", missing_root.display()).as_bytes()).unwrap_err();
+      assert!(matches!(
+        &error,
+        Error::CanonicalizeGitRepository { path, .. } if path == &missing_root
+      ));
+      assert!(
+        StdError::source(&error)
+          .and_then(|source| source.downcast_ref::<IOError>())
+          .is_some_and(|source| source.kind() == std::io::ErrorKind::NotFound)
+      );
+      std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn preserves_path_prefix_mismatch_source() {
+      let error = vault_relative_path(
+        Path::new("/tmp/synthetic-vault"),
+        Path::new("/tmp/synthetic-repository"),
+      )
+      .unwrap_err();
+      assert!(matches!(error, Error::VaultOutsideGitRepository { .. }));
+      assert!(
+        StdError::source(&error)
+          .and_then(|source| source.downcast_ref::<StripPrefixError>())
+          .is_some()
+      );
     }
   }
 }

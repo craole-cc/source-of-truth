@@ -1,0 +1,10 @@
+services:
+  source-of-truth:
+    cap_add:
+      - SYS_ADMIN
+      - DAC_OVERRIDE
+      - SYS_RESOURCE
+    security_opt:
+      - seccomp:unconfined
+    devices:
+      - "/dev/fuse:/dev/fuse"

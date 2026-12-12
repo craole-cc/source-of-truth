@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import re
 import sys
@@ -16,6 +17,7 @@ MAX_RULE_TREE_ENTRIES = 2_048
 MAX_RESULTS = 50
 MAX_SUMMARY_BYTES = 512
 MAX_RULE_ID_BYTES = 256
+MAX_CATALOG_SOURCE_BYTES = 3_000_000
 SECRET_PATTERNS = (
     re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
     re.compile(r"gh[pousr]_[A-Za-z0-9_]{20,}"),
@@ -135,12 +137,15 @@ def parse_scope(lines: list[str]) -> dict[str, object]:
     return scope
 
 
-def frontmatter(path: Path) -> tuple[dict[str, str], list[str]]:
+def frontmatter(path: Path, captured: bytes | None = None) -> tuple[dict[str, str], list[str]]:
     try:
         if path.is_symlink():
             raise RuleError("refusing to read a symlinked rule entry")
-        with path.open("rb") as source_file:
-            raw = source_file.read(MAX_FRONTMATTER_BYTES)
+        if captured is None:
+            with path.open("rb") as source_file:
+                raw = source_file.read(MAX_FRONTMATTER_BYTES)
+        else:
+            raw = captured[:MAX_FRONTMATTER_BYTES]
     except (OSError, UnicodeError) as error:
         raise RuleError(f"cannot read rule: {error}") from error
     if not (raw.startswith(b"---\n") or raw.startswith(b"---\r\n")):
@@ -173,8 +178,9 @@ def rule_matches(
     source_path: str | None,
     task: str | None,
     project_map: dict[str, str],
+    captured: bytes | None = None,
 ) -> tuple[bool, dict[str, str]]:
-    fields, lines = frontmatter(path)
+    fields, lines = frontmatter(path, captured)
     if fields.get("type") != "rule" or fields.get("lifecycle") != "active":
         return False, fields
     scope = parse_scope(lines)
@@ -275,10 +281,55 @@ def select_rules(
     return rules[:limit]
 
 
+def public_catalog(vault: Path, project_map: dict[str, str]) -> list[dict[str, object]]:
+    """Capture validated public rule metadata for later scoped selection."""
+    base = vault / "public" / "rules"
+    if base.is_symlink():
+        raise RuleError("vault rules directory is a symlink")
+    if not base.is_dir():
+        return []
+    paths = []
+    for path in base.rglob("*"):
+        paths.append(path)
+        if len(paths) > MAX_RULE_TREE_ENTRIES:
+            raise RuleError("public rules tree exceeds its entry limit")
+        if path.is_symlink():
+            raise RuleError("refusing to read a symlinked public rule")
+    catalog = []
+    source_bytes = 0
+    for path in sorted(paths):
+        if not path.is_file() or path.suffix != ".md":
+            continue
+        if not path.resolve(strict=True).is_relative_to(vault.resolve(strict=True)):
+            raise RuleError("public rule resolves outside the selected vault")
+        with path.open("rb") as source:
+            raw = source.read(min(2_000_000, MAX_CATALOG_SOURCE_BYTES - source_bytes) + 1)
+        if len(raw) > 2_000_000:
+            raise RuleError("public rule exceeds the source byte limit")
+        source_bytes += len(raw)
+        if source_bytes > MAX_CATALOG_SOURCE_BYTES:
+            raise RuleError("public rule catalog exceeds its aggregate source byte limit")
+        _, fields = rule_matches(path, "catalog-validation", None, None, None, project_map, raw)
+        entry_path = path.relative_to(vault).as_posix()
+        if len(entry_path.encode("utf-8")) > 1024:
+            raise RuleError("rule path exceeds the 1024-byte limit")
+        active = fields.get("type") == "rule" and fields.get("lifecycle") == "active"
+        record = {"path": entry_path, "source": base64.b64encode(raw).decode("ascii"), "active": active}
+        if active:
+            _, header = frontmatter(path, raw)
+            record.update({"id": fields["id"], "summary": fields["summary"],
+                           "scope": parse_scope(header), "mapped_project": project_map.get(fields["id"])})
+        catalog.append(record)
+        if len(catalog) > 512:
+            raise RuleError("public rule catalog exceeds its 512-entry verification limit")
+    return catalog
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--vault-root", type=Path, required=True, help="root containing public/, internal/, and private/")
-    parser.add_argument("--project", required=True, help="explicit project slug; never inferred from a path")
+    parser.add_argument("--project", help="explicit project slug; never inferred from a path")
+    parser.add_argument("--catalog", action="store_true", help="capture active public rule scopes for a bound session")
     parser.add_argument(
         "--project-map",
         type=Path,
@@ -292,7 +343,7 @@ def main() -> int:
     arguments = parser.parse_args()
     if not 1 <= arguments.limit <= MAX_RESULTS + 1:
         parser.error("--limit must be between 1 and 51")
-    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", arguments.project):
+    if not arguments.catalog and (arguments.project is None or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", arguments.project)):
         parser.error("--project must be a lowercase hyphen-separated slug")
     if arguments.vault_root.is_symlink():
         parser.error("--vault-root must not be a symlink")
@@ -317,15 +368,18 @@ def main() -> int:
             for rule_id, project_slug in project_map.items()
         ):
             raise RuleError("project map must map rule IDs to lowercase project slugs")
-        rules = select_rules(
-            vault,
-            arguments.project,
-            arguments.language,
-            arguments.source_path,
-            arguments.task,
-            project_map,
-            arguments.limit,
-        )
+        if arguments.catalog:
+            rules = public_catalog(vault, project_map)
+        else:
+            rules = select_rules(
+                vault,
+                arguments.project,
+                arguments.language,
+                arguments.source_path,
+                arguments.task,
+                project_map,
+                arguments.limit,
+            )
     except (OSError, UnicodeError, json.JSONDecodeError) as error:
         print(f"select-rules: cannot read project map: {error}", file=sys.stderr)
         return 1

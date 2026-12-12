@@ -136,7 +136,7 @@ The validator keeps enforcing that the top-level folder equals the entry's `visi
 - Collaborator browser acceptance and observation of HTTP 409 frequency are tracked in Phase 16.
 - Deferred: comments on documents; simultaneous multi-user editing; runtime fallback chain (Docker, Podman).
 
-## Phase 4: Baseline and Verification [Core]
+## Phase 4: Baseline and Verification \[Core]
 
 Goal: establish what works, with evidence in `documentation/baseline.md`. The owner deferred the fresh-machine gate so
 work can proceed to Phase 6. This does not complete Phase 4; keep the gate open and the Known-Good State scoped to
@@ -181,7 +181,7 @@ completed or explicitly retired:
 - [ ] Run the full new-machine test in a fresh VM or container.
 - [ ] Write the Known-Good State statement from the verified evidence.
 
-## Phase 5: Rules and Skills [Core]
+## Phase 5: Rules and Skills \[Core]
 
 **Status: paused by owner direction.** Phase 6 is prioritized first. Resume and complete the open Phase 5 safety,
 delivery, enforcement, skill lifecycle, and acceptance work before starting Phase 7. Do not expose rules or skills
@@ -193,6 +193,7 @@ trusted. Skills follow in the same milestone. Both are read-only for agents here
 Agent-proposed rules and skills wait for Phase 8.
 
 The current work sequence and partial evidence are tracked in [Phase 5 Work Tracking](documentation/phase5-work.md).
+The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentation/phase5-handoff-2026-12-10.md).
 
 ### 5a. Layout and schema
 
@@ -209,18 +210,19 @@ The current work sequence and partial evidence are tracked in [Phase 5 Work Trac
       optional `companion` (id of a private skill), `version`, and `status` (draft, active, deprecated). The validator
       checks supported metadata shapes and resolved companion visibility; it cannot prove arbitrary names are not
       secrets or detect all quoted private content. See `documentation/schema.md` and `tests/validate-vault.sh`.
-- [ ] Validator rules: a public entry may reference a private one by id but never quote or embed it, and the reference
+- [x] Validator rules: a public entry may reference a private one by id but never quote or embed it, and the reference
       must not carry sensitive text (for example an address in the name). For resolved companions, the validator rejects
       exact full-body copies and reports contiguous excerpts of at least 160 normalized bytes for owner review,
       alongside some private-key and provider-token patterns. Shared boilerplate may trigger review. It cannot detect
-      shorter excerpts, paraphrases, all sensitive metadata, or all secrets. See `documentation/schema.md`. No secrets
-      belong in entries.
+      shorter excerpts, paraphrases, all sensitive metadata, or all secrets. The owner accepted review plus these
+      documented limits as the acceptance boundary on 2026-12-10; the procedure is in `documentation/schema.md`.
+      No secrets belong in entries.
 
 ### 5b. Rules first
 
 - [x] Split `documentation/rules/rust.md` into scoped rules under `library/public/rules/rust/`, plus an always-on core.
-      The original guide remains for comparison; the macro rule requires project-aware delivery, which is not yet
-      enforced by its scope metadata.
+      The original guide remains for comparison; the macro rule includes the `source-of-truth` project scope and
+      retains its compatibility mapping for older snapshots.
 - [x] Rules for the owner's habits: entry points hold only orchestration, modules use scoped preludes, and each crate
       has an error module exporting `Result`, `Error`, and `Report`. The published entries are
       `library/public/rules/rust/{entry-points,preludes,imports,error-module}.md`; mechanical coverage remains below.
@@ -230,20 +232,26 @@ The current work sequence and partial evidence are tracked in [Phase 5 Work Trac
       sample vault with `dots` project scope and passed isolated broker selection and exact-read tests; general SOT
       Nix and shell guides remain empty; separating reusable global guidance from project-specific rules is deferred
       to Phase 6. See `documentation/baseline.md`.
-- [ ] Delivery: the repo's agent instructions say "load the rules for this task from SOT". The broker selects scoped
+- [x] Delivery: the repo's agent instructions say "load the rules for this task from SOT". The broker selects scoped
       rule summaries and provides snapshot-pinned source reads; search and read remain available. Reading a rule by its
-      ID failed in the second trial; search followed by reading the returned path worked. Verify delivery and scope
-      selection across agents.
-- [ ] Broker area filter, so agents can list and fetch `rules` and `skills` by type, scope, and name. Scoped rule
-      summaries and snapshot-pinned reads have a live broker test; skill selection remains open.
+      ID failed in the second trial; search followed by reading the returned path worked. Pi and isolated Claude
+      selected the same scoped synthetic Rust rule and read its pinned source through the real public broker.
+- [ ] Broker area filter, so agents can list and fetch `rules` and `skills` by type, scope, and name. Scoped rules and
+      public standalone skill selection and pinned reads have live broker tests. The owner broker now selects active
+      internal and private standalone skills and supports pinned exact reads; a disposable live owner-broker probe
+      covers both visibility levels and bundle resources. Synthetic tests cover stale pins and public-scope rejection.
 - [ ] **Token budget** for rules delivery: a size cap for the always-on core, summary-first delivery with full text on
       demand, and stable, versioned blocks served byte for byte so prompt caching hits. Basic Memory normalized YAML in
       the isolated delivery test. A live broker test covers scoped summaries and exact-source reads. `.check` limits
       always-on source to 2,048 bytes and 512 `o200k_base` tokens using a pinned offline vocabulary; the Rust core is
-      217 tokens. This does not include prompt framing or prove provider cache hits; verify caching separately.
+      217 tokens. The opt-in local Ollama probe embeds the exact published core bytes in byte-identical cold/warm
+      requests and observed 303 cached prompt tokens out of 304 on the warm request. This proves prefix reuse for that
+      local request only, not cross-agent or product-level prompt-cache reuse; see
+      [Phase 5 Work Tracking](documentation/phase5-work.md).
 - [ ] **Enforce mechanically** wherever possible (rustfmt, clippy, the validator, a check that fails when `lib.rs`
-      contains function bodies or a crate lacks `error.rs`). Opt-in rustdoc checks cover these library shapes and
-      prelude exports for the selected configuration; review binary `main` bodies and remaining unchecked rules.
+      contains function bodies or a crate lacks `error.rs`). A workspace rustdoc driver checks library shapes and
+      prelude exports for the selected configuration; existing findings, binary `main` bodies, and remaining unchecked
+      rules need review.
 - [x] Supply Rust and the owner's `.dots` Nix and shell rule sets in the sample vault for a fresh clone. The ninth Rust
       trial and the isolated `.dots` guide delivery test used fresh clones; see `documentation/baseline.md` and
       `tests/select_rules.py`.
@@ -266,28 +274,33 @@ The current work sequence and partial evidence are tracked in [Phase 5 Work Trac
 - [x] Adapt real skills from the owner's existing ones, splitting a public method and private companion where needed.
       The owner approved the public commit-message and shell-utility skills without companions on 2026-12-06; see
       `library/public/skills/` and `documentation/phase5-work.md`.
-- [ ] Serve skills through the broker with the same scopes as memory.
-- [ ] **Secrets rule:** skills name secrets, never hold them. The broker and local materializer serve public skill
-      source only; they do not resolve or inject secrets. [Skill Access And Secret Handoff](documentation/skills.md)
+- [ ] Serve skills through the broker with the same scopes as memory. The dedicated public broker is available through
+      an opt-in CLI and has synthetic host coverage; owner-vault internal and private standalone selection and pinned
+      reads and bundle resources have a disposable live owner-broker probe. Client activation and refresh remain open.
+- [ ] **Secrets rule:** skills name secrets, never hold them. The broker and local materializer do not resolve or
+      inject secrets. [Skill Access And Secret Handoff](documentation/skills.md)
       records this boundary and the requirements for a future runtime; provider integration remains unimplemented.
 - [x] **Identity and access, designed now:** each agent has an identity and one of read-only, propose-only, or trusted,
       per visibility level. The owner accepted the design baseline in `documentation/skills.md` on 2026-12-06;
       authority, credential and deployment choices and implementation remain in Phases 8-12.
-- [ ] **Skill lifecycle:** versioning, deprecation, and a way to test a skill before agents rely on it. A proposed
-      review and revision process is in `documentation/skills.md`; selector tests cover inactive states and versions.
-      Owner acceptance and real-skill behavioral checks remain open.
+- [ ] **Skill lifecycle:** versioning, deprecation, and a way to test a skill before agents rely on it. The owner
+      accepted the review and revision process in `documentation/skills.md` on 2026-12-10; selector tests cover inactive
+      states and versions. The approved commit-message skill passed one local-model fixture; the approved shell-utility
+      skill failed its synthetic behavior checks. Broader behavior evidence remains open.
 - [ ] **Skill bundles:** the proposed layout, snapshot-pinned broker API, and local one-bundle CLI materializer are in
       [Skill Bundle Delivery Proposal](documentation/skill-bundles.md). Synthetic validator, broker, and filesystem
-      tests exist; native client adapters, refresh/activation, and cross-client sidecar acceptance remain open.
-- [ ] Acceptance: the same skill is retrieved by two different agents; an agent with public-only scope never sees the
-      private companion.
+      tests exist. Pi and Claude read a broker-materialized synthetic sidecar through correlated read-tool calls in
+      isolated client fixtures; automatic native activation and refresh remain open.
+- [x] Acceptance, at the tested public-data boundary: Pi and isolated Claude retrieved the same synthetic skill through
+      the public broker. A restricted fixture with a referenced synthetic private companion denied its private path and
+      excluded the private marker. These checks do not establish same-user or host-secret isolation.
 
 ### 5d. Baseline Acceptance
 
 Phase 4 acceptance is now tracked under [Phase 4](#phase-4-baseline-and-verification-core). Preserve its evidence and
 remaining limits in `documentation/baseline.md`.
 
-## Phase 6: Vault Decoupling and Provisioning [Core]
+## Phase 6: Vault Decoupling and Provisioning \[Core]
 
 Goal: the vault can live anywhere, and creating one is a supported operation.
 **Priority: next.** Use the sample vault or disposable test vaults for implementation and acceptance; leave CCKI
@@ -315,7 +328,7 @@ untouched until the Phase 6 tests pass.
       the updated app can run with its owner’s filesystem access; do not perform manual file moves. Validate the
       resulting vault through the app before treating this step as complete.
 
-## Phase 7: Checkpoint Layer [Core]
+## Phase 7: Checkpoint Layer \[Core]
 
 Goal: every task is tracked move by move, so a crash at any point resumes safely without losing or repeating work.
 
@@ -336,7 +349,7 @@ saved once), then one per email. A crash after email three resumes at email four
 - [ ] Acceptance test: the five-email task, killed at every step boundary, produces exactly five sends.
 - [ ] Gate: full new-machine test.
 
-## Phase 8: Agent Write Path [Core]
+## Phase 8: Agent Write Path \[Core]
 
 Goal: agents add and revise memory, rules, and skills safely; humans stay in control of what becomes canonical.
 
@@ -352,7 +365,7 @@ Goal: agents add and revise memory, rules, and skills safely; humans stay in con
 - [ ] Supersede handling when an accepted proposal replaces an entry.
 - [ ] Tests: path escape, scope denial, schema failure, concurrent proposals, vault byte-identical until merge.
 
-## Phase 9: Operational Store [Core]
+## Phase 9: Operational Store \[Core]
 
 Goal: durable, queryable state for tasks and sessions, outside the vault.
 
@@ -368,7 +381,7 @@ Goal: durable, queryable state for tasks and sessions, outside the vault.
 - [ ] Retention policy for old sessions; export to plain files.
 - [ ] Rebuild test: delete the database and document exactly what can and cannot be recovered.
 
-## Phase 10: Durable Runner [Core]
+## Phase 10: Durable Runner \[Core]
 
 Goal: a harness any agent can attach to that survives crashes. Builds on Phases 7 and 9.
 
@@ -384,7 +397,7 @@ Goal: a harness any agent can attach to that survives crashes. Builds on Phases 
 - [ ] Reference worker: attach a Pi agent (evaluate Pi Durable as the harness rather than rebuilding one).
 - [ ] Failure-injection tests: kill the worker at every checkpoint boundary, including between intent and outcome.
 
-## Phase 11: Observability and Tool Registry [Core]
+## Phase 11: Observability and Tool Registry \[Core]
 
 - [ ] A view of what ran, what failed, what it cost, and why; structured logs and health endpoints.
 - [ ] **Tool registry:** each tool's name, what it can touch, whether it is idempotent or verifiable, its required
@@ -392,7 +405,7 @@ Goal: a harness any agent can attach to that survives crashes. Builds on Phases 
       from it.
 - [ ] Queue depth, worker status, and per-task cost views.
 
-## Phase 12: Server Deployment [Core]
+## Phase 12: Server Deployment \[Core]
 
 - [ ] NixOS module (and optional container image) for the app, NoteDiscovery, broker, and runner.
 - [ ] Per-agent credentials and scopes, revocable tokens, authentication on every non-loopback endpoint.
@@ -403,20 +416,20 @@ Goal: a harness any agent can attach to that survives crashes. Builds on Phases 
 - [ ] Backup schedule and off-site strategy documented.
 - [ ] Gate: full new-machine test.
 
-## Phase 13: Publishing and Sharing [Core, partly Adoption]
+## Phase 13: Publishing and Sharing \[Core, partly Adoption]
 
 - [ ] Publish `public/` (rules, skills, and memory) as its own repo or a one-way mirror; private content must never
       ride along, enforced by the validator.
 - [ ] One-way publish from the vault to Google Docs; write the URL and Git commit hash back to `published`.
 - [ ] `reviewed_by` gate before first publish; no automatic import from the target suite.
 
-## Phase 14: Bring Your Own Models [Core, optional]
+## Phase 14: Bring Your Own Models \[Core, optional]
 
 - [ ] Model registry: local (for example Ollama) and remote providers behind one interface.
 - [ ] Models run as workers that claim tasks like any other agent; routing rules per task type.
 - [ ] Per-model scopes, so a local model can see `internal` while a remote one sees only `public`.
 
-## Phase 15: Agent, Swarm, and Harness Layer [Future]
+## Phase 15: Agent, Swarm, and Harness Layer \[Future]
 
 Goal: SOT hosts and coordinates agents, not only the memory they share. Scope is deliberately undecided; earlier
 phases leave room for it.
@@ -430,7 +443,7 @@ phases leave room for it.
 - [ ] Evaluation: replay recorded sessions to compare agents, prompts, or models.
 - [ ] Decision record: build inside SOT, or a separate crate or project that uses SOT's API.
 
-## Phase 16: Scale and Stability [Adoption]
+## Phase 16: Scale and Stability \[Adoption]
 
 Only needed if SOT is opened to many users. Not required for the owner's own use.
 

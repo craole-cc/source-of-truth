@@ -20,9 +20,12 @@ mod vault;
 
 pub mod __internal {
   pub mod prelude {
-    pub(crate) use sot_macros::export_module;
     #[cfg(target_os = "linux")]
     pub(crate) use std::os::fd::AsFd;
+    pub(crate) use {
+      sot_macros::export_module,
+      thiserror::Error as ThisError,
+    };
     #[cfg(target_os = "linux")]
     pub(crate) use {
       std::mem::forget,
@@ -39,6 +42,7 @@ pub mod __internal {
     };
     #[cfg(test)]
     pub(crate) use std::{
+      error::Error as StdError,
       fs::{
         remove_dir_all,
         write,
@@ -104,6 +108,7 @@ pub mod __internal {
         },
       },
       base64::{
+        DecodeError as Base64DecodeError,
         Engine as Base64Engine,
         engine::general_purpose::STANDARD as BASE64_STANDARD,
       },
@@ -122,8 +127,11 @@ pub mod __internal {
           OFlags,
           RenameFlags,
           ResolveFlags,
+          XattrFlags,
           fcntl_getfl,
           fcntl_setfl,
+          fremovexattr,
+          fsetxattr,
           mkdirat,
           openat,
           openat2,
@@ -148,6 +156,7 @@ pub mod __internal {
       },
       serde_json::{
         self,
+        Error as JsonError,
         Value,
         json,
       },
@@ -193,14 +202,14 @@ pub mod __internal {
           VaultSetupStatus,
         },
         prelude::{
-          VaultDraft,
-          VaultEntry,
-          VaultFuture,
-          VaultPhase,
-          VaultSaveError,
-          VaultSearch,
-          VaultSearchResult,
-          VaultStatus,
+          ContentVaultDraft as VaultDraft,
+          ContentVaultEntry as VaultEntry,
+          ContentVaultFuture as VaultFuture,
+          ContentVaultPhase as VaultPhase,
+          ContentVaultSaveError as VaultSaveError,
+          ContentVaultSearch as VaultSearch,
+          ContentVaultSearchResult as VaultSearchResult,
+          ContentVaultStatus as VaultStatus,
         },
       },
       sot_web_topcoat::{
@@ -232,6 +241,7 @@ pub mod __internal {
           File,
           OpenOptions,
           Permissions,
+          TryLockError,
           create_dir_all,
           read,
           read_dir,
@@ -383,6 +393,8 @@ pub mod prelude {
         },
       },
       vault::{
+        OwnerSkillVisibility as ControllerOwnerSkillVisibility,
+        materialize_owner_skill_bundle as controller_materialize_owner_skill_bundle,
         materialize_skill_bundle as controller_materialize_skill_bundle,
         seed_starter_vault as controller_seed_starter_vault,
         setup::{

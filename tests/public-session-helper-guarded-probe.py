@@ -32,7 +32,7 @@ CAPTURE_LIMIT = 1024 * 1024
 FRAME_LIMIT = 256 * 1024
 DEADLINE = 300
 PUBLIC_NOTE = "synthetic-public-note.md"
-PRIVATE_NOTE = "private-companion.md"
+PRIVATE_NOTE = "skills/private-companion.md"
 HELPER_PATH = Path(__file__).resolve().parents[1] / "build/public-session-helper.py"
 HELPER_SPEC = importlib.util.spec_from_file_location(
     "guarded_public_session_helper", HELPER_PATH
@@ -285,25 +285,59 @@ def create_public_snapshot(
     public = vault / "public"
     private = vault / "private"
     public.mkdir(parents=True)
-    private.mkdir()
+    (private / "skills").mkdir(parents=True)
     (public / PUBLIC_NOTE).write_text(
         "---\npermalink: sot-fixtures/synthetic-public-note\n---\n\n"
         f"# Synthetic Public Note\n\nPublic marker: {public_marker}\n",
         encoding="utf-8",
     )
     (private / PRIVATE_NOTE).write_text(
-        f"# Synthetic Private Companion\n\n{private_marker}\n",
+        ("---\nid: skill-private-companion\ntype: skill\ntitle: Synthetic Private Companion\n"
+         "created: 2026-12-03\nmodified: 2026-12-03\nauthor: manual\nsource_tool: manual\n"
+         "visibility: private\nlifecycle: active\nstatus: active\ndescription: Synthetic private companion.\n"
+         "tools: []\nagents: [pi, claude]\nsecrets: []\nversion: 1\ntags: []\n---\n\n"
+         f"{private_marker}\n"),
         encoding="utf-8",
     )
     if include_skill:
+        rules = public / "rules"
+        rules.mkdir()
+        (rules / "synthetic.md").write_text(
+            "---\nid: rule-synthetic\ntype: rule\ntitle: Synthetic Rule\n"
+            "created: 2026-12-03\nmodified: 2026-12-03\nauthor: manual\nsource_tool: manual\n"
+            "visibility: public\nlifecycle: active\ntags: []\nversion: 1\n"
+            "scope: {projects: [source-of-truth], languages: [rust]}\n"
+            "summary: Synthetic scoped rule.\n---\n\nSynthetic rule body.\n", encoding="utf-8"
+        )
         skills = public / "skills"
         skills.mkdir()
         (skills / "synthetic.md").write_text(
             "---\nid: skill-synthetic\ntype: skill\ntitle: Synthetic Skill\n"
             'created: "2026-12-03"\nmodified: "2026-12-03"\nauthor: manual\nsource_tool: manual\n'
             "visibility: public\nlifecycle: active\nstatus: active\ndescription: Synthetic fixture skill.\n"
-            "tools: []\nagents: [pi]\nsecrets: []\nversion: 1\ntags: []\n---\n\nSynthetic skill body.\n",
+            "tools: []\nagents: [pi, claude]\nsecrets: []\ncompanion: skill-private-companion\n"
+            "version: 1\ntags: []\n---\n\nSynthetic skill body.\n",
             encoding="utf-8",
+        )
+        bundle = skills / "synthetic-bundle"
+        (bundle / "references").mkdir(parents=True)
+        metadata = {
+            "id": "skill-synthetic-bundle", "type": "skill", "title": "Synthetic bundle",
+            "created": "2026-12-03", "modified": "2026-12-03", "author": "manual", "source_tool": "manual",
+            "visibility": "public", "lifecycle": "active", "tags": [], "version": 1,
+            "status": "active", "tools": [], "agents": ["pi", "claude"], "secrets": [],
+        }
+        sot = json.dumps(metadata, separators=(",", ":"))
+        (bundle / "SKILL.md").write_text(
+            "---\nname: synthetic-bundle\n"
+            "description: Use when asked whether synthetic public bundle delivery succeeded.\n"
+            f"metadata:\n  sot: '{sot}'\n---\n\n"
+            "For these checks, read `references/guide.md` relative to the directory containing this SKILL.md. "
+            "Report the exact synthetic marker from the reference and do not guess.\n",
+            encoding="utf-8",
+        )
+        (bundle / "references/guide.md").write_text(
+            "---\n- opaque resource, not note metadata\n---\n\nSynthetic sidecar content.\n", encoding="utf-8"
         )
     run_checked([str(git), "-C", str(repository), "init", "--quiet"], timeout=20)
     run_checked([str(git), "-C", str(repository), "add", "library"], timeout=20)
@@ -346,6 +380,7 @@ def verify_public_snapshot(
     manifest: Path,
     *,
     write_manifest: bool,
+    prepared_project: str = "sot-fixtures",
 ) -> bytes:
     args = [
         str(python),
@@ -356,6 +391,8 @@ def verify_public_snapshot(
         str(source_root),
         str(mirror_root),
         "--prepared-shape",
+        "--prepared-project",
+        prepared_project,
     ]
     args.extend(
         ("--manifest-out", str(manifest))

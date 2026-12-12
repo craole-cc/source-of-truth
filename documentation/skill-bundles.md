@@ -6,7 +6,11 @@ This document defines the portable skill bundle layout and snapshot-safe deliver
 validates public bundles and serves `skills/list`, `skills/get`, `resources/list`, and `resources/read` against one
 active archived snapshot. It keeps `sot_skills_select` and `bm_read` available for existing clients and generates a
 portable `SKILL.md` view for active legacy standalone skills. This is synthetic validator and broker coverage; it does
-not establish client adapter behavior, client activation, identity, or live agent acceptance. A local CLI helper now
+not establish client adapter behavior, client activation, identity, or live agent acceptance. The owner-vault broker now
+has a separate `sot_owner_skill_bundles_select` route for explicitly selected active internal/private bundle manifests;
+its `owner-skill://` resource URIs can be read only through the owner-vault connection. This uses the existing shared
+owner-user authority and is not per-agent authorization. The public broker and its public skill catalogs remain
+unchanged. A local CLI helper now
 materializes one explicitly selected public skill to a new destination after verifying the complete manifest and each
 resource digest. That is filesystem delivery coverage only. Skill entries remain proposals until a human reviews and
 merges them.
@@ -40,11 +44,11 @@ what the skill does and when to use it. Keep top-level frontmatter to fields def
 Source of Truth record (`id`, `type`, `title`, dates, authorship, visibility, lifecycle, tags, `version`, `status`,
 `tools`, `agents`, `secrets`, and optional `companion`) in the standard `metadata` string map under one namespaced key,
 proposed here as `sot`. Encode that value as deterministic JSON, then validate its fields against the Source of Truth
-schema. This requires a schema and validator change; the current schema expects these fields at the top level and does
-not accept this bundle layout. The standard metadata map accepts string values only, so the JSON encoding is part of the
-proposal. Strict Agent Skills consumers may reject arbitrary top-level Source of Truth fields; do not claim conformance
-until the generated or stored file passes the standard validator and real host tests. Do not copy the Source of Truth
-`tools` list into Agent Skills `allowed-tools`.
+schema. The bundle validator accepts the documented `metadata.sot` encoding; see
+[Schema](schema.md) for the supported fields and validation limits. The standard metadata map accepts string values
+only, so the JSON encoding is part of the delivery contract. Do not claim conformance with a particular Agent Skills
+consumer until the generated or stored file passes that consumer's validation and host tests. Do not copy the Source of
+Truth `tools` list into Agent Skills `allowed-tools`.
 
 Legacy standalone entries keep their current fields. The broker builds a deterministic portable `SKILL.md` view from
 them, deriving Agent Skills `name` from the existing stable `id`, projecting only Agent Skills top-level fields, and
@@ -128,8 +132,16 @@ The validator and broker should apply the same path policy:
 - Hash and read only regular files from the selected immutable snapshot. Recheck the selected commit before returning
   bytes, and fail the read if the active snapshot changed or a file does not match its manifest digest.
 
-The broker serves only active public skills from the active snapshot. Its resource URIs include that snapshot commit;
-requests for an older commit fail as stale and clients must fetch a new manifest. A listing is bounded to 50 skills and
+The standard `skills/*` protocol serves only active public skills from the active snapshot. Its `skill://` resource
+URIs include that snapshot commit; requests for an older commit fail as stale and clients must fetch a new manifest.
+The owner-vault broker has a separate selection tool for active internal/private bundles. The caller chooses exactly
+one visibility and may narrow to one ID; the returned complete manifest uses `owner-skill://` URIs. `skills/get` and
+`resources/read` accept those URIs only on the owner-vault connection and revalidate the selected visibility, active
+lifecycle/status, manifest digests, and pinned snapshot. The public broker rejects the owner selection tool and owner
+URIs. This route uses the existing full-vault owner identity shared by clients attached to that broker; it does not
+authenticate an individual agent. An owner selection is bounded to 50 bundles and 4 MiB of serialized manifest data,
+and its complete selected catalog is additionally capped at 512 resources and 16 MiB total across bundles; each
+individual bundle has the same separate 512-file and 16-MiB cap. A public listing is bounded to 50 skills and
 4 MiB of serialized manifest data; a resource response is bounded to 24 MiB. The broker fails the complete request
 when selection or validation exceeds a limit or encounters an invalid public bundle. These bounds are implementation
 limits for this slice, in addition to the per-bundle limits above.
@@ -164,12 +176,28 @@ bounded poll. The command checks the overall deadline between resource operation
 expired deadline is observed, it stops further MCP work and returns without publishing. This is not a hard wall-clock
 completion guarantee: process startup, filesystem operations, and cleanup are not preemptible.
 
-This first file-materializer slice accepts ASCII, non-hidden relative resource path components only. It does not edit
+To materialize an owner bundle, select its visibility explicitly and use the owner broker launcher:
+
+```sh
+cargo run -p sot-cli -- \
+  --materialize-owner-skill sample-bundle \
+  --visibility private \
+  --launcher /path/to/owner-mcp-client \
+  --destination /path/to/new-skills-root/sample-bundle
+```
+
+The owner route accepts `internal` or `private`. It selects one active bundle and verifies that its root and resources
+match the selected snapshot, visibility, name, sizes and digests before using the same staged publication process.
+The owner broker runs with the owner's vault access; this is not per-agent authorization. Choose an appropriately
+protected destination for the selected visibility.
+
+The file materializer accepts ASCII, non-hidden relative resource path components only. It does not edit
 client configuration, switch an active skills directory, or isolate the broker connection by agent identity. The
 explicit launcher may connect to the owner's full-vault broker; the materializer calls only the broker's public skill
 methods and separately checks the returned public/active metadata. This is not a general identity or private-vault
-isolation boundary. The local launcher child inherits only `PATH` and a short connection timeout, and starts from its
-default working directory; no provider requests or secret resolution are performed.
+isolation boundary. The local launcher child
+inherits only `PATH` and a short connection timeout, and starts from its default working directory; no provider requests
+or secret resolution are performed.
 
 Codex, Pi, and Hermes already have file-based adapters in the owner's shared Nix catalog. They accept skill content or
 paths, and the Pi and Hermes adapters already preserve directory bundles. The Codex adapter still needs a bundle path
@@ -211,11 +239,13 @@ Nix evaluation, or successful configuration activation.
 - Choose the legacy standalone migration window. This slice supplies generated `SKILL.md` frontmatter as a
   compatibility view; existing exact source reads remain unchanged.
 - Confirm whether optional directory reads are useful. They are not advertised or implemented in this slice.
-- Approve remote skill origins and the user approval model. Selection from a public vault is not agent identity or
-  authorization; private bundle access stays closed until the identity and isolation design is accepted.
+- Approve remote skill origins and the user approval model. Owner-vault bundle delivery follows the existing owner-user
+  authorization boundary; per-agent identity and isolation are not implemented. The public broker does not expose
+  owner bundles.
 - Define who reviews sidecars, licenses, external dependencies, and version changes before activation. Agents may
   propose updates; humans review and merge them.
 
-Broker tests cover synthetic public legacy and directory skills, manifest generation, text and binary resource reads,
-and stale snapshot URIs. Full acceptance still requires validator edge-case coverage, adapter materialization and
-runtime checks listed above. No private or internal bundle is delivered by these methods.
+Broker tests cover synthetic public legacy and directory skills, owner-only internal/private directory bundles,
+manifest generation, text and binary resource reads, visibility/lifecycle checks, public-route rejection, and stale
+snapshot URIs. Full acceptance still requires validator edge-case coverage, adapter materialization and runtime checks
+listed above. Owner materialization does not activate the bundle in a client.

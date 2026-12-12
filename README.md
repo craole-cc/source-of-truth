@@ -60,6 +60,11 @@ agents, coordinating swarms, and hosting harnesses is planned on top. See the [r
 | Publishing | Share `public/`; one-way publish to Google Docs | Planned (Phase 13) |
 | Own models, swarms, harnesses | Models and agents as managed workers | Future |
 
+The public homepage introduces the vault, access boundaries, workflow, and current project status. It links to the
+developer guide and presentation; Public Notes appears when configured, while Vault Search is available only in the
+local app session. The homepage serves its Fraunces, Inter, Lilex, and Plus Jakarta Sans font subsets locally from
+`assets/fonts/`; their SIL Open Font License texts are included beside the files.
+
 ## Project Structure
 
 Current layout:
@@ -115,6 +120,92 @@ Git repository; it never pushes. With no external selection, the checkout's `lib
 fixture used by the repository's tests.
 The validator requires Python 3 and the adjacent `build/check-skill-companion-bodies.py` and
 `build/validate-skill-bundles.py`; keep all three files together when using the script outside this checkout.
+
+### Docker
+
+The Docker workflow is experimental: image startup, private access, Vault Search, and persistence still need
+end-to-end verification. A collaborator can try it with Docker Engine and the Compose plugin on Linux:
+
+```sh
+docker compose up --build
+```
+
+#### Host Prerequisites
+
+Vault Search runs Basic Memory inside Bubblewrap and requires the host to provide:
+
+- **Kernel user namespaces:** `kernel.unprivileged_userns_clone=1` (Linux). On most distributions this is the default;
+  if disabled, enable it with `sysctl -w kernel.unprivileged_userns_clone=1` or the distribution's equivalent.
+- **FUSE device:** `/dev/fuse` must exist and be accessible. The compose file mounts it into the container.
+- **Subuid/Subgid mappings (rootless):** When running rootless Docker or Podman, the user needs subordinate UID/GID
+  ranges in `/etc/subuid` and `/etc/subgid` (typically 65536 entries starting at a high UID). Without them,
+  Bubblewrap user namespace isolation cannot start.
+- **Docker Desktop / Windows / macOS:** Vault Search is **unavailable** on Docker Desktop, Windows, and macOS because
+  the required nested user namespace and mount operations are not supported. The public Notes interface on port 4261
+  may still work; Vault Search will report isolation unavailable.
+
+#### Compose Configuration
+
+The Compose file publishes both app listeners only on host loopback:
+
+- `http://127.0.0.1:4261/` is the intended public Notes-facing address.
+- `http://127.0.0.1:4262/` is the intended private, authenticated Vault Search address.
+
+At startup the container is intended to print a one-use private bootstrap URL for port `4262`. Open that URL once in
+a browser. The URL expires after use or 90 seconds. Ordinary Docker port publishing alone is not sufficient to reach
+the private session because SOT normally uses an additional randomized loopback host; Docker mode explicitly opts in to
+`127.0.0.1:4262` and retains the one-use bootstrap and cookie checks. Container-to-host access is not yet verified.
+
+Vault data is stored in the `source-of-truth-vault` named volume at `/vault`; mirror/index state is stored in
+`source-of-truth-state` at `/state`; model cache is stored in `source-of-truth-models` at `/opt/sot/models`. The first
+start copies the repository's sample vault into `/vault/library` and initializes a private Git repository. Later
+container replacements preserve all three named volumes:
+
+```sh
+docker compose down
+docker compose up --build
+```
+
+Do not use `docker compose down -v`; that deletes the vault, index, and model volumes. Back up the vault volume with
+the standard Docker volume tools or commit and back up the Git vault at `/vault` before replacement.
+
+On Linux, first try the standard Compose file. If the runtime denies Bubblewrap user namespaces or mount operations,
+use the Bubblewrap override (which requires the host prerequisites above):
+
+```sh
+docker compose -f compose.yaml -f compose.bubblewrap.yaml up --build
+```
+
+The Bubblewrap override adds minimal capabilities (`SYS_ADMIN`, `DAC_OVERRIDE`, `SYS_RESOURCE`), `seccomp:unconfined`,
+and the `/dev/fuse` device. It is an explicit, broader isolation tradeoff and is not recommended on untrusted or
+shared hosts. Rootless Docker, Docker Desktop, Windows, and macOS may not support the required nested namespace and
+mount operations; in that case public browser access may work, but Vault Search is expected to report isolation
+unavailable rather than silently disable it. Docker Engine or daemon access is required for all container checks.
+
+#### Collaborator Verification
+
+Use a fresh clone and the sample vault for this trial. First confirm that Docker and Compose work:
+
+```sh
+docker info
+docker run --rm hello-world
+docker compose version
+```
+
+Run `docker compose up --build` from the repository and leave it running. Record the first failure, if any:
+
+1. Confirm the image builds and the service stays running. Open `http://127.0.0.1:4261/` in a browser.
+2. Open the one-use private URL printed in the logs within 90 seconds. The private listener binds to loopback inside
+   the container, so access through Docker port publishing needs verification. Treat the URL as a credential; remove
+   it from any shared logs.
+3. In Vault Search, wait for indexing and search for a sample entry. Record any Bubblewrap or indexing error.
+4. Edit a disposable sample note. Stop the service with Ctrl+C, run `docker compose down`, then
+   `docker compose up`. Confirm that the edit remains after the container is recreated.
+5. Stop the service and run `docker compose ps` to confirm it has stopped. Do not use `down -v`: it deletes the volumes.
+
+Try the standard Compose file first. The privileged Bubblewrap override above is a separate security tradeoff; report
+whether the standard configuration works before considering it. Share the failing step, Docker and host details, and
+redacted error output with the project maintainer. A successful trial establishes behavior only for that configuration.
 
 ## Development
 

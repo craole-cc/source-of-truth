@@ -3,20 +3,20 @@ id: rule-rust-prelude-macros
 type: rule
 title: Rust prelude macros
 created: 2026-12-01
-modified: 2026-12-01
+modified: 2026-12-07
 author: manual
 source_tool: codex
 visibility: public
 lifecycle: active
 tags: [rust, rules]
-scope: {languages: [rust], paths: ["macros/**/*.rs"]}
+scope: {projects: [source-of-truth], languages: [rust], paths: ["macros/**/*.rs"]}
 summary: Use SOT macro support for the export tree.
 always: false
-version: 1
+version: 2
 ---
 
-These project-specific instructions apply to the Source of Truth repository. Scope matching does not yet enforce
-project identity; do not apply this rule to other projects merely because their paths match.
+These project-specific instructions apply to the Source of Truth repository. Use the trusted project slug when
+selecting this rule; do not infer project identity from a path match.
 
 Use `#[sot_macros::prelude(...)]` for one inline module. Use `sot_macros::export_tree!` for a hierarchy of native
 modules. Both forms leave ordinary Rust items visible to rustfmt.

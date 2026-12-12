@@ -44,12 +44,26 @@ impl Credentials {
     Self::resume(address, random_token()?)
   }
 
+  /// Create a container-private browser session on an explicitly selected loopback address.
+  ///
+  /// # Errors
+  /// Returns an error if random credentials cannot be generated.
+  pub fn fixed(address: Ipv4Addr) -> StdResult<Self, IOError> {
+    if address != Ipv4Addr::LOCALHOST {
+      return Err(IOError::new(
+        std::io::ErrorKind::InvalidInput,
+        "fixed private browser sessions require 127.0.0.1",
+      ));
+    }
+    Self::resume(address, random_token()?)
+  }
+
   /// Reuse a private host and cookie with a fresh one-use browser bootstrap.
   ///
   /// # Errors
   /// Returns an error if the stored credentials are invalid or random bytes are unavailable.
   pub fn resume(address: Ipv4Addr, session: String) -> StdResult<Self, IOError> {
-    if !matches!(address.octets(), [127, 64..=127, _, _])
+    if !matches!(address.octets(), [127, 64..=127, _, _] | [127, 0, 0, 1])
       || session.len() != 64
       || !session.bytes().all(|byte| byte.is_ascii_hexdigit())
     {
@@ -105,10 +119,11 @@ impl Credentials {
     }
     let token = random_token()?;
     let url = format!("http://{address}{BOOTSTRAP}{token}");
-    let mut bootstrap = self
-      .bootstrap
-      .lock()
-      .map_err(|_| IOError::other("private browser launch state is unavailable"))?;
+    let mut bootstrap = self.bootstrap.lock().map_err(|poisoned| {
+      // The poison error owns a guard that may expose the private bootstrap token in diagnostics.
+      drop(poisoned.into_inner());
+      IOError::other("private browser launch state is unavailable")
+    })?;
     *bootstrap = Some(Bootstrap {
       token,
       expires: Instant::now() + Duration::from_secs(90),
@@ -340,6 +355,13 @@ mod tests {
   use super::*;
 
   #[test]
+  fn fixed_container_credentials_require_loopback() {
+    let credentials = Credentials::fixed(Ipv4Addr::LOCALHOST).unwrap();
+    assert_eq!(credentials.address(), Ipv4Addr::LOCALHOST);
+    assert!(Credentials::fixed(Ipv4Addr::new(10, 0, 0, 2)).is_err());
+  }
+
+  #[test]
   fn browser_launch_is_single_use_and_expires() {
     let mut credentials = Credentials::new().unwrap();
     let address = SocketAddr::from((credentials.address(), 1234));
@@ -393,5 +415,24 @@ mod tests {
     assert!(!credentials.redeem(first_token));
     assert!(credentials.redeem(second_token));
     assert!(!credentials.redeem(second_token));
+  }
+
+  #[test]
+  fn poisoned_bootstrap_lock_drops_secret_bearing_guard_from_error() {
+    let credentials = Credentials::new().unwrap();
+    let bootstrap_token = credentials.bootstrap.lock().unwrap().as_ref().unwrap().token.clone();
+    let poisoned = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+      let _guard = credentials.bootstrap.lock().unwrap();
+      panic!("poison bootstrap lock");
+    }));
+    assert!(poisoned.is_err());
+
+    let address = SocketAddr::from((credentials.address(), 1234));
+    let error = credentials
+      .issue_open_url(address, credentials.session_token())
+      .unwrap_err();
+
+    assert_eq!(error.to_string(), "private browser launch state is unavailable");
+    assert!(!format!("{error:?}").contains(&bootstrap_token));
   }
 }

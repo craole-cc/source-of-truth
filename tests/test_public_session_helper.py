@@ -7,6 +7,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import shutil
 import stat
 import sys
 import tempfile
@@ -68,6 +69,24 @@ class PublicSessionHelperTest(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.temporary.cleanup()
+
+    def test_synthetic_companion_matches_declared_skill_and_layout(self) -> None:
+        git = shutil.which("git")
+        self.assertIsNotNone(git)
+        repository = self.root / "repository"
+        source = self.root / "source"
+        mirror = self.root / "mirror"
+        source.mkdir()
+        mirror.mkdir()
+        probe.create_public_snapshot(Path(git), repository, source, mirror, "public-canary", "private-canary", include_skill=True)
+        public = (repository / "library/public/skills/synthetic.md").read_text()
+        private = (repository / "library/private/skills/private-companion.md").read_text()
+        self.assertIn("companion: skill-private-companion", public)
+        self.assertIn("agents: [pi, claude]", public)
+        self.assertIn("id: skill-private-companion", private)
+        self.assertIn("private-canary", private)
+        self.assertFalse((source / "private").exists())
+        self.assertFalse((mirror / "private").exists())
 
     def test_namespace_preflight_skips_only_explicit_unshare_failure(self) -> None:
         self.assertTrue(

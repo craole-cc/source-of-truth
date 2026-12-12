@@ -1744,6 +1744,13 @@ mod tests {
     String::from_utf8(bytes.to_vec()).expect("HTML body")
   }
 
+  fn site_nav<'a>(html: &'a str, class: &str) -> &'a str {
+    let marker = format!("<nav class=\"{class}\"");
+    let start = html.find(&marker).expect("navigation start");
+    let end = html[start..].find("</nav>").expect("navigation end") + start;
+    &html[start..end]
+  }
+
   async fn request(app: Router, method: &str, uri: &str, body: &str) -> Response {
     app
       .oneshot(
@@ -2022,5 +2029,43 @@ mod tests {
         .contains("Preview this repository first, then confirm")
     );
     assert!(mock.setup_requests.lock().expect("setup request lock").is_empty());
+  }
+
+  #[tokio::test]
+  async fn local_router_serves_developer_pages() {
+    let vault = Arc::new(MockVault::new(VaultSetupStatus::NotConfigured));
+    let router = local_router(Arc::new(Mutex::new(None)), vault.clone());
+    let response = request(router, "GET", "/", "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = body_text(response).await;
+    for class in ["desktop-nav", "drawer-links"] {
+      let nav = site_nav(&html, class);
+      assert!(nav.contains("href=\"/vault\""), "{class}");
+      assert!(!nav.contains("href=\"/notes\""), "{class}");
+    }
+
+    let router = local_router(
+      Arc::new(Mutex::new(Some("https://notes.example.test".into()))),
+      vault.clone(),
+    );
+    let response = request(router, "GET", "/", "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = body_text(response).await;
+    for class in ["desktop-nav", "drawer-links"] {
+      let nav = site_nav(&html, class);
+      assert!(nav.contains("href=\"/vault\""), "{class}");
+      assert!(nav.contains("href=\"/notes\""), "{class}");
+    }
+
+    for (path, marker) in [("/docs", "Developer guide"), ("/presentation", "Source of Truth")] {
+      let router = local_router(Arc::new(Mutex::new(None)), vault.clone());
+      let response = request(router, "GET", path, "").await;
+      assert_eq!(response.status(), StatusCode::OK);
+      assert!(body_text(response).await.contains(marker));
+    }
+    let router = local_router(Arc::new(Mutex::new(None)), vault);
+    let response = request(router, "GET", "/presentation.pdf", "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CONTENT_TYPE], "application/pdf");
   }
 }

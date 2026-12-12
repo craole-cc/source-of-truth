@@ -205,7 +205,7 @@ impl VerifiedPublicArchive {
   /// output exceeds configured limits.
   pub async fn verify(spec: PublicArchiveSpec, runtime: PublicVerifierRuntime) -> Result<Self> {
     validate_inputs(&spec, &runtime)?;
-    run_verifier(&spec, &runtime, None).await?;
+    run_verifier(&spec, &runtime, VerificationInput::None).await?;
     Ok(Self {
       inputs: Box::new(ArchiveInputs { spec, runtime }),
     })
@@ -217,7 +217,7 @@ impl VerifiedPublicArchive {
   /// Returns an error if the verifier cannot complete successfully or the binding has changed.
   pub async fn revalidate(&self) -> Result<()> {
     validate_inputs(&self.inputs.spec, &self.inputs.runtime)?;
-    run_verifier(&self.inputs.spec, &self.inputs.runtime, None).await
+    run_verifier(&self.inputs.spec, &self.inputs.runtime, VerificationInput::None).await
   }
 
   /// Returns the explicitly supplied Git commit identifier.
@@ -297,7 +297,66 @@ impl VerifiedPublicArchive {
         "served public entry path is not a normalized relative path",
       ));
     }
-    run_verifier(&self.inputs.spec, &self.inputs.runtime, Some((path, bytes))).await
+    run_verifier(
+      &self.inputs.spec,
+      &self.inputs.runtime,
+      VerificationInput::Entry(path, bytes),
+    )
+    .await
+  }
+
+  /// Verifies a bounded collection of captured public bytes in one Git-backed verifier run.
+  pub(super) async fn verify_public_entries(&self, entries: &[(String, Vec<u8>)]) -> Result<()> {
+    self.verify_public_entries_with_prefixes(entries, &[]).await
+  }
+
+  /// Also verifies that the captured paths cover every Git entry under each bundle prefix.
+  pub(super) async fn verify_public_entries_with_prefixes(
+    &self,
+    entries: &[(String, Vec<u8>)],
+    prefixes: &[String],
+  ) -> Result<()> {
+    if entries.len() > 512 {
+      return Err(public_archive_error("served public batch exceeds its entry limit"));
+    }
+    let mut seen = HashSet::new();
+    let mut total = 0_usize;
+    let mut records = Vec::with_capacity(entries.len());
+    for (path, bytes) in entries {
+      let relative = Path::new(path);
+      if path.len() > 1024
+        || relative.as_os_str().is_empty()
+        || relative.is_absolute()
+        || relative
+          .components()
+          .any(|component| !matches!(component, Component::Normal(_)))
+        || !seen.insert(path)
+      {
+        return Err(public_archive_error(
+          "served public batch contains an invalid or duplicate path",
+        ));
+      }
+      total = total.saturating_add(bytes.len());
+      if total > 16 * 1024 * 1024 {
+        return Err(public_archive_error(
+          "served public batch exceeds its decoded byte limit",
+        ));
+      }
+      records.push(json!({"path":path,"data":BASE64_STANDARD.encode(bytes)}));
+    }
+    let batch =
+      serde_json::to_vec(&records).map_err(|error| public_archive_error(format!("encode public batch: {error}")))?;
+    if batch.len() > 24_000_000 {
+      return Err(public_archive_error(
+        "served public batch exceeds its encoded byte limit",
+      ));
+    }
+    run_verifier(
+      &self.inputs.spec,
+      &self.inputs.runtime,
+      VerificationInput::Batch(&batch, prefixes),
+    )
+    .await
   }
 }
 
@@ -471,10 +530,16 @@ pub(super) async fn run_bounded_public_process(
   })
 }
 
+enum VerificationInput<'a> {
+  None,
+  Entry(&'a str, &'a [u8]),
+  Batch(&'a [u8], &'a [String]),
+}
+
 fn run_verifier<'a>(
   spec: &'a PublicArchiveSpec,
   runtime: &'a PublicVerifierRuntime,
-  entry: Option<(&'a str, &'a [u8])>,
+  input: VerificationInput<'a>,
 ) -> impl Future<Output = Result<()>> + Send + 'a {
   Box::pin(async move {
     let deadline = Instant::now() + runtime.timeout;
@@ -539,17 +604,26 @@ fn run_verifier<'a>(
       .arg(&spec.manifest)
       .arg("--timeout-seconds")
       .arg(runtime.timeout.as_secs_f64().to_string())
-      .stdin(if entry.is_some() { Stdio::piped() } else { Stdio::null() })
       .stdout(Stdio::piped())
       .stderr(Stdio::piped());
-    if let Some((path, bytes)) = entry {
-      command
-        .arg("--verify-entry")
-        .arg(path)
-        .arg("--verify-entry-size")
-        .arg(bytes.len().to_string());
-    }
-    let input = entry.map(|(_, bytes)| bytes);
+    let input = match input {
+      VerificationInput::None => None,
+      VerificationInput::Entry(path, bytes) => {
+        command
+          .arg("--verify-entry")
+          .arg(path)
+          .arg("--verify-entry-size")
+          .arg(bytes.len().to_string());
+        Some(bytes)
+      }
+      VerificationInput::Batch(bytes, prefixes) => {
+        command.arg("--verify-batch-size").arg(bytes.len().to_string());
+        for prefix in prefixes {
+          command.arg("--verify-complete-prefix").arg(prefix);
+        }
+        Some(bytes)
+      }
+    };
     let output = run_bounded_command_until(command, deadline, input).await?;
     if !output.status.success() {
       return Err(public_archive_error(format!(

@@ -583,6 +583,13 @@ def read_prepared_markdown(
             finally:
                 os.close(source_file)
             relative_path = os.fsdecode(path)
+            parts = relative_path.split("/")
+            if project == "sot-public" and len(parts) >= 4 and parts[:2] == ["public", "skills"]:
+                if source_raw != prepared_raw:
+                    fail(f"prepared public bundle resource changed: {relative_path}")
+                remaining(deadline)
+                count += 1
+                continue
             try:
                 contract.compare_markdown(source_raw, prepared_raw, relative_path, project)
                 contract.register_permalink(owners, relative_path, source_raw, project)
@@ -909,6 +916,115 @@ def verify_served_entry(
         fail("served public entry bytes differ from the pinned Git blob")
 
 
+def parse_served_batch(raw: bytes) -> list[tuple[bytes, bytes]]:
+    """Decode a bounded batch without accepting duplicate paths or JSON keys."""
+    if len(raw) > 24_000_000:
+        fail("served public batch exceeds its encoded byte limit")
+    structures = 0
+    in_string = False
+    escaped = False
+    for byte in raw:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif byte == ord("\\"):
+                escaped = True
+            elif byte == ord('"'):
+                in_string = False
+        elif byte == ord('"'):
+            in_string = True
+        elif byte in b"{}[],:":
+            structures += 1
+            if structures > 512 * 8 + 2:
+                fail("served public batch exceeds its structural limit")
+    try:
+        records = json.loads(raw, object_pairs_hook=_unique_object,
+                             parse_constant=lambda _: fail("batch contains a non-JSON numeric value"))
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError) as error:
+        fail(f"served public batch is invalid JSON: {error}")
+    if type(records) is not list or len(records) > 512:
+        fail("served public batch exceeds its entry limit")
+    result: list[tuple[bytes, bytes]] = []
+    seen: set[bytes] = set()
+    total = 0
+    for record in records:
+        if type(record) is not dict or set(record) != {"path", "data"}:
+            fail("served public batch contains an invalid record")
+        if type(record["path"]) is not str or type(record["data"]) is not str:
+            fail("served public batch fields must be strings")
+        try:
+            path = os.fsencode(record["path"])
+        except UnicodeError:
+            fail("served public batch path is not encodable")
+        relative_components(path)
+        if len(path) > 1024 or path in seen:
+            fail("served public batch contains a duplicate or oversized path")
+        seen.add(path)
+        try:
+            data = base64.b64decode(record["data"], validate=True)
+        except (ValueError, binascii.Error):
+            fail("served public batch contains invalid base64")
+        if base64.b64encode(data).decode("ascii") != record["data"]:
+            fail("served public batch contains noncanonical base64")
+        total += len(data)
+        if total > 16 * 1024 * 1024:
+            fail("served public batch exceeds its decoded byte limit")
+        result.append((path, data))
+    return result
+
+
+def verify_served_batch(
+    batch: list[tuple[bytes, bytes]], expected_payload: dict[str, object], max_file_bytes: int, deadline: float,
+    complete_prefixes: list[str],
+) -> None:
+    entries = expected_payload.get("entries")
+    if type(entries) is not list:
+        fail("verified manifest entries are unavailable")
+    by_path = {entry["path_base64"]: entry for entry in entries if type(entry) is dict and "path_base64" in entry}
+    for path, data in batch:
+        remaining(deadline)
+        entry = by_path.get(base64.b64encode(path).decode("ascii"))
+        verify_served_entry(path, data, {"entries": [] if entry is None else [entry],
+                                        "object_format": expected_payload.get("object_format")}, max_file_bytes)
+    captured = {path for path, _ in batch}
+    for prefix in complete_prefixes:
+        try:
+            raw_prefix = prefix.encode("utf-8")
+        except UnicodeError:
+            fail("served public inventory prefix is not encodable")
+        if raw_prefix != b"@standalone-skills":
+            if not prefix.endswith("/") or len(raw_prefix) > 1024:
+                fail("served public inventory prefix is invalid")
+            relative_components(raw_prefix[:-1])
+            if not (raw_prefix == b"rules/" or raw_prefix.startswith(b"skills/")):
+                fail("served public inventory prefix is out of scope")
+        def included(path: bytes) -> bool:
+            if raw_prefix == b"@standalone-skills":
+                parts = path.split(b"/")
+                return len(parts) == 2 and parts[0] == b"skills" and parts[1].endswith(b".md")
+            if not path.startswith(raw_prefix):
+                return False
+            if raw_prefix == b"rules/":
+                return path.endswith(b".md")
+            if raw_prefix == b"skills/":
+                parts = path.split(b"/")
+                return len(parts) == 3 and parts[-1] == b"SKILL.md"
+            return True
+        expected = set()
+        for encoded, entry in by_path.items():
+            if entry.get("kind") != "blob":
+                continue
+            try:
+                path = base64.b64decode(encoded, validate=True)
+            except (ValueError, binascii.Error):
+                fail("verified manifest contains an invalid path")
+            if included(path):
+                expected.add(path)
+        actual = {path for path in captured if included(path)}
+        if actual != expected:
+            fail("served public inventory differs from the pinned Git tree")
+
+
 def run(args: argparse.Namespace) -> None:
     if args.verify_entry and not args.verify_manifest:
         fail("--verify-entry requires --verify-manifest")
@@ -989,6 +1105,8 @@ def run(args: argparse.Namespace) -> None:
                 expected_manifest,
                 args.max_file_bytes,
             )
+        if args.verify_batch_size:
+            verify_served_batch(args.verify_batch_data, expected_manifest, args.max_file_bytes, deadline, args.verify_complete_prefix)
         if args.manifest_out:
             remaining(deadline)
             manifest_bytes = manifest_document(expected_manifest, args.max_manifest_bytes)
@@ -1011,6 +1129,8 @@ def run(args: argparse.Namespace) -> None:
             expected_manifest,
             args.max_file_bytes,
         )
+    if args.verify_batch_size:
+        verify_served_batch(args.verify_batch_data, expected_manifest, args.max_file_bytes, deadline, args.verify_complete_prefix)
     if args.manifest_out:
         remaining(deadline)
         manifest_bytes = manifest_document(expected_manifest, args.max_manifest_bytes)
@@ -1043,6 +1163,8 @@ def main() -> int:
     manifest_group.add_argument("--verify-manifest", help="re-verify an untrusted manifest against the supplied Git repository, commit and vault path")
     parser.add_argument("--verify-entry", help="check stdin bytes against one path in the verified public Git manifest")
     parser.add_argument("--verify-entry-size", type=int, default=0)
+    parser.add_argument("--verify-batch-size", type=int, default=0)
+    parser.add_argument("--verify-complete-prefix", action="append", default=[])
     parser.add_argument("--max-entries", type=int, default=DEFAULT_MAX_ENTRIES)
     parser.add_argument("--max-file-bytes", type=int, default=DEFAULT_MAX_FILE_BYTES)
     parser.add_argument("--max-total-bytes", type=int, default=DEFAULT_MAX_TOTAL_BYTES)
@@ -1054,6 +1176,16 @@ def main() -> int:
     try:
         args.verify_entry_data = b""
         args.verify_entry_path = b""
+        args.verify_batch_data = []
+        if args.verify_complete_prefix and (not args.verify_batch_size or len(args.verify_complete_prefix) > 51):
+            fail("inventory prefixes require a bounded batch and at most 51 prefixes")
+        if args.verify_batch_size:
+            if not args.verify_manifest or args.verify_entry or not 0 < args.verify_batch_size <= 24_000_000:
+                fail("--verify-batch-size requires a manifest and a bounded batch without --verify-entry")
+            batch = sys.stdin.buffer.read(args.verify_batch_size + 1)
+            if len(batch) != args.verify_batch_size:
+                fail("served public batch input length differs from its declared size")
+            args.verify_batch_data = parse_served_batch(batch)
         if args.verify_entry:
             if not args.verify_manifest:
                 fail("--verify-entry requires --verify-manifest")
