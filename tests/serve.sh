@@ -440,10 +440,10 @@ curl -fsS -b "${SOT_TEST_COOKIE_JAR}" "${private_url}/vault" | rg -F 'Set up you
 setup_response=$(curl -s -o "${test_base}/setup-response" -w '%{http_code}' -b "${SOT_TEST_COOKIE_JAR}" \
   -H "Origin: ${private_url}" --data-urlencode 'name=new' --data-urlencode "path=${setup_path}" \
   --data-urlencode 'source=local' "${private_url}/vault/setup")
-[ "${setup_response}" = 303 ] || {
+if [ "${setup_response}" != 200 ] || ! rg -F 'Starter entries:' "${test_base}/setup-response" >/dev/null; then
   cat "${test_base}/setup-response" >&2
   exit 1
-}
+fi
 git -C "${setup_path}" rev-parse --verify HEAD >/dev/null
 [ -d "${setup_path}/public" ] && [ -d "${setup_path}/internal" ] && [ -d "${setup_path}/private" ]
 count=0
