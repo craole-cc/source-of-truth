@@ -209,6 +209,8 @@
       touch "$out"
     '';
 in {
-  inherit app dependencies package placementCheck python source;
+  inherit dependencies package python source;
+  apps.notediscovery = app;
+  checks.notediscovery-template-placement = placementCheck;
   version = versions.notediscovery;
 }

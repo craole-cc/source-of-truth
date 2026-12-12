@@ -1,12 +1,25 @@
 {pkgs}: let
   inherit (pkgs) lib;
   inherit (pkgs.stdenv) isLinux;
-  inherit (lib.attrsets) recursiveUpdate;
+  inherit (lib.attrsets) foldlAttrs recursiveUpdate;
   inherit (lib.strings) concatStringsSep readFile trim;
   inherit (lib.lists) optionals toList;
   inherit (lib.trivial) pathExists;
 
   linuxList = list: optionals isLinux list;
+
+  /**
+  Merge one optional attribute set from each named member of a collection.
+  Members without that attribute contribute nothing. Later member names in
+  attribute order replace earlier values when an output name is duplicated.
+
+  # Example
+
+  > collectAttrs "checks" { a.checks.one = 1; b.checks.two = 2; c = {}; }
+  > { one = 1; two = 2; }
+  */
+  collectAttrs = field: members:
+    foldlAttrs (result: _: member: result // (member.${field} or {})) {} members;
 
   /**
   Joins path-like values into a slash-separated string.
@@ -67,7 +80,8 @@
       else value;
 in
   recursiveUpdate lib {
-    inherit linuxList mkPath mkPkgs resolveVersion;
+    inherit collectAttrs linuxList mkPath mkPkgs resolveVersion;
+    attrsets = {inherit collectAttrs;};
     derivations = {inherit mkPkgs;};
     filesystem = {inherit mkPath;};
     lists = {forLinux = linuxList;};

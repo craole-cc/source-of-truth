@@ -1,4 +1,5 @@
 {
+  basicMemory,
   lib,
   pkgs,
   inputs,
@@ -62,8 +63,7 @@
       };
     }
   );
-in
-  pkgs.runCommand "fastembed-bge-small-en-v1.5-cache" {} ''
+  package = pkgs.runCommand "fastembed-bge-small-en-v1.5-cache" {} ''
     repository="$out/${cacheRepository}"
     snapshot="$repository/snapshots/${modelRevision}"
     mkdir -p "$snapshot" "$repository/refs" "$repository/trees"
@@ -76,4 +76,29 @@ in
     )}
     printf '%s' '${modelRevision}' > "$repository/refs/main"
     cp ${treeCache} "$repository/trees/${modelRevision}.json"
-  ''
+  '';
+in {
+  inherit package;
+  seed = pkgs.runCommand "sot-fastembed-model-seed" {env.model_cache = package;} ''
+    mkdir -p "$out"
+    cp -RL "$model_cache/." "$out/"
+  '';
+  checks = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+    fastembed-offline-model-prototype =
+      pkgs.runCommand "fastembed-offline-model-prototype-check" {
+        nativeBuildInputs = with pkgs; [bubblewrap python3];
+        env = {
+          model_cache = package;
+          runtime_python = "${basicMemory}/bin/python";
+          bubblewrap = "${pkgs.bubblewrap}/bin/bwrap";
+          python = "${pkgs.python3}/bin/python3";
+        };
+      } ''
+        "$python" ${../tests/fastembed-offline-model-probe.py} \
+          --model-cache "$model_cache" \
+          --runtime-python "$runtime_python" \
+          --bubblewrap "$bubblewrap"
+        touch "$out"
+      '';
+  };
+}

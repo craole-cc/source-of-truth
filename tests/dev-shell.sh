@@ -19,7 +19,19 @@ EOF
 done
 
 system=$(nix eval --impure --raw --expr builtins.currentSystem)
-nix eval --raw "${source_root}#devShells.${system}.core.shellHook" >"${test_base}/hook"
+nix eval --json --apply 'x: { inherit (x) sot_dev_model_cache sot_dev_model_seed sot_dev_bwrap sot_dev_true; }' \
+  "${source_root}#devShells.${system}.core" >"${test_base}/env.json"
+nix eval --raw "${source_root}#devShells.${system}.core.shellHook" >"${test_base}/hook-body"
+python3 - "${test_base}/env.json" "${test_base}/hook-body" "${test_base}/hook" <<'PY'
+import json
+import shlex
+import sys
+from pathlib import Path
+
+variables = json.loads(Path(sys.argv[1]).read_text())
+prefix = "".join(f"export {key}={shlex.quote(value)}\n" for key, value in variables.items())
+Path(sys.argv[3]).write_text(prefix + Path(sys.argv[2]).read_text())
+PY
 export SOT_TEST_STARTS="${test_base}/starts" SOT_TEST_HOOK="${test_base}/hook" SOT_TEST_BASE="${test_base}"
 unset SOT_DEV_INITIALIZED SOT_DEV_SERVE
 

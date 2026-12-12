@@ -1,7 +1,6 @@
 {
   inputs,
   system,
-  devShells ? {},
   notediscovery,
   src ? ../.,
   cargoToml ? src + "/Cargo.toml",
@@ -44,8 +43,26 @@
     exec ${topcoat.package}/bin/topcoat "$@"
   '';
 
+  env = let
+    mk = stem: mkPath package stem;
+  in {
+    TAILWIND_CLI = "${pkgs.tailwindcss_4}/bin/tailwindcss";
+    PRJ_TITLE = config.application.name;
+    PRJ_NAME = config.application.slug;
+    PRJ_PREFIX = config.application.env_prefix;
+    PRJ_DESCRIPTION = config.package.description;
+    PRJ_REPOSITORY = config.package.repository;
+    NOTEDISCOVERY_PYTHON = "${notediscovery.python}/bin/python";
+    NOTEDISCOVERY_SRC = "${notediscovery.package}/${notediscovery.python.sitePackages}";
+    PRJ_VERSION = config.package.version;
+    PRJ_VERSION_RUST = config.channel;
+    RUSTC = mk ["bin" "rustc"];
+    RUSTDOC = mk ["bin" "rustdoc"];
+    RUSTUP_TOOLCHAIN = mk [];
+    RUST_SRC_PATH = mk ["lib" "rustlib" "src" "rust" "library"];
+  };
+
   shell = pkgs.mkShell {
-    inputsFrom = [devShells];
     packages =
       [package]
       ++ map (name:
@@ -53,23 +70,6 @@
         then topcoat.package
         else pkgs.${name})
       config.metadata.build.tools;
-    env = let
-      mk = stem: mkPath package stem;
-    in {
-      TAILWIND_CLI = "${pkgs.tailwindcss_4}/bin/tailwindcss";
-      PRJ_TITLE = config.application.name;
-      PRJ_NAME = config.application.slug;
-      PRJ_PREFIX = config.application.env_prefix;
-      PRJ_DESCRIPTION = config.package.description;
-      PRJ_REPOSITORY = config.package.repository;
-      NOTEDISCOVERY_PYTHON = "${notediscovery.python}/bin/python";
-      NOTEDISCOVERY_SRC = "${notediscovery.package}/${notediscovery.python.sitePackages}";
-      PRJ_VERSION = config.package.version;
-      PRJ_VERSION_RUST = config.channel;
-      RUSTC = mk ["bin" "rustc"];
-      RUSTDOC = mk ["bin" "rustdoc"];
-      RUSTUP_TOOLCHAIN = mk [];
-      RUST_SRC_PATH = mk ["lib" "rustlib" "src" "rust" "library"];
-    };
+    inherit env;
   };
-in {inherit config formatter package shell topcoat;}
+in {inherit config env formatter package shell topcoat;}

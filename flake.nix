@@ -68,11 +68,9 @@
     inputs.utils.lib.eachDefaultSystem (system: let
       pkgs = import inputs.nixpkgs {inherit system;};
       lib = import ./build/lib.nix {inherit pkgs;};
-      inherit (lib.lists) forLinux;
-      inherit (lib.strings) optionalString;
-      inherit (lib.attrsets) optionalAttrs;
+      inherit (lib.attrsets) collectAttrs optionalAttrs;
       inherit (pkgs.stdenv.hostPlatform) isLinux;
-      inherit (pkgs) closureInfo fetchurl runCommand;
+      inherit (pkgs) fetchurl runCommand;
 
       python.contract = pkgs.python3.withPackages (pythonPackages:
         with pythonPackages; [
@@ -89,6 +87,20 @@
       '';
 
       tools = {
+        basic-memory = import ./build/basic-memory-runtime-prototype.nix {
+          inherit pkgs lib;
+          basicMemorySource = inputs.basic-memory;
+          fastembed = tools.fastembed.package;
+          pyprojectNix = inputs.pyproject-nix;
+          pyprojectBuildSystems = inputs.pyproject-build-systems;
+          inherit (inputs) uv2nix;
+        };
+
+        fastembed = import ./build/fastembed-model-cache.nix {
+          inherit pkgs lib inputs;
+          basicMemory = tools.basic-memory.package;
+        };
+
         notediscovery = import ./build/notediscovery.nix {
           inherit lib pkgs system inputs;
           rust = tools.rust.package;
@@ -96,7 +108,6 @@
 
         rust = import ./build/rust.nix {
           inherit inputs lib system;
-          devShells = devShells.core;
           inherit (tools) notediscovery;
         };
 
@@ -113,151 +124,39 @@
       };
       bins = {
         bubblewrap = "${pkgs.bubblewrap}/bin/bwrap";
-        python = "${basicMemoryRuntimePrototype}/bin/python";
-        python3 = "${pkgs.python3}/bin/python3";
         true = "${pkgs.coreutils}/bin/true";
       };
+    in {
+      inherit (tools.treefmt) formatter;
 
-      basicMemoryRuntimePrototype = import ./build/basic-memory-runtime-prototype.nix {
-        inherit pkgs lib;
-        basicMemorySource = inputs.basic-memory;
-        pyprojectNix = inputs.pyproject-nix;
-        pyprojectBuildSystems = inputs.pyproject-build-systems;
-        inherit (inputs) uv2nix;
-      };
-      fastEmbedModelCachePrototype = import ./build/fastembed-model-cache.nix {
-        inherit pkgs lib inputs;
-      };
-      model.seed = runCommand "sot-fastembed-model-seed" {} ''
-        mkdir -p "$out"
-        cp -RL ${fastEmbedModelCachePrototype}/. "$out/"
-      '';
-      publicBroker.runtimeClosure = closureInfo {
-        rootPaths = [
-          basicMemoryRuntimePrototype
-          fastEmbedModelCachePrototype
-          pkgs.bubblewrap
-        ];
-      };
+      apps = collectAttrs "apps" tools;
+      checks = collectAttrs "checks" tools;
 
-      packages =
+      devShells = let
+        core = import ./build/dev-shell.nix {
+          inherit bins isLinux lib pkgs python ruleTokenizerCache tools;
+        };
+        rust = pkgs.mkShell {
+          inputsFrom = [core tools.rust.shell];
+          env = core.env // tools.rust.env;
+        };
+        default = rust;
+      in {inherit core default rust;};
+
+      packages = with tools; let
+        mk = tool: tool.package;
+      in
         {
-          rust = tools.rust.package;
-          notediscovery = tools.notediscovery.package;
-          topcoat-cli = tools.rust.topcoat.package;
+          rust = mk rust;
+          notediscovery = mk notediscovery;
+          topcoat-cli = mk rust.topcoat;
           public-mirror-contract-python = python.contract;
           inherit (pkgs) alejandra biome pkg-config rumdl shellcheck shfmt statix tombi treefmt typos uv;
         }
         // optionalAttrs isLinux {
-          basic-memory-runtime-prototype = basicMemoryRuntimePrototype;
-          fastembed-model-cache-prototype = fastEmbedModelCachePrototype;
-          public-broker-runtime-closure = publicBroker.runtimeClosure;
+          basic-memory-runtime-prototype = mk basic-memory;
+          fastembed-model-cache-prototype = mk fastembed;
+          public-broker-runtime-closure = basic-memory.runtimeClosure;
         };
-
-      devShells = let
-        core = pkgs.mkShell {
-          packages =
-            tools.treefmt.packages
-            ++ (with pkgs; [curl fd git gum ripgrep uv watchexec])
-            ++ [python.contract]
-            ++ forLinux ([basicMemoryRuntimePrototype]
-              ++ (with pkgs; [bubblewrap procps util-linux xdg-utils]));
-          shellHook = ''
-            export TIKTOKEN_CACHE_DIR=${ruleTokenizerCache}
-            case "''${SOT_MODEL_CACHE_SEED:-}" in
-              ""|${fastEmbedModelCachePrototype}) export SOT_MODEL_CACHE_SEED=${model.seed} ;;
-            esac
-            ${
-              optionalString isLinux ''
-                if [ -z "''${SOT_BWRAP:-}" ] && [ -x /usr/bin/bwrap ] &&
-                   ! ${bins.bubblewrap} --ro-bind / / ${bins.true} >/dev/null 2>&1 &&
-                   /usr/bin/bwrap --ro-bind / / ${bins.true} >/dev/null 2>&1; then
-                  export SOT_BWRAP=/usr/bin/bwrap
-                fi
-              ''
-            }
-            if [ -f "$PWD/build/env.sh" ]; then
-              . "$PWD/build/env.sh"
-              if [ "''${SOT_DEV_INITIALIZED:-}" != "$PWD" ]; then
-                export SOT_DEV_INITIALIZED="$PWD"
-                if [ "''${SOT_DEV_SERVE:-1}" = 1 ]; then
-                  sot_lock="''${PRJ_CACHE:-$PWD/.cache}/run/app.lock"
-                  sot_running=0
-                  if [ -f "$sot_lock" ] && [ ! -L "$sot_lock" ]; then
-                    flock -n -E 42 "$sot_lock" true || {
-                      [ "$?" -ne 42 ] || sot_running=1
-                    }
-                  fi
-                  if [ "$sot_running" = 1 ]; then
-                    gum style 'Source of Truth is already running for this checkout.'
-                  elif [ ! -t 0 ] || gum confirm 'Start Source of Truth and prepare the selected vault?'; then
-                    gum style --bold 'Starting Source of Truth'
-                    if ! "$PRJ_SCRIPTS/web.sh" --headless --detach; then
-                      gum style --foreground 1 'Startup failed. Run .serve to inspect the error or complete vault setup.' >&2
-                    fi
-                  else
-                    gum style 'Startup skipped. Run .serve when you are ready.'
-                  fi
-                  unset sot_lock sot_running
-                fi
-              fi
-            else
-              printf '%s\n' 'Source of Truth startup skipped: enter nix develop from the checkout root.' >&2
-            fi
-          '';
-        };
-        rust = tools.rust.shell;
-        default = rust;
-      in {inherit core rust default;};
-      checks =
-        tools.treefmt.checks
-        // {notediscovery-template-placement = tools.notediscovery.placementCheck;}
-        // optionalAttrs isLinux {
-          basic-memory-runtime-prototype = runCommand "basic-memory-runtime-prototype-check" {} ''
-            export HOME="$TMPDIR/home"
-            export BASIC_MEMORY_CONFIG_DIR="$TMPDIR/config"
-            export XDG_CONFIG_HOME="$TMPDIR/config"
-            mkdir -p "$HOME" "$BASIC_MEMORY_CONFIG_DIR"
-            ${basicMemoryRuntimePrototype}/bin/basic-memory --version > "$out"
-            grep -F "1.0.0" "$out"
-          '';
-        }
-        // optionalAttrs isLinux {
-          fastembed-offline-model-prototype =
-            runCommand "fastembed-offline-model-prototype-check" {
-              nativeBuildInputs = with pkgs; [bubblewrap python3];
-            } ''
-              ${bins.python3} ${./tests/fastembed-offline-model-probe.py} \
-                --model-cache ${fastEmbedModelCachePrototype} \
-                --runtime-python ${bins.python} \
-                --bubblewrap ${bins.bubblewrap}
-              touch "$out"
-            '';
-          basic-memory-offline-mcp-prototype = runCommand "basic-memory-offline-mcp-prototype-check" {} ''
-            ${bins.python} ${./tests/basic-memory-offline-mcp-probe.py} \
-              --runtime-python ${bins.python} \
-              --bubblewrap ${bins.bubblewrap} \
-              --model-cache ${fastEmbedModelCachePrototype}
-            touch "$out"
-          '';
-          basic-memory-enumerated-closure-prototype = runCommand "basic-memory-enumerated-closure-prototype-check" {} ''
-            ${bins.python} ${./tests/basic-memory-enumerated-closure-probe.py} \
-              --runtime-python ${basicMemoryRuntimePrototype}/bin/python \
-              --bubblewrap ${bins.bubblewrap} \
-              --model-cache ${fastEmbedModelCachePrototype} \
-              --closure-paths ${publicBroker.runtimeClosure}/store-paths \
-              --required-root ${basicMemoryRuntimePrototype} \
-              --required-root ${fastEmbedModelCachePrototype} \
-              --required-root ${pkgs.bubblewrap}
-            touch "$out"
-          '';
-        };
-      apps = {
-        notediscovery = tools.notediscovery.app;
-      };
-    in {
-      inherit (tools.treefmt) formatter;
-      inherit checks;
-      inherit devShells packages apps;
     });
 }
