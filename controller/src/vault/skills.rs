@@ -28,6 +28,8 @@ const MAX_BUNDLE_TREE_ENTRIES: usize = 2_048;
 const MAX_MATERIALIZER_MANIFEST_BYTES: usize = 4_000_000;
 const MAX_SKILL_MATERIALIZATION_TIME: Duration = Duration::from_secs(60);
 
+type PublicProtocolResult = (Value, Vec<(String, Vec<u8>)>, Vec<String>);
+
 pub(super) fn select_summaries(
   vault_root: &Path,
   selector: &Path,
@@ -985,7 +987,7 @@ pub(super) fn public_protocol_result(
   snapshot_commit: &str,
   method: &str,
   requested_uri: Option<&str>,
-) -> StdResult<(Value, Vec<(String, Vec<u8>)>, Vec<String>), String> {
+) -> StdResult<PublicProtocolResult, String> {
   if catalog.len() > MAX_SKILL_RESULTS {
     return Err("more than 50 public skills are available; no partial manifest was returned".into());
   }
@@ -1317,6 +1319,10 @@ fn validate_bundles_for_visibility(vault_root: &Path, selector: &Path, visibilit
     .map_err(|_| "public bundle validator returned invalid UTF-8".to_owned())
 }
 
+#[expect(
+  clippy::too_many_arguments,
+  reason = "Manifest assembly needs its bounds and output accumulators"
+)]
 fn append_bundle_manifest_entries(
   vault_root: &Path,
   snapshot_commit: &str,
@@ -1383,6 +1389,10 @@ fn append_bundle_manifest_entries(
   Ok(())
 }
 
+#[expect(
+  clippy::too_many_arguments,
+  reason = "Entry verification shares the manifest bounds and accumulators"
+)]
 fn bundle_manifest_entry(
   vault_root: &Path,
   snapshot_commit: &str,
@@ -1488,6 +1498,10 @@ fn bundle_manifest_entry(
   }))
 }
 
+#[expect(
+  clippy::too_many_arguments,
+  reason = "Resource verification shares the manifest bounds and accumulators"
+)]
 fn bundle_manifest_resources(
   vault_root: &Path,
   snapshot_commit: &str,

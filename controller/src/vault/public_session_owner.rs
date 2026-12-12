@@ -537,14 +537,11 @@ fn terminate_after_eof_grace(
       }
     }
   }
-  if let Some(status) = retry_wait(child)? {
-    if let Some(stderr) = stderr.as_mut() {
-      drain_stderr(stderr, diagnostics);
-    }
-    Ok(status)
-  } else {
-    Err("supervisor could not be reaped before teardown deadline".into())
+  let status = retry_wait(child)?.ok_or("supervisor could not be reaped before teardown deadline")?;
+  if let Some(stderr) = stderr.as_mut() {
+    drain_stderr(stderr, diagnostics);
   }
+  Ok(status)
 }
 
 fn retry_wait(child: &mut ProcessChild) -> StdResult<Option<ExitStatus>, String> {

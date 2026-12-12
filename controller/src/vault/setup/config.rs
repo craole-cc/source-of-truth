@@ -163,13 +163,12 @@ pub fn vault_seed_default(config_file: Option<&Path>) -> Result<Option<bool>> {
       operation: "parse vault config",
       detail: error.to_string(),
     })?;
-  match document.get("seed") {
-    None => Ok(None),
-    Some(item) => item
+  document.get("seed").map_or(Ok(None), |item| {
+    item
       .as_bool()
       .map(Some)
-      .ok_or_else(|| Error::InvalidVaultSetup("the seed config value must be a boolean".into())),
-  }
+      .ok_or_else(|| Error::InvalidVaultSetup("the seed config value must be a boolean".into()))
+  })
 }
 
 /// Validates the selected vault name and path against the existing config without writing it.

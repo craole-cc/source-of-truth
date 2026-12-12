@@ -187,10 +187,10 @@ mod tests {
   fn starter_manifest_has_unique_paths_and_valid_frontmatter() {
     let mut paths = std::collections::HashSet::new();
     let mut ids = std::collections::HashSet::new();
-    assert!(!ENTRIES.is_empty());
+    assert_ne!(ENTRIES, []);
     for (path, content) in ENTRIES {
       assert!(
-        path.starts_with("public/") && path.ends_with(".md"),
+        path.starts_with("public/") && Path::new(path).extension().is_some_and(|extension| extension == "md"),
         "invalid path: {path}"
       );
       assert!(paths.insert(*path), "duplicate path: {path}");

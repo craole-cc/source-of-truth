@@ -17,7 +17,7 @@ use crate::{
 const PUBLIC_BODY: &str = "PUBLIC_CANARY_7F31: synthetic public note";
 const PRIVATE_BODY: &str = "PRIVATE_CANARY_A9D2: must stay outside the public session";
 
-pub(crate) fn fixture() -> (SupervisorInputs, PathBuf, PathBuf) {
+pub fn fixture() -> (SupervisorInputs, PathBuf, PathBuf) {
   let base = temp_dir().join(format!(
     "sot public client e2e {} {}",
     id(),

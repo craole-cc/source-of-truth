@@ -20,6 +20,10 @@ pub async fn setup_command(config: Option<&Path>, seed: Option<bool>) -> Report<
   setup_interactive(config, selected_path, seed).await
 }
 
+#[expect(
+  clippy::too_many_lines,
+  reason = "Keep the interactive confirmation and setup sequence together"
+)]
 async fn setup_interactive(
   config: Option<&Path>,
   selected_path: Option<PathBuf>,

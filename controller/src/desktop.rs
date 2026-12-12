@@ -70,17 +70,14 @@ impl DesktopSession {
         {
           return Err(Error::file("could not reset browser launch state", &opened, error));
         }
-        let (credentials, listener) = match container_local_session()? {
-          Some((address, port)) => {
-            let credentials = local_web::Credentials::fixed(address)?;
-            let listener = TcpListener::bind((address, port)).await?;
-            (credentials, listener)
-          }
-          None => {
-            let credentials = local_web::Credentials::new()?;
-            let listener = TcpListener::bind((credentials.address(), 0)).await?;
-            (credentials, listener)
-          }
+        let (credentials, listener) = if let Some((address, port)) = container_local_session()? {
+          let credentials = local_web::Credentials::fixed(address)?;
+          let listener = TcpListener::bind((address, port)).await?;
+          (credentials, listener)
+        } else {
+          let credentials = local_web::Credentials::new()?;
+          let listener = TcpListener::bind((credentials.address(), 0)).await?;
+          (credentials, listener)
         };
         write_registry(
           &record,

@@ -42,13 +42,34 @@
   runtimeClosure = pkgs.closureInfo {
     rootPaths = [package fastembed pkgs.bubblewrap];
   };
-  env = {
-    runtime_python = "${package}/bin/python";
-    bubblewrap = "${pkgs.bubblewrap}/bin/bwrap";
-    model_cache = fastembed;
-  };
+  offlineMcpProbe = pkgs.writeShellScript "basic-memory-offline-mcp-probe" ''
+    exec ${package}/bin/python ${../tests/basic-memory-offline-mcp-probe.py} \
+      --runtime-python ${package}/bin/python \
+      --bubblewrap ${pkgs.bubblewrap}/bin/bwrap \
+      --model-cache ${fastembed}
+  '';
+  enumeratedClosureProbe = pkgs.writeShellScript "basic-memory-enumerated-closure-probe" ''
+    exec ${package}/bin/python ${../tests/basic-memory-enumerated-closure-probe.py} \
+      --runtime-python ${package}/bin/python \
+      --bubblewrap ${pkgs.bubblewrap}/bin/bwrap \
+      --model-cache ${fastembed} \
+      --closure-paths ${runtimeClosure}/store-paths \
+      --required-root ${package} \
+      --required-root ${fastembed} \
+      --required-root ${pkgs.bubblewrap}
+  '';
 in {
   inherit package runtimeClosure;
+  apps = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+    basic-memory-offline-mcp-prototype = {
+      type = "app";
+      program = "${offlineMcpProbe}";
+    };
+    basic-memory-enumerated-closure-prototype = {
+      type = "app";
+      program = "${enumeratedClosureProbe}";
+    };
+  };
   checks = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
     basic-memory-runtime-prototype =
       pkgs.runCommand "basic-memory-runtime-prototype-check" {
@@ -61,32 +82,13 @@ in {
         "$basic_memory" --version > "$out"
         grep -F "1.0.0" "$out"
       '';
-    basic-memory-offline-mcp-prototype = pkgs.runCommand "basic-memory-offline-mcp-prototype-check" {inherit env;} ''
-      "$runtime_python" ${../tests/basic-memory-offline-mcp-probe.py} \
-        --runtime-python "$runtime_python" \
-        --bubblewrap "$bubblewrap" \
-        --model-cache "$model_cache"
+    basic-memory-offline-mcp-prototype = pkgs.runCommand "basic-memory-offline-mcp-prototype-check" {} ''
+      ${offlineMcpProbe}
       touch "$out"
     '';
-    basic-memory-enumerated-closure-prototype =
-      pkgs.runCommand "basic-memory-enumerated-closure-prototype-check" {
-        env =
-          env
-          // {
-            closure_paths = "${runtimeClosure}/store-paths";
-            runtime_root = package;
-            bubblewrap_root = pkgs.bubblewrap;
-          };
-      } ''
-        "$runtime_python" ${../tests/basic-memory-enumerated-closure-probe.py} \
-          --runtime-python "$runtime_python" \
-          --bubblewrap "$bubblewrap" \
-          --model-cache "$model_cache" \
-          --closure-paths "$closure_paths" \
-          --required-root "$runtime_root" \
-          --required-root "$model_cache" \
-          --required-root "$bubblewrap_root"
-        touch "$out"
-      '';
+    basic-memory-enumerated-closure-prototype = pkgs.runCommand "basic-memory-enumerated-closure-prototype-check" {} ''
+      ${enumeratedClosureProbe}
+      touch "$out"
+    '';
   };
 }

@@ -37,6 +37,16 @@ const PUBLIC_CONNECTION_TIMEOUT: Duration = Duration::from_secs(120);
 const PUBLIC_BASIC_MEMORY_PROJECT: &str = "sot-public";
 const PUBLIC_MCP_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
+type PreparedPublicListener = (
+  UnixListener,
+  PathBuf,
+  PathBuf,
+  Arc<File>,
+  Option<PathBuf>,
+  Option<PathBuf>,
+  Option<PathBuf>,
+);
+
 #[derive(Clone)]
 struct ResolvedSnapshot {
   state_dir: PathBuf,
@@ -131,7 +141,7 @@ impl PublicSessionSlot {
 }
 
 impl BrokerAccess {
-  fn owner_vault(session: Arc<Mutex<SessionSlot>>) -> Self {
+  const fn owner_vault(session: Arc<Mutex<SessionSlot>>) -> Self {
     Self {
       policy: BrokerPolicy::OwnerVault,
       session,
@@ -315,6 +325,10 @@ impl BrokerAccess {
   /// Installs a prepared, generation-matched public MCP client without using the owner session.
   ///
   /// The session remains private to this public-only access.
+  #[expect(
+    clippy::too_many_lines,
+    reason = "Keep startup ownership and cleanup in one operation"
+  )]
   pub(super) async fn install_prepared_public_session(
     &self,
     config: super::public_session_config::BoundPublicSessionConfig,
@@ -433,11 +447,12 @@ impl BrokerAccess {
             let message = error.message().to_owned();
             slot.client = Some(PublicSessionProcess::Failed(error));
             slot.cleanup_pending = true;
+            drop(slot);
             Err(message)
           }
         }
       })();
-      deliver_public_start_result(result_sender, result, ownership_receiver, slot);
+      deliver_public_start_result(result_sender, result, &ownership_receiver, slot);
     });
     let result = result_receiver
       .await
@@ -456,7 +471,7 @@ impl BrokerAccess {
   }
 
   #[cfg(test)]
-  fn synthetic_public_skills(session: Arc<Mutex<SessionSlot>>) -> Self {
+  const fn synthetic_public_skills(session: Arc<Mutex<SessionSlot>>) -> Self {
     Self {
       policy: BrokerPolicy::SyntheticPublicSkills,
       session,
@@ -593,10 +608,7 @@ async fn wait_and_retire_public_session(
 
 fn cleanup_abandoned_public_start(slot: Arc<Mutex<PublicSessionSlot>>) {
   loop {
-    let mut active = match slot.lock() {
-      Ok(active) => active,
-      Err(_) => return,
-    };
+    let Ok(mut active) = slot.lock() else { return };
     if active.retiring {
       drop(active);
       std::thread::sleep(Duration::from_millis(100));
@@ -634,7 +646,7 @@ fn cleanup_abandoned_public_start(slot: Arc<Mutex<PublicSessionSlot>>) {
 fn deliver_public_start_result(
   result_sender: tokio::sync::oneshot::Sender<StdResult<(), String>>,
   result: StdResult<(), String>,
-  ownership_receiver: std::sync::mpsc::Receiver<()>,
+  ownership_receiver: &std::sync::mpsc::Receiver<()>,
   slot: Arc<Mutex<PublicSessionSlot>>,
 ) {
   if result_sender.send(result).is_err() || ownership_receiver.recv().is_err() {
@@ -844,11 +856,11 @@ pub struct PublicMcpBrokerStartError {
 }
 
 impl PublicMcpBrokerStartError {
-  fn before_launch(message: String) -> Self {
+  const fn before_launch(message: String) -> Self {
     Self { message, access: None }
   }
 
-  fn with_owner(message: String, access: BrokerAccess) -> Self {
+  const fn with_owner(message: String, access: BrokerAccess) -> Self {
     Self {
       message,
       access: Some(access),
@@ -856,6 +868,7 @@ impl PublicMcpBrokerStartError {
   }
 
   /// Returns the startup diagnostic.
+  #[must_use]
   pub fn message(&self) -> &str {
     &self.message
   }
@@ -988,6 +1001,9 @@ impl PublicMcpBroker {
   /// # Errors
   /// Returns an error if paths are malformed, archive verification or index preparation fails, the
   /// dedicated MCP session cannot initialize, or the broker endpoint cannot be secured.
+  ///
+  /// # Panics
+  /// Panics if a newly constructed public broker access has no generation binding.
   pub async fn start(config: PublicMcpBrokerConfig) -> StdResult<Self, PublicMcpBrokerStartError> {
     validate_public_broker_state_separation(&config)?;
     let state_lock = acquire_public_broker_lock(&config.broker_state_dir)?;
@@ -1016,8 +1032,7 @@ impl PublicMcpBroker {
     .await
     {
       Ok(Ok(())) => (),
-      Ok(Err(error)) => return Err(PublicMcpBrokerStartError::with_owner(error, access)),
-      Err(error) => return Err(PublicMcpBrokerStartError::with_owner(error, access)),
+      Ok(Err(error)) | Err(error) => return Err(PublicMcpBrokerStartError::with_owner(error, access)),
     }
     if Instant::now() >= config.deadline {
       return Err(PublicMcpBrokerStartError::with_owner(
@@ -1061,6 +1076,7 @@ impl PublicMcpBroker {
   }
 
   /// Returns the executable stdio client launcher for this public-only endpoint.
+  #[must_use]
   pub fn client_path(&self) -> &Path {
     &self.client
   }
@@ -1140,6 +1156,7 @@ impl PublicMcpBroker {
       return Err("public broker endpoint stopped during replacement".into());
     }
     active.accepting = true;
+    drop(active);
     Ok(())
   }
 
@@ -1335,18 +1352,7 @@ fn prepare_public_listener(
   state_dir: &Path,
   resource_root: &Path,
   state_lock: Arc<File>,
-) -> StdResult<
-  (
-    UnixListener,
-    PathBuf,
-    PathBuf,
-    Arc<File>,
-    Option<PathBuf>,
-    Option<PathBuf>,
-    Option<PathBuf>,
-  ),
-  String,
-> {
+) -> StdResult<PreparedPublicListener, String> {
   let socket = public_socket_path(state_dir)?;
   remove_stale_socket(&socket)?;
   let listener = UnixListener::bind(&socket).map_err(|error| format!("bind public MCP socket: {error}"))?;
@@ -1760,6 +1766,14 @@ async fn dispatch(
   .await
 }
 
+#[expect(
+  clippy::too_many_lines,
+  reason = "Keep generation validation and request dispatch together"
+)]
+#[expect(
+  clippy::significant_drop_tightening,
+  reason = "Hold the generation guard through response construction"
+)]
 async fn dispatch_with_snapshot_context(
   request: Value,
   access: BrokerAccess,
@@ -1931,10 +1945,10 @@ async fn dispatch_with_snapshot_context(
       if !current.accepting || current.epoch != expected_epoch || current.archive.commit() != expected_commit {
         return request_id.map(|id| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"public generation changed during request"}}));
       }
-      return request_id.map(|id| match result {
-        Ok(result) => bounded_rule_selection_response(&id, &result),
-        Err(_) => json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"public rule summaries could not be verified"}}),
-      });
+      return request_id.map(|id| result.map_or_else(
+        |_| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"public rule summaries could not be verified"}}),
+        |result| bounded_rule_selection_response(&id, &result),
+      ));
     }
     let is_selection = method == "tools/call" && tool_name == Some("sot_skills_select");
     let exact_skill_path = (method == "tools/call" && tool_name == Some("bm_read"))
@@ -2018,6 +2032,11 @@ async fn dispatch_with_snapshot_context(
   .await
 }
 
+#[expect(
+  clippy::too_many_arguments,
+  clippy::too_many_lines,
+  reason = "Keep authorization and dispatch in one operation"
+)]
 async fn dispatch_with_authorized_scope(
   request: Value,
   access: BrokerAccess,
@@ -2064,12 +2083,10 @@ async fn dispatch_with_authorized_scope(
       public_archive,
     )
     .await;
-    return Some(match outcome {
-      Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
-      Err(_) => {
-        json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"public MCP session is unavailable or returned data outside the verified public manifest"}})
-      }
-    });
+    return Some(outcome.map_or_else(
+      |_| json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"public MCP session is unavailable or returned data outside the verified public manifest"}}),
+      |result| json!({"jsonrpc":"2.0","id":id,"result":result}),
+    ));
   }
   if let Err(error) = access.authorize_request(method, &request, bound_commit) {
     return Some(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32000,"message":error}}));
@@ -2504,13 +2521,10 @@ fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 fn public_session_ready(slot: &Arc<Mutex<PublicSessionSlot>>, commit: &str, epoch: u64) -> bool {
-  match slot.try_lock() {
-    Ok(slot) => {
-      slot.validate(commit, epoch).is_ok()
-        && matches!(slot.client.as_ref(), Some(PublicSessionProcess::Ready(client)) if client.is_usable())
-    }
-    Err(_) => false,
-  }
+  slot.try_lock().is_ok_and(|slot| {
+    slot.validate(commit, epoch).is_ok()
+      && matches!(slot.client.as_ref(), Some(PublicSessionProcess::Ready(client)) if client.is_usable())
+  })
 }
 
 async fn dispatch_public_session_tool(
@@ -3466,7 +3480,7 @@ mod tests {
       canonicalize_with_missing_tail(&alias.join("broker-state")).expect("resolve missing broker path through alias");
     let canonical_input = canonicalize_with_missing_tail(&input).expect("canonicalize runtime input");
     assert!(broker_under_alias.starts_with(&canonical_input));
-    assert!(canonical_input.starts_with(&canonicalize_with_missing_tail(&input).unwrap()));
+    assert!(canonical_input.starts_with(canonicalize_with_missing_tail(&input).unwrap()));
     assert!(
       canonicalize_broker_state_path(&alias).is_err(),
       "a symlinked broker root is rejected"
@@ -4344,7 +4358,7 @@ for line in sys.stdin:
     let entry = ("skills/check-email.md".to_owned(), fixture.public_source.clone());
     verified
       .archive
-      .verify_public_entries(&[entry.clone()])
+      .verify_public_entries(std::slice::from_ref(&entry))
       .await
       .expect("valid public batch");
     assert!(
@@ -4426,7 +4440,7 @@ for line in sys.stdin:
     });
     let sanitized = sanitize_public_search_result(
       &raw,
-      &verified.snapshot.explicit_snapshot.as_ref().unwrap(),
+      verified.snapshot.explicit_snapshot.as_ref().unwrap(),
       &verified.archive,
     )
     .await
@@ -4489,6 +4503,10 @@ for line in sys.stdin:
   }
 
   #[tokio::test]
+  #[expect(
+    clippy::too_many_lines,
+    reason = "Exercise the complete verified rule read and teardown flow"
+  )]
   async fn public_rule_exact_read_is_pinned_and_manifest_verified() {
     let mut fixture = verified_public_fixture();
     let rule_path = "public/rules/synthetic.md";
@@ -4663,6 +4681,10 @@ for line in sys.stdin:
   }
 
   #[tokio::test]
+  #[expect(
+    clippy::too_many_lines,
+    reason = "Exercise the full public MCP sanitization and teardown flow"
+  )]
   async fn public_mcp_stream_sanitizes_basic_memory_public_paths() {
     let fixture = verified_public_fixture();
     generate_fixture_manifest(&fixture).await;
@@ -4787,6 +4809,7 @@ for line in sys.stdin:
           .call_tool("bm_search", &json!({"query":"cancel on deadline"}), Instant::now())
           .is_err()
       );
+      drop(slot);
     }
     assert!(
       !public_session_ready(&session_slot, &commit, epoch),
@@ -4950,7 +4973,7 @@ for line in sys.stdin:
     drop(result_receiver);
     let (ownership_sender, ownership_receiver) = std::sync::mpsc::channel();
     drop(ownership_sender);
-    deliver_public_start_result(result_sender, Ok(()), ownership_receiver, Arc::clone(&slot));
+    deliver_public_start_result(result_sender, Ok(()), &ownership_receiver, Arc::clone(&slot));
     let deadline = Instant::now() + Duration::from_secs(10);
     while slot.lock().expect("public session slot").client.is_some() && Instant::now() < deadline {
       tokio::time::sleep(Duration::from_millis(20)).await;
@@ -5922,6 +5945,7 @@ for line in sys.stdin:
         diagnostics: Some("synthetic unreaped child".into()),
       };
       assert!(finalize_public_session_cleanup(&mut slot, &outcome).is_err());
+      drop(slot);
     }
     let rejected = access
       .replace_public_binding(next.archive, next.snapshot, deadline)
@@ -5931,6 +5955,7 @@ for line in sys.stdin:
     assert_eq!(active.epoch, access.expected_epoch);
     assert_eq!(active.archive.commit(), current.archive.commit());
     assert!(!active.accepting, "no requests resume after unconfirmed teardown");
+    drop(active);
     assert!(slot.lock().expect("public session slot").cleanup_pending);
   }
 
@@ -5989,14 +6014,15 @@ for line in sys.stdin:
       let active = generation.lock().await;
       assert_eq!(active.epoch, access.expected_epoch);
       assert!(Arc::ptr_eq(&old_slot, &active.session));
+      drop(active);
     }
     let held_slot = Arc::clone(&old_slot);
     let (locked, wait_for_slot) = tokio::sync::oneshot::channel();
-    let (release_slot, hold_slot) = std::sync::mpsc::channel();
+    let (release_slot, wait_for_release) = std::sync::mpsc::channel();
     let holder = std::thread::spawn(move || {
       let _guard = held_slot.lock().expect("hold the old slot in a delayed request");
       locked.send(()).expect("announce the locked old slot");
-      hold_slot.recv().expect("wait to release the old slot");
+      wait_for_release.recv().expect("wait to release the old slot");
     });
     wait_for_slot.await.expect("a delayed request holds the old slot");
     let reconnect_access = access.clone();

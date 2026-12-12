@@ -49,7 +49,7 @@ impl Drop for SyntheticOwnerBroker {
 }
 
 const fn synthetic_owner_broker_script() -> &'static str {
-  r##"#!/usr/bin/env python3
+  r#"#!/usr/bin/env python3
 import hashlib
 import json
 import sys
@@ -115,5 +115,5 @@ for line in sys.stdin:
     else:
         result = {}
     print(json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}), flush=True)
-"##
+"#
 }

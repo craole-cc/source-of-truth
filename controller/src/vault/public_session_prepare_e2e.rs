@@ -180,6 +180,10 @@ async fn fresh_public_preparation_binds_verified_archive_and_serves_only_public_
   exercise_broker_fixture(&root).await;
 }
 
+#[expect(
+  clippy::too_many_lines,
+  reason = "Keep preparation, verification, and teardown in one fixture flow"
+)]
 async fn exercise_broker_fixture(root: &Path) {
   let broker_base = fixture_base("broker");
   let Some(fixture) = build_fixture(&broker_base, root, true).await else {

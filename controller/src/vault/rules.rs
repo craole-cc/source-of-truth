@@ -9,6 +9,8 @@ const MAX_RULE_RESULTS: usize = 50;
 const MAX_SELECTOR_OUTPUT_BYTES: usize = 128_000;
 const SELECTOR_TIMEOUT_POLLS: usize = 200;
 
+type CatalogSelection = (Value, Vec<(String, Vec<u8>)>);
+
 #[derive(Debug, ThisError)]
 pub(super) enum RuleSelectionError {
   #[error("{0}")]
@@ -133,7 +135,7 @@ pub(super) fn select_catalog(
   catalog: &[Value],
   arguments: &Value,
   commit: &str,
-) -> StdResult<(Value, Vec<(String, Vec<u8>)>), RuleSelectionError> {
+) -> StdResult<CatalogSelection, RuleSelectionError> {
   let object = arguments
     .as_object()
     .ok_or_else(|| "rule selection arguments must be an object".to_owned())?;
@@ -180,10 +182,10 @@ pub(super) fn select_catalog(
       .get("scope")
       .and_then(Value::as_object)
       .ok_or("invalid rule catalog scope")?;
-    if let Some(mapped) = entry.get("mapped_project").filter(|value| !value.is_null()) {
-      if mapped.as_str().ok_or("invalid mapped project")? != project {
-        continue;
-      }
+    if let Some(mapped) = entry.get("mapped_project").filter(|value| !value.is_null())
+      && mapped.as_str().ok_or("invalid mapped project")? != project
+    {
+      continue;
     }
     if let Some(projects) = scope.get("projects") {
       let projects = projects.as_array().ok_or("invalid rule catalog projects")?;
@@ -199,14 +201,14 @@ pub(super) fn select_catalog(
           matches = false;
           break;
         };
-        let mut matched = false;
+        let mut pattern_found = false;
         for pattern in patterns {
           if glob_matches(actual, pattern.as_str().ok_or("invalid rule pattern")?, &mut budget)? {
-            matched = true;
+            pattern_found = true;
             break;
           }
         }
-        if !matched {
+        if !pattern_found {
           matches = false;
           break;
         }
@@ -419,11 +421,12 @@ mod tests {
     );
     assert_eq!(sources.len(), 3);
     let (missing, _) = select_catalog(&catalog, &json!({"project":"source-of-truth"}), "abc").expect("select");
-    assert!(
+    assert_eq!(
       missing["structuredContent"]["rules"]
         .as_array()
         .expect("rules")
-        .is_empty()
+        .as_slice(),
+      &[] as &[Value]
     );
     assert!(
       select_catalog(

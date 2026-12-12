@@ -567,7 +567,7 @@ mod tests {
     let catalog = root.join("skill-catalog.json");
     write(&catalog, b"[]\n").expect("write catalog");
     let expected = "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570";
-    assert!(read_skill_catalog(&root, expected).expect("read catalog").is_empty());
+    assert_eq!(read_skill_catalog(&root, expected).expect("read catalog").len(), 0);
     write(&catalog, b"[1]\n").expect("tamper catalog");
     assert!(read_skill_catalog(&root, expected).is_err());
     remove_file(&catalog).expect("remove catalog");
@@ -616,7 +616,7 @@ mod tests {
     let real = root.join("real");
     create_dir_all(real.join("nested")).expect("create real config directory");
     set_permissions(&real, Permissions::from_mode(0o700)).expect("make target private");
-    set_permissions(&real.join("nested"), Permissions::from_mode(0o700)).expect("make nested target private");
+    set_permissions(real.join("nested"), Permissions::from_mode(0o700)).expect("make nested target private");
     let alias = root.join("alias");
     symlink(&real, &alias).expect("create parent symlink");
     assert!(write_private_config(&alias.join("nested/runtime.json"), b"{}\n").is_err());

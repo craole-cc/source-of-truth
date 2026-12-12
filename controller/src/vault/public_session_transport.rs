@@ -51,7 +51,7 @@ impl PublicTransportStartError {
     &self.message
   }
 
-  pub(super) fn request_stop(&mut self) {
+  pub(super) fn request_stop(&self) {
     self.owner.request_stop();
   }
 
