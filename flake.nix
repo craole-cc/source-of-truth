@@ -69,16 +69,21 @@
       pkgs = import inputs.nixpkgs {inherit system;};
       lib = import ./build/lib.nix {inherit pkgs;};
       inherit (lib.lists) forLinux;
+      inherit (lib.strings) optionalString;
+      inherit (lib.attrsets) optionalAttrs;
+      inherit (pkgs.stdenv.hostPlatform) isLinux;
+      inherit (pkgs) closureInfo fetchurl runCommand;
+
       python.contract = pkgs.python3.withPackages (pythonPackages:
         with pythonPackages; [
           ruamel-yaml
           tiktoken
         ]);
-      ruleTokenizerData = pkgs.fetchurl {
+      ruleTokenizerData = fetchurl {
         url = "https://openaipublic.blob.core.windows.net/encodings/o200k_base.tiktoken";
         hash = "sha256-RGqVOMtsNI41FhINfAiwn1fDZJXirP/+WaW/iwz7Gi0=";
       };
-      ruleTokenizerCache = pkgs.runCommand "sot-rule-tokenizer-cache" {} ''
+      ruleTokenizerCache = runCommand "sot-rule-tokenizer-cache" {} ''
         mkdir -p "$out"
         ln -s ${ruleTokenizerData} "$out/fb374d419588a4632f3f557e76b4b70aebbca790"
       '';
@@ -106,6 +111,12 @@
           };
         };
       };
+      bins = {
+        bubblewrap = "${pkgs.bubblewrap}/bin/bwrap";
+        python = "${basicMemoryRuntimePrototype}/bin/python";
+        python3 = "${pkgs.python3}/bin/python3";
+        true = "${pkgs.coreutils}/bin/true";
+      };
 
       basicMemoryRuntimePrototype = import ./build/basic-memory-runtime-prototype.nix {
         inherit pkgs lib;
@@ -117,11 +128,11 @@
       fastEmbedModelCachePrototype = import ./build/fastembed-model-cache.nix {
         inherit pkgs lib inputs;
       };
-      model.seed = pkgs.runCommand "sot-fastembed-model-seed" {} ''
+      model.seed = runCommand "sot-fastembed-model-seed" {} ''
         mkdir -p "$out"
         cp -RL ${fastEmbedModelCachePrototype}/. "$out/"
       '';
-      publicBroker.runtimeClosure = pkgs.closureInfo {
+      publicBroker.runtimeClosure = closureInfo {
         rootPaths = [
           basicMemoryRuntimePrototype
           fastEmbedModelCachePrototype
@@ -137,15 +148,11 @@
           public-mirror-contract-python = python.contract;
           inherit (pkgs) alejandra biome pkg-config rumdl shellcheck shfmt statix tombi treefmt typos uv;
         }
-        // (
-          if pkgs.stdenv.isLinux
-          then {
-            basic-memory-runtime-prototype = basicMemoryRuntimePrototype;
-            fastembed-model-cache-prototype = fastEmbedModelCachePrototype;
-            public-broker-runtime-closure = publicBroker.runtimeClosure;
-          }
-          else {}
-        );
+        // optionalAttrs isLinux {
+          basic-memory-runtime-prototype = basicMemoryRuntimePrototype;
+          fastembed-model-cache-prototype = fastEmbedModelCachePrototype;
+          public-broker-runtime-closure = publicBroker.runtimeClosure;
+        };
 
       devShells = let
         core = pkgs.mkShell {
@@ -153,17 +160,18 @@
             tools.treefmt.packages
             ++ (with pkgs; [curl fd git gum ripgrep uv watchexec])
             ++ [python.contract]
-            ++ forLinux ([basicMemoryRuntimePrototype] ++ (with pkgs; [bubblewrap procps util-linux xdg-utils]));
+            ++ forLinux ([basicMemoryRuntimePrototype]
+              ++ (with pkgs; [bubblewrap procps util-linux xdg-utils]));
           shellHook = ''
             export TIKTOKEN_CACHE_DIR=${ruleTokenizerCache}
             case "''${SOT_MODEL_CACHE_SEED:-}" in
               ""|${fastEmbedModelCachePrototype}) export SOT_MODEL_CACHE_SEED=${model.seed} ;;
             esac
             ${
-              lib.optionalString pkgs.stdenv.isLinux ''
+              optionalString isLinux ''
                 if [ -z "''${SOT_BWRAP:-}" ] && [ -x /usr/bin/bwrap ] &&
-                   ! ${pkgs.bubblewrap}/bin/bwrap --ro-bind / / ${pkgs.coreutils}/bin/true >/dev/null 2>&1 &&
-                   /usr/bin/bwrap --ro-bind / / ${pkgs.coreutils}/bin/true >/dev/null 2>&1; then
+                   ! ${bins.bubblewrap} --ro-bind / / ${bins.true} >/dev/null 2>&1 &&
+                   /usr/bin/bwrap --ro-bind / / ${bins.true} >/dev/null 2>&1; then
                   export SOT_BWRAP=/usr/bin/bwrap
                 fi
               ''
@@ -203,57 +211,47 @@
       in {inherit core rust default;};
       checks =
         tools.treefmt.checks
-        // {
-          notediscovery-template-placement = tools.notediscovery.placementCheck;
+        // {notediscovery-template-placement = tools.notediscovery.placementCheck;}
+        // optionalAttrs isLinux {
+          basic-memory-runtime-prototype = runCommand "basic-memory-runtime-prototype-check" {} ''
+            export HOME="$TMPDIR/home"
+            export BASIC_MEMORY_CONFIG_DIR="$TMPDIR/config"
+            export XDG_CONFIG_HOME="$TMPDIR/config"
+            mkdir -p "$HOME" "$BASIC_MEMORY_CONFIG_DIR"
+            ${basicMemoryRuntimePrototype}/bin/basic-memory --version > "$out"
+            grep -F "1.0.0" "$out"
+          '';
         }
-        // (
-          if pkgs.stdenv.isLinux
-          then {
-            basic-memory-runtime-prototype = pkgs.runCommand "basic-memory-runtime-prototype-check" {} ''
-              export HOME="$TMPDIR/home"
-              export BASIC_MEMORY_CONFIG_DIR="$TMPDIR/config"
-              export XDG_CONFIG_HOME="$TMPDIR/config"
-              mkdir -p "$HOME" "$BASIC_MEMORY_CONFIG_DIR"
-              ${basicMemoryRuntimePrototype}/bin/basic-memory --version > "$out"
-              grep -F "1.0.0" "$out"
-            '';
-          }
-          else {}
-        )
-        // (
-          if pkgs.stdenv.hostPlatform.system == "x86_64-linux"
-          then {
-            fastembed-offline-model-prototype =
-              pkgs.runCommand "fastembed-offline-model-prototype-check" {
-                nativeBuildInputs = [pkgs.bubblewrap pkgs.python3];
-              } ''
-                ${pkgs.python3}/bin/python3 ${./tests/fastembed-offline-model-probe.py} \
-                  --model-cache ${fastEmbedModelCachePrototype} \
-                  --runtime-python ${basicMemoryRuntimePrototype}/bin/python \
-                  --bubblewrap ${pkgs.bubblewrap}/bin/bwrap
-                touch "$out"
-              '';
-            basic-memory-offline-mcp-prototype = pkgs.runCommand "basic-memory-offline-mcp-prototype-check" {} ''
-              ${basicMemoryRuntimePrototype}/bin/python ${./tests/basic-memory-offline-mcp-probe.py} \
-                --runtime-python ${basicMemoryRuntimePrototype}/bin/python \
-                --bubblewrap ${pkgs.bubblewrap}/bin/bwrap \
-                --model-cache ${fastEmbedModelCachePrototype}
-              touch "$out"
-            '';
-            basic-memory-enumerated-closure-prototype = pkgs.runCommand "basic-memory-enumerated-closure-prototype-check" {} ''
-              ${basicMemoryRuntimePrototype}/bin/python ${./tests/basic-memory-enumerated-closure-probe.py} \
-                --runtime-python ${basicMemoryRuntimePrototype}/bin/python \
-                --bubblewrap ${pkgs.bubblewrap}/bin/bwrap \
+        // optionalAttrs isLinux {
+          fastembed-offline-model-prototype =
+            runCommand "fastembed-offline-model-prototype-check" {
+              nativeBuildInputs = with pkgs; [bubblewrap python3];
+            } ''
+              ${bins.python3} ${./tests/fastembed-offline-model-probe.py} \
                 --model-cache ${fastEmbedModelCachePrototype} \
-                --closure-paths ${publicBroker.runtimeClosure}/store-paths \
-                --required-root ${basicMemoryRuntimePrototype} \
-                --required-root ${fastEmbedModelCachePrototype} \
-                --required-root ${pkgs.bubblewrap}
+                --runtime-python ${bins.python} \
+                --bubblewrap ${bins.bubblewrap}
               touch "$out"
             '';
-          }
-          else {}
-        );
+          basic-memory-offline-mcp-prototype = runCommand "basic-memory-offline-mcp-prototype-check" {} ''
+            ${bins.python} ${./tests/basic-memory-offline-mcp-probe.py} \
+              --runtime-python ${bins.python} \
+              --bubblewrap ${bins.bubblewrap} \
+              --model-cache ${fastEmbedModelCachePrototype}
+            touch "$out"
+          '';
+          basic-memory-enumerated-closure-prototype = runCommand "basic-memory-enumerated-closure-prototype-check" {} ''
+            ${bins.python} ${./tests/basic-memory-enumerated-closure-probe.py} \
+              --runtime-python ${basicMemoryRuntimePrototype}/bin/python \
+              --bubblewrap ${bins.bubblewrap} \
+              --model-cache ${fastEmbedModelCachePrototype} \
+              --closure-paths ${publicBroker.runtimeClosure}/store-paths \
+              --required-root ${basicMemoryRuntimePrototype} \
+              --required-root ${fastEmbedModelCachePrototype} \
+              --required-root ${pkgs.bubblewrap}
+            touch "$out"
+          '';
+        };
       apps = {
         notediscovery = tools.notediscovery.app;
       };
