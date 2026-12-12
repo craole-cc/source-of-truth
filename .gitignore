@@ -35,4 +35,5 @@ credentials.json
 
 /target/
 /.cache/
+/.local/
 /*cache/
