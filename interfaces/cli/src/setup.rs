@@ -20,7 +20,11 @@ pub async fn setup_command(config: Option<&Path>, seed: Option<bool>) -> Report<
   setup_interactive(config, selected_path, seed).await
 }
 
-async fn setup_interactive(config: Option<&Path>, selected_path: Option<PathBuf>, seed_flag: Option<bool>) -> Report<()> {
+async fn setup_interactive(
+  config: Option<&Path>,
+  selected_path: Option<PathBuf>,
+  seed_flag: Option<bool>,
+) -> Report<()> {
   require_terminal_interactive(stdin().is_terminal(), stdout().is_terminal())?;
 
   println!("Set up a Source of Truth vault.");
@@ -101,7 +105,10 @@ async fn setup_interactive(config: Option<&Path>, selected_path: Option<PathBuf>
     seed
   } else {
     let default = vault_seed_default(config)?.unwrap_or(built_in_default);
-    let answer = prompt("Seed with common starter rules and skills?", Some(if default { "Y/n" } else { "y/N" }))?;
+    let answer = prompt(
+      "Seed with common starter rules and skills?",
+      Some(if default { "Y/n" } else { "y/N" }),
+    )?;
     match answer.to_ascii_lowercase().as_str() {
       "y" | "yes" => true,
       "n" | "no" => false,
@@ -159,7 +166,12 @@ fn adoption_preview_message(preview: &VaultAdoptionPreview) -> String {
   )
 }
 
-fn save_vault_config_with_retry(config: Option<&Path>, name: &str, outcome: &VaultSetupOutcome, seed: bool) -> Report<PathBuf> {
+fn save_vault_config_with_retry(
+  config: Option<&Path>,
+  name: &str,
+  outcome: &VaultSetupOutcome,
+  seed: bool,
+) -> Report<PathBuf> {
   let mut config_file = config.map(Path::to_path_buf);
   loop {
     match save_vault_config_with_seed(config_file.as_deref(), name, &outcome.path, Some(seed)) {

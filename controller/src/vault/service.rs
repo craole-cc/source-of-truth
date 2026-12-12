@@ -88,7 +88,19 @@ struct Prepared {
   session: McpSession,
 }
 
-fn setup_paths(root: &Path) -> StdResult<(PathBuf, PathBuf, PathBuf, Arc<File>), String> {
+fn validate_state_path(state_dir: &Path, root: &Path, vault: &VaultLocation) -> StdResult<(), String> {
+  if root.starts_with(state_dir)
+    || state_dir.starts_with(root.join(".git"))
+    || state_dir.starts_with(&vault.dir)
+    || vault.dir.starts_with(state_dir)
+    || (vault.git != root && (state_dir.starts_with(&vault.git) || vault.git.starts_with(state_dir)))
+  {
+    return Err("vault state directory must be separate from the working vault and repository metadata".into());
+  }
+  Ok(())
+}
+
+fn setup_paths(root: &Path, vault: &VaultLocation) -> StdResult<(PathBuf, PathBuf, PathBuf, Arc<File>), String> {
   let root = root
     .canonicalize()
     .map_err(|error| format!("could not resolve repository root: {error}"))?;
@@ -102,9 +114,7 @@ fn setup_paths(root: &Path) -> StdResult<(PathBuf, PathBuf, PathBuf, Arc<File>),
     return Err("vault state directory must not be a symlink".into());
   }
   let state_dir = canonicalize_candidate(&state_dir)?;
-  if state_dir.starts_with(&root) || root.starts_with(&state_dir) {
-    return Err("vault state directory must be separate from the repository".into());
-  }
+  validate_state_path(&state_dir, &root, vault)?;
   fs::create_dir_all(&state_dir).map_err(|error| format!("could not create vault state directory: {error}"))?;
   if fs::symlink_metadata(&state_dir)
     .map_err(|error| format!("could not inspect vault state directory: {error}"))?
@@ -116,9 +126,7 @@ fn setup_paths(root: &Path) -> StdResult<(PathBuf, PathBuf, PathBuf, Arc<File>),
   let state_dir = state_dir
     .canonicalize()
     .map_err(|error| format!("could not resolve vault state directory: {error}"))?;
-  if state_dir.starts_with(&root) || root.starts_with(&state_dir) {
-    return Err("vault state directory must be separate from the repository".into());
-  }
+  validate_state_path(&state_dir, &root, vault)?;
   check_state_owner(&state_dir, &root)?;
   set_private_permissions(&state_dir)?;
   let state_lock = Arc::new(acquire_state_lock(&state_dir)?);
@@ -138,16 +146,18 @@ impl VaultService {
   /// Construct the service without waiting for setup. The first status query
   /// starts preparation, so unrelated pages do not trigger model downloads.
   pub fn with_config(root: PathBuf, config: Option<&Path>) -> Self {
-    let (root, state_dir, helper, state_lock, mut startup_error) = match setup_paths(&root) {
+    let vault_result = VaultLocation::resolve(&root, config);
+    let vault = vault_result
+      .as_ref()
+      .cloned()
+      .unwrap_or_else(|_| VaultLocation::fallback(&root));
+    let (root, state_dir, helper, state_lock, startup_error) = match vault_result
+      .as_ref()
+      .map_err(Clone::clone)
+      .and_then(|_| setup_paths(&root, &vault))
+    {
       Ok((root, state_dir, helper, lock)) => (root, state_dir, helper, Some(lock), None),
       Err(error) => (root, PathBuf::new(), PathBuf::new(), None, Some(error)),
-    };
-    let vault = match VaultLocation::resolve(&root, config) {
-      Ok(vault) => vault,
-      Err(error) => {
-        startup_error.get_or_insert(error);
-        VaultLocation::fallback(&root)
-      }
     };
     let basic_memory = env::var_os("SOT_BASIC_MEMORY").unwrap_or_else(|| {
       if command_exists("basic-memory") {
@@ -861,6 +871,18 @@ async fn connect_snapshot(launcher: PathBuf) -> StdResult<McpSession, String> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn state_boundary_keeps_working_vault_separate() {
+    let root = Path::new("/tmp/sot-boundary-repository");
+    let vault = VaultLocation::fallback(root);
+    assert!(validate_state_path(&root.join(".local/state/sot/vault"), root, &vault).is_ok());
+    assert!(validate_state_path(&root.join("library/state"), root, &vault).is_err());
+    assert!(validate_state_path(&root.join("other"), root, &vault).is_ok());
+    assert!(validate_state_path(&root.join(".git/state"), root, &vault).is_err());
+    assert!(validate_state_path(root, root, &vault).is_err());
+    assert!(validate_state_path(Path::new("/tmp/sot-boundary-state"), root, &vault).is_ok());
+  }
 
   #[test]
   fn snapshot_install_publishes_pointer_and_session_together() {

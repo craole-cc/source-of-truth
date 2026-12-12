@@ -1,8 +1,9 @@
 //! Install the published public starter entries without replacing vault files.
 
-use crate::__internal::prelude::*;
-
-use super::starter_manifest::ENTRIES;
+use {
+  super::starter_manifest::ENTRIES,
+  crate::__internal::prelude::*,
+};
 
 /// Adds missing starter files. Existing files are never replaced.
 pub(super) fn install(root: &Path) -> StdResult<(usize, usize), String> {
@@ -188,12 +189,22 @@ mod tests {
     let mut ids = std::collections::HashSet::new();
     assert!(!ENTRIES.is_empty());
     for (path, content) in ENTRIES {
-      assert!(path.starts_with("public/") && path.ends_with(".md"), "invalid path: {path}");
+      assert!(
+        path.starts_with("public/") && path.ends_with(".md"),
+        "invalid path: {path}"
+      );
       assert!(paths.insert(*path), "duplicate path: {path}");
-      let header = content.strip_prefix("---\n").expect("front matter opens on the first line");
-      let (header, _) = header.split_once("\n---\n").expect("front matter has a closing delimiter");
+      let header = content
+        .strip_prefix("---\n")
+        .expect("front matter opens on the first line");
+      let (header, _) = header
+        .split_once("\n---\n")
+        .expect("front matter has a closing delimiter");
       let parsed: serde_yaml::Value = serde_yaml::from_str(header).expect("front matter must parse as YAML");
-      let id = parsed.get("id").and_then(serde_yaml::Value::as_str).expect("entry must have a string ID");
+      let id = parsed
+        .get("id")
+        .and_then(serde_yaml::Value::as_str)
+        .expect("entry must have a string ID");
       assert!(!id.is_empty(), "empty ID: {path}");
       assert!(ids.insert(id.to_owned()), "duplicate starter ID: {id}");
     }

@@ -1,21 +1,19 @@
 {
   basicMemorySource,
-  lix,
+  lib,
   pkgs,
   pyprojectBuildSystems,
   pyprojectNix,
   uv2nix,
 }: let
-  inherit (lix) composeManyExtensions;
+  inherit (lib) composeManyExtensions;
 
   workspace = uv2nix.lib.workspace.loadWorkspace {
     workspaceRoot = basicMemorySource;
   };
   python = pkgs.python313;
   pythonBase = pkgs.callPackage pyprojectNix.build.packages {inherit python;};
-  uvOverlay = workspace.mkPyprojectOverlay {
-    sourcePreference = "wheel";
-  };
+  uvOverlay = workspace.mkPyprojectOverlay {sourcePreference = "wheel";};
   buildFixups = final: previous: {
     basic-memory = previous.basic-memory.overrideAttrs (oldAttrs: {
       postPatch =

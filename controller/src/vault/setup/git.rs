@@ -388,7 +388,6 @@ pub(super) fn adopt_existing_repository(path: &Path, expected_digest: Option<[u8
   Ok(Some(backup))
 }
 
-
 /// Moves each top-level entry through quarantine into the backup.
 ///
 /// One entry at a time: fingerprint through opened handles, rename to a quarantine name,
@@ -437,24 +436,26 @@ fn quarantine_entries_into_backup(
     );
     if comparison.is_err() || moved != expected {
       let quarantined = backup.join(&quarantine_name);
-      return Err(match renameat_with(
-        backup_directory,
-        quarantine_name.as_str(),
-        root_directory,
-        &name,
-        RenameFlags::NOREPLACE,
-      ) {
-        Ok(()) => Error::InvalidVaultSetup(format!(
-          "{} changed during adoption; it was restored to its original location, entries not yet moved were left unchanged, and the backup at {} is intact",
-          entry.path().display(),
-          backup.display()
-        )),
-        Err(restore_error) => Error::InvalidVaultSetup(format!(
-          "{} changed during adoption and could not be restored ({restore_error}); it remains recoverable in the backup at {}, and entries not yet moved were left unchanged",
-          entry.path().display(),
-          quarantined.display()
-        )),
-      });
+      return Err(
+        match renameat_with(
+          backup_directory,
+          quarantine_name.as_str(),
+          root_directory,
+          &name,
+          RenameFlags::NOREPLACE,
+        ) {
+          Ok(()) => Error::InvalidVaultSetup(format!(
+            "{} changed during adoption; it was restored to its original location, entries not yet moved were left unchanged, and the backup at {} is intact",
+            entry.path().display(),
+            backup.display()
+          )),
+          Err(restore_error) => Error::InvalidVaultSetup(format!(
+            "{} changed during adoption and could not be restored ({restore_error}); it remains recoverable in the backup at {}, and entries not yet moved were left unchanged",
+            entry.path().display(),
+            quarantined.display()
+          )),
+        },
+      );
     }
     renameat_with(
       backup_directory,
@@ -754,14 +755,20 @@ fn fingerprint_tree_at(
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::empty(),
       )
-      .map_err(|error| Error::file("could not open directory during adoption fingerprint", relative, error.into()))?,
+      .map_err(|error| {
+        Error::file(
+          "could not open directory during adoption fingerprint",
+          relative,
+          error.into(),
+        )
+      })?,
     );
     let mut children = Vec::new();
     for child in read_dir(directory_handle_path(&directory, Path::new("")))
       .map_err(|error| Error::file("could not list directory during adoption fingerprint", relative, error))?
     {
-      let child = child
-        .map_err(|error| Error::file("could not list directory during adoption fingerprint", relative, error))?;
+      let child =
+        child.map_err(|error| Error::file("could not list directory during adoption fingerprint", relative, error))?;
       children.push(child.file_name());
     }
     children.sort();
@@ -1535,8 +1542,7 @@ mod tests {
     assert_eq!(expected.len(), 3);
 
     remove_dir_all(vault.join("tree/sub")).expect("subdirectory should be removed");
-    std::os::unix::fs::symlink("../../outside", vault.join("tree/sub"))
-      .expect("replacement symlink should be created");
+    std::os::unix::fs::symlink("../../outside", vault.join("tree/sub")).expect("replacement symlink should be created");
     assert!(expected != fingerprint("tree"));
   }
 

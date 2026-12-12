@@ -206,7 +206,11 @@ pub trait VaultSearch: Send + Sync {
     Box::pin(async { Err("Vault setup is unavailable.".into()) })
   }
   /// Set up a vault with an explicit starter-set choice or the configured default.
-  fn setup_with_seed(&self, request: VaultSetupRequest, _seed: Option<bool>) -> VaultFuture<'_, Result<VaultSetupOutcome, String>> {
+  fn setup_with_seed(
+    &self,
+    request: VaultSetupRequest,
+    _seed: Option<bool>,
+  ) -> VaultFuture<'_, Result<VaultSetupOutcome, String>> {
     self.setup(request)
   }
   /// Inventories the existing repository at `path` for adoption preview, changing nothing.

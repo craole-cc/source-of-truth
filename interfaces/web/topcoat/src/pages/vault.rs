@@ -257,9 +257,13 @@ fn setup_layout<'a>(message: Option<&'a str>, cx: &'a Cx) -> impl View + 'a {
                             "Create a private GitLab repository"
                         </option>
                     </select>
-                    <label for="vault-seed">"Seed with common starter rules and skills?"</label>
+                    <label for="vault-seed">
+                        "Seed with common starter rules and skills?"
+                    </label>
                     <select id="vault-seed" name="seed">
-                        <option value="auto">"Use saved default (yes for new vaults, no for clones)"</option>
+                        <option value="auto">
+                            "Use saved default (yes for new vaults, no for clones)"
+                        </option>
                         <option value="yes">"Yes"</option>
                         <option value="no">"No"</option>
                     </select>
@@ -283,7 +287,12 @@ fn setup_layout<'a>(message: Option<&'a str>, cx: &'a Cx) -> impl View + 'a {
                     <p class="vault-connect-state">
                         "New GitHub and GitLab repositories are private. Remote creation uses GITHUB_TOKEN or GITLAB_TOKEN from the server environment and does not push your local vault content."
                     </p>
-                    <button class="vault-button" type="submit" name="action" value="preview">
+                    <button
+                        class="vault-button"
+                        type="submit"
+                        name="action"
+                        value="preview"
+                    >
                         "Preview adoption"
                     </button>
                     <button class="vault-button" type="submit">"Set up vault"</button>
@@ -364,17 +373,21 @@ fn adoption_preview_layout<'a>(
                     <input type="hidden" name="source" value="existing">
                     <input type="hidden" name="adopt-confirm" value="yes">
                     <input type="hidden" name="action" value="confirm">
-                    <label for="adopt-seed">"Seed with common starter rules and skills?"</label>
+                    <label for="adopt-seed">
+                        "Seed with common starter rules and skills?"
+                    </label>
                     <select id="adopt-seed" name="seed">
-                        <option value="auto">"Use saved default (yes when empty)"</option>
+                        <option value="auto">
+                            "Use saved default (yes when empty)"
+                        </option>
                         <option value="yes">"Yes"</option>
                         <option value="no">"No"</option>
                     </select>
-                    <button class="vault-button" type="submit">"Confirm adoption"</button>
+                    <button class="vault-button" type="submit">
+                        "Confirm adoption"
+                    </button>
                 </form>
-                <p class="vault-connect-state">
-                    <a href=(action_route)>"Back"</a>
-                </p>
+                <p class="vault-connect-state"><a href=(action_route)>"Back"</a></p>
             </main>
         </div>
     },
@@ -480,7 +493,12 @@ fn adopt_layout<'a>(message: Option<&'a str>, cx: &'a Cx) -> impl View + 'a {
                         autocomplete="off"
                         placeholder="/home/you/existing-repository"
                     >
-                    <button class="vault-button" type="submit" name="action" value="preview">
+                    <button
+                        class="vault-button"
+                        type="submit"
+                        name="action"
+                        value="preview"
+                    >
                         "Preview adoption"
                     </button>
                 </form>
@@ -506,14 +524,23 @@ async fn setup_response(outcome: VaultSetupOutcome) -> Response {
   let context = Cx::default();
   let cx = &context;
   let message = format!("Starter entries: {added} added, {skipped} skipped.");
-  let document = layout(cx, "Vault ready", None, ROUTE_STYLESHEET, "vault-page", view! {
-    <main class="vault-main vault-entry">
-      <h1>"Vault ready"</h1>
-      <p>(message)</p>
-      <p>"Vault validation has not run: the available validator requires Python."</p>
-      <a href=(ROUTE)>"Open your vault"</a>
-    </main>
-  });
+  let document = layout(
+    cx,
+    "Vault ready",
+    None,
+    ROUTE_STYLESHEET,
+    "vault-page",
+    view! {
+        <main class="vault-main vault-entry">
+            <h1>"Vault ready"</h1>
+            <p>(message)</p>
+            <p>
+                "Vault validation has not run: the available validator requires Python."
+            </p>
+            <a href=(ROUTE)>"Open your vault"</a>
+        </main>
+    },
+  );
   render_document(document, cx, "vault setup result").await
 }
 
@@ -525,13 +552,20 @@ async fn seed_starter(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Resp
     Ok(message) => ("Starter entries installed", message),
     Err(error) => ("Could not install starter entries", error),
   };
-  let document = layout(cx, title, None, ROUTE_STYLESHEET, "vault-page", view! {
-    <main class="vault-main vault-entry">
-      <h1>(title)</h1>
-      <p>(message)</p>
-      <a href=(ROUTE)>"Back to your vault"</a>
-    </main>
-  });
+  let document = layout(
+    cx,
+    title,
+    None,
+    ROUTE_STYLESHEET,
+    "vault-page",
+    view! {
+        <main class="vault-main vault-entry">
+            <h1>(title)</h1>
+            <p>(message)</p>
+            <a href=(ROUTE)>"Back to your vault"</a>
+        </main>
+    },
+  );
   render_document(document, cx, "starter entries").await
 }
 
@@ -602,8 +636,12 @@ async fn render_search(
                     </button>
                 </form>
                 <form method="post" action="/vault/starter">
-                    <p>"Add the public starter rules and skills. Existing files are kept; nothing is committed or pushed."</p>
-                    <button class="vault-button" type="submit">"Add starter rules and skills"</button>
+                    <p>
+                        "Add the public starter rules and skills. Existing files are kept; nothing is committed or pushed."
+                    </p>
+                    <button class="vault-button" type="submit">
+                        "Add starter rules and skills"
+                    </button>
                 </form>
                 <div id="vault-index-status" data-status-url=(STATUS_ROUTE)>
                     (index_controls(&status, cx))
@@ -1722,7 +1760,10 @@ mod tests {
 
   #[tokio::test]
   async fn starter_action_reports_the_result() {
-    let vault = Arc::new(MockVault::new(VaultSetupStatus::Configured { path: PathBuf::from("/vault"), remote_url: None }));
+    let vault = Arc::new(MockVault::new(VaultSetupStatus::Configured {
+      path: PathBuf::from("/vault"),
+      remote_url: None,
+    }));
     let response = request(app(vault), "POST", "/vault/starter", "").await;
     assert_eq!(response.status(), StatusCode::OK);
     let html = body_text(response).await;

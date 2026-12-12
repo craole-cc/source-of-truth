@@ -4,19 +4,40 @@ use {
 };
 
 pub(super) fn configured_state_dir(root: &Path) -> StdResult<PathBuf, String> {
-  if let Some(path) = env::var_os("SOT_VAULT_STATE_DIR") {
+  select_state_dir(
+    root,
+    env::var_os("SOT_VAULT_STATE_DIR"),
+    env::var_os("XDG_STATE_HOME"),
+    env::var_os("HOME"),
+  )
+}
+
+fn select_state_dir(
+  root: &Path,
+  explicit: Option<OsString>,
+  xdg: Option<OsString>,
+  home: Option<OsString>,
+) -> StdResult<PathBuf, String> {
+  if let Some(path) = explicit {
     return Ok(PathBuf::from(path));
   }
   let mut hasher = DefaultHasher::new();
   root.hash(&mut hasher);
   let identity = format!("{:016x}", hasher.finish());
-  if let Some(path) = env::var_os("XDG_STATE_HOME").map(PathBuf::from)
+  if let Some(path) = xdg.map(PathBuf::from)
     && path.is_absolute()
   {
     return Ok(path.join("sot/vault").join(identity));
   }
-  let home = env::var_os("HOME").ok_or_else(|| "HOME is not set".to_owned())?;
-  Ok(PathBuf::from(home).join(".local/state/sot/vault").join(identity))
+  if let Some(home) = home {
+    let legacy = PathBuf::from(home).join(".local/state/sot/vault").join(&identity);
+    match fs::symlink_metadata(&legacy) {
+      Ok(_) => return Ok(legacy),
+      Err(error) if error.kind() == ErrorKind::NotFound => (),
+      Err(error) => return Err(format!("could not inspect existing vault state: {error}")),
+    }
+  }
+  Ok(root.join(".local/state/sot/vault"))
 }
 
 pub(super) fn canonicalize_candidate(path: &Path) -> StdResult<PathBuf, String> {
@@ -238,4 +259,49 @@ pub(super) fn validate_vault_path(path: &str) -> StdResult<(), String> {
     return Err("entry path must identify a Markdown file".into());
   }
   Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn state_defaults_and_overrides() {
+    let root = Path::new("/synthetic/repository");
+    assert_eq!(
+      select_state_dir(root, None, None, None).unwrap(),
+      root.join(".local/state/sot/vault")
+    );
+    assert_eq!(
+      select_state_dir(root, Some("/explicit".into()), Some("/xdg".into()), None).unwrap(),
+      PathBuf::from("/explicit")
+    );
+    assert!(
+      select_state_dir(root, None, Some("/xdg".into()), None)
+        .unwrap()
+        .starts_with("/xdg/sot/vault")
+    );
+    assert_eq!(
+      select_state_dir(root, None, Some("relative".into()), None).unwrap(),
+      root.join(".local/state/sot/vault")
+    );
+  }
+
+  #[test]
+  fn existing_legacy_state_is_reused() {
+    let home = env::temp_dir().join(format!("sot-state-choice-{}", std::process::id()));
+    fs::create_dir(&home).expect("create isolated home");
+    let root = home.join("repository");
+    let mut hasher = DefaultHasher::new();
+    root.hash(&mut hasher);
+    let legacy = home
+      .join(".local/state/sot/vault")
+      .join(format!("{:016x}", hasher.finish()));
+    fs::create_dir_all(&legacy).expect("create legacy state");
+    assert_eq!(
+      select_state_dir(&root, None, None, Some(home.clone().into_os_string())).unwrap(),
+      legacy
+    );
+    fs::remove_dir_all(home).expect("remove isolated home");
+  }
 }

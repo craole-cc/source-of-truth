@@ -30,12 +30,12 @@ mod public_session_prepare_e2e;
 mod public_session_transport;
 mod rules;
 mod seed;
-mod starter_manifest;
 mod service;
 pub mod setup;
 mod setup_service;
 mod skills;
 mod snapshot;
+mod starter_manifest;
 mod working;
 
 /// Install the embedded starter set without replacing existing entries.

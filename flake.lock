@@ -17,6 +17,66 @@
         "type": "github"
       }
     },
+    "fastembed-config": {
+      "flake": false,
+      "locked": {
+        "narHash": "sha256-aQFXyj+VoIoPLwFm/0p7g/2f/bTQ73+czys5L8Jyrpk=",
+        "type": "file",
+        "url": "https://huggingface.co/qdrant/bge-small-en-v1.5-onnx-q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/config.json"
+      },
+      "original": {
+        "type": "file",
+        "url": "https://huggingface.co/qdrant/bge-small-en-v1.5-onnx-q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/config.json"
+      }
+    },
+    "fastembed-model": {
+      "flake": false,
+      "locked": {
+        "narHash": "sha256-ezZaH94kmFrOO1m2ohBPrOiVWLZnhaTpTJ0bkouXO+E=",
+        "type": "file",
+        "url": "https://huggingface.co/qdrant/bge-small-en-v1.5-onnx-q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/model_optimized.onnx"
+      },
+      "original": {
+        "type": "file",
+        "url": "https://huggingface.co/qdrant/bge-small-en-v1.5-onnx-q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/model_optimized.onnx"
+      }
+    },
+    "fastembed-special-tokens": {
+      "flake": false,
+      "locked": {
+        "narHash": "sha256-vJyJHSrsDHfC0x/JM87f2Va73mpBPjg7n/qiPFh2Hu0=",
+        "type": "file",
+        "url": "https://huggingface.co/qdrant/bge-small-en-v1.5-onnx-q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/special_tokens_map.json"
+      },
+      "original": {
+        "type": "file",
+        "url": "https://huggingface.co/qdrant/bge-small-en-v1.5-onnx-q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/special_tokens_map.json"
+      }
+    },
+    "fastembed-tokenizer": {
+      "flake": false,
+      "locked": {
+        "narHash": "sha256-3Ys2611hdMSgTmt3g51ehBWXIrCaBjmzUv9aQlfZOXI=",
+        "type": "file",
+        "url": "https://huggingface.co/qdrant/bge-small-en-v1.5-onnx-q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/tokenizer.json"
+      },
+      "original": {
+        "type": "file",
+        "url": "https://huggingface.co/qdrant/bge-small-en-v1.5-onnx-q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/tokenizer.json"
+      }
+    },
+    "fastembed-tokenizer-config": {
+      "flake": false,
+      "locked": {
+        "narHash": "sha256-BIBk8tYPKgzkPT7UEcCjsyLp5wGhBGUiLZ34zD4N4js=",
+        "type": "file",
+        "url": "https://huggingface.co/qdrant/bge-small-en-v1.5-onnx-q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/tokenizer_config.json"
+      },
+      "original": {
+        "type": "file",
+        "url": "https://huggingface.co/qdrant/bge-small-en-v1.5-onnx-q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/tokenizer_config.json"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1786384358,
@@ -101,6 +161,11 @@
     "root": {
       "inputs": {
         "basic-memory": "basic-memory",
+        "fastembed-config": "fastembed-config",
+        "fastembed-model": "fastembed-model",
+        "fastembed-special-tokens": "fastembed-special-tokens",
+        "fastembed-tokenizer": "fastembed-tokenizer",
+        "fastembed-tokenizer-config": "fastembed-tokenizer-config",
         "nixpkgs": "nixpkgs",
         "notediscovery": "notediscovery",
         "pyproject-build-systems": "pyproject-build-systems",

@@ -100,7 +100,11 @@ impl VaultSearch for SetupService {
     self.setup_with_seed(request, None)
   }
 
-  fn setup_with_seed(&self, request: WebVaultSetupRequest, seed_choice: Option<bool>) -> VaultFuture<'_, StdResult<WebVaultSetupOutcome, String>> {
+  fn setup_with_seed(
+    &self,
+    request: WebVaultSetupRequest,
+    seed_choice: Option<bool>,
+  ) -> VaultFuture<'_, StdResult<WebVaultSetupOutcome, String>> {
     Box::pin(async move {
       let _guard = self.setup_lock.lock().await;
       // Adopting an existing repository is also available from a configured vault: it is the
@@ -108,8 +112,12 @@ impl VaultSearch for SetupService {
       // config-name check below and the core confirmation gate.
       let adopting = matches!(request.source, WebVaultSetupSource::ExistingRepository { .. });
       let built_in_default = if adopting {
-        self.pending_adoption_preview.lock().map_err(|_| "vault setup lock poisoned")?
-          .as_ref().is_some_and(|(preview, _)| preview.top_level_entries.is_empty())
+        self
+          .pending_adoption_preview
+          .lock()
+          .map_err(|_| "vault setup lock poisoned")?
+          .as_ref()
+          .is_some_and(|(preview, _)| preview.top_level_entries.is_empty())
       } else {
         !matches!(request.source, WebVaultSetupSource::Clone { .. })
       };

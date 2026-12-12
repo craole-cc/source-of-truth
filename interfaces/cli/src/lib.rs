@@ -56,7 +56,9 @@ enum Command {
   Run,
   Stop,
   Restart,
-  Setup { seed: Option<bool> },
+  Setup {
+    seed: Option<bool>,
+  },
   Seed,
   MaterializeSkill {
     name: String,
@@ -127,7 +129,9 @@ fn parse(arguments: impl IntoIterator<Item = String>) -> Report<(Command, Option
         Some("--no-seed") => Some(false),
         _ => return Err(miette!("usage: --setup [--seed | --no-seed]")),
       };
-      if arguments.next().is_some() { return Err(miette!("usage: --setup [--seed | --no-seed]")); }
+      if arguments.next().is_some() {
+        return Err(miette!("usage: --setup [--seed | --no-seed]"));
+      }
       Ok(Command::Setup { seed })
     }
     Some("--seed") if arguments.next().is_none() => Ok(Command::Seed),

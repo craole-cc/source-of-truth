@@ -73,7 +73,7 @@ git_vault() {
 
 usage() {
   printf 'Usage: %s [--public-only [--public-manifest]] [--config FILE | --vault-root PATH] EXISTING_PARENT BASIC_MEMORY_COMMAND [MODEL_CACHE_SEED_DIR]\n' "$0" >&2
-  printf '  EXISTING_PARENT must be outside the source-of-truth checkout.\n' >&2
+  printf '  EXISTING_PARENT must be separate from the working vault and repository metadata.\n' >&2
   printf '  Vault selection follows the app: SOT_VAULT_ROOT, then the selected config (SOT_CONFIG,\n' >&2
   printf '  SOT_CONFIG_HOME, or the platform config), then <repo>/library. --config and --vault-root\n' >&2
   printf '  select explicitly. The vault must be inside a git repository; a vault nested in a larger\n' >&2
@@ -144,8 +144,22 @@ vault_rel=${vault_rel#/}
 vault_hide=${repo}
 case "${vault_git}" in "${repo}" | "${repo}"/*) ;; *) vault_hide=${vault_git} ;; esac
 case "${parent}/" in
-"${repo}/" | "${repo}/"*)
-  printf 'Error: choose a parent outside the repository: %s\n' "${parent}" >&2
+"${repo}/.git/"*)
+  printf 'Error: parent must be outside repository metadata: %s\n' "${parent}" >&2
+  exit 2
+  ;;
+*) ;;
+esac
+case "${parent}/" in
+"${vault_root}/"*)
+  printf 'Error: parent must be outside the working vault.\n' >&2
+  exit 2
+  ;;
+*) ;;
+esac
+case "${vault_root}/" in
+"${parent}/"*)
+  printf 'Error: parent must not contain the working vault.\n' >&2
   exit 2
   ;;
 *) ;;
@@ -176,13 +190,20 @@ if [ "${vault_git}" != "${repo}" ]; then
   fi
 fi
 case "${cache_seed}/" in
-"${repo}/" | "${repo}/"*)
-  printf 'Error: model cache seed must be outside the repository: %s\n' "${cache_seed}" >&2
+"${repo}/.git/"*)
+  printf 'Error: model cache seed must be outside repository metadata: %s\n' "${cache_seed}" >&2
   exit 2
   ;;
 *) ;;
 esac
 if [ -n "${cache_seed}" ]; then
+  case "${cache_seed}/" in
+  "${vault_root}/"*)
+    printf 'Error: model cache seed must be outside the working vault.\n' >&2
+    exit 2
+    ;;
+  *) ;;
+  esac
   for path in "${repo}" "${parent}"; do
     case "${path}/" in
     "${cache_seed}/"*)
@@ -436,12 +457,13 @@ find "${run_root}/source" -type d -exec chmod 0555 {} \;
 prepare_basic_memory() {
   phase=$1
   shift
+  exec 3<"${run_root}" 4<"${run_root}/source"
   "${bwrap}" \
     --ro-bind / / \
     --tmpfs "${repo}" \
     --tmpfs "${vault_hide}" \
-    --bind "${run_root}" "${run_root}" \
-    --ro-bind "${run_root}/source" "${run_root}/source" \
+    --bind-fd 3 "${run_root}" \
+    --ro-bind-fd 4 "${run_root}/source" \
     --unshare-pid \
     --die-with-parent \
     --new-session \
@@ -488,18 +510,19 @@ find "${mirror}" -type f -exec chmod 0444 {} \;
 find "${mirror}" -type d -exec chmod 0555 {} \;
 
 # Stage 2 creates an independent serving DB and indexes the frozen mirror.
-# The repository is hidden inside the sandbox; only external state paths are
+# The repository is hidden inside the sandbox; only selected state paths are
 # writable, and the snapshot is mounted read-only even if chmod is bypassed.
+exec 3<"${mirror_library}" 4<"${serve_home}" 5<"${serve_config}" 6<"${run_root}/serve-cache" 7<"${model_cache}" 8<"${run_root}/tmp"
 "${bwrap}" \
   --ro-bind / / \
   --tmpfs "${repo}" \
   --tmpfs "${vault_hide}" \
-  --ro-bind "${mirror_library}" "${mirror_library}" \
-  --bind "${serve_home}" "${serve_home}" \
-  --bind "${serve_config}" "${serve_config}" \
-  --bind "${run_root}/serve-cache" "${run_root}/serve-cache" \
-  --bind "${model_cache}" "${model_cache}" \
-  --bind "${run_root}/tmp" "${run_root}/tmp" \
+  --ro-bind-fd 3 "${mirror_library}" \
+  --bind-fd 4 "${serve_home}" \
+  --bind-fd 5 "${serve_config}" \
+  --bind-fd 6 "${run_root}/serve-cache" \
+  --bind-fd 7 "${model_cache}" \
+  --bind-fd 8 "${run_root}/tmp" \
   --unshare-pid \
   --die-with-parent \
   --new-session \
@@ -526,16 +549,17 @@ launcher=${run_root}/serve-mcp.sh
 cat >"${launcher}" <<EOF
 #!/bin/sh
 set -eu
+exec 3<'${mirror_library}' 4<'${serve_home}' 5<'${serve_config}' 6<'${run_root}/serve-cache' 7<'${model_cache}' 8<'${run_root}/tmp'
 exec '${bwrap}' \\
     --ro-bind / / \\
     --tmpfs '${repo}' \\
     --tmpfs '${vault_hide}' \\
-    --ro-bind '${mirror_library}' '${mirror_library}' \\
-    --bind '${serve_home}' '${serve_home}' \\
-    --bind '${serve_config}' '${serve_config}' \\
-    --bind '${run_root}/serve-cache' '${run_root}/serve-cache' \\
-    --bind '${model_cache}' '${model_cache}' \\
-    --bind '${run_root}/tmp' '${run_root}/tmp' \\
+    --ro-bind-fd 3 '${mirror_library}' \\
+    --bind-fd 4 '${serve_home}' \\
+    --bind-fd 5 '${serve_config}' \\
+    --bind-fd 6 '${run_root}/serve-cache' \\
+    --bind-fd 7 '${model_cache}' \\
+    --bind-fd 8 '${run_root}/tmp' \\
     --unshare-pid \\
     --die-with-parent \\
     --new-session \\

@@ -82,7 +82,7 @@ cat >"${fake_bin}/bwrap" <<'EOF_BWRAP'
 set -eu
 while [ "$#" -gt 0 ]; do
   case $1 in
-  --ro-bind | --bind)
+  --ro-bind | --bind | --ro-bind-fd | --bind-fd)
     printf '%s %s %s\n' "$1" "$2" "$3" >>"${FAKE_BWRAP_LOG}"
     shift 3
     ;;

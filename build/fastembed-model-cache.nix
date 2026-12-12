@@ -1,28 +1,24 @@
 {
-  lix,
+  lib,
   pkgs,
+  inputs,
 }: let
-  modelRepository = "qdrant/bge-small-en-v1.5-onnx-q";
-  modelRevision = "aa8f8b060edb00e03bfdd08813a2949946c8ba55";
+  inherit (lib.generators) toJSON;
+  inherit (lib.strings) concatStringsSep;
+  inherit (lib.attrsets) mapAttrsToList;
+
   cacheRepository = "models--qdrant--bge-small-en-v1.5-onnx-q";
-
-  fetchModelFile = filename: hash:
-    pkgs.fetchurl {
-      name = filename;
-      url = "https://huggingface.co/${modelRepository}/resolve/${modelRevision}/${filename}?download=true";
-      inherit hash;
-    };
-
-  modelFiles = {
-    "config.json" = fetchModelFile "config.json" "sha256-E1grzy7/yFt789P1Uy5oa8HJzoa7AJ0Q8Owzy+kimd0=";
-    "model_optimized.onnx" = fetchModelFile "model_optimized.onnx" "sha256-UfG9Ct3W6FnkLCyAIaXlRhOFu2dqZJ9LJpqkRUSfJDE=";
-    "special_tokens_map.json" = fetchModelFile "special_tokens_map.json" "sha256-XVtmLkIeqfrAdRdLsGiO4NlDFpmQC5BmKs1EsqNQUDo=";
-    "tokenizer.json" = fetchModelFile "tokenizer.json" "sha256-0kGmDV6PBMwbKz6e96SSGye/Um2fYFCrkPkmeh+eXGY=";
-    "tokenizer_config.json" = fetchModelFile "tokenizer_config.json" "sha256-CynHv8iJ5Ts22d0+aG3UMA9lJREOqpjHal2vzrICn1M=";
+  modelRevision = "aa8f8b060edb00e03bfdd08813a2949946c8ba55";
+  modelFiles = with inputs; {
+    "config.json" = fastembed-config;
+    "model_optimized.onnx" = fastembed-model;
+    "special_tokens_map.json" = fastembed-special-tokens;
+    "tokenizer.json" = fastembed-tokenizer;
+    "tokenizer_config.json" = fastembed-tokenizer-config;
   };
 
   treeCache = pkgs.writeText "fastembed-model-tree-cache.json" (
-    lix.generators.toJSON {} {
+    toJSON {} {
       format_version = 1;
       files = {
         ".gitattributes" = {
@@ -71,8 +67,8 @@ in
     repository="$out/${cacheRepository}"
     snapshot="$repository/snapshots/${modelRevision}"
     mkdir -p "$snapshot" "$repository/refs" "$repository/trees"
-    ${lix.strings.concatStringsSep "\n" (
-      lix.attrsets.mapAttrsToList
+    ${concatStringsSep "\n" (
+      mapAttrsToList
       (filename: source: ''
         ln -s ${source} "$snapshot/${filename}"
       '')

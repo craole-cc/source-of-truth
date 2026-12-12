@@ -148,17 +148,27 @@ pub fn vault_seed_default(config_file: Option<&Path>) -> Result<Option<bool>> {
   };
   let text = match read_to_string(&path) {
     Ok(text) => text,
-    Err(error) if error.kind() == ErrorKind::NotFound && config_file.is_none()
-      && var_os("SOT_CONFIG").is_none_or(|value| value.is_empty()) => return Ok(None),
+    Err(error)
+      if error.kind() == ErrorKind::NotFound
+        && config_file.is_none()
+        && var_os("SOT_CONFIG").is_none_or(|value| value.is_empty()) =>
+    {
+      return Ok(None);
+    }
     Err(error) => return Err(Error::file("could not read the vault config", &path, error)),
   };
-  let document = text.parse::<DocumentMut>().map_err(|error| Error::VaultSetupOperation {
-    operation: "parse vault config",
-    detail: error.to_string(),
-  })?;
+  let document = text
+    .parse::<DocumentMut>()
+    .map_err(|error| Error::VaultSetupOperation {
+      operation: "parse vault config",
+      detail: error.to_string(),
+    })?;
   match document.get("seed") {
     None => Ok(None),
-    Some(item) => item.as_bool().map(Some).ok_or_else(|| Error::InvalidVaultSetup("the seed config value must be a boolean".into())),
+    Some(item) => item
+      .as_bool()
+      .map(Some)
+      .ok_or_else(|| Error::InvalidVaultSetup("the seed config value must be a boolean".into())),
   }
 }
 

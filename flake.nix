@@ -27,6 +27,26 @@
       url = "github:basicmachines-co/basic-memory/c9bd187b83baba549d5cd16bacc180f8023d51c8";
       flake = false;
     };
+    fastembed-config = {
+      url = "file+https://huggingface.co/qdrant/bge-small-en-v1.5-onnx-q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/config.json";
+      flake = false;
+    };
+    fastembed-model = {
+      url = "file+https://huggingface.co/qdrant/bge-small-en-v1.5-onnx-q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/model_optimized.onnx";
+      flake = false;
+    };
+    fastembed-special-tokens = {
+      url = "file+https://huggingface.co/qdrant/bge-small-en-v1.5-onnx-q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/special_tokens_map.json";
+      flake = false;
+    };
+    fastembed-tokenizer = {
+      url = "file+https://huggingface.co/qdrant/bge-small-en-v1.5-onnx-q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/tokenizer.json";
+      flake = false;
+    };
+    fastembed-tokenizer-config = {
+      url = "file+https://huggingface.co/qdrant/bge-small-en-v1.5-onnx-q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/tokenizer_config.json";
+      flake = false;
+    };
     pyproject-nix = {
       url = "github:pyproject-nix/pyproject.nix/d43f0e74444c1f266c640fc49ce6ce6fb69d33c3";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -49,10 +69,11 @@
       pkgs = import inputs.nixpkgs {inherit system;};
       lib = import ./build/lib.nix {inherit pkgs;};
       inherit (lib.lists) forLinux;
-      python.contract = pkgs.python3.withPackages (pythonPackages: [
-        pythonPackages.ruamel-yaml
-        pythonPackages.tiktoken
-      ]);
+      python.contract = pkgs.python3.withPackages (pythonPackages:
+        with pythonPackages; [
+          ruamel-yaml
+          tiktoken
+        ]);
       ruleTokenizerData = pkgs.fetchurl {
         url = "https://openaipublic.blob.core.windows.net/encodings/o200k_base.tiktoken";
         hash = "sha256-RGqVOMtsNI41FhINfAiwn1fDZJXirP/+WaW/iwz7Gi0=";
@@ -87,16 +108,14 @@
       };
 
       basicMemoryRuntimePrototype = import ./build/basic-memory-runtime-prototype.nix {
-        lix = inputs.nixpkgs.lib;
-        inherit pkgs;
+        inherit pkgs lib;
         basicMemorySource = inputs.basic-memory;
         pyprojectNix = inputs.pyproject-nix;
         pyprojectBuildSystems = inputs.pyproject-build-systems;
         inherit (inputs) uv2nix;
       };
       fastEmbedModelCachePrototype = import ./build/fastembed-model-cache.nix {
-        lix = inputs.nixpkgs.lib;
-        inherit pkgs;
+        inherit pkgs lib inputs;
       };
       basicMemoryServingClosurePrototype = pkgs.closureInfo {
         rootPaths = [
@@ -130,7 +149,7 @@
             tools.treefmt.packages
             ++ (with pkgs; [curl fd git ripgrep uv watchexec])
             ++ [python.contract]
-            ++ forLinux (with pkgs; [bubblewrap procps util-linux xdg-utils]);
+            ++ forLinux ([basicMemoryRuntimePrototype] ++ (with pkgs; [bubblewrap procps util-linux xdg-utils]));
           shellHook = ''
             export TIKTOKEN_CACHE_DIR=${ruleTokenizerCache}
           '';

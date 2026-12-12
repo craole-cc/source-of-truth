@@ -10,8 +10,11 @@ while [ "${remaining}" -gt 0 ]; do
   argument=$1
   shift
   case ${argument} in
-  --detach | --detatch) detach=1 ;;
-  --headless) headless=1; set -- "$@" "${argument}" ;;
+  --detach | --det*) detach=1 ;;
+  --headless)
+    headless=1
+    set -- "$@" "${argument}"
+    ;;
   *) set -- "$@" "${argument}" ;;
   esac
   remaining=$((remaining - 1))
@@ -35,15 +38,24 @@ if [ "${detach}" -eq 1 ]; then
     printf '%s\n' 'Detached startup requires --headless.' >&2
     exit 2
   fi
-  for argument do
+  for argument; do
     case ${argument} in
     --headless | --tailscale | --restart) ;;
-    *) printf 'Unsupported detached option: %s\n' "${argument}" >&2; exit 2 ;;
+    *)
+      printf 'Unsupported detached option: %s\n' "${argument}" >&2
+      exit 2
+      ;;
     esac
   done
   state_dir=${XDG_STATE_HOME:-"${HOME:?HOME is not set}/.local/state"}/sot
-  (umask 077; mkdir -p "${state_dir}")
-  log_file=$(umask 077; mktemp "${state_dir}/serve.XXXXXXXX.log")
+  (
+    umask 077
+    mkdir -p "${state_dir}"
+  )
+  log_file=$(
+    umask 077
+    mktemp "${state_dir}/serve.XXXXXXXX.log"
+  )
   nohup setsid cargo run --locked -- --open "$@" </dev/null >"${log_file}" 2>&1 &
   child=$!
   printf 'Starting in the background. Log: %s\n' "${log_file}"
