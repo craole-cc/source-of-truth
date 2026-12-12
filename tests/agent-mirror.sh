@@ -236,6 +236,7 @@ write_entry "${vault}/public/untracked-public.md" SOT_UNTRACKED_PUBLIC
 git -C "${fixture}" status --porcelain --untracked-files=all >"${root}/status-before"
 
 export PATH="${fake_bin}:${PATH}"
+export SOT_BWRAP="${fake_bin}/bwrap"
 export FAKE_BWRAP_LOG="${root}/bwrap.log"
 export FAKE_CONFIG_LOG="${root}/config-paths"
 export FAKE_MIRROR_LOG="${root}/mirror-paths"

@@ -100,7 +100,8 @@ Vault layout: visibility first, then area. Rules are supported; skills are reser
 
 1. Clone this repository.
 2. Enter the development shell (see [Development](#development)).
-3. Run `.serve` and open the app. Vault Search prepares a snapshot of the committed vault in the background.
+3. Accept the development shell's prompt to start the app headlessly. Run `.serve` to open it in a browser. Vault Search
+   prepares a snapshot of the committed vault in the background.
 4. Use **Vault Search** to configure or set up the selected Git vault, then add or edit notes in its `public/` tree.
    Run `build/vault-commit.sh` from this checkout to validate and commit changed public notes in the selected vault.
 5. Connect agent tools using [Agent Access](documentation/agent-access.md).
@@ -211,9 +212,15 @@ redacted error output with the project maintainer. A successful trial establishe
 
 Install Nix with flakes enabled, then run `nix develop`. With direnv installed, run `direnv allow` to load the same
 shell and generate project shortcuts. Run `.help` (or `sot-help`) to see the project, toolchain, and available commands.
-Rust and its components are pinned in `Cargo.toml`; update that metadata and `flake.lock` together when changing the
-toolchain. Coding rules for contributors and agents are in [documentation/rules](documentation/rules/rust.md) and move
-into the vault in Phase 5.
+From the checkout root, shell entry checks for an existing app and otherwise offers to start it in the background,
+seeding its model cache from the pinned Nix package. Indexing can continue after the listeners start; check the startup
+log or open Vault Search for its status.
+Noninteractive shell entry starts it automatically. Set `SOT_DEV_SERVE=0` before entering the shell to skip startup. If
+startup fails, run `.serve` to diagnose the problem or finish vault setup. A selected vault and client connections are
+never changed automatically. On Linux, the shell uses the host Bubblewrap if the pinned copy cannot create a namespace
+and the host copy can; set `SOT_BWRAP` to select a Bubblewrap executable explicitly. Rust and its components are pinned
+in `Cargo.toml`; update that metadata and `flake.lock` together when changing the toolchain. Coding rules for
+contributors and agents are in [documentation/rules](documentation/rules/rust.md) and move into the vault in Phase 5.
 
 ### Checks and tests
 

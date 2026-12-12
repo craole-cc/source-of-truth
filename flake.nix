@@ -117,6 +117,10 @@
       fastEmbedModelCachePrototype = import ./build/fastembed-model-cache.nix {
         inherit pkgs lib inputs;
       };
+      model.seed = pkgs.runCommand "sot-fastembed-model-seed" {} ''
+        mkdir -p "$out"
+        cp -RL ${fastEmbedModelCachePrototype}/. "$out/"
+      '';
       publicBroker.runtimeClosure = pkgs.closureInfo {
         rootPaths = [
           basicMemoryRuntimePrototype
@@ -147,11 +151,51 @@
         core = pkgs.mkShell {
           packages =
             tools.treefmt.packages
-            ++ (with pkgs; [curl fd git ripgrep uv watchexec])
+            ++ (with pkgs; [curl fd git gum ripgrep uv watchexec])
             ++ [python.contract]
             ++ forLinux ([basicMemoryRuntimePrototype] ++ (with pkgs; [bubblewrap procps util-linux xdg-utils]));
           shellHook = ''
             export TIKTOKEN_CACHE_DIR=${ruleTokenizerCache}
+            case "''${SOT_MODEL_CACHE_SEED:-}" in
+              ""|${fastEmbedModelCachePrototype}) export SOT_MODEL_CACHE_SEED=${model.seed} ;;
+            esac
+            ${
+              lib.optionalString pkgs.stdenv.isLinux ''
+                if [ -z "''${SOT_BWRAP:-}" ] && [ -x /usr/bin/bwrap ] &&
+                   ! ${pkgs.bubblewrap}/bin/bwrap --ro-bind / / ${pkgs.coreutils}/bin/true >/dev/null 2>&1 &&
+                   /usr/bin/bwrap --ro-bind / / ${pkgs.coreutils}/bin/true >/dev/null 2>&1; then
+                  export SOT_BWRAP=/usr/bin/bwrap
+                fi
+              ''
+            }
+            if [ -f "$PWD/build/env.sh" ]; then
+              . "$PWD/build/env.sh"
+              if [ "''${SOT_DEV_INITIALIZED:-}" != "$PWD" ]; then
+                export SOT_DEV_INITIALIZED="$PWD"
+                if [ "''${SOT_DEV_SERVE:-1}" = 1 ]; then
+                  sot_lock="''${PRJ_CACHE:-$PWD/.cache}/run/app.lock"
+                  sot_running=0
+                  if [ -f "$sot_lock" ] && [ ! -L "$sot_lock" ]; then
+                    flock -n -E 42 "$sot_lock" true || {
+                      [ "$?" -ne 42 ] || sot_running=1
+                    }
+                  fi
+                  if [ "$sot_running" = 1 ]; then
+                    gum style 'Source of Truth is already running for this checkout.'
+                  elif [ ! -t 0 ] || gum confirm 'Start Source of Truth and prepare the selected vault?'; then
+                    gum style --bold 'Starting Source of Truth'
+                    if ! "$PRJ_SCRIPTS/web.sh" --headless --detach; then
+                      gum style --foreground 1 'Startup failed. Run .serve to inspect the error or complete vault setup.' >&2
+                    fi
+                  else
+                    gum style 'Startup skipped. Run .serve when you are ready.'
+                  fi
+                  unset sot_lock sot_running
+                fi
+              fi
+            else
+              printf '%s\n' 'Source of Truth startup skipped: enter nix develop from the checkout root.' >&2
+            fi
           '';
         };
         rust = tools.rust.shell;
