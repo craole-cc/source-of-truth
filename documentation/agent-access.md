@@ -55,16 +55,16 @@ frontmatter. If the file changed after you opened it, the editor keeps your subm
 ### Start at desktop sign-in
 
 On Linux with a per-user systemd manager, enable optional startup from **Connect an app** or run
-`.web --service enable`. This installs a user unit for this checkout and starts Vault Search quietly when the next
+`.serve --service enable`. This installs a user unit for this checkout and starts Vault Search quietly when the next
 desktop session begins. It uses the checkout's locked Nix development environment and does not open a browser. Use
-`.web --service status` to check the unit and `.web --service disable` to turn off future sign-in startup. Disabling
+`.serve --service status` to check the unit and `.serve --service disable` to turn off future sign-in startup. Disabling
 does not stop an app that is already running; it stops with the desktop session as usual. A unit is scoped to its
 checkout and starts only with `graphical-session.target`.
 
 The service status command can return JSON for app integration:
 
 ```sh
-.web --service status --json
+.serve --service status --json
 ```
 
 It reports `supported`, `installed`, `enabled`, `active`, and the generated systemd `unit` name. `enabled` indicates

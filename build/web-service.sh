@@ -64,6 +64,12 @@ status() {
     printf '{"supported":%s,"installed":%s,"enabled":%s,"active":%s,"unit":"%s"}\n' \
       "${_supported}" "${_installed}" "${_enabled}" "${_active}" "${_json_unit}"
   else
+    if _vault=$("${root}/build/toolchain.sh" vault-root "${root}"); then
+      printf 'Configured vault: %s\n' "${_vault}"
+      printf '%s\n' 'A running app may use an earlier selection until restarted.'
+    else
+      printf '%s\n' 'Configured vault: unavailable' >&2
+    fi
     if [ "${_supported}" = false ]; then
       printf '%s\n' 'User systemd manager is unavailable.'
     else
@@ -131,7 +137,7 @@ write_unit() {
 case ${1:-status} in
 --help | -h)
   printf '%s\n' \
-    'Usage: .web --service [enable [--tailscale] | disable | status [--json]]' \
+    'Usage: .serve --service [enable [--tailscale] | disable | status [--json]]' \
     'Enable quiet startup at desktop sign-in, disable it, or show its status.' \
     '--tailscale publishes the public app on the tailnet using its bound port.'
   ;;
@@ -166,6 +172,6 @@ disable)
   printf 'Disabled future desktop sign-in startup (%s). The current app keeps running.\n' "${unit}"
   ;;
 *)
-  fail 'usage: .web --service [enable | disable | status [--json]]'
+  fail 'usage: .serve --service [enable | disable | status [--json]]'
   ;;
 esac

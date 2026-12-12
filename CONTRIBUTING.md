@@ -78,8 +78,8 @@ generated from the scripts in `build/`.
 | `.check` | Run Rust tests, Clippy, formatting checks, and vault validation |
 | `.test` | Run shell regression suites; accepts `--rust`, `--all`, and `--watch` |
 | `.fmt` / `.lint` / `.fix` | Format the project, run Clippy plus Nix checks, or apply Clippy fixes |
-| `.run` / `.web` | Start or restart the unified web app; `.run --watch` watches source files |
-| `.web --stop` | Stop the running web app and its managed NoteDiscovery process |
+| `.run` / `.serve` | Start or restart the unified app; `.run --watch` watches source files |
+| `.serve --stop` | Stop the running app and its managed NoteDiscovery process |
 | `.status` | Show Git status; accepts `--fetch` and `--verbose` |
 | `build/validate-vault.sh` | Validate Markdown frontmatter against the schema |
 | `build/vault-commit.sh` | Validate, format, and commit public notes; `--dry-run` previews and `--include-moves` includes deletions or renames |

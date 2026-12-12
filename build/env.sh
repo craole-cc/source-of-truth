@@ -59,6 +59,7 @@ commands() {
     ;;
   --rows)
     printf '.help | %s-help\t%s\n' "${_prefix}" 'Show the full project environment summary'
+    printf '.serve | %s-serve\t%s\n' "${_prefix}" 'Start or restart the app and its services'
     for _file in "${PRJ_SCRIPTS}"/*.sh; do
       [ -f "${_file}" ] || continue
       _description=$(commands --description "${_file}")
@@ -102,6 +103,7 @@ commands() {
       _wrapper_name=${_wrapper##*/}
       case ${_wrapper_name} in
       .help | "${_prefix}-help") continue ;;
+      .serve | "${_prefix}-serve") _wrapper_name=web ;;
       .*) _wrapper_name=${_wrapper_name#.} ;;
       "${_prefix}"-*) _wrapper_name=${_wrapper_name#"${_prefix}"-} ;;
       *) continue ;;
@@ -118,6 +120,8 @@ commands() {
         fi
       fi
     done
+    commands --write "${PRJ_COMMANDS}/.serve" web || return 1
+    commands --write "${PRJ_COMMANDS}/${_prefix}-serve" web || return 1
     for _file in "${PRJ_SCRIPTS}"/*.sh; do
       [ -f "${_file}" ] || continue
       _description=$(commands --description "${_file}")

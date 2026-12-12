@@ -95,7 +95,7 @@ Vault layout: visibility first, then area. Rules are supported; skills are reser
 
 1. Clone this repository.
 2. Enter the development shell (see [Development](#development)).
-3. Run `.web` and open the app. Vault Search prepares a snapshot of the committed vault in the background.
+3. Run `.serve` and open the app. Vault Search prepares a snapshot of the committed vault in the background.
 4. Use **Vault Search** to configure or set up the selected Git vault, then add or edit notes in its `public/` tree.
    Run `build/vault-commit.sh` from this checkout to validate and commit changed public notes in the selected vault.
 5. Connect agent tools using [Agent Access](documentation/agent-access.md).
@@ -148,10 +148,11 @@ For the Rust item-placement check and its limits around binary `main` orchestrat
 
 | Command | What it does |
 |---------|--------------|
-| `.web` (or `sot-web`) | Start or restart the local app; opens a browser only on first use |
-| `.web --browser` | Deliberately open another tab |
-| `.web --headless` | Serve the public app without opening a browser |
-| `.web --stop` | Stop the app |
+| `.serve` (or `sot-serve`) | Start or restart the local app; opens a browser only on first use |
+| `.serve --browser` | Deliberately open another tab |
+| `.serve --headless` | Serve the public app without opening a browser |
+| `.serve --headless --detach` | Start in the background and print the log path |
+| `.serve --stop` | Stop the app |
 | `.watch`, `.dev` | Restart the app when source files change (`.watch --headless` for the public app) |
 | `.run` | Run the app (`--watch` enables watching) |
 
