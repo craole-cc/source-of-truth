@@ -96,8 +96,9 @@ The validator keeps enforcing that the top-level folder equals the entry's `visi
 - **`controller` crate:** web server, NoteDiscovery, and the read-only agent broker.
 - **`interfaces/cli`, `interfaces/web`:** CLI entry point; Topcoat web app and shared content.
 - **`build/`:** flake modules and POSIX sh runners (check, test, validate, serve, commit, mirror).
-- **Rules today:** scoped Rust entries and a Nix seed under `library/public/rules/`; the original Rust guide remains
-  in `documentation/rules/`. The Nix and shell guides there are empty.
+- **Rules today:** scoped Rust entries and a Nix seed under `library/public/rules/`; the original Rust guide was
+  removed after the Phase 6 global-versus-project review confirmed its content and any general Nix and shell guidance
+  are represented in the vault. The Nix and shell guides there are empty.
 
 ## Foundations: Phases 1-3 (Carried Over, Re-Checked in Phase 4)
 
@@ -257,8 +258,10 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
       exposed a module helper prelude. An eighth passed the checks but missed the shared test helper convention;
       its single-item re-exports follow the pinned formatter. A ninth passed independent checks and source review
       without human corrections. See `documentation/baseline.md`.
-- [ ] Remove `documentation/rules/` only after the Phase 6 global-versus-project review confirms that its content and
-      any intended general Nix and shell guidance are represented in the vault.
+- [x] Remove `documentation/rules/` only after the Phase 6 global-versus-project review confirms that its content and
+      any intended general Nix and shell guidance are represented in the vault. The Phase 6 review (2026-12-13)
+      confirmed all Rust content is represented in `library/public/rules/rust/`; `nix.md` and `shell.md` were empty,
+      so nothing was lost. `documentation/rules/` removed.
 
 ### 5c. Skills
 

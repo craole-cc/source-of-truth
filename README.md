@@ -209,8 +209,9 @@ redacted error output with the project maintainer. A successful trial establishe
 Install Nix with flakes enabled, then run `nix develop`. With direnv installed, run `direnv allow` to load the same
 shell and generate project shortcuts. Run `.help` (or `sot-help`) to see the project, toolchain, and available commands.
 Rust and its components are pinned in `Cargo.toml`; update that metadata and `flake.lock` together when changing the
-toolchain. Coding rules for contributors and agents are in [documentation/rules](documentation/rules/rust.md) and move
-into the vault in Phase 5.
+toolchain. Coding rules for contributors and agents are in the vault at
+[library/public/rules/rust/](library/public/rules/rust/) and were moved
+there from `documentation/rules/` in Phase 5.
 
 ### Checks and tests
 
