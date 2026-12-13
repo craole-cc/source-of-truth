@@ -28,6 +28,8 @@ SECRET_PATTERNS = (
     re.compile(r"gh[pousr]_[A-Za-z0-9_]{20,}"),
     re.compile(r"glpat-[A-Za-z0-9_-]{20,}"),
 )
+AREA_CHOICES = ("skills", "rules", "memory")
+DEFAULT_AREA = "skills"
 _BUNDLE_SCHEMA_VALIDATOR = None
 
 
@@ -437,6 +439,68 @@ def encode_publications(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
 
+def validate_active_rule(
+    path: Path,
+    metadata: dict[str, str],
+    vault: Path,
+    visibility: str,
+) -> dict[str, str] | None:
+    if metadata.get("type") != "rule":
+        raise SkillError(f"entry under {visibility}/rules is not a rule: {path.relative_to(vault)}")
+    if metadata.get("visibility") != visibility:
+        raise SkillError(f"rule visibility does not match {visibility}/rules placement: {path.relative_to(vault)}")
+    if metadata.get("lifecycle") not in {"draft", "active", "superseded", "expired"}:
+        raise SkillError(f"rule has an invalid lifecycle: {path.relative_to(vault)}")
+    if metadata.get("lifecycle") != "active":
+        return None
+    rule_id = metadata.get("id", "")
+    summary = metadata.get("summary", "")
+    version = metadata.get("version", "")
+    if not re.fullmatch(r"rule-[a-z0-9]+(?:-[a-z0-9]+)*", rule_id) or len(rule_id.encode("utf-8")) > MAX_ID_BYTES:
+        raise SkillError("active rule has an invalid or oversized ID")
+    if not summary or len(summary.encode("utf-8")) > MAX_DESCRIPTION_BYTES or "\n" in summary or "\r" in summary:
+        raise SkillError(f"active rule {rule_id} has an invalid summary")
+    if not re.fullmatch(r"[1-9][0-9]*", version):
+        raise SkillError(f"active rule {rule_id} has an invalid version")
+    entry_path = path.relative_to(vault).as_posix()
+    if "\\" in entry_path:
+        raise SkillError(f"active rule {rule_id} path is not a POSIX path")
+    if len(entry_path.encode("utf-8")) > MAX_PATH_BYTES:
+        raise SkillError(f"active rule {rule_id} path exceeds the 1024-byte limit")
+    scope = metadata.get("scope", "")
+    always = metadata.get("always", "")
+    enforced_by = metadata.get("enforced_by", "")
+    return {"id": rule_id, "title": summary, "description": summary, "version": version,
+            "path": entry_path, "type": "rule", "scope": scope, "always": always, "enforced_by": enforced_by}
+
+
+def validate_active_memory_entry(
+    path: Path,
+    metadata: dict[str, str],
+    vault: Path,
+    visibility: str,
+) -> dict[str, str] | None:
+    entry_type = metadata.get("type", "")
+    if entry_type not in {"fact", "preference", "decision", "project", "person", "procedure"}:
+        raise SkillError(f"entry under {visibility}/memory has an unsupported type: {path.relative_to(vault)}")
+    if metadata.get("visibility") != visibility:
+        raise SkillError(f"memory entry visibility does not match {visibility}/memory placement: {path.relative_to(vault)}")
+    entry_id = metadata.get("id", "")
+    summary = metadata.get("summary", "")
+    version = metadata.get("version", "1")
+    if not entry_id or len(entry_id.encode("utf-8")) > MAX_ID_BYTES:
+        raise SkillError(f"active memory entry {path.relative_to(vault)} has an invalid or oversized ID")
+    if not summary or len(summary.encode("utf-8")) > MAX_DESCRIPTION_BYTES or "\n" in summary or "\r" in summary:
+        raise SkillError(f"active memory entry {entry_id} has an invalid summary")
+    entry_path = path.relative_to(vault).as_posix()
+    if "\\" in entry_path:
+        raise SkillError(f"active memory entry {entry_id} path is not a POSIX path")
+    if len(entry_path.encode("utf-8")) > MAX_PATH_BYTES:
+        raise SkillError(f"active memory entry {entry_id} path exceeds the 1024-byte limit")
+    return {"id": entry_id, "title": summary, "description": summary, "version": version,
+            "path": entry_path, "type": entry_type}
+
+
 def select_skills(
     vault_root: Path,
     include_record: bool = False,
@@ -445,19 +509,31 @@ def select_skills(
     *,
     catalog: bool = False,
     visibility: str = "public",
+    area: str = DEFAULT_AREA,
 ) -> list[dict[str, object]]:
-    """Return active standalone skill summaries for one visibility level."""
+    """Return active standalone entries for one visibility level and area."""
     if visibility not in {"public", "internal", "private"}:
         raise SkillError("skill visibility must be public, internal, or private")
+    if area not in AREA_CHOICES:
+        raise SkillError(f"area must be one of {', '.join(AREA_CHOICES)}")
     if skill_id is not None and skill_path is not None:
         raise SkillError("skill id and path filters cannot be combined")
     if skill_id is not None and (
         len(skill_id.encode("utf-8")) > MAX_ID_BYTES
-        or not re.fullmatch(r"skill-[a-z0-9]+(?:-[a-z0-9]+)*", skill_id)
+        or not re.fullmatch(r"(?:skill|rule)-[a-z0-9]+(?:-[a-z0-9]+)*", skill_id)
     ):
-        raise SkillError("skill id must be a bounded lowercase skill identifier")
+        raise SkillError("skill id must be a bounded lowercase skill or rule identifier")
+    if skill_id is not None and area is not None:
+        if area == "skills" and not skill_id.startswith("skill-"):
+            raise SkillError("skill id must start with skill- for area skills")
+        if area == "rules" and not skill_id.startswith("rule-"):
+            raise SkillError("skill id must start with rule- for area rules")
+        if area == "memory" and not any(
+            skill_id.startswith(prefix) for prefix in ("fact-", "preference-", "decision-", "project-", "person-", "procedure-")
+        ):
+            raise SkillError("skill id must start with a memory entry type prefix for area memory")
     if skill_path is not None:
-        prefix = f"{visibility}/skills/"
+        prefix = f"{visibility}/{area}/"
         name = skill_path.removeprefix(prefix)
         if (
             not skill_path.startswith(prefix)
@@ -465,39 +541,37 @@ def select_skills(
             or "/" in name
             or name in {".md", "..md"}
         ):
-            raise SkillError(f"skill path must name a standalone {visibility} skill")
+            raise SkillError(f"skill path must name a standalone {visibility}/{area} entry")
     if vault_root.is_symlink():
         raise SkillError("vault root must not be a symlink")
     vault = vault_root.resolve(strict=True)
     if not vault.is_dir():
         raise SkillError("vault root must name an existing directory")
     visibility_root = vault / visibility
-    skills_root = vault / visibility / "skills"
-    if visibility_root.is_symlink() or skills_root.is_symlink():
-        raise SkillError(f"{visibility} skills path must not contain symlinks")
+    area_root = vault / visibility / area
+    if visibility_root.is_symlink() or area_root.is_symlink():
+        raise SkillError(f"{visibility} {area} path must not contain symlinks")
     if visibility_root.exists() and not visibility_root.is_dir():
         raise SkillError(f"{visibility} path must be a directory")
-    if not skills_root.exists():
+    if not area_root.exists():
         return []
-    if not skills_root.is_dir():
-        raise SkillError(f"{visibility} skills path must be a directory")
+    if not area_root.is_dir():
+        raise SkillError(f"{visibility} {area} path must be a directory")
 
     paths: list[Path] = []
     visited = 0
-    # Bundles remain valid vault entries, but this selector serves only the
-    # legacy standalone format until the manifest resource API is available.
-    for path in skills_root.iterdir():
+    for path in area_root.iterdir():
         visited += 1
         if visited > MAX_TREE_ENTRIES:
-            raise SkillError(f"{visibility} skills tree exceeds the {MAX_TREE_ENTRIES}-entry scan limit")
+            raise SkillError(f"{visibility} {area} tree exceeds the {MAX_TREE_ENTRIES}-entry scan limit")
         if path.is_symlink():
-            raise SkillError(f"refusing to read a symlinked {visibility} skill path: {path.relative_to(vault)}")
+            raise SkillError(f"refusing to read a symlinked {visibility} {area} path: {path.relative_to(vault)}")
         if path.is_dir():
             continue
         if not path.is_file() or path.suffix != ".md":
             continue
         if not path.resolve(strict=True).is_relative_to(vault):
-            raise SkillError(f"public skill resolves outside the selected vault: {path.relative_to(vault)}")
+            raise SkillError(f"{visibility} {area} entry resolves outside the selected vault: {path.relative_to(vault)}")
         paths.append(path)
 
     results: list[dict[str, str]] = []
@@ -509,12 +583,17 @@ def select_skills(
             with path.open("rb") as source_file:
                 raw = source_file.read(min(2_000_000, MAX_CATALOG_SOURCE_BYTES - catalog_source_bytes) + 1)
             if len(raw) > 2_000_000:
-                raise SkillError("public skill exceeds the source byte limit")
+                raise SkillError(f"public {area} entry exceeds the source byte limit")
             catalog_source_bytes += len(raw)
             if catalog_source_bytes > MAX_CATALOG_SOURCE_BYTES:
-                raise SkillError("public skill catalog exceeds its aggregate source byte limit")
+                raise SkillError(f"public {area} catalog exceeds its aggregate source byte limit")
         metadata, lists, raw_values = fields(path, raw)
-        selected = validate_active_skill(path, metadata, lists, raw_values, vault, visibility)
+        if area == "skills":
+            selected = validate_active_skill(path, metadata, lists, raw_values, vault, visibility)
+        elif area == "rules":
+            selected = validate_active_rule(path, metadata, vault, visibility)
+        else:
+            selected = validate_active_memory_entry(path, metadata, vault, visibility)
         if selected is None:
             if catalog:
                 results.append({"path": path.relative_to(vault).as_posix(), "active": False,
@@ -525,17 +604,17 @@ def select_skills(
             continue
         if skill_path is not None and selected["path"] != skill_path:
             continue
-        if include_record:
+        if include_record and area == "skills":
             selected["source_record"] = source_record(metadata, lists, raw_values)
         if catalog:
             selected["active"] = True
             selected["source_bytes"] = base64.b64encode(raw).decode("ascii")
         results.append(selected)
         if not catalog and len(results) > MAX_RESULTS:
-            raise SkillError(f"more than 50 active {visibility} skills match; no partial list was returned")
+            raise SkillError(f"more than 50 active {visibility} {area} entries match; no partial list was returned")
     target_id = skill_id if skill_id is not None else (results[0]["id"] if skill_path is not None and results else None)
     if target_id is not None and id_counts.get(target_id, 0) > 1:
-        raise SkillError(f"multiple active {visibility} skills have the requested id")
+        raise SkillError(f"multiple active {visibility} {area} entries have the requested id")
     return results
 
 
@@ -555,11 +634,12 @@ def main() -> int:
     parser.add_argument("--id", help="exact active standalone skill ID")
     parser.add_argument("--path", help="exact active standalone skill path")
     parser.add_argument("--visibility", choices=("public", "internal", "private"), default="public")
+    parser.add_argument("--area", choices=AREA_CHOICES, default=DEFAULT_AREA, help="vault area subdirectory to select from")
     parser.add_argument("--catalog", action="store_true", help="emit a complete bounded preparation catalog")
     arguments = parser.parse_args()
     try:
         if arguments.catalog:
-            if arguments.include_record or arguments.id is not None or arguments.path is not None or arguments.visibility != "public":
+            if arguments.include_record or arguments.id is not None or arguments.path is not None or arguments.visibility != "public" or arguments.area != DEFAULT_AREA:
                 raise SkillError("catalog cannot be combined with selection options")
             sys.stdout.buffer.write(catalog_bytes(arguments.vault_root))
             return 0
@@ -569,6 +649,7 @@ def main() -> int:
             arguments.id,
             arguments.path,
             visibility=arguments.visibility,
+            area=arguments.area,
         )
     except (OSError, UnicodeError, SkillError) as error:
         print(f"select-skills: {error}", file=sys.stderr)

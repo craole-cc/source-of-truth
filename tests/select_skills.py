@@ -598,6 +598,173 @@ class SkillSelectionTests(unittest.TestCase):
             with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "no partial list"):
                 SELECT_SKILLS.select_skills(vault)
 
+    def write_rule(
+        self,
+        vault: Path,
+        visibility: str,
+        name: str,
+        lifecycle: str = "active",
+        extra: str = "",
+    ) -> Path:
+        entry = vault / visibility / "rules" / f"{name}.md"
+        entry.parent.mkdir(parents=True, exist_ok=True)
+        entry.write_text(
+            "---\n"
+            f"id: rule-{name}\n"
+            "type: rule\n"
+            f"title: {name.title()} Rule\n"
+            "summary: Synthetic rule summary for testing.\n"
+            "scope:\n"
+            "  languages: [rust]\n"
+            "  paths: [src/]\n"
+            "created: 2026-12-03\n"
+            "modified: 2026-12-03\n"
+            "author: manual\n"
+            "source_tool: manual\n"
+            f"visibility: {visibility}\n"
+            f"lifecycle: {lifecycle}\n"
+            "always: true\n"
+            "enforced_by: [rustfmt, clippy]\n"
+            "version: 1\n"
+            f"{extra}"
+            "---\n\nSynthetic rule body.\n",
+            encoding="utf-8",
+        )
+        return entry
+
+    def write_memory_entry(
+        self,
+        vault: Path,
+        visibility: str,
+        name: str,
+        entry_type: str = "fact",
+        extra: str = "",
+    ) -> Path:
+        entry = vault / visibility / "memory" / f"{name}.md"
+        entry.parent.mkdir(parents=True, exist_ok=True)
+        entry.write_text(
+            "---\n"
+            f"id: {entry_type}-{name}\n"
+            f"type: {entry_type}\n"
+            f"title: {name.title()} {entry_type.title()}\n"
+            "summary: Synthetic memory entry summary for testing.\n"
+            "created: 2026-12-03\n"
+            "modified: 2026-12-03\n"
+            "author: manual\n"
+            "source_tool: manual\n"
+            f"visibility: {visibility}\n"
+            "version: 1\n"
+            f"{extra}"
+            "---\n\nSynthetic memory body.\n",
+            encoding="utf-8",
+        )
+        return entry
+
+    def test_area_rules_selects_active_rules(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            self.write_rule(vault, "public", "check-email")
+            self.write_rule(vault, "public", "format-code")
+            self.write_rule(vault, "public", "draft-rule", lifecycle="draft")
+
+            selected = SELECT_SKILLS.select_skills(vault, area="rules")
+
+            ids = {rule["id"] for rule in selected}
+            self.assertEqual(ids, {"rule-check-email", "rule-format-code"})
+            for rule in selected:
+                self.assertEqual(rule["type"], "rule")
+                self.assertIn("scope", rule)
+                self.assertEqual(rule["path"].split("/")[1], "rules")
+
+    def test_area_rules_rejects_inactive_rules(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            self.write_rule(vault, "public", "check-email")
+            self.write_rule(vault, "public", "deprecated-rule", lifecycle="superseded")
+
+            selected = SELECT_SKILLS.select_skills(vault, area="rules")
+
+            ids = {rule["id"] for rule in selected}
+            self.assertEqual(ids, {"rule-check-email"})
+            self.assertNotIn("rule-deprecated-rule", ids)
+
+    def test_area_memory_selects_active_entries(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            self.write_memory_entry(vault, "public", "project-decision", entry_type="decision")
+            self.write_memory_entry(vault, "public", "team-preference", entry_type="preference")
+            self.write_memory_entry(vault, "private", "private-fact", entry_type="fact")
+
+            selected = SELECT_SKILLS.select_skills(vault, area="memory")
+
+            ids = {entry["id"] for entry in selected}
+            self.assertEqual(ids, {"decision-project-decision", "preference-team-preference"})
+            self.assertNotIn("fact-private-fact", ids)
+
+    def test_area_skills_defaults_to_skills(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            write_skill(vault, "public", "check-email")
+
+            selected_default = SELECT_SKILLS.select_skills(vault)
+            selected_explicit = SELECT_SKILLS.select_skills(vault, area="skills")
+
+            self.assertEqual(selected_default, selected_explicit)
+            self.assertEqual(len(selected_default), 1)
+            self.assertEqual(selected_default[0]["id"], "skill-check-email")
+
+    def test_area_visibility_mismatch_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            self.write_rule(vault, "private", "private-rule")
+            self.write_rule(vault, "public", "public-rule")
+
+            selected = SELECT_SKILLS.select_skills(vault, visibility="public", area="rules")
+
+            ids = {rule["id"] for rule in selected}
+            self.assertEqual(ids, {"rule-public-rule"})
+            self.assertNotIn("rule-private-rule", ids)
+
+    def test_area_id_filter(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            self.write_rule(vault, "public", "check-email")
+            self.write_rule(vault, "public", "format-code")
+
+            selected = SELECT_SKILLS.select_skills(vault, area="rules", skill_id="rule-format-code")
+
+            self.assertEqual(len(selected), 1)
+            self.assertEqual(selected[0]["id"], "rule-format-code")
+
+    def test_area_path_filter(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            self.write_rule(vault, "public", "check-email")
+
+            selected = SELECT_SKILLS.select_skills(
+                vault, area="rules", skill_path="public/rules/check-email.md"
+            )
+
+            self.assertEqual(len(selected), 1)
+            self.assertEqual(selected[0]["id"], "rule-check-email")
+
+    def test_nonexistent_area_returns_empty(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            write_skill(vault, "public", "check-email")
+
+            selected = SELECT_SKILLS.select_skills(vault, area="rules")
+
+            self.assertEqual(selected, [])
+
+    def test_invalid_id_for_rules_area_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            self.write_rule(vault, "public", "check-email")
+
+            with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "skill id must start with rule-"):
+                SELECT_SKILLS.select_skills(vault, area="rules", skill_id="skill-check-email")
+
 
 if __name__ == "__main__":
     unittest.main()

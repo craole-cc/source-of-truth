@@ -36,8 +36,17 @@ pub(super) fn select_summaries(
   snapshot_commit: &str,
   skill_id: Option<&str>,
   skill_path: Option<&str>,
+  area: Option<&str>,
 ) -> StdResult<Value, String> {
-  select_summaries_for_visibility(vault_root, selector, snapshot_commit, "public", skill_id, skill_path)
+  select_summaries_for_visibility(
+    vault_root,
+    selector,
+    snapshot_commit,
+    "public",
+    skill_id,
+    skill_path,
+    area,
+  )
 }
 
 pub(super) fn select_owner_summaries(
@@ -47,11 +56,20 @@ pub(super) fn select_owner_summaries(
   visibility: &str,
   skill_id: Option<&str>,
   skill_path: Option<&str>,
+  area: Option<&str>,
 ) -> StdResult<Value, String> {
   if !matches!(visibility, "internal" | "private") {
     return Err("owner skill selection visibility must be internal or private".into());
   }
-  select_summaries_for_visibility(vault_root, selector, snapshot_commit, visibility, skill_id, skill_path)
+  select_summaries_for_visibility(
+    vault_root,
+    selector,
+    snapshot_commit,
+    visibility,
+    skill_id,
+    skill_path,
+    area,
+  )
 }
 
 fn select_summaries_for_visibility(
@@ -61,6 +79,7 @@ fn select_summaries_for_visibility(
   visibility: &str,
   skill_id: Option<&str>,
   skill_path: Option<&str>,
+  area: Option<&str>,
 ) -> StdResult<Value, String> {
   let mut command = Command::new("python3");
   command
@@ -74,6 +93,9 @@ fn select_summaries_for_visibility(
     .stdout(Stdio::piped())
     .stderr(Stdio::null());
 
+  if let Some(area) = area {
+    command.arg("--area").arg(area);
+  }
   if let Some(skill_id) = skill_id {
     command.arg("--id").arg(skill_id);
   }

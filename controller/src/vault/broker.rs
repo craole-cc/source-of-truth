@@ -718,8 +718,8 @@ fn owner_tool_list() -> Value {
     {"name":"bm_search","description":"Search the read-only Source of Truth vault.","inputSchema":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
     {"name":"bm_read","description":"Read an entry from the read-only Source of Truth vault. Set exact_source=true to return original Markdown bytes from the active archive snapshot, with its commit and SHA-256.","inputSchema":{"type":"object","properties":{"identifier":{"type":"string"},"exact_source":{"type":"boolean","description":"Return exact UTF-8 source from the active archived snapshot for supported rule and selected skill paths."},"expected_snapshot_commit":{"type":"string","description":"Reject the read if the active snapshot differs from the commit returned by a selection tool."}},"required":["identifier"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
     {"name":"sot_rules_select","description":"Select scoped rule summaries from the active read-only vault snapshot. Full rule text is read separately with bm_read exact_source=true and expected_snapshot_commit.","inputSchema":{"type":"object","properties":{"project":{"type":"string","description":"Explicit stable project slug from trusted task/workspace context; never inferred from paths."},"language":{"type":"string"},"path":{"type":"string","description":"Project-relative POSIX source path."},"task":{"type":"string"}},"required":["project"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
-    {"name":"sot_skills_select","description":"List active public standalone skill summaries, optionally matching an exact skill ID, from the active read-only vault snapshot. Read a returned path with bm_read exact_source=true and expected_snapshot_commit.","inputSchema":{"type":"object","properties":{"id":{"type":"string","maxLength":256,"pattern":"^skill-[a-z0-9]+(-[a-z0-9]+)*$"}},"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
-    {"name":"sot_owner_skills_select","description":"List active internal or private standalone skill summaries from the owner vault snapshot. Choose one visibility level and read a returned path with bm_read exact_source=true and expected_snapshot_commit.","inputSchema":{"type":"object","properties":{"visibility":{"type":"string","enum":["internal","private"]},"id":{"type":"string","maxLength":256,"pattern":"^skill-[a-z0-9]+(-[a-z0-9]+)*$"}},"required":["visibility"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
+    {"name":"sot_skills_select","description":"List active public standalone skill summaries, optionally matching an exact skill ID, from the active read-only vault snapshot. Read a returned path with bm_read exact_source=true and expected_snapshot_commit.","inputSchema":{"type":"object","properties":{"id":{"type":"string","maxLength":256,"pattern":"^skill-[a-z0-9]+(-[a-z0-9]+)*$"},"area":{"type":"string","enum":["skills","rules","memory"],"description":"Vault area subdirectory to select from (skills, rules, or memory)"}},"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
+    {"name":"sot_owner_skills_select","description":"List active internal or private standalone skill summaries from the owner vault snapshot. Choose one visibility level and read a returned path with bm_read exact_source=true and expected_snapshot_commit.","inputSchema":{"type":"object","properties":{"visibility":{"type":"string","enum":["internal","private"]},"id":{"type":"string","maxLength":256,"pattern":"^skill-[a-z0-9]+(-[a-z0-9]+)*$"},"area":{"type":"string","enum":["skills","rules","memory"],"description":"Vault area subdirectory to select from (skills, rules, or memory)"}},"required":["visibility"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
     {"name":"sot_owner_skill_bundles_select","description":"Select active internal or private skill bundle manifests from the owner vault snapshot. Choose one visibility level; read listed resources only through resources/read with the returned owner-skill URI.","inputSchema":{"type":"object","properties":{"visibility":{"type":"string","enum":["internal","private"]},"id":{"type":"string","maxLength":256,"pattern":"^skill-[a-z0-9]+(-[a-z0-9]+)*$"}},"required":["visibility"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}}
   ])
 }
@@ -2075,7 +2075,7 @@ async fn dispatch_with_snapshot_context(
       };
       if is_selection {
         let result = parse_skill_selection_id(request.pointer("/params/arguments"))
-          .and_then(|skill_id| super::skills::select_catalog(&catalog, &bound_snapshot.commit, skill_id));
+          .and_then(|(skill_id, _area)| super::skills::select_catalog(&catalog, &bound_snapshot.commit, skill_id));
         return request_id.map(|id| match result {
           Ok(result) => bounded_skill_selection_response(&id, &result),
           Err(message) => json!({"jsonrpc":"2.0","id":id,"error":{"code":-32000,"message":message}}),
@@ -3060,6 +3060,7 @@ fn call_exact_skill_source(
     &snapshot.commit,
     None,
     Some(identifier),
+    None,
   )?;
   let selected = selection
     .pointer("/structuredContent/skills")
@@ -3197,7 +3198,7 @@ fn call_skills_select(
   selector: Option<&Path>,
   arguments: Option<&Value>,
 ) -> StdResult<Value, String> {
-  let skill_id = parse_skill_selection_id(arguments)?;
+  let (skill_id, area) = parse_skill_selection_id(arguments)?;
   let mut active = session
     .lock()
     .map_err(|_| "Vault MCP session lock poisoned".to_owned())?;
@@ -3208,7 +3209,7 @@ fn call_skills_select(
   )?;
   let selector =
     selector.ok_or_else(|| "Skill selection resources are unavailable in this app installation.".to_owned())?;
-  let result = select_skill_summaries(&snapshot.source_root, selector, &snapshot.commit, skill_id, None);
+  let result = select_skill_summaries(&snapshot.source_root, selector, &snapshot.commit, skill_id, None, area);
   drop(active);
   result
 }
@@ -3236,6 +3237,7 @@ fn call_owner_skills_select(
     &selection.visibility,
     selection.skill_id.as_deref(),
     None,
+    selection.area.as_deref(),
   );
   drop(active);
   result
@@ -3275,13 +3277,17 @@ fn call_owner_skill_bundles_select(
 struct OwnerSkillSelection {
   visibility: String,
   skill_id: Option<String>,
+  area: Option<String>,
 }
 
 fn parse_owner_skill_selection(arguments: Option<&Value>) -> StdResult<OwnerSkillSelection, String> {
   let invalid =
     || "sot_owner_skills_select requires visibility internal or private and an optional valid exact id".to_owned();
   let object = arguments.and_then(Value::as_object).ok_or_else(invalid)?;
-  if object.keys().any(|key| !matches!(key.as_str(), "visibility" | "id")) {
+  if object
+    .keys()
+    .any(|key| !matches!(key.as_str(), "visibility" | "id" | "area"))
+  {
     return Err(invalid());
   }
   let visibility = object
@@ -3308,9 +3314,20 @@ fn parse_owner_skill_selection(arguments: Option<&Value>) -> StdResult<OwnerSkil
       Some(id)
     }
   };
+  let area = match object.get("area") {
+    None => None,
+    Some(value) => {
+      let a = value.as_str().ok_or_else(invalid)?;
+      if !matches!(a, "skills" | "rules" | "memory") {
+        return Err(invalid());
+      }
+      Some(a.to_owned())
+    }
+  };
   Ok(OwnerSkillSelection {
     visibility: visibility.to_owned(),
     skill_id: skill_id.map(str::to_owned),
+    area,
   })
 }
 
@@ -3353,6 +3370,7 @@ fn call_exact_owner_skill_source(
     visibility,
     None,
     Some(identifier),
+    None,
   )?;
   let selected = selection
     .pointer("/structuredContent/skills")
@@ -3370,19 +3388,28 @@ fn call_exact_owner_skill_source(
   result
 }
 
-fn parse_skill_selection_id(arguments: Option<&Value>) -> StdResult<Option<&str>, String> {
-  let invalid = || "sot_skills_select accepts only a valid exact id; visibility is fixed to public".to_owned();
-  let skill_id = if let Some(arguments) = arguments {
+fn parse_skill_selection_id(arguments: Option<&Value>) -> StdResult<(Option<&str>, Option<&str>), String> {
+  let invalid =
+    || "sot_skills_select accepts only a valid exact id and optional area; visibility is fixed to public".to_owned();
+  let (skill_id, area) = if let Some(arguments) = arguments {
     let object = arguments.as_object().ok_or_else(invalid)?;
-    if object.keys().any(|key| key != "id") {
+    if object.keys().any(|key| !matches!(key.as_str(), "id" | "area")) {
       return Err(invalid());
     }
-    match object.get("id") {
+    let skill_id = match object.get("id") {
       None => None,
       Some(value) => {
         let id = value.as_str().ok_or_else(invalid)?;
         let valid = id.len() <= 256
           && id.strip_prefix("skill-").is_some_and(|suffix| {
+            suffix.split('-').all(|part| {
+              !part.is_empty()
+                && part
+                  .bytes()
+                  .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+            })
+          })
+          || id.strip_prefix("rule-").is_some_and(|suffix| {
             suffix.split('-').all(|part| {
               !part.is_empty()
                 && part
@@ -3395,11 +3422,22 @@ fn parse_skill_selection_id(arguments: Option<&Value>) -> StdResult<Option<&str>
         }
         Some(id)
       }
-    }
+    };
+    let area = match object.get("area") {
+      None => None,
+      Some(value) => {
+        let a = value.as_str().ok_or_else(invalid)?;
+        if !matches!(a, "skills" | "rules" | "memory") {
+          return Err(invalid());
+        }
+        Some(a)
+      }
+    };
+    (skill_id, area)
   } else {
-    None
+    (None, None)
   };
-  Ok(skill_id)
+  Ok((skill_id, area))
 }
 
 fn is_rule_path(identifier: &str) -> bool {
@@ -7332,6 +7370,110 @@ for line in sys.stdin:
     fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
   }
 
+  #[tokio::test]
+  async fn public_skill_selection_with_area_skills_matches_default() {
+    let (state_dir, pointer, _) = public_skill_snapshot();
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
+
+    let default_selected = dispatch_tool_call(
+      Value::from(1),
+      "sot_skills_select",
+      json!({}),
+      Arc::clone(&session),
+      pointer.clone(),
+    )
+    .await;
+    let area_selected = dispatch_tool_call(
+      Value::from(2),
+      "sot_skills_select",
+      json!({"area":"skills"}),
+      Arc::clone(&session),
+      pointer.clone(),
+    )
+    .await;
+    assert_eq!(area_selected.get("result"), default_selected.get("result"));
+    fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
+  }
+
+  #[tokio::test]
+  async fn public_skill_selection_with_area_rules_selects_rules() {
+    let (state_dir, pointer) = temp_snapshot_with_rules();
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
+
+    let selected = dispatch_tool_call(
+      Value::from(1),
+      "sot_skills_select",
+      json!({"area":"rules"}),
+      Arc::clone(&session),
+      pointer.clone(),
+    )
+    .await;
+    let skills = selected
+      .pointer("/result/structuredContent/skills")
+      .and_then(Value::as_array)
+      .expect("skills array");
+    let ids: Vec<_> = skills
+      .iter()
+      .filter_map(|s| s.get("id").and_then(Value::as_str))
+      .collect();
+    assert!(ids.contains(&"rule-check-email"));
+    assert!(ids.contains(&"rule-format-code"));
+    assert!(!ids.contains(&"rule-draft-rule"));
+    for skill in skills {
+      assert_eq!(skill.get("type").and_then(Value::as_str), Some("rule"));
+      assert!(skill.get("scope").is_some());
+      assert!(
+        skill
+          .get("path")
+          .and_then(Value::as_str)
+          .is_some_and(|p| p.contains("/rules/"))
+      );
+    }
+    fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
+  }
+
+  #[tokio::test]
+  async fn public_skill_selection_with_invalid_area_rejected() {
+    let (state_dir, pointer, _) = public_skill_snapshot();
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
+
+    let result = dispatch_tool_call(
+      Value::from(1),
+      "sot_skills_select",
+      json!({"area":"invalid"}),
+      Arc::clone(&session),
+      pointer.clone(),
+    )
+    .await;
+    assert!(
+      result.get("error").is_some(),
+      "invalid area should be rejected: {result:?}"
+    );
+    fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
+  }
+
+  #[tokio::test]
+  async fn public_skill_selection_with_area_and_id_filter() {
+    let (state_dir, pointer) = temp_snapshot_with_rules();
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
+
+    let selected = dispatch_tool_call(
+      Value::from(1),
+      "sot_skills_select",
+      json!({"area":"rules","id":"rule-format-code"}),
+      Arc::clone(&session),
+      pointer.clone(),
+    )
+    .await;
+    let skills = selected
+      .pointer("/result/structuredContent/skills")
+      .and_then(Value::as_array)
+      .expect("skills array");
+    assert_eq!(skills.len(), 1);
+    assert_eq!(skills[0].get("id").and_then(Value::as_str), Some("rule-format-code"));
+    fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
+  }
+
   const TEST_BUNDLE_URI: &str = "skill://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/sample-bundle/SKILL.md";
 
   struct BrokerWireClient {
@@ -8386,6 +8528,30 @@ for line in sys.stdin:
     let pointer = state_dir.join("current-launcher");
     fs::write(&pointer, launcher.as_os_str().as_encoded_bytes()).expect("write active launcher pointer");
     (state_dir, pointer, public_source.to_vec())
+  }
+
+  fn temp_snapshot_with_rules() -> (PathBuf, PathBuf) {
+    let (state_dir, launcher, _) = temp_snapshot();
+    let source_root = launcher.parent().expect("snapshot generation").join("source/library");
+    for (name, lifecycle) in [
+      ("check-email", "active"),
+      ("format-code", "active"),
+      ("draft-rule", "draft"),
+    ] {
+      let path = source_root.join(format!("public/rules/{name}.md"));
+      fs::create_dir_all(path.parent().expect("public rules directory")).expect("create public rules directory");
+      fs::write(
+        &path,
+        format!(
+          "---\nid: rule-{name}\ntype: rule\ntitle: {}\nsummary: Synthetic rule summary for {name}.\nscope:\n  languages: [rust]\n  paths: [src/]\ncreated: 2026-12-03\nmodified: 2026-12-03\nauthor: manual\nsource_tool: manual\nvisibility: public\nlifecycle: {lifecycle}\nalways: true\nenforced_by: [rustfmt, clippy]\nversion: 1\n---\n\nSynthetic rule body for {name}.\n",
+          name.replace('-', " "),
+        ),
+      )
+      .expect("write synthetic public rule");
+    }
+    let pointer = state_dir.join("current-launcher");
+    fs::write(&pointer, launcher.as_os_str().as_encoded_bytes()).expect("write active launcher pointer");
+    (state_dir, pointer)
   }
 
   #[tokio::test]
