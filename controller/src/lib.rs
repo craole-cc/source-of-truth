@@ -70,6 +70,7 @@ pub mod __internal {
         error::{
           Error,
           Result,
+          err_ctx,
         },
         notes::prelude::*,
         paths::{

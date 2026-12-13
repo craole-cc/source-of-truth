@@ -261,7 +261,7 @@ fn supervise_child(
   let mut child = match command.spawn() {
     Ok(child) => child,
     Err(error) => {
-      let error = format!("supervisor spawn failed: {error}");
+      let error = err_ctx("supervisor spawn failed", error);
       let _ = handoff.send(Err(error.clone()));
       let _ = complete.send(SupervisorCleanupOutcome::no_child(Some(error)));
       return;
@@ -372,10 +372,7 @@ fn monitor_child(
       }
       Err(error) => {
         let cleanup = terminate_and_reap(&mut child, Some(stderr));
-        let _ = complete.send(cleanup_outcome(
-          cleanup,
-          Some(format!("supervisor wait failed: {error}")),
-        ));
+        let _ = complete.send(cleanup_outcome(cleanup, Some(err_ctx("supervisor wait failed", error))));
         return;
       }
       Ok(None) => {}
@@ -410,10 +407,7 @@ fn monitor_child(
       }
       Err(error) => {
         let cleanup = terminate_and_reap(&mut child, Some(stderr));
-        let _ = complete.send(cleanup_outcome(
-          cleanup,
-          Some(format!("supervisor wait failed: {error}")),
-        ));
+        let _ = complete.send(cleanup_outcome(cleanup, Some(err_ctx("supervisor wait failed", error))));
         return;
       }
       Ok(None) => {}
@@ -522,9 +516,7 @@ fn terminate_after_eof_grace(
       thread::sleep(POLL_INTERVAL);
     }
     if retry_wait(child)?.is_none() {
-      child
-        .kill()
-        .map_err(|error| format!("supervisor kill failed: {error}"))?;
+      child.kill().map_err(|error| err_ctx("supervisor kill failed", error))?;
       let kill_deadline = Instant::now() + KILL_POLL;
       while Instant::now() < kill_deadline {
         if let Some(status) = retry_wait(child)? {
@@ -549,7 +541,7 @@ fn retry_wait(child: &mut ProcessChild) -> StdResult<Option<ExitStatus>, String>
   loop {
     match child.try_wait() {
       Ok(status) => return Ok(status),
-      Err(error) if Instant::now() >= deadline => return Err(format!("supervisor wait failed: {error}")),
+      Err(error) if Instant::now() >= deadline => return Err(err_ctx("supervisor wait failed", error)),
       Err(_) => thread::sleep(POLL_INTERVAL),
     }
   }

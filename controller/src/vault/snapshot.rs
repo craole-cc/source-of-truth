@@ -34,7 +34,7 @@ fn select_state_dir(
     match fs::symlink_metadata(&legacy) {
       Ok(_) => return Ok(legacy),
       Err(error) if error.kind() == ErrorKind::NotFound => (),
-      Err(error) => return Err(format!("could not inspect existing vault state: {error}")),
+      Err(error) => return Err(err_ctx("could not inspect existing vault state", error)),
     }
   }
   Ok(root.join(".local/state/sot/vault"))
@@ -65,7 +65,7 @@ pub(super) fn canonicalize_candidate(path: &Path) -> StdResult<PathBuf, String> 
   }
   let mut canonical = ancestor
     .canonicalize()
-    .map_err(|error| format!("could not resolve vault state parent: {error}"))?;
+    .map_err(|error| err_ctx("could not resolve vault state parent", error))?;
   for component in suffix.into_iter().rev() {
     canonical.push(component);
   }
@@ -76,27 +76,27 @@ pub(super) fn check_state_owner(state_dir: &Path, root: &Path) -> StdResult<(), 
   let marker = state_dir.join("repository.root");
   if marker.exists() {
     if fs::symlink_metadata(&marker)
-      .map_err(|error| format!("could not inspect vault state ownership marker: {error}"))?
+      .map_err(|error| err_ctx("could not inspect vault state ownership marker", error))?
       .file_type()
       .is_symlink()
     {
       return Err("vault state ownership marker must not be a symlink".into());
     }
     let owner =
-      fs::read_to_string(&marker).map_err(|error| format!("could not read vault state ownership marker: {error}"))?;
+      fs::read_to_string(&marker).map_err(|error| err_ctx("could not read vault state ownership marker", error))?;
     if owner.trim() != root.to_string_lossy() {
       return Err("vault state directory belongs to a different repository".into());
     }
   } else {
     let existing_entry = fs::read_dir(state_dir)
-      .map_err(|error| format!("could not inspect vault state contents: {error}"))?
+      .map_err(|error| err_ctx("could not inspect vault state contents", error))?
       .next()
       .is_some();
     if existing_entry {
       return Err("refusing to adopt an unmarked, non-empty vault state directory".into());
     }
     fs::write(&marker, root.as_os_str().as_encoded_bytes())
-      .map_err(|error| format!("could not record vault state owner: {error}"))?;
+      .map_err(|error| err_ctx("could not record vault state owner", error))?;
     set_private_file_permissions(&marker)?;
   }
   Ok(())
@@ -107,7 +107,7 @@ pub(super) fn set_private_permissions(path: &Path) -> StdResult<(), String> {
   {
     use PermissionsExt;
     fs::set_permissions(path, fs::Permissions::from_mode(0o700))
-      .map_err(|error| format!("could not secure vault state directory: {error}"))?;
+      .map_err(|error| err_ctx("could not secure vault state directory", error))?;
   }
   Ok(())
 }
@@ -117,7 +117,7 @@ pub(super) fn set_private_file_permissions(path: &Path) -> StdResult<(), String>
   {
     use PermissionsExt;
     fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-      .map_err(|error| format!("could not secure vault state file: {error}"))?;
+      .map_err(|error| err_ctx("could not secure vault state file", error))?;
   }
   Ok(())
 }
@@ -135,11 +135,11 @@ pub(super) fn acquire_state_lock(state_dir: &Path) -> StdResult<File, String> {
   options.mode(0o600);
   let file = options
     .open(&path)
-    .map_err(|error| format!("could not open vault state lock: {error}"))?;
+    .map_err(|error| err_ctx("could not open vault state lock", error))?;
   set_private_file_permissions(&path)?;
   file
     .try_lock()
-    .map_err(|error| format!("vault state is already in use: {error}"))?;
+    .map_err(|error| err_ctx("vault state is already in use", error))?;
   Ok(file)
 }
 
@@ -202,14 +202,14 @@ pub(super) fn cleanup_generations(state_dir: &Path, keep: &Path) -> StdResult<()
   for generation in generation_directories(state_dir) {
     if generation != keep {
       make_removable(&generation)?;
-      fs::remove_dir_all(&generation).map_err(|error| format!("could not remove stale vault generation: {error}"))?;
+      fs::remove_dir_all(&generation).map_err(|error| err_ctx("could not remove stale vault generation", error))?;
     }
   }
   Ok(())
 }
 
 fn make_removable(path: &Path) -> StdResult<(), String> {
-  let metadata = fs::symlink_metadata(path).map_err(|error| format!("could not inspect stale vault state: {error}"))?;
+  let metadata = fs::symlink_metadata(path).map_err(|error| err_ctx("could not inspect stale vault state", error))?;
   if !metadata.is_dir() {
     return Ok(());
   }
@@ -217,10 +217,10 @@ fn make_removable(path: &Path) -> StdResult<(), String> {
   {
     use PermissionsExt;
     fs::set_permissions(path, fs::Permissions::from_mode(0o700))
-      .map_err(|error| format!("could not make stale vault state removable: {error}"))?;
+      .map_err(|error| err_ctx("could not make stale vault state removable", error))?;
   }
-  for entry in fs::read_dir(path).map_err(|error| format!("could not read stale vault state: {error}"))? {
-    let entry = entry.map_err(|error| format!("could not read stale vault entry: {error}"))?;
+  for entry in fs::read_dir(path).map_err(|error| err_ctx("could not read stale vault state", error))? {
+    let entry = entry.map_err(|error| err_ctx("could not read stale vault entry", error))?;
     make_removable(&entry.path())?;
   }
   Ok(())

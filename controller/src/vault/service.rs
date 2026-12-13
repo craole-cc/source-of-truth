@@ -106,11 +106,11 @@ fn validate_state_path(state_dir: &Path, root: &Path, vault: &VaultLocation) -> 
 fn setup_paths(root: &Path, vault: &VaultLocation) -> StdResult<(PathBuf, PathBuf, PathBuf, Arc<File>), String> {
   let root = root
     .canonicalize()
-    .map_err(|error| format!("could not resolve repository root: {error}"))?;
+    .map_err(|error| err_ctx("could not resolve repository root", error))?;
   let mut state_dir = configured_state_dir(&root)?;
   if !state_dir.is_absolute() {
     state_dir = env::current_dir()
-      .map_err(|error| format!("could not resolve current directory: {error}"))?
+      .map_err(|error| err_ctx("could not resolve current directory", error))?
       .join(state_dir);
   }
   if fs::symlink_metadata(&state_dir).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
@@ -118,9 +118,9 @@ fn setup_paths(root: &Path, vault: &VaultLocation) -> StdResult<(PathBuf, PathBu
   }
   let state_dir = canonicalize_candidate(&state_dir)?;
   validate_state_path(&state_dir, &root, vault)?;
-  fs::create_dir_all(&state_dir).map_err(|error| format!("could not create vault state directory: {error}"))?;
+  fs::create_dir_all(&state_dir).map_err(|error| err_ctx("could not create vault state directory", error))?;
   if fs::symlink_metadata(&state_dir)
-    .map_err(|error| format!("could not inspect vault state directory: {error}"))?
+    .map_err(|error| err_ctx("could not inspect vault state directory", error))?
     .file_type()
     .is_symlink()
   {
@@ -128,7 +128,7 @@ fn setup_paths(root: &Path, vault: &VaultLocation) -> StdResult<(PathBuf, PathBu
   }
   let state_dir = state_dir
     .canonicalize()
-    .map_err(|error| format!("could not resolve vault state directory: {error}"))?;
+    .map_err(|error| err_ctx("could not resolve vault state directory", error))?;
   validate_state_path(&state_dir, &root, vault)?;
   check_state_owner(&state_dir, &root)?;
   set_private_permissions(&state_dir)?;
@@ -229,7 +229,10 @@ impl VaultService {
 
   fn schedule_refresh(&self, initial: bool) -> StdResult<(), String> {
     {
-      let mut state = self.state.lock().map_err(|_| "vault status lock poisoned".to_owned())?;
+      let mut state = self
+        .state
+        .lock()
+        .map_err(|error| err_ctx("vault status lock poisoned", error))?;
       if let Some(error) = &self.startup_error {
         state.status.phase = VaultPhase::Failed;
         state.status.ready = state.launcher.is_some();
@@ -306,8 +309,11 @@ impl VaultService {
     let mut active = self
       .session
       .lock()
-      .map_err(|_| "vault session lock poisoned".to_owned())?;
-    let mut state = self.state.lock().map_err(|_| "vault status lock poisoned".to_owned())?;
+      .map_err(|error| err_ctx("vault session lock poisoned", error))?;
+    let mut state = self
+      .state
+      .lock()
+      .map_err(|error| err_ctx("vault status lock poisoned", error))?;
     pending_pointer.publish(&self.state_dir.join("current-launcher"))?;
     let retired = active.session.replace(session);
     active.identity = Some(SessionIdentity::new(&launcher, &commit));
@@ -422,7 +428,7 @@ impl VaultService {
     let service = self.clone();
     tokio::task::spawn_blocking(move || service.install_snapshot(prepared, false))
       .await
-      .map_err(|error| format!("Could not restore the previous index: {error}"))??;
+      .map_err(|error| err_ctx("Could not restore the previous index", error))??;
     Ok(None)
   }
 
@@ -444,7 +450,7 @@ impl VaultService {
     let output = match tokio::time::timeout(Duration::from_mins(20), command.output()).await {
       Ok(Ok(output)) => output,
       Ok(Err(error)) => {
-        return Err(format!("could not run Basic Memory mirror helper: {error}"));
+        return Err(err_ctx("could not run Basic Memory mirror helper", error));
       }
       Err(_) => return Err("Basic Memory setup exceeded the 20-minute timeout".into()),
     };
@@ -605,7 +611,7 @@ impl VaultSearch for VaultService {
       let service = self.clone();
       tokio::task::spawn_blocking(move || service.search_working(&query, limit.clamp(1, MAX_RESULTS)))
         .await
-        .map_err(|error| format!("vault search task failed: {error}"))?
+        .map_err(|error| err_ctx("vault search task failed", error))?
     })
   }
 
@@ -617,7 +623,7 @@ impl VaultSearch for VaultService {
       }
       tokio::task::spawn_blocking(move || read_entry(&vault, &path))
         .await
-        .map_err(|error| format!("vault read task failed: {error}"))?
+        .map_err(|error| err_ctx("vault read task failed", error))?
     })
   }
 
@@ -629,7 +635,7 @@ impl VaultSearch for VaultService {
       }
       tokio::task::spawn_blocking(move || edit_entry(&vault, path))
         .await
-        .map_err(|error| format!("vault edit task failed: {error}"))?
+        .map_err(|error| err_ctx("vault edit task failed", error))?
     })
   }
 
@@ -648,11 +654,11 @@ impl VaultSearch for VaultService {
       tokio::task::spawn_blocking(move || {
         let _guard = edit_lock
           .lock()
-          .map_err(|_| VaultSaveError::Failure("Vault edit lock poisoned.".into()))?;
+          .map_err(|error| VaultSaveError::Failure(err_ctx("Vault edit lock poisoned", error)))?;
         save_entry(&vault, &path, &revision, &body)
       })
       .await
-      .map_err(|error| VaultSaveError::Failure(format!("Vault save task failed: {error}")))?
+      .map_err(|error| VaultSaveError::Failure(err_ctx("Vault save task failed", error)))?
     })
   }
 
@@ -683,7 +689,7 @@ impl VaultSearch for VaultService {
       })?;
       tokio::task::spawn_blocking(move || verify_client(&client))
         .await
-        .map_err(|error| format!("Vault connection verification failed: {error}"))?
+        .map_err(|error| err_ctx("Vault connection verification failed", error))?
     })
   }
 
@@ -783,7 +789,7 @@ impl VaultSearch for VaultService {
             if std::env::var_os("SOT_OPENBOT_TEAM_ADDRESS").is_some() {
               super::openbot_management::change(launcher, true)
                 .map(|message| format!("OpenBot account access granted. {message}"))
-                .map_err(|error| format!("OpenBot access was granted, but automatic setup failed: {error}"))
+                .map_err(|error| err_ctx("OpenBot access was granted, but automatic setup failed", error))
             } else {
               Ok("OpenBot account access granted. Configure and verify the connection in OpenBot.".into())
             }
@@ -795,20 +801,20 @@ impl VaultSearch for VaultService {
                 .ok_or("OpenBot access was revoked, but the server could not be identified for removal.")?;
               super::openbot_management::change(launcher, false)
                 .map(|message| format!("OpenBot account access revoked. {message}"))
-                .map_err(|error| format!("OpenBot access was revoked, but automatic removal failed: {error}"))
+                .map_err(|error| err_ctx("OpenBot access was revoked, but automatic removal failed", error))
             } else {
               Ok("OpenBot account access revoked.".into())
             }
           }
         })
         .await
-        .map_err(|error| format!("OpenBot grant task failed: {error}"))?;
+        .map_err(|error| err_ctx("OpenBot grant task failed", error))?;
       }
       let root = self.root.clone();
       let launcher = self.broker_client.clone();
       tokio::task::spawn_blocking(move || super::connect::client_action(&root, launcher.as_deref(), client, install))
         .await
-        .map_err(|error| format!("client configuration task failed: {error}"))?
+        .map_err(|error| err_ctx("client configuration task failed", error))?
     })
   }
 
@@ -831,7 +837,7 @@ impl VaultSearch for VaultService {
       let root = self.root.clone();
       tokio::task::spawn_blocking(move || super::connect::service_action(&root, enable))
         .await
-        .map_err(|error| format!("desktop autostart task failed: {error}"))?
+        .map_err(|error| err_ctx("desktop autostart task failed", error))?
     })
   }
 }
@@ -840,7 +846,7 @@ struct PendingLauncherPointer(PathBuf);
 
 impl PendingLauncherPointer {
   fn publish(self, pointer: &Path) -> StdResult<(), String> {
-    fs::rename(&self.0, pointer).map_err(|error| format!("could not activate prepared vault snapshot: {error}"))
+    fs::rename(&self.0, pointer).map_err(|error| err_ctx("could not activate prepared vault snapshot", error))
   }
 }
 
@@ -857,18 +863,18 @@ fn prepare_launcher_pointer(state_dir: &Path, launcher: &Path) -> StdResult<Pend
       return Err("refusing symlinked temporary launcher pointer".into());
     }
     fs::remove_file(&temporary_pointer)
-      .map_err(|error| format!("could not remove stale temporary launcher pointer: {error}"))?;
+      .map_err(|error| err_ctx("could not remove stale temporary launcher pointer", error))?;
   }
   let mut pointer_file = OpenOptions::new()
     .write(true)
     .create_new(true)
     .mode(0o600)
     .open(&temporary_pointer)
-    .map_err(|error| format!("could not create temporary launcher pointer: {error}"))?;
+    .map_err(|error| err_ctx("could not create temporary launcher pointer", error))?;
   let pending_pointer = PendingLauncherPointer(temporary_pointer);
   pointer_file
     .write_all(launcher.as_os_str().as_encoded_bytes())
-    .map_err(|error| format!("could not persist active vault launcher: {error}"))?;
+    .map_err(|error| err_ctx("could not persist active vault launcher", error))?;
   drop(pointer_file);
   Ok(pending_pointer)
 }
@@ -898,7 +904,7 @@ pub(super) fn verify_client(client: &Path) -> StdResult<String, String> {
     .stdout(Stdio::piped())
     .stderr(Stdio::null())
     .spawn()
-    .map_err(|error| format!("could not start the app-managed MCP launcher: {error}"))?;
+    .map_err(|error| err_ctx("could not start the app-managed MCP launcher", error))?;
   let mut stdin = process
     .stdin
     .take()
@@ -924,7 +930,7 @@ pub(super) fn verify_client(client: &Path) -> StdResult<String, String> {
     stdin
       .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")
       .and_then(|()| stdin.flush())
-      .map_err(|error| format!("could not initialize MCP launcher: {error}"))?;
+      .map_err(|error| err_ctx("could not initialize MCP launcher", error))?;
     let tools = broker_exchange(
       &mut stdin,
       &mut stdout,
@@ -963,21 +969,21 @@ fn broker_exchange(
   stdout: &mut BufReader<ProcessChildStdout>,
   request: &Value,
 ) -> StdResult<Value, String> {
-  let mut line = serde_json::to_vec(&request).map_err(|error| format!("could not encode MCP check: {error}"))?;
+  let mut line = serde_json::to_vec(&request).map_err(|error| err_ctx("could not encode MCP check", error))?;
   line.push(b'\n');
   stdin
     .write_all(&line)
     .and_then(|()| stdin.flush())
-    .map_err(|error| format!("could not write MCP check: {error}"))?;
+    .map_err(|error| err_ctx("could not write MCP check", error))?;
   let mut response = String::new();
   stdout
     .read_line(&mut response)
-    .map_err(|error| format!("could not read MCP check: {error}"))?;
+    .map_err(|error| err_ctx("could not read MCP check", error))?;
   if response.is_empty() {
     return Err("MCP launcher closed without replying".into());
   }
   let response: Value =
-    serde_json::from_str(&response).map_err(|error| format!("MCP launcher returned invalid JSON: {error}"))?;
+    serde_json::from_str(&response).map_err(|error| err_ctx("MCP launcher returned invalid JSON", error))?;
   if response.get("error").is_some() {
     return Err(
       response
@@ -997,7 +1003,7 @@ async fn connect_snapshot(launcher: PathBuf) -> StdResult<McpSession, String> {
     Ok(session)
   })
   .await
-  .map_err(|error| format!("Vault readiness check failed: {error}"))?
+  .map_err(|error| err_ctx("Vault readiness check failed", error))?
 }
 
 #[cfg(test)]

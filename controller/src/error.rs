@@ -166,11 +166,19 @@ pub mod definitions {
       }
     }
   }
+
+  /// Wraps an error with context while preserving the source error's `Display`
+  /// representation. Use in `map_err` closures that return `String` so the
+  /// underlying error is not discarded.
+  pub fn err_ctx(context: &'static str, source: impl std::fmt::Display) -> String {
+    format!("{context}: {source}")
+  }
 }
 
 pub use definitions::{
   Error,
   Report,
   Result,
+  err_ctx,
   prelude,
 };

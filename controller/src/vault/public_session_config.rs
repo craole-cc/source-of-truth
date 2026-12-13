@@ -197,7 +197,7 @@ impl BoundPublicSessionConfig {
     let manifest_sha256 = archive
       .manifest_sha256()
       .await
-      .map_err(|error| format!("could not bind verified manifest bytes: {error}"))?;
+      .map_err(|error| err_ctx("could not bind verified manifest bytes", error))?;
     let public_generation = generation_from_manifest(&manifest_sha256)?;
     let archive_commit = archive.commit().to_owned();
     if preparation.commit != archive_commit
@@ -223,7 +223,7 @@ impl BoundPublicSessionConfig {
         .ok_or_else(|| "prepared standalone skill source is missing".to_owned())?;
       let bytes = BASE64_STANDARD
         .decode(bytes)
-        .map_err(|_| "invalid prepared standalone skill source".to_owned())?;
+        .map_err(|error| err_ctx("invalid prepared standalone skill source", error))?;
       sources.push((path.to_owned(), bytes));
       if !record.get("active").is_some_and(Value::is_boolean) {
         return Err("prepared standalone skill status is invalid".into());
@@ -232,7 +232,7 @@ impl BoundPublicSessionConfig {
     archive
       .verify_public_entries_with_prefixes(&sources, &["@standalone-skills".to_owned()])
       .await
-      .map_err(|error| format!("prepared standalone skill catalog failed Git verification: {error}"))?;
+      .map_err(|error| err_ctx("prepared standalone skill catalog failed Git verification", error))?;
     skill_catalog.retain(|record| record.get("active").and_then(Value::as_bool) == Some(true));
     let bundle_catalog = read_bundle_catalog(&runtime.state_root, &preparation.bundle_catalog_sha256)?;
     let rule_catalog = read_rule_catalog(&runtime.state_root, &preparation.rule_catalog_sha256)?;
@@ -256,7 +256,7 @@ impl BoundPublicSessionConfig {
       "public_mirror_sha256": preparation.public_mirror_sha256,
       "state_digest": preparation.state_digest,
     });
-    let config_bytes = serde_json::to_vec(&config).map_err(|error| format!("encode public runtime config: {error}"))?;
+    let config_bytes = serde_json::to_vec(&config).map_err(|error| err_ctx("encode public runtime config", error))?;
     if config_bytes.len() > CONFIG_LIMIT {
       return Err("public runtime config exceeds its byte limit".into());
     }
@@ -318,7 +318,7 @@ impl BoundPublicSessionConfig {
       .archive
       .manifest_sha256()
       .await
-      .map_err(|error| format!("revalidate manifest before writing runtime config: {error}"))?;
+      .map_err(|error| err_ctx("revalidate manifest before writing runtime config", error))?;
     if self.archive.commit() != self.commit || manifest_sha256 != self.manifest_sha256 {
       return Err("public session config is stale for the verified archive".into());
     }
@@ -329,8 +329,8 @@ impl BoundPublicSessionConfig {
 
 fn read_skill_catalog(state_root: &Path, expected_digest: &str) -> StdResult<Vec<Value>, String> {
   let bytes = read_verified_catalog(state_root, "skill-catalog.json", expected_digest)?;
-  let catalog: Vec<Value> = serde_json::from_slice(&bytes)
-    .map_err(|error| format!("prepared public skill catalog is invalid JSON: {error}"))?;
+  let catalog: Vec<Value> =
+    serde_json::from_slice(&bytes).map_err(|error| err_ctx("prepared public skill catalog is invalid JSON", error))?;
   if catalog.len() > 2_048 {
     return Err("prepared public skill catalog exceeds its entry limit".into());
   }
@@ -340,7 +340,7 @@ fn read_skill_catalog(state_root: &Path, expected_digest: &str) -> StdResult<Vec
 fn read_rule_catalog(state_root: &Path, expected_digest: &str) -> StdResult<Vec<Value>, String> {
   let bytes = read_verified_catalog(state_root, "rule-catalog.json", expected_digest)?;
   let catalog: Vec<Value> =
-    serde_json::from_slice(&bytes).map_err(|error| format!("prepared public rule catalog is invalid JSON: {error}"))?;
+    serde_json::from_slice(&bytes).map_err(|error| err_ctx("prepared public rule catalog is invalid JSON", error))?;
   if catalog.len() > 2_048 {
     return Err("prepared public rule catalog exceeds its entry limit".into());
   }
@@ -349,7 +349,7 @@ fn read_rule_catalog(state_root: &Path, expected_digest: &str) -> StdResult<Vec<
 
 fn read_bundle_catalog(state_root: &Path, expected_digest: &str) -> StdResult<String, String> {
   let bytes = read_verified_catalog(state_root, "bundle-catalog.txt", expected_digest)?;
-  let catalog = String::from_utf8(bytes).map_err(|error| format!("prepared bundle catalog is not UTF-8: {error}"))?;
+  let catalog = String::from_utf8(bytes).map_err(|error| err_ctx("prepared bundle catalog is not UTF-8", error))?;
   if catalog.lines().count() > 2_048 {
     return Err("prepared public bundle catalog exceeds its entry limit".into());
   }
@@ -403,7 +403,7 @@ fn validate_runtime_paths(
       canonical_dir(path, label)?;
     }
   }
-  let state = symlink_metadata(&runtime.state_root).map_err(|error| format!("inspect dedicated state: {error}"))?;
+  let state = symlink_metadata(&runtime.state_root).map_err(|error| err_ctx("inspect dedicated state", error))?;
   if state.uid() != geteuid().as_raw() || state.permissions().mode() & 0o077 != 0 {
     return Err("dedicated public state root must be caller-owned and private".into());
   }
@@ -449,7 +449,7 @@ fn write_private_config(path: &Path, contents: &[u8]) -> StdResult<(), String> {
   let parent = path
     .parent()
     .ok_or_else(|| "public runtime config has no parent directory".to_owned())?;
-  let parent_metadata = symlink_metadata(parent).map_err(|error| format!("inspect config parent: {error}"))?;
+  let parent_metadata = symlink_metadata(parent).map_err(|error| err_ctx("inspect config parent", error))?;
   if parent_metadata.file_type().is_symlink()
     || !parent_metadata.is_dir()
     || parent_metadata.permissions().mode() & 0o077 != 0
@@ -459,7 +459,7 @@ fn write_private_config(path: &Path, contents: &[u8]) -> StdResult<(), String> {
   }
   if parent
     .canonicalize()
-    .map_err(|error| format!("resolve config parent: {error}"))?
+    .map_err(|error| err_ctx("resolve config parent", error))?
     != parent
   {
     return Err("public runtime config parent path must be canonical".into());
@@ -472,11 +472,11 @@ fn write_private_config(path: &Path, contents: &[u8]) -> StdResult<(), String> {
     .custom_flags(OFlags::NOFOLLOW.bits().cast_signed());
   let mut file = options
     .open(path)
-    .map_err(|error| format!("create private public runtime config: {error}"))?;
+    .map_err(|error| err_ctx("create private public runtime config", error))?;
   file
     .write_all(contents)
     .and_then(|()| file.sync_all())
-    .map_err(|error| format!("write private public runtime config; partial file retained: {error}"))
+    .map_err(|error| err_ctx("write private public runtime config; partial file retained", error))
 }
 
 fn paths_overlap(left: &Path, right: &Path) -> bool {
@@ -538,7 +538,7 @@ fn generation_from_manifest(manifest_sha256: &str) -> StdResult<String, String> 
     .step_by(2)
     .map(|offset| u8::from_str_radix(&manifest_sha256[offset..offset + 2], 16))
     .collect::<core::result::Result<Vec<_>, _>>()
-    .map_err(|error| format!("decode manifest SHA-256: {error}"))?;
+    .map_err(|error| err_ctx("decode manifest SHA-256", error))?;
   let mut digest = Sha256::new();
   digest.update(b"sot-public-generation-v1\0");
   digest.update(manifest_bytes);

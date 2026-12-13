@@ -13,7 +13,7 @@ pub(super) async fn validate(root: &Path, vault: &Path) -> StdResult<String, Str
   let output =
     super::public_generation::run_bounded_public_process(command, Instant::now() + Duration::from_secs(60), &[])
       .await
-      .map_err(|error| format!("Could not complete vault validation: {error}"))?;
+      .map_err(|error| err_ctx("Could not complete vault validation", error))?;
   let text = if output.stdout.is_empty() {
     &output.stderr
   } else {

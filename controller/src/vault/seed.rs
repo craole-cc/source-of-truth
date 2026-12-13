@@ -8,7 +8,7 @@ use {
 /// Adds missing starter files. Existing files are never replaced.
 pub(super) fn install(root: &Path) -> StdResult<(usize, usize), String> {
   check_id_conflicts(root)?;
-  let root = File::open(root).map_err(|error| format!("Could not open vault: {error}"))?;
+  let root = File::open(root).map_err(|error| err_ctx("Could not open vault", error))?;
   let mut added = 0;
   let mut existing = 0;
   for (path, content) in ENTRIES {
@@ -39,7 +39,7 @@ pub(super) fn install(root: &Path) -> StdResult<(usize, usize), String> {
       })?;
     }
     let mut random = [0; 16];
-    getrandom(&mut random).map_err(|error| format!("Could not prepare starter entry: {error}"))?;
+    getrandom(&mut random).map_err(|error| err_ctx("Could not prepare starter entry", error))?;
     let temp = format!(".sot-seed-{:032x}.tmp", u128::from_ne_bytes(random));
     let mut file = openat(
       &directory,

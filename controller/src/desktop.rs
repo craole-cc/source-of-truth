@@ -121,7 +121,7 @@ async fn send_openbot_action(address: SocketAddrV4, session: &str, install: bool
     .redirect(RedirectPolicy::none())
     .timeout(Duration::from_secs(15))
     .build()
-    .map_err(|_| "Could not prepare the private application connection.".to_owned())?;
+    .map_err(|error| err_ctx("Could not prepare the private application connection", error))?;
   let body = if install {
     "client=openbot&action=install&grant=yes"
   } else {
@@ -135,7 +135,7 @@ async fn send_openbot_action(address: SocketAddrV4, session: &str, install: bool
     .body(body)
     .send()
     .await
-    .map_err(|_| "Could not reach the running private application.".to_owned())?;
+    .map_err(|error| err_ctx("Could not reach the running private application", error))?;
   if !response.status().is_success() {
     return Err(format!(
       "The private application refused the request (HTTP {}).",
@@ -145,7 +145,7 @@ async fn send_openbot_action(address: SocketAddrV4, session: &str, install: bool
   let page = response
     .text()
     .await
-    .map_err(|_| "Could not read the private application's response.".to_owned())?;
+    .map_err(|error| err_ctx("Could not read the private application's response", error))?;
   if install && page.contains("OpenBot account access granted.") {
     return Ok("OpenBot access granted.");
   }
@@ -166,7 +166,9 @@ fn container_local_session() -> Result<Option<(Ipv4Addr, u16)>> {
     .ok()
     .unwrap_or_else(|| Ipv4Addr::LOCALHOST.to_string())
     .parse::<Ipv4Addr>()
-    .map_err(|_| Error::InvalidDockerLocalAddress)?;
+    .map_err(|error| {
+      Error::InvalidVaultSetup(format!("SOT_LOCAL_ADDRESS must be 127.0.0.1 in Docker mode: {error}"))
+    })?;
   if address != Ipv4Addr::LOCALHOST {
     return Err(Error::InvalidDockerLocalAddress);
   }
@@ -174,7 +176,11 @@ fn container_local_session() -> Result<Option<(Ipv4Addr, u16)>> {
     .ok()
     .unwrap_or_else(|| "4262".to_owned())
     .parse::<u16>()
-    .map_err(|_| Error::InvalidDockerLocalPort)?;
+    .map_err(|error| {
+      Error::InvalidVaultSetup(format!(
+        "SOT_LOCAL_PORT must be a valid non-zero port in Docker mode: {error}"
+      ))
+    })?;
   if port == 0 {
     return Err(Error::InvalidDockerLocalPort);
   }

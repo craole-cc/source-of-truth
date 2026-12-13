@@ -95,7 +95,7 @@ impl PublicMcpSession {
         Ok(result) => result,
         Err(error) => return Err(session.handshake_error(error)),
       },
-      Err(error) => return Err(session.handshake_error(format!("MCP initialize failed: {error}"))),
+      Err(error) => return Err(session.handshake_error(err_ctx("MCP initialize failed", error))),
     };
     if init_result.get("protocolVersion").and_then(Value::as_str) != Some(MCP_PROTOCOL_VERSION) {
       return Err(session.handshake_error("MCP server selected an unsupported protocol version".into()));
@@ -124,7 +124,7 @@ impl PublicMcpSession {
       .transport
       .notify(&json!({"jsonrpc":"2.0","method":"notifications/initialized"}), deadline)
     {
-      return Err(session.handshake_error(format!("MCP initialized notification failed: {error}")));
+      return Err(session.handshake_error(err_ctx("MCP initialized notification failed", error)));
     }
 
     let tools = match session.request("tools/list", &json!({}), deadline) {
@@ -132,7 +132,7 @@ impl PublicMcpSession {
         Ok(result) => result,
         Err(error) => return Err(session.handshake_error(error)),
       },
-      Err(error) => return Err(session.handshake_error(format!("MCP tools/list failed: {error}"))),
+      Err(error) => return Err(session.handshake_error(err_ctx("MCP tools/list failed", error))),
     };
     let Some(tools) = tools.get("tools").and_then(Value::as_array) else {
       return Err(session.handshake_error("MCP tools/list result does not contain a tool list".into()));

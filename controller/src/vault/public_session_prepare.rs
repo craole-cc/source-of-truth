@@ -19,25 +19,25 @@ impl PreparationLease {
   }
 
   fn acquire_with_attribute(path: &Path, attribute: &str) -> StdResult<Self, String> {
-    let path_metadata = fs::symlink_metadata(path).map_err(|error| format!("inspect public mirror: {error}"))?;
+    let path_metadata = fs::symlink_metadata(path).map_err(|error| err_ctx("inspect public mirror", error))?;
     if path_metadata.file_type().is_symlink() || !path_metadata.is_dir() {
       return Err("public mirror must be a real directory".into());
     }
-    let file = File::open(path).map_err(|error| format!("open public mirror lease: {error}"))?;
+    let file = File::open(path).map_err(|error| err_ctx("open public mirror lease", error))?;
     let opened = file
       .metadata()
-      .map_err(|error| format!("inspect public mirror lease: {error}"))?;
+      .map_err(|error| err_ctx("inspect public mirror lease", error))?;
     if !opened.is_dir() || opened.dev() != path_metadata.dev() || opened.ino() != path_metadata.ino() {
       return Err("public mirror changed while acquiring its lease".into());
     }
     file
       .try_lock()
-      .map_err(|error| format!("public mirror is already being prepared: {error}"))?;
+      .map_err(|error| err_ctx("public mirror is already being prepared", error))?;
     fsetxattr(&file, attribute, b"preparing", XattrFlags::CREATE)
-      .map_err(|error| format!("public mirror is quarantined or cannot be quarantined: {error}"))?;
+      .map_err(|error| err_ctx("public mirror is quarantined or cannot be quarantined", error))?;
     file
       .sync_all()
-      .map_err(|error| format!("persist public mirror quarantine: {error}"))?;
+      .map_err(|error| err_ctx("persist public mirror quarantine", error))?;
     Ok(Self(Some(file)))
   }
 
@@ -122,7 +122,7 @@ pub(super) async fn prepare(
   let deadline = deadline.min(Instant::now() + MAX_PREPARATION_DURATION);
   let manifest_sha256 = archive.manifest_sha256().await.map_err(|error| error.to_string())?;
   let paths = runtime.preparation_paths(archive, &manifest_sha256)?;
-  let input = serde_json::to_vec(&paths.config).map_err(|error| format!("encode preparation config: {error}"))?;
+  let input = serde_json::to_vec(&paths.config).map_err(|error| err_ctx("encode preparation config", error))?;
   if input.len() > 64 * 1024 {
     return Err("public preparation config exceeds its byte limit".into());
   }
@@ -140,8 +140,8 @@ pub(super) async fn prepare(
   let owner = start_preparation_owner(command, deadline, input, lease);
   let output = owner
     .await
-    .map_err(|error| format!("public preparation owner failed: {error}"))?
-    .map_err(|error| format!("bounded public preparation failed: {error}"))?;
+    .map_err(|error| err_ctx("public preparation owner failed", error))?
+    .map_err(|error| err_ctx("bounded public preparation failed", error))?;
   if output.stdout.len() > OUTPUT_LIMIT || output.stderr.len() > OUTPUT_LIMIT {
     return Err("public preparation output exceeded its byte limit".into());
   }
@@ -166,7 +166,7 @@ pub(super) async fn prepare(
   archive
     .revalidate()
     .await
-    .map_err(|error| format!("archive changed during preparation: {error}"))?;
+    .map_err(|error| err_ctx("archive changed during preparation", error))?;
   if archive.manifest_sha256().await.map_err(|error| error.to_string())? != manifest_sha256 {
     return Err("public manifest changed during preparation".into());
   }
@@ -178,7 +178,7 @@ fn parse_result(bytes: &[u8]) -> StdResult<PreparedSessionOutput, String> {
     return Err("public preparation result exceeds its byte limit".into());
   }
   let parsed: PreparationResult =
-    serde_json::from_slice(bytes).map_err(|error| format!("invalid preparation result JSON: {error}"))?;
+    serde_json::from_slice(bytes).map_err(|error| err_ctx("invalid preparation result JSON", error))?;
   if parsed.schema != "sot-public-session-preparation-result-v1" {
     return Err("unsupported preparation result schema".into());
   }

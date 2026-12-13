@@ -55,7 +55,7 @@ pub(super) fn client_action(
   let lock = ACTION_LOCK.get_or_init(|| Mutex::new(()));
   let _guard = lock
     .lock()
-    .map_err(|_| "client configuration lock is unavailable".to_owned())?;
+    .map_err(|error| err_ctx("client configuration lock is unavailable", error))?;
   let status = client_status(root, launcher, client);
   if install {
     match status.phase {
@@ -180,7 +180,7 @@ pub(super) fn service_action(root: &Path, enable: bool) -> StdResult<String, Str
     .env("PRJ_ROOT", root)
     .arg(action)
     .output()
-    .map_err(|error| format!("could not update desktop autostart: {error}"))?;
+    .map_err(|error| err_ctx("could not update desktop autostart", error))?;
   if result.status.success() {
     return Ok(if enable {
       "Autostart is enabled. The local service starts quietly at the next desktop sign-in; this session stays open."
@@ -437,7 +437,7 @@ fn hermes_home_manager_managed(config_path: &Path) -> StdResult<bool, String> {
   let metadata = match fs::symlink_metadata(&marker) {
     Ok(metadata) => metadata,
     Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
-    Err(error) => return Err(format!("could not inspect Hermes ownership marker: {error}")),
+    Err(error) => return Err(err_ctx("could not inspect Hermes ownership marker", error)),
   };
   if metadata.file_type().is_symlink()
     || !metadata.is_file()
@@ -447,7 +447,7 @@ fn hermes_home_manager_managed(config_path: &Path) -> StdResult<bool, String> {
     return Err("Hermes ownership marker is not a safe owner-controlled file".into());
   }
   let marker_text =
-    fs::read_to_string(&marker).map_err(|error| format!("could not read Hermes ownership marker: {error}"))?;
+    fs::read_to_string(&marker).map_err(|error| err_ctx("could not read Hermes ownership marker", error))?;
   let marker_text = marker_text.trim();
   Ok(marker_text == "home-manager" || marker_text.starts_with("home-manager/"))
 }
@@ -462,11 +462,11 @@ fn hermes_config_json(root: &Path, key: &str) -> StdResult<Option<Value>, String
     .args(["config", "get", key, "--json"])
     .current_dir(root)
     .output()
-    .map_err(|error| format!("could not inspect Hermes configuration: {error}"))?;
+    .map_err(|error| err_ctx("could not inspect Hermes configuration", error))?;
   if result.status.success() {
     return serde_json::from_slice(&result.stdout)
       .map(Some)
-      .map_err(|error| format!("Hermes returned invalid JSON configuration: {error}"));
+      .map_err(|error| err_ctx("Hermes returned invalid JSON configuration", error));
   }
   let stdout = String::from_utf8_lossy(&result.stdout);
   let stderr = String::from_utf8_lossy(&result.stderr);
@@ -519,7 +519,7 @@ fn verify_hermes_launcher(launcher: &Path) -> StdResult<(), String> {
     .stdout(Stdio::piped())
     .stderr(Stdio::null())
     .spawn()
-    .map_err(|error| format!("could not start the read-only vault launcher: {error}"))?;
+    .map_err(|error| err_ctx("could not start the read-only vault launcher", error))?;
   let mut stdin = process
     .stdin
     .take()
@@ -565,7 +565,7 @@ fn verify_hermes_launcher(launcher: &Path) -> StdResult<(), String> {
     stdin
       .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")
       .and_then(|()| stdin.flush())
-      .map_err(|error| format!("could not initialize the read-only vault launcher: {error}"))?;
+      .map_err(|error| err_ctx("could not initialize the read-only vault launcher", error))?;
     let tools = hermes_launcher_exchange(
       &mut stdin,
       &receiver,
@@ -611,16 +611,19 @@ fn hermes_launcher_exchange(
   receiver: &mpsc::Receiver<String>,
   request: &Value,
 ) -> StdResult<Value, String> {
-  let mut line = serde_json::to_vec(request).map_err(|error| format!("could not encode MCP check: {error}"))?;
+  let mut line = serde_json::to_vec(request).map_err(|error| err_ctx("could not encode MCP check", error))?;
   line.push(b'\n');
   stdin
     .write_all(&line)
     .and_then(|()| stdin.flush())
-    .map_err(|error| format!("could not write MCP check: {error}"))?;
-  let response = receiver.recv_timeout(Duration::from_secs(5)).map_err(|_| {
-    "the read-only vault broker did not respond within five seconds; keep Vault Search open and try again".to_owned()
+    .map_err(|error| err_ctx("could not write MCP check", error))?;
+  let response = receiver.recv_timeout(Duration::from_secs(5)).map_err(|error| {
+    err_ctx(
+      "the read-only vault broker did not respond within five seconds; keep Vault Search open and try again",
+      error,
+    )
   })?;
-  serde_json::from_str(&response).map_err(|error| format!("read-only vault broker returned invalid JSON: {error}"))
+  serde_json::from_str(&response).map_err(|error| err_ctx("read-only vault broker returned invalid JSON", error))
 }
 
 fn remove_client(root: &Path, client: ConnectClient, name: &str, launcher: &Path) -> StdResult<(), String> {
@@ -652,7 +655,7 @@ fn write_json_client(path: &Path, client: ConnectClient, launcher: &Path) -> Std
     .as_deref()
     .map(serde_json::from_slice)
     .transpose()
-    .map_err(|error| format!("configuration contains invalid JSON: {error}"))?
+    .map_err(|error| err_ctx("configuration contains invalid JSON", error))?
     .unwrap_or_else(|| Value::Object(Map::new()));
   let label = client_label(client);
   let object = config
@@ -685,7 +688,7 @@ fn remove_json_entry(path: &Path, client: ConnectClient, name: &str, launcher: &
     return Ok(());
   };
   let mut config: Value =
-    serde_json::from_slice(&previous).map_err(|error| format!("configuration contains invalid JSON: {error}"))?;
+    serde_json::from_slice(&previous).map_err(|error| err_ctx("configuration contains invalid JSON", error))?;
   let servers = config
     .as_object_mut()
     .and_then(|value| value.get_mut("mcpServers"))
@@ -747,10 +750,10 @@ fn parse_toml_document(previous: Option<&[u8]>) -> StdResult<toml_edit::Document
   let Some(previous) = previous else {
     return Ok(toml_edit::DocumentMut::new());
   };
-  let text = std::str::from_utf8(previous).map_err(|error| format!("configuration is not valid UTF-8: {error}"))?;
+  let text = std::str::from_utf8(previous).map_err(|error| err_ctx("configuration is not valid UTF-8", error))?;
   text
     .parse()
-    .map_err(|error| format!("configuration contains invalid TOML: {error}"))
+    .map_err(|error| err_ctx("configuration contains invalid TOML", error))
 }
 
 fn run_client<'a>(command: &str, args: impl Iterator<Item = &'a str>, label: &str) -> StdResult<(), String> {
@@ -822,7 +825,7 @@ fn toml_edit_entry_matches(entry: &toml_edit::Item, launcher: &Path) -> bool {
 fn read_json_config(path: &Path) -> StdResult<Option<Value>, String> {
   read_json_bytes(path)?
     .map(|content| {
-      serde_json::from_slice(&content).map_err(|error| format!("configuration contains invalid JSON: {error}"))
+      serde_json::from_slice(&content).map_err(|error| err_ctx("configuration contains invalid JSON", error))
     })
     .transpose()
 }
@@ -838,9 +841,9 @@ fn read_json_bytes(path: &Path) -> StdResult<Option<Vec<u8>>, String> {
     }
     Ok(_) => fs::read(path)
       .map(Some)
-      .map_err(|error| format!("could not read configuration: {error}")),
+      .map_err(|error| err_ctx("could not read configuration", error)),
     Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-    Err(error) => Err(format!("could not inspect configuration: {error}")),
+    Err(error) => Err(err_ctx("could not inspect configuration", error)),
   }
 }
 
@@ -855,7 +858,7 @@ fn inspect_config_path(path: &Path) -> StdResult<(), String> {
       }
       Ok(_) => {}
       Err(error) if error.kind() == ErrorKind::NotFound => {}
-      Err(error) => return Err(format!("could not inspect configuration directory: {error}")),
+      Err(error) => return Err(err_ctx("could not inspect configuration directory", error)),
     }
   }
   match fs::symlink_metadata(path) {
@@ -867,7 +870,7 @@ fn inspect_config_path(path: &Path) -> StdResult<(), String> {
     }
     Ok(_) => Ok(()),
     Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
-    Err(error) => Err(format!("could not inspect configuration: {error}")),
+    Err(error) => Err(err_ctx("could not inspect configuration", error)),
   }
 }
 
@@ -881,17 +884,16 @@ fn read_toml_config(path: &Path) -> StdResult<toml::Table, String> {
       Err("configuration file is owned by another user".into())
     }
     Ok(_) => {
-      let content = fs::read_to_string(path).map_err(|error| format!("could not read configuration: {error}"))?;
-      toml::from_str(&content).map_err(|error| format!("configuration contains invalid TOML: {error}"))
+      let content = fs::read_to_string(path).map_err(|error| err_ctx("could not read configuration", error))?;
+      toml::from_str(&content).map_err(|error| err_ctx("configuration contains invalid TOML", error))
     }
     Err(error) if error.kind() == ErrorKind::NotFound => Ok(toml::Table::new()),
-    Err(error) => Err(format!("could not inspect configuration: {error}")),
+    Err(error) => Err(err_ctx("could not inspect configuration", error)),
   }
 }
 
 fn atomic_write_json(path: &Path, value: &Value, expected: Option<&[u8]>) -> StdResult<(), String> {
-  let mut bytes =
-    serde_json::to_vec_pretty(value).map_err(|error| format!("could not encode configuration: {error}"))?;
+  let mut bytes = serde_json::to_vec_pretty(value).map_err(|error| err_ctx("could not encode configuration", error))?;
   bytes.push(b'\n');
   atomic_write_bytes(path, &bytes, expected)
 }
@@ -901,12 +903,12 @@ fn atomic_write_bytes(path: &Path, bytes: &[u8], expected: Option<&[u8]>) -> Std
     .parent()
     .ok_or_else(|| "configuration has no parent directory".to_owned())?;
   if !parent.exists() {
-    fs::create_dir_all(parent).map_err(|error| format!("could not create configuration directory: {error}"))?;
+    fs::create_dir_all(parent).map_err(|error| err_ctx("could not create configuration directory", error))?;
     fs::set_permissions(parent, PermissionsExt::from_mode(0o700))
-      .map_err(|error| format!("could not secure configuration directory: {error}"))?;
+      .map_err(|error| err_ctx("could not secure configuration directory", error))?;
   }
   let metadata =
-    fs::symlink_metadata(parent).map_err(|error| format!("could not inspect configuration directory: {error}"))?;
+    fs::symlink_metadata(parent).map_err(|error| err_ctx("could not inspect configuration directory", error))?;
   if !metadata.is_dir() || metadata.file_type().is_symlink() || metadata.uid() != rustix::process::geteuid().as_raw() {
     return Err("configuration directory must be an owner-controlled real directory".into());
   }
@@ -919,12 +921,12 @@ fn atomic_write_bytes(path: &Path, bytes: &[u8], expected: Option<&[u8]>) -> Std
     .create_new(true)
     .mode(0o600)
     .open(&temporary)
-    .map_err(|error| format!("could not create secure temporary configuration: {error}"))?;
+    .map_err(|error| err_ctx("could not create secure temporary configuration", error))?;
   let write_result = file.write_all(bytes);
   drop(file);
   if let Err(error) = write_result {
     let _ = fs::remove_file(&temporary);
-    return Err(format!("could not write configuration: {error}"));
+    return Err(err_ctx("could not write configuration", error));
   }
   if read_json_bytes(path)?.as_deref() != expected {
     let _ = fs::remove_file(&temporary);
@@ -932,7 +934,7 @@ fn atomic_write_bytes(path: &Path, bytes: &[u8], expected: Option<&[u8]>) -> Std
   }
   if let Err(error) = fs::rename(&temporary, path) {
     let _ = fs::remove_file(&temporary);
-    return Err(format!("could not activate configuration: {error}"));
+    return Err(err_ctx("could not activate configuration", error));
   }
   Ok(())
 }
@@ -972,7 +974,7 @@ fn hermes_config_path() -> StdResult<PathBuf, String> {
   let result = Command::new("hermes")
     .args(["config", "path"])
     .output()
-    .map_err(|error| format!("could not ask Hermes for its active config path: {error}"))?;
+    .map_err(|error| err_ctx("could not ask Hermes for its active config path", error))?;
   if !result.status.success() {
     return Err(concise_command_output(
       &result.stdout,
@@ -1015,12 +1017,12 @@ fn ensure_config_parent(path: &Path) -> StdResult<(), String> {
     .parent()
     .ok_or_else(|| "configuration has no parent directory".to_owned())?;
   if !parent.exists() {
-    fs::create_dir_all(parent).map_err(|error| format!("could not create configuration directory: {error}"))?;
+    fs::create_dir_all(parent).map_err(|error| err_ctx("could not create configuration directory", error))?;
     fs::set_permissions(parent, PermissionsExt::from_mode(0o700))
-      .map_err(|error| format!("could not secure configuration directory: {error}"))?;
+      .map_err(|error| err_ctx("could not secure configuration directory", error))?;
   }
   let metadata =
-    fs::symlink_metadata(parent).map_err(|error| format!("could not inspect configuration directory: {error}"))?;
+    fs::symlink_metadata(parent).map_err(|error| err_ctx("could not inspect configuration directory", error))?;
   if !metadata.is_dir() || metadata.file_type().is_symlink() || metadata.uid() != rustix::process::geteuid().as_raw() {
     return Err("configuration directory must be an owner-controlled real directory".into());
   }
@@ -1061,7 +1063,7 @@ fn invalid_config(client: ConnectClient, path: &Path, error: &str) -> ConnectCli
   status(
     client,
     ConnectClientPhase::InvalidConfig,
-    &format!("Configuration cannot be read safely: {error}"),
+    &err_ctx("Configuration cannot be read safely", error),
     path,
   )
 }

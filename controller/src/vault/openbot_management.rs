@@ -26,9 +26,14 @@ struct Management {
 impl Management {
   fn from_environment() -> StdResult<Self, String> {
     let address = std::env::var("SOT_OPENBOT_TEAM_ADDRESS")
-      .map_err(|_| "OpenBot management is not configured.".to_owned())?
+      .map_err(|error| err_ctx("OpenBot management is not configured.", error))?
       .parse::<SocketAddr>()
-      .map_err(|_| "OpenBot management address must be a loopback IP address and port.".to_owned())?;
+      .map_err(|error| {
+        err_ctx(
+          "OpenBot management address must be a loopback IP address and port.",
+          error,
+        )
+      })?;
     if !matches!(address.ip(), IpAddr::V4(ip) if ip.is_loopback())
       && !matches!(address.ip(), IpAddr::V6(ip) if ip.is_loopback())
     {
@@ -42,7 +47,7 @@ impl Management {
       .redirect(RedirectPolicy::none())
       .timeout(Duration::from_secs(10))
       .build()
-      .map_err(|_| "Could not initialize the OpenBot management client.".to_owned())?;
+      .map_err(|error| err_ctx("Could not initialize the OpenBot management client.", error))?;
     let management = Self { address, token, client };
     management.check_compatibility()?;
     Ok(management)
@@ -53,13 +58,13 @@ impl Management {
       .client
       .get(format!("http://{}/v1/compatibility", self.address))
       .send()
-      .map_err(|_| "Could not reach OpenBot compatibility information.".to_owned())?;
+      .map_err(|error| err_ctx("Could not reach OpenBot compatibility information.", error))?;
     if !response.status().is_success() {
       return Err("OpenBot compatibility information is unavailable.".into());
     }
     let info: Value = response
       .json()
-      .map_err(|_| "OpenBot returned invalid compatibility information.".to_owned())?;
+      .map_err(|error| err_ctx("OpenBot returned invalid compatibility information.", error))?;
     if info
       .pointer("/protocol/minimum")
       .and_then(Value::as_u64)
@@ -90,7 +95,7 @@ impl Management {
       .header("OpenBot-App-Version", env!("CARGO_PKG_VERSION"))
       .header("OpenBot-Capabilities", "mcp-servers-v1")
       .send()
-      .map_err(|_| "Could not reach OpenBot management.".to_owned())?;
+      .map_err(|error| err_ctx("Could not reach OpenBot management.", error))?;
     if !response.status().is_success() {
       return Err(format!(
         "OpenBot management returned HTTP {}.",
@@ -99,7 +104,7 @@ impl Management {
     }
     response
       .json()
-      .map_err(|_| "OpenBot management returned an invalid response.".into())
+      .map_err(|error| err_ctx("OpenBot management returned an invalid response", error).into())
   }
 
   fn rows(&self) -> StdResult<Vec<Value>, String> {
@@ -116,10 +121,10 @@ fn read_token(token_path: &Path) -> StdResult<String, String> {
     .read(true)
     .custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits().cast_signed())
     .open(token_path)
-    .map_err(|_| "Could not open OpenBot management authentication.".to_owned())?;
+    .map_err(|error| err_ctx("Could not open OpenBot management authentication", error))?;
   let metadata = file
     .metadata()
-    .map_err(|_| "Could not inspect OpenBot management authentication.".to_owned())?;
+    .map_err(|error| err_ctx("Could not inspect OpenBot management authentication", error))?;
   if !metadata.is_file() || metadata.uid() != geteuid().as_raw() || metadata.mode() & 0o077 != 0 || metadata.len() > 513
   {
     return Err("OpenBot management authentication file is not private and owner-controlled.".into());
@@ -127,7 +132,7 @@ fn read_token(token_path: &Path) -> StdResult<String, String> {
   let mut token = String::new();
   file
     .read_to_string(&mut token)
-    .map_err(|_| "Could not read OpenBot management authentication.".to_owned())?;
+    .map_err(|error| err_ctx("Could not read OpenBot management authentication", error))?;
   let token = token.trim_end_matches(['\r', '\n']).to_owned();
   if !(20..=512).contains(&token.len())
     || !token

@@ -141,7 +141,7 @@ fn select_summaries_for_visibility(
 
   let mut child = command
     .spawn()
-    .map_err(|_| "skill selector is unavailable".to_owned())?;
+    .map_err(|error| err_ctx("skill selector is unavailable", error))?;
   let mut stdout = child
     .stdout
     .take()
@@ -152,7 +152,7 @@ fn select_summaries_for_visibility(
     loop {
       let count = stdout
         .read(&mut buffer)
-        .map_err(|_| "could not read skill selector output".to_owned())?;
+        .map_err(|error| err_ctx("could not read skill selector output", error))?;
       if count == 0 {
         break;
       }
@@ -181,10 +181,10 @@ fn select_summaries_for_visibility(
 
   let output = child
     .wait_with_output()
-    .map_err(|_| "skill selection could not collect its result".to_owned())?;
+    .map_err(|error| err_ctx("skill selection could not collect its result", error))?;
   let selector_stdout = stdout_reader
     .join()
-    .map_err(|_| "skill selection output reader failed".to_owned())??;
+    .map_err(|_foo| "skill selection output reader failed".to_owned())??;
   if !output.status.success() || selector_stdout.len() > MAX_SELECTOR_OUTPUT_BYTES {
     return Err(format!(
       "skill selection failed; check the active {visibility} skills metadata"
@@ -202,8 +202,8 @@ fn format_summaries_for_visibility(
   snapshot_commit: &str,
   visibility: &str,
 ) -> StdResult<Value, String> {
-  let skills: Vec<Value> =
-    serde_json::from_slice(selector_stdout).map_err(|_| "skill selection returned an invalid result".to_owned())?;
+  let skills: Vec<Value> = serde_json::from_slice(selector_stdout)
+    .map_err(|error| err_ctx("skill selection returned an invalid result", error))?;
   if skills.len() > MAX_SKILL_RESULTS {
     return Err(format!(
       "more than 50 active {visibility} skills match; no partial list was returned"
@@ -295,7 +295,7 @@ pub(super) fn select_catalog(
       return Err("multiple active public skills have the requested id".into());
     }
   }
-  let encoded = serde_json::to_vec(&summaries).map_err(|error| format!("encode public skill summaries: {error}"))?;
+  let encoded = serde_json::to_vec(&summaries).map_err(|error| err_ctx("encode public skill summaries", error))?;
   format_summaries(&encoded, snapshot_commit)
 }
 
@@ -466,7 +466,7 @@ fn fetch_owner_skill_resources(
       (Some(Value::String(text)), None) => text.as_bytes().to_vec(),
       (None, Some(Value::String(blob))) => BASE64_STANDARD
         .decode(blob)
-        .map_err(|_| "owner broker returned an invalid binary resource".to_owned())?,
+        .map_err(|error| err_ctx("owner broker returned an invalid binary resource", error))?,
       _ => return Err("owner broker resource response must contain one text or binary value".into()),
     };
     if bytes.len() as u64 != size || digest(&bytes) != digest_value {
@@ -499,10 +499,10 @@ fn open_materialization_parent(destination: &Path) -> StdResult<File, String> {
     .parent()
     .filter(|path| path.is_absolute())
     .ok_or_else(|| "destination must have an absolute existing parent directory".to_owned())?;
-  let filesystem_root = File::open("/").map_err(|_| "filesystem root is unavailable".to_owned())?;
+  let filesystem_root = File::open("/").map_err(|error| err_ctx("filesystem root is unavailable", error))?;
   let relative_parent = parent_path
     .strip_prefix("/")
-    .map_err(|_| "destination parent must be absolute".to_owned())?;
+    .map_err(|error| err_ctx("destination parent must be absolute", error))?;
   let parent = if relative_parent.as_os_str().is_empty() {
     filesystem_root
   } else {
@@ -514,11 +514,11 @@ fn open_materialization_parent(destination: &Path) -> StdResult<File, String> {
       ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS,
     )
     .map(File::from)
-    .map_err(|_| "destination parent is unavailable or contains a symlink".to_owned())?
+    .map_err(|error| err_ctx("destination parent is unavailable or contains a symlink", error))?
   };
   let parent_metadata = parent
     .metadata()
-    .map_err(|_| "destination parent could not be inspected".to_owned())?;
+    .map_err(|error| err_ctx("destination parent could not be inspected", error))?;
   if !parent_metadata.is_dir() || parent_metadata.uid() != geteuid().as_raw() || parent_metadata.mode() & 0o022 != 0 {
     return Err("destination parent must be an owner-controlled directory without group or other write access".into());
   }
@@ -618,7 +618,7 @@ fn fetch_public_skill_resources(
       (Some(Value::String(text)), None) => text.as_bytes().to_vec(),
       (None, Some(Value::String(blob))) => BASE64_STANDARD
         .decode(blob)
-        .map_err(|_| "broker returned an invalid binary resource".to_owned())?,
+        .map_err(|error| err_ctx("broker returned an invalid binary resource", error))?,
       _ => return Err("broker resource response must contain one text or binary value".into()),
     };
     if bytes.len() as u64 != size || digest(&bytes) != digest_value {
@@ -663,14 +663,14 @@ fn publish_materialized_resources_with_cleanup(
   cleanup: fn(&File, &str) -> StdResult<(), String>,
 ) -> StdResult<(), String> {
   let mut random = [0_u8; 16];
-  getrandom(&mut random).map_err(|_| "could not allocate a private staging directory".to_owned())?;
+  getrandom(&mut random).map_err(|error| err_ctx("could not allocate a private staging directory", error))?;
   let mut stage_name = String::with_capacity(48);
   write!(stage_name, ".sot-skill-{:032x}.tmp", u128::from_ne_bytes(random)).expect("writing to a string cannot fail");
   let stage_parent = parent
     .try_clone()
-    .map_err(|_| "could not retain the skill staging parent".to_owned())?;
+    .map_err(|error| err_ctx("could not retain the skill staging parent", error))?;
   mkdirat(parent, stage_name.as_str(), Mode::RUSR | Mode::WUSR | Mode::XUSR)
-    .map_err(|_| "could not create a private skill staging directory".to_owned())?;
+    .map_err(|error| err_ctx("could not create a private skill staging directory", error))?;
   let mut stage_guard = SkillMaterializationStage {
     parent: stage_parent,
     stage_name: stage_name.clone(),
@@ -684,7 +684,7 @@ fn publish_materialized_resources_with_cleanup(
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::empty(),
       )
-      .map_err(|_| "could not open the private skill staging directory".to_owned())?,
+      .map_err(|error| err_ctx("could not open the private skill staging directory", error))?,
     );
     for (relative_path, bytes) in resources {
       ensure_materialization_deadline(deadline)?;
@@ -693,7 +693,7 @@ fn publish_materialized_resources_with_cleanup(
     ensure_materialization_deadline(deadline)?;
     stage
       .sync_all()
-      .map_err(|_| "could not sync the completed skill bundle".to_owned())?;
+      .map_err(|error| err_ctx("could not sync the completed skill bundle", error))?;
     ensure_materialization_deadline(deadline)?;
     renameat_with(
       parent,
@@ -702,11 +702,14 @@ fn publish_materialized_resources_with_cleanup(
       requested_name,
       RenameFlags::NOREPLACE,
     )
-    .map_err(|_| "destination already exists or could not be published atomically".to_owned())?;
+    .map_err(|error| err_ctx("destination already exists or could not be published atomically", error))?;
     stage_guard.committed = true;
-    parent
-      .sync_all()
-      .map_err(|_| "skill bundle was published but its parent directory could not be synced".to_owned())?;
+    parent.sync_all().map_err(|error| {
+      err_ctx(
+        "skill bundle was published but its parent directory could not be synced",
+        error,
+      )
+    })?;
     Ok(())
   })();
 
@@ -752,17 +755,18 @@ fn remove_materialization_tree(parent: &File, name: &str) -> StdResult<(), Strin
       OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
       Mode::empty(),
     )
-    .map_err(|_| "could not open the skill staging directory for cleanup".to_owned())?,
+    .map_err(|error| err_ctx("could not open the skill staging directory for cleanup", error))?,
   );
   remove_materialization_directory(&directory)?;
-  unlinkat(parent, name, AtFlags::REMOVEDIR).map_err(|_| "could not remove the skill staging directory".to_owned())
+  unlinkat(parent, name, AtFlags::REMOVEDIR)
+    .map_err(|error| err_ctx("could not remove the skill staging directory", error))
 }
 
 fn remove_materialization_directory(directory: &File) -> StdResult<(), String> {
   let entries = read_dir(format!("/proc/self/fd/{}", directory.as_raw_fd()))
-    .map_err(|_| "could not list the skill staging directory for cleanup".to_owned())?;
+    .map_err(|error| err_ctx("could not list the skill staging directory for cleanup", error))?;
   for entry in entries {
-    let entry = entry.map_err(|_| "could not read the skill staging directory for cleanup".to_owned())?;
+    let entry = entry.map_err(|error| err_ctx("could not read the skill staging directory for cleanup", error))?;
     let name = entry.file_name();
     if name == "." || name == ".." {
       continue;
@@ -777,10 +781,11 @@ fn remove_materialization_directory(directory: &File) -> StdResult<(), String> {
         let child = File::from(child);
         remove_materialization_directory(&child)?;
         unlinkat(directory, &name, AtFlags::REMOVEDIR)
-          .map_err(|_| "could not remove a skill staging subdirectory".to_owned())?;
+          .map_err(|error| err_ctx("could not remove a skill staging subdirectory", error))?;
       }
       Err(_) => {
-        unlinkat(directory, &name, AtFlags::empty()).map_err(|_| "could not remove a skill staging file".to_owned())?;
+        unlinkat(directory, &name, AtFlags::empty())
+          .map_err(|error| err_ctx("could not remove a skill staging file", error))?;
       }
     }
   }
@@ -800,7 +805,7 @@ fn write_skill_registration(
       OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
       Mode::empty(),
     )
-    .map_err(|_| "could not open the published skill directory for registration".to_owned())?,
+    .map_err(|error| err_ctx("could not open the published skill directory for registration", error))?,
   );
   let registration = json!({
     "skill_id": fetched.skill_id,
@@ -815,7 +820,7 @@ fn write_skill_registration(
     })).collect::<Vec<_>>()
   });
   let serialized =
-    serde_json::to_vec_pretty(&registration).map_err(|error| format!("serialize skill registration: {error}"))?;
+    serde_json::to_vec_pretty(&registration).map_err(|error| err_ctx("serialize skill registration", error))?;
   let mut file = File::from(
     openat(
       &destination,
@@ -823,12 +828,12 @@ fn write_skill_registration(
       OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
       Mode::RUSR | Mode::WUSR,
     )
-    .map_err(|_| "could not create skill registration file".to_owned())?,
+    .map_err(|error| err_ctx("could not create skill registration file", error))?,
   );
   file
     .write_all(&serialized)
     .and_then(|()| file.sync_all())
-    .map_err(|_| "could not write or sync skill registration file".to_owned())?;
+    .map_err(|error| err_ctx("could not write or sync skill registration file", error))?;
   Ok(())
 }
 
@@ -882,7 +887,8 @@ fn validate_active_metadata(entry: &Value, name: &str, visibility: &str) -> StdR
     .pointer("/frontmatter/metadata/sot")
     .and_then(Value::as_str)
     .ok_or_else(|| "skill manifest has no SOT metadata".to_owned())?;
-  let record: Value = serde_json::from_str(metadata).map_err(|_| "skill SOT metadata is invalid".to_owned())?;
+  let record: Value =
+    serde_json::from_str(metadata).map_err(|error| err_ctx("skill SOT metadata is invalid", error))?;
   if record.get("id").and_then(Value::as_str) != Some(format!("skill-{name}").as_str())
     || record.get("visibility").and_then(Value::as_str) != Some(visibility)
     || record.get("lifecycle").and_then(Value::as_str) != Some("active")
@@ -958,12 +964,13 @@ fn decode_owner_uri_component(component: &str) -> StdResult<String, String> {
       let low = (low as char)
         .to_digit(16)
         .ok_or_else(|| "owner resource URI has an invalid escape".to_owned())?;
-      bytes.push(u8::try_from((high << 4) | low).map_err(|_| "owner resource URI escape is invalid".to_owned())?);
+      bytes
+        .push(u8::try_from((high << 4) | low).map_err(|error| err_ctx("owner resource URI escape is invalid", error))?);
     } else {
       bytes.push(byte);
     }
   }
-  let decoded = from_utf8(&bytes).map_err(|_| "owner resource URI path is not valid UTF-8".to_owned())?;
+  let decoded = from_utf8(&bytes).map_err(|error| err_ctx("owner resource URI path is not valid UTF-8", error))?;
   if decoded.is_empty()
     || decoded == "."
     || decoded == ".."
@@ -1053,11 +1060,11 @@ fn write_materialized_resource(root: &File, relative_path: &str, bytes: &[u8]) -
   let mut components = relative_path.split('/').peekable();
   let mut directory = root
     .try_clone()
-    .map_err(|_| "could not duplicate the staging directory handle".to_owned())?;
+    .map_err(|error| err_ctx("could not duplicate the staging directory handle", error))?;
   let mut directories = vec![
     directory
       .try_clone()
-      .map_err(|_| "could not duplicate staging handle".to_owned())?,
+      .map_err(|error| err_ctx("could not duplicate staging handle", error))?,
   ];
   while let Some(component) = components.next() {
     if components.peek().is_none() {
@@ -1068,16 +1075,16 @@ fn write_materialized_resource(root: &File, relative_path: &str, bytes: &[u8]) -
           OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
           Mode::RUSR | Mode::WUSR,
         )
-        .map_err(|_| "could not create a regular skill resource file".to_owned())?,
+        .map_err(|error| err_ctx("could not create a regular skill resource file", error))?,
       );
       file
         .write_all(bytes)
         .and_then(|()| file.sync_all())
-        .map_err(|_| "could not write or sync a skill resource file".to_owned())?;
+        .map_err(|error| err_ctx("could not write or sync a skill resource file", error))?;
       break;
     }
     mkdirat(&directory, component, Mode::RUSR | Mode::WUSR | Mode::XUSR)
-      .map_err(|_| "could not create a skill resource directory".to_owned())?;
+      .map_err(|error| err_ctx("could not create a skill resource directory", error))?;
     directory = File::from(
       openat(
         &directory,
@@ -1085,18 +1092,18 @@ fn write_materialized_resource(root: &File, relative_path: &str, bytes: &[u8]) -
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::empty(),
       )
-      .map_err(|_| "skill resource directory is unavailable or unsafe".to_owned())?,
+      .map_err(|error| err_ctx("skill resource directory is unavailable or unsafe", error))?,
     );
     directories.push(
       directory
         .try_clone()
-        .map_err(|_| "could not duplicate resource directory".to_owned())?,
+        .map_err(|error| err_ctx("could not duplicate resource directory", error))?,
     );
   }
   for directory in directories.iter().rev() {
     directory
       .sync_all()
-      .map_err(|_| "could not sync a skill resource directory".to_owned())?;
+      .map_err(|error| err_ctx("could not sync a skill resource directory", error))?;
   }
   Ok(())
 }
@@ -1449,7 +1456,7 @@ fn validate_bundles_for_visibility(vault_root: &Path, selector: &Path, visibilit
   )?;
   from_utf8(&validator_output)
     .map(str::to_owned)
-    .map_err(|_| "public bundle validator returned invalid UTF-8".to_owned())
+    .map_err(|error| err_ctx("public bundle validator returned invalid UTF-8", error))
 }
 
 #[expect(
@@ -1604,7 +1611,7 @@ fn bundle_manifest_entry(
       let relative_path = resource
         .relative_path
         .strip_prefix(&bundle_root)
-        .map_err(|_| "owner skill resource path escaped its bundle".to_owned())?
+        .map_err(|error| err_ctx("owner skill resource path escaped its bundle", error))?
         .to_str()
         .ok_or_else(|| "owner skill resource path is not UTF-8".to_owned())?;
       resource.uri = owner_skill_uri(snapshot_commit, visibility, &name, relative_path);
@@ -1661,7 +1668,7 @@ fn bundle_manifest_resources(
     }
     let relative = path
       .strip_prefix(bundle_root)
-      .map_err(|_| "public bundle resource escaped its root".to_owned())?;
+      .map_err(|error| err_ctx("public bundle resource escaped its root", error))?;
     if relative == Path::new("SKILL.md") && bytes != skill_bytes {
       return Err("public bundle SKILL.md changed while creating its manifest".into());
     }
@@ -1694,7 +1701,7 @@ fn select_manifest_summaries(vault_root: &Path, selector: &Path) -> StdResult<Ve
     .stderr(Stdio::null());
   let mut child = command
     .spawn()
-    .map_err(|_| "skill selector is unavailable".to_owned())?;
+    .map_err(|error| err_ctx("skill selector is unavailable", error))?;
   let mut stdout = child
     .stdout
     .take()
@@ -1705,7 +1712,7 @@ fn select_manifest_summaries(vault_root: &Path, selector: &Path) -> StdResult<Ve
     loop {
       let count = stdout
         .read(&mut buffer)
-        .map_err(|_| "could not read skill manifest selector output".to_owned())?;
+        .map_err(|error| err_ctx("could not read skill manifest selector output", error))?;
       if count == 0 {
         break;
       }
@@ -1733,12 +1740,14 @@ fn select_manifest_summaries(vault_root: &Path, selector: &Path) -> StdResult<Ve
   }
   let status = child
     .wait()
-    .map_err(|_| "skill manifest selector did not exit".to_owned())?;
-  let output = reader.join().map_err(|_| "skill manifest reader failed".to_owned())??;
+    .map_err(|error| err_ctx("skill manifest selector did not exit", error))?;
+  let output = reader
+    .join()
+    .map_err(|_foo| "skill manifest reader failed".to_owned())??;
   if !status.success() || output.len() > MAX_MANIFEST_OUTPUT_BYTES {
     return Err("public skill selection failed; no partial manifest was returned".into());
   }
-  serde_json::from_slice(&output).map_err(|_| "skill selector returned an invalid manifest source".to_owned())
+  serde_json::from_slice(&output).map_err(|error| err_ctx("skill selector returned an invalid manifest source", error))
 }
 
 fn run_bounded_stdout(
@@ -1748,7 +1757,9 @@ fn run_bounded_stdout(
   description: &str,
 ) -> StdResult<Vec<u8>, String> {
   command.stdout(Stdio::piped()).stderr(Stdio::null());
-  let mut child = command.spawn().map_err(|_| format!("{description} is unavailable"))?;
+  let mut child = command
+    .spawn()
+    .map_err(|error| format!("{description} is unavailable: {error}"))?;
   let mut stdout = child
     .stdout
     .take()
@@ -1759,7 +1770,7 @@ fn run_bounded_stdout(
     loop {
       let count = stdout
         .read(&mut buffer)
-        .map_err(|_| "could not read bounded validator output".to_owned())?;
+        .map_err(|error| err_ctx("could not read bounded validator output", error))?;
       if count == 0 {
         break;
       }
@@ -1785,8 +1796,10 @@ fn run_bounded_stdout(
     let _ = reader.join();
     return Err(format!("{description} exceeded its time limit"));
   }
-  let status = child.wait().map_err(|_| format!("{description} did not exit"))?;
-  let output = reader.join().map_err(|_| format!("{description} reader failed"))??;
+  let status = child
+    .wait()
+    .map_err(|error| format!("{description} did not exit: {error}"))?;
+  let output = reader.join().map_err(|_foo| format!("{description} reader failed"))??;
   if !status.success() || output.len() > maximum {
     return Err(format!(
       "{description} failed or exceeded its output limit; no partial result was returned"
@@ -1796,7 +1809,8 @@ fn run_bounded_stdout(
 }
 
 fn legacy_frontmatter(record: &Value, name: &str, summary: &Value) -> StdResult<Value, String> {
-  let record = serde_json::to_string(record).map_err(|_| "could not encode legacy skill metadata".to_owned())?;
+  let record =
+    serde_json::to_string(record).map_err(|error| err_ctx("could not encode legacy skill metadata", error))?;
   let description = summary
     .get("description")
     .and_then(Value::as_str)
@@ -1850,7 +1864,7 @@ fn markdown_body(source: &[u8]) -> StdResult<&[u8], String> {
 }
 
 fn bundle_frontmatter(source: &[u8]) -> StdResult<Value, String> {
-  let source = from_utf8(source).map_err(|_| "bundle SKILL.md is not valid UTF-8".to_owned())?;
+  let source = from_utf8(source).map_err(|error| err_ctx("bundle SKILL.md is not valid UTF-8", error))?;
   let mut lines = source.lines();
   if lines.next() != Some("---") {
     return Err("bundle SKILL.md has invalid frontmatter".into());
@@ -1917,7 +1931,8 @@ fn yaml_scalar(value: &str) -> StdResult<String, String> {
     return Ok(inner.replace("''", "'"));
   }
   if value.starts_with('"') {
-    return serde_json::from_str(value).map_err(|_| "bundle frontmatter has an invalid quoted value".to_owned());
+    return serde_json::from_str(value)
+      .map_err(|error| err_ctx("bundle frontmatter has an invalid quoted value", error));
   }
   Ok(value.to_owned())
 }
@@ -1934,17 +1949,18 @@ fn collect_bundle_resource_paths(
     return Err("public skill bundle exceeds the path depth limit".into());
   }
   let mut entries = Vec::new();
-  for entry in read_dir(directory).map_err(|_| "public skill bundle directory cannot be read".to_owned())? {
+  for entry in read_dir(directory).map_err(|error| err_ctx("public skill bundle directory cannot be read", error))? {
     *visited = visited.saturating_add(1);
     if *visited > MAX_BUNDLE_TREE_ENTRIES {
       return Err("public skill bundle exceeds its tree entry limit".into());
     }
-    entries.push(entry.map_err(|_| "public skill bundle directory cannot be read".to_owned())?);
+    entries.push(entry.map_err(|error| err_ctx("public skill bundle directory cannot be read", error))?);
   }
   entries.sort_by_key(DirEntry::file_name);
   for entry in entries {
     let path = entry.path();
-    let metadata = symlink_metadata(&path).map_err(|_| "public bundle path changed during validation".to_owned())?;
+    let metadata =
+      symlink_metadata(&path).map_err(|error| err_ctx("public bundle path changed during validation", error))?;
     if metadata.file_type().is_symlink() {
       return Err("public bundle contains a symlink".into());
     }
@@ -1957,7 +1973,7 @@ fn collect_bundle_resource_paths(
       }
       let relative = path
         .strip_prefix(vault_root)
-        .map_err(|_| "public bundle path escaped the snapshot".to_owned())?
+        .map_err(|error| err_ctx("public bundle path escaped the snapshot", error))?
         .to_path_buf();
       paths.push(relative);
     } else {
@@ -2060,10 +2076,10 @@ fn manifest_entry_value(entry: &ManifestEntry) -> Value {
 }
 
 pub(super) fn read_snapshot_file(vault_root: &Path, path: &Path, limit: usize) -> StdResult<Vec<u8>, String> {
-  let filesystem_root = File::open("/").map_err(|_| "filesystem root is unavailable".to_owned())?;
+  let filesystem_root = File::open("/").map_err(|error| err_ctx("filesystem root is unavailable", error))?;
   let relative_root = vault_root
     .strip_prefix("/")
-    .map_err(|_| "active snapshot source root must be absolute".to_owned())?;
+    .map_err(|error| err_ctx("active snapshot source root must be absolute", error))?;
   let root = if relative_root.as_os_str().is_empty() {
     filesystem_root
   } else {
@@ -2075,7 +2091,7 @@ pub(super) fn read_snapshot_file(vault_root: &Path, path: &Path, limit: usize) -
       ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS,
     )
     .map(File::from)
-    .map_err(|_| "active snapshot source root is unavailable or unsafe".to_owned())?
+    .map_err(|error| err_ctx("active snapshot source root is unavailable or unsafe", error))?
   };
   let file = openat2(
     &root,
@@ -2085,20 +2101,20 @@ pub(super) fn read_snapshot_file(vault_root: &Path, path: &Path, limit: usize) -
     ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS,
   )
   .map(File::from)
-  .map_err(|_| "requested snapshot resource is unavailable or unsafe".to_owned())?;
+  .map_err(|error| err_ctx("requested snapshot resource is unavailable or unsafe", error))?;
   let metadata = file
     .metadata()
-    .map_err(|_| "requested snapshot resource could not be inspected".to_owned())?;
+    .map_err(|error| err_ctx("requested snapshot resource could not be inspected", error))?;
   if !metadata.is_file() || metadata.len() > limit as u64 {
     return Err("requested snapshot resource exceeds its size limit".into());
   }
   let capacity = usize::try_from(metadata.len())
-    .map_err(|_| "requested snapshot resource exceeds the addressable size".to_owned())?;
+    .map_err(|error| err_ctx("requested snapshot resource exceeds the addressable size", error))?;
   let mut bytes = Vec::with_capacity(capacity);
   file
     .take(limit.saturating_add(1) as u64)
     .read_to_end(&mut bytes)
-    .map_err(|_| "requested snapshot resource could not be read".to_owned())?;
+    .map_err(|error| err_ctx("requested snapshot resource could not be read", error))?;
   if bytes.len() > limit || bytes.len() as u64 != metadata.len() {
     return Err("requested snapshot resource changed while being read".into());
   }

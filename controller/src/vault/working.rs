@@ -140,7 +140,7 @@ fn open_parent<'a>(loc: &VaultLocation, path: &'a str) -> StdResult<(File, &'a s
     return Err("The path must identify a visible Markdown entry in the vault.".into());
   }
   let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
-  let vault = File::open(&loc.dir).map_err(|error| format!("Could not open the vault directory: {error}"))?;
+  let vault = File::open(&loc.dir).map_err(|error| err_ctx("Could not open the vault directory", error))?;
   let parent = if parent.is_empty() { "." } else { parent };
   let directory = openat2(
     &vault,
@@ -149,7 +149,7 @@ fn open_parent<'a>(loc: &VaultLocation, path: &'a str) -> StdResult<(File, &'a s
     Mode::empty(),
     ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS,
   )
-  .map_err(|error| format!("Could not open the entry's vault directory: {error}"))?;
+  .map_err(|error| err_ctx("Could not open the entry's vault directory", error))?;
   Ok((File::from(directory), name))
 }
 
@@ -161,10 +161,10 @@ fn read_file(directory: &File, name: &str) -> StdResult<(String, u32), String> {
     Mode::empty(),
   )
   .map(File::from)
-  .map_err(|error| format!("Could not open the Markdown entry: {error}"))?;
+  .map_err(|error| err_ctx("Could not open the Markdown entry", error))?;
   let metadata = file
     .metadata()
-    .map_err(|error| format!("Could not inspect the Markdown entry: {error}"))?;
+    .map_err(|error| err_ctx("Could not inspect the Markdown entry", error))?;
   if !metadata.is_file() || metadata.len() > MAX_ENTRY_BYTES as u64 {
     return Err("The entry must be a regular Markdown file within the display size limit.".into());
   }
@@ -172,7 +172,7 @@ fn read_file(directory: &File, name: &str) -> StdResult<(String, u32), String> {
   file
     .take((MAX_ENTRY_BYTES + 1) as u64)
     .read_to_string(&mut content)
-    .map_err(|error| format!("Could not read the Markdown entry: {error}"))?;
+    .map_err(|error| err_ctx("Could not read the Markdown entry", error))?;
   if content.len() > MAX_ENTRY_BYTES {
     return Err("The entry exceeds the display size limit.".into());
   }
@@ -187,7 +187,7 @@ fn replace_file(
   mode: u32,
 ) -> StdResult<(), VaultSaveError> {
   let mut random = [0; 16];
-  getrandom(&mut random).map_err(|error| VaultSaveError::Failure(format!("Could not prepare a save: {error}")))?;
+  getrandom(&mut random).map_err(|error| VaultSaveError::Failure(err_ctx("Could not prepare a save", error)))?;
   let temporary = format!(".sot-edit-{:032x}.tmp", u128::from_ne_bytes(random));
   let mut file = openat(
     directory,
@@ -196,18 +196,18 @@ fn replace_file(
     Mode::RUSR | Mode::WUSR,
   )
   .map(File::from)
-  .map_err(|error| VaultSaveError::Failure(format!("Could not create the replacement: {error}")))?;
+  .map_err(|error| VaultSaveError::Failure(err_ctx("Could not create the replacement", error)))?;
   let outcome = (|| {
     file
       .write_all(content.as_bytes())
       .and_then(|()| file.set_permissions(Permissions::from_mode(mode & 0o777)))
       .and_then(|()| file.sync_all())
-      .map_err(|error| VaultSaveError::Failure(format!("Could not write the replacement: {error}")))?;
+      .map_err(|error| VaultSaveError::Failure(err_ctx("Could not write the replacement", error)))?;
     if !read_file(directory, name).is_ok_and(|(current, _)| current == expected) {
       return Err(VaultSaveError::Conflict);
     }
     renameat_with(directory, temporary.as_str(), directory, name, RenameFlags::EXCHANGE)
-      .map_err(|error| VaultSaveError::Failure(format!("Could not save the Markdown entry: {error}")))
+      .map_err(|error| VaultSaveError::Failure(err_ctx("Could not save the Markdown entry", error)))
   })();
   if let Err(error) = outcome {
     let _ = unlinkat(directory, temporary.as_str(), AtFlags::empty());
@@ -263,7 +263,7 @@ fn git_paths(loc: &VaultLocation, arguments: &[&str]) -> StdResult<HashSet<Strin
     .args(arguments)
     .current_dir(&loc.git)
     .output()
-    .map_err(|error| format!("Could not list working vault files: {error}"))?;
+    .map_err(|error| err_ctx("Could not list working vault files", error))?;
   if !output.status.success() {
     return Err("Git could not list working vault files.".into());
   }

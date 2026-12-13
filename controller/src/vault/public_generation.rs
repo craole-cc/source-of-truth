@@ -345,7 +345,7 @@ impl VerifiedPublicArchive {
       records.push(json!({"path":path,"data":BASE64_STANDARD.encode(bytes)}));
     }
     let batch =
-      serde_json::to_vec(&records).map_err(|error| public_archive_error(format!("encode public batch: {error}")))?;
+      serde_json::to_vec(&records).map_err(|error| public_archive_error(err_ctx("encode public batch", error)))?;
     if batch.len() > 24_000_000 {
       return Err(public_archive_error(
         "served public batch exceeds its encoded byte limit",
@@ -381,7 +381,7 @@ fn read_stable_manifest(path: &Path) -> Result<Vec<u8>> {
     ));
   }
   let capacity = usize::try_from(before.len())
-    .map_err(|_| public_archive_error("verified public manifest size does not fit this target"))?;
+    .map_err(|error| public_archive_error(err_ctx("verified public manifest size does not fit this target", error)))?;
   let mut bytes = Vec::with_capacity(capacity);
   (&mut file)
     .take(MAX_MANIFEST_BYTES + 1)

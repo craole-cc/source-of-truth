@@ -237,7 +237,7 @@ async fn exercise_broker_fixture(root: &Path) {
         .arg(fixture_string(&fixture, "commit"));
       let result = run_bounded_public_process(trial, Instant::now() + Duration::from_secs(750), b"")
         .await
-        .map_err(|error| format!("run isolated client trials: {error}"))?;
+        .map_err(|error| err_ctx("run isolated client trials", error))?;
       println!("{}", String::from_utf8_lossy(&result.stdout));
       if !result.status.success() {
         return Err(format!(
@@ -251,7 +251,7 @@ async fn exercise_broker_fixture(root: &Path) {
     broker
       .reconnect(reconnect_config)
       .await
-      .map_err(|error| format!("reconnect public generation A: {error}"))?;
+      .map_err(|error| err_ctx("reconnect public generation A", error))?;
     if broker.client_path() != client_path {
       return Err("reconnect changed the generated client path".to_owned());
     }
@@ -261,7 +261,7 @@ async fn exercise_broker_fixture(root: &Path) {
     broker
       .refresh(refresh_config)
       .await
-      .map_err(|error| format!("refresh to public generation B: {error}"))?;
+      .map_err(|error| err_ctx("refresh to public generation B", error))?;
     if broker.client_path() != client_path {
       return Err("refresh changed the generated client path".to_owned());
     }
@@ -345,10 +345,10 @@ fn fixture_broker_config(fixture: &Value, verifier_home: &Path) -> PublicMcpBrok
 }
 
 async fn fixture_tampered_exchange(client: &Path, manifest: &Path) -> StdResult<Vec<Value>, String> {
-  let original = read(manifest).map_err(|error| format!("read broker fixture manifest: {error}"))?;
+  let original = read(manifest).map_err(|error| err_ctx("read broker fixture manifest", error))?;
   let mut changed = original.clone();
   changed.push(b' ');
-  write(manifest, changed).map_err(|error| format!("tamper synthetic broker manifest: {error}"))?;
+  write(manifest, changed).map_err(|error| err_ctx("tamper synthetic broker manifest", error))?;
   let responses = invoke_stdio_client_async(
     client.to_path_buf(),
     vec![json!({
@@ -359,14 +359,14 @@ async fn fixture_tampered_exchange(client: &Path, manifest: &Path) -> StdResult<
     })],
   )
   .await;
-  write(manifest, original).map_err(|error| format!("restore broker fixture manifest: {error}"))?;
+  write(manifest, original).map_err(|error| err_ctx("restore broker fixture manifest", error))?;
   responses
 }
 
 async fn fixture_tampered_resource_exchange(client: &Path, fixture: &Value) -> StdResult<Vec<Value>, String> {
   let sidecar = fixture_path(fixture, "source").join("public/skills/synthetic-bundle/references/guide.md");
-  let original = read(&sidecar).map_err(|error| format!("read synthetic sidecar: {error}"))?;
-  write(&sidecar, b"TAMPERED_SIDECAR").map_err(|error| format!("tamper synthetic sidecar: {error}"))?;
+  let original = read(&sidecar).map_err(|error| err_ctx("read synthetic sidecar", error))?;
+  write(&sidecar, b"TAMPERED_SIDECAR").map_err(|error| err_ctx("tamper synthetic sidecar", error))?;
   let response = invoke_stdio_client_async(
     client.to_path_buf(),
     vec![json!({
@@ -375,7 +375,7 @@ async fn fixture_tampered_resource_exchange(client: &Path, fixture: &Value) -> S
     })],
   )
   .await;
-  write(sidecar, original).map_err(|error| format!("restore synthetic sidecar: {error}"))?;
+  write(sidecar, original).map_err(|error| err_ctx("restore synthetic sidecar", error))?;
   response
 }
 
@@ -609,10 +609,10 @@ fn invoke_stdio_client(client: &Path, requests: &[Value]) -> StdResult<Vec<Value
     .stdout(Stdio::piped())
     .stderr(Stdio::piped())
     .spawn()
-    .map_err(|error| format!("start generated stdio client: {error}"))?;
+    .map_err(|error| err_ctx("start generated stdio client", error))?;
   let mut input = Vec::new();
   for request in requests {
-    serde_json::to_writer(&mut input, request).map_err(|error| format!("encode stdio request: {error}"))?;
+    serde_json::to_writer(&mut input, request).map_err(|error| err_ctx("encode stdio request", error))?;
     input.push(b'\n');
   }
   child
@@ -620,10 +620,10 @@ fn invoke_stdio_client(client: &Path, requests: &[Value]) -> StdResult<Vec<Value
     .take()
     .ok_or_else(|| "generated stdio client has no stdin".to_owned())?
     .write_all(&input)
-    .map_err(|error| format!("write stdio requests: {error}"))?;
+    .map_err(|error| err_ctx("write stdio requests", error))?;
   let output = child
     .wait_with_output()
-    .map_err(|error| format!("wait for generated stdio client: {error}"))?;
+    .map_err(|error| err_ctx("wait for generated stdio client", error))?;
   if !output.status.success() {
     return Err(format!(
       "generated stdio client failed ({}): {}",
@@ -635,12 +635,12 @@ fn invoke_stdio_client(client: &Path, requests: &[Value]) -> StdResult<Vec<Value
     .stdout
     .split(|byte| *byte == b'\n')
     .filter(|line| !line.is_empty())
-    .map(|line| serde_json::from_slice(line).map_err(|error| format!("invalid stdio response: {error}")))
+    .map(|line| serde_json::from_slice(line).map_err(|error| err_ctx("invalid stdio response", error)))
     .collect()
 }
 
 async fn invoke_stdio_client_async(client: PathBuf, requests: Vec<Value>) -> StdResult<Vec<Value>, String> {
   tokio::task::spawn_blocking(move || invoke_stdio_client(&client, &requests))
     .await
-    .map_err(|error| format!("stdio client worker failed: {error}"))?
+    .map_err(|error| err_ctx("stdio client worker failed", error))?
 }

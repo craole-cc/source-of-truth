@@ -60,7 +60,7 @@ impl SetupService {
     let stored = self
       .pending_adoption_preview
       .lock()
-      .map_err(|_| "vault setup lock poisoned".to_owned())?
+      .map_err(|error| err_ctx("vault setup lock poisoned", error))?
       .take()
       .ok_or_else(|| "Preview this repository before confirming adoption.".to_owned())?;
     let (fresh_preview, fresh_digest) =
@@ -78,7 +78,7 @@ impl SetupService {
     self
       .service
       .lock()
-      .map_err(|_| "vault service lock poisoned".to_owned())?
+      .map_err(|error| err_ctx("vault service lock poisoned", error))?
       .clone()
       .ok_or_else(|| "Set up a vault first.".into())
   }
@@ -115,7 +115,7 @@ impl VaultSearch for SetupService {
         self
           .pending_adoption_preview
           .lock()
-          .map_err(|_| "vault setup lock poisoned")?
+          .map_err(|error| err_ctx("vault setup lock poisoned", error))?
           .as_ref()
           .is_some_and(|(preview, _)| preview.top_level_entries.is_empty())
       } else {
@@ -129,7 +129,10 @@ impl VaultSearch for SetupService {
       };
       if !adopting
         && !matches!(
-          *self.setup_status.lock().map_err(|_| "vault setup lock poisoned")?,
+          *self
+            .setup_status
+            .lock()
+            .map_err(|error| err_ctx("vault setup lock poisoned", error))?,
           VaultSetupStatus::NotConfigured
         )
       {
@@ -140,7 +143,11 @@ impl VaultSearch for SetupService {
       if matches!(request.source, WebVaultSetupSource::ExistingRepository { .. }) {
         self.ensure_config_outside_adopted(&path)?;
       }
-      let pending = self.pending.lock().map_err(|_| "vault setup lock poisoned")?.clone();
+      let pending = self
+        .pending
+        .lock()
+        .map_err(|error| err_ctx("vault setup lock poisoned", error))?
+        .clone();
       let mut outcome = if let Some((name, outcome)) = pending {
         if name != request.name || outcome.path != path {
           return Err(format!(
@@ -181,7 +188,11 @@ impl VaultSearch for SetupService {
           backup_path: result.backup_path,
           seed_summary: None,
         };
-        *self.pending.lock().map_err(|_| "vault setup lock poisoned")? = Some((request.name.clone(), outcome.clone()));
+        *self
+          .pending
+          .lock()
+          .map_err(|error| err_ctx("vault setup lock poisoned", error))? =
+          Some((request.name.clone(), outcome.clone()));
         outcome
       };
       if seed {
@@ -190,10 +201,19 @@ impl VaultSearch for SetupService {
       crate::vault::setup::save_vault_config_with_seed(self.config.as_deref(), &request.name, &outcome.path, Some(seed)).map_err(|error| {
         format!("Vault was created at {}{} but its configuration could not be saved: {error}. Retry with the same name and path after fixing the error.", outcome.path.display(), outcome.remote_url.as_ref().map_or_else(String::new, |url| format!(" with remote {url}")))
       })?;
-      *self.pending.lock().map_err(|_| "vault setup lock poisoned")? = None;
+      *self
+        .pending
+        .lock()
+        .map_err(|error| err_ctx("vault setup lock poisoned", error))? = None;
       let service = Arc::new(VaultService::with_config(self.root.clone(), self.config.as_deref()));
-      *self.service.lock().map_err(|_| "vault service lock poisoned")? = Some(service);
-      *self.setup_status.lock().map_err(|_| "vault setup lock poisoned")? = VaultSetupStatus::Configured {
+      *self
+        .service
+        .lock()
+        .map_err(|error| err_ctx("vault service lock poisoned", error))? = Some(service);
+      *self
+        .setup_status
+        .lock()
+        .map_err(|error| err_ctx("vault setup lock poisoned", error))? = VaultSetupStatus::Configured {
         path: outcome.path.clone(),
         remote_url: outcome.remote_url.clone(),
       };
@@ -211,7 +231,7 @@ impl VaultSearch for SetupService {
       *self
         .pending_adoption_preview
         .lock()
-        .map_err(|_| "vault setup lock poisoned".to_owned())? = Some((preview.clone(), digest));
+        .map_err(|error| err_ctx("vault setup lock poisoned", error))? = Some((preview.clone(), digest));
       Ok(WebVaultAdoptionPreview {
         path: preview.path,
         backup_path: preview.backup_path,

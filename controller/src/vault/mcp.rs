@@ -100,12 +100,12 @@ impl McpSession {
       .stdout(Stdio::piped())
       .stderr(Stdio::inherit())
       .spawn()
-      .map_err(|error| format!("could not start isolated Basic Memory MCP server: {error}"))?;
+      .map_err(|error| err_ctx("could not start isolated Basic Memory MCP server", error))?;
     let child = ChildGuard::new(child);
     let stdin = child.take_stdin()?;
-    let flags = fcntl_getfl(&stdin).map_err(|error| format!("could not inspect MCP stdin flags: {error}"))?;
+    let flags = fcntl_getfl(&stdin).map_err(|error| err_ctx("could not inspect MCP stdin flags", error))?;
     fcntl_setfl(&stdin, flags | OFlags::NONBLOCK)
-      .map_err(|error| format!("could not make MCP stdin nonblocking: {error}"))?;
+      .map_err(|error| err_ctx("could not make MCP stdin nonblocking", error))?;
     let stdout = child.take_stdout()?;
     let (sender, responses) = std::sync::mpsc::sync_channel(1);
     thread::spawn(move || read_responses(stdout, &sender));
@@ -123,20 +123,20 @@ impl McpSession {
         MCP_TIMEOUT,
         deadline,
       )
-      .map_err(|error| format!("MCP initialize failed: {error}"))?;
+      .map_err(|error| err_ctx("MCP initialize failed", error))?;
     if initialized.get("error").is_some() {
       return Err("Basic Memory MCP initialization failed".into());
     }
     session
       .notify_initialized(deadline)
-      .map_err(|error| format!("MCP initialized notification failed: {error}"))?;
+      .map_err(|error| err_ctx("MCP initialized notification failed", error))?;
     let tools = session
       .exchange_with_deadline(
         &json!({"jsonrpc":"2.0","method":"tools/list","params":{}}),
         MCP_TIMEOUT,
         deadline,
       )
-      .map_err(|error| format!("MCP tools/list failed: {error}"))?;
+      .map_err(|error| err_ctx("MCP tools/list failed", error))?;
     let tool_list = tools
       .pointer("/result/tools")
       .and_then(Value::as_array)
@@ -207,7 +207,10 @@ impl McpSession {
   fn notify_initialized(&self, overall_deadline: Option<Instant>) -> StdResult<(), String> {
     let request_deadline = Instant::now() + MCP_TIMEOUT;
     let deadline = overall_deadline.map_or(request_deadline, |overall| overall.min(request_deadline));
-    let io = self.io.lock().map_err(|_| "MCP session lock poisoned".to_owned())?;
+    let io = self
+      .io
+      .lock()
+      .map_err(|error| err_ctx("MCP session lock poisoned", error))?;
     self.write_line(
       &io,
       b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n",
@@ -232,14 +235,17 @@ impl McpSession {
     if Instant::now() >= deadline {
       return Err(timeout_error(overall_deadline, request_deadline));
     }
-    let mut io = self.io.lock().map_err(|_| "MCP session lock poisoned".to_owned())?;
+    let mut io = self
+      .io
+      .lock()
+      .map_err(|error| err_ctx("MCP session lock poisoned", error))?;
     let id = io.next_id;
     io.next_id += 1;
     let mut request = message.clone();
     if let Some(object) = request.as_object_mut() {
       object.insert("id".into(), Value::from(id));
     }
-    let mut line = serde_json::to_vec(&request).map_err(|error| format!("could not encode MCP request: {error}"))?;
+    let mut line = serde_json::to_vec(&request).map_err(|error| err_ctx("could not encode MCP request", error))?;
     line.push(b'\n');
     self.write_line(&io, &line, deadline, request_deadline, overall_deadline)?;
     let mut total_bytes = 0usize;
@@ -288,7 +294,7 @@ impl McpSession {
         Ok(written) => offset += written,
         Err(Errno::AGAIN) => {
           let remaining = deadline.saturating_duration_since(Instant::now());
-          let timeout = Timespec::try_from(remaining).map_err(|error| format!("invalid MCP write timeout: {error}"))?;
+          let timeout = Timespec::try_from(remaining).map_err(|error| err_ctx("invalid MCP write timeout", error))?;
           let mut descriptors = [PollFd::new(&io.stdin, PollFlags::OUT)];
           match poll(&mut descriptors, Some(&timeout)) {
             Ok(0) => {
@@ -299,11 +305,11 @@ impl McpSession {
               ));
             }
             Ok(_) | Err(Errno::INTR) => {}
-            Err(error) => return Err(format!("could not wait for MCP stdin: {error}")),
+            Err(error) => return Err(err_ctx("could not wait for MCP stdin", error)),
           }
         }
         Err(Errno::INTR) => {}
-        Err(error) => return Err(format!("could not write MCP request: {error}")),
+        Err(error) => return Err(err_ctx("could not write MCP request", error)),
       }
     }
     Ok(())
@@ -335,7 +341,7 @@ fn read_responses(stdout: ProcessChildStdout, sender: &std::sync::mpsc::SyncSend
         Ok([]) => return,
         Ok(available) => available,
         Err(error) => {
-          let _ = sender.send(Err(format!("could not read MCP response: {error}")));
+          let _ = sender.send(Err(err_ctx("could not read MCP response", error)));
           return;
         }
       };
@@ -356,7 +362,7 @@ fn read_responses(stdout: ProcessChildStdout, sender: &std::sync::mpsc::SyncSend
       }
     }
     if sender
-      .send(String::from_utf8(line).map_err(|error| format!("Basic Memory MCP returned invalid UTF-8: {error}")))
+      .send(String::from_utf8(line).map_err(|error| err_ctx("Basic Memory MCP returned invalid UTF-8", error)))
       .is_err()
     {
       return;
@@ -366,7 +372,7 @@ fn read_responses(stdout: ProcessChildStdout, sender: &std::sync::mpsc::SyncSend
 
 fn payload_text(response: &Value) -> StdResult<String, String> {
   if let Some(content) = response.pointer("/structuredContent") {
-    return serde_json::to_string(content).map_err(|error| format!("could not encode MCP result: {error}"));
+    return serde_json::to_string(content).map_err(|error| err_ctx("could not encode MCP result", error));
   }
   response
     .pointer("/content")
@@ -399,7 +405,7 @@ impl ChildGuard {
     self
       .child
       .lock()
-      .map_err(|_| "MCP child lock poisoned".to_owned())?
+      .map_err(|error| err_ctx("MCP child lock poisoned", error))?
       .stdin
       .take()
       .ok_or_else(|| "MCP stdin unavailable".to_owned())
@@ -409,7 +415,7 @@ impl ChildGuard {
     self
       .child
       .lock()
-      .map_err(|_| "MCP child lock poisoned".to_owned())?
+      .map_err(|error| err_ctx("MCP child lock poisoned", error))?
       .stdout
       .take()
       .ok_or_else(|| "MCP stdout unavailable".to_owned())

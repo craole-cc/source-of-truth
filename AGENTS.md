@@ -51,6 +51,17 @@ The broker and materializer do not resolve secret identifiers or inject values. 
 outside the vault may supply values at run time. Never interpolate secret values into `tracing` macros,
 `println!`/`eprintln!`, error strings, or any diagnostic output.
 
+## Error handling
+
+Errors keep their source. Do not flatten an error into a string with `.map_err(|e| ...format!("{e}")...)`, `.map_err(|e| e.to_string())`, `miette!("{error}")`, or `err_ctx`. `clippy::map_err_ignore` does not catch these; review for them.
+
+- Add context with `ResultExt::context` / `with_context` from `error.rs`, or a typed variant with a `#[source]` field.
+- Add a typed variant when a caller could reasonably branch on the failure. Never add a `String`-only variant.
+- Strings are produced only at the outermost boundary, by rendering the source chain with the `error.rs` reporter.
+- Messages are formatted at the call site (`with_context(|| format!(..))`). A `{name}` inside a plain string literal is a bug.
+- A repeated message belongs in one variant or helper, not copied between call sites.
+- Justified exceptions (poisoned-lock guards, proc-macro spans) must be centralized and commented.
+
 ## Verification
 
 Before reporting code complete, run the applicable build, behavior tests, formatter, and Clippy in the declared
