@@ -25,12 +25,14 @@ enum Command {
     name: String,
     launcher: PathBuf,
     destination: PathBuf,
+    refresh: bool,
   },
   MaterializeOwnerSkill {
     name: String,
     visibility: OwnerSkillVisibility,
     launcher: PathBuf,
     destination: PathBuf,
+    refresh: bool,
   },
   Open {
     restart: bool,
@@ -111,13 +113,22 @@ fn parse(arguments: impl IntoIterator<Item = String>) -> Result<(Command, Option
       let name = arguments.next().ok_or(Error::MissingSkillName)?;
       let mut launcher = None;
       let mut destination = None;
+      let mut refresh = false;
       while let Some(argument) = arguments.next() {
-        let Some(value) = arguments.next() else {
-          return Err(Error::MissingPath { argument });
-        };
         match argument.as_str() {
-          "--launcher" if launcher.is_none() => launcher = Some(PathBuf::from(value)),
-          "--destination" if destination.is_none() => destination = Some(PathBuf::from(value)),
+          "--launcher" if launcher.is_none() => {
+            let Some(value) = arguments.next() else {
+              return Err(Error::MissingPath { argument });
+            };
+            launcher = Some(PathBuf::from(value));
+          }
+          "--destination" if destination.is_none() => {
+            let Some(value) = arguments.next() else {
+              return Err(Error::MissingPath { argument });
+            };
+            destination = Some(PathBuf::from(value));
+          }
+          "--refresh" if !refresh => refresh = true,
           _ => {
             return Err(Error::InvalidMaterializationArguments);
           }
@@ -127,6 +138,7 @@ fn parse(arguments: impl IntoIterator<Item = String>) -> Result<(Command, Option
         name,
         launcher: launcher.ok_or(Error::MissingLauncher)?,
         destination: destination.ok_or(Error::MissingDestination)?,
+        refresh,
       })
     }
     Some("--materialize-owner-skill") => parse_owner_skill_materialization(arguments),
@@ -160,20 +172,32 @@ fn parse_owner_skill_materialization(mut arguments: impl Iterator<Item = String>
   let mut visibility = None;
   let mut launcher = None;
   let mut destination = None;
+  let mut refresh = false;
   while let Some(argument) = arguments.next() {
-    let Some(value) = arguments.next() else {
-      return Err(Error::MissingPath { argument });
-    };
     match argument.as_str() {
       "--visibility" if visibility.is_none() => {
+        let Some(value) = arguments.next() else {
+          return Err(Error::MissingPath { argument });
+        };
         visibility = Some(match value.as_str() {
           "internal" => OwnerSkillVisibility::Internal,
           "private" => OwnerSkillVisibility::Private,
           _ => return Err(Error::InvalidOwnerSkillVisibility),
         });
       }
-      "--launcher" if launcher.is_none() => launcher = Some(PathBuf::from(value)),
-      "--destination" if destination.is_none() => destination = Some(PathBuf::from(value)),
+      "--launcher" if launcher.is_none() => {
+        let Some(value) = arguments.next() else {
+          return Err(Error::MissingPath { argument });
+        };
+        launcher = Some(PathBuf::from(value));
+      }
+      "--destination" if destination.is_none() => {
+        let Some(value) = arguments.next() else {
+          return Err(Error::MissingPath { argument });
+        };
+        destination = Some(PathBuf::from(value));
+      }
+      "--refresh" if !refresh => refresh = true,
       _ => return Err(Error::InvalidOwnerMaterializationArguments),
     }
   }
@@ -182,6 +206,7 @@ fn parse_owner_skill_materialization(mut arguments: impl Iterator<Item = String>
     visibility: visibility.ok_or(Error::MissingOwnerSkillVisibility)?,
     launcher: launcher.ok_or(Error::MissingOwnerLauncher)?,
     destination: destination.ok_or(Error::MissingOwnerDestination)?,
+    refresh,
   })
 }
 
@@ -194,7 +219,7 @@ pub async fn main() -> Report<()> {
   match command {
     Command::Help => {
       println!(
-        "Usage: cargo run -- [-c <file> | --config <file>] [--setup [--seed | --no-seed] | --seed | --openbot grant|revoke | --open [--restart] [--browser | --headless] [--tailscale] | --restart | --stop | --materialize-skill <name> --launcher <path> --destination <new-directory> | --materialize-owner-skill <name> --visibility <internal|private> --launcher <path> --destination <new-directory> | --public-broker <config.json> | --help]"
+        "Usage: cargo run -- [-c <file> | --config <file>] [--setup [--seed | --no-seed] | --seed | --openbot grant|revoke | --open [--restart] [--browser | --headless] [--tailscale] | --restart | --stop | --materialize-skill <name> --launcher <path> --destination <new-directory> [--refresh] | --materialize-owner-skill <name> --visibility <internal|private> --launcher <path> --destination <new-directory> [--refresh] | --public-broker <config.json> | --help]"
       );
     }
     Command::Stop => {
@@ -235,8 +260,9 @@ pub async fn main() -> Report<()> {
       name,
       launcher,
       destination,
+      refresh,
     } => {
-      let path = controller_materialize_skill_bundle(&launcher, &name, &destination).await?;
+      let path = controller_materialize_skill_bundle_with_refresh(&launcher, &name, &destination, refresh).await?;
       println!("Materialized {name} to {}", path.display());
     }
     Command::MaterializeOwnerSkill {
@@ -244,8 +270,11 @@ pub async fn main() -> Report<()> {
       visibility,
       launcher,
       destination,
+      refresh,
     } => {
-      let path = controller_materialize_owner_skill_bundle(&launcher, visibility, &name, &destination).await?;
+      let path =
+        controller_materialize_owner_skill_bundle_with_refresh(&launcher, visibility, &name, &destination, refresh)
+          .await?;
       let visibility_label = match visibility {
         OwnerSkillVisibility::Internal => "internal",
         OwnerSkillVisibility::Private => "private",
@@ -428,6 +457,7 @@ mod tests {
         name: "check-email".into(),
         launcher: "/state/mcp-client".into(),
         destination: "/tmp/skills/check-email".into(),
+        refresh: false,
       }
     );
     assert_eq!(config, None);
@@ -450,6 +480,25 @@ mod tests {
     ] {
       assert!(parse(args.into_iter().map(String::from)).is_err());
     }
+  }
+
+  #[test]
+  fn parses_public_skill_materialization_with_refresh() {
+    let (command, _config) = parse(
+      [
+        "--materialize-skill",
+        "check-email",
+        "--launcher",
+        "/state/mcp-client",
+        "--destination",
+        "/tmp/skills/check-email",
+        "--refresh",
+      ]
+      .into_iter()
+      .map(String::from),
+    )
+    .unwrap();
+    assert!(matches!(command, Command::MaterializeSkill { refresh: true, .. }));
   }
 
   #[test]
@@ -480,6 +529,7 @@ mod tests {
           visibility: expected,
           launcher: "/state/mcp-client".into(),
           destination: "/tmp/skills/staff-guide".into(),
+          refresh: false,
         }
       );
       assert_eq!(config, None);

@@ -401,7 +401,9 @@ pub mod prelude {
       vault::{
         OwnerSkillVisibility as ControllerOwnerSkillVisibility,
         materialize_owner_skill_bundle as controller_materialize_owner_skill_bundle,
+        materialize_owner_skill_bundle_with_refresh as controller_materialize_owner_skill_bundle_with_refresh,
         materialize_skill_bundle as controller_materialize_skill_bundle,
+        materialize_skill_bundle_with_refresh as controller_materialize_skill_bundle_with_refresh,
         seed_starter_vault as controller_seed_starter_vault,
         setup::{
           VaultAdoptionPreview as ControllerVaultAdoptionPreview,

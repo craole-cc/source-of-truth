@@ -8280,10 +8280,11 @@ for line in sys.stdin:
       .iter()
       .map(|(relative, _, _)| relative.clone())
       .collect::<Vec<_>>();
+    manifest_paths.push("sot-skill-registration.json".to_owned());
     manifest_paths.sort();
     assert_eq!(
       actual_paths, manifest_paths,
-      "Codex skills destination has exactly the manifest path set"
+      "Codex skills destination has exactly the manifest path set plus registration file"
     );
     for (relative, expected_digest, expected_size) in &manifest_resources {
       let written = fs::read(destination.join(relative)).expect("materialized resource exists");

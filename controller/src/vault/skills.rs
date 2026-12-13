@@ -28,6 +28,26 @@ const MAX_BUNDLE_TREE_ENTRIES: usize = 2_048;
 const MAX_MATERIALIZER_MANIFEST_BYTES: usize = 4_000_000;
 const MAX_SKILL_MATERIALIZATION_TIME: Duration = Duration::from_secs(60);
 
+/// Registration file written alongside materialized bundles for client runtime discovery.
+pub(super) const SKILL_REGISTRATION_FILE: &str = "sot-skill-registration.json";
+
+struct SkillResourceInfo {
+  uri: String,
+  relative_path: String,
+  digest: String,
+  size: u64,
+}
+
+/// Result of fetching skill resources from the broker, including metadata for the registration file.
+struct FetchedSkillResources {
+  commit: String,
+  name: String,
+  visibility: String,
+  skill_id: String,
+  resources: Vec<(String, Vec<u8>)>,
+  resource_infos: Vec<SkillResourceInfo>,
+}
+
 type PublicProtocolResult = (Value, Vec<(String, Vec<u8>)>, Vec<String>);
 
 pub(super) fn select_summaries(
@@ -329,9 +349,10 @@ pub(super) fn materialize_public_skill_bundle(
     return Err("destination directory name must match the selected skill".into());
   }
   let parent = open_materialization_parent(destination)?;
-  let resources = fetch_public_skill_resources(launcher, requested_name, deadline)?;
+  let fetched = fetch_public_skill_resources(launcher, requested_name, deadline)?;
   ensure_materialization_deadline(deadline)?;
-  publish_materialized_resources(&parent, requested_name, resources, deadline)?;
+  publish_materialized_resources(&parent, requested_name, fetched.resources.clone(), deadline)?;
+  write_skill_registration(&parent, requested_name, &fetched)?;
   Ok(destination.to_path_buf())
 }
 
@@ -349,9 +370,10 @@ pub(super) fn materialize_owner_skill_bundle(
     return Err("destination directory name must match the selected skill".into());
   }
   let parent = open_materialization_parent(destination)?;
-  let resources = fetch_owner_skill_resources(launcher, visibility, requested_name, deadline)?;
+  let fetched = fetch_owner_skill_resources(launcher, visibility, requested_name, deadline)?;
   ensure_materialization_deadline(deadline)?;
-  publish_materialized_resources(&parent, requested_name, resources, deadline)?;
+  publish_materialized_resources(&parent, requested_name, fetched.resources.clone(), deadline)?;
+  write_skill_registration(&parent, requested_name, &fetched)?;
   Ok(destination.to_path_buf())
 }
 
@@ -360,7 +382,7 @@ fn fetch_owner_skill_resources(
   visibility: &str,
   requested_name: &str,
   deadline: Instant,
-) -> StdResult<Vec<(String, Vec<u8>)>, String> {
+) -> StdResult<FetchedSkillResources, String> {
   let session = McpSession::connect_isolated(launcher, deadline)?;
   let selection = owner_broker_result(
     &session,
@@ -395,6 +417,7 @@ fn fetch_owner_skill_resources(
     .ok_or_else(|| "selected owner skill has no bounded resource manifest".to_owned())?;
   let mut resource_paths = HashSet::new();
   let mut resources = Vec::with_capacity(resource_records.len());
+  let mut resource_infos = Vec::with_capacity(resource_records.len());
   let mut total_size = 0_u64;
   let mut has_root = false;
   for record in resource_records {
@@ -449,13 +472,26 @@ fn fetch_owner_skill_resources(
     if bytes.len() as u64 != size || digest(&bytes) != digest_value {
       return Err("owner skill resource bytes do not match the manifest digest and size".into());
     }
-    resources.push((relative_path, bytes));
+    resources.push((relative_path.clone(), bytes));
+    resource_infos.push(SkillResourceInfo {
+      uri: uri.to_owned(),
+      relative_path,
+      digest: digest_value.to_owned(),
+      size,
+    });
   }
   if !has_root {
     return Err("owner skill manifest omits its root SKILL.md resource".into());
   }
   validate_root_frontmatter(&resources, entry)?;
-  Ok(resources)
+  Ok(FetchedSkillResources {
+    commit,
+    name: requested_name.to_owned(),
+    visibility: visibility.to_owned(),
+    skill_id: format!("skill-{requested_name}"),
+    resources,
+    resource_infos,
+  })
 }
 
 fn open_materialization_parent(destination: &Path) -> StdResult<File, String> {
@@ -493,7 +529,7 @@ fn fetch_public_skill_resources(
   launcher: &Path,
   requested_name: &str,
   deadline: Instant,
-) -> StdResult<Vec<(String, Vec<u8>)>, String> {
+) -> StdResult<FetchedSkillResources, String> {
   let session = McpSession::connect_isolated(launcher, deadline)?;
   let listing = broker_result(&session, "skills/list", &json!({}), deadline)?;
   validate_materializer_manifest_size(&listing)?;
@@ -532,6 +568,7 @@ fn fetch_public_skill_resources(
 
   let mut resource_paths = HashSet::new();
   let mut resources = Vec::with_capacity(resource_records.len());
+  let mut resource_infos = Vec::with_capacity(resource_records.len());
   let mut total_size = 0_u64;
   let mut has_root = false;
   for record in resource_records {
@@ -587,13 +624,26 @@ fn fetch_public_skill_resources(
     if bytes.len() as u64 != size || digest(&bytes) != digest_value {
       return Err("skill resource bytes do not match the manifest digest and size".into());
     }
-    resources.push((relative_path, bytes));
+    resources.push((relative_path.clone(), bytes));
+    resource_infos.push(SkillResourceInfo {
+      uri: uri.to_owned(),
+      relative_path,
+      digest: digest_value.to_owned(),
+      size,
+    });
   }
   if !has_root {
     return Err("skill manifest omits its root SKILL.md resource".into());
   }
   validate_root_frontmatter(&resources, entry)?;
-  Ok(resources)
+  Ok(FetchedSkillResources {
+    commit,
+    name: requested_name.to_owned(),
+    visibility: "public".to_owned(),
+    skill_id: format!("skill-{requested_name}"),
+    resources,
+    resource_infos,
+  })
 }
 
 fn publish_materialized_resources(
@@ -734,6 +784,51 @@ fn remove_materialization_directory(directory: &File) -> StdResult<(), String> {
       }
     }
   }
+  Ok(())
+}
+
+/// Writes a `sot-skill-registration.json` file into the published skill directory for native client runtime discovery.
+fn write_skill_registration(
+  parent: &File,
+  requested_name: &str,
+  fetched: &FetchedSkillResources,
+) -> StdResult<(), String> {
+  let destination = File::from(
+    openat(
+      parent,
+      requested_name,
+      OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+      Mode::empty(),
+    )
+    .map_err(|_| "could not open the published skill directory for registration".to_owned())?,
+  );
+  let registration = json!({
+    "skill_id": fetched.skill_id,
+    "name": fetched.name,
+    "visibility": fetched.visibility,
+    "snapshot_commit": fetched.commit,
+    "resources": fetched.resource_infos.iter().map(|resource| json!({
+      "uri": resource.uri,
+      "relative_path": resource.relative_path,
+      "digest": resource.digest,
+      "size": resource.size,
+    })).collect::<Vec<_>>()
+  });
+  let serialized =
+    serde_json::to_vec_pretty(&registration).map_err(|error| format!("serialize skill registration: {error}"))?;
+  let mut file = File::from(
+    openat(
+      &destination,
+      SKILL_REGISTRATION_FILE,
+      OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+      Mode::RUSR | Mode::WUSR,
+    )
+    .map_err(|_| "could not create skill registration file".to_owned())?,
+  );
+  file
+    .write_all(&serialized)
+    .and_then(|()| file.sync_all())
+    .map_err(|_| "could not write or sync skill registration file".to_owned())?;
   Ok(())
 }
 

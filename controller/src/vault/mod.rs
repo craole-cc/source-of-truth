@@ -55,7 +55,9 @@ pub fn seed_starter_vault(path: &Path) -> StdResult<(usize, usize), String> {
 pub use skills_api::{
   OwnerSkillVisibility,
   materialize_owner_skill_bundle,
+  materialize_owner_skill_bundle_with_refresh,
   materialize_skill_bundle,
+  materialize_skill_bundle_with_refresh,
 };
 
 #[cfg(target_os = "linux")]
