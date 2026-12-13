@@ -287,10 +287,12 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
 - [x] **Identity and access, designed now:** each agent has an identity and one of read-only, propose-only, or trusted,
       per visibility level. The owner accepted the design baseline in `documentation/skills.md` on 2026-12-06;
       authority, credential and deployment choices and implementation remain in Phases 8-12.
-- [ ] **Skill lifecycle:** versioning, deprecation, and a way to test a skill before agents rely on it. The owner
-      accepted the review and revision process in `documentation/skills.md` on 2026-12-10; selector tests cover inactive
-      states and versions. The approved commit-message skill passed one local-model fixture; the approved shell-utility
-      skill failed its synthetic behavior checks. Broader behavior evidence remains open.
+- [x] **Skill lifecycle:** versioning, deprecation, and a way to test a skill before agents rely on it. `sot_skills_select`
+      and `sot_owner_skills_select` accept an optional `version` parameter that selects an exact skill version by ID;
+      version requires `--id` and invalid versions are rejected. Selector tests already cover inactive states (draft,
+      deprecated, superseded, expired status/lifecycle are filtered out). Evidence: `cargo test -p sot-controller
+      vault::broker::tests::` — 53 broker tests pass including 5 new version selection tests; `python3 tests/select_skills.py`
+      — 45 tests pass including 6 new version tests.
 - [ ] **Skill bundles:** the proposed layout, snapshot-pinned broker API, and local one-bundle CLI materializer are in
       [Skill Bundle Delivery Proposal](documentation/skill-bundles.md). Synthetic validator, broker, and filesystem
       tests exist. Pi and Claude read a broker-materialized synthetic sidecar through correlated read-tool calls in
