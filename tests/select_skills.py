@@ -765,6 +765,98 @@ class SkillSelectionTests(unittest.TestCase):
             with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "skill id must start with rule-"):
                 SELECT_SKILLS.select_skills(vault, area="rules", skill_id="skill-check-email")
 
+    def test_version_without_id_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            write_skill(vault, "public", "check-email")
+
+            with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "version requires an exact skill id"):
+                SELECT_SKILLS.select_skills(vault, version="1")
+
+    def test_invalid_version_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            write_skill(vault, "public", "check-email")
+
+            for bad_version in ("0", "01", "", "abc", "1.0"):
+                with self.subTest(version=bad_version):
+                    with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "version must be a positive integer"):
+                        SELECT_SKILLS.select_skills(vault, skill_id="skill-check-email", version=bad_version)
+
+    def test_version_selects_matching_skill(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            write_skill(vault, "public", "check-email")
+
+            selected = SELECT_SKILLS.select_skills(vault, skill_id="skill-check-email", version="1")
+            self.assertEqual(len(selected), 1)
+            self.assertEqual(selected[0]["id"], "skill-check-email")
+            self.assertEqual(selected[0]["version"], "1")
+
+    def test_version_does_not_match_different_version(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            write_skill(vault, "public", "check-email")
+            entry = vault / "public/skills/check-email.md"
+            entry.write_text(
+                entry.read_text(encoding="utf-8").replace("version: 1", "version: 2"),
+                encoding="utf-8",
+            )
+
+            selected = SELECT_SKILLS.select_skills(vault, skill_id="skill-check-email", version="1")
+            self.assertEqual(selected, [])
+
+            selected = SELECT_SKILLS.select_skills(vault, skill_id="skill-check-email", version="2")
+            self.assertEqual(len(selected), 1)
+            self.assertEqual(selected[0]["version"], "2")
+
+    def test_same_id_different_versions_without_version_filter_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            write_skill(vault, "public", "check-email")
+            second = vault / "public/skills/check-email-v2.md"
+            second.write_text(
+                "---\n"
+                "id: skill-check-email\n"
+                "type: skill\n"
+                "title: Check Email Skill v2\n"
+                "created: 2026-12-03\n"
+                "modified: 2026-12-03\n"
+                "author: manual\n"
+                "source_tool: manual\n"
+                "visibility: public\n"
+                "lifecycle: active\n"
+                "status: active\n"
+                "description: Synthetic instructions for a test.\n"
+                "tools: [gmail.read]\n"
+                "agents: [codex]\n"
+                "secrets: [GMAIL_TOKEN]\n"
+                "version: 2\n"
+                "tags: []\n"
+                "---\n\nSynthetic body v2.\n",
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(
+                SELECT_SKILLS.SkillError,
+                "multiple active public skills entries have the requested id",
+            ):
+                SELECT_SKILLS.select_skills(vault, skill_id="skill-check-email")
+
+    def test_version_selects_only_matching_version(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            vault = Path(directory)
+            write_skill(vault, "public", "check-email")
+            entry = vault / "public/skills/check-email.md"
+            entry.write_text(
+                entry.read_text(encoding="utf-8").replace("version: 1", "version: 2"),
+                encoding="utf-8",
+            )
+
+            selected = SELECT_SKILLS.select_skills(vault, skill_id="skill-check-email", version="2")
+            self.assertEqual(len(selected), 1)
+            self.assertEqual(selected[0]["version"], "2")
+
 
 if __name__ == "__main__":
     unittest.main()

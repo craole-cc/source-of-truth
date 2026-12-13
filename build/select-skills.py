@@ -510,6 +510,7 @@ def select_skills(
     catalog: bool = False,
     visibility: str = "public",
     area: str = DEFAULT_AREA,
+    version: str | None = None,
 ) -> list[dict[str, object]]:
     """Return active standalone entries for one visibility level and area."""
     if visibility not in {"public", "internal", "private"}:
@@ -518,11 +519,18 @@ def select_skills(
         raise SkillError(f"area must be one of {', '.join(AREA_CHOICES)}")
     if skill_id is not None and skill_path is not None:
         raise SkillError("skill id and path filters cannot be combined")
+    if version is not None and skill_id is None:
+        raise SkillError("version requires an exact skill id")
     if skill_id is not None and (
         len(skill_id.encode("utf-8")) > MAX_ID_BYTES
         or not re.fullmatch(r"(?:skill|rule)-[a-z0-9]+(?:-[a-z0-9]+)*", skill_id)
     ):
         raise SkillError("skill id must be a bounded lowercase skill or rule identifier")
+    if version is not None and (
+        not re.fullmatch(r"[1-9][0-9]*", version)
+        or len(version.encode("utf-8")) > MAX_ID_BYTES
+    ):
+        raise SkillError("version must be a positive integer")
     if skill_id is not None and area is not None:
         if area == "skills" and not skill_id.startswith("skill-"):
             raise SkillError("skill id must start with skill- for area skills")
@@ -599,8 +607,11 @@ def select_skills(
                 results.append({"path": path.relative_to(vault).as_posix(), "active": False,
                                 "source_bytes": base64.b64encode(raw).decode("ascii")})
             continue
-        id_counts[selected["id"]] = id_counts.get(selected["id"], 0) + 1
+        id_key = (selected["id"], selected["version"]) if version is not None else selected["id"]
+        id_counts[id_key] = id_counts.get(id_key, 0) + 1
         if skill_id is not None and selected["id"] != skill_id:
+            continue
+        if version is not None and selected["version"] != version:
             continue
         if skill_path is not None and selected["path"] != skill_path:
             continue
@@ -613,8 +624,14 @@ def select_skills(
         if not catalog and len(results) > MAX_RESULTS:
             raise SkillError(f"more than 50 active {visibility} {area} entries match; no partial list was returned")
     target_id = skill_id if skill_id is not None else (results[0]["id"] if skill_path is not None and results else None)
-    if target_id is not None and id_counts.get(target_id, 0) > 1:
-        raise SkillError(f"multiple active {visibility} {area} entries have the requested id")
+    target_version = version
+    if target_id is not None:
+        if target_version is not None:
+            key = (target_id, target_version)
+        else:
+            key = target_id
+        if id_counts.get(key, 0) > 1:
+            raise SkillError(f"multiple active {visibility} {area} entries have the requested id")
     return results
 
 
@@ -632,6 +649,7 @@ def main() -> int:
     parser.add_argument("--vault-root", type=Path, required=True, help="root containing visibility directories")
     parser.add_argument("--include-record", action="store_true", help="include the complete skill metadata for broker manifests")
     parser.add_argument("--id", help="exact active standalone skill ID")
+    parser.add_argument("--version", help="exact active standalone skill version (requires --id)")
     parser.add_argument("--path", help="exact active standalone skill path")
     parser.add_argument("--visibility", choices=("public", "internal", "private"), default="public")
     parser.add_argument("--area", choices=AREA_CHOICES, default=DEFAULT_AREA, help="vault area subdirectory to select from")
@@ -650,6 +668,7 @@ def main() -> int:
             arguments.path,
             visibility=arguments.visibility,
             area=arguments.area,
+            version=arguments.version,
         )
     except (OSError, UnicodeError, SkillError) as error:
         print(f"select-skills: {error}", file=sys.stderr)

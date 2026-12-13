@@ -37,6 +37,7 @@ pub(super) fn select_summaries(
   skill_id: Option<&str>,
   skill_path: Option<&str>,
   area: Option<&str>,
+  version: Option<&str>,
 ) -> StdResult<Value, String> {
   select_summaries_for_visibility(
     vault_root,
@@ -46,9 +47,14 @@ pub(super) fn select_summaries(
     skill_id,
     skill_path,
     area,
+    version,
   )
 }
 
+#[expect(
+  clippy::too_many_arguments,
+  reason = "Owner skill selection needs vault, selector, snapshot, visibility, id, path, area, and version bounds"
+)]
 pub(super) fn select_owner_summaries(
   vault_root: &Path,
   selector: &Path,
@@ -57,6 +63,7 @@ pub(super) fn select_owner_summaries(
   skill_id: Option<&str>,
   skill_path: Option<&str>,
   area: Option<&str>,
+  version: Option<&str>,
 ) -> StdResult<Value, String> {
   if !matches!(visibility, "internal" | "private") {
     return Err("owner skill selection visibility must be internal or private".into());
@@ -69,9 +76,14 @@ pub(super) fn select_owner_summaries(
     skill_id,
     skill_path,
     area,
+    version,
   )
 }
 
+#[expect(
+  clippy::too_many_arguments,
+  reason = "Skill selection needs vault, selector, snapshot, visibility, id, path, area, and version bounds"
+)]
 fn select_summaries_for_visibility(
   vault_root: &Path,
   selector: &Path,
@@ -80,6 +92,7 @@ fn select_summaries_for_visibility(
   skill_id: Option<&str>,
   skill_path: Option<&str>,
   area: Option<&str>,
+  version: Option<&str>,
 ) -> StdResult<Value, String> {
   let mut command = Command::new("python3");
   command
@@ -95,6 +108,9 @@ fn select_summaries_for_visibility(
 
   if let Some(area) = area {
     command.arg("--area").arg(area);
+  }
+  if let Some(version) = version {
+    command.arg("--version").arg(version);
   }
   if let Some(skill_id) = skill_id {
     command.arg("--id").arg(skill_id);

@@ -31,6 +31,13 @@ write it in Rust. If an existing file, document, or CI step references a Python 
 port to Rust, not a tool to run. If a Rust replacement for a required check does not exist yet, report that and
 propose or implement the port; do not fall back to Python.
 
+## Logging
+
+Use `tracing` macros (`trace!`, `debug!`, `info!`, `warn!`, `error!`) for all diagnostic output in Rust code.
+Do not use `println!` or `eprintln!` for application diagnostics; these bypass structured logging and are
+incompatible with the broker's tracing subscriber setup. Existing `println!`/`eprintln!` calls in `controller/`
+are a known defect to be migrated to `tracing` when touched.
+
 ## Verification
 
 Before reporting code complete, run the applicable build, behavior tests, formatter, and Clippy in the declared
