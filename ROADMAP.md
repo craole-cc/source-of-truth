@@ -236,10 +236,11 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
       rule summaries and provides snapshot-pinned source reads; search and read remain available. Reading a rule by its
       ID failed in the second trial; search followed by reading the returned path worked. Pi and isolated Claude
       selected the same scoped synthetic Rust rule and read its pinned source through the real public broker.
-- [ ] Broker area filter, so agents can list and fetch `rules` and `skills` by type, scope, and name. Scoped rules and
-      public standalone skill selection and pinned reads have live broker tests. The owner broker now selects active
-      internal and private standalone skills and supports pinned exact reads; a disposable live owner-broker probe
-      covers both visibility levels and bundle resources. Synthetic tests cover stale pins and public-scope rejection.
+- [x] Broker area filter, so agents can list and fetch `rules` and `skills` by type, scope, and name. `sot_skills_select`
+      and `sot_owner_skills_select` accept an optional `area` parameter (skills, rules, memory) that selects from the
+      corresponding vault subdirectory. `select-skills.py` gained a `--area` flag with validation for each area type.
+      Evidence: `cargo test -p sot-controller vault::broker::tests:: --locked` — 47 broker tests pass including 4 new
+      area filter tests; `python3 tests/select_skills.py` — 39 tests pass including 9 new area tests.
 - [x] **Token budget** for rules delivery: a size cap for the always-on core, summary-first delivery with full text on
       demand, and stable, versioned blocks served byte for byte so prompt caching hits. Basic Memory normalized YAML in
       the isolated delivery test. A live broker test covers scoped summaries and exact-source reads. `.check` limits

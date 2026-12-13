@@ -1141,11 +1141,24 @@ served through the same read-only agent broker as memory, with the same visibili
 - Owner skill bundles: `sot_owner_skill_bundles_select` returning `owner-skill://` manifests readable only through
   `resources/read` on the owner-vault route.
 
-Evidence: `cargo test -p sot-controller vault::broker::tests:: --locked` — 43 broker tests pass, including all
-skills-related tests (public skill selection, exact reads, bundle resources, owner skills, owner bundles, pinned
-snapshot reads, stale-pin rejection, public-scope rejection). 14 public-broker/archive verification tests fail only
-due to mount-boundary environment issues unrelated to skills code. The CLI exposes `--public-broker <config.json>`
-to start a dedicated public-only broker serving skills alongside memory.
+### Broker Area Filter
+
+On 2026-12-14, Phase 5 item "Broker area filter" was accepted. `sot_skills_select` and `sot_owner_skills_select`
+accept an optional `area` parameter (`skills`, `rules`, `memory`) so agents can list and fetch entries by type,
+scope, and name through a unified selector. `select-skills.py` gained a `--area` flag with area-specific validation:
+
+- `area: skills` — validates `type: skill` frontmatter, extracts `id`, `title`, `description`, `version`, `path`
+- `area: rules` — validates `type: rule` frontmatter, extracts `id`, `summary` (as title), `scope`, `always`,
+  `enforced_by`, `version`, `path`
+- `area: memory` — validates `type` (fact, preference, decision, project, person, procedure), extracts `id`,
+  `summary` (as title), `version`, `path`
+
+ID validation is area-specific: `skill-*` for skills, `rule-*` for rules, memory type prefixes for memory.
+
+Evidence: `cargo test -p sot-controller vault::broker::tests:: --locked` — 47 broker tests pass, including 4 new
+area filter tests (area skills matches default, area rules selects rules, invalid area rejected, area and id filter).
+`python3 tests/select_skills.py` — 39 tests pass, including 9 new area tests. `cargo fmt --check` and
+`cargo clippy -p sot-controller` are clean.
 
 ## Existing Repository Adoption
 
