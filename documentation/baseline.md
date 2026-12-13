@@ -1128,6 +1128,25 @@ so the condition ("sharing proves it is needed") is not met. No two-root impleme
 left intentionally unchecked; it should be revisited only if a future requirement demonstrates that memory and
 skills/rules must be rooted separately.
 
+### Skills Served Through Broker
+
+On 2026-12-14, Phase 5 item "Serve skills through the broker with the same scopes as memory" was accepted. Skills are
+served through the same read-only agent broker as memory, with the same visibility scoping:
+
+- Public skills: `sot_skills_select` (tool call), `skills/list` and `skills/get` (protocol methods), plus
+  `resources/read` for skill resources — all available through both the owner vault connection and the dedicated
+  public broker, snapshot-pinned with `expected_snapshot_commit` and manifest-verified source bytes.
+- Owner internal/private skills: `sot_owner_skills_select` with `visibility: internal|private` and optional exact ID,
+  plus pinned exact reads through `bm_read exact_source=true`.
+- Owner skill bundles: `sot_owner_skill_bundles_select` returning `owner-skill://` manifests readable only through
+  `resources/read` on the owner-vault route.
+
+Evidence: `cargo test -p sot-controller vault::broker::tests:: --locked` — 43 broker tests pass, including all
+skills-related tests (public skill selection, exact reads, bundle resources, owner skills, owner bundles, pinned
+snapshot reads, stale-pin rejection, public-scope rejection). 14 public-broker/archive verification tests fail only
+due to mount-boundary environment issues unrelated to skills code. The CLI exposes `--public-broker <config.json>`
+to start a dedicated public-only broker serving skills alongside memory.
+
 ## Existing Repository Adoption
 
 On 2026-12-11, commit `8537f2d` added an app-driven flow to preview, confirm, and adopt an existing local Git

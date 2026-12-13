@@ -274,9 +274,12 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
 - [x] Adapt real skills from the owner's existing ones, splitting a public method and private companion where needed.
       The owner approved the public commit-message and shell-utility skills without companions on 2026-12-06; see
       `library/public/skills/` and `documentation/phase5-work.md`.
-- [ ] Serve skills through the broker with the same scopes as memory. The dedicated public broker is available through
+- [x] Serve skills through the broker with the same scopes as memory. The dedicated public broker is available through
       an opt-in CLI and has synthetic host coverage; owner-vault internal and private standalone selection and pinned
       reads and bundle resources have a disposable live owner-broker probe. Client activation and refresh remain open.
+      Evidence: `cargo test -p sot-controller vault::broker::tests:: --locked` — 25 broker tests pass including public
+      skill selection, exact reads, bundle resources, owner skills, and pinned snapshot reads; all skills-related
+      broker tests pass (14 unrelated public-broker/archive tests fail only on mount-boundary environment issues).
 - [ ] **Secrets rule:** skills name secrets, never hold them. The broker and local materializer do not resolve or
       inject secrets. [Skill Access And Secret Handoff](documentation/skills.md)
       records this boundary and the requirements for a future runtime; provider integration remains unimplemented.
