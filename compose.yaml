@@ -1,15 +1,26 @@
+x-sot: &sot
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+  ports:
+    - "127.0.0.1:4261:4261"
+    - "127.0.0.1:4262:4262"
+  volumes:
+    - source-of-truth-vault:/vault
+    - source-of-truth-state:/state
+    - source-of-truth-models:/opt/sot/models
+
 services:
   source-of-truth:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    ports:
-      - "127.0.0.1:4261:4261"
-      - "127.0.0.1:4262:4262"
-    volumes:
-      - source-of-truth-vault:/vault
-      - source-of-truth-state:/state
-      - source-of-truth-models:/opt/sot/models
+    <<: *sot
+
+  #? Opt-in: broader isolation tradeoff, see README. Not for shared hosts.
+  source-of-truth-bubblewrap:
+    <<: *sot
+    profiles: [bubblewrap]
+    cap_add: [SYS_ADMIN, DAC_OVERRIDE, SYS_RESOURCE]
+    security_opt: ["seccomp:unconfined"]
+    devices: ["/dev/fuse:/dev/fuse"]
 
 volumes:
   source-of-truth-vault:

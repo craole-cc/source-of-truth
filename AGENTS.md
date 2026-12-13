@@ -24,24 +24,28 @@ otherwise empty; do not infer additional owner rules from them.
 
 ## Scripting
 
-This is a Rust project. Do not write, add, run, or depend on Python, including one-off helper scripts, data
-munging, and throwaway checks. All scripting, checks, and automation are Rust-driven: use the `xtask` crate
-(`cargo xtask <command>`), `build.rs`, a `[[bin]]` or example target, or tests. If a task seems to need a script,
-write it in Rust. If an existing file, document, or CI step references a Python script, treat that as a defect to
-port to Rust, not a tool to run. If a Rust replacement for a required check does not exist yet, report that and
-propose or implement the port; do not fall back to Python.
+This is a Rust project. Do not write, add, run, or depend on Python in the project's own code, including one-off
+helper scripts, data munging, and throwaway checks. New automation is Rust-driven: use the `xtask` crate
+(`cargo xtask <command>`), `build.rs`, a `[[bin]]` or example target, or tests. The `xtask` crate and any other
+tooling crate follow the same Rust rules as the rest of the workspace. Existing POSIX `build/*.sh` runners stay as thin
+launchers; do not add logic to them. Third-party Python the project deploys as-is (NoteDiscovery and
+`NOTEDISCOVERY_PYTHON`) is not ours to port.
+
+If an existing file, document, or CI step references a project Python script, treat that as a defect to port to Rust,
+not a tool to run. If a Rust replacement for a required check does not exist yet, report that the check could not run
+and propose or implement the port; do not fall back to Python.
 
 ## Logging
 
-Use `tracing` macros (`trace!`, `debug!`, `info!`, `warn!`, `error!`) for all diagnostic output in Rust code.
-Do not use `println!` or `eprintln!` for application diagnostics; these bypass structured logging and are
-incompatible with the broker's tracing subscriber setup. Existing `println!`/`eprintln!` calls in `controller/`
-are a known defect to be migrated to `tracing` when touched.
+Follow `rule-rust-readable-code` for `tracing` use. A tool's own output (for example the JSON `select-skills` prints
+for its caller) is not a diagnostic. Errors leave `main` as a returned `miette::Result`, not through `eprintln!`.
+Existing `println!` and `eprintln!` diagnostics in `controller/` are a known defect to migrate when touched.
 
 ## Secrets
 
 Skills name secrets, never hold them. A skill's `secrets` frontmatter field lists secret identifiers
 (environment variable names or secret-store keys), never values. Secret values must never appear in:
+
 - Any vault entry, at any visibility level
 - Skill metadata (title, description, companion, or any frontmatter field)
 - Commit messages, Git history, or generated documentation
@@ -53,27 +57,27 @@ outside the vault may supply values at run time. Never interpolate secret values
 
 ## Error handling
 
-Errors keep their source. Do not flatten an error into a string with `.map_err(|e| ...format!("{e}")...)`, `.map_err(|e| e.to_string())`, `miette!("{error}")`, or `err_ctx`. `clippy::map_err_ignore` does not catch these; review for them.
+Follow `rule-rust-error-module` and `rule-rust-diagnostics`. Project specifics:
 
-- Add context with `ResultExt::context` / `with_context` from `error.rs`, or a typed variant with a `#[source]` field.
-- Add a typed variant when a caller could reasonably branch on the failure. Never add a `String`-only variant.
-- Strings are produced only at the outermost boundary, by rendering the source chain with the `error.rs` reporter.
-- Messages are formatted at the call site (`with_context(|| format!(..))`). A `{name}` inside a plain string literal is a bug.
-- A repeated message belongs in one variant or helper, not copied between call sites.
-- Justified exceptions (poisoned-lock guards, proc-macro spans) must be centralized and commented.
+- Declare `miette` in the workspace without `fancy`; only `interfaces/cli` enables it.
+- Text attached to a diagnostic (`#[source_code]`) is a redacted copy: secret-like spans masked, offsets preserved.
+- Snippets and labels never cross the public broker or MCP boundary; render only code and message there.
+- A binary whose output another program reads installs a machine-readable miette handler, not the fancy one.
+- The `macros/procedural` crate keeps `syn::Error` spans; see `rule-rust-prelude-macros`.
+- `clippy::map_err_ignore` does not catch errors flattened into strings (`err_ctx`, `to_string`, `format!("{error}")`,
+  `miette!("{error}")`). Review for them.
 
-- Declare `miette` in the workspace without `fancy`; only the top-level binary crate enables it.
-- A `#[error(transparent)]` wrapper of a Diagnostic also carries `#[diagnostic(transparent)]`.
-- A `#[source]` whose type is a `Diagnostic` also carries `#[diagnostic_source]`.
-- Remove blanket `#[from]` conversions that attach generic context; require explicit context.
-- Text the code parsed (TOML, JSON, frontmatter) is carried as `#[source_code]` with a `#[label]` span.
-- Captured process output may be a `String` field. An error converted to a `String` may not.
+## Version control
+
+Stage explicit paths and commit only your own changes, one commit per migration step. Never use `.commit` or `.mark`
+(they stage everything and push). Do not push; the owner pushes. Leave existing uncommitted work untouched.
 
 ## Verification
 
 Before reporting code complete, run the applicable build, behavior tests, formatter, and Clippy in the declared
 environment. Confirm that the intended formatter configuration applies, including when working in a throwaway crate;
-report any check that could not run or failed.
+report any check that could not run or failed. A checker named below that has no Rust implementation yet counts as
+unable to run; report it, do not substitute the Python original.
 
 For a new Rust library crate, generate rustdoc JSON with private items using the pinned toolchain and run
 `cargo xtask check-error-exports`, `cargo xtask check-rust-public-prelude`, and `cargo xtask check-rust-entry-points`

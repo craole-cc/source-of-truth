@@ -37,7 +37,7 @@ COPY --from=build /src/target/release/sot-cli /usr/local/bin/source-of-truth
 COPY --from=build /src/build /app/build
 COPY --from=build /src/library /seed/library
 
-COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint
+COPY docker/entrypoint.sh /usr/local/bin/docker-entrypoint
 RUN chmod 0755 /usr/local/bin/docker-entrypoint
 
 ENV SOT_DOCKER=1 \

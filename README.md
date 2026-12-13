@@ -77,6 +77,7 @@ source-of-truth/          # repository root: tooling, docs, scripts
 │   └── private/          # never exposed to shared interfaces (visibility: private)
 ├── documentation/        # schema, agent access, NoteDiscovery, coding rules
 ├── build/                # flake modules and POSIX sh runners (check, validate, serve, commit, ...)
+├── docker/               # Dockerfile and container entrypoint (compose.yaml stays at the root)
 ├── configuration/        # shared config crate (vault root, toolchain, app metadata)
 ├── controller/           # web, NoteDiscovery, and agent broker lifecycle
 ├── interfaces/           # command-line entry point and web interface
@@ -131,13 +132,18 @@ end-to-end verification. A collaborator can try it with Docker Engine and the Co
 docker compose up --build
 ```
 
+The Dockerfile and entrypoint live in `docker/`; `compose.yaml` stays at the repository root so the commands below
+need no `-f` flags and the named volumes keep their project prefix.
+
 #### Host Prerequisites
 
 Vault Search runs Basic Memory inside Bubblewrap and requires the host to provide:
 
 - **Kernel user namespaces:** `kernel.unprivileged_userns_clone=1` (Linux). On most distributions this is the default;
   if disabled, enable it with `sysctl -w kernel.unprivileged_userns_clone=1` or the distribution's equivalent.
-- **FUSE device:** `/dev/fuse` must exist and be accessible. The compose file mounts it into the container.
+- **FUSE device:** `/dev/fuse` must exist and be accessible on the host. Only the opt-in `source-of-truth-bubblewrap`
+  service (see [Compose Configuration](#compose-configuration)) mounts it into the container; the standard service
+  does not.
 - **Subuid/Subgid mappings (rootless):** When running rootless Docker or Podman, the user needs subordinate UID/GID
   ranges in `/etc/subuid` and `/etc/subgid` (typically 65536 entries starting at a high UID). Without them,
   Bubblewrap user namespace isolation cannot start.
@@ -147,7 +153,12 @@ Vault Search runs Basic Memory inside Bubblewrap and requires the host to provid
 
 #### Compose Configuration
 
-The Compose file publishes both app listeners only on host loopback:
+`compose.yaml` defines two services that share one build, the same ports, and the same volumes:
+
+- `source-of-truth` is the standard, unprivileged service and the default.
+- `source-of-truth-bubblewrap` is opt-in, behind the `bubblewrap` profile, and adds the privileges Bubblewrap may need.
+
+Both services publish the app listeners only on host loopback:
 
 - `http://127.0.0.1:4261/` is the intended public Notes-facing address.
 - `http://127.0.0.1:4262/` is the intended private, authenticated Vault Search address.
@@ -170,18 +181,30 @@ docker compose up --build
 Do not use `docker compose down -v`; that deletes the vault, index, and model volumes. Back up the vault volume with
 the standard Docker volume tools or commit and back up the Git vault at `/vault` before replacement.
 
-On Linux, first try the standard Compose file. If the runtime denies Bubblewrap user namespaces or mount operations,
-use the Bubblewrap override (which requires the host prerequisites above):
+On Linux, first try the standard service. If the runtime denies Bubblewrap user namespaces or mount operations,
+use the Bubblewrap profile (which requires the host prerequisites above). Name the service explicitly:
 
 ```sh
-docker compose -f compose.yaml -f compose.bubblewrap.yaml up --build
+docker compose --profile bubblewrap up --build source-of-truth-bubblewrap
 ```
 
-The Bubblewrap override adds minimal capabilities (`SYS_ADMIN`, `DAC_OVERRIDE`, `SYS_RESOURCE`), `seccomp:unconfined`,
+Compose commands only see services in active profiles, so manage the privileged service with the profile too:
+
+```sh
+docker compose --profile bubblewrap ps
+docker compose --profile bubblewrap down
+```
+
+Setting `COMPOSE_PROFILES=bubblewrap` in the environment has the same effect for every command.
+
+The Bubblewrap service adds minimal capabilities (`SYS_ADMIN`, `DAC_OVERRIDE`, `SYS_RESOURCE`), `seccomp:unconfined`,
 and the `/dev/fuse` device. It is an explicit, broader isolation tradeoff and is not recommended on untrusted or
 shared hosts. Rootless Docker, Docker Desktop, Windows, and macOS may not support the required nested namespace and
 mount operations; in that case public browser access may work, but Vault Search is expected to report isolation
 unavailable rather than silently disable it. Docker Engine or daemon access is required for all container checks.
+
+Do not run both services at the same time: they publish the same ports and mount the same volumes. Because the volumes
+are shared, data carries over when you switch from one service to the other.
 
 #### Collaborator Verification
 
@@ -204,9 +227,13 @@ Run `docker compose up --build` from the repository and leave it running. Record
    `docker compose up`. Confirm that the edit remains after the container is recreated.
 5. Stop the service and run `docker compose ps` to confirm it has stopped. Do not use `down -v`: it deletes the volumes.
 
-Try the standard Compose file first. The privileged Bubblewrap override above is a separate security tradeoff; report
-whether the standard configuration works before considering it. Share the failing step, Docker and host details, and
-redacted error output with the project maintainer. A successful trial establishes behavior only for that configuration.
+If you ran the Bubblewrap service instead, add `--profile bubblewrap` to the `down` and `ps` commands above so Compose
+can see it.
+
+Try the standard service first. The privileged `source-of-truth-bubblewrap` profile is a separate security tradeoff;
+report whether the standard configuration works before considering it. Share the failing step, Docker and host
+details, and redacted error output with the project maintainer. A successful trial establishes behavior only for that
+configuration.
 
 ## Development
 

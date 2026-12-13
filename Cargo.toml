@@ -38,13 +38,14 @@
     [workspace.dependencies.quote]
       version = "1"
 
+    [workspace.dependencies.regex]
+      version = "1"
+
     [workspace.dependencies.reqwest]
       version = "0.12"
       default-features = false
       features = ["blocking", "json", "rustls-tls"]
 
-    [workspace.dependencies.regex]
-      version = "1"
     [workspace.dependencies.serde]
       version = "1"
       features = ["derive"]

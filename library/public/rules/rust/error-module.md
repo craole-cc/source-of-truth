@@ -3,7 +3,7 @@ id: rule-rust-error-module
 type: rule
 title: Rust error module
 created: 2026-12-01
-modified: 2026-12-01
+modified: 2026-12-13
 author: manual
 source_tool: codex
 visibility: public
@@ -12,7 +12,7 @@ tags: [rust, rules]
 scope: {languages: [rust]}
 summary: Use one contextual error module per crate.
 always: false
-version: 4
+version: 5
 ---
 
 Give each crate its own `Error` and `Result` types, defined with `Report<T>` in `error/core.rs` and exported from
@@ -21,17 +21,21 @@ and `miette` for diagnostics.
 Include useful context in error variants and preserve the underlying source when available. Re-export the types at the
 crate root.
 
+How causes, codes, and source spans are carried: rule-rust-diagnostics. A procedural-macro crate is the one exception:
+its errors wrap `syn::Error` so compiler diagnostics keep their spans (rule-rust-prelude-macros).
+
 Each crate has `error.rs` exporting exactly `Result`, `Error`, and `Report` (thiserror and miette).
 Keep implementation modules and helper preludes private to the crate. Resolve re-exports from their actual module:
 inside a nested module, `self` refers to that nested module, not its parent. Check the intended public API and compile
 the crate before reporting it complete.
 
 To check the export names mechanically, run `cargo rustdoc --lib -- -Z unstable-options --output-format json
---document-private-items` using the repository's pinned Rust toolchain. Then run the SOT checkout's
-`build/check-error-exports.py` with `target/doc/<crate_name>.json`, replacing hyphens in the crate name with
-underscores. For a non-default Cargo target directory, use its `doc/` directory. The check rejects public glob exports
-because it cannot verify their names reliably. It checks export names only, not their types, origins, or diagnostics.
-Run it for each new library crate; report failures and do not silently substitute a different toolchain.
+--document-private-items` using the project's pinned Rust toolchain. Then run the project's error-export checker on
+`target/doc/<crate_name>.json`, replacing hyphens in the crate name with underscores. For a non-default Cargo target
+directory, use its `doc/` directory. The check rejects public glob exports because it cannot verify their names
+reliably. It checks export names only, not their types, origins, or diagnostics. Run it for each new library crate;
+report failures and do not silently substitute a different toolchain. If the project provides no checker, or the
+checker cannot run, say so and review the exports by hand.
 
 Each crate has one public error enum. Name it for what the crate operates on:
 internally `Error`, exported as `TaskError`, `BotError` and so on.
