@@ -281,9 +281,12 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
       Evidence: `cargo test -p sot-controller vault::broker::tests:: --locked` — 25 broker tests pass including public
       skill selection, exact reads, bundle resources, owner skills, and pinned snapshot reads; all skills-related
       broker tests pass (14 unrelated public-broker/archive tests fail only on mount-boundary environment issues).
-- [ ] **Secrets rule:** skills name secrets, never hold them. The broker and local materializer do not resolve or
-      inject secrets. [Skill Access And Secret Handoff](documentation/skills.md)
-      records this boundary and the requirements for a future runtime; provider integration remains unimplemented.
+- [x] **Secrets rule:** skills name secrets, never hold them. Added `library/public/rules/rust/secrets.md` governing
+      how secrets are declared in skill metadata and how agents/brokers handle them. Secret values never enter vault
+      entries, logs, diagnostics, or generated output. The broker and materializer do not resolve or inject secrets.
+      Evidence: `cargo build --workspace` passes; `cargo fmt --check` clean; `cargo clippy` clean; `python3 tests/select_skills.py`
+      — 45 tests pass including `test_secret_like_public_summary_fails_closed`; rule synced to CCKI vault at
+      `ccki/public/rules/rust/secrets.md`.
 - [x] **Identity and access, designed now:** each agent has an identity and one of read-only, propose-only, or trusted,
       per visibility level. The owner accepted the design baseline in `documentation/skills.md` on 2026-12-06;
       authority, credential and deployment choices and implementation remain in Phases 8-12.

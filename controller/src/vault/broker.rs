@@ -9399,4 +9399,129 @@ for line in sys.stdin:
     .await
     .expect("tool request returns a response")
   }
+
+  fn write_secret_skill_fixture(
+    state_dir: &Path,
+    launcher: &Path,
+    name: &str,
+    title: &str,
+    description: &str,
+    secrets_list: &str,
+  ) {
+    let source_root = launcher.parent().expect("snapshot generation").join("source/library");
+    let public_path = source_root.join(format!("public/skills/{name}.md"));
+    fs::create_dir_all(public_path.parent().expect("public skill directory")).expect("create public skill directory");
+    fs::write(
+      &public_path,
+      format!(
+        "---\nid: skill-{name}\ntype: skill\ntitle: {title}\ncreated: 2026-12-03\nmodified: 2026-12-03\nauthor: manual\nsource_tool: manual\nvisibility: public\nlifecycle: active\nstatus: active\ndescription: {description}\ntools: []\nagents: []\nsecrets: [{secrets_list}]\nversion: 1\n---\n\nBody.\n",
+      ),
+    )
+    .expect("write synthetic secret skill fixture");
+    let pointer = state_dir.join("current-launcher");
+    fs::write(&pointer, launcher.as_os_str().as_encoded_bytes()).expect("write active launcher pointer");
+  }
+
+  #[tokio::test]
+  async fn skill_selection_rejects_secret_like_value_in_title() {
+    let (state_dir, launcher, _source_path) = temp_snapshot();
+    write_secret_skill_fixture(
+      &state_dir,
+      &launcher,
+      "secret-title",
+      &("ghp_".to_owned() + &"x".repeat(24)),
+      "A skill with a secret-like title.",
+      "",
+    );
+    let pointer = state_dir.join("current-launcher");
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
+    let (selector, skills_selector, project_map) = selector_resources();
+
+    let result = dispatch(
+      json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{}}}),
+      session,
+      pointer,
+      selector,
+      skills_selector,
+      project_map,
+    )
+    .await;
+
+    assert!(
+      result.as_ref().and_then(|v| v.get("error")).is_some(),
+      "skill with secret-like title should fail selection: {result:?}"
+    );
+    fs::remove_dir_all(state_dir).expect("remove isolated state fixture");
+  }
+
+  #[tokio::test]
+  async fn skill_selection_rejects_secret_like_value_in_description() {
+    let (state_dir, launcher, _source_path) = temp_snapshot();
+    write_secret_skill_fixture(
+      &state_dir,
+      &launcher,
+      "secret-desc",
+      "Check Email",
+      &("ghp_".to_owned() + &"y".repeat(24)),
+      "",
+    );
+    let pointer = state_dir.join("current-launcher");
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
+    let (selector, skills_selector, project_map) = selector_resources();
+
+    let result = dispatch(
+      json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{}}}),
+      session,
+      pointer,
+      selector,
+      skills_selector,
+      project_map,
+    )
+    .await;
+
+    assert!(
+      result.as_ref().and_then(|v| v.get("error")).is_some(),
+      "skill with secret-like description should fail selection: {result:?}"
+    );
+    fs::remove_dir_all(state_dir).expect("remove isolated state fixture");
+  }
+
+  #[tokio::test]
+  async fn skill_selection_accepts_secret_identifiers_in_secrets_list() {
+    let (state_dir, launcher, _source_path) = temp_snapshot();
+    write_secret_skill_fixture(
+      &state_dir,
+      &launcher,
+      "secret-identifiers",
+      "Check Email",
+      "Read mail safely.",
+      "GMAIL_TOKEN, IMAP_PASSWORD",
+    );
+    let pointer = state_dir.join("current-launcher");
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
+    let (selector, skills_selector, project_map) = selector_resources();
+
+    let result = dispatch(
+      json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{}}}),
+      session,
+      pointer,
+      selector,
+      skills_selector,
+      project_map,
+    )
+    .await;
+
+    assert!(
+      result.as_ref().and_then(|v| v.get("error")).is_none(),
+      "skill with secret identifiers only should succeed: {result:?}"
+    );
+    assert_eq!(
+      result
+        .as_ref()
+        .and_then(|v| v.pointer("/result/structuredContent/skills/0/id"))
+        .and_then(Value::as_str),
+      Some("skill-secret-identifiers"),
+    );
+    fs::remove_dir_all(state_dir).expect("remove isolated state fixture");
+  }
 }

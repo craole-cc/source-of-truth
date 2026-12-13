@@ -38,6 +38,19 @@ Do not use `println!` or `eprintln!` for application diagnostics; these bypass s
 incompatible with the broker's tracing subscriber setup. Existing `println!`/`eprintln!` calls in `controller/`
 are a known defect to be migrated to `tracing` when touched.
 
+## Secrets
+
+Skills name secrets, never hold them. A skill's `secrets` frontmatter field lists secret identifiers
+(environment variable names or secret-store keys), never values. Secret values must never appear in:
+- Any vault entry, at any visibility level
+- Skill metadata (title, description, companion, or any frontmatter field)
+- Commit messages, Git history, or generated documentation
+- Logs, diagnostics, session transcripts, prompts, or task checkpoints
+
+The broker and materializer do not resolve secret identifiers or inject values. Only a configured secret store
+outside the vault may supply values at run time. Never interpolate secret values into `tracing` macros,
+`println!`/`eprintln!`, error strings, or any diagnostic output.
+
 ## Verification
 
 Before reporting code complete, run the applicable build, behavior tests, formatter, and Clippy in the declared
