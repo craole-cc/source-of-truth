@@ -4,7 +4,7 @@
   edition = "2024"
   publish = false
 
-[workspace]
-
 [dependencies]
   sot-macros = { path = "../../.." }
+
+[workspace]

@@ -59,7 +59,7 @@ if test -e "${test_base}/tokenizer-imported"; then
   exit 1
 fi
 
-if PYTHONPATH="${test_base}/python-stub" python3 - "${checker}" >"${test_base}/corrupt-tokenizer" 2>&1 <<'PY'; then
+if PYTHONPATH="${test_base}/python-stub" python3 - "${checker}" >"${test_base}/corrupt-tokenizer" 2>&1 <<'PY'
 import runpy
 import sys
 
@@ -67,6 +67,7 @@ checker = runpy.run_path(sys.argv[1])
 checker["tokenizer_encoding"].__globals__["TOKENIZER_SHA256"] = "0" * 64
 checker["tokenizer_encoding"]()
 PY
+then
   printf '%s\n' 'Expected a tokenizer cache hash mismatch to fail closed.' >&2
   exit 1
 fi

@@ -3,64 +3,100 @@
 
   inputs = {
     nixpkgs = {
-      url = "github:nixos/nixpkgs/nixos-unstable";
+      type = "github";
+      owner = "nixos";
+      repo = "nixpkgs";
+      ref = "nixos-unstable";
     };
     notediscovery = {
-      url = "github:gamosoft/NoteDiscovery/v0.36.0";
+      type = "github";
+      owner = "gamosoft";
+      repo = "NoteDiscovery";
+      ref = "v0.36.0";
       flake = false;
     };
     rust = {
-      url = "github:oxalica/rust-overlay";
+      type = "github";
+      owner = "oxalica";
+      repo = "rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     topcoat = {
-      url = "github:NixOS/nixpkgs/2786a2a72088ecf32aea5b3ec52099e6a7cff78f";
+      type = "github";
+      owner = "nixos";
+      repo = "nixpkgs";
+      ref = "2786a2a72088ecf32aea5b3ec52099e6a7cff78f";
     };
     treefmt = {
-      url = "github:numtide/treefmt-nix";
+      type = "github";
+      owner = "numtide";
+      repo = "treefmt-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     utils = {
-      url = "github:numtide/flake-utils";
+      type = "github";
+      owner = "numtide";
+      repo = "flake-utils";
     };
     basic-memory = {
-      url = "github:basicmachines-co/basic-memory/c9bd187b83baba549d5cd16bacc180f8023d51c8";
+      type = "github";
+      owner = "basicmachines-co";
+      repo = "basic-memory";
+      ref = "c9bd187b83baba549d5cd16bacc180f8023d51c8";
       flake = false;
     };
     fastembed-config = {
-      url = "file+https://huggingface.co/qdrant/bge-small-en-v1.5-onnx-q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/config.json";
+      type = "file";
+      url = "https://huggingface.co/qdrant/bge-small-en-v1.5-onnx-q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/config.json";
       flake = false;
     };
     fastembed-model = {
-      url = "file+https://huggingface.co/qdrant/bge-small-en-v1.5-onnx-q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/model_optimized.onnx";
+      type = "file";
+      url = "https://huggingface.co/qdrant/bge-small-en-v1.5-onnx-q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/model_optimized.onnx";
       flake = false;
     };
     fastembed-special-tokens = {
-      url = "file+https://huggingface.co/qdrant/bge-small-en-v1.5-onnx-q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/special_tokens_map.json";
+      type = "file";
+      url = "https://huggingface.co/qdrant/bge-small-en-v1.5-onnx-q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/special_tokens_map.json";
       flake = false;
     };
     fastembed-tokenizer = {
-      url = "file+https://huggingface.co/qdrant/bge-small-en-v1.5-onnx-q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/tokenizer.json";
+      type = "file";
+      url = "https://huggingface.co/qdrant/bge-small-en-v1.5-onnx-q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/tokenizer.json";
       flake = false;
     };
     fastembed-tokenizer-config = {
-      url = "file+https://huggingface.co/qdrant/bge-small-en-v1.5-onnx-q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/tokenizer_config.json";
+      type = "file";
+      url = "https://huggingface.co/qdrant/bge-small-en-v1.5-onnx-q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/tokenizer_config.json";
       flake = false;
     };
     pyproject-nix = {
-      url = "github:pyproject-nix/pyproject.nix/d43f0e74444c1f266c640fc49ce6ce6fb69d33c3";
+      type = "github";
+      owner = "pyproject-nix";
+      repo = "pyproject.nix";
+      ref = "d43f0e74444c1f266c640fc49ce6ce6fb69d33c3";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     pyproject-build-systems = {
-      url = "github:pyproject-nix/build-system-pkgs/bdbc5f8dd2ad6136bb2ccecb14f6ec343965b194";
-      inputs.nixpkgs.follows = "nixpkgs";
-      inputs.pyproject-nix.follows = "pyproject-nix";
-      inputs.uv2nix.follows = "uv2nix";
+      type = "github";
+      owner = "pyproject-nix";
+      repo = "build-system-pkgs";
+      ref = "bdbc5f8dd2ad6136bb2ccecb14f6ec343965b194";
+      inputs = {
+        nixpkgs.follows = "nixpkgs";
+        pyproject-nix.follows = "pyproject-nix";
+        uv2nix.follows = "uv2nix";
+      };
     };
     uv2nix = {
-      url = "github:pyproject-nix/uv2nix/c361746c7d630d98b972378290547c8d35542a7a";
-      inputs.nixpkgs.follows = "nixpkgs";
-      inputs.pyproject-nix.follows = "pyproject-nix";
+      type = "github";
+      owner = "pyproject-nix";
+      repo = "uv2nix";
+      ref = "c361746c7d630d98b972378290547c8d35542a7a";
+      inputs = {
+        nixpkgs.follows = "nixpkgs";
+        pyproject-nix.follows = "pyproject-nix";
+      };
     };
   };
 

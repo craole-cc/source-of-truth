@@ -298,7 +298,7 @@ if [ "${public_only}" = true ]; then
 
   # Read attributes from the pinned commit, not the checkout. Keep info/global
   # attributes active so any effective export transformation fails closed.
-  if python3 - "${vault_git}" "${snapshot}" "${archive_attr_path}" <<'PY'; then
+  if python3 - "${vault_git}" "${snapshot}" "${archive_attr_path}" <<'PY'
 import subprocess
 import sys
 import os
@@ -348,6 +348,7 @@ for _, attribute, value in zip(result[::3], result[1::3], result[2::3]):
     print("export-ignore or export-subst affects the committed public tree.", file=sys.stderr)
     sys.exit(2)
 PY
+  then
     :
   else
     status=$?

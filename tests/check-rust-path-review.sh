@@ -32,9 +32,9 @@ impl Display for Value {
 EOF
 CLIPPY_CONF_DIR="${scratch}/config" cargo clippy --manifest-path "${scratch}/Cargo.toml" \
   --offline --lib -- -D clippy::absolute_paths >"${scratch}/output" 2>&1 || {
-  cat "${scratch}/output" >&2
-  exit 1
-}
+    cat "${scratch}/output" >&2
+    exit 1
+  }
 python3 - "${scratch}/src/subject.rs" <<'PY'
 from pathlib import Path
 import sys

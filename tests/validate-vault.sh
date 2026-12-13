@@ -430,12 +430,13 @@ if PRJ_ROOT="${skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${ski
   exit 1
 fi
 rg -F 'public/skills/public-skill.md: companion: body contains a full private companion body' "${skill_case}/result" >/dev/null
-if python3 - "${skill_case}/result" "${private_body}" <<'PY'; then
+if python3 - "${skill_case}/result" "${private_body}" <<'PY'
 from pathlib import Path
 import sys
 
 raise SystemExit(int(sys.argv[2].encode() not in Path(sys.argv[1]).read_bytes()))
 PY
+then
   printf '%s\n' 'Validator output must not include private companion text' >&2
   exit 1
 fi
@@ -456,12 +457,13 @@ if PRJ_ROOT="${excerpt_skill_case}" "$(dirname "$0")/../build/validate-vault.sh"
 fi
 rg -F 'public/skills/public-skill.md: companion: possible exact private companion excerpt of at least 160 bytes; owner review required' \
   "${excerpt_skill_case}/result" >/dev/null
-if python3 - "${excerpt_skill_case}/result" "${private_excerpt}" <<'PY'; then
+if python3 - "${excerpt_skill_case}/result" "${private_excerpt}" <<'PY'
 from pathlib import Path
 import sys
 
 raise SystemExit(int(sys.argv[2].encode() not in Path(sys.argv[1]).read_bytes()))
 PY
+then
   printf '%s\n' 'Excerpt validator output must not include private text' >&2
   exit 1
 fi
@@ -483,12 +485,13 @@ if PRJ_ROOT="${chunk_skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >
   exit 1
 fi
 rg -F 'public/skills/public-skill.md: companion: body contains a full private companion body' "${chunk_skill_case}/result" >/dev/null
-if python3 - "${chunk_skill_case}/result" "${private_body}" <<'PY'; then
+if python3 - "${chunk_skill_case}/result" "${private_body}" <<'PY'
 from pathlib import Path
 import sys
 
 raise SystemExit(int(sys.argv[2].encode() not in Path(sys.argv[1]).read_bytes()))
 PY
+then
   printf '%s\n' 'Chunked match output must not include private companion text' >&2
   exit 1
 fi
@@ -707,12 +710,13 @@ if PRJ_ROOT="${bundle_companion}" "$(dirname "$0")/../build/validate-vault.sh" >
 fi
 rg -F 'public/skills/public-bundle/SKILL.md: companion: body contains a full private companion body' \
   "${bundle_companion}/result" >/dev/null
-if python3 - "${bundle_companion}/result" "${private_body}" <<'PY'; then
+if python3 - "${bundle_companion}/result" "${private_body}" <<'PY'
 from pathlib import Path
 import sys
 
 raise SystemExit(int(sys.argv[2].encode() not in Path(sys.argv[1]).read_bytes()))
 PY
+then
   printf '%s\n' 'Bundle companion output must not contain private body text' >&2
   exit 1
 fi
@@ -731,12 +735,13 @@ if PRJ_ROOT="${bundle_companion_excerpt}" "$(dirname "$0")/../build/validate-vau
 fi
 rg -F 'public/skills/public-bundle/SKILL.md: companion: possible exact private companion excerpt of at least 160 bytes; owner review required' \
   "${bundle_companion_excerpt}/result" >/dev/null
-if python3 - "${bundle_companion_excerpt}/result" "${private_excerpt}" <<'PY'; then
+if python3 - "${bundle_companion_excerpt}/result" "${private_excerpt}" <<'PY'
 from pathlib import Path
 import sys
 
 raise SystemExit(int(sys.argv[2].encode() not in Path(sys.argv[1]).read_bytes()))
 PY
+then
   printf '%s\n' 'Bundle excerpt diagnostic must not include private text' >&2
   exit 1
 fi
@@ -868,7 +873,7 @@ bundle_race="${root}/bundle-open-race"
 write_bundle "${bundle_race}" public safe-bundle
 printf '%s\n' 'regular before race' >"${bundle_race}/library/public/skills/safe-bundle/race"
 if ! timeout 5 python3 - "$(dirname "$0")/../build/validate-skill-bundles.py" \
-  "${bundle_race}/library/public/skills/safe-bundle" <<'PY'; then
+  "${bundle_race}/library/public/skills/safe-bundle" <<'PY'
 import importlib.util
 import os
 from pathlib import Path
@@ -906,6 +911,7 @@ finally:
     os.stat = real_stat
     os.close(root_fd)
 PY
+then
   printf '%s\n' 'Expected a regular-file to FIFO race to fail safely without blocking' >&2
   exit 1
 fi
