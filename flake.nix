@@ -70,6 +70,11 @@
       url = "https://huggingface.co/qdrant/bge-small-en-v1.5-onnx-q/resolve/aa8f8b060edb00e03bfdd08813a2949946c8ba55/tokenizer_config.json";
       flake = false;
     };
+    rule-tokenizer = {
+      type = "file";
+      url = "https://openaipublic.blob.core.windows.net/encodings/o200k_base.tiktoken";
+      flake = false;
+    };
     pyproject-nix = {
       type = "github";
       owner = "pyproject-nix";
@@ -104,25 +109,15 @@
     inputs.utils.lib.eachDefaultSystem (system: let
       pkgs = import inputs.nixpkgs {inherit system;};
       lib = import ./build/lib.nix {inherit pkgs;};
+
       inherit (lib.attrsets) collectAttrs optionalAttrs;
       inherit (pkgs.stdenv.hostPlatform) isLinux;
-      inherit (pkgs) fetchurl runCommand;
-
-      python.contract = pkgs.python3.withPackages (pythonPackages:
-        with pythonPackages; [
-          ruamel-yaml
-          tiktoken
-        ]);
-      ruleTokenizerData = fetchurl {
-        url = "https://openaipublic.blob.core.windows.net/encodings/o200k_base.tiktoken";
-        hash = "sha256-RGqVOMtsNI41FhINfAiwn1fDZJXirP/+WaW/iwz7Gi0=";
-      };
-      ruleTokenizerCache = runCommand "sot-rule-tokenizer-cache" {} ''
-        mkdir -p "$out"
-        ln -s ${ruleTokenizerData} "$out/fb374d419588a4632f3f557e76b4b70aebbca790"
-      '';
 
       tools = {
+        python = import ./build/python.nix {
+          inherit inputs pkgs lib;
+        };
+
         basic-memory = import ./build/basic-memory-runtime-prototype.nix {
           inherit pkgs lib;
           basicMemorySource = inputs.basic-memory;
@@ -158,10 +153,6 @@
           };
         };
       };
-      bins = {
-        bubblewrap = "${pkgs.bubblewrap}/bin/bwrap";
-        true = "${pkgs.coreutils}/bin/true";
-      };
     in {
       inherit (tools.treefmt) formatter;
 
@@ -170,7 +161,7 @@
 
       devShells = let
         core = import ./build/dev-shell.nix {
-          inherit bins isLinux lib pkgs python ruleTokenizerCache tools;
+          inherit  isLinux lib pkgs tools;
         };
         rust = pkgs.mkShell {
           inputsFrom = [core tools.rust.shell];

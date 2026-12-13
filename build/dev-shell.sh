@@ -2,34 +2,34 @@
 # shellcheck enable=all
 # shellcheck disable=SC1107,SC1091,SC2154
 # Sourced by the Nix shell hook; keep exports in the caller's shell.
-: "${sot_dev_model_cache:?}" "${sot_dev_model_seed:?}" "${sot_dev_bwrap?}" "${sot_dev_true:?}"
-case ${SOT_MODEL_CACHE_SEED:-} in
-"" | "${sot_dev_model_cache}") export SOT_MODEL_CACHE_SEED="${sot_dev_model_seed}" ;;
+: "${prj_dev_model_cache:?}" "${prj_dev_model_seed:?}" "${prj_dev_bwrap?}" "${prj_dev_true:?}"
+case ${PRJ_MODEL_CACHE_SEED:-} in
+"" | "${prj_dev_model_cache}") export PRJ_MODEL_CACHE_SEED="${prj_dev_model_seed}" ;;
 *) ;;
 esac
-if [ -n "${sot_dev_bwrap}" ] &&
-  [ -z "${SOT_BWRAP:-}" ] &&
+if [ -n "${prj_dev_bwrap}" ] &&
+  [ -z "${PRJ_BWRAP:-}" ] &&
   [ -x /usr/bin/bwrap ] &&
-  ! "${sot_dev_bwrap}" --ro-bind / / "${sot_dev_true}" >/dev/null 2>&1 &&
-  /usr/bin/bwrap --ro-bind / / "${sot_dev_true}" >/dev/null 2>&1; then
-  export SOT_BWRAP=/usr/bin/bwrap
+  ! "${prj_dev_bwrap}" --ro-bind / / "${prj_dev_true}" >/dev/null 2>&1 &&
+  /usr/bin/bwrap --ro-bind / / "${prj_dev_true}" >/dev/null 2>&1; then
+  export PRJ_BWRAP=/usr/bin/bwrap
 fi
 if [ -f "${PWD}/build/env.sh" ]; then
   . "${PWD}/build/env.sh"
-  case ${SOT_DEV_INITIALIZED:-} in
+  case ${PRJ_DEV_INITIALIZED:-} in
   "${PWD}") ;;
   *)
-    export SOT_DEV_INITIALIZED="${PWD}"
-    case ${SOT_DEV_SERVE:-1} in
+    export PRJ_DEV_INITIALIZED="${PWD}"
+    case ${PRJ_DEV_SERVE:-1} in
     1)
-      sot_lock="${PRJ_CACHE:-${PWD}/.cache}/run/app.lock"
-      sot_running=0
-      if [ -f "${sot_lock}" ] && [ ! -L "${sot_lock}" ]; then
-        flock -n -E 42 "${sot_lock}" true || {
-          [ "$?" -ne 42 ] || sot_running=1
+      prj_lock="${PRJ_CACHE:-${PWD}/.cache}/run/app.lock"
+      prj_running=0
+      if [ -f "${prj_lock}" ] && [ ! -L "${prj_lock}" ]; then
+        flock -n -E 42 "${prj_lock}" true || {
+          [ "$?" -ne 42 ] || prj_running=1
         }
       fi
-      case ${sot_running} in
+      case ${prj_running} in
       1)
         gum style 'Source of Truth is already running for this checkout.'
         ;;
@@ -44,7 +44,7 @@ if [ -f "${PWD}/build/env.sh" ]; then
         fi
         ;;
       esac
-      unset sot_lock sot_running
+      unset prj_lock prj_running
       ;;
     *) ;;
     esac

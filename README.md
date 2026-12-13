@@ -242,10 +242,10 @@ shell and generate project shortcuts. Run `.help` (or `sot-help`) to see the pro
 From the checkout root, shell entry checks for an existing app and otherwise offers to start it in the background,
 seeding its model cache from the pinned Nix package. Indexing can continue after the listeners start; check the startup
 log or open Vault Search for its status.
-Noninteractive shell entry starts it automatically. Set `SOT_DEV_SERVE=0` before entering the shell to skip startup. If
+Noninteractive shell entry starts it automatically. Set `PRJ_DEV_SERVE=0` before entering the shell to skip startup. If
 startup fails, run `.serve` to diagnose the problem or finish vault setup. A selected vault and client connections are
 never changed automatically. On Linux, the shell uses the host Bubblewrap if the pinned copy cannot create a namespace
-and the host copy can; set `SOT_BWRAP` to select a Bubblewrap executable explicitly. Rust and its components are pinned
+and the host copy can; set `PRJ_BWRAP` to select a Bubblewrap executable explicitly. Rust and its components are pinned
 in `Cargo.toml`; update that metadata and `flake.lock` together when changing the toolchain. Coding rules for
 contributors and agents are in the vault at
 [library/public/rules/rust/](library/public/rules/rust/) and were moved

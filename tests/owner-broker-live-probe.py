@@ -60,7 +60,7 @@ def main() -> int:
         "SOT_CONFIG_HOME",
         "SOT_AGENT_MIRROR_SCRIPT",
         "SOT_BASIC_MEMORY",
-        "SOT_MODEL_CACHE_SEED",
+        "PRJ_MODEL_CACHE_SEED",
     ):
         env.pop(name, None)
 

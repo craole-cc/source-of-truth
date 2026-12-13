@@ -238,7 +238,7 @@ if [ "${public_only}" = true ]; then
     exit 127
   fi
 fi
-bwrap=${SOT_BWRAP:-$(command -v bwrap 2>/dev/null || true)}
+bwrap=${PRJ_BWRAP:-$(command -v bwrap 2>/dev/null || true)}
 [ -n "${bwrap}" ] && [ -x "${bwrap}" ] || {
   printf 'Error: bubblewrap (bwrap) is required for a kernel read-only serving view.\n' >&2
   exit 127

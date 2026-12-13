@@ -173,7 +173,7 @@ impl VaultService {
         )
       }
     });
-    let model_cache_seed = env::var_os("SOT_MODEL_CACHE_SEED").map(PathBuf::from);
+    let model_cache_seed = env::var_os("PRJ_MODEL_CACHE_SEED").map(PathBuf::from);
     let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let (broker, broker_client, broker_error) =
       start_broker(&root, &state_dir, startup_error.is_none(), Arc::clone(&session));

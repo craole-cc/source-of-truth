@@ -73,7 +73,7 @@ affects the next desktop sign-in, so it does not interrupt the current browser s
 
 The local app uses `xdg-open` on Linux. Vault Search needs Git, Bubblewrap, and an installed Basic Memory executable.
 The app can resolve `basic-memory` from `PATH` or `~/.local/bin`, and `SOT_BASIC_MEMORY` can provide an absolute path.
-The first build may download the embedding model. Set `SOT_MODEL_CACHE_SEED` to an existing model cache to prepare
+The first build may download the embedding model. Set `PRJ_MODEL_CACHE_SEED` to an existing model cache to prepare
 the mirror offline.
 
 ### Connect an app
