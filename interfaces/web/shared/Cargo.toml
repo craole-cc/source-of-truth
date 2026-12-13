@@ -5,7 +5,9 @@
   license.workspace = true
 
 [dependencies]
+  miette.workspace = true
   sot-macros.workspace = true
+  thiserror.workspace = true
 
 [build-dependencies]
   sot-configuration.workspace = true

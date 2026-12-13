@@ -2,6 +2,7 @@
 
 // TODO: We need to separate app layout/style from home
 pub mod content;
+pub mod error;
 
 pub mod __internal {
   pub mod prelude {

@@ -1374,8 +1374,10 @@ dependencies = [
 name = "sot-web-shared"
 version = "0.1.0"
 dependencies = [
+ "miette",
  "sot-configuration",
  "sot-macros",
+ "thiserror",
 ]
 
 [[package]]
