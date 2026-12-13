@@ -62,6 +62,13 @@ Errors keep their source. Do not flatten an error into a string with `.map_err(|
 - A repeated message belongs in one variant or helper, not copied between call sites.
 - Justified exceptions (poisoned-lock guards, proc-macro spans) must be centralized and commented.
 
+- Declare `miette` in the workspace without `fancy`; only the top-level binary crate enables it.
+- A `#[error(transparent)]` wrapper of a Diagnostic also carries `#[diagnostic(transparent)]`.
+- A `#[source]` whose type is a `Diagnostic` also carries `#[diagnostic_source]`.
+- Remove blanket `#[from]` conversions that attach generic context; require explicit context.
+- Text the code parsed (TOML, JSON, frontmatter) is carried as `#[source_code]` with a `#[label]` span.
+- Captured process output may be a `String` field. An error converted to a `String` may not.
+
 ## Verification
 
 Before reporting code complete, run the applicable build, behavior tests, formatter, and Clippy in the declared

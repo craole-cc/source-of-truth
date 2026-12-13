@@ -6,7 +6,8 @@
     "interfaces/cli",
     "interfaces/web/shared",
     "interfaces/web/topcoat",
-    "macros/*"
+    "macros/*",
+    "xtask",
   ]
   default-members = ["interfaces/cli"]
 
@@ -42,6 +43,8 @@
       default-features = false
       features = ["blocking", "json", "rustls-tls"]
 
+    [workspace.dependencies.regex]
+      version = "1"
     [workspace.dependencies.serde]
       version = "1"
       features = ["derive"]
