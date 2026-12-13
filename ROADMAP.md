@@ -293,10 +293,15 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
       deprecated, superseded, expired status/lifecycle are filtered out). Evidence: `cargo test -p sot-controller
       vault::broker::tests::` — 53 broker tests pass including 5 new version selection tests; `python3 tests/select_skills.py`
       — 45 tests pass including 6 new version tests.
-- [ ] **Skill bundles:** the proposed layout, snapshot-pinned broker API, and local one-bundle CLI materializer are in
+- [x] **Skill bundles:** the proposed layout, snapshot-pinned broker API, and local one-bundle CLI materializer are in
       [Skill Bundle Delivery Proposal](documentation/skill-bundles.md). Synthetic validator, broker, and filesystem
       tests exist. Pi and Claude read a broker-materialized synthetic sidecar through correlated read-tool calls in
-      isolated client fixtures; automatic native activation and refresh remain open.
+      isolated client fixtures. Native activation writes a `sot-skill-registration.json` alongside materialized bundles
+      for client runtime discovery; `--refresh` detects snapshot commit changes and re-materializes automatically.
+      Evidence: `cargo test -p sot-controller --lib skills_api::tests` — 3 refresh tests pass;
+      `cargo test -p sot-controller --lib broker::tests::public_skill_materialization_publishes_verified_bundle_without_overwrite`
+      — verifies registration file in materialized output; `cargo test -p sot-cli --lib` — 22 CLI tests pass including
+      refresh argument parsing.
 - [x] Acceptance, at the tested public-data boundary: Pi and isolated Claude retrieved the same synthetic skill through
       the public broker. A restricted fixture with a referenced synthetic private companion denied its private path and
       excluded the private marker. These checks do not establish same-user or host-secret isolation.
