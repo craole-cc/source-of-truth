@@ -30,7 +30,6 @@
 
     [workspace.dependencies.miette]
       version = "7"
-      features = ["fancy"]
 
     [workspace.dependencies.proc-macro2]
       version = "1"
