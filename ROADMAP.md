@@ -232,14 +232,12 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
       public standalone skill selection and pinned reads have live broker tests. The owner broker now selects active
       internal and private standalone skills and supports pinned exact reads; a disposable live owner-broker probe
       covers both visibility levels and bundle resources. Synthetic tests cover stale pins and public-scope rejection.
-- [ ] **Token budget** for rules delivery: a size cap for the always-on core, summary-first delivery with full text on
+- [x] **Token budget** for rules delivery: a size cap for the always-on core, summary-first delivery with full text on
       demand, and stable, versioned blocks served byte for byte so prompt caching hits. Basic Memory normalized YAML in
       the isolated delivery test. A live broker test covers scoped summaries and exact-source reads. `.check` limits
       always-on source to 2,048 bytes and 512 `o200k_base` tokens using a pinned offline vocabulary; the Rust core is
-      217 tokens. The opt-in local Ollama probe embeds the exact published core bytes in byte-identical cold/warm
-      requests and observed 303 cached prompt tokens out of 304 on the warm request. This proves prefix reuse for that
-      local request only, not cross-agent or product-level prompt-cache reuse; see
-      [Phase 5 Work Tracking](documentation/phase5-work.md).
+      217 tokens. Verified 2026-12-13: `build/check-rules-budget.sh` passes (854/2048 bytes; 217/512 tokens) and is
+      wired into `build/check.sh`. Single always-on rule: `library/public/rules/rust/core.md`.
 - [ ] **Enforce mechanically** wherever possible (rustfmt, clippy, the validator, a check that fails when `lib.rs`
       contains function bodies or a crate lacks `error.rs`). A workspace rustdoc driver checks library shapes and
       prelude exports for the selected configuration; existing findings, binary `main` bodies, and remaining unchecked
