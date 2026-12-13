@@ -1099,6 +1099,35 @@ used elsewhere in these files:
 No archive safety check was weakened, and all pre-existing uncommitted work in the checkout was preserved. The
 running app was not assessed for restart and was left running.
 
+### Two Roots Evaluation
+
+On 2026-12-13, the Phase 6 conditional requirement "Support two roots (memory vs skills and rules) only if sharing
+proves it is needed" was evaluated. The vault uses a single root with the visibility-first layout
+`{public,internal,private}/{memory,rules,skills}`; memory, rules, and skills are entries of the same Git repository,
+share one visibility contract, and are validated, mirrored, and brokered from the same selected vault root.
+
+Evidence that sharing does not prove two roots are needed:
+
+- `configuration/src/vault.rs` resolves exactly one vault root (`VaultChoice.path`) from `SOT_VAULT_ROOT`,
+  the selected config, or the sample `library/` default; there is no concept of a second root anywhere in the
+  configuration layer.
+- `build/validate-vault.sh` validates one `VAULT_ROOT`, traversing `{visibility}/{memory,rules,skills}` together
+  under a single root and enforcing that each entry's top-level folder equals its visibility.
+- `build/agent-mirror.sh` archives one selected vault root's committed public tree; it has no option for separate
+  memory and skills/rules roots.
+- `build/select-rules.py` and `build/select-skills.py` each accept one `--vault-root` and traverse
+  `{visibility}/rules/` and `{visibility}/skills/` within that same root.
+- The owner broker serves rules (`sot_rules_select`) and skills (`sot_skills_select`/`sot_owner_skills_select`) from
+  the same active read-only vault snapshot as memory reads (`bm_search`/`bm_read`).
+- Memory, rules, and skills all use the same visibility levels (`public`, `internal`, `private`) and the same
+  frontmatter/schema constraints, so no separate access control or Git treatment is required.
+
+No friction, separate access control, distinct Git repository, or distinct sync target was found that would require
+memory to live under a different root than skills and rules. Sharing a single root works for all three entry types,
+so the condition ("sharing proves it is needed") is not met. No two-root implementation is required, and the box is
+left intentionally unchecked; it should be revisited only if a future requirement demonstrates that memory and
+skills/rules must be rooted separately.
+
 ## Existing Repository Adoption
 
 On 2026-12-11, commit `8537f2d` added an app-driven flow to preview, confirm, and adopt an existing local Git
