@@ -220,7 +220,9 @@ startup fails, run `.serve` to diagnose the problem or finish vault setup. A sel
 never changed automatically. On Linux, the shell uses the host Bubblewrap if the pinned copy cannot create a namespace
 and the host copy can; set `SOT_BWRAP` to select a Bubblewrap executable explicitly. Rust and its components are pinned
 in `Cargo.toml`; update that metadata and `flake.lock` together when changing the toolchain. Coding rules for
-contributors and agents are in [documentation/rules](documentation/rules/rust.md) and move into the vault in Phase 5.
+contributors and agents are in the vault at
+[library/public/rules/rust/](library/public/rules/rust/) and were moved
+there from `documentation/rules/` in Phase 5.
 
 ### Checks and tests
 

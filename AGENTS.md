@@ -22,20 +22,32 @@ Read rule text as published; do not rewrite it for delivery. Follow `documentati
 and `documentation/schema.md` for entry semantics. Nix has one owner-provided seed rule. The Nix and shell guides are
 otherwise empty; do not infer additional owner rules from them.
 
+## Scripting
+
+This is a Rust project. Do not write, add, run, or depend on Python, including one-off helper scripts, data
+munging, and throwaway checks. All scripting, checks, and automation are Rust-driven: use the `xtask` crate
+(`cargo xtask <command>`), `build.rs`, a `[[bin]]` or example target, or tests. If a task seems to need a script,
+write it in Rust. If an existing file, document, or CI step references a Python script, treat that as a defect to
+port to Rust, not a tool to run. If a Rust replacement for a required check does not exist yet, report that and
+propose or implement the port; do not fall back to Python.
+
+## Verification
+
 Before reporting code complete, run the applicable build, behavior tests, formatter, and Clippy in the declared
 environment. Confirm that the intended formatter configuration applies, including when working in a throwaway crate;
 report any check that could not run or failed.
 
 For a new Rust library crate, generate rustdoc JSON with private items using the pinned toolchain and run
-`build/check-error-exports.py`, `build/check-rust-public-prelude.py`, and `build/check-rust-entry-points.py` against it.
-Review any import exception against the published rule and give its reason; a checker cannot establish whether the
-exception is justified. Include tests that exercise the intended module, internal-prelude, public-prelude, and
-crate-root API paths as the testing rule requires. Run Clippy with `-D clippy::map_err_ignore` and test that available
-underlying errors remain accessible as sources. Review justified exceptions; the lint does not detect every way an
-error source can be lost. Review implementation files for qualified dependency paths that bypass the crate prelude,
-and check the public prelude's contextual error, report, and result names. See `documentation/rust-path-review.md` for
-a supplemental Clippy check. Run `cargo rustc --lib -- -D missing_docs` to check public documentation. Keep module
-helper preludes crate-private and exercise their paths in crate-local tests.
+`cargo xtask check-error-exports`, `cargo xtask check-rust-public-prelude`, and `cargo xtask check-rust-entry-points`
+against it. Review any import exception against the published rule and give its reason; a checker cannot establish
+whether the exception is justified. Include tests that exercise the intended module, internal-prelude, public-prelude,
+and crate-root API paths as the testing rule requires. Run Clippy with `-D clippy::map_err_ignore` and test that
+available underlying errors remain accessible as sources. Review justified exceptions; the lint does not detect every
+way an error source can be lost. Review implementation files for qualified dependency paths that bypass the crate
+prelude, and check the public prelude's contextual error, report, and result names. See
+`documentation/rust-path-review.md` for a supplemental Clippy check. Run `cargo rustc --lib -- -D missing_docs` to
+check public documentation. Keep module helper preludes crate-private and exercise their paths in crate-local tests.
+
 For the Rust testing rule, also review the test target's shared `common` helper and prelude. The imports rule calls for
 grouped imports and re-exports; the authoritative pinned formatter collapses single-item groups, so accept its output.
 These details are not covered by the rustdoc checkers.
