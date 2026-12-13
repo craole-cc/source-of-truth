@@ -14,6 +14,7 @@ pub(crate) fn routes() -> Router {
     .route(SETUP_ROUTE, get(setup_view).post(setup_action))
     .route(ADOPT_ROUTE, get(adopt_view).post(adopt_action))
     .route("/vault/starter", axum::routing::post(seed_starter))
+    .route("/vault/validate", axum::routing::post(validate_vault))
     .route(CONNECT_ROUTE, get(connect_view))
     .route(CONNECT_VERIFY_ROUTE, axum::routing::post(verify_connection))
     .route(CONNECT_CLIENT_ACTION_ROUTE, axum::routing::post(connect_client_action))
@@ -569,6 +570,31 @@ async fn seed_starter(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Resp
   render_document(document, cx, "starter entries").await
 }
 
+async fn validate_vault(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Response {
+  let result = vault.validate().await;
+  let (title, message) = match result {
+    Ok(message) => ("Vault validation passed", message),
+    Err(error) => ("Vault validation failed", error),
+  };
+  let context = Cx::default();
+  let cx = &context;
+  let document = layout(
+    cx,
+    title,
+    None,
+    ROUTE_STYLESHEET,
+    "vault-page",
+    view! {
+        <main class="vault-main vault-entry">
+            <h1>(title)</h1>
+            <pre>(message)</pre>
+            <a href=(ROUTE)>"Back to your vault"</a>
+        </main>
+    },
+  );
+  render_document(document, cx, "vault validation").await
+}
+
 async fn refresh(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Response {
   match vault.refresh().await {
     Ok(()) => (StatusCode::SEE_OTHER, [(header::LOCATION, ROUTE)]).into_response(),
@@ -642,6 +668,9 @@ async fn render_search(
                     <button class="vault-button" type="submit">
                         "Add starter rules and skills"
                     </button>
+                </form>
+                <form method="post" action="/vault/validate">
+                    <button class="vault-button" type="submit">"Validate vault"</button>
                 </form>
                 <div id="vault-index-status" data-status-url=(STATUS_ROUTE)>
                     (index_controls(&status, cx))
@@ -722,6 +751,7 @@ async fn render_connect(
   let action_message = action_result.as_ref().and_then(|result| result.as_ref().ok());
   let action_error = action_result.as_ref().and_then(|result| result.as_ref().err());
   let client_status = |client| clients.iter().find(|status| status.client == client);
+  let openbot_status = client_status(ConnectClient::OpenBot);
   let codex_status = client_status(ConnectClient::Codex);
   let pi_status = client_status(ConnectClient::Pi);
   let hermes_status = client_status(ConnectClient::Hermes);
@@ -823,6 +853,80 @@ async fn render_connect(
                                 </button>
                             }
                         </form>
+                    }
+                </section>
+                <section class="vault-connect-client">
+                    <h2>"OpenBot"</h2>
+                    <p>
+                        "Grant the OpenBot system account read-only access to committed vault entries, including private entries. Then ask an OpenBot agent to configure this launcher as a stdio MCP server and test it."
+                    </p>
+                    <p>
+                        "Revoking access blocks new requests; a request already in progress may finish."
+                    </p>
+                    if let Some(status) = openbot_status {
+                        <p class="vault-connect-state">(status.detail.as_str())</p>
+                        if matches!(status.phase, ConnectClientPhase::Ready) {
+                            <form
+                                class="vault-connect-install"
+                                method="post"
+                                action=(CONNECT_CLIENT_ACTION_ROUTE)
+                            >
+                                <input type="hidden" name="client" value="openbot">
+                                <input type="hidden" name="action" value="install">
+                                <label>
+                                    <input
+                                        type="checkbox"
+                                        name="grant"
+                                        value="yes"
+                                        required=(true)
+                                    >
+                                    <span>
+                                        "Allow the OpenBot account to read all committed vault entries, including private entries."
+                                    </span>
+                                </label>
+                                <button class="vault-button" type="submit">
+                                    "Grant OpenBot access"
+                                </button>
+                            </form>
+                        } else if matches!(
+                                status.phase,
+                                ConnectClientPhase::Installed
+                                    | ConnectClientPhase::Conflict,
+                            )
+                            && status.removable {
+                            if matches!(status.phase, ConnectClientPhase::Installed)
+                                && status.managed {
+                                <form
+                                    class="vault-connect-install"
+                                    method="post"
+                                    action=(CONNECT_CLIENT_ACTION_ROUTE)
+                                >
+                                    <input type="hidden" name="client" value="openbot">
+                                    <input type="hidden" name="action" value="install">
+                                    <input type="hidden" name="grant" value="yes">
+                                    <button class="vault-button" type="submit">
+                                        "Connect and verify OpenBot"
+                                    </button>
+                                </form>
+                            }
+                            <form
+                                class="vault-connect-install"
+                                method="post"
+                                action=(CONNECT_CLIENT_ACTION_ROUTE)
+                            >
+                                <input type="hidden" name="client" value="openbot">
+                                <input type="hidden" name="action" value="remove">
+                                <button
+                                    class="vault-button vault-button-secondary"
+                                    type="submit"
+                                >
+                                    "Revoke OpenBot access"
+                                </button>
+                            </form>
+                            <pre class="vault-entry-content">
+                                (status.config_path.as_str())
+                            </pre>
+                        }
                     }
                 </section>
                 <section class="vault-connect-client">
@@ -1622,6 +1726,7 @@ mod tests {
 
   struct MockVault {
     setup_status: VaultSetupStatus,
+    validation_error: Option<String>,
     setup_requests: Mutex<Vec<VaultSetupRequest>>,
     preview_requests: Mutex<Vec<PathBuf>>,
   }
@@ -1630,6 +1735,7 @@ mod tests {
     fn new(setup_status: VaultSetupStatus) -> Self {
       Self {
         setup_status,
+        validation_error: None,
         setup_requests: Mutex::new(Vec::new()),
         preview_requests: Mutex::new(Vec::new()),
       }
@@ -1675,6 +1781,11 @@ mod tests {
 
     fn seed_starter(&self) -> VaultFuture<'_, StdResult<String, String>> {
       Box::pin(async { Ok("21 entries added".into()) })
+    }
+
+    fn validate(&self) -> VaultFuture<'_, StdResult<String, String>> {
+      let error = self.validation_error.clone();
+      Box::pin(async move { error.map_or_else(|| Ok("vault: 21 entries valid".into()), Err) })
     }
 
     fn status(&self) -> VaultFuture<'_, VaultStatus> {
@@ -1766,6 +1877,22 @@ mod tests {
   }
 
   #[tokio::test]
+  async fn openbot_grant_requires_explicit_confirmation() {
+    let vault = Arc::new(MockVault::new(VaultSetupStatus::Configured {
+      path: PathBuf::from("/vault"),
+      remote_url: None,
+    }));
+    let response = request(
+      app(vault),
+      "POST",
+      CONNECT_CLIENT_ACTION_ROUTE,
+      "client=openbot&action=install",
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+  }
+
+  #[tokio::test]
   async fn starter_action_reports_the_result() {
     let vault = Arc::new(MockVault::new(VaultSetupStatus::Configured {
       path: PathBuf::from("/vault"),
@@ -1776,6 +1903,33 @@ mod tests {
     let html = body_text(response).await;
     assert!(html.contains("Starter entries installed"));
     assert!(html.contains("21 entries added"));
+  }
+
+  #[tokio::test]
+  async fn validation_action_reports_the_result() {
+    let vault = Arc::new(MockVault::new(VaultSetupStatus::Configured {
+      path: PathBuf::from("/vault"),
+      remote_url: None,
+    }));
+    let response = request(app(vault), "POST", "/vault/validate", "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = body_text(response).await;
+    assert!(html.contains("Vault validation passed"));
+    assert!(html.contains("vault: 21 entries valid"));
+  }
+
+  #[tokio::test]
+  async fn validation_action_reports_and_escapes_failure() {
+    let mut vault = MockVault::new(VaultSetupStatus::Configured {
+      path: PathBuf::from("/vault"),
+      remote_url: None,
+    });
+    vault.validation_error = Some("invalid <entry>".into());
+    let response = request(app(Arc::new(vault)), "POST", "/vault/validate", "").await;
+    let html = body_text(response).await;
+    assert!(html.contains("Vault validation failed"));
+    assert!(html.contains("invalid &lt;entry&gt;"));
+    assert!(!html.contains("invalid <entry>"));
   }
 
   #[tokio::test]

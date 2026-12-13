@@ -36,6 +36,8 @@ pub mod __internal {
     };
     export_module!(crate, internal);
     #[cfg(all(test, target_os = "linux"))]
+    pub(crate) use std::os::unix::fs::symlink;
+    #[cfg(all(test, target_os = "linux"))]
     pub(crate) use std::{
       env::split_paths,
       fs::create_dir,
@@ -114,7 +116,11 @@ pub mod __internal {
       },
       getrandom::getrandom,
       miette::Result as MietteResult,
-      reqwest::blocking::Client as HttpClient,
+      reqwest::{
+        Client as AsyncHttpClient,
+        blocking::Client as HttpClient,
+        redirect::Policy as RedirectPolicy,
+      },
       rustix::{
         event::{
           PollFd,

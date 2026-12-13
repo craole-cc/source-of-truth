@@ -4,9 +4,8 @@ The rules layout places entries under a visibility and an area. Existing externa
 Their owner must review and move their contents before validating them with the new schema.
 
 This is the generic manual procedure for owners who choose to migrate a vault themselves. It is not the CCKI
-migration plan. CCKI remains untouched until Phase 6 acceptance is complete. Its migration must use an app-supported
-flow that preserves the existing material in a backup folder; that in-app backup-and-adoption flow has not yet been
-verified, so do not use the steps below for CCKI.
+migration plan. CCKI was adopted through the CLI and has a `sot-backup/` directory. A separate app instance validated
+the current vault on 2026-12-13. Do not repeat adoption or use the steps below on CCKI.
 
 1. Back up the vault, including untracked files, and check `git status` in its Git repository. Record its current
    commit. Resolve or separately preserve existing changes before starting; a Git commit does not include untracked

@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+use sot_web_shared::content::ConnectClientPhase;
 use {
   super::{
     MAX_QUERY_BYTES,
@@ -47,6 +49,7 @@ pub struct VaultService {
   state: Arc<Mutex<State>>,
   root: PathBuf,
   vault: VaultLocation,
+  vault_error: Option<String>,
   state_dir: PathBuf,
   helper: PathBuf,
   basic_memory: OsString,
@@ -56,7 +59,7 @@ pub struct VaultService {
   session: Arc<Mutex<SessionSlot>>,
   edit_lock: Arc<Mutex<()>>,
   _state_lock: Option<Arc<File>>,
-  _broker: Option<Arc<Broker>>,
+  broker: Option<Arc<Broker>>,
   broker_client: Option<PathBuf>,
 }
 
@@ -147,6 +150,7 @@ impl VaultService {
   /// starts preparation, so unrelated pages do not trigger model downloads.
   pub fn with_config(root: PathBuf, config: Option<&Path>) -> Self {
     let vault_result = VaultLocation::resolve(&root, config);
+    let vault_error = vault_result.as_ref().err().cloned();
     let vault = vault_result
       .as_ref()
       .cloned()
@@ -208,6 +212,7 @@ impl VaultService {
       })),
       root,
       vault,
+      vault_error,
       state_dir,
       helper,
       basic_memory,
@@ -217,7 +222,7 @@ impl VaultService {
       session,
       edit_lock: Arc::new(Mutex::new(())),
       _state_lock: state_lock,
-      _broker: broker,
+      broker,
       broker_client,
     }
   }
@@ -349,6 +354,7 @@ impl VaultService {
         recent_search: None,
       })),
       vault: VaultLocation::fallback(&root),
+      vault_error: None,
       root,
       state_dir,
       helper: PathBuf::new(),
@@ -359,7 +365,7 @@ impl VaultService {
       session,
       edit_lock: Arc::new(Mutex::new(())),
       _state_lock: None,
-      _broker: None,
+      broker: None,
       broker_client: None,
     }
   }
@@ -564,6 +570,15 @@ impl VaultService {
 }
 
 impl VaultSearch for VaultService {
+  fn validate(&self) -> VaultFuture<'_, StdResult<String, String>> {
+    Box::pin(async move {
+      if let Some(error) = &self.vault_error {
+        return Err(error.clone());
+      }
+      super::validation::validate(&self.root, &self.vault.dir).await
+    })
+  }
+
   fn status(&self) -> VaultFuture<'_, VaultStatus> {
     Box::pin(async move {
       let _ = self.schedule_refresh(true);
@@ -581,6 +596,9 @@ impl VaultSearch for VaultService {
 
   fn search(&self, query: String, limit: usize) -> VaultFuture<'_, StdResult<Vec<VaultSearchResult>, String>> {
     Box::pin(async move {
+      if let Some(error) = &self.vault_error {
+        return Err(error.clone());
+      }
       if query.trim().is_empty() || query.len() > MAX_QUERY_BYTES || query.contains('\0') {
         return Err(format!("query must contain between 1 and {MAX_QUERY_BYTES} bytes"));
       }
@@ -594,6 +612,9 @@ impl VaultSearch for VaultService {
   fn read(&self, path: String) -> VaultFuture<'_, StdResult<VaultEntry, String>> {
     let vault = self.vault.clone();
     Box::pin(async move {
+      if let Some(error) = &self.vault_error {
+        return Err(error.clone());
+      }
       tokio::task::spawn_blocking(move || read_entry(&vault, &path))
         .await
         .map_err(|error| format!("vault read task failed: {error}"))?
@@ -603,6 +624,9 @@ impl VaultSearch for VaultService {
   fn edit(&self, path: String) -> VaultFuture<'_, StdResult<VaultDraft, String>> {
     let vault = self.vault.clone();
     Box::pin(async move {
+      if let Some(error) = &self.vault_error {
+        return Err(error.clone());
+      }
       tokio::task::spawn_blocking(move || edit_entry(&vault, path))
         .await
         .map_err(|error| format!("vault edit task failed: {error}"))?
@@ -618,6 +642,9 @@ impl VaultSearch for VaultService {
     let vault = self.vault.clone();
     let edit_lock = Arc::clone(&self.edit_lock);
     Box::pin(async move {
+      if let Some(error) = &self.vault_error {
+        return Err(VaultSaveError::Failure(error.clone()));
+      }
       tokio::task::spawn_blocking(move || {
         let _guard = edit_lock
           .lock()
@@ -664,14 +691,119 @@ impl VaultSearch for VaultService {
     Box::pin(async move {
       let root = self.root.clone();
       let launcher = self.broker_client.clone();
-      tokio::task::spawn_blocking(move || super::connect::client_statuses(&root, launcher.as_deref()))
-        .await
-        .unwrap_or_default()
+      let state_dir = self.state_dir.clone();
+      #[cfg(target_os = "linux")]
+      let openbot_client = self
+        .broker
+        .as_ref()
+        .and_then(|broker| broker.openbot_client())
+        .map(Path::to_path_buf);
+      #[cfg(not(target_os = "linux"))]
+      let openbot_client: Option<PathBuf> = None;
+      tokio::task::spawn_blocking(move || {
+        let mut statuses = super::connect::client_statuses(&root, launcher.as_deref());
+        #[cfg(target_os = "linux")]
+        {
+          let uid = super::openbot_grant::account_uid();
+          let granted = super::openbot_grant::granted_uid(&state_dir);
+          let grant_file_present = super::openbot_grant::grant_file_present(&state_dir);
+          let (phase, detail) = match (openbot_client.as_ref(), uid) {
+            (None, _) if granted.is_some() => (
+              ConnectClientPhase::Conflict,
+              "The OpenBot listener is unavailable, but an existing grant can be revoked.",
+            ),
+            (None, _) => (
+              ConnectClientPhase::Unavailable,
+              "The OpenBot vault listener is unavailable.",
+            ),
+            (_, Err(_)) if granted.is_some() => (
+              ConnectClientPhase::Conflict,
+              "The OpenBot account is unavailable, but its existing grant can be revoked.",
+            ),
+            (_, Err(_)) => (
+              ConnectClientPhase::Unavailable,
+              "The OpenBot system account is unavailable.",
+            ),
+            (_, Ok(uid)) if granted == Some(uid) => (
+              ConnectClientPhase::Installed,
+              "Vault access is granted. Configure and test the server in OpenBot.",
+            ),
+            (_, Ok(_)) if granted.is_some() => (
+              ConnectClientPhase::Conflict,
+              "A different account has a grant. Review it before proceeding.",
+            ),
+            (_, Ok(_)) if grant_file_present => (
+              ConnectClientPhase::InvalidConfig,
+              "The OpenBot grant cannot be read safely. Inspect the vault state directory before proceeding.",
+            ),
+            _ => (
+              ConnectClientPhase::Ready,
+              "Ready to grant the OpenBot system account read-only vault access.",
+            ),
+          };
+          statuses.push(ConnectClientStatus {
+            client: ConnectClient::OpenBot,
+            phase,
+            entry_name: None,
+            removable: matches!(phase, ConnectClientPhase::Installed | ConnectClientPhase::Conflict),
+            managed: std::env::var_os("SOT_OPENBOT_TEAM_ADDRESS").is_some()
+              && std::env::var_os("SOT_OPENBOT_TEAM_TOKEN_FILE").is_some(),
+            detail: detail.into(),
+            config_path: openbot_client.map_or_else(String::new, |path| path.display().to_string()),
+          });
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = (state_dir, openbot_client);
+        statuses
+      })
+      .await
+      .unwrap_or_default()
     })
   }
 
   fn connect_client_action(&self, client: ConnectClient, install: bool) -> VaultFuture<'_, StdResult<String, String>> {
     Box::pin(async move {
+      #[cfg(target_os = "linux")]
+      if client == ConnectClient::OpenBot {
+        let state_dir = self.state_dir.clone();
+        let launcher = self
+          .broker
+          .as_ref()
+          .and_then(|broker| broker.openbot_client())
+          .map(Path::to_path_buf);
+        return tokio::task::spawn_blocking(move || {
+          if install {
+            let launcher = launcher
+              .as_deref()
+              .ok_or("The OpenBot vault listener is unavailable.")?;
+            let uid = super::openbot_grant::account_uid()?;
+            if super::openbot_grant::granted_uid(&state_dir) != Some(uid) {
+              super::openbot_grant::grant(&state_dir, uid)?;
+            }
+            if std::env::var_os("SOT_OPENBOT_TEAM_ADDRESS").is_some() {
+              super::openbot_management::change(launcher, true)
+                .map(|message| format!("OpenBot account access granted. {message}"))
+                .map_err(|error| format!("OpenBot access was granted, but automatic setup failed: {error}"))
+            } else {
+              Ok("OpenBot account access granted. Configure and verify the connection in OpenBot.".into())
+            }
+          } else {
+            super::openbot_grant::revoke(&state_dir)?;
+            if std::env::var_os("SOT_OPENBOT_TEAM_ADDRESS").is_some() {
+              let launcher = launcher
+                .as_deref()
+                .ok_or("OpenBot access was revoked, but the server could not be identified for removal.")?;
+              super::openbot_management::change(launcher, false)
+                .map(|message| format!("OpenBot account access revoked. {message}"))
+                .map_err(|error| format!("OpenBot access was revoked, but automatic removal failed: {error}"))
+            } else {
+              Ok("OpenBot account access revoked.".into())
+            }
+          }
+        })
+        .await
+        .map_err(|error| format!("OpenBot grant task failed: {error}"))?;
+      }
       let root = self.root.clone();
       let launcher = self.broker_client.clone();
       tokio::task::spawn_blocking(move || super::connect::client_action(&root, launcher.as_deref(), client, install))
@@ -871,6 +1003,33 @@ async fn connect_snapshot(launcher: PathBuf) -> StdResult<McpSession, String> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[tokio::test]
+  async fn failed_vault_selection_never_reads_or_changes_the_sample() {
+    let root = temp_dir().join(format!(
+      "sot-unresolved-vault-{}-{}",
+      id(),
+      SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock is after epoch")
+        .as_nanos()
+    ));
+    let sample = root.join("library/public/memory");
+    fs::create_dir_all(&sample).expect("create sample fixture");
+    let entry = sample.join("example.md");
+    fs::write(&entry, "original").expect("write sample fixture");
+
+    let service = VaultService::with_config(root.clone(), Some(&root.join("missing-config.toml")));
+    let path = "public/memory/example.md".to_owned();
+    assert!(service.validate().await.is_err());
+    assert!(service.search("original".into(), 10).await.is_err());
+    assert!(service.read(path.clone()).await.is_err());
+    assert!(service.edit(path.clone()).await.is_err());
+    assert!(service.save(path, "revision".into(), "changed".into()).await.is_err());
+    assert_eq!(fs::read_to_string(entry).expect("read sample fixture"), "original");
+    drop(service);
+    fs::remove_dir_all(root).expect("remove sample fixture");
+  }
 
   #[test]
   fn state_boundary_keeps_working_vault_separate() {
@@ -1084,6 +1243,7 @@ mod tests {
         recent_search: None,
       })),
       vault: VaultLocation::fallback(&root),
+      vault_error: None,
       root,
       state_dir: state_dir.to_path_buf(),
       helper: PathBuf::new(),
@@ -1094,7 +1254,7 @@ mod tests {
       session: Arc::new(Mutex::new(SessionSlot::bound(&launcher, &commit, Some(active.session)))),
       edit_lock: Arc::new(Mutex::new(())),
       _state_lock: None,
-      _broker: None,
+      broker: None,
       broker_client: None,
     }
   }
@@ -1168,6 +1328,7 @@ for line in sys.stdin:
     let service = VaultService {
       state: Arc::new(Mutex::new(state)),
       vault: VaultLocation::fallback(&root),
+      vault_error: None,
       root,
       state_dir: PathBuf::new(),
       helper: PathBuf::new(),
@@ -1178,7 +1339,7 @@ for line in sys.stdin:
       session: Arc::new(Mutex::new(SessionSlot::empty())),
       edit_lock: Arc::new(Mutex::new(())),
       _state_lock: None,
-      _broker: None,
+      broker: None,
       broker_client: None,
     };
 

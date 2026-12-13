@@ -15,6 +15,7 @@ pub mod __internal {
         app::{
           open_with_config,
           run_with_config,
+          set_openbot_access,
         },
         prelude::{
           ControllerOpenMode as OpenMode,

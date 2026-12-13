@@ -1072,6 +1072,33 @@ move the sample vault out of the checkout, or verify an app flow that backs up a
 workspace `cargo fmt --all -- --check` was also attempted but remains blocked by formatting differences in existing
 modified files under `interfaces/web/topcoat`; no broad formatting changes were applied.
 
+### Controller Suite Acceptance With Private Temporary Directory
+
+On 2026-12-13, the full controller library suite was re-run as `craole-cc` with `TMPDIR` set to a private directory
+under `/var/tmp` (`/var/tmp/sot-controller-acceptance-<timestamp>-<pid>`, mode `0700`). `/tmp` is a separate `tmpfs`
+mount and the archive verifier correctly rejected the temporary fixtures created there; `/var/tmp` is on the root
+filesystem and writable by `craole-cc`, so the mount-boundary rejections disappeared. All archive safety checks
+remained enabled.
+
+`cargo test --locked -p sot-controller` passed: 235 library tests and 2 integration tests passed, 0 failed, 3
+ignored. The controller crate compiles cleanly (`cargo build --locked -p sot-controller`), `cargo fmt --check
+-p sot-controller` passes, and `cargo clippy -p sot-controller` reports no warnings. The 143 `clippy::map_err_ignore`
+and 100 `missing_docs` errors observed under `-D` flags are pre-existing in unchanged controller code
+(`controller/src/vault/skills.rs` and `controller/src/vault/setup/mod.rs`); none are in the lines touched here.
+
+Three genuine fixture failures remained after the mount move and were fixed. Each test created its owner-controlled
+destination parent with `fs::create_dir_all`, which under the `0002` umask yields a group-writable `0o775` directory,
+rejected by the `open_materialization_parent` safety check
+(`destination parent must be an owner-controlled directory without group or other write access`). Each parent was
+explicitly secured with `set_permissions(&parent, Permissions::from_mode(0o700))`, matching the existing convention
+used elsewhere in these files:
+
+- `controller/src/vault/broker.rs`: `synthetic client skills` directory and `owner destination parent` (`2` lines)
+- `controller/src/vault/skills.rs`: `controlled destination parent` (`1` line)
+
+No archive safety check was weakened, and all pre-existing uncommitted work in the checkout was preserved. The
+running app was not assessed for restart and was left running.
+
 ## Existing Repository Adoption
 
 On 2026-12-11, commit `8537f2d` added an app-driven flow to preview, confirm, and adopt an existing local Git

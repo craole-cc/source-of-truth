@@ -817,6 +817,15 @@ impl ResolvedSnapshot {
 pub(super) struct Broker {
   task: tokio::task::JoinHandle<()>,
   socket: PathBuf,
+  #[cfg(target_os = "linux")]
+  openbot: Option<OpenBotListener>,
+}
+
+#[cfg(target_os = "linux")]
+struct OpenBotListener {
+  task: tokio::task::JoinHandle<()>,
+  socket: PathBuf,
+  client: PathBuf,
 }
 
 /// Explicit inputs for starting a separate public-only MCP endpoint.
@@ -1378,6 +1387,11 @@ fn prepare_public_listener(
 }
 
 impl Broker {
+  #[cfg(target_os = "linux")]
+  pub(super) fn openbot_client(&self) -> Option<&Path> {
+    self.openbot.as_ref().map(|listener| listener.client.as_path())
+  }
+
   pub(super) fn start(
     state_dir: &Path,
     root: &Path,
@@ -1398,6 +1412,17 @@ impl Broker {
       .map_err(|error| format!("could not secure MCP broker socket: {error}"))?;
     write_client(&client, &socket)?;
     let launcher_pointer = state_dir.join("current-launcher");
+    #[cfg(target_os = "linux")]
+    let openbot = start_openbot_listener(
+      state_dir,
+      &socket,
+      Arc::clone(&session),
+      launcher_pointer.clone(),
+      (selector.clone(), skills_selector.clone(), project_map.clone()),
+      super::openbot_grant::account_uid,
+    )
+    .map_err(|error| eprintln!("Could not start the OpenBot vault connection: {error}"))
+    .ok();
     let task = tokio::spawn(run(
       listener,
       BrokerAccess::owner_vault(session),
@@ -1406,7 +1431,15 @@ impl Broker {
       skills_selector,
       project_map,
     ));
-    Ok((Self { task, socket }, client))
+    Ok((
+      Self {
+        task,
+        socket,
+        #[cfg(target_os = "linux")]
+        openbot,
+      },
+      client,
+    ))
   }
 }
 
@@ -1476,6 +1509,79 @@ impl Drop for Broker {
       let _ = fs::remove_dir(directory);
     }
   }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for OpenBotListener {
+  fn drop(&mut self) {
+    self.task.abort();
+    let _ = fs::remove_file(&self.socket);
+    let _ = fs::remove_file(&self.client);
+    if let Some(directory) = self.socket.parent() {
+      let _ = fs::remove_dir(directory);
+    }
+  }
+}
+
+#[cfg(target_os = "linux")]
+fn start_openbot_listener(
+  state_dir: &Path,
+  owner_socket: &Path,
+  session: Arc<Mutex<SessionSlot>>,
+  launcher: PathBuf,
+  resources: (Option<PathBuf>, Option<PathBuf>, Option<PathBuf>),
+  account_uid: fn() -> StdResult<u32, String>,
+) -> StdResult<OpenBotListener, String> {
+  let (selector, skills_selector, project_map) = resources;
+  let owner_dir = owner_socket
+    .parent()
+    .ok_or_else(|| "owner socket has no parent".to_owned())?;
+  let mut name = owner_dir.as_os_str().to_os_string();
+  name.push("-openbot");
+  let directory = PathBuf::from(name);
+  match fs::symlink_metadata(&directory) {
+    Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() && metadata.uid() == geteuid().as_raw() => {
+    }
+    Ok(_) => return Err("OpenBot socket directory is not owner-controlled".into()),
+    Err(error) if error.kind() == ErrorKind::NotFound => {
+      fs::create_dir(&directory).map_err(|error| format!("could not create OpenBot socket directory: {error}"))?;
+    }
+    Err(error) => return Err(format!("could not inspect OpenBot socket directory: {error}")),
+  }
+  set_permissions(&directory, Permissions::from_mode(0o711))
+    .map_err(|error| format!("could not secure OpenBot socket directory: {error}"))?;
+  let socket = directory.join("broker.sock");
+  let client = directory.join("mcp-client");
+  remove_stale_socket(&socket)?;
+  let listener = UnixListener::bind(&socket).map_err(|error| format!("could not bind OpenBot socket: {error}"))?;
+  set_permissions(&socket, Permissions::from_mode(0o666))
+    .map_err(|error| format!("could not set OpenBot socket permissions: {error}"))?;
+  write_client(&client, &socket)?;
+  set_permissions(&client, Permissions::from_mode(0o755))
+    .map_err(|error| format!("could not set OpenBot launcher permissions: {error}"))?;
+  let state_dir = state_dir.to_path_buf();
+  let task = tokio::spawn(async move {
+    loop {
+      let Ok((stream, _)) = listener.accept().await else {
+        break;
+      };
+      let authorized = stream.peer_cred().is_ok_and(|peer| {
+        super::openbot_grant::granted_uid(&state_dir) == Some(peer.uid()) && account_uid().ok() == Some(peer.uid())
+      });
+      if !authorized {
+        continue;
+      }
+      let access = BrokerAccess::owner_vault(Arc::clone(&session));
+      let launcher = launcher.clone();
+      let selector = selector.clone();
+      let skills_selector = skills_selector.clone();
+      let project_map = project_map.clone();
+      tokio::spawn(async move {
+        let _ = handle(stream, access, launcher, selector, skills_selector, project_map).await;
+      });
+    }
+  });
+  Ok(OpenBotListener { task, socket, client })
 }
 
 fn remove_stale_socket(socket: &Path) -> StdResult<(), String> {
@@ -7803,6 +7909,7 @@ for line in sys.stdin:
     let codex_home = state_dir.join("codex-home");
     let output_parent = codex_home.join("skills");
     fs::create_dir_all(&output_parent).expect("create synthetic client skills directory");
+    set_permissions(&output_parent, Permissions::from_mode(0o700)).expect("secure synthetic client skills directory");
     let destination = output_parent.join("sample-bundle");
     let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let (broker, launcher) = Broker::start(&state_dir, &repository_root(), session).expect("synthetic broker starts");
@@ -7897,6 +8004,7 @@ for line in sys.stdin:
     let (broker, launcher) = Broker::start(&state_dir, &repository_root(), session).expect("owner broker starts");
     let parent = state_dir.join("owner-materialized");
     fs::create_dir_all(&parent).expect("create owner destination parent");
+    set_permissions(&parent, Permissions::from_mode(0o700)).expect("secure owner destination parent");
     let destination = parent.join("private-bundle");
     let path = materialize_owner_skill_for_test(launcher.clone(), "private", "private-bundle", destination.clone())
       .await
@@ -8804,6 +8912,78 @@ for line in sys.stdin:
     fs::create_dir(&path).expect("create isolated test state");
     set_permissions(&path, Permissions::from_mode(0o700)).expect("secure isolated test state");
     path
+  }
+
+  #[cfg(target_os = "linux")]
+  #[tokio::test]
+  async fn openbot_listener_checks_grant_for_each_connection_and_after_restart() {
+    async fn request(socket: &Path) -> Option<Value> {
+      let mut stream = UnixStream::connect(socket).await.expect("connect to test socket");
+      let _ = stream
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}\n")
+        .await;
+      let _ = stream.shutdown().await;
+      let mut response = Vec::new();
+      let _ = stream.read_to_end(&mut response).await;
+      serde_json::from_slice(&response).ok()
+    }
+
+    let state_dir = temp_state_dir();
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
+    let owner_socket = socket_path(&state_dir).expect("owner socket path");
+    let start = || {
+      start_openbot_listener(
+        &state_dir,
+        &owner_socket,
+        Arc::clone(&session),
+        state_dir.join("current-launcher"),
+        (None, None, None),
+        || Ok(geteuid().as_raw()),
+      )
+      .expect("start OpenBot listener")
+    };
+    let listener = start();
+    let socket = listener.socket.clone();
+    assert!(request(&socket).await.is_none());
+    let wrong_uid = geteuid().as_raw().wrapping_add(1);
+    super::super::openbot_grant::grant(&state_dir, wrong_uid).expect("grant a different test account");
+    assert!(request(&socket).await.is_none());
+    super::super::openbot_grant::revoke(&state_dir).expect("revoke different test account");
+    super::super::openbot_grant::grant(&state_dir, geteuid().as_raw()).expect("grant test account");
+    assert!(
+      request(&socket)
+        .await
+        .and_then(|value| value.get("result").cloned())
+        .is_some()
+    );
+    drop(listener);
+    let listener = start();
+    let socket = listener.socket.clone();
+    assert!(
+      request(&socket)
+        .await
+        .and_then(|value| value.get("result").cloned())
+        .is_some()
+    );
+    drop(listener);
+    let wrong_account = start_openbot_listener(
+      &state_dir,
+      &owner_socket,
+      Arc::clone(&session),
+      state_dir.join("current-launcher"),
+      (None, None, None),
+      || Ok(geteuid().as_raw().wrapping_add(1)),
+    )
+    .expect("start listener with a different account identity");
+    assert!(request(&wrong_account.socket).await.is_none());
+    drop(wrong_account);
+    let listener = start();
+    let socket = listener.socket.clone();
+    super::super::openbot_grant::revoke(&state_dir).expect("revoke test account");
+    assert!(request(&socket).await.is_none());
+    drop(listener);
+    fs::remove_dir(owner_socket.parent().expect("owner socket directory")).expect("remove owner fixture directory");
+    fs::remove_dir_all(state_dir).expect("remove isolated state");
   }
 
   fn repository_root() -> PathBuf {

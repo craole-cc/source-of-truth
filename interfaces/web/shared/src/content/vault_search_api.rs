@@ -114,6 +114,7 @@ pub struct VaultDraft {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ConnectClient {
+  OpenBot,
   Codex,
   Pi,
   Hermes,
@@ -124,6 +125,7 @@ impl ConnectClient {
   #[must_use]
   pub const fn id(self) -> &'static str {
     match self {
+      Self::OpenBot => "openbot",
       Self::Codex => "codex",
       Self::Pi => "pi",
       Self::Hermes => "hermes",
@@ -134,6 +136,7 @@ impl ConnectClient {
   #[must_use]
   pub fn from_id(value: &str) -> Option<Self> {
     match value {
+      "openbot" => Some(Self::OpenBot),
       "codex" => Some(Self::Codex),
       "pi" => Some(Self::Pi),
       "hermes" => Some(Self::Hermes),
@@ -216,6 +219,10 @@ pub trait VaultSearch: Send + Sync {
   /// Adds the bundled public starter rules and skills to the selected vault.
   fn seed_starter(&self) -> VaultFuture<'_, Result<String, String>> {
     Box::pin(async { Err("Starter entries are unavailable.".into()) })
+  }
+  /// Validates the selected vault without changing its entries.
+  fn validate(&self) -> VaultFuture<'_, Result<String, String>> {
+    Box::pin(async { Err("Vault validation is unavailable.".into()) })
   }
   fn status(&self) -> VaultFuture<'_, VaultStatus>;
   fn search(&self, query: String, limit: usize) -> VaultFuture<'_, Result<Vec<VaultSearchResult>, String>>;

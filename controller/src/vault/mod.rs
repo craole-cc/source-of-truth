@@ -9,6 +9,10 @@ use crate::__internal::prelude::*;
 mod broker;
 mod connect;
 mod mcp;
+#[cfg(target_os = "linux")]
+mod openbot_grant;
+#[cfg(target_os = "linux")]
+mod openbot_management;
 mod public_generation;
 #[cfg(target_os = "linux")]
 #[allow(dead_code)]
@@ -37,6 +41,7 @@ mod skills;
 mod skills_api;
 mod snapshot;
 mod starter_manifest;
+mod validation;
 mod working;
 
 /// Install the embedded starter set without replacing existing entries.

@@ -228,10 +228,9 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
       `library/public/rules/rust/{entry-points,preludes,imports,error-module}.md`; mechanical coverage remains below.
 - [x] `nix.md` and `shell.md` are empty today. Seed the Nix rules (for example, attrset field access like
       `primary.name` over camelCase variables) and the shell rules from the owner, not from guesses. The Nix attrset
-      seed is in `library/public/rules/nix/`. The owner's existing `.dots` Nix and shell guides are copied into the
-      sample vault with `dots` project scope and passed isolated broker selection and exact-read tests; general SOT
-      Nix and shell guides remain empty; separating reusable global guidance from project-specific rules is deferred
-      to Phase 6. See `documentation/baseline.md`.
+      seed is in `library/public/rules/nix/`. The owner's imported public Nix and shell guides are in the sample vault
+      without a `dots-` prefix. Their current scopes are in their frontmatter. See `documentation/baseline.md` for
+      the earlier isolated broker selection and exact-read tests.
 - [x] Delivery: the repo's agent instructions say "load the rules for this task from SOT". The broker selects scoped
       rule summaries and provides snapshot-pinned source reads; search and read remain available. Reading a rule by its
       ID failed in the second trial; search followed by reading the returned path worked. Pi and isolated Claude
@@ -303,8 +302,7 @@ remaining limits in `documentation/baseline.md`.
 ## Phase 6: Vault Decoupling and Provisioning \[Core]
 
 Goal: the vault can live anywhere, and creating one is a supported operation.
-**Priority: next.** Use the sample vault or disposable test vaults for implementation and acceptance; leave CCKI
-untouched until the Phase 6 tests pass.
+**Priority: next.** Use the sample vault or disposable test vaults for implementation and acceptance.
 
 - [x] Resolve the selected vault from `SOT_VAULT_ROOT`, the selected config, or the sample `library/` default;
       configuration, controller, and validation/mirror/commit helpers use the selected vault root. Evidence:
@@ -312,21 +310,21 @@ untouched until the Phase 6 tests pass.
       `tests/vault-commit.sh`, and `tests/agent-mirror.sh` (2026-12-11).
 - [x] `agent-mirror.sh`, `validate-vault.sh`, and `vault-commit.sh` support a vault inside its own Git root or nested
       in a larger repository. Evidence: the same focused helper suites, including root-vault and nested-vault cases.
-- [ ] Move example entries and templates to a sample vault used by tests and demos.
+- [x] Keep example entries and templates in the checkout's sample `library/` vault. It is the fallback when no
+      external vault is selected and the Docker seed; `build/validate-vault.sh --vault-root <checkout>/library`
+      reported 27 valid entries on 2026-12-12. Tests also use disposable vaults.
 - [x] Vault provisioning: guided terminal and missing-vault web setup support local creation, cloning, and private
       GitHub or GitLab creation; an existing local Git vault can also be selected. Setup A/B/C acceptance and hosted
       provider evidence are recorded in `documentation/baseline.md`; `tests/serve.sh` rechecked local vault setup and
       external-vault selection on 2026-12-11.
 - [ ] Support two roots (memory vs skills and rules) only if sharing proves it is needed.
-- [ ] With the owner, separate reusable global rules from project-specific guidance without broadening a rule's scope
-      by assumption. Keep the imported `.dots` guides project-scoped until that review is complete.
+- [x] Review reusable and project-specific guidance with the owner. On 2026-12-13, the owner accepted the current
+      public rule scopes; the imported public guides are present without the former `dots-` prefix.
 - [x] Document external-vault setups and update the README: [vault migration](documentation/vault-migration.md),
       [README](README.md).
-- [ ] **CCKI adoption:** the app-supported existing-repository backup flow is implemented and passed a synthetic
-      browser-driven adoption, validator, and restart check. Use that flow to establish CCKI as an SOT vault and
-      preserve its existing material in a private backup folder inside the repository. CCKI remains untouched until
-      the updated app can run with its owner’s filesystem access; do not perform manual file moves. Validate the
-      resulting vault through the app before treating this step as complete.
+- [x] **CCKI adoption:** the owner used the CLI adoption flow on 2026-12-11, preserving the existing material in
+      `sot-backup/`. On 2026-12-13, a separate app instance using the current uncommitted code validated CCKI with
+      21 valid entries; its Git working tree remained clean. Do not repeat adoption.
 
 ## Phase 7: Checkpoint Layer \[Core]
 

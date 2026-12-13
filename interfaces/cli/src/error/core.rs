@@ -29,6 +29,9 @@ pub enum Error {
   /// Setup received unexpected arguments.
   #[error("usage: --setup [--seed | --no-seed]")]
   InvalidSetupArguments,
+  /// The `OpenBot` access command received an invalid action.
+  #[error("usage: --openbot grant|revoke")]
+  InvalidOpenBotArguments,
   /// The public broker needs an explicit configuration file.
   #[error("--public-broker requires a configuration path")]
   MissingPublicBrokerConfig,

@@ -2490,6 +2490,7 @@ for line in sys.stdin:
     let base = temp_dir().join(format!("sot-owner-materializer-internal-{}", id()));
     let parent = base.join("output");
     create_dir_all(&parent).expect("create controlled destination parent");
+    set_permissions(&parent, Permissions::from_mode(0o700)).expect("secure controlled destination parent");
     let launcher = owner_materializer_fixture_launcher(&base, "internal", None);
     let destination = parent.join("example-bundle");
     let materialized = materialize_owner_skill_bundle(&launcher, "internal", "example-bundle", &destination)

@@ -71,7 +71,7 @@ Current layout:
 
 ```text
 source-of-truth/          # repository root: tooling, docs, scripts
-├── library/              # the vault (canonical store); becomes a sample vault once decoupled
+├── library/              # sample vault and default when no external vault is selected
 │   ├── public/           # shared interfaces (entries must be visibility: public)
 │   ├── internal/         # repository users and agents (visibility: internal)
 │   └── private/          # never exposed to shared interfaces (visibility: private)

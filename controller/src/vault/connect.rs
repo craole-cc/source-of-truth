@@ -198,6 +198,7 @@ pub(super) fn service_action(root: &Path, enable: bool) -> StdResult<String, Str
 
 fn client_status(root: &Path, launcher: Option<&Path>, client: ConnectClient) -> ConnectClientStatus {
   match client {
+    ConnectClient::OpenBot => unavailable(client, "OpenBot is managed by the vault service.", ""),
     ConnectClient::Codex => status_toml(root, launcher, client, codex_config_path()),
     ConnectClient::Pi => status_json(root, launcher, client, "pi", pi_config_path()),
     ConnectClient::Copilot => status_json(root, launcher, client, "copilot", copilot_config_path()),
@@ -481,6 +482,7 @@ fn hermes_config_json(root: &Path, key: &str) -> StdResult<Option<Value>, String
 
 fn install_client(client: ConnectClient, launcher: &Path) -> StdResult<(), String> {
   match client {
+    ConnectClient::OpenBot => Err("OpenBot is managed by the vault service.".into()),
     ConnectClient::Copilot | ConnectClient::Pi => install_json_client(client, launcher),
     ConnectClient::Codex => {
       let config = codex_config_path().ok_or_else(|| "HOME is not set.".to_owned())?;
@@ -623,6 +625,7 @@ fn hermes_launcher_exchange(
 
 fn remove_client(root: &Path, client: ConnectClient, name: &str, launcher: &Path) -> StdResult<(), String> {
   match client {
+    ConnectClient::OpenBot => Err("OpenBot is managed by the vault service.".into()),
     ConnectClient::Copilot | ConnectClient::Pi => remove_json_client(client, name, launcher),
     ConnectClient::Codex => {
       let path = codex_config_path().ok_or_else(|| "HOME is not set.".to_owned())?;
@@ -1026,6 +1029,7 @@ fn ensure_config_parent(path: &Path) -> StdResult<(), String> {
 
 const fn client_label(client: ConnectClient) -> &'static str {
   match client {
+    ConnectClient::OpenBot => "OpenBot",
     ConnectClient::Codex => "Codex",
     ConnectClient::Pi => "Pi",
     ConnectClient::Hermes => "Hermes",

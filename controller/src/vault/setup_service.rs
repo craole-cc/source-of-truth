@@ -240,6 +240,10 @@ impl VaultSearch for SetupService {
     })
   }
 
+  fn validate(&self) -> VaultFuture<'_, StdResult<String, String>> {
+    Box::pin(async move { self.active()?.validate().await })
+  }
+
   fn status(&self) -> VaultFuture<'_, VaultStatus> {
     Box::pin(async move {
       match self.active() {

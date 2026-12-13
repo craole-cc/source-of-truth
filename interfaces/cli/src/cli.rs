@@ -14,6 +14,9 @@ enum Command {
     seed: Option<bool>,
   },
   Seed,
+  OpenBot {
+    install: bool,
+  },
   #[cfg(target_os = "linux")]
   PublicBroker {
     config: PathBuf,
@@ -93,6 +96,7 @@ fn parse(arguments: impl IntoIterator<Item = String>) -> Result<(Command, Option
       Ok(Command::Setup { seed })
     }
     Some("--seed") if arguments.next().is_none() => Ok(Command::Seed),
+    Some("--openbot") => parse_openbot_action(arguments, config.is_some()),
     #[cfg(target_os = "linux")]
     Some("--public-broker") => {
       let config = arguments.next().ok_or(Error::MissingPublicBrokerConfig)?;
@@ -139,6 +143,18 @@ fn parse(arguments: impl IntoIterator<Item = String>) -> Result<(Command, Option
   Ok((command, config))
 }
 
+fn parse_openbot_action(mut arguments: impl Iterator<Item = String>, has_config: bool) -> Result<Command> {
+  let install = match arguments.next().as_deref() {
+    Some("grant") => true,
+    Some("revoke") => false,
+    _ => return Err(Error::InvalidOpenBotArguments),
+  };
+  if arguments.next().is_some() || has_config {
+    return Err(Error::InvalidOpenBotArguments);
+  }
+  Ok(Command::OpenBot { install })
+}
+
 fn parse_owner_skill_materialization(mut arguments: impl Iterator<Item = String>) -> Result<Command> {
   let name = arguments.next().ok_or(Error::MissingOwnerSkillName)?;
   let mut visibility = None;
@@ -178,7 +194,7 @@ pub async fn main() -> Report<()> {
   match command {
     Command::Help => {
       println!(
-        "Usage: cargo run -- [-c <file> | --config <file>] [--setup [--seed | --no-seed] | --seed | --open [--restart] [--browser | --headless] [--tailscale] | --restart | --stop | --materialize-skill <name> --launcher <path> --destination <new-directory> | --materialize-owner-skill <name> --visibility <internal|private> --launcher <path> --destination <new-directory> | --public-broker <config.json> | --help]"
+        "Usage: cargo run -- [-c <file> | --config <file>] [--setup [--seed | --no-seed] | --seed | --openbot grant|revoke | --open [--restart] [--browser | --headless] [--tailscale] | --restart | --stop | --materialize-skill <name> --launcher <path> --destination <new-directory> | --materialize-owner-skill <name> --visibility <internal|private> --launcher <path> --destination <new-directory> | --public-broker <config.json> | --help]"
       );
     }
     Command::Stop => {
@@ -202,6 +218,10 @@ pub async fn main() -> Report<()> {
       }
     }
     Command::Setup { seed } => setup::setup_command(config.as_deref(), seed).await?,
+    Command::OpenBot { install } => {
+      let outcome = set_openbot_access(install).await.map_err(|error| miette!("{error}"))?;
+      println!("{outcome}");
+    }
     Command::Seed => {
       let root = controller_workspace_root()?;
       let path = selected_vault_path(&root, config.as_deref())?;
@@ -263,6 +283,28 @@ pub async fn main() -> Report<()> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn parses_openbot_access_actions() {
+    let args = |values: &[&str]| parse(values.iter().map(|value| (*value).to_owned()));
+    assert!(matches!(
+      args(&["--openbot", "grant"]),
+      Ok((Command::OpenBot { install: true }, None))
+    ));
+    assert!(matches!(
+      args(&["--openbot", "revoke"]),
+      Ok((Command::OpenBot { install: false }, None))
+    ));
+    assert!(matches!(args(&["--openbot"]), Err(Error::InvalidOpenBotArguments)));
+    assert!(matches!(
+      args(&["--openbot", "grant", "extra"]),
+      Err(Error::InvalidOpenBotArguments)
+    ));
+    assert!(matches!(
+      args(&["--config", "a", "--openbot", "grant"]),
+      Err(Error::InvalidOpenBotArguments)
+    ));
+  }
 
   #[test]
   fn parses_seed_options_and_rejects_conflicts() {
