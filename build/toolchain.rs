@@ -24,9 +24,7 @@ fn run() -> Result<()> {
       println!("Rust toolchain matches {}", toolchain.channel());
     }
     _ => {
-      return Err(Error::Toolchain(
-        "usage: toolchain {describe|env|check|vault-root [root [config]]}".into(),
-      ));
+      return Err(Error::InvalidToolchainCommand);
     }
   }
   Ok(())

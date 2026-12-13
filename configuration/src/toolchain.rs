@@ -15,8 +15,16 @@ pub mod toolchain {
     ///
     /// Returns an error if the manifest cannot be read or its channel is missing.
     pub fn load(root: &Path) -> Result<Self> {
-      let manifest_text = read_to_string(root.join("Cargo.toml")).map_err(Error::ReadWorkspaceManifest)?;
-      let manifest: toml::Value = toml::from_str(&manifest_text).map_err(Error::ParseWorkspaceManifest)?;
+      let manifest_path = root.join("Cargo.toml");
+      let manifest_text = read_to_string(&manifest_path).map_err(Error::ReadWorkspaceManifest)?;
+      let manifest: toml::Value = toml::from_str(&manifest_text).map_err(|mut source| {
+        let (text, span) = redact_toml_source(&manifest_path, &manifest_text, &mut source);
+        Error::ParseWorkspaceManifest {
+          source: Box::new(source),
+          text,
+          span,
+        }
+      })?;
       let metadata = manifest["workspace"]["metadata"]["toolchain"].clone();
       let channel = metadata["channel"]
         .as_str()
@@ -37,7 +45,7 @@ pub mod toolchain {
     ///
     /// Returns an error if the metadata cannot be serialized.
     pub fn describe(&self) -> Result<String> {
-      toml::to_string(&self.metadata).map_err(|error| Error::Toolchain(error.to_string()))
+      toml::to_string(&self.metadata).map_err(Error::SerializeToolchainMetadata)
     }
 
     /// Checks the active compiler and required toolchain components.
@@ -51,23 +59,29 @@ pub mod toolchain {
         .output()
         .map_err(Error::RunRustc)?;
       if !output.status.success() {
-        return Err(Error::Toolchain("cannot determine Rust sysroot".into()));
+        return Err(Error::MissingSysroot);
       }
       let sysroot = String::from_utf8(output.stdout).map_err(Error::InvalidSysroot)?;
       let sysroot = Path::new(sysroot.trim());
       let manifest_path = sysroot.join("lib/rustlib/multirust-channel-manifest.toml");
       let matches = if manifest_path.exists() {
-        let installed_text = read_to_string(manifest_path).map_err(Error::ReadInstalledManifest)?;
-        let installed: toml::Value = toml::from_str(&installed_text).map_err(Error::ParseInstalledManifest)?;
+        let installed_text = read_to_string(&manifest_path).map_err(Error::ReadInstalledManifest)?;
+        let installed: toml::Value = toml::from_str(&installed_text).map_err(|mut source| {
+          let (text, span) = redact_toml_source(&manifest_path, &installed_text, &mut source);
+          Error::ParseInstalledManifest {
+            source: Box::new(source),
+            text,
+            span,
+          }
+        })?;
         installed["date"].as_str() == self.channel.strip_prefix("nightly-")
       } else {
         sysroot.starts_with("/nix/store") && sysroot.to_string_lossy().ends_with(&self.channel)
       };
       if !matches {
-        return Err(Error::Toolchain(format!(
-          "Rust toolchain does not match {}",
-          self.channel
-        )));
+        return Err(Error::ToolchainMismatch {
+          channel: self.channel.clone(),
+        });
       }
       for (component, path) in [
         ("rust-src", "lib/rustlib/src/rust/library"),
@@ -82,7 +96,7 @@ pub mod toolchain {
           .any(|v| v.as_str() == Some(component))
           && !sysroot.join(path).exists()
         {
-          return Err(Error::Toolchain(format!("missing {component}")));
+          return Err(Error::MissingToolchainComponent { component });
         }
       }
       Ok(())

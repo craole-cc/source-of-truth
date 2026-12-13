@@ -4,6 +4,7 @@ include!("__resolved.rs");
 include!("error.rs");
 include!("vault.rs");
 include!("toolchain.rs");
+mod diagnostic_source;
 include!(concat!(env!("OUT_DIR"), "/metadata.rs"));
 
 pub use {
@@ -66,6 +67,7 @@ pub use prelude::*;
 
 pub mod __internal {
   pub mod prelude {
+    pub(crate) use crate::diagnostic_source::redact_toml_source;
     pub use {
       crate::{
         __resolved::prelude::*,
@@ -80,7 +82,11 @@ pub mod __internal {
         config_dir,
         home_dir,
       },
-      miette::Result as MietteResult,
+      miette::{
+        NamedSource,
+        Result as MietteResult,
+        SourceSpan,
+      },
       sot_macros::prelude::*,
       std::{
         env::{
@@ -107,7 +113,10 @@ pub mod __internal {
         str::Utf8Error,
         string::FromUtf8Error,
       },
-      toml::de::Error as TomlError,
+      toml::{
+        de::Error as TomlError,
+        ser::Error as TomlSerializeError,
+      },
     };
   }
 }

@@ -22,16 +22,12 @@ pub mod vault {
   /// Returns an error if a home directory is needed or the result is not absolute.
   pub fn expand_path(raw: &str, home: Option<&Path>) -> Result<PathBuf> {
     let path = if let Some(rest) = raw.strip_prefix("~/") {
-      home
-        .ok_or_else(|| Error::Vault("cannot expand ~ without a home directory".into()))?
-        .join(rest)
+      home.ok_or(Error::MissingHomeDirectory)?.join(rest)
     } else {
       PathBuf::from(raw)
     };
     if !path.is_absolute() {
-      return Err(Error::Vault(format!(
-        "vault path must be absolute or start with ~/: {raw}"
-      )));
+      return Err(Error::InvalidVaultPath { path: raw.into() });
     }
     Ok(path)
   }
@@ -47,6 +43,16 @@ pub mod vault {
     config_text: Option<&str>,
     home: Option<&Path>,
   ) -> Result<VaultChoice> {
+    choose_vault_with_path(root, env_dir, config_text, home, Path::new("<vault configuration>"))
+  }
+
+  fn choose_vault_with_path(
+    root: &Path,
+    env_dir: Option<&str>,
+    config_text: Option<&str>,
+    home: Option<&Path>,
+    config_path: &Path,
+  ) -> Result<VaultChoice> {
     if let Some(raw) = env_dir.filter(|raw| !raw.is_empty()) {
       return Ok(VaultChoice {
         path: expand_path(raw, home)?,
@@ -54,15 +60,21 @@ pub mod vault {
       });
     }
     if let Some(text) = config_text {
-      let config = toml::from_str::<toml::Value>(text)
-        .map_err(|error| Error::Vault(format!("vault config is not valid TOML: {error}")))?;
+      let config = toml::from_str::<toml::Value>(text).map_err(|mut source| {
+        let (text, span) = redact_toml_source(config_path, text, &mut source);
+        Error::VaultConfigParse {
+          source: Box::new(source),
+          text,
+          span,
+        }
+      })?;
       if let Some(name) = config.get("default").and_then(toml::Value::as_str) {
         let raw = config
           .get("vaults")
           .and_then(|vaults| vaults.get(name))
           .and_then(|vault| vault.get("path"))
           .and_then(toml::Value::as_str)
-          .ok_or_else(|| Error::Vault(format!("default vault '{name}' is not defined in the vault config")))?;
+          .ok_or_else(|| Error::DefaultVaultNotDefined { name: name.into() })?;
         return Ok(VaultChoice {
           path: expand_path(raw, home)?,
           source: VaultSource::Config(name.into()),
@@ -116,7 +128,7 @@ pub mod vault {
         path: choice.path.clone(),
         source,
       })?;
-    let git_error = || Error::Vault(format!("The vault is not inside a git repository: {}", dir.display()));
+    let git_error = || Error::VaultNotGitRepository { path: dir.clone() };
     let output = git_repository_root_output(&dir, Path::new("git"))?;
     if !output.status.success() {
       return Err(git_error());
@@ -162,7 +174,9 @@ pub mod vault {
       })?
       .to_str()
       .map(str::to_owned)
-      .ok_or_else(|| Error::Vault(format!("The vault is not inside a git repository: {}", vault.display())))
+      .ok_or_else(|| Error::InvalidVaultRelativePathEncoding {
+        path: vault.to_path_buf(),
+      })
   }
 
   // The boolean records whether the user selected a specific file, which must exist.
@@ -204,10 +218,10 @@ pub mod vault {
 
   fn read_config(selection: Option<(PathBuf, bool)>) -> Result<Option<String>> {
     match selection {
-      Some((path, required)) => match read_to_string(path) {
+      Some((path, required)) => match read_to_string(&path) {
         Ok(text) => Ok(Some(text)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound && !required => Ok(None),
-        Err(error) => Err(Error::Vault(format!("could not read the vault config: {error}"))),
+        Err(source) => Err(Error::ReadVaultConfig { path, source }),
       },
       None => Ok(None),
     }
@@ -238,9 +252,13 @@ pub mod vault {
   /// Returns an error if configuration cannot be read or the selected path is invalid.
   pub fn select_vault_with_config(root: &Path, config_file: Option<&Path>) -> Result<VaultChoice> {
     let env_dir = var("SOT_VAULT_ROOT").ok();
-    let text = read_config(selected_config_path(config_file))?;
+    let selection = selected_config_path(config_file);
+    let text = read_config(selection.clone())?;
     let home = home_dir();
-    choose_vault(root, env_dir.as_deref(), text.as_deref(), home.as_deref())
+    let path = selection
+      .as_ref()
+      .map_or_else(|| Path::new("<vault configuration>"), |(path, _)| path.as_path());
+    choose_vault_with_path(root, env_dir.as_deref(), text.as_deref(), home.as_deref(), path)
   }
 
   #[cfg(test)]
@@ -327,37 +345,35 @@ pub mod vault {
 
     #[test]
     fn rejects_relative_path() {
-      assert!(
-        expand_path("relative", None)
-          .unwrap_err()
-          .to_string()
-          .contains("absolute")
-      );
+      assert!(matches!(
+        expand_path("relative", None),
+        Err(Error::InvalidVaultPath { .. })
+      ));
     }
 
     #[test]
     fn rejects_home_expansion_without_home() {
-      assert!(expand_path("~/vault", None).unwrap_err().to_string().contains("home"));
+      assert!(matches!(expand_path("~/vault", None), Err(Error::MissingHomeDirectory)));
     }
 
     #[test]
     fn rejects_undefined_default() {
-      assert!(
-        choose_vault(Path::new("/root"), None, Some("default = 'missing'"), None)
-          .unwrap_err()
-          .to_string()
-          .contains("not defined")
-      );
+      assert!(matches!(
+        choose_vault(Path::new("/root"), None, Some("default = 'missing'"), None),
+        Err(Error::DefaultVaultNotDefined { .. })
+      ));
     }
 
     #[test]
     fn rejects_invalid_toml() {
-      assert!(
-        choose_vault(Path::new("/root"), None, Some("[invalid"), None)
-          .unwrap_err()
-          .to_string()
-          .contains("valid TOML")
+      let error = choose_vault(Path::new("/root"), None, Some("[invalid"), None).unwrap_err();
+      assert!(matches!(&error, Error::VaultConfigParse { .. }));
+      assert_eq!(
+        miette::Diagnostic::code(&error).unwrap().to_string(),
+        "configuration::vault_config_parse"
       );
+      assert!(miette::Diagnostic::source_code(&error).is_some());
+      assert!(StdError::source(&error).is_some());
     }
     fn temporary_dir() -> PathBuf {
       let nanos = std::time::SystemTime::now()
@@ -433,12 +449,10 @@ pub mod vault {
     #[test]
     fn rejects_directory_outside_git() {
       let dir = temporary_dir();
-      assert!(
-        locate_vault(&choice(&dir))
-          .unwrap_err()
-          .to_string()
-          .contains("git repository")
-      );
+      assert!(matches!(
+        locate_vault(&choice(&dir)),
+        Err(Error::VaultNotGitRepository { .. })
+      ));
       std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -447,7 +461,6 @@ pub mod vault {
       let dir = temporary_dir();
       let missing = dir.join("missing");
       let error = locate_vault(&choice(&missing)).unwrap_err();
-      assert!(error.to_string().contains("does not exist"));
       assert!(matches!(
         &error,
         Error::CanonicalizeVaultDirectory { path, .. } if path == &missing
