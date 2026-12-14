@@ -31,7 +31,10 @@ pub async fn view(Extension(notes_url): Extension<Option<String>>) -> Response {
         <div class="notes-layout">
             <header class="site-header notes-header">
                 <a class="brand" href="/" aria-label=(home_content::LABEL)>
-                    <img class="brand-mark" src="/images/sot-mark-on-light.svg" alt="">
+                    <picture>
+                        <source media="(prefers-color-scheme: dark)" srcset="/images/sot-mark-on-dark.svg">
+                        <img class="brand-mark" src="/images/sot-mark-on-light.svg" alt="">
+                    </picture>
                     <span>(app_content::BRAND)</span>
                 </a>
                 <a class="header-link" href="/">(home_content::LABEL)</a>

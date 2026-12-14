@@ -154,7 +154,10 @@ fn home_header(cx: &Cx, notes_available: bool, private_session: bool) -> Child<'
       <header class="site-header">
           <div class="container header-inner">
               <a class="brand-link" href="#top" aria-label=(home_content::BRAND)>
-                  <img class="brand-mark" src="/images/sot-mark-on-light.svg" alt="">
+                  <picture>
+                      <source media="(prefers-color-scheme: dark)" srcset="/images/sot-mark-on-dark.svg">
+                      <img class="brand-mark" src="/images/sot-mark-on-light.svg" alt="">
+                  </picture>
                   <span>(home_content::BRAND)</span>
               </a>
               <nav class="desktop-nav" aria-label=(home_content::DESKTOP_NAV_LABEL)>

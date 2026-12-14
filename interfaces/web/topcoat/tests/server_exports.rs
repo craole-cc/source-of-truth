@@ -89,6 +89,8 @@ async fn public_homepage_links_to_public_resources_without_private_search() {
   assert!(html.contains("aria-controls=\"mobileDrawer\""));
   assert!(html.contains("aria-expanded=\"false\""));
   assert!(html.contains("src=\"/scripts/home-nav.js\""));
+  assert!(html.contains("prefers-color-scheme: dark"));
+  assert!(html.contains("srcset=\"/images/sot-mark-on-dark.svg\""));
   assert!(html.contains("id=\"example\""));
   assert!(html.contains("Say it once."));
   assert!(html.contains("Every conversation starts from zero."));

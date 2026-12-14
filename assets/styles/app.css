@@ -50,6 +50,13 @@ a {
 	height: 33px;
 	flex-shrink: 0;
 }
+@media (prefers-color-scheme: dark) {
+	.notes-header {
+		background: #17201e;
+		border-color: #31403c;
+		color: #f7f5f0;
+	}
+}
 .header-link {
 	margin-left: auto;
 	text-decoration: none;

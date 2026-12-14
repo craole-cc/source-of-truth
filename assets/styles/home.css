@@ -533,6 +533,19 @@ button {
 	flex-shrink: 0;
 }
 
+@media (prefers-color-scheme: dark) {
+	.site-header {
+		background: #17201e;
+		border-color: #31403c;
+	}
+
+	.site-header .brand-link,
+	.site-header .nav-link,
+	.site-header .nav-toggle {
+		color: #f7f5f0;
+	}
+}
+
 .desktop-nav {
 	display: none;
 }
