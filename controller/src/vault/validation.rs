@@ -2,7 +2,7 @@
 
 use crate::__internal::prelude::*;
 
-pub(super) async fn validate(root: &Path, vault: &Path) -> StdResult<String, String> {
+pub(super) async fn validate(root: &Path, vault: &Path) -> Result<String> {
   let mut command = TokioCommand::new("sh");
   command
     .arg(root.join("build/validate-vault.sh"))
@@ -12,8 +12,7 @@ pub(super) async fn validate(root: &Path, vault: &Path) -> StdResult<String, Str
     .env("PRJ_ROOT", root);
   let output =
     super::public_generation::run_bounded_public_process(command, Instant::now() + Duration::from_secs(60), &[])
-      .await
-      .map_err(|error| err_ctx("Could not complete vault validation", error))?;
+      .await?;
   let text = if output.stdout.is_empty() {
     &output.stderr
   } else {
@@ -23,9 +22,9 @@ pub(super) async fn validate(root: &Path, vault: &Path) -> StdResult<String, Str
   if output.status.success() {
     Ok(detail)
   } else if detail.is_empty() {
-    Err("Vault validation failed. Check that Python and the validator dependencies are available.".into())
+    Err(Error::VaultValidationUnavailable)
   } else {
-    Err(detail)
+    Err(Error::VaultValidationFailed { detail })
   }
 }
 
@@ -50,12 +49,12 @@ mod tests {
       "vault: 0 entries valid"
     );
     fs::write(vault.join("public/memory/invalid.md"), "invalid").expect("create invalid entry");
-    assert!(
-      validate(root, &vault)
-        .await
-        .expect_err("invalid vault")
-        .contains("violation")
+    let error = validate(root, &vault).await.expect_err("invalid vault");
+    assert_eq!(
+      error.code().map(|code| code.to_string()).as_deref(),
+      Some("controller::vault_validation_failed")
     );
+    assert!(error.to_string().contains("violation"));
     fs::remove_dir_all(vault).expect("remove synthetic vault");
   }
 }

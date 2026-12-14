@@ -599,7 +599,9 @@ impl VaultSearch for VaultService {
       if let Some(error) = &self.vault_error {
         return Err(error.to_string());
       }
-      super::validation::validate(&self.root, &self.vault.dir).await
+      super::validation::validate(&self.root, &self.vault.dir)
+        .await
+        .map_err(|error| error.web_message())
     })
   }
 

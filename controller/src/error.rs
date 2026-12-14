@@ -258,6 +258,18 @@ pub mod definitions {
       #[source]
       source: ParseIntError,
     },
+    #[error("{detail}")]
+    #[diagnostic(
+      code(controller::vault_validation_failed),
+      help("Correct the reported vault entries and run validation again.")
+    )]
+    VaultValidationFailed { detail: String },
+    #[error("Vault validation failed. Check that Python and the validator dependencies are available.")]
+    #[diagnostic(
+      code(controller::vault_validation_unavailable),
+      help("Install Python and the validator dependencies, then retry.")
+    )]
+    VaultValidationUnavailable,
     #[error("the OpenBot account must not be the root account")]
     #[diagnostic(
       code(controller::openbot_account_root),
