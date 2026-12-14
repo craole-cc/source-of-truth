@@ -2,106 +2,33 @@
 	document.documentElement.classList.add("js");
 
 	const openButton = document.getElementById("menuOpenBtn");
-	const closeButton = document.getElementById("menuCloseBtn");
 	const drawer = document.getElementById("mobileDrawer");
 	const desktopLayout = window.matchMedia("(min-width: 900px)");
 
-	if (openButton && closeButton && drawer) {
-		let previousBodyOverflow = "";
-
-		const focusableElements = () =>
-			Array.from(
-				drawer.querySelectorAll(
-					'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
-				),
-			).filter((element) => !element.hasAttribute("hidden"));
-
+	if (openButton && drawer) {
 		const setDrawerOpen = (open, restoreFocus = false) => {
 			drawer.classList.toggle("is-open", open);
 			drawer.setAttribute("aria-hidden", String(!open));
 			drawer.inert = !open;
 			openButton.setAttribute("aria-expanded", String(open));
-
-			if (open) {
-				drawer.setAttribute("role", "dialog");
-				drawer.setAttribute("aria-modal", "true");
-				previousBodyOverflow = document.body.style.overflow;
-				document.body.style.overflow = "hidden";
-				closeButton.focus();
-			} else {
-				drawer.removeAttribute("role");
-				drawer.removeAttribute("aria-modal");
-				document.body.style.overflow = previousBodyOverflow;
-				if (restoreFocus) openButton.focus();
-			}
+			if (restoreFocus) openButton.focus();
 		};
-
-		openButton.addEventListener("click", () => setDrawerOpen(true));
-		closeButton.addEventListener("click", () => setDrawerOpen(false, true));
-
+		setDrawerOpen(false);
+		openButton.addEventListener("click", () =>
+			setDrawerOpen(!drawer.classList.contains("is-open")),
+		);
 		drawer.querySelectorAll("a[href]").forEach((link) => {
-			link.addEventListener("click", () => {
-				setDrawerOpen(false);
-				if (!link.hash) return;
-
-				const target = document.getElementById(
-					decodeURIComponent(link.hash.slice(1)),
-				);
-				if (!target) return;
-
-				window.setTimeout(() => {
-					const previousTabIndex = target.getAttribute("tabindex");
-					if (previousTabIndex === null) target.setAttribute("tabindex", "-1");
-					target.focus({ preventScroll: true });
-					if (previousTabIndex === null) {
-						target.addEventListener(
-							"blur",
-							() => target.removeAttribute("tabindex"),
-							{ once: true },
-						);
-					}
-				}, 0);
-			});
+			link.addEventListener("click", () => setDrawerOpen(false));
 		});
-
-		drawer.addEventListener("click", (event) => {
-			if (event.target === drawer) setDrawerOpen(false, true);
-		});
-
 		document.addEventListener("keydown", (event) => {
-			if (!drawer.classList.contains("is-open")) return;
-
-			if (event.key === "Escape") {
+			if (event.key === "Escape" && drawer.classList.contains("is-open")) {
 				event.preventDefault();
 				setDrawerOpen(false, true);
-				return;
-			}
-
-			if (event.key !== "Tab") return;
-			const items = focusableElements();
-			if (items.length === 0) {
-				event.preventDefault();
-				closeButton.focus();
-				return;
-			}
-
-			const first = items[0];
-			const last = items[items.length - 1];
-			if (event.shiftKey && document.activeElement === first) {
-				event.preventDefault();
-				last.focus();
-			} else if (!event.shiftKey && document.activeElement === last) {
-				event.preventDefault();
-				first.focus();
 			}
 		});
-
-		const syncDrawerToViewport = () => {
-			if (desktopLayout.matches && drawer.classList.contains("is-open")) {
-				setDrawerOpen(false);
-			}
-		};
-		desktopLayout.addEventListener("change", syncDrawerToViewport);
+		desktopLayout.addEventListener("change", () => {
+			if (desktopLayout.matches) setDrawerOpen(false);
+		});
 	}
 
 	const hoodDrawers = document.querySelectorAll(".hood-drawer");

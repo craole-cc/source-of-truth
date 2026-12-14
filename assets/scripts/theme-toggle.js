@@ -23,6 +23,14 @@
 			? root.dataset.theme
 			: null;
 
+	const systemTheme = () =>
+		window.matchMedia("(prefers-color-scheme: dark)").matches
+			? "dark"
+			: "light";
+
+	// Effective theme: an explicit data-theme choice, else the system preference.
+	const effectiveTheme = () => currentTheme() ?? systemTheme();
+
 	const setRootTheme = (theme) => {
 		if (theme === "dark" || theme === "light") root.dataset.theme = theme;
 		else root.removeAttribute("data-theme");
@@ -42,31 +50,31 @@
 			});
 	};
 
-	const syncToggleButton = (theme) => {
-		const button = document.getElementById("themeToggleBtn");
-		if (!button) return;
-		const label =
-			theme === "dark" ? button.dataset.labelLight : button.dataset.labelDark;
-		if (!label) return;
-		button.setAttribute("aria-label", label);
-		button.setAttribute("title", label);
+	const syncToggleButtons = (theme) => {
+		document.querySelectorAll(".theme-toggle").forEach((button) => {
+			const label =
+				theme === "dark" ? button.dataset.labelLight : button.dataset.labelDark;
+			if (!label) return;
+			button.setAttribute("aria-label", label);
+			button.setAttribute("title", label);
+		});
 	};
 
 	const syncDocument = () => {
-		const theme = currentTheme();
-		syncBrandLogos(theme);
-		syncToggleButton(theme);
+		// Brand logos follow the system unless the user pinned a choice.
+		syncBrandLogos(effectiveTheme());
+		syncToggleButtons(effectiveTheme());
 	};
 
 	document.addEventListener("DOMContentLoaded", () => {
 		syncDocument();
-		const button = document.getElementById("themeToggleBtn");
-		if (!button) return;
-		button.addEventListener("click", () => {
-			const next = currentTheme() === "dark" ? "light" : "dark";
-			setRootTheme(next);
-			writeStoredTheme(next);
-			syncDocument();
+		document.querySelectorAll(".theme-toggle").forEach((button) => {
+			button.addEventListener("click", () => {
+				const next = effectiveTheme() === "dark" ? "light" : "dark";
+				setRootTheme(next);
+				writeStoredTheme(next);
+				syncDocument();
+			});
 		});
 	});
 })();

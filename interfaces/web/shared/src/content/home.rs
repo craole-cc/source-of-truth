@@ -34,35 +34,31 @@ pub mod home {
   pub const TOPBAR_GITHUB_LABEL: &str = "GitHub";
   pub const TOPBAR_ACCOUNT_LABEL: &str = "Account or sign in";
   pub const FOOTER_NAV_LABEL: &str = "Footer links";
-  pub const HERO_DESK_LABEL: &str = "Illustration of one synthetic note reaching an editor, a local agent, and a chat";
-  pub const HERO_DESK_CAPTION: &str = "A note written once, read by three tools";
-
-  pub const HERO_EYEBROW: &str = "A SMALL NOTE. A SHARED MEMORY.";
   pub const HERO_TAGLINE: &str = "Say it once.";
-  pub const HERO_COPY: &str = "Keep shared context in plain files you own. Clients connected through the owner broker can search and read committed entries, including private ones.";
-  pub const HERO_SUBHEAD: &str = "Read today by Codex, Pi, and Hermes. VS Code Copilot Agent chat tested in isolation; broader connector acceptance and Cursor re-verification remain open.";
-  pub const HERO_FOOTNOTE: &str = "Markdown is canonical · Git records committed history";
-  pub const HERO_PRIMARY_LINK: &str = "#rooms";
-  pub const HERO_PRIMARY_ACTION: &str = "See how it works";
-  pub const HERO_DOCS_ACTION: &str = "Developer docs →";
-  pub const HERO_PDF_ACTION: &str = "Download PDF ↓";
+  pub const HERO_COPY: &str = "Every tool and teammate remembers it. Privately, in plain files you own.";
+  pub const HERO_PRIMARY_LINK: &str = "#status";
+  pub const HERO_PRIMARY_ACTION: &str = "Try it on your machine";
+  pub const HERO_SECONDARY_LINK: &str = "#old-way";
+  pub const HERO_SECONDARY_ACTION: &str = "See how it works";
+  pub const HERO_TOOLS: &str = "Works with Codex, Pi, Hermes, VS Code and more.";
   pub const HERO_CLOSING_ACTION: &str = "Try it on your machine";
   pub const HERO_DOCS_LABEL: &str = "Docs";
   pub const HERO_PDF_LABEL: &str = "Presentation PDF";
-  pub const HERO_CHAT_LABEL: &str = "CHAT · SYNTHETIC EXAMPLE";
   pub const HERO_CHAT_NOTE: &str = "I never told it this.";
-  pub const HERO_EDITOR_LABEL: &str = "EDITOR · SYNTHETIC";
-  pub const HERO_AGENT_LABEL: &str = "LOCAL AGENT · SYNTHETIC";
-  pub const HERO_CARD_LABEL: &str = "TEAM";
-  pub const HERO_TEAM_NOTE: &str = "A note written once.";
+  pub const HERO_CARD_LABEL: &str = "Team";
   pub const HERO_EXAMPLE: &str = "We ship on Tuesdays. Postgres, not Mongo.";
+  pub const HERO_EDITOR_LABEL: &str = "Editor";
+  pub const HERO_EDITOR_META: &str = "release.ts";
   pub const HERO_EDITOR_COMMENT: &str = "// We ship on Tuesdays. Postgres, not Mongo.";
-  pub const HERO_AGENT_ECHO: &str = "> We ship on Tuesdays. Postgres, not Mongo.";
-  pub const HERO_SUBDRAWERS: [(&str, &str); 3] = [
-    (HERO_EDITOR_LABEL, HERO_EDITOR_COMMENT),
-    (HERO_AGENT_LABEL, HERO_AGENT_ECHO),
-    (HERO_CHAT_LABEL, HERO_CHAT_NOTE),
-  ];
+  pub const HERO_EDITOR_CODE: &str = "export const releaseDay = \"Tuesday\";";
+  pub const HERO_AGENT_LABEL: &str = "Local Agent";
+  pub const HERO_AGENT_ECHO: &str = "We ship on Tuesdays. Postgres, not Mongo.";
+  pub const HERO_CHAT_LABEL: &str = "Chat";
+  pub const HERO_CHAT_META: &str = "New session";
+  pub const HERO_CHAT_USER: &str = "Ready to cut the release?";
+  pub const HERO_CHAT_REPLY: &str =
+    "Picked up where we left off: Tuesday releases, Postgres. Want me to draft the migration?";
+  pub const HERO_DESK_LABEL: &str = "Crafted desk showing Editor and Local Agent strips, a large Chat window that already knows the decision, and a handwritten Team index card at the lower left";
 
   pub const SECTION_OLD_WAY_COPY: &str = "Every new chat starts from zero, so people repeat the same context.";
   pub const SECTION_ROOMS_COPY: &str = "Visibility labels are meaningful, but Git repository access can read every folder. Public Notes serves public entries only; it does not redact a shared vault by viewer.";
@@ -337,7 +333,6 @@ pub mod home {
 
   pub const HOOD_LABEL: &str = "Under the hood";
   pub const HOOD_DOCS_LINK: &str = "Read more in the docs →";
-  pub const HERO_DESK_NOTE: &str = "Plain files you own. Reviewable history.";
 
   // Section eyebrows
   pub const SECTION_OLD_WAY_EYEBROW: &str = "THE OLD WAY";
