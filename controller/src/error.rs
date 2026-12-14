@@ -821,6 +821,42 @@ pub mod definitions {
     #[error("skill bundle could not be materialized: {0}")]
     #[diagnostic(code(controller::skill_materialization), help("Inspect the skill bundle and retry."))]
     SkillMaterialization(String),
+    #[error("could not read existing skill registration file at {}", path.display())]
+    #[diagnostic(
+      code(controller::skill_registration_read),
+      help("Check the skill registration file and retry.")
+    )]
+    SkillRegistrationRead {
+      path: PathBuf,
+      #[source]
+      source: IOError,
+    },
+    #[error("existing skill registration file at {} is invalid JSON", path.display())]
+    #[diagnostic(
+      code(controller::skill_registration_invalid),
+      help("Repair the skill registration file and retry.")
+    )]
+    SkillRegistrationInvalid {
+      path: PathBuf,
+      #[source]
+      source: JsonError,
+    },
+    #[error("could not remove stale skill bundle at {} for refresh", path.display())]
+    #[diagnostic(
+      code(controller::skill_bundle_remove),
+      help("Remove the stale skill bundle manually and retry.")
+    )]
+    SkillBundleRemove {
+      path: PathBuf,
+      #[source]
+      source: IOError,
+    },
+    #[error("could not determine current snapshot commit")]
+    #[diagnostic(
+      code(controller::skill_snapshot_commit_missing),
+      help("Check the vault snapshot and retry.")
+    )]
+    SkillSnapshotCommitMissing,
     #[error("vault setup target already exists and is not empty: {}", .0.display())]
     #[diagnostic(
       code(controller::vault_setup_target_exists),
@@ -922,7 +958,9 @@ pub mod definitions {
       help("Open the existing vault or choose a missing vault to set up.")
     )]
     VaultSetupNotMissing,
-    #[error("a vault was already created at {path}; retry with the same name and path to finish saving its configuration")]
+    #[error(
+      "a vault was already created at {path}; retry with the same name and path to finish saving its configuration"
+    )]
     #[diagnostic(
       code(controller::vault_setup_pending_mismatch),
       help("Retry with the same name and path to finish saving the configuration.")
@@ -939,7 +977,9 @@ pub mod definitions {
       #[diagnostic_source]
       source: Box<dyn Diagnostic + Send + Sync>,
     },
-    #[error("vault was created at {path} but its configuration could not be saved: {source}. Retry with the same name and path after fixing the error.")]
+    #[error(
+      "vault was created at {path} but its configuration could not be saved: {source}. Retry with the same name and path after fixing the error."
+    )]
     #[diagnostic(
       code(controller::vault_setup_config_save_failed),
       help("Fix the configuration error and retry with the same name and path.")
@@ -951,7 +991,9 @@ pub mod definitions {
       #[diagnostic_source]
       source: Box<dyn Diagnostic + Send + Sync>,
     },
-    #[error("starter entries were installed ({added} added, {existing} existing paths kept), but refresh failed: {detail}")]
+    #[error(
+      "starter entries were installed ({added} added, {existing} existing paths kept), but refresh failed: {detail}"
+    )]
     #[diagnostic(
       code(controller::vault_seed_refresh_failed),
       help("Refresh the vault to see the installed starter entries.")

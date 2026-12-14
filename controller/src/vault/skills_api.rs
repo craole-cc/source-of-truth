@@ -19,7 +19,10 @@ pub async fn materialize_skill_bundle(launcher: &Path, name: &str, destination: 
   let destination = destination.to_path_buf();
   spawn_blocking(move || skills::materialize_public_skill_bundle(&launcher, &name, &destination))
     .await
-    .map_err(|error| Error::SkillMaterialization(err_ctx("materialization worker failed", error)))?
+    .map_err(|source| Error::TaskFailed {
+      task: "skill materialization",
+      source,
+    })?
     .map_err(Error::SkillMaterialization)
 }
 
@@ -44,13 +47,16 @@ pub async fn materialize_skill_bundle_with_refresh(
   spawn_blocking(move || {
     if refresh {
       if let Err(error) = refresh_skill_bundle(&launcher, &name, &destination) {
-        return Err(error);
+        return Err(error.to_string());
       }
     }
     skills::materialize_public_skill_bundle(&launcher, &name, &destination)
   })
   .await
-  .map_err(|error| Error::SkillMaterialization(err_ctx("materialization worker failed", error)))?
+  .map_err(|source| Error::TaskFailed {
+    task: "skill materialization",
+    source,
+  })?
   .map_err(Error::SkillMaterialization)
 }
 
@@ -87,7 +93,10 @@ pub async fn materialize_owner_skill_bundle(
     skills::materialize_owner_skill_bundle(&launcher, visibility, &name, &destination)
   })
   .await
-  .map_err(|error| Error::SkillMaterialization(err_ctx("materialization worker failed", error)))?
+  .map_err(|source| Error::TaskFailed {
+    task: "skill materialization",
+    source,
+  })?
   .map_err(Error::SkillMaterialization)
 }
 
@@ -117,37 +126,43 @@ pub async fn materialize_owner_skill_bundle_with_refresh(
     };
     if refresh {
       if let Err(error) = refresh_skill_bundle(&launcher, &name, &destination) {
-        return Err(error);
+        return Err(error.to_string());
       }
     }
     skills::materialize_owner_skill_bundle(&launcher, visibility, &name, &destination)
   })
   .await
-  .map_err(|error| Error::SkillMaterialization(err_ctx("materialization worker failed", error)))?
+  .map_err(|source| Error::TaskFailed {
+    task: "skill materialization",
+    source,
+  })?
   .map_err(Error::SkillMaterialization)
 }
 
 /// Reads the existing registration file and re-materializes if the snapshot commit has changed.
-fn refresh_skill_bundle(launcher: &Path, _name: &str, destination: &Path) -> StdResult<(), String> {
+fn refresh_skill_bundle(launcher: &Path, _name: &str, destination: &Path) -> Result<()> {
   let registration_path = destination.join(SKILL_REGISTRATION_FILE);
   let stored_commit = if registration_path.exists() {
-    let contents = fs::read_to_string(&registration_path)
-      .map_err(|error| err_ctx("could not read existing skill registration file", error))?;
-    let record: Value = serde_json::from_str(&contents)
-      .map_err(|error| err_ctx("existing skill registration file is invalid JSON", error))?;
+    let contents = fs::read_to_string(&registration_path).map_err(|source| Error::SkillRegistrationRead {
+      path: registration_path.clone(),
+      source,
+    })?;
+    let record: Value = serde_json::from_str(&contents).map_err(|source| Error::SkillRegistrationInvalid {
+      path: registration_path.clone(),
+      source,
+    })?;
     record.get("snapshot_commit").and_then(Value::as_str).map(str::to_owned)
   } else {
     None
   };
 
-  let current_commit =
-    current_snapshot_commit(launcher).ok_or_else(|| "could not determine current snapshot commit".to_owned())?;
+  let current_commit = current_snapshot_commit(launcher).ok_or(Error::SkillSnapshotCommitMissing)?;
 
-  if stored_commit.as_deref() != Some(&current_commit) {
-    if destination.exists() {
-      fs::remove_dir_all(destination)
-        .map_err(|error| err_ctx("could not remove stale skill bundle for refresh", error))?;
-    }
+  if stored_commit.as_deref() != Some(&current_commit) && destination.exists() {
+    fs::remove_dir_all(destination).map_err(|source| Error::SkillBundleRemove {
+      path: destination.to_path_buf(),
+      source,
+    })?;
   }
   Ok(())
 }
