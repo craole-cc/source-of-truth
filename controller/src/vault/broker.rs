@@ -1534,7 +1534,7 @@ fn start_openbot_listener(
   session: Arc<Mutex<SessionSlot>>,
   launcher: PathBuf,
   resources: (Option<PathBuf>, Option<PathBuf>, Option<PathBuf>),
-  account_uid: fn() -> StdResult<u32, String>,
+  account_uid: fn() -> Result<u32>,
 ) -> StdResult<OpenBotListener, String> {
   let (selector, skills_selector, project_map) = resources;
   let owner_dir = owner_socket

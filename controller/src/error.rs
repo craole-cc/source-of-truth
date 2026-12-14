@@ -225,6 +225,71 @@ pub mod definitions {
       help("Inspect Connect an app for the current status before retrying.")
     )]
     OpenbotUnconfirmed,
+    #[error("could not look up the OpenBot account")]
+    #[diagnostic(
+      code(controller::openbot_account_lookup),
+      help("Check that the OpenBot system account exists.")
+    )]
+    OpenbotAccountLookup {
+      #[source]
+      source: IOError,
+    },
+    #[error("the OpenBot system account is unavailable")]
+    #[diagnostic(
+      code(controller::openbot_account_unavailable),
+      help("Create the OpenBot system account and retry.")
+    )]
+    OpenbotAccountUnavailable,
+    #[error("OpenBot account lookup returned invalid text")]
+    #[diagnostic(
+      code(controller::openbot_account_text),
+      help("Check the id command output and retry.")
+    )]
+    OpenbotAccountText {
+      #[source]
+      source: Utf8Error,
+    },
+    #[error("OpenBot account lookup returned an invalid UID")]
+    #[diagnostic(
+      code(controller::openbot_account_uid),
+      help("Check the OpenBot account's UID and retry.")
+    )]
+    OpenbotAccountUid {
+      #[source]
+      source: ParseIntError,
+    },
+    #[error("the OpenBot account must not be the root account")]
+    #[diagnostic(
+      code(controller::openbot_account_root),
+      help("Use a non-root OpenBot system account.")
+    )]
+    OpenbotAccountRoot,
+    #[error("could not create an OpenBot grant nonce")]
+    #[diagnostic(
+      code(controller::openbot_grant_nonce),
+      help("Check the system random source and retry.")
+    )]
+    OpenbotGrantNonce {
+      #[source]
+      source: RandomError,
+    },
+    #[error("{operation} at {}", path.display())]
+    #[diagnostic(
+      code(controller::openbot_grant_io),
+      help("Check the application state directory and its permissions.")
+    )]
+    OpenbotGrantIo {
+      operation: &'static str,
+      path: PathBuf,
+      #[source]
+      source: IOError,
+    },
+    #[error("refusing to remove an unsafe OpenBot grant")]
+    #[diagnostic(
+      code(controller::openbot_grant_unsafe),
+      help("Inspect the grant file and remove it manually only if it is safe.")
+    )]
+    OpenbotGrantUnsafe,
     #[error("{context}")]
     #[diagnostic(
       code(controller::io),
@@ -587,6 +652,15 @@ pub mod definitions {
 
     pub(crate) fn io(context: &'static str, source: IOError) -> Self {
       Self::Io { context, source }
+    }
+
+    /// Renders the owner-facing message for the web trait, whose methods still
+    /// return `String` errors.
+    ///
+    /// This is the single conversion point at that boundary; controller code
+    /// keeps the typed error and its source chain.
+    pub(crate) fn web_message(&self) -> String {
+      self.to_string()
     }
 
     /// Temporary bridge for `?` on a raw `IOError` in modules not yet migrated.

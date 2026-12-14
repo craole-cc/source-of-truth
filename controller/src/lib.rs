@@ -299,6 +299,7 @@ pub mod __internal {
           TcpListener as StdListener,
           TcpStream,
         },
+        num::ParseIntError,
         path::{
           Component,
           Path,

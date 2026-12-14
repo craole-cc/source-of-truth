@@ -812,9 +812,9 @@ impl VaultSearch for VaultService {
             let launcher = launcher
               .as_deref()
               .ok_or("The OpenBot vault listener is unavailable.")?;
-            let uid = super::openbot_grant::account_uid()?;
+            let uid = super::openbot_grant::account_uid().map_err(|error| error.web_message())?;
             if super::openbot_grant::granted_uid(&state_dir) != Some(uid) {
-              super::openbot_grant::grant(&state_dir, uid)?;
+              super::openbot_grant::grant(&state_dir, uid).map_err(|error| error.web_message())?;
             }
             if std::env::var_os("SOT_OPENBOT_TEAM_ADDRESS").is_some() {
               super::openbot_management::change(launcher, true)
@@ -824,7 +824,7 @@ impl VaultSearch for VaultService {
               Ok("OpenBot account access granted. Configure and verify the connection in OpenBot.".into())
             }
           } else {
-            super::openbot_grant::revoke(&state_dir)?;
+            super::openbot_grant::revoke(&state_dir).map_err(|error| error.web_message())?;
             if std::env::var_os("SOT_OPENBOT_TEAM_ADDRESS").is_some() {
               let launcher = launcher
                 .as_deref()

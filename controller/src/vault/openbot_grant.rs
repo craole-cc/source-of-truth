@@ -10,21 +10,21 @@ pub(super) fn grant_file_present(state_dir: &Path) -> bool {
   fs::symlink_metadata(state_dir.join(GRANT_FILE)).is_ok()
 }
 
-pub(super) fn account_uid() -> StdResult<u32, String> {
+pub(super) fn account_uid() -> Result<u32> {
   let result = Command::new("id")
     .args(["-u", "openbot"])
     .output()
-    .map_err(|error| err_ctx("could not look up the OpenBot account", error))?;
+    .map_err(|source| Error::OpenbotAccountLookup { source })?;
   if !result.status.success() {
-    return Err("The OpenBot system account is unavailable.".into());
+    return Err(Error::OpenbotAccountUnavailable);
   }
   let uid = from_utf8(&result.stdout)
-    .map_err(|error| err_ctx("OpenBot account lookup returned invalid text", error))?
+    .map_err(|source| Error::OpenbotAccountText { source })?
     .trim()
     .parse::<u32>()
-    .map_err(|error| err_ctx("OpenBot account lookup returned an invalid UID", error))?;
+    .map_err(|source| Error::OpenbotAccountUid { source })?;
   if uid == 0 {
-    return Err("The OpenBot account must not be the root account.".into());
+    return Err(Error::OpenbotAccountRoot);
   }
   Ok(uid)
 }
@@ -47,9 +47,9 @@ pub(super) fn granted_uid(state_dir: &Path) -> Option<u32> {
 }
 
 /// Create a grant without replacing an existing file.
-pub(super) fn grant(state_dir: &Path, uid: u32) -> StdResult<(), String> {
+pub(super) fn grant(state_dir: &Path, uid: u32) -> Result<()> {
   let mut nonce = [0_u8; 16];
-  getrandom(&mut nonce).map_err(|error| err_ctx("could not create grant nonce", error))?;
+  getrandom(&mut nonce).map_err(|source| Error::OpenbotGrantNonce { source })?;
   let mut suffix = String::new();
   for byte in nonce {
     write!(&mut suffix, "{byte:02x}").expect("writing to a string cannot fail");
@@ -61,13 +61,24 @@ pub(super) fn grant(state_dir: &Path, uid: u32) -> StdResult<(), String> {
     .mode(0o600)
     .custom_flags(OFlags::NOFOLLOW.bits().cast_signed())
     .open(&temporary)
-    .map_err(|error| err_ctx("could not create OpenBot grant", error))?;
+    .map_err(|source| Error::OpenbotGrantIo {
+      operation: "could not create the OpenBot grant",
+      path: temporary.clone(),
+      source,
+    })?;
   let result = file
     .write_all(format!("{uid}\n").as_bytes())
-    .map_err(|error| err_ctx("could not write OpenBot grant", error))
+    .map_err(|source| Error::OpenbotGrantIo {
+      operation: "could not write the OpenBot grant",
+      path: temporary.clone(),
+      source,
+    })
     .and_then(|()| {
-      fs::hard_link(&temporary, state_dir.join(GRANT_FILE))
-        .map_err(|error| err_ctx("could not publish OpenBot grant", error))
+      fs::hard_link(&temporary, state_dir.join(GRANT_FILE)).map_err(|source| Error::OpenbotGrantIo {
+        operation: "could not publish the OpenBot grant",
+        path: state_dir.join(GRANT_FILE),
+        source,
+      })
     });
   drop(file);
   let _ = fs::remove_file(temporary);
@@ -75,17 +86,27 @@ pub(super) fn grant(state_dir: &Path, uid: u32) -> StdResult<(), String> {
 }
 
 /// Remove an existing regular grant, leaving unexpected files untouched.
-pub(super) fn revoke(state_dir: &Path) -> StdResult<(), String> {
+pub(super) fn revoke(state_dir: &Path) -> Result<()> {
   let path = state_dir.join(GRANT_FILE);
   match fs::symlink_metadata(&path) {
     Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
-    Err(error) => return Err(err_ctx("could not inspect OpenBot grant", error)),
+    Err(source) => {
+      return Err(Error::OpenbotGrantIo {
+        operation: "could not inspect the OpenBot grant",
+        path,
+        source,
+      });
+    }
     Ok(metadata) if !metadata.is_file() || metadata.uid() != geteuid().as_raw() => {
-      return Err("refusing to remove an unsafe OpenBot grant".into());
+      return Err(Error::OpenbotGrantUnsafe);
     }
     Ok(_) => {}
   }
-  fs::remove_file(path).map_err(|error| err_ctx("could not revoke OpenBot grant", error))
+  fs::remove_file(&path).map_err(|source| Error::OpenbotGrantIo {
+    operation: "could not revoke the OpenBot grant",
+    path,
+    source,
+  })
 }
 
 #[cfg(test)]
@@ -99,7 +120,11 @@ mod tests {
     assert_eq!(granted_uid(&path), None);
     grant(&path, 1234).expect("grant access");
     assert_eq!(granted_uid(&path), Some(1234));
-    assert!(grant(&path, 1235).is_err());
+    let error = grant(&path, 1235).expect_err("second grant must fail");
+    assert_eq!(
+      error.code().map(|code| code.to_string()).as_deref(),
+      Some("controller::openbot_grant_io")
+    );
     assert_eq!(granted_uid(&path), Some(1234));
     revoke(&path).expect("revoke access");
     assert_eq!(granted_uid(&path), None);
