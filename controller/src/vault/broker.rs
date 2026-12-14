@@ -202,7 +202,7 @@ impl BrokerAccess {
     }
     await_public_deadline(deadline, "candidate archive revalidation", archive.revalidate())
       .await?
-      .map_err(|error| err_ctx("candidate public generation could not be revalidated", error))?;
+      .map_err(|error| format!("candidate public generation could not be revalidated: {error}"))?;
     let candidate = snapshot
       .explicit_snapshot
       .as_ref()
@@ -273,7 +273,7 @@ impl BrokerAccess {
     let mut slot = self
       .session
       .lock()
-      .map_err(|error| err_ctx("Public MCP session lock poisoned", error))?;
+      .map_err(|error| format!("Public MCP session lock poisoned: {error}"))?;
     if Instant::now() >= deadline {
       return Err("public broker deadline elapsed before replacement binding".into());
     }
@@ -351,7 +351,7 @@ impl BrokerAccess {
       active.archive.revalidate(),
     )
     .await?
-    .map_err(|error| err_ctx("verified public generation became stale before MCP installation", error))?;
+    .map_err(|error| format!("verified public generation became stale before MCP installation: {error}"))?;
     let snapshot = active
       .snapshot
       .explicit_snapshot
@@ -363,12 +363,7 @@ impl BrokerAccess {
       active.archive.manifest_sha256(),
     )
     .await?
-    .map_err(|error| {
-      err_ctx(
-        "verified public manifest could not be revalidated before MCP installation",
-        error,
-      )
-    })?;
+    .map_err(|error| format!("verified public manifest could not be revalidated before MCP installation: {error}"))?;
     if config.commit() != snapshot.commit
       || config.commit() != active.archive.commit()
       || config.manifest_sha256() != manifest_sha256
@@ -387,7 +382,7 @@ impl BrokerAccess {
     {
       let mut slot = slot
         .try_lock()
-        .map_err(|error| err_ctx("Public MCP session slot is busy or poisoned", error))?;
+        .map_err(|error| format!("Public MCP session slot is busy or poisoned: {error}"))?;
       if slot.commit != commit || slot.epoch != epoch {
         return Err("public MCP slot is stale for the prepared generation".into());
       }
@@ -433,7 +428,7 @@ impl BrokerAccess {
         let result = PublicMcpSession::start(inputs, deadline);
         let mut slot = slot
           .lock()
-          .map_err(|error| err_ctx("Public MCP session slot lock poisoned", error))?;
+          .map_err(|error| format!("Public MCP session slot lock poisoned: {error}"))?;
         let generation_matches = slot.commit == commit && slot.epoch == epoch;
         match result {
           Ok(client) => {
@@ -461,7 +456,7 @@ impl BrokerAccess {
     });
     let result = result_receiver
       .await
-      .map_err(|error| err_ctx("public MCP startup worker failed before reporting its outcome", error))?;
+      .map_err(|error| format!("public MCP startup worker failed before reporting its outcome: {error}"))?;
     let _ = ownership_sender.send(());
     result
   }
@@ -593,7 +588,7 @@ async fn wait_and_retire_public_session(
   let cleanup = tokio::task::spawn_blocking(move || {
     let mut active = slot
       .lock()
-      .map_err(|error| err_ctx("Public MCP session slot lock poisoned", error))?;
+      .map_err(|error| format!("Public MCP session slot lock poisoned: {error}"))?;
     let result = match active.client.as_mut() {
       Some(PublicSessionProcess::Ready(client)) => client.stop_before(deadline),
       Some(PublicSessionProcess::Failed(error)) => error.stop_before(deadline),
@@ -606,7 +601,7 @@ async fn wait_and_retire_public_session(
   });
   match tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), cleanup).await {
     Ok(Ok(result)) => result,
-    Ok(Err(error)) => Err(err_ctx("public MCP cleanup worker failed", error)),
+    Ok(Err(error)) => Err(format!("public MCP cleanup worker failed: {error}")),
     Err(_) => Err("public MCP cleanup deadline elapsed".into()),
   }
 }
@@ -759,8 +754,8 @@ impl SnapshotContext {
       .launcher_pointer
       .as_deref()
       .ok_or_else(|| "The active read-only vault pointer is invalid.".to_owned())?;
-    let launcher =
-      read_to_string(pointer).map_err(|error| err_ctx("Vault Search is still preparing its read-only index", error))?;
+    let launcher = read_to_string(pointer)
+      .map_err(|error| format!("Vault Search is still preparing its read-only index: {error}"))?;
     let launcher = PathBuf::from(launcher);
     if !launcher.is_absolute() {
       return Err("The active read-only vault launcher path is invalid.".into());
@@ -772,12 +767,13 @@ impl SnapshotContext {
 impl ResolvedSnapshot {
   fn from_pointer(pointer: &Path, source_error: &str) -> StdResult<Self, String> {
     let pointer_metadata = fs::symlink_metadata(pointer)
-      .map_err(|error| err_ctx("Vault Search is still preparing its read-only index", error))?;
+      .map_err(|error| format!("Vault Search is still preparing its read-only index: {error}"))?;
     if pointer_metadata.file_type().is_symlink() || !pointer_metadata.is_file() {
       return Err("The active read-only vault pointer is invalid.".into());
     }
     let launcher = PathBuf::from(
-      read_to_string(pointer).map_err(|error| err_ctx("Vault Search is still preparing its read-only index", error))?,
+      read_to_string(pointer)
+        .map_err(|error| format!("Vault Search is still preparing its read-only index: {error}"))?,
     );
     let state_dir = pointer
       .parent()
@@ -961,7 +957,7 @@ async fn verify_public_broker_archive(
     super::public_generation::VerifiedPublicArchive::verify(spec, runtime),
   )
   .await?
-  .map_err(|error| err_ctx("verify explicit public archive", error))?;
+  .map_err(|error| format!("verify explicit public archive: {error}"))?;
   let generation_dir = archive
     .source_root()
     .parent()
@@ -1035,7 +1031,7 @@ impl PublicMcpBroker {
       generation
         .session
         .lock()
-        .map_err(|error| err_ctx("public session slot lock poisoned", error))?
+        .map_err(|error| format!("public session slot lock poisoned: {error}"))?
         .state_lock = Some(Arc::clone(&state_lock));
     }
     match await_public_deadline(
@@ -1134,14 +1130,14 @@ impl PublicMcpBroker {
       return Err("public replacement requires the existing broker state directory".into());
     }
     let mut state = fs::read_dir(&config.serving.state_root)
-      .map_err(|error| err_ctx("inspect fresh public Basic Memory state", error))?;
+      .map_err(|error| format!("inspect fresh public Basic Memory state: {error}"))?;
     if state.next().is_some() {
       return Err("public replacement requires an empty Basic Memory state directory".into());
     }
     match fs::symlink_metadata(&config.serving.config_path) {
       Ok(_) => return Err("public replacement requires an unused runtime config path".into()),
       Err(error) if error.kind() == ErrorKind::NotFound => (),
-      Err(error) => return Err(err_ctx("inspect fresh public runtime config path", error)),
+      Err(error) => return Err(format!("inspect fresh public runtime config path: {error}")),
     }
     let deadline = config.deadline;
     let (archive, snapshot) = verify_public_broker_archive(config.archive, config.verifier, deadline).await?;
@@ -1185,7 +1181,7 @@ impl PublicMcpBroker {
     if !self.task_complete {
       self.task_error = match (&mut self.task).await {
         Ok(result) => result.err(),
-        Err(error) => Some(err_ctx("public broker task failed", error)),
+        Err(error) => Some(format!("public broker task failed: {error}")),
       };
       self.task_complete = true;
     }
@@ -1209,7 +1205,7 @@ impl PublicMcpBroker {
         self.task_error = match tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), &mut self.task).await
         {
           Ok(Ok(result)) => result.err(),
-          Ok(Err(error)) => Some(err_ctx("public broker task failed", error)),
+          Ok(Err(error)) => Some(format!("public broker task failed: {error}")),
           Err(_) => return Err("public broker did not stop before shutdown deadline".into()),
         };
         self.task_complete = true;
@@ -1227,11 +1223,11 @@ impl PublicMcpBroker {
       wait_and_retire_public_session(slot, deadline).await?;
       match fs::symlink_metadata(&self.socket) {
         Ok(metadata) if metadata.file_type().is_socket() => {
-          fs::remove_file(&self.socket).map_err(|error| err_ctx("remove public MCP socket", error))?;
+          fs::remove_file(&self.socket).map_err(|error| format!("remove public MCP socket: {error}"))?;
         }
         Ok(_) => return Err("public MCP socket path was replaced by a non-socket".into()),
         Err(error) if error.kind() == ErrorKind::NotFound => (),
-        Err(error) => return Err(err_ctx("inspect public MCP socket before removal", error)),
+        Err(error) => return Err(format!("inspect public MCP socket before removal: {error}")),
       }
       self.stopped = true;
       if let Some(error) = self.task_error.as_ref() {
@@ -1305,7 +1301,7 @@ fn canonicalize_with_missing_tail(path: &Path) -> StdResult<PathBuf, String> {
       Ok(_) => {
         let mut resolved = cursor
           .canonicalize()
-          .map_err(|error| err_ctx("resolve operator path for public broker separation", error))?;
+          .map_err(|error| format!("resolve operator path for public broker separation: {error}"))?;
         if !tail.is_empty() && !fs::metadata(&resolved).is_ok_and(|resolved_metadata| resolved_metadata.is_dir()) {
           return Err("public broker state path has a non-directory parent".into());
         }
@@ -1323,7 +1319,7 @@ fn canonicalize_with_missing_tail(path: &Path) -> StdResult<PathBuf, String> {
           return Err("operator path has no existing ancestor".into());
         }
       }
-      Err(error) => return Err(err_ctx("inspect operator path for public broker separation", error)),
+      Err(error) => return Err(format!("inspect operator path for public broker separation: {error}")),
     }
   }
 }
@@ -1332,14 +1328,14 @@ fn acquire_public_broker_lock(state_dir: &Path) -> StdResult<Arc<File>, String> 
   if !state_dir.is_absolute() {
     return Err("public broker state directory must be absolute".into());
   }
-  fs::create_dir_all(state_dir).map_err(|error| err_ctx("create public broker state directory", error))?;
+  fs::create_dir_all(state_dir).map_err(|error| format!("create public broker state directory: {error}"))?;
   let metadata =
-    fs::symlink_metadata(state_dir).map_err(|error| err_ctx("inspect public broker state directory", error))?;
+    fs::symlink_metadata(state_dir).map_err(|error| format!("inspect public broker state directory: {error}"))?;
   if metadata.file_type().is_symlink() || !metadata.is_dir() || metadata.uid() != geteuid().as_raw() {
     return Err("public broker state directory must be an owner-controlled real directory".into());
   }
   fs::set_permissions(state_dir, Permissions::from_mode(0o700))
-    .map_err(|error| err_ctx("secure public broker state directory", error))?;
+    .map_err(|error| format!("secure public broker state directory: {error}"))?;
   let lock_path = state_dir.join("public-broker.lock");
   let lock = OpenOptions::new()
     .read(true)
@@ -1349,16 +1345,16 @@ fn acquire_public_broker_lock(state_dir: &Path) -> StdResult<Arc<File>, String> 
     .mode(0o600)
     .custom_flags(OFlags::NOFOLLOW.bits().cast_signed())
     .open(&lock_path)
-    .map_err(|error| err_ctx("open public broker lock", error))?;
+    .map_err(|error| format!("open public broker lock: {error}"))?;
   let lock_metadata = lock
     .metadata()
-    .map_err(|error| err_ctx("inspect public broker lock", error))?;
+    .map_err(|error| format!("inspect public broker lock: {error}"))?;
   if !lock_metadata.is_file() || lock_metadata.uid() != geteuid().as_raw() {
     return Err("public broker lock must be a caller-owned regular file".into());
   }
   lock
     .try_lock()
-    .map_err(|error| err_ctx("public broker state is already in use", error))?;
+    .map_err(|error| format!("public broker state is already in use: {error}"))?;
   Ok(Arc::new(lock))
 }
 
@@ -1369,14 +1365,14 @@ fn prepare_public_listener(
 ) -> StdResult<PreparedPublicListener, String> {
   let socket = public_socket_path(state_dir)?;
   remove_stale_socket(&socket)?;
-  let listener = UnixListener::bind(&socket).map_err(|error| err_ctx("bind public MCP socket", error))?;
+  let listener = UnixListener::bind(&socket).map_err(|error| format!("bind public MCP socket: {error}"))?;
   set_permissions(&socket, Permissions::from_mode(0o600))
-    .map_err(|error| err_ctx("secure public MCP socket", error))?;
+    .map_err(|error| format!("secure public MCP socket: {error}"))?;
   let client = state_dir.join("public-mcp-client");
   write_client(&client, &socket)?;
   let root = resource_root
     .canonicalize()
-    .map_err(|error| err_ctx("resolve public resource root", error))?;
+    .map_err(|error| format!("resolve public resource root: {error}"))?;
   let selector = trusted_resource(&root, "build/select-rules.py");
   let skills_selector = trusted_resource(&root, "build/select-skills.py");
   let project_map = trusted_resource(&root, "build/rule-projects.json");
@@ -1404,16 +1400,17 @@ impl Broker {
   ) -> StdResult<(Self, PathBuf), String> {
     let root = root
       .canonicalize()
-      .map_err(|error| err_ctx("could not resolve selector resource root", error))?;
+      .map_err(|error| format!("could not resolve selector resource root: {error}"))?;
     let selector = trusted_resource(&root, "build/select-rules.py");
     let skills_selector = trusted_resource(&root, "build/select-skills.py");
     let project_map = trusted_resource(&root, "build/rule-projects.json");
     let socket = socket_path(state_dir)?;
     let client = state_dir.join("mcp-client");
     remove_stale_socket(&socket)?;
-    let listener = UnixListener::bind(&socket).map_err(|error| err_ctx("could not create MCP broker socket", error))?;
+    let listener =
+      UnixListener::bind(&socket).map_err(|error| format!("could not create MCP broker socket: {error}"))?;
     set_permissions(&socket, Permissions::from_mode(0o600))
-      .map_err(|error| err_ctx("could not secure MCP broker socket", error))?;
+      .map_err(|error| format!("could not secure MCP broker socket: {error}"))?;
     write_client(&client, &socket)?;
     let launcher_pointer = state_dir.join("current-launcher");
     #[cfg(target_os = "linux")]
@@ -1482,15 +1479,15 @@ fn broker_socket_path(state_dir: &Path, public: bool) -> StdResult<PathBuf, Stri
   match fs::symlink_metadata(&directory) {
     Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() && metadata.uid() == geteuid().as_raw() => {
       set_permissions(&directory, Permissions::from_mode(0o700))
-        .map_err(|error| err_ctx("could not secure MCP broker directory", error))?;
+        .map_err(|error| format!("could not secure MCP broker directory: {error}"))?;
     }
     Ok(_) => return Err("MCP broker directory must be an owner-controlled directory".into()),
     Err(error) if error.kind() == ErrorKind::NotFound => {
-      fs::create_dir(&directory).map_err(|error| err_ctx("could not create MCP broker directory", error))?;
+      fs::create_dir(&directory).map_err(|error| format!("could not create MCP broker directory: {error}"))?;
       set_permissions(&directory, Permissions::from_mode(0o700))
-        .map_err(|error| err_ctx("could not secure MCP broker directory", error))?;
+        .map_err(|error| format!("could not secure MCP broker directory: {error}"))?;
     }
-    Err(error) => return Err(err_ctx("could not inspect MCP broker directory", error)),
+    Err(error) => return Err(format!("could not inspect MCP broker directory: {error}")),
   }
   Ok(directory.join("broker.sock"))
 }
@@ -1548,21 +1545,21 @@ fn start_openbot_listener(
     }
     Ok(_) => return Err("OpenBot socket directory is not owner-controlled".into()),
     Err(error) if error.kind() == ErrorKind::NotFound => {
-      fs::create_dir(&directory).map_err(|error| err_ctx("could not create OpenBot socket directory", error))?;
+      fs::create_dir(&directory).map_err(|error| format!("could not create OpenBot socket directory: {error}"))?;
     }
-    Err(error) => return Err(err_ctx("could not inspect OpenBot socket directory", error)),
+    Err(error) => return Err(format!("could not inspect OpenBot socket directory: {error}")),
   }
   set_permissions(&directory, Permissions::from_mode(0o711))
-    .map_err(|error| err_ctx("could not secure OpenBot socket directory", error))?;
+    .map_err(|error| format!("could not secure OpenBot socket directory: {error}"))?;
   let socket = directory.join("broker.sock");
   let client = directory.join("mcp-client");
   remove_stale_socket(&socket)?;
-  let listener = UnixListener::bind(&socket).map_err(|error| err_ctx("could not bind OpenBot socket", error))?;
+  let listener = UnixListener::bind(&socket).map_err(|error| format!("could not bind OpenBot socket: {error}"))?;
   set_permissions(&socket, Permissions::from_mode(0o666))
-    .map_err(|error| err_ctx("could not set OpenBot socket permissions", error))?;
+    .map_err(|error| format!("could not set OpenBot socket permissions: {error}"))?;
   write_client(&client, &socket)?;
   set_permissions(&client, Permissions::from_mode(0o755))
-    .map_err(|error| err_ctx("could not set OpenBot launcher permissions", error))?;
+    .map_err(|error| format!("could not set OpenBot launcher permissions: {error}"))?;
   let state_dir = state_dir.to_path_buf();
   let task = tokio::spawn(async move {
     loop {
@@ -1595,7 +1592,7 @@ fn remove_stale_socket(socket: &Path) -> StdResult<(), String> {
   if metadata.file_type().is_symlink() || !metadata.file_type().is_socket() {
     return Err("refusing to replace a non-socket MCP broker path".into());
   }
-  fs::remove_file(socket).map_err(|error| err_ctx("could not remove stale MCP broker socket", error))
+  fs::remove_file(socket).map_err(|error| format!("could not remove stale MCP broker socket: {error}"))
 }
 
 fn write_client(client: &Path, socket: &Path) -> StdResult<(), String> {
@@ -1604,25 +1601,25 @@ fn write_client(client: &Path, socket: &Path) -> StdResult<(), String> {
     if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
       return Err("refusing to replace an unsafe temporary MCP client launcher".into());
     }
-    fs::remove_file(&temporary).map_err(|error| err_ctx("could not remove stale MCP client launcher", error))?;
+    fs::remove_file(&temporary).map_err(|error| format!("could not remove stale MCP client launcher: {error}"))?;
   }
   let mut file = OpenOptions::new()
     .write(true)
     .create_new(true)
     .mode(0o700)
     .open(&temporary)
-    .map_err(|error| err_ctx("could not create MCP client launcher", error))?;
+    .map_err(|error| format!("could not create MCP client launcher: {error}"))?;
   let socket = serde_json::to_string(socket.as_os_str().as_encoded_bytes())
-    .map_err(|error| err_ctx("could not encode MCP broker path", error))?;
+    .map_err(|error| format!("could not encode MCP broker path: {error}"))?;
   // JSON encodes the path as bytes; fsdecode preserves arbitrary Unix path bytes through surrogateescape.
   let source = format!(
     "#!/usr/bin/env python3\nimport json, os, socket, sys, time\nMAX_REQUEST_BYTES = {MAX_REQUEST_BYTES}\npath = os.fsdecode(bytes({socket}))\nwhile True:\n    line = sys.stdin.buffer.readline(MAX_REQUEST_BYTES + 1)\n    if not line:\n        break\n    if len(line) > MAX_REQUEST_BYTES:\n        sys.stderr.write('MCP request exceeded the maximum size\\n')\n        sys.exit(1)\n    try:\n        request = json.loads(line)\n    except Exception:\n        continue\n    if not isinstance(request, dict) or 'id' not in request:\n        continue\n    deadline = time.monotonic() + float(os.environ.get(\"SOT_MCP_CONNECT_TIMEOUT\", \"600\"))\n    while True:\n        try:\n            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as channel:\n                channel.connect(path)\n                channel.sendall(line)\n                channel.shutdown(socket.SHUT_WR)\n                response = bytearray()\n                while not response.endswith(b'\\n'):\n                    part = channel.recv(65536)\n                    if not part:\n                        break\n                    response.extend(part)\n                if not response:\n                    raise ConnectionError(\"MCP broker closed before replying\")\n                sys.stdout.buffer.write(response)\n                sys.stdout.buffer.flush()\n                break\n        except OSError as error:\n            if time.monotonic() >= deadline:\n                sys.stderr.write(f'MCP broker unavailable: {{error}}\\n')\n                sys.exit(1)\n            time.sleep(0.2)\n"
   );
   file
     .write_all(source.as_bytes())
-    .map_err(|error| err_ctx("could not write MCP client launcher", error))?;
+    .map_err(|error| format!("could not write MCP client launcher: {error}"))?;
   drop(file);
-  fs::rename(&temporary, client).map_err(|error| err_ctx("could not activate MCP client launcher", error))
+  fs::rename(&temporary, client).map_err(|error| format!("could not activate MCP client launcher: {error}"))
 }
 
 async fn run(
@@ -1692,7 +1689,7 @@ async fn run_public(
             .await
           });
         }
-        Err(error) => break Err(err_ctx("public MCP broker accept failed", error)),
+        Err(error) => break Err(format!("public MCP broker accept failed: {error}")),
       },
       joined = connections.join_next(), if !connections.is_empty() => {
         let _ = joined;
@@ -1775,7 +1772,7 @@ where
       let count = reader
         .read(&mut buffer)
         .await
-        .map_err(|error| err_ctx("could not read MCP broker request", error))?;
+        .map_err(|error| format!("could not read MCP broker request: {error}"))?;
       if count == 0 {
         if pending.is_empty() {
           return Ok(());
@@ -1837,16 +1834,17 @@ where
       Err(_) => Some(json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Invalid JSON"}})),
     };
     if let Some(response) = response {
-      let mut line = serde_json::to_vec(&response).map_err(|error| err_ctx("could not encode MCP response", error))?;
+      let mut line =
+        serde_json::to_vec(&response).map_err(|error| format!("could not encode MCP response: {error}"))?;
       line.push(b'\n');
       writer
         .write_all(&line)
         .await
-        .map_err(|error| err_ctx("could not write MCP broker response", error))?;
+        .map_err(|error| format!("could not write MCP broker response: {error}"))?;
       writer
         .flush()
         .await
-        .map_err(|error| err_ctx("could not flush MCP broker response", error))?;
+        .map_err(|error| format!("could not flush MCP broker response: {error}"))?;
     }
     requests += 1;
     if max_requests.is_some_and(|limit| requests >= limit) {
@@ -1993,11 +1991,11 @@ async fn dispatch_with_snapshot_context(
           )
         })
         .await
-        .map_err(|error| err_ctx("public skill manifest worker failed", error))??;
+        .map_err(|error| format!("public skill manifest worker failed: {error}"))??;
         archive
           .verify_public_entries_with_prefixes(&generated.1, &generated.2)
           .await
-          .map_err(|error| err_ctx("public skill source verification failed", error))?;
+          .map_err(|error| format!("public skill source verification failed: {error}"))?;
         Ok::<Value, String>(generated.0)
       })
       .await
@@ -2044,7 +2042,7 @@ async fn dispatch_with_snapshot_context(
           archive
             .verify_public_entries_with_prefixes(&sources, &["rules/".to_owned()])
             .await
-            .map_err(|error| err_ctx("public rule sources could not be verified", error))?;
+            .map_err(|error| format!("public rule sources could not be verified: {error}"))?;
           Ok::<Value, String>(result)
         },
       )
@@ -2539,7 +2537,7 @@ async fn dispatch_read_tool(
     }
     let mut session = session
       .lock()
-      .map_err(|error| err_ctx("Vault MCP session lock poisoned", error))?;
+      .map_err(|error| format!("Vault MCP session lock poisoned: {error}"))?;
     let snapshot = pin_snapshot(
       &mut session,
       &snapshot,
@@ -2563,7 +2561,7 @@ async fn dispatch_read_tool(
     result
   })
   .await
-  .unwrap_or_else(|error| Err(err_ctx("MCP tool request failed", error)))?;
+  .unwrap_or_else(|error| Err(format!("MCP tool request failed: {error}")))?;
   if exact_source
     && public_skill_source
     && let Some(public_archive) = public_archive
@@ -2579,7 +2577,7 @@ async fn dispatch_read_tool(
     public_archive
       .verify_public_entry(public_path, body.as_bytes())
       .await
-      .map_err(|error| err_ctx("served public source differs from the verified Git manifest", error))?;
+      .map_err(|error| format!("served public source differs from the verified Git manifest: {error}"))?;
   }
   Ok(result)
 }
@@ -2705,7 +2703,7 @@ async fn dispatch_public_session_tool(
   let result = tokio::task::spawn_blocking(move || {
     let mut slot = slot
       .lock()
-      .map_err(|error| err_ctx("Public MCP session slot lock poisoned", error))?;
+      .map_err(|error| format!("Public MCP session slot lock poisoned: {error}"))?;
     slot.validate(&expected_commit, epoch)?;
     match slot.client.as_mut() {
       Some(PublicSessionProcess::Ready(client)) if client.is_usable() => {
@@ -2718,7 +2716,7 @@ async fn dispatch_public_session_tool(
   });
   let result = match tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), result).await {
     Ok(Ok(result)) => result?,
-    Ok(Err(error)) => return Err(err_ctx("public MCP request worker failed", error)),
+    Ok(Err(error)) => return Err(format!("public MCP request worker failed: {error}")),
     Err(_) => return Err("public MCP request deadline elapsed".into()),
   };
   let resolved = snapshot
@@ -2747,10 +2745,10 @@ async fn sanitized_public_source_response(
     .filter(|_| path.starts_with("public/"))
     .ok_or_else(|| "public source path is outside the public tree".to_owned())?;
   let bytes = super::skills::read_snapshot_file(&snapshot.source_root, Path::new(path), super::MAX_ENTRY_BYTES)?;
-  let body = String::from_utf8(bytes.clone()).map_err(|error| err_ctx("public source is not valid UTF-8", error))?;
+  let body = String::from_utf8(bytes.clone()).map_err(|error| format!("public source is not valid UTF-8: {error}"))?;
   let prepared = super::skills::read_snapshot_file(archive.mirror_root(), Path::new(path), super::MAX_ENTRY_BYTES)?;
   let prepared =
-    String::from_utf8(prepared).map_err(|error| err_ctx("prepared public source is not valid UTF-8", error))?;
+    String::from_utf8(prepared).map_err(|error| format!("prepared public source is not valid UTF-8: {error}"))?;
   let returned_text = result
     .get("content")
     .and_then(Value::as_array)
@@ -2774,7 +2772,7 @@ async fn sanitized_public_source_response(
   archive
     .verify_public_entry(relative, &bytes)
     .await
-    .map_err(|error| err_ctx("public source differs from the verified Git manifest", error))?;
+    .map_err(|error| format!("public source differs from the verified Git manifest: {error}"))?;
   if snapshot.current_commit().as_deref() != Some(archive.commit()) {
     return Err("public source snapshot changed while constructing the response".into());
   }
@@ -2807,16 +2805,14 @@ async fn sanitize_public_search_result(
     seen.push(path.clone());
     let bytes = super::skills::read_snapshot_file(&snapshot.source_root, Path::new(&path), super::MAX_ENTRY_BYTES)?;
     let body = String::from_utf8(bytes.clone())
-      .map_err(|error| err_ctx("public MCP search matched a non-UTF-8 public source entry", error))?;
+      .map_err(|error| format!("public MCP search matched a non-UTF-8 public source entry: {error}"))?;
     let relative = path
       .strip_prefix("public/")
       .ok_or_else(|| "public MCP search path is outside the public tree".to_owned())?;
-    archive.verify_public_entry(relative, &bytes).await.map_err(|error| {
-      err_ctx(
-        "public MCP search path or source bytes differ from the verified manifest",
-        error,
-      )
-    })?;
+    archive
+      .verify_public_entry(relative, &bytes)
+      .await
+      .map_err(|error| format!("public MCP search path or source bytes differ from the verified manifest: {error}"))?;
     response_bytes = response_bytes.saturating_add(path.len()).saturating_add(body.len());
     if response_bytes > MAX_PUBLIC_SEARCH_RESPONSE_BYTES {
       return Err("sanitized public MCP search response exceeds its byte limit".into());
@@ -2833,13 +2829,13 @@ async fn sanitize_public_search_result(
   }
   let structured = json!({"results":entries});
   let content_text =
-    serde_json::to_string(&structured).map_err(|error| err_ctx("encode sanitized public search response", error))?;
+    serde_json::to_string(&structured).map_err(|error| format!("encode sanitized public search response: {error}"))?;
   let response = json!({
     "content":[{"type":"text","text":content_text}],
     "structuredContent":structured
   });
   let response_size = serde_json::to_vec(&response)
-    .map_err(|error| err_ctx("measure sanitized public search response", error))?
+    .map_err(|error| format!("measure sanitized public search response: {error}"))?
     .len();
   if response_size > MAX_PUBLIC_SEARCH_RESPONSE_BYTES {
     return Err("sanitized public MCP search response exceeds its byte limit".into());
@@ -2896,7 +2892,7 @@ fn call_skill_protocol(
 ) -> StdResult<Value, String> {
   let mut active = session
     .lock()
-    .map_err(|error| err_ctx("Vault MCP session lock poisoned", error))?;
+    .map_err(|error| format!("Vault MCP session lock poisoned: {error}"))?;
   let snapshot = pin_snapshot(
     &mut active,
     context,
@@ -2922,7 +2918,7 @@ fn call_owner_bundle_protocol(
 ) -> StdResult<Value, String> {
   let mut active = session
     .lock()
-    .map_err(|error| err_ctx("Vault MCP session lock poisoned", error))?;
+    .map_err(|error| format!("Vault MCP session lock poisoned: {error}"))?;
   let snapshot = pin_snapshot(
     &mut active,
     context,
@@ -3022,7 +3018,7 @@ fn call_exact_source(
   // this same lock, so an in-flight exact read can finish from its generation.
   let mut active = session
     .lock()
-    .map_err(|error| err_ctx("Vault MCP session lock poisoned", error))?;
+    .map_err(|error| format!("Vault MCP session lock poisoned: {error}"))?;
   let snapshot = pin_snapshot(
     &mut active,
     context,
@@ -3041,7 +3037,7 @@ fn call_exact_skill_source(
 ) -> StdResult<Value, String> {
   let mut active = session
     .lock()
-    .map_err(|error| err_ctx("Vault MCP session lock poisoned", error))?;
+    .map_err(|error| format!("Vault MCP session lock poisoned: {error}"))?;
   let snapshot = pin_snapshot(
     &mut active,
     context,
@@ -3124,7 +3120,7 @@ fn read_exact_source_snapshot(snapshot: &ResolvedSnapshot, arguments: &Value) ->
   let source_path = source_root.join(identifier);
   for base in [generation.join("source"), source_root.clone()] {
     let metadata = fs::symlink_metadata(base)
-      .map_err(|error| err_ctx("The requested path is not present in the active archived vault", error))?;
+      .map_err(|error| format!("The requested path is not present in the active archived vault: {error}"))?;
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
       return Err("The archived vault path contains a symlink or a non-directory component.".into());
     }
@@ -3134,7 +3130,7 @@ fn read_exact_source_snapshot(snapshot: &ResolvedSnapshot, arguments: &Value) ->
   while let Some(component) = components.next() {
     component_path.push(component.as_os_str());
     let metadata = fs::symlink_metadata(&component_path)
-      .map_err(|error| err_ctx("The requested path is not present in the active archived vault", error))?;
+      .map_err(|error| format!("The requested path is not present in the active archived vault: {error}"))?;
     let is_last = components.peek().is_none();
     if metadata.file_type().is_symlink() || (is_last && !metadata.is_file()) || (!is_last && !metadata.is_dir()) {
       return Err("The requested archived entry path contains a symlink or a non-regular component.".into());
@@ -3145,15 +3141,15 @@ fn read_exact_source_snapshot(snapshot: &ResolvedSnapshot, arguments: &Value) ->
   }
   let root = source_root
     .canonicalize()
-    .map_err(|error| err_ctx("could not resolve archived vault root", error))?;
+    .map_err(|error| format!("could not resolve archived vault root: {error}"))?;
   let metadata = fs::symlink_metadata(&source_path)
-    .map_err(|error| err_ctx("The requested path is not present in the active archived vault", error))?;
+    .map_err(|error| format!("The requested path is not present in the active archived vault: {error}"))?;
   if !metadata.is_file() || metadata.len() > super::MAX_ENTRY_BYTES as u64 {
     return Err("The requested archived entry is not a regular Markdown file within the size limit.".into());
   }
   let canonical = source_path
     .canonicalize()
-    .map_err(|error| err_ctx("could not resolve archived entry path", error))?;
+    .map_err(|error| format!("could not resolve archived entry path: {error}"))?;
   if !canonical.starts_with(&root) {
     return Err("The requested path escapes the active archived vault.".into());
   }
@@ -3162,7 +3158,7 @@ fn read_exact_source_snapshot(snapshot: &ResolvedSnapshot, arguments: &Value) ->
     return Err("The requested archived entry exceeds the size limit.".into());
   }
   let source = String::from_utf8(bytes.clone())
-    .map_err(|error| err_ctx("The requested archived entry is not valid UTF-8 Markdown", error))?;
+    .map_err(|error| format!("The requested archived entry is not valid UTF-8 Markdown: {error}"))?;
   let sha256 = sha256_hex(&bytes);
   Ok(json!({
     "content": [{"type":"text","text":source}],
@@ -3179,7 +3175,7 @@ fn call_rules_select(
 ) -> StdResult<Value, String> {
   let mut active = session
     .lock()
-    .map_err(|error| err_ctx("Vault MCP session lock poisoned", error))?;
+    .map_err(|error| format!("Vault MCP session lock poisoned: {error}"))?;
   let snapshot = pin_snapshot(
     &mut active,
     context,
@@ -3209,7 +3205,7 @@ fn call_skills_select(
   let selection = parse_skill_selection_id(arguments)?;
   let mut active = session
     .lock()
-    .map_err(|error| err_ctx("Vault MCP session lock poisoned", error))?;
+    .map_err(|error| format!("Vault MCP session lock poisoned: {error}"))?;
   let snapshot = pin_snapshot(
     &mut active,
     context,
@@ -3238,7 +3234,7 @@ fn call_owner_skills_select(
 ) -> StdResult<Value, String> {
   let mut active = session
     .lock()
-    .map_err(|error| err_ctx("Vault MCP session lock poisoned", error))?;
+    .map_err(|error| format!("Vault MCP session lock poisoned: {error}"))?;
   let snapshot = pin_snapshot(
     &mut active,
     context,
@@ -3268,7 +3264,7 @@ fn call_owner_skill_bundles_select(
 ) -> StdResult<Value, String> {
   let mut active = session
     .lock()
-    .map_err(|error| err_ctx("Vault MCP session lock poisoned", error))?;
+    .map_err(|error| format!("Vault MCP session lock poisoned: {error}"))?;
   let snapshot = pin_snapshot(
     &mut active,
     context,
@@ -3371,7 +3367,7 @@ fn call_exact_owner_skill_source(
 ) -> StdResult<Value, String> {
   let mut active = session
     .lock()
-    .map_err(|error| err_ctx("Vault MCP session lock poisoned", error))?;
+    .map_err(|error| format!("Vault MCP session lock poisoned: {error}"))?;
   let snapshot = pin_snapshot(
     &mut active,
     context,
@@ -3882,12 +3878,11 @@ mod tests {
     }
 
     async fn revalidate_generation(&self) -> StdResult<(), String> {
-      self.archive.revalidate().await.map_err(|error| {
-        err_ctx(
-          "verified public generation became stale or could not be revalidated",
-          error,
-        )
-      })?;
+      self
+        .archive
+        .revalidate()
+        .await
+        .map_err(|error| format!("verified public generation became stale or could not be revalidated: {error}"))?;
       let snapshot = self
         .snapshot
         .resolve("The verified public generation has no source tree.")?;
@@ -4015,7 +4010,7 @@ mod tests {
       return Err("trusted public verifier timeout must be between 0 and 30 seconds".into());
     }
     if fs::read_dir(&runtime.home)
-      .map_err(|error| err_ctx("could not inspect isolated public verifier home", error))?
+      .map_err(|error| format!("could not inspect isolated public verifier home: {error}"))?
       .next()
       .is_some()
     {
@@ -4100,7 +4095,7 @@ mod tests {
       return Err("trusted public verifier resource path must be absolute".into());
     }
     let verifier_metadata = fs::symlink_metadata(verifier_script)
-      .map_err(|error| err_ctx("could not inspect trusted public verifier resource", error))?;
+      .map_err(|error| format!("could not inspect trusted public verifier resource: {error}"))?;
     if verifier_metadata.file_type().is_symlink() || !verifier_metadata.is_file() {
       return Err("trusted public verifier resource must be a regular file".into());
     }
@@ -4134,7 +4129,7 @@ mod tests {
     command.as_std_mut().process_group(0);
     let mut child = command
       .spawn()
-      .map_err(|error| err_ctx("could not start trusted public verifier", error))?;
+      .map_err(|error| format!("could not start trusted public verifier: {error}"))?;
     let child_pid = child
       .id()
       .ok_or_else(|| "public verifier has no process ID".to_owned())?;
@@ -4155,7 +4150,7 @@ mod tests {
         terminate_verifier_group(child_pid, &mut child).await;
         stdout_task.abort();
         stderr_task.abort();
-        return Err(err_ctx("could not wait for public verifier", error));
+        return Err(format!("could not wait for public verifier: {error}"));
       }
       Err(_) => {
         terminate_verifier_group(child_pid, &mut child).await;
@@ -4188,7 +4183,7 @@ mod tests {
       let count = reader
         .read(&mut buffer)
         .await
-        .map_err(|error| err_ctx("could not read public verifier output", error))?;
+        .map_err(|error| format!("could not read public verifier output: {error}"))?;
       if count == 0 {
         break;
       }
