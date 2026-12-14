@@ -677,14 +677,17 @@ impl VaultSearch for VaultService {
         let _guard = edit_lock.lock().map_err(|poisoned| {
           drop(poisoned.into_inner());
           VaultSaveError::VaultOperation {
-            source: Box::new(Error::EntryLockPoisoned),
+            source: Box::new(Error::LockPoisoned { resource: "vault edit" }),
           }
         })?;
         save_entry(&vault, &path, &revision, &body)
       })
       .await
       .map_err(|source| VaultSaveError::VaultOperation {
-        source: Box::new(Error::EntryTaskFailed { source }),
+        source: Box::new(Error::TaskFailed {
+          task: "vault save",
+          source,
+        }),
       })?
     })
   }

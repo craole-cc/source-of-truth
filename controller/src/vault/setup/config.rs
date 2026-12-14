@@ -90,15 +90,9 @@ pub fn save_vault_config_with_seed(
   validate_vault_config_bytes(original.as_deref(), name, path)?;
   let mut document = match &original {
     Some(bytes) => from_utf8(bytes)
-      .map_err(|error| Error::VaultSetupOperation {
-        operation: "parse vault config",
-        detail: error.to_string(),
-      })?
+      .map_err(|error| Error::VaultConfigEncoding { source: error })?
       .parse::<DocumentMut>()
-      .map_err(|error| Error::VaultSetupOperation {
-        operation: "parse vault config",
-        detail: error.to_string(),
-      })?,
+      .map_err(|error| Error::VaultConfigToml { source: error })?,
     None => DocumentMut::new(),
   };
   if !document.get("vaults").is_some_and(Item::is_table) {
@@ -159,10 +153,7 @@ pub fn vault_seed_default(config_file: Option<&Path>) -> Result<Option<bool>> {
   };
   let document = text
     .parse::<DocumentMut>()
-    .map_err(|error| Error::VaultSetupOperation {
-      operation: "parse vault config",
-      detail: error.to_string(),
-    })?;
+    .map_err(|error| Error::VaultConfigToml { source: error })?;
   document.get("seed").map_or(Ok(None), |item| {
     item
       .as_bool()
@@ -199,16 +190,10 @@ fn validate_vault_config_bytes(contents: Option<&[u8]>, name: &str, path: &Path)
   let Some(contents) = contents else {
     return Ok(());
   };
-  let text = from_utf8(contents).map_err(|error| Error::VaultSetupOperation {
-    operation: "parse vault config",
-    detail: error.to_string(),
-  })?;
+  let text = from_utf8(contents).map_err(|error| Error::VaultConfigEncoding { source: error })?;
   let document = text
     .parse::<DocumentMut>()
-    .map_err(|error| Error::VaultSetupOperation {
-      operation: "parse vault config",
-      detail: error.to_string(),
-    })?;
+    .map_err(|error| Error::VaultConfigToml { source: error })?;
   let Some(vaults) = document.get("vaults") else {
     return Ok(());
   };

@@ -155,9 +155,9 @@ pub async fn setup_vault(root: &Path, request: VaultSetupRequest) -> Result<Vaul
   let root = root.to_path_buf();
   spawn_blocking(move || setup_vault_blocking(&root, request))
     .await
-    .map_err(|error| Error::VaultSetupOperation {
-      operation: "run vault setup",
-      detail: error.to_string(),
+    .map_err(|error| Error::TaskFailed {
+      task: "vault setup",
+      source: error,
     })?
 }
 
@@ -201,16 +201,17 @@ fn setup_vault_blocking_with_override(
         .arg(&path)
         .current_dir(parent)
         .output()
-        .map_err(|error| Error::VaultSetupCommand {
+        .map_err(|error| Error::CommandSpawn {
           command: "git",
           path: path.clone(),
-          detail: error.to_string(),
+          source: error,
         })?;
       if !output.status.success() {
-        return Err(Error::VaultSetupCommand {
+        return Err(Error::CommandFailed {
           command: "git",
           path: path.clone(),
-          detail: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+          status: output.status,
+          output: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
         });
       }
       Ok(VaultSetupOutcome {
@@ -242,15 +243,15 @@ fn setup_vault_blocking_with_override(
       git::prepare_parent(&path)?;
       git::ensure_target_available(&path)?;
       let remote_url = provider::create_github_repository(&owner, &repository, &token)?;
-      git::initialize_local_repo(&path).map_err(|error| Error::VaultSetupRemoteCreated {
+      git::initialize_local_repo(&path).map_err(|error| Error::RemoteCreatedLocalSetupFailed {
         provider: "GitHub",
         remote_url: remote_url.clone(),
-        detail: format!("local vault {} could not be initialized: {error}", path.display()),
+        source: Box::new(error),
       })?;
-      git::add_origin(&path, &remote_url).map_err(|error| Error::VaultSetupRemoteCreated {
+      git::add_origin(&path, &remote_url).map_err(|error| Error::RemoteCreatedLocalSetupFailed {
         provider: "GitHub",
         remote_url: remote_url.clone(),
-        detail: error.to_string(),
+        source: Box::new(error),
       })?;
       Ok(VaultSetupOutcome {
         path,
@@ -264,15 +265,15 @@ fn setup_vault_blocking_with_override(
       git::prepare_parent(&path)?;
       git::ensure_target_available(&path)?;
       let remote_url = provider::create_gitlab_repository(&namespace, &repository, &token)?;
-      git::initialize_local_repo(&path).map_err(|error| Error::VaultSetupRemoteCreated {
+      git::initialize_local_repo(&path).map_err(|error| Error::RemoteCreatedLocalSetupFailed {
         provider: "GitLab",
         remote_url: remote_url.clone(),
-        detail: format!("local vault {} could not be initialized: {error}", path.display()),
+        source: Box::new(error),
       })?;
-      git::add_origin(&path, &remote_url).map_err(|error| Error::VaultSetupRemoteCreated {
+      git::add_origin(&path, &remote_url).map_err(|error| Error::RemoteCreatedLocalSetupFailed {
         provider: "GitLab",
         remote_url: remote_url.clone(),
-        detail: error.to_string(),
+        source: Box::new(error),
       })?;
       Ok(VaultSetupOutcome {
         path,

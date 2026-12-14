@@ -83,10 +83,10 @@ pub(super) fn initialize_local_repo(path: &Path) -> Result<()> {
         .args(["rev-parse", "--show-toplevel"])
         .current_dir(path)
         .output()
-        .map_err(|error| Error::VaultSetupCommand {
+        .map_err(|error| Error::CommandSpawn {
           command: "git",
           path: path.to_path_buf(),
-          detail: error.to_string(),
+          source: error,
         })?;
       if top.status.success() {
         let root = String::from_utf8_lossy(&top.stdout).trim().to_owned();
@@ -118,10 +118,10 @@ fn ensure_initial_commit(path: &Path) -> Result<()> {
     .args(["diff", "--cached", "--quiet"])
     .current_dir(path)
     .status()
-    .map_err(|error| Error::VaultSetupCommand {
+    .map_err(|error| Error::CommandSpawn {
       command: "git",
       path: path.to_path_buf(),
-      detail: error.to_string(),
+      source: error,
     })?;
   if !staged.success() {
     return Err(Error::InvalidVaultSetup(
@@ -145,16 +145,17 @@ fn ensure_initial_commit(path: &Path) -> Result<()> {
       .args(&marker_paths)
       .current_dir(path)
       .output()
-      .map_err(|error| Error::VaultSetupCommand {
+      .map_err(|error| Error::CommandSpawn {
         command: "git",
         path: path.to_path_buf(),
-        detail: error.to_string(),
+        source: error,
       })?;
     if !output.status.success() {
-      return Err(Error::VaultSetupCommand {
+      return Err(Error::CommandFailed {
         command: "git",
         path: path.to_path_buf(),
-        detail: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+        status: output.status,
+        output: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
       });
     }
   }
@@ -179,19 +180,17 @@ fn ensure_initial_commit(path: &Path) -> Result<()> {
   } else {
     commit.arg("--only").arg("--").args(&marker_paths);
   }
-  let output = commit
-    .current_dir(path)
-    .output()
-    .map_err(|error| Error::VaultSetupCommand {
-      command: "git",
-      path: path.to_path_buf(),
-      detail: error.to_string(),
-    })?;
+  let output = commit.current_dir(path).output().map_err(|error| Error::CommandSpawn {
+    command: "git",
+    path: path.to_path_buf(),
+    source: error,
+  })?;
   if !output.status.success() {
-    return Err(Error::VaultSetupCommand {
+    return Err(Error::CommandFailed {
       command: "git",
       path: path.to_path_buf(),
-      detail: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+      status: output.status,
+      output: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
     });
   }
   Ok(())
@@ -485,10 +484,10 @@ fn validate_adoption_target(path: &Path) -> Result<(Vec<DirEntry>, File)> {
     .args(["rev-parse", "--show-toplevel"])
     .current_dir(path)
     .output()
-    .map_err(|error| Error::VaultSetupCommand {
+    .map_err(|error| Error::CommandSpawn {
       command: "git",
       path: path.to_path_buf(),
-      detail: error.to_string(),
+      source: error,
     })?;
   if !output.status.success() {
     return Err(Error::InvalidVaultSetup(
@@ -511,10 +510,10 @@ fn validate_adoption_target(path: &Path) -> Result<(Vec<DirEntry>, File)> {
     .args(["diff", "--cached", "--quiet"])
     .current_dir(path)
     .status()
-    .map_err(|error| Error::VaultSetupCommand {
+    .map_err(|error| Error::CommandSpawn {
       command: "git",
       path: path.to_path_buf(),
-      detail: error.to_string(),
+      source: error,
     })?;
   if !staged.success() {
     return Err(Error::InvalidVaultSetup(
@@ -571,10 +570,7 @@ pub(super) fn validate_config_outside(path: &Path, explicit_config: Option<&Path
       config
     } else {
       std::env::current_dir()
-        .map_err(|error| Error::VaultSetupOperation {
-          operation: "resolve vault config path",
-          detail: error.to_string(),
-        })?
+        .map_err(|error| Error::io("could not resolve the vault configuration path", error))?
         .join(config)
     };
     let mut suffix = Vec::new();
@@ -972,18 +968,19 @@ pub(super) fn run_git(path: &Path, arguments: &[&str]) -> Result<()> {
     .args(arguments)
     .current_dir(path)
     .output()
-    .map_err(|error| Error::VaultSetupCommand {
+    .map_err(|error| Error::CommandSpawn {
       command: "git",
       path: path.to_path_buf(),
-      detail: error.to_string(),
+      source: error,
     })?;
   if output.status.success() {
     return Ok(());
   }
-  Err(Error::VaultSetupCommand {
+  Err(Error::CommandFailed {
     command: "git",
     path: path.to_path_buf(),
-    detail: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+    status: output.status,
+    output: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
   })
 }
 

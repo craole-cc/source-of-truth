@@ -3,6 +3,7 @@ use {
     MAX_FRONTMATTER_BYTES,
     SelResult,
     err,
+    err_source,
     re_full,
   },
   regex::Regex,
@@ -174,7 +175,7 @@ pub fn split_list(value: &str) -> SelResult<Vec<String>> {
 pub fn metadata_string(value: &str) -> SelResult<String> {
   let value = value.trim();
   if value.starts_with('"') || value.starts_with('\'') {
-    return yaml_string(value).map_err(|_| err("skill title and description must be YAML strings"));
+    return yaml_string(value).map_err(|error| err_source("skill title and description must be YAML strings", error));
   }
   if value.starts_with('[') || value.starts_with('{') || is_yaml_non_string(value) {
     return Err(err("skill title and description must be YAML strings"));
@@ -432,8 +433,8 @@ fn parse_published_field(value: &str, out: &mut Fields, state: &mut ParseState) 
     state.published_block = true;
     state.published_current = None;
   } else if value.starts_with('[') {
-    let parsed: serde_json::Value =
-      serde_json::from_str(value).map_err(|_| err("skill published field must be a list of publication mappings"))?;
+    let parsed: serde_json::Value = serde_json::from_str(value)
+      .map_err(|error| err_source("skill published field must be a list of publication mappings", error))?;
     let encoded = encode_publications(&parsed)?;
     out.raw.insert("published".to_owned(), encoded);
   } else {

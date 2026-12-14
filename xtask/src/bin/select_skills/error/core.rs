@@ -1,6 +1,9 @@
 //! Typed failures for the selector.
 
-use std::{io, path::PathBuf};
+use std::{
+  io,
+  path::PathBuf,
+};
 
 /// Result of a selector operation.
 pub type Result<T> = std::result::Result<T, Error>;
@@ -19,6 +22,17 @@ pub enum Error {
   #[error("{message}")]
   #[diagnostic(code(xtask::legacy_selector), help("Inspect the selected entry and retry."))]
   Legacy { message: String },
+
+  /// A legacy selector message that still needs to keep the parsing cause.
+  #[error("{message}")]
+  #[diagnostic(code(xtask::legacy_selector), help("Inspect the selected entry and retry."))]
+  LegacyWithSource {
+    /// The legacy message.
+    message: String,
+    /// The failure that produced the message.
+    #[source]
+    source: Box<dyn std::error::Error + Send + Sync>,
+  },
 
   /// A filesystem operation failed.
   #[error("{operation}: {}", .path.display())]

@@ -84,7 +84,9 @@ impl SetupService {
       .lock()
       .map_err(|poisoned| {
         drop(poisoned.into_inner());
-        Error::VaultServiceLockPoisoned
+        Error::LockPoisoned {
+          resource: "vault service",
+        }
       })?
       .clone()
       .ok_or(Error::VaultServiceUnavailable)

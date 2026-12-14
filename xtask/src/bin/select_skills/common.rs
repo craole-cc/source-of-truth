@@ -22,7 +22,16 @@ pub const SECRET_PATTERNS: [&str; 3] = [
 pub use super::error::Error as SkillError;
 
 pub fn err(message: impl Into<String>) -> SkillError {
-  SkillError::Legacy { message: message.into() }
+  SkillError::Legacy {
+    message: message.into(),
+  }
+}
+
+pub fn err_source(message: impl Into<String>, source: impl std::error::Error + Send + Sync + 'static) -> SkillError {
+  SkillError::LegacyWithSource {
+    message: message.into(),
+    source: Box::new(source),
+  }
 }
 
 pub type SelResult<T> = super::error::Result<T>;

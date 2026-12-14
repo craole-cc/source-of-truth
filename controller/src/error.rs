@@ -10,9 +10,9 @@ pub mod definitions {
     #[error("vault service is not configured")]
     #[diagnostic(code(controller::vault_service_unavailable), help("Set up a vault first."))]
     VaultServiceUnavailable,
-    #[error("vault service lock is unavailable")]
-    #[diagnostic(code(controller::vault_service_lock_poisoned), help("Restart the application."))]
-    VaultServiceLockPoisoned,
+    #[error("the {resource} lock is unavailable")]
+    #[diagnostic(code(controller::lock_poisoned), help("Restart the application and retry."))]
+    LockPoisoned { resource: &'static str },
     #[error("vault configuration is unavailable")]
     #[diagnostic(
       code(controller::shared_vault_configuration),
@@ -107,15 +107,13 @@ pub mod definitions {
       #[diagnostic_source]
       source: Box<dyn Diagnostic + Send + Sync>,
     },
-    #[error("the vault edit lock is unavailable")]
-    #[diagnostic(code(controller::entry_lock_poisoned), help("Restart the application and retry."))]
-    EntryLockPoisoned,
-    #[error("the vault save task failed")]
+    #[error("{task} failed")]
     #[diagnostic(
-      code(controller::entry_task_failed),
+      code(controller::task_failed),
       help("Inspect the underlying task failure and retry.")
     )]
-    EntryTaskFailed {
+    TaskFailed {
+      task: &'static str,
       #[source]
       source: JoinError,
     },
@@ -228,12 +226,17 @@ pub mod definitions {
     )]
     OpenbotUnconfirmed,
     #[error("{context}")]
+    #[diagnostic(
+      code(controller::io),
+      help("Check the filesystem or operating-system state, then retry.")
+    )]
     Io {
       context: &'static str,
       #[source]
       source: IOError,
     },
     #[error("{context}: {}", path.display())]
+    #[diagnostic(code(controller::file), help("Check the file path and permissions, then retry."))]
     File {
       context: &'static str,
       path: PathBuf,
@@ -247,126 +250,329 @@ pub mod definitions {
     #[diagnostic(transparent)]
     Web(#[from] WebError),
     #[error("Source of Truth is already running; use --restart")]
+    #[diagnostic(
+      code(controller::already_running),
+      help("Use --restart or stop the running application first.")
+    )]
     AlreadyRunning,
     #[error("Source of Truth is already starting or running")]
+    #[diagnostic(
+      code(controller::already_starting),
+      help("Wait for startup to finish or stop the application first.")
+    )]
     AlreadyStarting,
     #[error("could not acquire the Source of Truth application lock")]
+    #[diagnostic(
+      code(controller::application_lock),
+      help("Check the application state directory and its permissions.")
+    )]
     ApplicationLock(#[source] IOError),
     #[error("refusing symlinked application lock")]
+    #[diagnostic(
+      code(controller::symlinked_application_lock),
+      help("Remove the symlink and let the application create a real lock file.")
+    )]
     SymlinkedApplicationLock,
     #[error("no available web port")]
+    #[diagnostic(
+      code(controller::no_available_web_port),
+      help("Stop another service or choose a free port.")
+    )]
     NoAvailableWebPort,
     #[error("could not prepare a browser launch URL")]
+    #[diagnostic(
+      code(controller::missing_browser_launch_url),
+      help("Check the application address and retry.")
+    )]
     MissingBrowserLaunchUrl,
     #[error("SOT_LOCAL_ADDRESS must be 127.0.0.1 in Docker mode")]
+    #[diagnostic(
+      code(controller::invalid_docker_local_address),
+      help("Set SOT_LOCAL_ADDRESS to 127.0.0.1.")
+    )]
     InvalidDockerLocalAddress,
     #[error("SOT_LOCAL_PORT must be a valid non-zero port in Docker mode")]
+    #[diagnostic(
+      code(controller::invalid_docker_local_port),
+      help("Set SOT_LOCAL_PORT to a non-zero port number.")
+    )]
     InvalidDockerLocalPort,
     #[error("invalid private browser session record at {}", .0.display())]
+    #[diagnostic(
+      code(controller::invalid_desktop_session),
+      help("Remove the invalid session record and reopen the application.")
+    )]
     InvalidDesktopSession(PathBuf),
     #[error("invalid vault setup: {0}")]
+    #[diagnostic(
+      code(controller::invalid_vault_setup),
+      help("Correct the vault setup details and retry.")
+    )]
     InvalidVaultSetup(String),
     #[error("skill bundle could not be materialized: {0}")]
+    #[diagnostic(code(controller::skill_materialization), help("Inspect the skill bundle and retry."))]
     SkillMaterialization(String),
     #[error("vault setup target already exists and is not empty: {}", .0.display())]
+    #[diagnostic(
+      code(controller::vault_setup_target_exists),
+      help("Choose an empty target or open the existing vault.")
+    )]
     VaultSetupTargetExists(PathBuf),
-    #[error("{command} failed while setting up vault at {}: {detail}", path.display())]
-    VaultSetupCommand {
+    #[error("could not start {command} while setting up the vault at {}", path.display())]
+    #[diagnostic(
+      code(controller::command_spawn),
+      help("Check that the command is installed and can run.")
+    )]
+    CommandSpawn {
       command: &'static str,
       path: PathBuf,
-      detail: String,
+      #[source]
+      source: IOError,
+    },
+    #[error("{command} failed while setting up the vault at {} ({status}): {output}", path.display())]
+    #[diagnostic(code(controller::command_failed), help("Inspect the command output and retry."))]
+    CommandFailed {
+      command: &'static str,
+      path: PathBuf,
+      status: ExitStatus,
+      output: String,
     },
     #[error("{provider} repository creation failed with HTTP status {status}")]
+    #[diagnostic(
+      code(controller::vault_setup_provider),
+      help("Check the provider status and credentials, then retry.")
+    )]
     VaultSetupProvider { provider: &'static str, status: u16 },
     #[error("{provider} may have created repository {remote_url}, but its response could not be read (HTTP {status})")]
+    #[diagnostic(
+      code(controller::vault_setup_provider_created),
+      help("Check the provider before retrying; the repository may already exist.")
+    )]
     VaultSetupProviderCreated {
       provider: &'static str,
       remote_url: String,
       status: u16,
     },
-    #[error("{provider} created repository {remote_url}, but local setup did not finish: {detail}")]
-    VaultSetupRemoteCreated {
+    #[error("{provider} created repository {remote_url}, but local setup did not finish")]
+    #[diagnostic(
+      code(controller::remote_created_local_setup),
+      help("Finish setup for the created repository before retrying.")
+    )]
+    RemoteCreatedLocalSetupFailed {
       provider: &'static str,
       remote_url: String,
-      detail: String,
+      #[source]
+      #[diagnostic_source]
+      source: Box<dyn Diagnostic + Send + Sync>,
     },
     #[error("set {0} to create a hosted vault repository")]
+    #[diagnostic(
+      code(controller::vault_setup_missing_credential),
+      help("Set the named credential and retry.")
+    )]
     VaultSetupMissingCredential(&'static str),
-    #[error("vault setup operation failed: {detail}")]
-    VaultSetupOperation { operation: &'static str, detail: String },
+    #[error("the vault configuration is not valid UTF-8")]
+    #[diagnostic(
+      code(controller::vault_config_encoding),
+      help("Save the vault configuration as UTF-8.")
+    )]
+    VaultConfigEncoding {
+      #[source]
+      source: Utf8Error,
+    },
+    #[error("the vault configuration is not valid TOML")]
+    #[diagnostic(code(controller::vault_config_toml), help("Correct the vault configuration TOML."))]
+    VaultConfigToml {
+      #[source]
+      source: TomlError,
+    },
     #[error("could not start xdg-open for Source of Truth")]
+    #[diagnostic(
+      code(controller::browser_opener),
+      help("Install xdg-open or open the printed address in a browser.")
+    )]
     BrowserOpener(#[source] IOError),
     #[error("could not open Source of Truth in the browser ({0})")]
+    #[diagnostic(
+      code(controller::browser_launch_failed),
+      help("Open the printed address in a browser.")
+    )]
     BrowserLaunchFailed(ExitStatus),
     #[error("cannot identify {process} process")]
+    #[diagnostic(
+      code(controller::cannot_identify_process),
+      help("Check the process state and stop it before retrying.")
+    )]
     CannotIdentifyProcess { process: &'static str },
     #[error("could not read notes command")]
+    #[diagnostic(
+      code(controller::cannot_read_notes_command),
+      help("Check the notes command and its permissions.")
+    )]
     CannotReadNotesCommand,
     #[error("notes URL missing")]
+    #[diagnostic(
+      code(controller::missing_notes_url),
+      help("Set SOT_NOTES_URL or enter the development shell.")
+    )]
     MissingNotesUrl,
     #[error("invalid notes URL")]
+    #[diagnostic(code(controller::invalid_notes_url), help("Set SOT_NOTES_URL to a valid URL."))]
     InvalidNotesUrl,
     #[error("the running NoteDiscovery service cannot be verified for the selected vault; stop it before starting SOT")]
+    #[diagnostic(
+      code(controller::existing_notes_vault_mismatch),
+      help("Stop the running NoteDiscovery service before starting Source of Truth.")
+    )]
     ExistingNotesVaultMismatch,
     #[error("refusing symlinked notes environment file")]
+    #[diagnostic(
+      code(controller::symlinked_notes_environment),
+      help("Remove the symlink and let Source of Truth write the environment file.")
+    )]
     SymlinkedNotesEnvironment,
     #[error("public notes directory must not be a symlink")]
+    #[diagnostic(
+      code(controller::symlinked_public_notes),
+      help("Choose a real directory for public notes.")
+    )]
     SymlinkedPublicNotes,
     #[error("notes state must be outside the repository")]
+    #[diagnostic(
+      code(controller::notes_state_inside_repository),
+      help("Move the notes state outside the repository.")
+    )]
     NotesStateInsideRepository,
     #[error("notes plugins must be outside the repository")]
+    #[diagnostic(
+      code(controller::notes_plugins_inside_repository),
+      help("Move the notes plugins outside the repository.")
+    )]
     NotesPluginsInsideRepository,
     #[error("set AUTHENTICATION_PASSWORD before enabling notes authentication")]
+    #[diagnostic(
+      code(controller::missing_authentication_password),
+      help("Set AUTHENTICATION_PASSWORD or disable notes authentication.")
+    )]
     MissingAuthenticationPassword,
     #[error("refusing symlinked notes config")]
+    #[diagnostic(
+      code(controller::symlinked_notes_config),
+      help("Remove the symlink and let Source of Truth write the notes config.")
+    )]
     SymlinkedNotesConfig,
     #[error("the unified notes service currently supports only a loopback HOST")]
+    #[diagnostic(
+      code(controller::non_loopback_host),
+      help("Set the notes HOST to a loopback address.")
+    )]
     NonLoopbackHost,
     #[error("NOTEDISCOVERY_SRC is required; enter the Nix development shell or set SOT_NOTES_URL")]
+    #[diagnostic(
+      code(controller::missing_notes_source),
+      help("Enter the Nix development shell or set SOT_NOTES_URL.")
+    )]
     MissingNotesSource,
     #[error("NoteDiscovery source is missing {0}/")]
+    #[diagnostic(
+      code(controller::notes_source_missing),
+      help("Restore NoteDiscovery in the development shell or set SOT_NOTES_URL.")
+    )]
     NotesSourceMissing(&'static str),
     #[error("HOME is not set")]
+    #[diagnostic(code(controller::missing_home), help("Set HOME and retry."))]
     MissingHome,
     #[error("no free notes port between {first} and {last}")]
+    #[diagnostic(
+      code(controller::no_free_notes_port),
+      help("Stop another service or widen the notes port range.")
+    )]
     NoFreeNotesPort { first: u16, last: u16 },
     #[error("notes process has no PID")]
+    #[diagnostic(
+      code(controller::notes_process_has_no_pid),
+      help("Stop the existing notes process and start it again.")
+    )]
     NotesProcessHasNoPid,
     #[error("NoteDiscovery did not start within {0} ms")]
+    #[diagnostic(
+      code(controller::notes_startup_timeout),
+      help("Inspect the NoteDiscovery log and retry.")
+    )]
     NotesStartupTimeout(u64),
     #[error("NoteDiscovery stopped unexpectedly: {0}")]
+    #[diagnostic(
+      code(controller::notes_stopped),
+      help("Inspect the NoteDiscovery log and restart the service.")
+    )]
     NotesStopped(ExitStatus),
     #[error("could not wait for NoteDiscovery")]
+    #[diagnostic(code(controller::notes_wait), help("Inspect the NoteDiscovery process and retry."))]
     NotesWait(#[source] IOError),
     #[error("could not read {name} environment variable")]
+    #[diagnostic(
+      code(controller::environment_variable),
+      help("Set the named environment variable and retry.")
+    )]
     EnvironmentVariable {
       name: &'static str,
       #[source]
       source: VarError,
     },
     #[error("failed to stop previous web server")]
+    #[diagnostic(
+      code(controller::failed_to_stop_legacy_web),
+      help("Stop the previous web server manually and retry.")
+    )]
     FailedToStopLegacyWeb,
     #[error("previous web server did not stop")]
+    #[diagnostic(
+      code(controller::legacy_web_did_not_stop),
+      help("Stop the previous web server manually and retry.")
+    )]
     LegacyWebDidNotStop,
     #[error("failed to stop previous notes server")]
+    #[diagnostic(
+      code(controller::failed_to_stop_legacy_notes),
+      help("Stop the previous notes server manually and retry.")
+    )]
     FailedToStopLegacyNotes,
     #[error("application did not stop")]
+    #[diagnostic(
+      code(controller::application_did_not_stop),
+      help("Stop the application manually and retry.")
+    )]
     ApplicationDidNotStop,
     #[error("NoteDiscovery exited during startup: {0}")]
+    #[diagnostic(code(controller::notes_exited), help("Inspect the NoteDiscovery log and retry."))]
     NotesExited(ExitStatus),
     #[error("could not signal process {pid}")]
+    #[diagnostic(code(controller::run_signal), help("Check the process permissions and state."))]
     RunSignal {
       pid: u32,
       #[source]
       source: IOError,
     },
     #[error("failed to stop process {pid}")]
+    #[diagnostic(code(controller::signal_failed), help("Stop the process manually and retry."))]
     SignalFailed { pid: u32 },
     #[error("public archive verification failed: {detail}")]
+    #[diagnostic(
+      code(controller::public_archive_verification),
+      help("Inspect the public archive verification details and retry.")
+    )]
     PublicArchiveVerification { detail: String },
     #[error("could not inspect public archive verifier process status")]
+    #[diagnostic(
+      code(controller::public_archive_wait),
+      help("Inspect the verifier process and retry.")
+    )]
     PublicArchiveWait(#[source] Errno),
     #[error("could not terminate public archive verifier process group")]
+    #[diagnostic(
+      code(controller::public_archive_signal),
+      help("Stop the verifier process manually and retry.")
+    )]
     PublicArchiveSignal(#[source] Errno),
   }
 
@@ -378,20 +584,31 @@ pub mod definitions {
         source,
       }
     }
-  }
 
-  impl From<IOError> for Error {
-    fn from(source: IOError) -> Self {
-      Self::Io {
-        context: "controller I/O failed",
-        source,
-      }
+    pub(crate) fn io(context: &'static str, source: IOError) -> Self {
+      Self::Io { context, source }
+    }
+
+    /// Temporary bridge for `?` on a raw `IOError` in modules not yet migrated.
+    ///
+    /// Delete this function and the `From<IOError>` impl below in step 8
+    /// (search for `TEMPORARY_IO_BRIDGE`).
+    pub(crate) fn temporary_io_bridge(source: IOError) -> Self {
+      Self::io("controller I/O failed", source)
     }
   }
 
-  /// Wraps an error with context while preserving the source error's `Display`
-  /// representation. Use in `map_err` closures that return `String` so the
-  /// underlying error is not discarded.
+  // TEMPORARY_IO_BRIDGE: keep unmigrated modules compiling until step 6 lands.
+  impl From<IOError> for Error {
+    fn from(source: IOError) -> Self {
+      Self::temporary_io_bridge(source)
+    }
+  }
+
+  /// Temporary bridge for modules that still build string errors.
+  ///
+  /// Remove this with the last `err_ctx` call in Stage 2 step 8.
+  #[deprecated(note = "temporary bridge; return a typed controller Error instead")]
   pub fn err_ctx(context: &'static str, source: impl std::fmt::Display) -> String {
     format!("{context}: {source}")
   }

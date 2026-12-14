@@ -2,10 +2,10 @@
 
 #[path = "select_skills/common.rs"]
 mod common;
-#[path = "select_skills/fields.rs"]
-mod fields;
 #[path = "select_skills/error.rs"]
 mod error;
+#[path = "select_skills/fields.rs"]
+mod fields;
 #[path = "select_skills/record.rs"]
 mod record;
 #[path = "select_skills/select.rs"]
@@ -61,7 +61,12 @@ fn main() -> error::Report<()> {
   miette::set_hook(Box::new(|_| Box::new(MachineHandler))).into_diagnostic()?;
   let args = match Args::try_parse() {
     Ok(args) => args,
-    Err(error) if matches!(error.kind(), clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion) => {
+    Err(error)
+      if matches!(
+        error.kind(),
+        clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion
+      ) =>
+    {
       error.print().into_diagnostic()?;
       return Ok(());
     }

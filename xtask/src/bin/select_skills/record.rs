@@ -4,6 +4,7 @@ use {
       SelResult,
       SkillError,
       err,
+      err_source,
       re_full,
     },
     fields::Fields,
@@ -55,7 +56,7 @@ pub fn source_record(fields: &Fields) -> SelResult<Map<String, Value>> {
   let version: i64 = fields
     .get("version")
     .parse()
-    .map_err(|_| err("active skill metadata version must be a positive integer"))?;
+    .map_err(|error| err_source("active skill metadata version must be a positive integer", error))?;
   let string_array = |field: &str| -> Value {
     Value::Array(
       fields
@@ -94,7 +95,7 @@ fn add_optional_fields(fields: &Fields, record: &mut Map<String, Value>) -> SelR
   if let Some(raw) = fields.raw.get("confidence") {
     let confidence: f64 = raw
       .parse()
-      .map_err(|_| err("active skill metadata confidence must be a number from 0 to 1"))?;
+      .map_err(|error| err_source("active skill metadata confidence must be a number from 0 to 1", error))?;
     if !confidence.is_finite() || !(0.0..=1.0).contains(&confidence) {
       return Err(err("active skill metadata confidence must be a number from 0 to 1"));
     }
@@ -106,8 +107,8 @@ fn add_optional_fields(fields: &Fields, record: &mut Map<String, Value>) -> SelR
     );
   }
   if let Some(raw) = fields.raw.get("published") {
-    let published: Value =
-      serde_json::from_str(raw).map_err(|_| err("skill published field must be a list of publication mappings"))?;
+    let published: Value = serde_json::from_str(raw)
+      .map_err(|error| err_source("skill published field must be a list of publication mappings", error))?;
     record.insert("published".to_owned(), published);
   }
   Ok(())

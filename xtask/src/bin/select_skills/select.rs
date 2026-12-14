@@ -351,7 +351,16 @@ pub struct SelectionRequest<'a> {
 }
 
 pub fn select_skills(request: SelectionRequest<'_>) -> SelResult<Vec<Value>> {
-  let SelectionRequest { vault_root, include_record, skill_id, skill_path, catalog, visibility, area, version } = request;
+  let SelectionRequest {
+    vault_root,
+    include_record,
+    skill_id,
+    skill_path,
+    catalog,
+    visibility,
+    area,
+    version,
+  } = request;
   let visibility = visibility.as_str();
   let area = area.as_str();
   validate_select_args(skill_id, skill_path, visibility, area, version)?;

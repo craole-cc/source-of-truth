@@ -1,5 +1,9 @@
 //! Owns the Source of Truth application and `NoteDiscovery` process lifecycle.
 
+// `err_ctx` is deprecated in step 5 but still used by modules migrated in step 6.
+// Delete this allowance together with `err_ctx` in step 8.
+#![allow(deprecated)]
+
 sot_macros::export_tree! {
   root = "src/lib.rs",
   prefix = "controller",
@@ -312,7 +316,10 @@ pub mod __internal {
           id,
         },
         result::Result as StdResult,
-        str::from_utf8,
+        str::{
+          Utf8Error,
+          from_utf8,
+        },
         sync::{
           Arc,
           Mutex,
@@ -364,6 +371,7 @@ pub mod __internal {
         DocumentMut,
         Item,
         Table,
+        TomlError,
         value,
       },
     };
