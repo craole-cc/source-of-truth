@@ -1601,19 +1601,11 @@ pub mod definitions {
     }
   }
 
-  /// Temporary bridge for modules that still build string errors.
-  ///
-  /// Remove this with the last `err_ctx` call in Stage 2 step 8.
-  #[deprecated(note = "temporary bridge; return a typed controller Error instead")]
-  pub fn err_ctx(context: &'static str, source: impl std::fmt::Display) -> String {
-    format!("{context}: {source}")
-  }
 }
 
 pub use definitions::{
   Error,
   Report,
   Result,
-  err_ctx,
   prelude,
 };
