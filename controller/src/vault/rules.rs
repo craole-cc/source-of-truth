@@ -63,7 +63,9 @@ pub(super) fn select_summaries(
     let mut captured = Vec::with_capacity(MAX_SELECTOR_OUTPUT_BYTES + 1);
     let mut buffer = [0_u8; 8_192];
     loop {
-      let count = stdout.read(&mut buffer).map_err(|source| Error::RuleSelectorRead { source })?;
+      let count = stdout
+        .read(&mut buffer)
+        .map_err(|source| Error::RuleSelectorRead { source })?;
       if count == 0 {
         break;
       }
@@ -92,7 +94,9 @@ pub(super) fn select_summaries(
     });
   }
 
-  let output = child.wait_with_output().map_err(|source| Error::RuleSelectorWait { source })?;
+  let output = child
+    .wait_with_output()
+    .map_err(|source| Error::RuleSelectorWait { source })?;
   let selector_stdout = stdout_reader
     .join()
     // The panic payload is not an Error and may include private selector details.
@@ -136,32 +140,47 @@ pub(super) fn select_catalog(catalog: &[Value], arguments: &Value, commit: &str)
   let mut sources = Vec::new();
   let mut budget = 2_000_000_usize;
   for entry in catalog {
-    let source_path = entry.get("path").and_then(Value::as_str).ok_or_else(|| Error::RuleSelectionInvalid {
-      message: "invalid rule path".into(),
-    })?;
+    let source_path = entry
+      .get("path")
+      .and_then(Value::as_str)
+      .ok_or_else(|| Error::RuleSelectionInvalid {
+        message: "invalid rule path".into(),
+      })?;
     if !source_path.starts_with("public/rules/") || !is_safe_relative_path(source_path) {
       return Err(Error::RuleSelectionInvalid {
         message: "invalid public rule path".into(),
       });
     }
-    let source = entry.get("source").and_then(Value::as_str).ok_or_else(|| Error::RuleSelectionInvalid {
-      message: "missing rule source".into(),
-    })?;
-    let source = BASE64_STANDARD.decode(source).map_err(|source| Error::RuleSourceEncoding { source })?;
+    let source = entry
+      .get("source")
+      .and_then(Value::as_str)
+      .ok_or_else(|| Error::RuleSelectionInvalid {
+        message: "missing rule source".into(),
+      })?;
+    let source = BASE64_STANDARD
+      .decode(source)
+      .map_err(|source| Error::RuleSourceEncoding { source })?;
     sources.push((source_path.trim_start_matches("public/").to_owned(), source));
-    let active = entry.get("active").and_then(Value::as_bool).ok_or_else(|| Error::RuleSelectionInvalid {
-      message: "invalid rule status".into(),
-    })?;
+    let active = entry
+      .get("active")
+      .and_then(Value::as_bool)
+      .ok_or_else(|| Error::RuleSelectionInvalid {
+        message: "invalid rule status".into(),
+      })?;
     if !active {
       continue;
     }
-    let scope = entry.get("scope").and_then(Value::as_object).ok_or_else(|| Error::RuleSelectionInvalid {
-      message: "invalid rule catalog scope".into(),
-    })?;
+    let scope = entry
+      .get("scope")
+      .and_then(Value::as_object)
+      .ok_or_else(|| Error::RuleSelectionInvalid {
+        message: "invalid rule catalog scope".into(),
+      })?;
     if let Some(mapped) = entry.get("mapped_project").filter(|value| !value.is_null())
       && mapped.as_str().ok_or_else(|| Error::RuleSelectionInvalid {
         message: "invalid mapped project".into(),
-      })? != project
+      })?
+        != project
     {
       continue;
     }
@@ -203,15 +222,24 @@ pub(super) fn select_catalog(catalog: &[Value], arguments: &Value, commit: &str)
       }
     }
     if matches {
-      let id = entry.get("id").and_then(Value::as_str).ok_or_else(|| Error::RuleSelectionInvalid {
-        message: "invalid rule ID".into(),
-      })?;
-      let path = entry.get("path").and_then(Value::as_str).ok_or_else(|| Error::RuleSelectionInvalid {
-        message: "invalid rule path".into(),
-      })?;
-      let summary = entry.get("summary").and_then(Value::as_str).ok_or_else(|| Error::RuleSelectionInvalid {
-        message: "invalid rule summary".into(),
-      })?;
+      let id = entry
+        .get("id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| Error::RuleSelectionInvalid {
+          message: "invalid rule ID".into(),
+        })?;
+      let path = entry
+        .get("path")
+        .and_then(Value::as_str)
+        .ok_or_else(|| Error::RuleSelectionInvalid {
+          message: "invalid rule path".into(),
+        })?;
+      let summary = entry
+        .get("summary")
+        .and_then(Value::as_str)
+        .ok_or_else(|| Error::RuleSelectionInvalid {
+          message: "invalid rule summary".into(),
+        })?;
       if !path.starts_with("public/rules/") || !is_safe_relative_path(path) {
         return Err(Error::RuleSelectionInvalid {
           message: "invalid public rule path".into(),
@@ -264,7 +292,8 @@ fn glob_matches(value: &str, pattern: &str, budget: &mut usize) -> Result<bool> 
 }
 
 fn format_summaries(selector_stdout: &[u8], snapshot_commit: &str) -> Result<Value> {
-  let rules: Vec<Value> = serde_json::from_slice(selector_stdout).map_err(|source| Error::RuleInvalidResult { source })?;
+  let rules: Vec<Value> =
+    serde_json::from_slice(selector_stdout).map_err(|source| Error::RuleInvalidResult { source })?;
   if rules.len() > MAX_RULE_RESULTS {
     return Err(Error::RuleTooManyMatches);
   }
@@ -302,9 +331,10 @@ fn format_summaries(selector_stdout: &[u8], snapshot_commit: &str) -> Result<Val
 }
 
 fn required_string<'a>(arguments: &'a Value, name: &str, limit: usize) -> Result<&'a str> {
-  let value = arguments.get(name).and_then(Value::as_str).ok_or_else(|| Error::RuleArgumentNotString {
-    name: name.to_owned(),
-  })?;
+  let value = arguments
+    .get(name)
+    .and_then(Value::as_str)
+    .ok_or_else(|| Error::RuleArgumentNotString { name: name.to_owned() })?;
   if value.is_empty() || value.len() > limit || value.contains('\0') {
     return Err(Error::RuleArgumentInvalid { name: name.to_owned() });
   }
@@ -315,9 +345,9 @@ fn optional_string<'a>(arguments: &'a Value, name: &str, limit: usize) -> Result
   let Some(value) = arguments.get(name) else {
     return Ok(None);
   };
-  let value = value.as_str().ok_or_else(|| Error::RuleArgumentNotString {
-    name: name.to_owned(),
-  })?;
+  let value = value
+    .as_str()
+    .ok_or_else(|| Error::RuleArgumentNotString { name: name.to_owned() })?;
   if value.is_empty() || value.len() > limit || value.contains('\0') {
     return Err(Error::RuleArgumentInvalid { name: name.to_owned() });
   }

@@ -549,7 +549,9 @@ mod tests {
       .expect_err("adoption without preview should be refused");
 
     assert!(
-      error.to_lowercase().contains("preview this repository before confirming adoption"),
+      error
+        .to_lowercase()
+        .contains("preview this repository before confirming adoption"),
       "{error}"
     );
     assert_eq!(

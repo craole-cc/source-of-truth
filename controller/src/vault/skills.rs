@@ -835,7 +835,9 @@ fn write_skill_registration(
 }
 
 fn broker_result(session: &McpSession, method: &str, params: &Value, deadline: Instant) -> StdResult<Value, String> {
-  let response = session.request_method_before(method, params, deadline).map_err(|error| error.web_message())?;
+  let response = session
+    .request_method_before(method, params, deadline)
+    .map_err(|error| error.web_message())?;
   if response.get("error").is_some() {
     return Err("public skill broker request failed".into());
   }
@@ -851,7 +853,9 @@ fn owner_broker_result(
   params: &Value,
   deadline: Instant,
 ) -> StdResult<Value, String> {
-  let response = session.request_method_before(method, params, deadline).map_err(|error| error.web_message())?;
+  let response = session
+    .request_method_before(method, params, deadline)
+    .map_err(|error| error.web_message())?;
   if response.get("error").is_some() {
     return Err("owner skill broker request failed".into());
   }

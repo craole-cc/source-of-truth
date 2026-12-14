@@ -329,8 +329,8 @@ impl BoundPublicSessionConfig {
 
 fn read_skill_catalog(state_root: &Path, expected_digest: &str) -> StdResult<Vec<Value>, String> {
   let bytes = read_verified_catalog(state_root, "skill-catalog.json", expected_digest)?;
-  let catalog: Vec<Value> =
-    serde_json::from_slice(&bytes).map_err(|error| format!("prepared public skill catalog is invalid JSON: {error}"))?;
+  let catalog: Vec<Value> = serde_json::from_slice(&bytes)
+    .map_err(|error| format!("prepared public skill catalog is invalid JSON: {error}"))?;
   if catalog.len() > 2_048 {
     return Err("prepared public skill catalog exceeds its entry limit".into());
   }

@@ -23,11 +23,13 @@ fn create_github_repository_at(base_url: &str, owner: &str, repository: &str, to
   if !owner_response.status().is_success() {
     return Err(provider_error("GitHub owner lookup", owner_response.status().as_u16()));
   }
-  let owner_data = owner_response.json::<Value>().map_err(|source| Error::VaultSetupProviderResponse {
-    provider: "GitHub",
-    operation: "owner lookup",
-    source,
-  })?;
+  let owner_data = owner_response
+    .json::<Value>()
+    .map_err(|source| Error::VaultSetupProviderResponse {
+      provider: "GitHub",
+      operation: "owner lookup",
+      source,
+    })?;
   let endpoint = if owner_data.get("type").and_then(Value::as_str) == Some("Organization") {
     format!("{base_url}/orgs/{owner}/repos")
   } else {
@@ -48,11 +50,13 @@ fn create_github_repository_at(base_url: &str, owner: &str, repository: &str, to
         authenticated.status().as_u16(),
       ));
     }
-    let authenticated = authenticated.json::<Value>().map_err(|source| Error::VaultSetupProviderResponse {
-      provider: "GitHub",
-      operation: "authenticated user lookup",
-      source,
-    })?;
+    let authenticated = authenticated
+      .json::<Value>()
+      .map_err(|source| Error::VaultSetupProviderResponse {
+        provider: "GitHub",
+        operation: "authenticated user lookup",
+        source,
+      })?;
     if authenticated.get("login").and_then(Value::as_str) != Some(owner) {
       return Err(provider_error(
         "GitHub requested owner does not match the authenticated account",
@@ -73,11 +77,13 @@ fn create_github_repository_at(base_url: &str, owner: &str, repository: &str, to
     return Err(provider_error("GitHub", status.as_u16()));
   }
   let fallback = format!("https://github.com/{owner}/{repository}.git");
-  let value = response.json::<Value>().map_err(|source| Error::VaultSetupProviderResponse {
-    provider: "GitHub",
-    operation: "repository creation",
-    source,
-  })?;
+  let value = response
+    .json::<Value>()
+    .map_err(|source| Error::VaultSetupProviderResponse {
+      provider: "GitHub",
+      operation: "repository creation",
+      source,
+    })?;
   let url = value.get("clone_url").and_then(Value::as_str).unwrap_or(&fallback);
   if validate_remote_url(url).is_err() {
     return Err(Error::VaultSetupProviderCreated {
@@ -120,11 +126,13 @@ fn create_gitlab_repository_at(base_url: &str, namespace: &str, repository: &str
       namespace_response.status().as_u16(),
     ));
   }
-  let namespace_data = namespace_response.json::<Value>().map_err(|source| Error::VaultSetupProviderResponse {
-    provider: "GitLab",
-    operation: "namespace lookup",
-    source,
-  })?;
+  let namespace_data = namespace_response
+    .json::<Value>()
+    .map_err(|source| Error::VaultSetupProviderResponse {
+      provider: "GitLab",
+      operation: "namespace lookup",
+      source,
+    })?;
   let namespace_id = namespace_data
     .get("id")
     .and_then(Value::as_u64)
@@ -140,11 +148,13 @@ fn create_gitlab_repository_at(base_url: &str, namespace: &str, repository: &str
     return Err(provider_error("GitLab", status.as_u16()));
   }
   let fallback = format!("https://gitlab.com/{namespace}/{repository}.git");
-  let value = response.json::<Value>().map_err(|source| Error::VaultSetupProviderResponse {
-    provider: "GitLab",
-    operation: "repository creation",
-    source,
-  })?;
+  let value = response
+    .json::<Value>()
+    .map_err(|source| Error::VaultSetupProviderResponse {
+      provider: "GitLab",
+      operation: "repository creation",
+      source,
+    })?;
   let url = value
     .get("http_url_to_repo")
     .and_then(Value::as_str)

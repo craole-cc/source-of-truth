@@ -20,12 +20,9 @@ mod vault;
 
 pub mod __internal {
   pub mod prelude {
+    pub(crate) use sot_macros::export_module;
     #[cfg(target_os = "linux")]
     pub(crate) use std::os::fd::AsFd;
-    pub(crate) use {
-      sot_macros::export_module,
-      thiserror::Error as ThisError,
-    };
     #[cfg(target_os = "linux")]
     pub(crate) use {
       std::mem::forget,

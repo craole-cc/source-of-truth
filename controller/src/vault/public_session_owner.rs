@@ -372,7 +372,10 @@ fn monitor_child(
       }
       Err(error) => {
         let cleanup = terminate_and_reap(&mut child, Some(stderr));
-        let _ = complete.send(cleanup_outcome(cleanup, Some(format!("supervisor wait failed: {error}"))));
+        let _ = complete.send(cleanup_outcome(
+          cleanup,
+          Some(format!("supervisor wait failed: {error}")),
+        ));
         return;
       }
       Ok(None) => {}
@@ -407,7 +410,10 @@ fn monitor_child(
       }
       Err(error) => {
         let cleanup = terminate_and_reap(&mut child, Some(stderr));
-        let _ = complete.send(cleanup_outcome(cleanup, Some(format!("supervisor wait failed: {error}"))));
+        let _ = complete.send(cleanup_outcome(
+          cleanup,
+          Some(format!("supervisor wait failed: {error}")),
+        ));
         return;
       }
       Ok(None) => {}
@@ -516,7 +522,9 @@ fn terminate_after_eof_grace(
       thread::sleep(POLL_INTERVAL);
     }
     if retry_wait(child)?.is_none() {
-      child.kill().map_err(|error| format!("supervisor kill failed: {error}"))?;
+      child
+        .kill()
+        .map_err(|error| format!("supervisor kill failed: {error}"))?;
       let kill_deadline = Instant::now() + KILL_POLL;
       while Instant::now() < kill_deadline {
         if let Some(status) = retry_wait(child)? {
