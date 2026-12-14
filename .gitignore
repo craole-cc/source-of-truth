@@ -37,3 +37,4 @@ credentials.json
 /.cache/
 /.local/
 /*cache/
+/downloads/
