@@ -131,7 +131,7 @@ impl PublicTransport {
           return Err("response exchange exceeds byte limit".into());
         }
         let response: Value =
-          serde_json::from_slice(&frame).map_err(|error| err_ctx("invalid response JSON", error))?;
+          serde_json::from_slice(&frame).map_err(|error| format!("invalid response JSON: {error}"))?;
         if response.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
           return Err("invalid JSON-RPC version".into());
         }
@@ -179,7 +179,7 @@ impl PublicTransport {
         Ok(count) => self.pending.extend_from_slice(&buffer[..count]),
         Err(error) if error.kind() == ErrorKind::WouldBlock => wait_fd(&pipes.stdout, PollFlags::IN, deadline)?,
         Err(error) if error.kind() == ErrorKind::Interrupted => {}
-        Err(error) => return Err(err_ctx("response pipe failed", error)),
+        Err(error) => return Err(format!("response pipe failed: {error}")),
       }
     }
   }
@@ -194,7 +194,7 @@ impl PublicTransport {
 
   fn write_frame(&mut self, request: &Value, deadline: Instant) -> StdResult<(), String> {
     let mut frame = BoundedFrame::default();
-    serde_json::to_writer(&mut frame, request).map_err(|error| err_ctx("encode request", error))?;
+    serde_json::to_writer(&mut frame, request).map_err(|error| format!("encode request: {error}"))?;
     let mut bytes = frame.0;
     bytes.push(b'\n');
     let pipes = self.pipes.as_mut().ok_or("transport is closed")?;
@@ -208,7 +208,7 @@ impl PublicTransport {
         Ok(count) => offset += count,
         Err(Errno::AGAIN) => wait_fd(&pipes.stdin, PollFlags::OUT, deadline)?,
         Err(Errno::INTR) => {}
-        Err(error) => return Err(err_ctx("request pipe failed", error)),
+        Err(error) => return Err(format!("request pipe failed: {error}")),
       }
     }
     if Instant::now() >= deadline {
@@ -270,8 +270,8 @@ fn validate_message(message: &Value, request: bool) -> StdResult<(), String> {
 }
 
 fn set_nonblocking(fd: &impl AsFd) -> StdResult<(), String> {
-  let flags = fcntl_getfl(fd).map_err(|error| err_ctx("inspect transport pipe", error))?;
-  fcntl_setfl(fd, flags | OFlags::NONBLOCK).map_err(|error| err_ctx("configure transport pipe", error))?;
+  let flags = fcntl_getfl(fd).map_err(|error| format!("inspect transport pipe: {error}"))?;
+  fcntl_setfl(fd, flags | OFlags::NONBLOCK).map_err(|error| format!("configure transport pipe: {error}"))?;
   Ok(())
 }
 
@@ -280,12 +280,12 @@ fn wait_fd(fd: &impl AsFd, flags: PollFlags, deadline: Instant) -> StdResult<(),
   if remaining.is_zero() {
     return Err("transport deadline elapsed".into());
   }
-  let timeout = Timespec::try_from(remaining).map_err(|error| err_ctx("invalid transport deadline", error))?;
+  let timeout = Timespec::try_from(remaining).map_err(|error| format!("invalid transport deadline: {error}"))?;
   let mut descriptors = [PollFd::new(fd, flags)];
   match poll(&mut descriptors, Some(&timeout)) {
     Ok(0) => Err("transport deadline elapsed".into()),
     Ok(_) | Err(Errno::INTR) => Ok(()),
-    Err(error) => Err(err_ctx("transport poll failed", error)),
+    Err(error) => Err(format!("transport poll failed: {error}")),
   }
 }
 
