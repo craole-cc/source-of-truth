@@ -2,7 +2,7 @@ use {
   miette::Diagnostic,
   sot_cli::{
     CliError,
-    error::vault::VaultError,
+    error::vault::Error as VaultError,
   },
   std::path::PathBuf,
 };
@@ -35,7 +35,8 @@ fn vault_errors_convert_to_the_cli_error() {
 
 #[test]
 fn grouped_error_is_available_through_preludes_and_module_paths() {
-  let _: Option<sot_cli::error::VaultError> = None::<sot_cli::error::vault::VaultError>;
+  let _: Option<sot_cli::error::VaultError> = None::<sot_cli::error::vault::Error>;
+  let _: Option<sot_cli::error::vault::prelude::VaultError> = None::<sot_cli::error::VaultError>;
   let _: Option<sot_cli::error::prelude::CliVaultError> = None::<sot_cli::prelude::CliVaultError>;
   let _: Option<sot_cli::CliVaultError> = None::<sot_cli::error::VaultError>;
 }

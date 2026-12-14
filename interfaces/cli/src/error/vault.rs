@@ -4,7 +4,7 @@ use crate::__internal::prelude::*;
 
 /// Failures after a vault repository has been created.
 #[derive(Debug, miette::Diagnostic, thiserror::Error)]
-pub enum VaultError {
+pub enum Error {
   /// Repository setup succeeded, but its configuration could not be saved.
   #[error("repository setup succeeded at {}, but configuration was not saved; remote: {}", .path.display(), .remote_url.as_deref().unwrap_or("none"))]
   #[diagnostic(
@@ -38,11 +38,22 @@ pub enum VaultError {
     source: Box<dyn Diagnostic + Send + Sync>,
     /// The failure that stopped the retry.
     #[related]
-    retry: Vec<Error>,
+    retry: Vec<CliError>,
   },
 }
 
-impl Error {
+mod __internal {
+  pub mod prelude {
+    pub use super::super::Error;
+  }
+}
+
+/// Contextual exports for vault errors.
+pub mod prelude {
+  pub use super::__internal::prelude::Error as VaultError;
+}
+
+impl CliError {
   /// Record a successful repository setup whose configuration could not be saved.
   #[must_use]
   pub fn vault_config_save_incomplete(
@@ -50,7 +61,7 @@ impl Error {
     remote_url: Option<String>,
     source: Box<dyn Diagnostic + Send + Sync>,
   ) -> Self {
-    VaultError::SaveIncomplete {
+    Error::SaveIncomplete {
       path,
       remote_url,
       source,
@@ -66,7 +77,7 @@ impl Error {
     source: Box<dyn Diagnostic + Send + Sync>,
     retry: Self,
   ) -> Self {
-    VaultError::RetryFailed {
+    Error::RetryFailed {
       path,
       remote_url,
       source,

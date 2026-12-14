@@ -4,6 +4,7 @@ pub mod __internal {
     pub use {
       crate::error::{
         Error,
+        Error as CliError,
         Report,
         Result,
         VaultError,

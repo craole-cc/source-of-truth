@@ -14,7 +14,7 @@ mod __internal {
         Report,
         Result,
       },
-      vault::VaultError,
+      vault::prelude::VaultError,
     };
   }
 }
