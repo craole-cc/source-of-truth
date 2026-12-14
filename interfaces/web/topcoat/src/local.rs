@@ -35,9 +35,9 @@ impl Credentials {
   ///
   /// # Errors
   /// Returns an error if the OS cannot supply random bytes.
-  pub fn new() -> StdResult<Self, IOError> {
+  pub fn new() -> StdResult<Self, Error> {
     let mut host = [0; 3];
-    getrandom(&mut host).map_err(|error| IOError::other(error.to_string()))?;
+    getrandom(&mut host).map_err(|source| Error::RandomGeneration { source })?;
     // Cookies are scoped by host rather than port. Keep the private session on
     // its own loopback host, outside the ordinary 127.0.0.* addresses.
     let address = Ipv4Addr::new(127, 64 | (host[0] & 63), host[1], host[2]);
@@ -48,12 +48,9 @@ impl Credentials {
   ///
   /// # Errors
   /// Returns an error if random credentials cannot be generated.
-  pub fn fixed(address: Ipv4Addr) -> StdResult<Self, IOError> {
+  pub fn fixed(address: Ipv4Addr) -> StdResult<Self, Error> {
     if address != Ipv4Addr::LOCALHOST {
-      return Err(IOError::new(
-        std::io::ErrorKind::InvalidInput,
-        "fixed private browser sessions require 127.0.0.1",
-      ));
+      return Err(Error::InvalidPrivateSession);
     }
     Self::resume(address, random_token()?)
   }
@@ -62,15 +59,12 @@ impl Credentials {
   ///
   /// # Errors
   /// Returns an error if the stored credentials are invalid or random bytes are unavailable.
-  pub fn resume(address: Ipv4Addr, session: String) -> StdResult<Self, IOError> {
+  pub fn resume(address: Ipv4Addr, session: String) -> StdResult<Self, Error> {
     if !matches!(address.octets(), [127, 64..=127, _, _] | [127, 0, 0, 1])
       || session.len() != 64
       || !session.bytes().all(|byte| byte.is_ascii_hexdigit())
     {
-      return Err(IOError::new(
-        std::io::ErrorKind::InvalidData,
-        "invalid private browser session",
-      ));
+      return Err(Error::InvalidPrivateSession);
     }
     Ok(Self {
       address,
@@ -113,7 +107,7 @@ impl Credentials {
     url
   }
 
-  fn issue_open_url(&self, address: SocketAddr, presented_session: &str) -> StdResult<Option<String>, IOError> {
+  fn issue_open_url(&self, address: SocketAddr, presented_session: &str) -> StdResult<Option<String>, Error> {
     if address.ip() != self.address || !equal_token(&self.session, presented_session) {
       return Ok(None);
     }
@@ -122,7 +116,7 @@ impl Credentials {
     let mut bootstrap = self.bootstrap.lock().map_err(|poisoned| {
       // The poison error owns a guard that may expose the private bootstrap token in diagnostics.
       drop(poisoned.into_inner());
-      IOError::other("private browser launch state is unavailable")
+      Error::LockPoisoned
     })?;
     *bootstrap = Some(Bootstrap {
       token,
@@ -340,9 +334,9 @@ fn equal_token(expected: &str, actual: &str) -> bool {
   expected.as_bytes().ct_eq(actual.as_bytes()).into()
 }
 
-fn random_token() -> StdResult<String, IOError> {
+fn random_token() -> StdResult<String, Error> {
   let mut random = [0; 32];
-  getrandom(&mut random).map_err(|error| IOError::other(error.to_string()))?;
+  getrandom(&mut random).map_err(|source| Error::RandomGeneration { source })?;
   let mut encoded = String::with_capacity(random.len() * 2);
   for byte in random {
     write!(encoded, "{byte:02x}").expect("writing to a string cannot fail");

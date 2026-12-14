@@ -8,6 +8,7 @@ pub mod __internal {
       },
       dirs::home_dir,
       miette::{
+        Diagnostic,
         Result as MietteResult,
         miette,
       },
@@ -50,8 +51,12 @@ pub mod __internal {
         },
       },
       std::{
-        env::args,
+        env::{
+          args,
+          current_dir,
+        },
         io::{
+          Error as IOError,
           IsTerminal,
           Write,
           stdin,

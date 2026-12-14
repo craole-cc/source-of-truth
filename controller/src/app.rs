@@ -46,8 +46,8 @@ pub fn is_running() -> bool {
 ///
 /// # Errors
 /// Returns an error if the owner session is unavailable or the app does not confirm the action.
-pub async fn set_openbot_access(install: bool) -> StdResult<&'static str, String> {
-  let paths = resolve().map_err(|error| error.to_string())?;
+pub async fn set_openbot_access(install: bool) -> Result<&'static str> {
+  let paths = resolve()?;
   crate::desktop::set_openbot_access(&paths.root, &paths.run_dir, install).await
 }
 

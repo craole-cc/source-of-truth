@@ -244,13 +244,13 @@ pub async fn main() -> Report<()> {
     }
     Command::Setup { seed } => setup::setup_command(config.as_deref(), seed).await?,
     Command::OpenBot { install } => {
-      let outcome = set_openbot_access(install).await.map_err(|error| miette!("{error}"))?;
+      let outcome = set_openbot_access(install).await?;
       println!("{outcome}");
     }
     Command::Seed => {
       let root = controller_workspace_root()?;
       let path = selected_vault_path(&root, config.as_deref())?;
-      let (added, skipped) = seed_starter_vault(&path).map_err(|error| miette!("{error}"))?;
+      let (added, skipped) = seed_starter_vault(&path)?;
       println!("Starter entries: {added} added, {skipped} skipped.");
       eprintln!("Vault validation has not run: the available validator requires Python.");
     }

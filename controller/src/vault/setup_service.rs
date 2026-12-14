@@ -75,12 +75,19 @@ impl SetupService {
   }
 
   fn active(&self) -> StdResult<Arc<VaultService>, String> {
+    self.active_typed().map_err(|error| error.to_string())
+  }
+
+  fn active_typed(&self) -> Result<Arc<VaultService>> {
     self
       .service
       .lock()
-      .map_err(|error| err_ctx("vault service lock poisoned", error))?
+      .map_err(|poisoned| {
+        drop(poisoned.into_inner());
+        Error::VaultServiceLockPoisoned
+      })?
       .clone()
-      .ok_or_else(|| "Set up a vault first.".into())
+      .ok_or(Error::VaultServiceUnavailable)
   }
 }
 
@@ -247,8 +254,9 @@ impl VaultSearch for SetupService {
   fn seed_starter(&self) -> VaultFuture<'_, StdResult<String, String>> {
     Box::pin(async move {
       let _guard = self.setup_lock.lock().await;
-      let location = super::working::VaultLocation::resolve(&self.root, self.config.as_deref())?;
-      let (added, existing) = super::seed::install(&location.dir)?;
+      let location = super::working::VaultLocation::resolve(&self.root, self.config.as_deref())
+        .map_err(|error| error.to_string())?;
+      let (added, existing) = super::seed::install(&location.dir).map_err(|error| error.to_string())?;
       self.active()?.refresh().await.map_err(|error| {
         format!(
           "Starter entries were installed ({added} added, {existing} existing paths kept), but refresh failed: {error}"
@@ -294,8 +302,10 @@ impl VaultSearch for SetupService {
   ) -> VaultFuture<'_, StdResult<VaultEntry, VaultSaveError>> {
     Box::pin(async move {
       self
-        .active()
-        .map_err(VaultSaveError::Failure)?
+        .active_typed()
+        .map_err(|source| VaultSaveError::VaultOperation {
+          source: Box::new(source),
+        })?
         .save(path, revision, body)
         .await
     })

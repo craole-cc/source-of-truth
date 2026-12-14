@@ -106,14 +106,14 @@ impl DesktopSession {
 }
 
 /// Send the same grant action as the private Connect an app page, as its owner.
-pub async fn set_openbot_access(root: &Path, run_dir: &Path, install: bool) -> StdResult<&'static str, String> {
-  let (address, _, session) = DesktopSession::existing(root, run_dir).map_err(|error| error.to_string())?;
+pub async fn set_openbot_access(root: &Path, run_dir: &Path, install: bool) -> Result<&'static str> {
+  let (address, _, session) = DesktopSession::existing(root, run_dir)?;
   send_openbot_action(address, &session, install).await
 }
 
-async fn send_openbot_action(address: SocketAddrV4, session: &str, install: bool) -> StdResult<&'static str, String> {
+async fn send_openbot_action(address: SocketAddrV4, session: &str, install: bool) -> Result<&'static str> {
   if !address.ip().is_loopback() {
-    return Err("The private application address is not loopback.".into());
+    return Err(Error::OpenbotNonLoopback);
   }
   let origin = format!("http://{address}");
   let client = AsyncHttpClient::builder()
@@ -121,7 +121,10 @@ async fn send_openbot_action(address: SocketAddrV4, session: &str, install: bool
     .redirect(RedirectPolicy::none())
     .timeout(Duration::from_secs(15))
     .build()
-    .map_err(|error| err_ctx("Could not prepare the private application connection", error))?;
+    .map_err(|source| Error::OpenbotHttp {
+      operation: "could not prepare the private application connection",
+      source,
+    })?;
   let body = if install {
     "client=openbot&action=install&grant=yes"
   } else {
@@ -135,17 +138,19 @@ async fn send_openbot_action(address: SocketAddrV4, session: &str, install: bool
     .body(body)
     .send()
     .await
-    .map_err(|error| err_ctx("Could not reach the running private application", error))?;
+    .map_err(|source| Error::OpenbotHttp {
+      operation: "could not reach the running private application",
+      source,
+    })?;
   if !response.status().is_success() {
-    return Err(format!(
-      "The private application refused the request (HTTP {}).",
-      response.status()
-    ));
+    return Err(Error::OpenbotRequestRefused {
+      status: response.status().as_u16(),
+    });
   }
-  let page = response
-    .text()
-    .await
-    .map_err(|error| err_ctx("Could not read the private application's response", error))?;
+  let page = response.text().await.map_err(|source| Error::OpenbotHttp {
+    operation: "could not read the private application's response",
+    source,
+  })?;
   if install && page.contains("OpenBot account access granted.") {
     return Ok("OpenBot access granted.");
   }
@@ -155,7 +160,7 @@ async fn send_openbot_action(address: SocketAddrV4, session: &str, install: bool
   if !install && page.contains("OpenBot account access revoked.") {
     return Ok("OpenBot access revoked.");
   }
-  Err("The application did not confirm the OpenBot access change; inspect Connect an app for its status.".into())
+  Err(Error::OpenbotUnconfirmed)
 }
 
 fn container_local_session() -> Result<Option<(Ipv4Addr, u16)>> {

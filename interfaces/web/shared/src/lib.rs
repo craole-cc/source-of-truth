@@ -7,22 +7,46 @@ pub mod error;
 pub mod __internal {
   pub mod prelude {
     pub use {
-      crate::content::__internal::prelude::*,
+      crate::{
+        content::__internal::prelude::*,
+        error::{
+          Error,
+          Report,
+          Result,
+        },
+      },
+      miette::{
+        Diagnostic,
+        Result as MietteResult,
+      },
       std::{
         future::Future,
         path::PathBuf,
         pin::Pin,
+        result::Result as StdResult,
       },
     };
   }
 }
 
 pub mod prelude {
-  pub use crate::content::prelude::*;
+  pub use crate::{
+    content::prelude::*,
+    error::{
+      Error as WebSharedError,
+      Report as WebSharedReport,
+      Result as WebSharedResult,
+    },
+  };
 }
 
 pub use {
   crate::__internal::prelude as _prelude,
+  error::{
+    Error,
+    Report,
+    Result,
+  },
   prelude::*,
 };
 

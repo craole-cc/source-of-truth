@@ -20,6 +20,11 @@ pub mod server;
 
 pub mod __internal {
   pub mod prelude {
+    pub use crate::error::{
+      Error,
+      Report,
+      Result,
+    };
     pub(crate) use {
       crate::server::local_router,
       axum::{
@@ -37,7 +42,10 @@ pub mod __internal {
           from_fn_with_state,
         },
       },
-      getrandom::getrandom,
+      getrandom::{
+        Error as RandomError,
+        getrandom,
+      },
       sot_configuration::Error as ConfigurationError,
       sot_macros::export_module,
       std::{
@@ -58,14 +66,11 @@ pub mod __internal {
 
     export_module!(crate, internal);
     pub use {
-      crate::{
-        error::__internal::prelude::*,
-        pages::{
-          __internal::prelude::*,
-          shared::{
-            layout,
-            layout_with_refresh,
-          },
+      crate::pages::{
+        __internal::prelude::*,
+        shared::{
+          layout,
+          layout_with_refresh,
         },
       },
       axum::{

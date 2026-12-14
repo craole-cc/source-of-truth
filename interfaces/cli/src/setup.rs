@@ -133,7 +133,7 @@ async fn setup_interactive(
   )
   .await?;
   if seed {
-    let (added, skipped) = seed_starter_vault(&outcome.path).map_err(|error| miette!("{error}"))?;
+    let (added, skipped) = seed_starter_vault(&outcome.path)?;
     println!("Starter entries: {added} added, {skipped} skipped.");
     eprintln!("Vault validation has not run: the available validator requires Python.");
   }
@@ -183,14 +183,47 @@ fn save_vault_config_with_retry(
       Err(error) => {
         let message = partial_save_failure_message(outcome, &error.to_string());
         eprintln!("{message}");
-        let retry = prompt(
+        let retry = match prompt(
           "Config file path to retry (enter a path; leave blank to finish without saving)",
           Some(""),
-        )?;
+        ) {
+          Ok(retry) => retry,
+          Err(retry) => {
+            return Err(
+              Error::VaultConfigRetryFailed {
+                path: outcome.path.clone(),
+                remote_url: outcome.remote_url.clone(),
+                source: Box::new(error),
+                retry: vec![retry],
+              }
+              .into(),
+            );
+          }
+        };
         if retry.is_empty() {
-          return Err(miette!("{message}"));
+          return Err(
+            Error::VaultConfigSaveIncomplete {
+              path: outcome.path.clone(),
+              remote_url: outcome.remote_url.clone(),
+              source: Box::new(error),
+            }
+            .into(),
+          );
         }
-        config_file = Some(expand_user_path(&retry)?);
+        config_file = Some(match expand_user_path(&retry) {
+          Ok(path) => path,
+          Err(retry) => {
+            return Err(
+              Error::VaultConfigRetryFailed {
+                path: outcome.path.clone(),
+                remote_url: outcome.remote_url.clone(),
+                source: Box::new(error),
+                retry: vec![retry],
+              }
+              .into(),
+            );
+          }
+        });
       }
     }
   }
@@ -241,21 +274,19 @@ const fn should_prompt_for_missing_vault(allow_prompt: bool, input: bool, output
   allow_prompt && input && output
 }
 
-fn prompt(label: &str, default: Option<&str>) -> Report<String> {
+fn prompt(label: &str, default: Option<&str>) -> Result<String> {
   match default {
     None | Some("") => print!("{label}: "),
     Some(value) => print!("{label} [{value}]: "),
   }
-  stdout()
-    .flush()
-    .map_err(|error| miette!("could not write prompt: {error}"))?;
+  stdout().flush().map_err(Error::PromptWrite)?;
   let mut value = String::new();
-  stdin()
-    .read_line(&mut value)
-    .map_err(|error| miette!("could not read response: {error}"))?;
+  stdin().read_line(&mut value).map_err(Error::PromptRead)?;
   let value = value.trim();
   if value.is_empty() {
-    return default.map(str::to_owned).ok_or_else(|| miette!("{label} is required"));
+    return default
+      .map(str::to_owned)
+      .ok_or_else(|| Error::PromptRequired { label: label.into() });
   }
   Ok(value.to_owned())
 }
@@ -268,9 +299,9 @@ fn default_setup_path() -> Report<PathBuf> {
   )
 }
 
-fn expand_user_path(path: &str) -> Report<PathBuf> {
+fn expand_user_path(path: &str) -> Result<PathBuf> {
   if path == "~" || path.starts_with("~/") {
-    let home = home_dir().ok_or_else(|| miette!("could not determine the home directory"))?;
+    let home = home_dir().ok_or(Error::MissingHome)?;
     let suffix = path.strip_prefix("~/").unwrap_or("");
     return Ok(home.join(suffix));
   }
@@ -278,11 +309,7 @@ fn expand_user_path(path: &str) -> Report<PathBuf> {
   if path.is_absolute() {
     return Ok(path);
   }
-  Ok(
-    std::env::current_dir()
-      .map_err(|error| miette!("could not read current directory: {error}"))?
-      .join(path),
-  )
+  Ok(current_dir().map_err(Error::CurrentDirectory)?.join(path))
 }
 
 #[cfg(test)]

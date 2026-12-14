@@ -185,11 +185,8 @@ pub struct LocalServiceStatus {
   pub detail: String,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum VaultSaveError {
-  Conflict,
-  Failure(String),
-}
+/// Errors returned while saving a vault entry.
+pub use crate::error::Error as VaultSaveError;
 
 pub trait VaultSearch: Send + Sync {
   /// Reports vault configuration separately from indexing and search health.
@@ -201,7 +198,7 @@ pub trait VaultSearch: Send + Sync {
     })
   }
   /// Prepares a local or remote vault and makes it the selected vault.
-  fn setup(&self, _request: VaultSetupRequest) -> VaultFuture<'_, Result<VaultSetupOutcome, String>> {
+  fn setup(&self, _request: VaultSetupRequest) -> VaultFuture<'_, StdResult<VaultSetupOutcome, String>> {
     Box::pin(async { Err("Vault setup is unavailable.".into()) })
   }
   /// Set up a vault with an explicit starter-set choice or the configured default.
@@ -209,29 +206,34 @@ pub trait VaultSearch: Send + Sync {
     &self,
     request: VaultSetupRequest,
     _seed: Option<bool>,
-  ) -> VaultFuture<'_, Result<VaultSetupOutcome, String>> {
+  ) -> VaultFuture<'_, StdResult<VaultSetupOutcome, String>> {
     self.setup(request)
   }
   /// Inventories the existing repository at `path` for adoption preview, changing nothing.
-  fn adoption_preview(&self, _path: PathBuf) -> VaultFuture<'_, Result<VaultAdoptionPreview, String>> {
+  fn adoption_preview(&self, _path: PathBuf) -> VaultFuture<'_, StdResult<VaultAdoptionPreview, String>> {
     Box::pin(async { Err("Adoption preview is unavailable.".into()) })
   }
   /// Adds the bundled public starter rules and skills to the selected vault.
-  fn seed_starter(&self) -> VaultFuture<'_, Result<String, String>> {
+  fn seed_starter(&self) -> VaultFuture<'_, StdResult<String, String>> {
     Box::pin(async { Err("Starter entries are unavailable.".into()) })
   }
   /// Validates the selected vault without changing its entries.
-  fn validate(&self) -> VaultFuture<'_, Result<String, String>> {
+  fn validate(&self) -> VaultFuture<'_, StdResult<String, String>> {
     Box::pin(async { Err("Vault validation is unavailable.".into()) })
   }
   fn status(&self) -> VaultFuture<'_, VaultStatus>;
-  fn search(&self, query: String, limit: usize) -> VaultFuture<'_, Result<Vec<VaultSearchResult>, String>>;
-  fn read(&self, path: String) -> VaultFuture<'_, Result<VaultEntry, String>>;
-  fn edit(&self, path: String) -> VaultFuture<'_, Result<VaultDraft, String>>;
-  fn save(&self, path: String, revision: String, body: String) -> VaultFuture<'_, Result<VaultEntry, VaultSaveError>>;
+  fn search(&self, query: String, limit: usize) -> VaultFuture<'_, StdResult<Vec<VaultSearchResult>, String>>;
+  fn read(&self, path: String) -> VaultFuture<'_, StdResult<VaultEntry, String>>;
+  fn edit(&self, path: String) -> VaultFuture<'_, StdResult<VaultDraft, String>>;
+  fn save(
+    &self,
+    path: String,
+    revision: String,
+    body: String,
+  ) -> VaultFuture<'_, StdResult<VaultEntry, VaultSaveError>>;
   /// Schedule a refresh and return immediately. Repeated calls while work is
   /// underway are coalesced into the active refresh.
-  fn refresh(&self) -> VaultFuture<'_, Result<(), String>>;
+  fn refresh(&self) -> VaultFuture<'_, StdResult<(), String>>;
   /// Stable owner-only stdio launcher for an app-managed MCP connection.
   fn connection_command(&self) -> VaultFuture<'_, Option<String>> {
     Box::pin(async { None })
@@ -241,13 +243,17 @@ pub trait VaultSearch: Send + Sync {
     Box::pin(async { None })
   }
   /// Verifies the current indexed search and read tools through the active mirror.
-  fn verify_connection(&self) -> VaultFuture<'_, Result<String, String>> {
+  fn verify_connection(&self) -> VaultFuture<'_, StdResult<String, String>> {
     Box::pin(async { Err("App-managed MCP connections are unavailable.".into()) })
   }
   fn connect_clients(&self) -> VaultFuture<'_, Vec<ConnectClientStatus>> {
     Box::pin(async { Vec::new() })
   }
-  fn connect_client_action(&self, _client: ConnectClient, _install: bool) -> VaultFuture<'_, Result<String, String>> {
+  fn connect_client_action(
+    &self,
+    _client: ConnectClient,
+    _install: bool,
+  ) -> VaultFuture<'_, StdResult<String, String>> {
     Box::pin(async { Err("Client installation is unavailable.".into()) })
   }
   fn local_service_status(&self) -> VaultFuture<'_, LocalServiceStatus> {
@@ -260,7 +266,7 @@ pub trait VaultSearch: Send + Sync {
       }
     })
   }
-  fn local_service_action(&self, _enable: bool) -> VaultFuture<'_, Result<String, String>> {
+  fn local_service_action(&self, _enable: bool) -> VaultFuture<'_, StdResult<String, String>> {
     Box::pin(async { Err("Desktop autostart is unavailable on this system.".into()) })
   }
 }

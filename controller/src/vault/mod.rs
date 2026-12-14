@@ -48,7 +48,7 @@ mod working;
 ///
 /// # Errors
 /// Returns an error when the vault cannot be inspected or an entry cannot be installed safely.
-pub fn seed_starter_vault(path: &Path) -> StdResult<(usize, usize), String> {
+pub fn seed_starter_vault(path: &Path) -> Result<(usize, usize)> {
   seed::install(path)
 }
 

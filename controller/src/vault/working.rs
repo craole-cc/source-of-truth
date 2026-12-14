@@ -16,8 +16,8 @@ pub(super) struct VaultLocation {
 }
 
 impl VaultLocation {
-  pub(super) fn resolve(root: &Path, config: Option<&Path>) -> StdResult<Self, String> {
-    let location = sot_configuration::resolve_vault_with_config(root, config).map_err(|error| error.to_string())?;
+  pub(super) fn resolve(root: &Path, config: Option<&Path>) -> StdResult<Self, ConfigurationError> {
+    let location = sot_configuration::resolve_vault_with_config(root, config)?;
     Ok(Self {
       dir: location.dir,
       git: location.git,
@@ -81,14 +81,14 @@ impl VaultLocation {
 }
 
 pub(super) fn read_entry(loc: &VaultLocation, path: &str) -> StdResult<VaultEntry, String> {
-  let (directory, name) = open_parent(loc, path)?;
-  let (content, _) = read_file(&directory, name)?;
+  let (directory, name) = open_parent(loc, path).map_err(|error| error.to_string())?;
+  let (content, _) = read_file(&directory, name).map_err(|error| error.to_string())?;
   Ok(entry(path, content))
 }
 
 pub(super) fn edit_entry(loc: &VaultLocation, path: String) -> StdResult<VaultDraft, String> {
-  let (directory, name) = open_parent(loc, &path)?;
-  let (content, _) = read_file(&directory, name)?;
+  let (directory, name) = open_parent(loc, &path).map_err(|error| error.to_string())?;
+  let (content, _) = read_file(&directory, name).map_err(|error| error.to_string())?;
   let (header, body) = split_markdown(&content);
   Ok(VaultDraft {
     title: title(header, body, &path),
@@ -104,10 +104,10 @@ pub(super) fn save_entry(
   expected: &str,
   body: &str,
 ) -> StdResult<VaultEntry, VaultSaveError> {
-  let (directory, name) = open_parent(loc, path).map_err(VaultSaveError::Failure)?;
-  let (current, mode) = read_file(&directory, name).map_err(VaultSaveError::Failure)?;
+  let (directory, name) = open_parent(loc, path).map_err(save_error)?;
+  let (current, mode) = read_file(&directory, name).map_err(save_error)?;
   if revision(&current) != expected {
-    return Err(VaultSaveError::Conflict);
+    return Err(VaultSaveError::VaultSaveConflict);
   }
   let (header, old_body) = split_markdown(&current);
   let normalized = normalize_newlines(body);
@@ -126,21 +126,24 @@ pub(super) fn save_entry(
   };
   let content = format!("{header}{separator}{}", normalized.replace('\n', newline));
   if content.len() > MAX_ENTRY_BYTES || content.contains('\0') {
-    return Err(VaultSaveError::Failure(
-      "The Markdown body is too large or contains a NUL byte.".into(),
-    ));
+    return Err(save_error(Error::InvalidEntryBody));
   }
   replace_file(&directory, name, &current, &content, mode)?;
   Ok(entry(path, content))
 }
 
-fn open_parent<'a>(loc: &VaultLocation, path: &'a str) -> StdResult<(File, &'a str), String> {
-  validate_vault_path(path)?;
+fn open_parent<'a>(loc: &VaultLocation, path: &'a str) -> Result<(File, &'a str)> {
+  validate_vault_path(path).map_err(|reason| Error::InvalidEntryPath { reason })?;
   if path.split('/').any(|part| part.is_empty() || part.starts_with('.')) {
-    return Err("The path must identify a visible Markdown entry in the vault.".into());
+    return Err(Error::InvalidEntryPath {
+      reason: "the path must identify a visible Markdown entry".into(),
+    });
   }
   let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
-  let vault = File::open(&loc.dir).map_err(|error| err_ctx("Could not open the vault directory", error))?;
+  let vault = File::open(&loc.dir).map_err(|source| Error::EntryIo {
+    operation: "could not open the vault directory",
+    source,
+  })?;
   let parent = if parent.is_empty() { "." } else { parent };
   let directory = openat2(
     &vault,
@@ -149,11 +152,14 @@ fn open_parent<'a>(loc: &VaultLocation, path: &'a str) -> StdResult<(File, &'a s
     Mode::empty(),
     ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS,
   )
-  .map_err(|error| err_ctx("Could not open the entry's vault directory", error))?;
+  .map_err(|source| Error::EntryFilesystem {
+    operation: "could not open the entry's vault directory",
+    source,
+  })?;
   Ok((File::from(directory), name))
 }
 
-fn read_file(directory: &File, name: &str) -> StdResult<(String, u32), String> {
+fn read_file(directory: &File, name: &str) -> Result<(String, u32)> {
   let file = openat(
     directory,
     name,
@@ -161,20 +167,27 @@ fn read_file(directory: &File, name: &str) -> StdResult<(String, u32), String> {
     Mode::empty(),
   )
   .map(File::from)
-  .map_err(|error| err_ctx("Could not open the Markdown entry", error))?;
-  let metadata = file
-    .metadata()
-    .map_err(|error| err_ctx("Could not inspect the Markdown entry", error))?;
+  .map_err(|source| Error::EntryFilesystem {
+    operation: "could not open the Markdown entry",
+    source,
+  })?;
+  let metadata = file.metadata().map_err(|source| Error::EntryIo {
+    operation: "could not inspect the Markdown entry",
+    source,
+  })?;
   if !metadata.is_file() || metadata.len() > MAX_ENTRY_BYTES as u64 {
-    return Err("The entry must be a regular Markdown file within the display size limit.".into());
+    return Err(Error::InvalidEntryFile);
   }
   let mut content = String::new();
   file
     .take((MAX_ENTRY_BYTES + 1) as u64)
     .read_to_string(&mut content)
-    .map_err(|error| err_ctx("Could not read the Markdown entry", error))?;
+    .map_err(|source| Error::EntryIo {
+      operation: "could not read the Markdown entry",
+      source,
+    })?;
   if content.len() > MAX_ENTRY_BYTES {
-    return Err("The entry exceeds the display size limit.".into());
+    return Err(Error::InvalidEntryFile);
   }
   Ok((content, metadata.permissions().mode()))
 }
@@ -187,7 +200,7 @@ fn replace_file(
   mode: u32,
 ) -> StdResult<(), VaultSaveError> {
   let mut random = [0; 16];
-  getrandom(&mut random).map_err(|error| VaultSaveError::Failure(err_ctx("Could not prepare a save", error)))?;
+  getrandom(&mut random).map_err(|source| save_error(Error::EntryRandom { source }))?;
   let temporary = format!(".sot-edit-{:032x}.tmp", u128::from_ne_bytes(random));
   let mut file = openat(
     directory,
@@ -196,40 +209,105 @@ fn replace_file(
     Mode::RUSR | Mode::WUSR,
   )
   .map(File::from)
-  .map_err(|error| VaultSaveError::Failure(err_ctx("Could not create the replacement", error)))?;
+  .map_err(|source| {
+    save_error(Error::EntryFilesystem {
+      operation: "could not create the replacement",
+      source,
+    })
+  })?;
   let outcome = (|| {
     file
       .write_all(content.as_bytes())
       .and_then(|()| file.set_permissions(Permissions::from_mode(mode & 0o777)))
       .and_then(|()| file.sync_all())
-      .map_err(|error| VaultSaveError::Failure(err_ctx("Could not write the replacement", error)))?;
-    if !read_file(directory, name).is_ok_and(|(current, _)| current == expected) {
-      return Err(VaultSaveError::Conflict);
+      .map_err(|source| {
+        save_error(Error::EntryIo {
+          operation: "could not write the replacement",
+          source,
+        })
+      })?;
+    let (current, _) = read_file(directory, name).map_err(save_error)?;
+    if current != expected {
+      return Err(VaultSaveError::VaultSaveConflict);
     }
-    renameat_with(directory, temporary.as_str(), directory, name, RenameFlags::EXCHANGE)
-      .map_err(|error| VaultSaveError::Failure(err_ctx("Could not save the Markdown entry", error)))
+    renameat_with(directory, temporary.as_str(), directory, name, RenameFlags::EXCHANGE).map_err(|source| {
+      save_error(Error::EntryFilesystem {
+        operation: "could not save the Markdown entry",
+        source,
+      })
+    })
   })();
   if let Err(error) = outcome {
-    let _ = unlinkat(directory, temporary.as_str(), AtFlags::empty());
-    return Err(error);
+    return match unlinkat(directory, temporary.as_str(), AtFlags::empty()) {
+      Ok(()) => Err(error),
+      Err(cleanup) => Err(save_error(Error::EntryCleanupAfterFailure {
+        temporary,
+        cleanup,
+        source: Box::new(error),
+      })),
+    };
   }
-  if read_file(directory, &temporary).is_ok_and(|(previous, _)| previous == expected) {
-    let _ = unlinkat(directory, temporary.as_str(), AtFlags::empty());
-    return Ok(());
+  let mut problems = Vec::new();
+  match read_file(directory, &temporary) {
+    Ok((previous, _)) if previous == expected => {
+      unlinkat(directory, temporary.as_str(), AtFlags::empty()).map_err(|source| {
+        save_error(Error::EntryCleanup {
+          temporary: temporary.clone(),
+          published: true,
+          source,
+        })
+      })?;
+      return Ok(());
+    }
+    Ok(_) => {}
+    Err(error) => problems.push(error),
   }
 
   // The exchange keeps the exact file displaced by the save, even if a writer
   // changed it after the revision check. Restore it if the replacement is ours.
-  if read_file(directory, name).is_ok_and(|(installed, _)| installed == content)
-    && renameat_with(directory, temporary.as_str(), directory, name, RenameFlags::EXCHANGE).is_ok()
-    && read_file(directory, &temporary).is_ok_and(|(replacement, _)| replacement == content)
-  {
-    let _ = unlinkat(directory, temporary.as_str(), AtFlags::empty());
-    return Err(VaultSaveError::Conflict);
+  let installed_is_ours = match read_file(directory, name) {
+    Ok((installed, _)) => installed == content,
+    Err(error) => {
+      problems.push(error);
+      false
+    }
+  };
+  if installed_is_ours {
+    match renameat_with(directory, temporary.as_str(), directory, name, RenameFlags::EXCHANGE) {
+      Ok(()) => match read_file(directory, &temporary) {
+        Ok((replacement, _)) if replacement == content => {
+          let original = if problems.is_empty() {
+            VaultSaveError::VaultSaveConflict
+          } else {
+            save_error(Error::EntryVerificationRestored {
+              source: Box::new(problems.remove(0)),
+            })
+          };
+          return match unlinkat(directory, temporary.as_str(), AtFlags::empty()) {
+            Ok(()) => Err(original),
+            Err(cleanup) => Err(save_error(Error::EntryCleanupAfterFailure {
+              temporary,
+              cleanup,
+              source: Box::new(original),
+            })),
+          };
+        }
+        Ok(_) => {}
+        Err(error) => problems.push(error),
+      },
+      Err(source) => problems.push(Error::EntryFilesystem {
+        operation: "could not restore the displaced entry",
+        source,
+      }),
+    }
   }
-  Err(VaultSaveError::Failure(format!(
-    "Another writer changed this entry during the save. A recovery file was kept beside it at {temporary}."
-  )))
+  Err(save_error(Error::EntrySaveRecovery { temporary, problems }))
+}
+
+fn save_error(source: Error) -> VaultSaveError {
+  VaultSaveError::VaultOperation {
+    source: Box::new(source),
+  }
 }
 
 pub(super) fn overlay_paths(loc: &VaultLocation, commit: Option<&str>) -> StdResult<HashSet<String>, String> {
@@ -373,6 +451,7 @@ mod tests {
       VaultLocation,
       overlay_paths,
       read_entry,
+      save_entry,
     },
     crate::__internal::prelude::*,
     std::time::{
@@ -534,6 +613,18 @@ mod tests {
     let location = VaultLocation::resolve_at(&vault).expect("vault subdirectory should resolve");
 
     assert!(read_entry(&location, "public/note.md").is_ok());
+  }
+
+  #[test]
+  fn save_keeps_typed_filesystem_failure_and_conflict_separate() {
+    let repo = TestDirectory::new();
+    make_repo(&repo.0);
+    write_note(&repo.0.join("public/note.md"));
+    let location = VaultLocation::resolve_at(&repo.0).unwrap();
+    let missing = save_entry(&location, "public/missing.md", "revision", "body").unwrap_err();
+    assert!(matches!(&missing, VaultSaveError::VaultOperation { source } if source.source().is_some()));
+    let conflict = save_entry(&location, "public/note.md", "wrong-revision", "body").unwrap_err();
+    assert!(matches!(conflict, VaultSaveError::VaultSaveConflict));
   }
 
   #[test]

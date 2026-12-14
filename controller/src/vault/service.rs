@@ -49,7 +49,7 @@ pub struct VaultService {
   state: Arc<Mutex<State>>,
   root: PathBuf,
   vault: VaultLocation,
-  vault_error: Option<String>,
+  vault_error: Option<Arc<ConfigurationError>>,
   state_dir: PathBuf,
   helper: PathBuf,
   basic_memory: OsString,
@@ -61,6 +61,27 @@ pub struct VaultService {
   _state_lock: Option<Arc<File>>,
   broker: Option<Arc<Broker>>,
   broker_client: Option<PathBuf>,
+}
+
+#[derive(Debug)]
+struct SharedConfigurationFailure(Arc<ConfigurationError>);
+
+impl Display for SharedConfigurationFailure {
+  fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
+    self.0.fmt(formatter)
+  }
+}
+
+impl StdError for SharedConfigurationFailure {
+  fn source(&self) -> Option<&(dyn StdError + 'static)> {
+    Some(self.0.as_ref())
+  }
+}
+
+impl Diagnostic for SharedConfigurationFailure {
+  fn diagnostic_source(&self) -> Option<&dyn Diagnostic> {
+    Some(self.0.as_ref())
+  }
 }
 
 struct State {
@@ -149,17 +170,14 @@ impl VaultService {
   /// Construct the service without waiting for setup. The first status query
   /// starts preparation, so unrelated pages do not trigger model downloads.
   pub fn with_config(root: PathBuf, config: Option<&Path>) -> Self {
-    let vault_result = VaultLocation::resolve(&root, config);
-    let vault_error = vault_result.as_ref().err().cloned();
-    let vault = vault_result
+    let (vault, vault_error) = match VaultLocation::resolve(&root, config) {
+      Ok(vault) => (vault, None),
+      Err(error) => (VaultLocation::fallback(&root), Some(Arc::new(error))),
+    };
+    let setup = vault_error
       .as_ref()
-      .cloned()
-      .unwrap_or_else(|_| VaultLocation::fallback(&root));
-    let (root, state_dir, helper, state_lock, startup_error) = match vault_result
-      .as_ref()
-      .map_err(Clone::clone)
-      .and_then(|_| setup_paths(&root, &vault))
-    {
+      .map_or_else(|| setup_paths(&root, &vault), |error| Err(error.to_string()));
+    let (root, state_dir, helper, state_lock, startup_error) = match setup {
       Ok((root, state_dir, helper, lock)) => (root, state_dir, helper, Some(lock), None),
       Err(error) => (root, PathBuf::new(), PathBuf::new(), None, Some(error)),
     };
@@ -579,7 +597,7 @@ impl VaultSearch for VaultService {
   fn validate(&self) -> VaultFuture<'_, StdResult<String, String>> {
     Box::pin(async move {
       if let Some(error) = &self.vault_error {
-        return Err(error.clone());
+        return Err(error.to_string());
       }
       super::validation::validate(&self.root, &self.vault.dir).await
     })
@@ -603,7 +621,7 @@ impl VaultSearch for VaultService {
   fn search(&self, query: String, limit: usize) -> VaultFuture<'_, StdResult<Vec<VaultSearchResult>, String>> {
     Box::pin(async move {
       if let Some(error) = &self.vault_error {
-        return Err(error.clone());
+        return Err(error.to_string());
       }
       if query.trim().is_empty() || query.len() > MAX_QUERY_BYTES || query.contains('\0') {
         return Err(format!("query must contain between 1 and {MAX_QUERY_BYTES} bytes"));
@@ -619,7 +637,7 @@ impl VaultSearch for VaultService {
     let vault = self.vault.clone();
     Box::pin(async move {
       if let Some(error) = &self.vault_error {
-        return Err(error.clone());
+        return Err(error.to_string());
       }
       tokio::task::spawn_blocking(move || read_entry(&vault, &path))
         .await
@@ -631,7 +649,7 @@ impl VaultSearch for VaultService {
     let vault = self.vault.clone();
     Box::pin(async move {
       if let Some(error) = &self.vault_error {
-        return Err(error.clone());
+        return Err(error.to_string());
       }
       tokio::task::spawn_blocking(move || edit_entry(&vault, path))
         .await
@@ -649,16 +667,25 @@ impl VaultSearch for VaultService {
     let edit_lock = Arc::clone(&self.edit_lock);
     Box::pin(async move {
       if let Some(error) = &self.vault_error {
-        return Err(VaultSaveError::Failure(error.clone()));
+        return Err(VaultSaveError::VaultOperation {
+          source: Box::new(Error::SharedVaultConfiguration {
+            source: Box::new(SharedConfigurationFailure(Arc::clone(error))),
+          }),
+        });
       }
       tokio::task::spawn_blocking(move || {
-        let _guard = edit_lock
-          .lock()
-          .map_err(|error| VaultSaveError::Failure(err_ctx("Vault edit lock poisoned", error)))?;
+        let _guard = edit_lock.lock().map_err(|poisoned| {
+          drop(poisoned.into_inner());
+          VaultSaveError::VaultOperation {
+            source: Box::new(Error::EntryLockPoisoned),
+          }
+        })?;
         save_entry(&vault, &path, &revision, &body)
       })
       .await
-      .map_err(|error| VaultSaveError::Failure(err_ctx("Vault save task failed", error)))?
+      .map_err(|source| VaultSaveError::VaultOperation {
+        source: Box::new(Error::EntryTaskFailed { source }),
+      })?
     })
   }
 

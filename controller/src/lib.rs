@@ -44,7 +44,6 @@ pub mod __internal {
     };
     #[cfg(test)]
     pub(crate) use std::{
-      error::Error as StdError,
       fs::{
         remove_dir_all,
         write,
@@ -115,10 +114,17 @@ pub mod __internal {
         Engine as Base64Engine,
         engine::general_purpose::STANDARD as BASE64_STANDARD,
       },
-      getrandom::getrandom,
-      miette::Result as MietteResult,
+      getrandom::{
+        Error as RandomError,
+        getrandom,
+      },
+      miette::{
+        Diagnostic,
+        Result as MietteResult,
+      },
       reqwest::{
         Client as AsyncHttpClient,
+        Error as HttpError,
         blocking::Client as HttpClient,
         redirect::Policy as RedirectPolicy,
       },
@@ -236,11 +242,17 @@ pub mod __internal {
           var,
           var_os,
         },
+        error::Error as StdError,
         ffi::{
           OsStr,
           OsString,
         },
-        fmt::Write as FmtWrite,
+        fmt::{
+          Display,
+          Formatter,
+          Result as FmtResult,
+          Write as FmtWrite,
+        },
         fs::{
           self,
           DirBuilder,
@@ -287,6 +299,7 @@ pub mod __internal {
           Component,
           Path,
           PathBuf,
+          StripPrefixError,
         },
         process::{
           Child as ProcessChild,
@@ -336,7 +349,10 @@ pub mod __internal {
         },
         select,
         sync::Mutex as AsyncMutex,
-        task::spawn_blocking,
+        task::{
+          JoinError,
+          spawn_blocking,
+        },
         time::{
           sleep,
           timeout,

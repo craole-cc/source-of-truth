@@ -1322,7 +1322,7 @@ async fn save_entry(
       [(header::LOCATION, format!("{}&saved=1", entry_link(&entry.path, &search_query)))],
     )
       .into_response(),
-    Err(VaultSaveError::Conflict) => render_editor(
+    Err(VaultSaveError::VaultSaveConflict) => render_editor(
       notes_url,
       vault.edit(path.clone()).await,
       Some(path),
@@ -1331,12 +1331,19 @@ async fn save_entry(
       StatusCode::CONFLICT,
     )
     .await,
-    Err(VaultSaveError::Failure(error)) => render_editor(
+    Err(error) => render_editor(
       notes_url,
       vault.edit(path.clone()).await,
       Some(path),
       search_query,
-      Some((body, revision, error)),
+      Some((
+        body,
+        revision,
+        match error {
+          VaultSaveError::VaultOperation { source } => source.to_string(),
+          other => other.to_string(),
+        },
+      )),
       StatusCode::INTERNAL_SERVER_ERROR,
     )
     .await,
