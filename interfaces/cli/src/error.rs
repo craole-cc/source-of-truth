@@ -6,7 +6,7 @@ pub mod vault;
 #[cfg(test)]
 mod tests;
 
-pub(crate) mod __internal {
+pub(super) mod __internal {
   pub mod prelude {
     pub use super::super::{
       core::{
