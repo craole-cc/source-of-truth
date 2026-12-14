@@ -258,6 +258,47 @@ pub mod definitions {
       #[source]
       source: ParseIntError,
     },
+    #[error("entry path is invalid")]
+    #[diagnostic(
+      code(controller::entry_path_invalid),
+      help("Choose a visible Markdown entry inside the vault.")
+    )]
+    EntryPathInvalid,
+    #[error("entry path must be a relative vault path")]
+    #[diagnostic(
+      code(controller::entry_path_not_relative),
+      help("Choose a path relative to the vault root.")
+    )]
+    EntryPathNotRelative,
+    #[error("entry path must identify a Markdown file")]
+    #[diagnostic(code(controller::entry_path_not_markdown), help("Choose a .md or .markdown file."))]
+    EntryPathNotMarkdown,
+    #[error("{operation}: {}", path.display())]
+    #[diagnostic(
+      code(controller::vault_state_io),
+      help("Check the vault state directory and its permissions.")
+    )]
+    VaultStateIo {
+      operation: &'static str,
+      path: PathBuf,
+      #[source]
+      source: IOError,
+    },
+    #[error("the vault state is invalid: {reason}")]
+    #[diagnostic(
+      code(controller::vault_state_invalid),
+      help("Inspect the vault state directory before retrying.")
+    )]
+    VaultStateInvalid { reason: &'static str },
+    #[error("vault state is already in use")]
+    #[diagnostic(
+      code(controller::vault_state_locked),
+      help("Stop the other Source of Truth process and retry.")
+    )]
+    VaultStateLocked {
+      #[source]
+      source: TryLockError,
+    },
     #[error("{detail}")]
     #[diagnostic(
       code(controller::vault_validation_failed),

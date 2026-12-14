@@ -128,7 +128,7 @@ fn setup_paths(root: &Path, vault: &VaultLocation) -> StdResult<(PathBuf, PathBu
   let root = root
     .canonicalize()
     .map_err(|error| err_ctx("could not resolve repository root", error))?;
-  let mut state_dir = configured_state_dir(&root)?;
+  let mut state_dir = configured_state_dir(&root).map_err(|error| error.web_message())?;
   if !state_dir.is_absolute() {
     state_dir = env::current_dir()
       .map_err(|error| err_ctx("could not resolve current directory", error))?
@@ -137,7 +137,7 @@ fn setup_paths(root: &Path, vault: &VaultLocation) -> StdResult<(PathBuf, PathBu
   if fs::symlink_metadata(&state_dir).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
     return Err("vault state directory must not be a symlink".into());
   }
-  let state_dir = canonicalize_candidate(&state_dir)?;
+  let state_dir = canonicalize_candidate(&state_dir).map_err(|error| error.web_message())?;
   validate_state_path(&state_dir, &root, vault)?;
   fs::create_dir_all(&state_dir).map_err(|error| err_ctx("could not create vault state directory", error))?;
   if fs::symlink_metadata(&state_dir)
@@ -151,9 +151,9 @@ fn setup_paths(root: &Path, vault: &VaultLocation) -> StdResult<(PathBuf, PathBu
     .canonicalize()
     .map_err(|error| err_ctx("could not resolve vault state directory", error))?;
   validate_state_path(&state_dir, &root, vault)?;
-  check_state_owner(&state_dir, &root)?;
-  set_private_permissions(&state_dir)?;
-  let state_lock = Arc::new(acquire_state_lock(&state_dir)?);
+  check_state_owner(&state_dir, &root).map_err(|error| error.web_message())?;
+  set_private_permissions(&state_dir).map_err(|error| error.web_message())?;
+  let state_lock = Arc::new(acquire_state_lock(&state_dir).map_err(|error| error.web_message())?);
   let helper = env::var_os("SOT_AGENT_MIRROR_SCRIPT").map_or_else(|| root.join("build/agent-mirror.sh"), PathBuf::from);
   if !helper.is_file() {
     return Err(format!("Basic Memory mirror helper is missing: {}", helper.display()));

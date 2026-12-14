@@ -133,7 +133,7 @@ pub(super) fn save_entry(
 }
 
 fn open_parent<'a>(loc: &VaultLocation, path: &'a str) -> Result<(File, &'a str)> {
-  validate_vault_path(path).map_err(|reason| Error::InvalidEntryPath { reason })?;
+  validate_vault_path(path)?;
   if path.split('/').any(|part| part.is_empty() || part.starts_with('.')) {
     return Err(Error::InvalidEntryPath {
       reason: "the path must identify a visible Markdown entry".into(),

@@ -1393,7 +1393,7 @@ fn legacy_manifest_entries(
       .get("path")
       .and_then(Value::as_str)
       .ok_or_else(|| "legacy skill selector omitted its path".to_owned())?;
-    validate_vault_path(path)?;
+    validate_vault_path(path).map_err(|error| error.web_message())?;
     let record = summary
       .get("source_record")
       .cloned()

@@ -2687,7 +2687,7 @@ async fn dispatch_public_session_tool(
         .get("identifier")
         .and_then(Value::as_str)
         .ok_or_else(|| "public MCP read path is invalid".to_owned())?;
-      super::snapshot::validate_vault_path(path)?;
+      super::snapshot::validate_vault_path(path).map_err(|error| error.web_message())?;
       if !path.starts_with("public/") || path.len() > MAX_PUBLIC_PATH_BYTES {
         return Err("public MCP read path is outside the public tree".into());
       }
@@ -2741,7 +2741,7 @@ async fn sanitized_public_source_response(
   if result.get("isError").is_some_and(|value| value != &Value::Bool(false)) {
     return Err("public MCP read returned an error result".into());
   }
-  super::snapshot::validate_vault_path(path)?;
+  super::snapshot::validate_vault_path(path).map_err(|error| error.web_message())?;
   let relative = path
     .strip_prefix("public/")
     .filter(|_| path.starts_with("public/"))
@@ -2800,7 +2800,7 @@ async fn sanitize_public_search_result(
   let mut entries = Vec::with_capacity(paths.len());
   let mut response_bytes = 0usize;
   for path in paths {
-    super::snapshot::validate_vault_path(&path)?;
+    super::snapshot::validate_vault_path(&path).map_err(|error| error.web_message())?;
     if !path.starts_with("public/") || seen.contains(&path) {
       return Err("public MCP search returned an invalid or duplicate public path".into());
     }
@@ -2881,7 +2881,7 @@ fn public_search_paths(result: &Value) -> StdResult<Vec<String>, String> {
         return Err("public MCP search path is outside the public tree".to_owned());
       }
       let path = relative.to_owned();
-      super::snapshot::validate_vault_path(&path)?;
+      super::snapshot::validate_vault_path(&path).map_err(|error| error.web_message())?;
       Ok(path)
     })
     .collect()
@@ -3058,7 +3058,7 @@ fn call_exact_skill_source(
     .get("identifier")
     .and_then(Value::as_str)
     .ok_or_else(|| "exact_source requires an entry path from bm_search".to_owned())?;
-  super::snapshot::validate_vault_path(identifier)?;
+  super::snapshot::validate_vault_path(identifier).map_err(|error| error.web_message())?;
   let selector =
     selector.ok_or_else(|| "Skill selection resources are unavailable in this app installation.".to_owned())?;
   let selection = select_skill_summaries(
@@ -3104,7 +3104,7 @@ fn read_exact_source_snapshot(snapshot: &ResolvedSnapshot, arguments: &Value) ->
     .get("identifier")
     .and_then(Value::as_str)
     .ok_or_else(|| "exact_source requires an entry path from bm_search".to_owned())?;
-  super::snapshot::validate_vault_path(identifier)?;
+  super::snapshot::validate_vault_path(identifier).map_err(|error| error.web_message())?;
   if !is_exact_source_path(identifier) {
     return Err("exact_source is limited to Markdown entries under visibility-level rules or selected skills.".into());
   }
@@ -3392,7 +3392,7 @@ fn call_exact_owner_skill_source(
     .ok_or_else(|| "exact_source requires an entry path from sot_owner_skills_select".to_owned())?;
   let visibility = owner_skill_visibility(identifier)
     .ok_or_else(|| "requested path is not an internal or private skill".to_owned())?;
-  super::snapshot::validate_vault_path(identifier)?;
+  super::snapshot::validate_vault_path(identifier).map_err(|error| error.web_message())?;
   let selector =
     selector.ok_or_else(|| "Skill selection resources are unavailable in this app installation.".to_owned())?;
   let selection = super::skills::select_owner_summaries(

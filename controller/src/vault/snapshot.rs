@@ -3,7 +3,7 @@ use {
   crate::__internal::prelude::*,
 };
 
-pub(super) fn configured_state_dir(root: &Path) -> StdResult<PathBuf, String> {
+pub(super) fn configured_state_dir(root: &Path) -> Result<PathBuf> {
   select_state_dir(
     root,
     env::var_os("SOT_VAULT_STATE_DIR"),
@@ -17,7 +17,7 @@ fn select_state_dir(
   explicit: Option<OsString>,
   xdg: Option<OsString>,
   home: Option<OsString>,
-) -> StdResult<PathBuf, String> {
+) -> Result<PathBuf> {
   if let Some(path) = explicit {
     return Ok(PathBuf::from(path));
   }
@@ -34,13 +34,19 @@ fn select_state_dir(
     match fs::symlink_metadata(&legacy) {
       Ok(_) => return Ok(legacy),
       Err(error) if error.kind() == ErrorKind::NotFound => (),
-      Err(error) => return Err(err_ctx("could not inspect existing vault state", error)),
+      Err(source) => {
+        return Err(Error::VaultStateIo {
+          operation: "could not inspect the existing vault state",
+          path: legacy,
+          source,
+        });
+      }
     }
   }
   Ok(root.join(".local/state/sot/vault"))
 }
 
-pub(super) fn canonicalize_candidate(path: &Path) -> StdResult<PathBuf, String> {
+pub(super) fn canonicalize_candidate(path: &Path) -> Result<PathBuf> {
   let mut normalized = PathBuf::new();
   for component in path.components() {
     match component {
@@ -56,90 +62,124 @@ pub(super) fn canonicalize_candidate(path: &Path) -> StdResult<PathBuf, String> 
   while !ancestor.exists() {
     let name = ancestor
       .file_name()
-      .ok_or_else(|| "vault state directory has no existing ancestor".to_owned())?
+      .ok_or(Error::VaultStateInvalid {
+        reason: "vault state directory has no existing ancestor",
+      })?
       .to_os_string();
     suffix.push(name);
     if !ancestor.pop() {
-      return Err("vault state directory has no existing ancestor".into());
+      return Err(Error::VaultStateInvalid {
+        reason: "vault state directory has no existing ancestor",
+      });
     }
   }
-  let mut canonical = ancestor
-    .canonicalize()
-    .map_err(|error| err_ctx("could not resolve vault state parent", error))?;
+  let mut canonical = ancestor.canonicalize().map_err(|source| Error::VaultStateIo {
+    operation: "could not resolve the vault state parent",
+    path: ancestor.clone(),
+    source,
+  })?;
   for component in suffix.into_iter().rev() {
     canonical.push(component);
   }
   Ok(canonical)
 }
 
-pub(super) fn check_state_owner(state_dir: &Path, root: &Path) -> StdResult<(), String> {
+pub(super) fn check_state_owner(state_dir: &Path, root: &Path) -> Result<()> {
   let marker = state_dir.join("repository.root");
   if marker.exists() {
     if fs::symlink_metadata(&marker)
-      .map_err(|error| err_ctx("could not inspect vault state ownership marker", error))?
+      .map_err(|source| Error::VaultStateIo {
+        operation: "could not inspect the vault state ownership marker",
+        path: marker.clone(),
+        source,
+      })?
       .file_type()
       .is_symlink()
     {
-      return Err("vault state ownership marker must not be a symlink".into());
+      return Err(Error::VaultStateInvalid {
+        reason: "vault state ownership marker must not be a symlink",
+      });
     }
-    let owner =
-      fs::read_to_string(&marker).map_err(|error| err_ctx("could not read vault state ownership marker", error))?;
+    let owner = fs::read_to_string(&marker).map_err(|source| Error::VaultStateIo {
+      operation: "could not read the vault state ownership marker",
+      path: marker.clone(),
+      source,
+    })?;
     if owner.trim() != root.to_string_lossy() {
-      return Err("vault state directory belongs to a different repository".into());
+      return Err(Error::VaultStateInvalid {
+        reason: "vault state directory belongs to a different repository",
+      });
     }
   } else {
     let existing_entry = fs::read_dir(state_dir)
-      .map_err(|error| err_ctx("could not inspect vault state contents", error))?
+      .map_err(|source| Error::VaultStateIo {
+        operation: "could not inspect the vault state contents",
+        path: state_dir.to_path_buf(),
+        source,
+      })?
       .next()
       .is_some();
     if existing_entry {
-      return Err("refusing to adopt an unmarked, non-empty vault state directory".into());
+      return Err(Error::VaultStateInvalid {
+        reason: "refusing to adopt an unmarked, non-empty vault state directory",
+      });
     }
-    fs::write(&marker, root.as_os_str().as_encoded_bytes())
-      .map_err(|error| err_ctx("could not record vault state owner", error))?;
+    fs::write(&marker, root.as_os_str().as_encoded_bytes()).map_err(|source| Error::VaultStateIo {
+      operation: "could not record the vault state owner",
+      path: marker.clone(),
+      source,
+    })?;
     set_private_file_permissions(&marker)?;
   }
   Ok(())
 }
 
-pub(super) fn set_private_permissions(path: &Path) -> StdResult<(), String> {
+pub(super) fn set_private_permissions(path: &Path) -> Result<()> {
   #[cfg(unix)]
   {
     use PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o700))
-      .map_err(|error| err_ctx("could not secure vault state directory", error))?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).map_err(|source| Error::VaultStateIo {
+      operation: "could not secure the vault state directory",
+      path: path.to_path_buf(),
+      source,
+    })?;
   }
   Ok(())
 }
 
-pub(super) fn set_private_file_permissions(path: &Path) -> StdResult<(), String> {
+pub(super) fn set_private_file_permissions(path: &Path) -> Result<()> {
   #[cfg(unix)]
   {
     use PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-      .map_err(|error| err_ctx("could not secure vault state file", error))?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(|source| Error::VaultStateIo {
+      operation: "could not secure the vault state file",
+      path: path.to_path_buf(),
+      source,
+    })?;
   }
   Ok(())
 }
 
-pub(super) fn acquire_state_lock(state_dir: &Path) -> StdResult<File, String> {
+pub(super) fn acquire_state_lock(state_dir: &Path) -> Result<File> {
   let path = state_dir.join("vault.lock");
   if let Ok(metadata) = fs::symlink_metadata(&path)
     && metadata.file_type().is_symlink()
   {
-    return Err("refusing symlinked vault state lock".into());
+    return Err(Error::VaultStateInvalid {
+      reason: "refusing a symlinked vault state lock",
+    });
   }
   let mut options = OpenOptions::new();
   options.read(true).write(true).create(true).truncate(false);
   #[cfg(unix)]
   options.mode(0o600);
-  let file = options
-    .open(&path)
-    .map_err(|error| err_ctx("could not open vault state lock", error))?;
+  let file = options.open(&path).map_err(|source| Error::VaultStateIo {
+    operation: "could not open the vault state lock",
+    path: path.clone(),
+    source,
+  })?;
   set_private_file_permissions(&path)?;
-  file
-    .try_lock()
-    .map_err(|error| err_ctx("vault state is already in use", error))?;
+  file.try_lock().map_err(|source| Error::VaultStateLocked { source })?;
   Ok(file)
 }
 
@@ -198,29 +238,48 @@ pub(super) fn cleanup_new_generations(state_dir: &Path, before: &[PathBuf]) {
   }
 }
 
-pub(super) fn cleanup_generations(state_dir: &Path, keep: &Path) -> StdResult<(), String> {
+pub(super) fn cleanup_generations(state_dir: &Path, keep: &Path) -> Result<()> {
   for generation in generation_directories(state_dir) {
     if generation != keep {
       make_removable(&generation)?;
-      fs::remove_dir_all(&generation).map_err(|error| err_ctx("could not remove stale vault generation", error))?;
+      fs::remove_dir_all(&generation).map_err(|source| Error::VaultStateIo {
+        operation: "could not remove a stale vault generation",
+        path: generation,
+        source,
+      })?;
     }
   }
   Ok(())
 }
 
-fn make_removable(path: &Path) -> StdResult<(), String> {
-  let metadata = fs::symlink_metadata(path).map_err(|error| err_ctx("could not inspect stale vault state", error))?;
+fn make_removable(path: &Path) -> Result<()> {
+  let metadata = fs::symlink_metadata(path).map_err(|source| Error::VaultStateIo {
+    operation: "could not inspect stale vault state",
+    path: path.to_path_buf(),
+    source,
+  })?;
   if !metadata.is_dir() {
     return Ok(());
   }
   #[cfg(unix)]
   {
     use PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o700))
-      .map_err(|error| err_ctx("could not make stale vault state removable", error))?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).map_err(|source| Error::VaultStateIo {
+      operation: "could not make stale vault state removable",
+      path: path.to_path_buf(),
+      source,
+    })?;
   }
-  for entry in fs::read_dir(path).map_err(|error| err_ctx("could not read stale vault state", error))? {
-    let entry = entry.map_err(|error| err_ctx("could not read stale vault entry", error))?;
+  for entry in fs::read_dir(path).map_err(|source| Error::VaultStateIo {
+    operation: "could not read stale vault state",
+    path: path.to_path_buf(),
+    source,
+  })? {
+    let entry = entry.map_err(|source| Error::VaultStateIo {
+      operation: "could not read a stale vault entry",
+      path: path.to_path_buf(),
+      source,
+    })?;
     make_removable(&entry.path())?;
   }
   Ok(())
@@ -240,9 +299,9 @@ pub(super) fn concise_error(stderr: &str, stdout: &str) -> String {
     .join("; ")
 }
 
-pub(super) fn validate_vault_path(path: &str) -> StdResult<(), String> {
+pub(super) fn validate_vault_path(path: &str) -> Result<()> {
   if path.is_empty() || path.len() > MAX_PATH_BYTES || path.contains('\0') || path.contains('\\') {
-    return Err("entry path is invalid".into());
+    return Err(Error::EntryPathInvalid);
   }
   let candidate = Path::new(path);
   if candidate.is_absolute()
@@ -250,13 +309,13 @@ pub(super) fn validate_vault_path(path: &str) -> StdResult<(), String> {
       .components()
       .any(|component| !matches!(component, Component::Normal(_)))
   {
-    return Err("entry path must be a relative vault path".into());
+    return Err(Error::EntryPathNotRelative);
   }
   if !Path::new(path)
     .extension()
     .is_some_and(|extension| extension.eq_ignore_ascii_case("md") || extension.eq_ignore_ascii_case("markdown"))
   {
-    return Err("entry path must identify a Markdown file".into());
+    return Err(Error::EntryPathNotMarkdown);
   }
   Ok(())
 }
@@ -285,6 +344,20 @@ mod tests {
       select_state_dir(root, None, Some("relative".into()), None).unwrap(),
       root.join(".local/state/sot/vault")
     );
+  }
+
+  #[test]
+  fn invalid_paths_keep_their_messages_and_report_codes() {
+    let error = validate_vault_path("").expect_err("empty path");
+    assert_eq!(error.to_string(), "entry path is invalid");
+    assert_eq!(
+      error.code().map(|code| code.to_string()).as_deref(),
+      Some("controller::entry_path_invalid")
+    );
+    let error = validate_vault_path("/absolute.md").expect_err("absolute path");
+    assert_eq!(error.to_string(), "entry path must be a relative vault path");
+    let error = validate_vault_path("public/memory/entry.txt").expect_err("non-Markdown path");
+    assert_eq!(error.to_string(), "entry path must identify a Markdown file");
   }
 
   #[test]
