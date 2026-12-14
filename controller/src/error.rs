@@ -741,28 +741,19 @@ pub mod definitions {
       source: IOError,
     },
     #[error("could not inspect MCP stdin flags")]
-    #[diagnostic(
-      code(controller::mcp_stdin_inspect),
-      help("Restart the application and retry.")
-    )]
+    #[diagnostic(code(controller::mcp_stdin_inspect), help("Restart the application and retry."))]
     McpStdinInspect {
       #[source]
       source: Errno,
     },
     #[error("could not make MCP stdin nonblocking")]
-    #[diagnostic(
-      code(controller::mcp_stdin_nonblocking),
-      help("Restart the application and retry.")
-    )]
+    #[diagnostic(code(controller::mcp_stdin_nonblocking), help("Restart the application and retry."))]
     McpStdinNonblocking {
       #[source]
       source: Errno,
     },
     #[error("MCP {operation} failed")]
-    #[diagnostic(
-      code(controller::mcp_exchange),
-      help("Check the MCP server and retry.")
-    )]
+    #[diagnostic(code(controller::mcp_exchange), help("Check the MCP server and retry."))]
     McpExchange {
       operation: &'static str,
       #[source]
@@ -770,10 +761,7 @@ pub mod definitions {
       source: Box<dyn Diagnostic + Send + Sync>,
     },
     #[error("could not encode MCP request")]
-    #[diagnostic(
-      code(controller::mcp_encode_request),
-      help("Restart the application and retry.")
-    )]
+    #[diagnostic(code(controller::mcp_encode_request), help("Restart the application and retry."))]
     McpEncodeRequest {
       #[source]
       source: JsonError,
@@ -788,46 +776,31 @@ pub mod definitions {
       source: Box<dyn StdError + Send + Sync>,
     },
     #[error("could not wait for MCP stdin")]
-    #[diagnostic(
-      code(controller::mcp_stdin_wait),
-      help("Restart the application and retry.")
-    )]
+    #[diagnostic(code(controller::mcp_stdin_wait), help("Restart the application and retry."))]
     McpStdinWait {
       #[source]
       source: Errno,
     },
     #[error("could not write MCP request")]
-    #[diagnostic(
-      code(controller::mcp_write_request),
-      help("Restart the MCP server and retry.")
-    )]
+    #[diagnostic(code(controller::mcp_write_request), help("Restart the MCP server and retry."))]
     McpWriteRequest {
       #[source]
       source: IOError,
     },
     #[error("could not read MCP response")]
-    #[diagnostic(
-      code(controller::mcp_read_response),
-      help("Restart the MCP server and retry.")
-    )]
+    #[diagnostic(code(controller::mcp_read_response), help("Restart the MCP server and retry."))]
     McpReadResponse {
       #[source]
       source: IOError,
     },
     #[error("Basic Memory MCP returned invalid UTF-8")]
-    #[diagnostic(
-      code(controller::mcp_invalid_utf8),
-      help("Check the MCP server response and retry.")
-    )]
+    #[diagnostic(code(controller::mcp_invalid_utf8), help("Check the MCP server response and retry."))]
     McpInvalidUtf8 {
       #[source]
       source: Utf8Error,
     },
     #[error("could not encode MCP result")]
-    #[diagnostic(
-      code(controller::mcp_encode_result),
-      help("Restart the application and retry.")
-    )]
+    #[diagnostic(code(controller::mcp_encode_result), help("Restart the application and retry."))]
     McpEncodeResult {
       #[source]
       source: JsonError,
@@ -1406,6 +1379,188 @@ pub mod definitions {
       help("Correct the argument value and retry.")
     )]
     RuleArgumentInvalid { name: String },
+    #[error("could not update desktop autostart")]
+    #[diagnostic(
+      code(controller::desktop_autostart_update),
+      help("Check the desktop autostart configuration and retry.")
+    )]
+    DesktopAutostartUpdate {
+      #[source]
+      source: IOError,
+    },
+    #[error("could not inspect Hermes ownership marker at {}", path.display())]
+    #[diagnostic(
+      code(controller::hermes_marker_inspect),
+      help("Check the Hermes ownership marker and retry.")
+    )]
+    HermesMarkerInspect {
+      path: PathBuf,
+      #[source]
+      source: IOError,
+    },
+    #[error("could not read Hermes ownership marker at {}", path.display())]
+    #[diagnostic(
+      code(controller::hermes_marker_read),
+      help("Check the Hermes ownership marker and retry.")
+    )]
+    HermesMarkerRead {
+      path: PathBuf,
+      #[source]
+      source: IOError,
+    },
+    #[error("could not inspect Hermes configuration at {}", path.display())]
+    #[diagnostic(
+      code(controller::hermes_config_inspect),
+      help("Check the Hermes configuration and retry.")
+    )]
+    HermesConfigInspect {
+      path: PathBuf,
+      #[source]
+      source: IOError,
+    },
+    #[error("Hermes returned invalid JSON configuration at {}", path.display())]
+    #[diagnostic(
+      code(controller::hermes_config_invalid_json),
+      help("Repair the Hermes configuration JSON and retry.")
+    )]
+    HermesConfigInvalidJson {
+      path: PathBuf,
+      #[source]
+      source: JsonError,
+    },
+    #[error("configuration at {} contains invalid JSON")]
+    #[diagnostic(
+      code(controller::client_config_invalid_json),
+      help("Repair the client configuration JSON and retry.")
+    )]
+    ClientConfigInvalidJson {
+      path: PathBuf,
+      #[source]
+      source: JsonError,
+    },
+    #[error("configuration at {} contains invalid TOML")]
+    #[diagnostic(
+      code(controller::client_config_invalid_toml),
+      help("Repair the client configuration TOML and retry.")
+    )]
+    ClientConfigInvalidToml {
+      path: PathBuf,
+      #[source]
+      source: TomlError,
+    },
+    #[error("configuration at {} is not valid UTF-8")]
+    #[diagnostic(
+      code(controller::client_config_invalid_utf8),
+      help("Save the client configuration as UTF-8.")
+    )]
+    ClientConfigInvalidUtf8 {
+      path: PathBuf,
+      #[source]
+      source: Utf8Error,
+    },
+    #[error("could not read configuration at {}", path.display())]
+    #[diagnostic(
+      code(controller::client_config_read),
+      help("Check the configuration file and retry.")
+    )]
+    ClientConfigRead {
+      path: PathBuf,
+      #[source]
+      source: IOError,
+    },
+    #[error("could not inspect configuration at {}", path.display())]
+    #[diagnostic(
+      code(controller::client_config_inspect),
+      help("Check the configuration path and retry.")
+    )]
+    ClientConfigInspect {
+      path: PathBuf,
+      #[source]
+      source: IOError,
+    },
+    #[error("could not inspect configuration directory at {}", path.display())]
+    #[diagnostic(
+      code(controller::client_config_dir_inspect),
+      help("Check the configuration directory and retry.")
+    )]
+    ClientConfigDirInspect {
+      path: PathBuf,
+      #[source]
+      source: IOError,
+    },
+    #[error("could not encode configuration for {}", path.display())]
+    #[diagnostic(
+      code(controller::client_config_encode),
+      help("Check the configuration value and retry.")
+    )]
+    ClientConfigEncode {
+      path: PathBuf,
+      #[source]
+      source: JsonError,
+    },
+    #[error("could not create configuration directory at {}", path.display())]
+    #[diagnostic(
+      code(controller::client_config_dir_create),
+      help("Check the configuration directory permissions and retry.")
+    )]
+    ClientConfigDirCreate {
+      path: PathBuf,
+      #[source]
+      source: IOError,
+    },
+    #[error("could not secure configuration directory at {}", path.display())]
+    #[diagnostic(
+      code(controller::client_config_dir_secure),
+      help("Check the configuration directory permissions and retry.")
+    )]
+    ClientConfigDirSecure {
+      path: PathBuf,
+      #[source]
+      source: IOError,
+    },
+    #[error("could not create secure temporary configuration for {}", path.display())]
+    #[diagnostic(
+      code(controller::client_config_temp_create),
+      help("Check the configuration directory and retry.")
+    )]
+    ClientConfigTempCreate {
+      path: PathBuf,
+      #[source]
+      source: IOError,
+    },
+    #[error("could not write configuration to {}", path.display())]
+    #[diagnostic(
+      code(controller::client_config_write),
+      help("Check the configuration file and retry.")
+    )]
+    ClientConfigWrite {
+      path: PathBuf,
+      #[source]
+      source: IOError,
+    },
+    #[error("could not activate configuration at {}", path.display())]
+    #[diagnostic(
+      code(controller::client_config_activate),
+      help("Check the configuration file and retry.")
+    )]
+    ClientConfigActivate {
+      path: PathBuf,
+      #[source]
+      source: IOError,
+    },
+    #[error("could not ask Hermes for its active config path")]
+    #[diagnostic(
+      code(controller::hermes_config_path_query),
+      help("Check the Hermes client and retry.")
+    )]
+    HermesConfigPathQuery {
+      #[source]
+      #[diagnostic_source]
+      source: Box<dyn Diagnostic + Send + Sync>,
+    },
+    #[error("client configuration lock is unavailable")]
+    #[diagnostic(code(controller::client_config_lock), help("Restart the application and retry."))]
+    ClientConfigLock,
   }
 
   impl Error {
