@@ -831,7 +831,10 @@ impl VaultSearch for VaultService {
             if std::env::var_os("SOT_OPENBOT_TEAM_ADDRESS").is_some() {
               super::openbot_management::change(launcher, true)
                 .map(|message| format!("OpenBot account access granted. {message}"))
-                .map_err(|error| err_ctx("OpenBot access was granted, but automatic setup failed", error))
+                .map_err(|source| Error::OpenbotManagementSetupFailed {
+                  source: Box::new(source),
+                })
+                .map_err(|error| error.web_message())
             } else {
               Ok("OpenBot account access granted. Configure and verify the connection in OpenBot.".into())
             }
@@ -843,7 +846,10 @@ impl VaultSearch for VaultService {
                 .ok_or("OpenBot access was revoked, but the server could not be identified for removal.")?;
               super::openbot_management::change(launcher, false)
                 .map(|message| format!("OpenBot account access revoked. {message}"))
-                .map_err(|error| err_ctx("OpenBot access was revoked, but automatic removal failed", error))
+                .map_err(|source| Error::OpenbotManagementRemovalFailed {
+                  source: Box::new(source),
+                })
+                .map_err(|error| error.web_message())
             } else {
               Ok("OpenBot account access revoked.".into())
             }

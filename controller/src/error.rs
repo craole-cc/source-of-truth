@@ -358,6 +358,206 @@ pub mod definitions {
       help("Inspect the grant file and remove it manually only if it is safe.")
     )]
     OpenbotGrantUnsafe,
+    #[error("OpenBot management is not configured")]
+    #[diagnostic(
+      code(controller::openbot_management_not_configured),
+      help("Set SOT_OPENBOT_TEAM_ADDRESS and retry.")
+    )]
+    OpenbotManagementNotConfigured {
+      #[source]
+      source: VarError,
+    },
+    #[error("the OpenBot management address is invalid")]
+    #[diagnostic(
+      code(controller::openbot_management_address),
+      help("Set SOT_OPENBOT_TEAM_ADDRESS to a loopback IP address and port.")
+    )]
+    OpenbotManagementAddress {
+      #[source]
+      source: AddrParseError,
+    },
+    #[error("OpenBot management must use a loopback address.")]
+    #[diagnostic(
+      code(controller::openbot_management_non_loopback),
+      help("Set SOT_OPENBOT_TEAM_ADDRESS to a loopback address.")
+    )]
+    OpenbotManagementNonLoopback,
+    #[error("OpenBot management authentication is not configured.")]
+    #[diagnostic(
+      code(controller::openbot_management_token_missing),
+      help("Set SOT_OPENBOT_TEAM_TOKEN_FILE and retry.")
+    )]
+    OpenbotManagementTokenMissing,
+    #[error("could not initialize the OpenBot management client")]
+    #[diagnostic(
+      code(controller::openbot_management_client),
+      help("Check the client configuration and retry.")
+    )]
+    OpenbotManagementClient {
+      #[source]
+      source: HttpError,
+    },
+    #[error("could not reach OpenBot compatibility information")]
+    #[diagnostic(
+      code(controller::openbot_management_compatibility_request),
+      help("Check that OpenBot is running at the configured address.")
+    )]
+    OpenbotManagementCompatibilityRequest {
+      #[source]
+      source: HttpError,
+    },
+    #[error("OpenBot compatibility information is unavailable (HTTP {status})")]
+    #[diagnostic(
+      code(controller::openbot_management_compatibility_status),
+      help("Check the OpenBot version and retry.")
+    )]
+    OpenbotManagementCompatibilityStatus { status: u16 },
+    #[error("OpenBot returned invalid compatibility information")]
+    #[diagnostic(
+      code(controller::openbot_management_compatibility_response),
+      help("Check the OpenBot version and retry.")
+    )]
+    OpenbotManagementCompatibilityResponse {
+      #[source]
+      source: HttpError,
+    },
+    #[error("OpenBot does not support the required management protocol.")]
+    #[diagnostic(
+      code(controller::openbot_management_protocol),
+      help("Upgrade OpenBot to a version that supports MCP server management.")
+    )]
+    OpenbotManagementProtocolUnsupported,
+    #[error("could not reach OpenBot management")]
+    #[diagnostic(
+      code(controller::openbot_management_request),
+      help("Check that OpenBot is running at the configured address.")
+    )]
+    OpenbotManagementRequest {
+      #[source]
+      source: HttpError,
+    },
+    #[error("OpenBot management returned HTTP {status}.")]
+    #[diagnostic(
+      code(controller::openbot_management_status),
+      help("Check the OpenBot status and retry.")
+    )]
+    OpenbotManagementStatus { status: u16 },
+    #[error("OpenBot management returned an invalid response")]
+    #[diagnostic(
+      code(controller::openbot_management_response),
+      help("Check the OpenBot version and retry.")
+    )]
+    OpenbotManagementResponse {
+      #[source]
+      source: HttpError,
+    },
+    #[error("OpenBot returned an invalid server list.")]
+    #[diagnostic(
+      code(controller::openbot_management_server_list),
+      help("Check the OpenBot version and retry.")
+    )]
+    OpenbotManagementServerList,
+    #[error("could not {operation} OpenBot management authentication at {}", path.display())]
+    #[diagnostic(
+      code(controller::openbot_management_token_io),
+      help("Check the authentication file and its permissions.")
+    )]
+    OpenbotManagementTokenIo {
+      operation: &'static str,
+      path: PathBuf,
+      #[source]
+      source: IOError,
+    },
+    #[error("OpenBot management authentication file is not private and owner-controlled.")]
+    #[diagnostic(
+      code(controller::openbot_management_token_unsafe),
+      help("Use a regular file owned by this user with mode 0600.")
+    )]
+    OpenbotManagementTokenUnsafe,
+    #[error("OpenBot management authentication is invalid.")]
+    #[diagnostic(
+      code(controller::openbot_management_token_invalid),
+      help("Use a token between 20 and 512 URL-safe characters.")
+    )]
+    OpenbotManagementTokenInvalid,
+    #[error("OpenBot returned an invalid server ID.")]
+    #[diagnostic(
+      code(controller::openbot_management_server_id),
+      help("Inspect the OpenBot server list before retrying.")
+    )]
+    OpenbotManagementServerId,
+    #[error("OpenBot did not confirm the server.")]
+    #[diagnostic(
+      code(controller::openbot_management_unconfirmed),
+      help("Inspect the OpenBot server list before retrying.")
+    )]
+    OpenbotManagementUnconfirmed,
+    #[error("OpenBot did not enable the server.")]
+    #[diagnostic(
+      code(controller::openbot_management_not_enabled),
+      help("Inspect the OpenBot server settings before retrying.")
+    )]
+    OpenbotManagementNotEnabled,
+    #[error("OpenBot saved the server, but its connection test failed.")]
+    #[diagnostic(
+      code(controller::openbot_management_connection_test),
+      help("Check the launcher and the OpenBot connection before retrying.")
+    )]
+    OpenbotManagementConnectionTestFailed,
+    #[error("OpenBot did not confirm server removal.")]
+    #[diagnostic(
+      code(controller::openbot_management_removal),
+      help("Inspect the OpenBot server list before retrying.")
+    )]
+    OpenbotManagementRemovalUnconfirmed,
+    #[error("The OpenBot launcher must be an absolute path.")]
+    #[diagnostic(
+      code(controller::openbot_management_launcher_relative),
+      help("Configure an absolute launcher path.")
+    )]
+    OpenbotManagementLauncherRelative,
+    #[error("The OpenBot launcher path is not valid UTF-8.")]
+    #[diagnostic(
+      code(controller::openbot_management_launcher_encoding),
+      help("Configure a launcher path that is valid UTF-8.")
+    )]
+    OpenbotManagementLauncherEncoding,
+    #[error("Multiple Source of Truth servers exist in OpenBot; no configuration was changed.")]
+    #[diagnostic(
+      code(controller::openbot_management_ambiguous),
+      help("Remove the duplicate OpenBot servers and retry.")
+    )]
+    OpenbotManagementAmbiguous,
+    #[error("OpenBot already has a different Source of Truth server; no configuration was changed.")]
+    #[diagnostic(
+      code(controller::openbot_management_foreign),
+      help("Inspect the existing OpenBot server before retrying.")
+    )]
+    OpenbotManagementForeignConfiguration,
+    #[error("OpenBot returned a server without an ID; no configuration was changed.")]
+    #[diagnostic(
+      code(controller::openbot_management_missing_id),
+      help("Inspect the OpenBot server list before retrying.")
+    )]
+    OpenbotManagementMissingId,
+    #[error("OpenBot access was granted, but automatic setup failed: {source}")]
+    #[diagnostic(
+      code(controller::openbot_management_setup_failed),
+      help("OpenBot account access is granted; correct the OpenBot management problem and retry setup.")
+    )]
+    OpenbotManagementSetupFailed {
+      #[source]
+      source: Box<Error>,
+    },
+    #[error("OpenBot access was revoked, but automatic removal failed: {source}")]
+    #[diagnostic(
+      code(controller::openbot_management_removal_failed),
+      help("OpenBot account access is revoked; remove the OpenBot server manually.")
+    )]
+    OpenbotManagementRemovalFailed {
+      #[source]
+      source: Box<Error>,
+    },
     #[error("{context}")]
     #[diagnostic(
       code(controller::io),

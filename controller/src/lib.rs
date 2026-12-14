@@ -293,6 +293,7 @@ pub mod __internal {
           Write as IOWrite,
         },
         net::{
+          AddrParseError,
           Ipv4Addr,
           SocketAddr,
           SocketAddrV4,

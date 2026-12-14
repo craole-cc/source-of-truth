@@ -24,47 +24,43 @@ struct Management {
 }
 
 impl Management {
-  fn from_environment() -> StdResult<Self, String> {
+  fn from_environment() -> Result<Self> {
     let address = std::env::var("SOT_OPENBOT_TEAM_ADDRESS")
-      .map_err(|error| err_ctx("OpenBot management is not configured.", error))?
+      .map_err(|source| Error::OpenbotManagementNotConfigured { source })?
       .parse::<SocketAddr>()
-      .map_err(|error| {
-        err_ctx(
-          "OpenBot management address must be a loopback IP address and port.",
-          error,
-        )
-      })?;
+      .map_err(|source| Error::OpenbotManagementAddress { source })?;
     if !matches!(address.ip(), IpAddr::V4(ip) if ip.is_loopback())
       && !matches!(address.ip(), IpAddr::V6(ip) if ip.is_loopback())
     {
-      return Err("OpenBot management must use a loopback address.".into());
+      return Err(Error::OpenbotManagementNonLoopback);
     }
-    let token_path = std::env::var_os("SOT_OPENBOT_TEAM_TOKEN_FILE")
-      .ok_or_else(|| "OpenBot management authentication is not configured.".to_owned())?;
+    let token_path = std::env::var_os("SOT_OPENBOT_TEAM_TOKEN_FILE").ok_or(Error::OpenbotManagementTokenMissing)?;
     let token = read_token(Path::new(&token_path))?;
     let client = HttpClient::builder()
       .no_proxy()
       .redirect(RedirectPolicy::none())
       .timeout(Duration::from_secs(10))
       .build()
-      .map_err(|error| err_ctx("Could not initialize the OpenBot management client.", error))?;
+      .map_err(|source| Error::OpenbotManagementClient { source })?;
     let management = Self { address, token, client };
     management.check_compatibility()?;
     Ok(management)
   }
 
-  fn check_compatibility(&self) -> StdResult<(), String> {
+  fn check_compatibility(&self) -> Result<()> {
     let response = self
       .client
       .get(format!("http://{}/v1/compatibility", self.address))
       .send()
-      .map_err(|error| err_ctx("Could not reach OpenBot compatibility information.", error))?;
+      .map_err(|source| Error::OpenbotManagementCompatibilityRequest { source })?;
     if !response.status().is_success() {
-      return Err("OpenBot compatibility information is unavailable.".into());
+      return Err(Error::OpenbotManagementCompatibilityStatus {
+        status: response.status().as_u16(),
+      });
     }
     let info: Value = response
       .json()
-      .map_err(|error| err_ctx("OpenBot returned invalid compatibility information.", error))?;
+      .map_err(|source| Error::OpenbotManagementCompatibilityResponse { source })?;
     if info
       .pointer("/protocol/minimum")
       .and_then(Value::as_u64)
@@ -78,12 +74,12 @@ impl Management {
         .and_then(Value::as_array)
         .is_some_and(|values| values.iter().any(|value| value.as_str() == Some("mcp-servers-v1")))
     {
-      return Err("OpenBot does not support the required management protocol.".into());
+      return Err(Error::OpenbotManagementProtocolUnsupported);
     }
     Ok(())
   }
 
-  fn request(&self, path: &str, body: Option<Value>) -> StdResult<Value, String> {
+  fn request(&self, path: &str, body: Option<Value>) -> Result<Value> {
     let url = format!("http://{}{}", self.address, path);
     let request = match body {
       Some(body) => self.client.post(url).json(&body),
@@ -95,97 +91,106 @@ impl Management {
       .header("OpenBot-App-Version", env!("CARGO_PKG_VERSION"))
       .header("OpenBot-Capabilities", "mcp-servers-v1")
       .send()
-      .map_err(|error| err_ctx("Could not reach OpenBot management.", error))?;
+      .map_err(|source| Error::OpenbotManagementRequest { source })?;
     if !response.status().is_success() {
-      return Err(format!(
-        "OpenBot management returned HTTP {}.",
-        response.status().as_u16()
-      ));
+      return Err(Error::OpenbotManagementStatus {
+        status: response.status().as_u16(),
+      });
     }
     response
       .json()
-      .map_err(|error| err_ctx("OpenBot management returned an invalid response", error).into())
+      .map_err(|source| Error::OpenbotManagementResponse { source })
   }
 
-  fn rows(&self) -> StdResult<Vec<Value>, String> {
+  fn rows(&self) -> Result<Vec<Value>> {
     self
       .request("/v1/mcp-servers", None)?
       .as_array()
       .cloned()
-      .ok_or_else(|| "OpenBot returned an invalid server list.".into())
+      .ok_or(Error::OpenbotManagementServerList)
   }
 }
 
-fn read_token(token_path: &Path) -> StdResult<String, String> {
+fn read_token(token_path: &Path) -> Result<String> {
   let mut file = OpenOptions::new()
     .read(true)
     .custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits().cast_signed())
     .open(token_path)
-    .map_err(|error| err_ctx("Could not open OpenBot management authentication", error))?;
-  let metadata = file
-    .metadata()
-    .map_err(|error| err_ctx("Could not inspect OpenBot management authentication", error))?;
+    .map_err(|source| Error::OpenbotManagementTokenIo {
+      operation: "open",
+      path: token_path.to_path_buf(),
+      source,
+    })?;
+  let metadata = file.metadata().map_err(|source| Error::OpenbotManagementTokenIo {
+    operation: "inspect",
+    path: token_path.to_path_buf(),
+    source,
+  })?;
   if !metadata.is_file() || metadata.uid() != geteuid().as_raw() || metadata.mode() & 0o077 != 0 || metadata.len() > 513
   {
-    return Err("OpenBot management authentication file is not private and owner-controlled.".into());
+    return Err(Error::OpenbotManagementTokenUnsafe);
   }
   let mut token = String::new();
   file
     .read_to_string(&mut token)
-    .map_err(|error| err_ctx("Could not read OpenBot management authentication", error))?;
+    .map_err(|source| Error::OpenbotManagementTokenIo {
+      operation: "read",
+      path: token_path.to_path_buf(),
+      source,
+    })?;
   let token = token.trim_end_matches(['\r', '\n']).to_owned();
   if !(20..=512).contains(&token.len())
     || !token
       .bytes()
       .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
   {
-    return Err("OpenBot management authentication is invalid.".into());
+    return Err(Error::OpenbotManagementTokenInvalid);
   }
   Ok(token)
 }
 
 /// Install or remove only the matching vault entry using an authenticated local Team API.
-pub(super) fn change(launcher: &Path, install: bool) -> StdResult<String, String> {
+pub(super) fn change(launcher: &Path, install: bool) -> Result<String> {
   let management = Management::from_environment()?;
   change_with(&management, launcher, install)
 }
 
-fn change_with(management: &Management, launcher: &Path, install: bool) -> StdResult<String, String> {
+fn change_with(management: &Management, launcher: &Path, install: bool) -> Result<String> {
   let rows = management.rows()?;
   let current = matching_entry(&rows, launcher)?;
   if install {
     let config = match current {
       Some(row) if row.get("enabled") == Some(&Value::Bool(true)) => row.clone(),
       Some(row) => {
-        let id = row["id"].as_str().ok_or("OpenBot returned an invalid server ID.")?;
+        let id = row["id"].as_str().ok_or(Error::OpenbotManagementServerId)?;
         management.request("/v1/mcp-servers/toggle", Some(json!({"mcpServerId":id,"enabled":true})))?;
         let rows = management.rows()?;
         matching_entry(&rows, launcher)?
           .cloned()
-          .ok_or("OpenBot did not confirm the server.")?
+          .ok_or(Error::OpenbotManagementUnconfirmed)?
       }
       None => {
         management.request("/v1/mcp-servers/save", Some(json!({"config":configuration(launcher)?})))?;
         let rows = management.rows()?;
         matching_entry(&rows, launcher)?
           .cloned()
-          .ok_or("OpenBot did not confirm the server.")?
+          .ok_or(Error::OpenbotManagementUnconfirmed)?
       }
     };
     if config.get("enabled") != Some(&Value::Bool(true)) {
-      return Err("OpenBot did not enable the server.".into());
+      return Err(Error::OpenbotManagementNotEnabled);
     }
     let result = management.request("/v1/mcp-servers/test", Some(json!({"config":config})))?;
     if result.get("error") != Some(&Value::Null) || result.get("toolCount").and_then(Value::as_u64).unwrap_or(0) == 0 {
-      return Err("OpenBot saved the server, but its connection test failed.".into());
+      return Err(Error::OpenbotManagementConnectionTestFailed);
     }
     Ok("OpenBot server installed and connection verified.".into())
   } else {
     if let Some(row) = current {
-      let id = row["id"].as_str().ok_or("OpenBot returned an invalid server ID.")?;
+      let id = row["id"].as_str().ok_or(Error::OpenbotManagementServerId)?;
       management.request("/v1/mcp-servers/delete", Some(json!({"mcpServerId":id})))?;
       if matching_entry(&management.rows()?, launcher)?.is_some() {
-        return Err("OpenBot did not confirm server removal.".into());
+        return Err(Error::OpenbotManagementRemovalUnconfirmed);
       }
     }
     Ok("OpenBot server removed.".into())
@@ -193,13 +198,11 @@ fn change_with(management: &Management, launcher: &Path, install: bool) -> StdRe
 }
 
 /// Build the Team API's stdio configuration without accepting a relative command.
-pub(super) fn configuration(launcher: &Path) -> StdResult<Value, String> {
+pub(super) fn configuration(launcher: &Path) -> Result<Value> {
   if !launcher.is_absolute() {
-    return Err("The OpenBot launcher must be an absolute path.".into());
+    return Err(Error::OpenbotManagementLauncherRelative);
   }
-  let launcher = launcher
-    .to_str()
-    .ok_or("The OpenBot launcher path is not valid UTF-8.")?;
+  let launcher = launcher.to_str().ok_or(Error::OpenbotManagementLauncherEncoding)?;
   Ok(json!({
     "id": "", "name": NAME, "transport": "stdio", "enabled": true,
     "command": launcher, "args": [], "env": [], "envPassthrough": [],
@@ -208,14 +211,14 @@ pub(super) fn configuration(launcher: &Path) -> StdResult<Value, String> {
 }
 
 /// Find an unambiguous matching entry without taking over another configuration.
-pub(super) fn matching_entry<'a>(rows: &'a [Value], launcher: &Path) -> StdResult<Option<&'a Value>, String> {
+pub(super) fn matching_entry<'a>(rows: &'a [Value], launcher: &Path) -> Result<Option<&'a Value>> {
   let desired = configuration(launcher)?;
   let matches: Vec<_> = rows
     .iter()
     .filter(|row| row.get("name") == desired.get("name"))
     .collect();
   if matches.len() > 1 {
-    return Err("Multiple Source of Truth servers exist in OpenBot; no configuration was changed.".into());
+    return Err(Error::OpenbotManagementAmbiguous);
   }
   let Some(row) = matches.first().copied() else {
     return Ok(None);
@@ -227,10 +230,10 @@ pub(super) fn matching_entry<'a>(rows: &'a [Value], launcher: &Path) -> StdResul
     || row.get("envPassthrough") != desired.get("envPassthrough")
     || row.get("workingDirectory") != desired.get("workingDirectory")
   {
-    return Err("OpenBot already has a different Source of Truth server; no configuration was changed.".into());
+    return Err(Error::OpenbotManagementForeignConfiguration);
   }
   if row.get("id").and_then(Value::as_str).is_none_or(str::is_empty) {
-    return Err("OpenBot returned a server without an ID; no configuration was changed.".into());
+    return Err(Error::OpenbotManagementMissingId);
   }
   Ok(Some(row))
 }
@@ -335,7 +338,11 @@ mod tests {
       client: HttpClient::builder().no_proxy().build().unwrap(),
     };
     let error = change_with(&management, Path::new("/tmp/launcher"), true).unwrap_err();
-    assert!(error.contains("connection test failed"));
+    assert_eq!(
+      error.code().map(|code| code.to_string()).as_deref(),
+      Some("controller::openbot_management_connection_test")
+    );
+    assert!(error.to_string().contains("connection test failed"));
     server.join().unwrap();
   }
 
