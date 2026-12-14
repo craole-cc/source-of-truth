@@ -383,7 +383,7 @@ fn fetch_owner_skill_resources(
   requested_name: &str,
   deadline: Instant,
 ) -> StdResult<FetchedSkillResources, String> {
-  let session = McpSession::connect_isolated(launcher, deadline)?;
+  let session = McpSession::connect_isolated(launcher, deadline).map_err(|error| error.web_message())?;
   let selection = owner_broker_result(
     &session,
     "tools/call",
@@ -530,7 +530,7 @@ fn fetch_public_skill_resources(
   requested_name: &str,
   deadline: Instant,
 ) -> StdResult<FetchedSkillResources, String> {
-  let session = McpSession::connect_isolated(launcher, deadline)?;
+  let session = McpSession::connect_isolated(launcher, deadline).map_err(|error| error.web_message())?;
   let listing = broker_result(&session, "skills/list", &json!({}), deadline)?;
   validate_materializer_manifest_size(&listing)?;
   if listing.get("resultType").and_then(Value::as_str) != Some("complete") {
@@ -835,7 +835,7 @@ fn write_skill_registration(
 }
 
 fn broker_result(session: &McpSession, method: &str, params: &Value, deadline: Instant) -> StdResult<Value, String> {
-  let response = session.request_method_before(method, params, deadline)?;
+  let response = session.request_method_before(method, params, deadline).map_err(|error| error.web_message())?;
   if response.get("error").is_some() {
     return Err("public skill broker request failed".into());
   }
@@ -851,7 +851,7 @@ fn owner_broker_result(
   params: &Value,
   deadline: Instant,
 ) -> StdResult<Value, String> {
-  let response = session.request_method_before(method, params, deadline)?;
+  let response = session.request_method_before(method, params, deadline).map_err(|error| error.web_message())?;
   if response.get("error").is_some() {
     return Err("owner skill broker request failed".into());
   }

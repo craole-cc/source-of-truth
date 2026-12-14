@@ -1428,7 +1428,7 @@ pub mod definitions {
       #[source]
       source: JsonError,
     },
-    #[error("configuration at {} contains invalid JSON")]
+    #[error("configuration at {} contains invalid JSON", path.display())]
     #[diagnostic(
       code(controller::client_config_invalid_json),
       help("Repair the client configuration JSON and retry.")
@@ -1438,7 +1438,7 @@ pub mod definitions {
       #[source]
       source: JsonError,
     },
-    #[error("configuration at {} contains invalid TOML")]
+    #[error("configuration at {} contains invalid TOML", path.display())]
     #[diagnostic(
       code(controller::client_config_invalid_toml),
       help("Repair the client configuration TOML and retry.")
@@ -1448,7 +1448,7 @@ pub mod definitions {
       #[source]
       source: TomlError,
     },
-    #[error("configuration at {} is not valid UTF-8")]
+    #[error("configuration at {} is not valid UTF-8", path.display())]
     #[diagnostic(
       code(controller::client_config_invalid_utf8),
       help("Save the client configuration as UTF-8.")

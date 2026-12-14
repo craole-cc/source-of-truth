@@ -3568,7 +3568,8 @@ fn call_active_tool(
     .session
     .as_ref()
     .expect("active MCP session was just created")
-    .call_tool(name, arguments);
+    .call_tool(name, arguments)
+    .map_err(|error| error.web_message());
   if let Err(error) = &result
     && transport_error(error)
   {
@@ -3581,7 +3582,8 @@ fn call_active_tool(
       .session
       .as_ref()
       .expect("active MCP session was just reconnected")
-      .call_tool(name, arguments);
+      .call_tool(name, arguments)
+      .map_err(|error| error.web_message());
   }
   result
 }
@@ -3590,7 +3592,7 @@ fn connect_to_snapshot(snapshot: &ResolvedSnapshot) -> StdResult<McpSession, Str
   if snapshot.current_commit().as_deref() != Some(snapshot.commit.as_str()) {
     return Err("stale snapshot: the pinned vault snapshot is no longer available".into());
   }
-  McpSession::connect(&snapshot.launcher)
+  McpSession::connect(&snapshot.launcher).map_err(|error| error.web_message())
 }
 
 fn transport_error(error: &str) -> bool {
