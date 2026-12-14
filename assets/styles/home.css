@@ -3,6 +3,22 @@
    in assets/fonts/). No remote font, script, image, CDN, or analytics request.
    ========================================================================== */
 @font-face {
+	font-family: "Space Grotesk";
+	src: url("/fonts/space-grotesk-normal.woff2") format("woff2");
+	font-style: normal;
+	font-weight: 300 700;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Instrument Serif";
+	src: url("/fonts/instrument-serif-italic.woff2") format("woff2");
+	font-style: italic;
+	font-weight: 400;
+	font-display: swap;
+}
+
+@font-face {
 	font-family: Fraunces;
 	src: url("/fonts/fraunces-normal.woff2") format("woff2");
 	font-style: normal;
@@ -62,21 +78,21 @@
 	--ink-on-deep-muted: #c6d1ce;
 	--border-deep: #31403c;
 
-	/* AA-safe botanical teal on cream (#0c5e57) and on deep (#5eead4). */
-	--teal: #0c5e57;
+	/* Brand teal, with a lighter variant for deep surfaces. */
+	--teal: #0e7490;
 	--teal-fill: #0f766e;
 	--teal-hover: #0a4c46;
 	--teal-soft: #e6f4f1;
 	--teal-border: #99d5cc;
-	--teal-on-deep: #5eead4;
+	--teal-on-deep: #67e8f9;
 
 	/* Amber is reserved for privacy, "ask first", margin notes, verification. */
 	--amber: #92400e;
 	--amber-soft: #fef3c7;
 	--amber-border: #f5d078;
 
-	--font-display: Fraunces, Georgia, serif;
-	--font-ui: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+	--font-display: "Space Grotesk", sans-serif;
+	--font-ui: "Space Grotesk", -apple-system, BlinkMacSystemFont, sans-serif;
 	--font-body: Inter, -apple-system, BlinkMacSystemFont, sans-serif;
 	--font-mono: Lilex, ui-monospace, monospace;
 
@@ -245,8 +261,9 @@ button {
    2. Typography, hairlines, ink stamps
    ========================================================================== */
 .display-xl {
-	font-family: var(--font-display);
-	font-weight: 600;
+	font-family: "Instrument Serif", Georgia, serif;
+	font-style: italic;
+	font-weight: 400;
 	font-size: clamp(2.5rem, 5.2vw, 3.9rem);
 	line-height: 1.04;
 	letter-spacing: -0.025em;
@@ -290,7 +307,7 @@ button {
 }
 
 .margin-note {
-	font-family: var(--font-display);
+	font-family: var(--font-body);
 	font-style: italic;
 	font-weight: 400;
 	color: var(--amber);
@@ -306,7 +323,7 @@ button {
 }
 
 .section-caption {
-	font-family: var(--font-display);
+	font-family: var(--font-body);
 	font-style: italic;
 	font-size: 1rem;
 	color: var(--ink-secondary);
@@ -840,7 +857,7 @@ html:not(.js) .drawer-cta-group {
 }
 
 .ledger-note {
-	font-family: var(--font-display);
+	font-family: var(--font-body);
 	font-style: italic;
 	font-size: 0.92rem;
 	line-height: 1.5;
@@ -1742,6 +1759,10 @@ html:not(.js) .cmd-copy-btn {
 	background: #101715;
 	color: var(--ink-on-deep-muted);
 	font-size: 0.86rem;
+}
+
+.site-footer .brand-link {
+	color: var(--ink-on-deep);
 }
 
 .site-footer > .container {

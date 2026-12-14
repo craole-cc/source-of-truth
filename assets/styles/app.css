@@ -1,8 +1,19 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Display:ital@0;1&display=swap");
+@font-face {
+	font-family: "Space Grotesk";
+	src: url("/fonts/space-grotesk-normal.woff2") format("woff2");
+	font-weight: 300 700;
+	font-display: swap;
+}
+@font-face {
+	font-family: Inter;
+	src: url("/fonts/inter-normal.woff2") format("woff2");
+	font-weight: 400 700;
+	font-display: swap;
+}
 :root {
-	font-family: "DM Sans", sans-serif;
-	color: #1d2924;
-	background: #f5f7f4;
+	font-family: Inter, sans-serif;
+	color: #1c1917;
+	background: #faf7f2;
 	font-synthesis: none;
 	scroll-behavior: smooth;
 }
@@ -32,16 +43,12 @@ a {
 	font-weight: 700;
 	letter-spacing: -0.04em;
 	font-size: 1.12rem;
+	font-family: "Space Grotesk", sans-serif;
 }
 .brand-mark {
-	display: grid;
-	place-items: center;
 	width: 33px;
 	height: 33px;
-	color: #f6f7ed;
-	background: #426d55;
-	border-radius: 50%;
-	font-size: 1.35rem;
+	flex-shrink: 0;
 }
 .header-link {
 	margin-left: auto;

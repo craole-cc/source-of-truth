@@ -8,6 +8,8 @@ pub const ROUTE_FONT_FRAUNCES_ITALIC: &str = "/fonts/fraunces-italic.woff2";
 pub const ROUTE_FONT_INTER_NORMAL: &str = "/fonts/inter-normal.woff2";
 pub const ROUTE_FONT_PLUS_JAKARTA_NORMAL: &str = "/fonts/plus-jakarta-sans-normal.woff2";
 pub const ROUTE_FONT_LILEX_NORMAL: &str = "/fonts/lilex-normal.woff2";
+pub const ROUTE_FONT_SPACE_GROTESK: &str = "/fonts/space-grotesk-normal.woff2";
+pub const ROUTE_FONT_INSTRUMENT_SERIF: &str = "/fonts/instrument-serif-italic.woff2";
 
 pub(crate) fn routes() -> Router {
   Router::new()
@@ -27,6 +29,8 @@ pub(crate) fn font_routes() -> Router {
     .route(ROUTE_FONT_INTER_NORMAL, get(font_inter_normal))
     .route(ROUTE_FONT_PLUS_JAKARTA_NORMAL, get(font_plus_jakarta_normal))
     .route(ROUTE_FONT_LILEX_NORMAL, get(font_lilex_normal))
+    .route(ROUTE_FONT_SPACE_GROTESK, get(font_space_grotesk))
+    .route(ROUTE_FONT_INSTRUMENT_SERIF, get(font_instrument_serif))
 }
 
 fn font_response(bytes: &'static [u8]) -> Response {
@@ -51,6 +55,14 @@ async fn font_plus_jakarta_normal() -> Response {
 
 async fn font_lilex_normal() -> Response {
   font_response(home_content::HOME_FONTS[4].1)
+}
+
+async fn font_space_grotesk() -> Response {
+  font_response(home_content::HOME_FONTS[5].1)
+}
+
+async fn font_instrument_serif() -> Response {
+  font_response(home_content::HOME_FONTS[6].1)
 }
 
 pub(crate) async fn docs() -> impl IntoResponse {
@@ -101,6 +113,7 @@ async fn render(notes_available: bool, private_session: bool) -> Response {
               <meta name="viewport" content="width=device-width, initial-scale=1">
               <meta name="description" content=(home_content::HERO_COPY)>
               <title>(format!("SOT - {TITLE}"))</title>
+              <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg">
               <link rel="stylesheet" href=(ROUTE_HOME_STYLESHEET)>
           </head>
           <body class="home-page">
@@ -141,7 +154,7 @@ fn home_header(cx: &Cx, notes_available: bool, private_session: bool) -> Child<'
       <header class="site-header">
           <div class="container header-inner">
               <a class="brand-link" href="#top" aria-label=(home_content::BRAND)>
-                  <span class="brand-mark" aria-hidden="true">"▤"</span>
+                  <img class="brand-mark" src="/images/sot-mark-on-light.svg" alt="">
                   <span>(home_content::BRAND)</span>
               </a>
               <nav class="desktop-nav" aria-label=(home_content::DESKTOP_NAV_LABEL)>
@@ -666,7 +679,7 @@ fn home_footer(cx: &Cx) -> Child<'_> {
       <footer class="site-footer">
           <div class="container">
               <a class="brand-link" href="#top">
-                  <span class="brand-mark" aria-hidden="true">"▤"</span>
+                  <img class="brand-mark" src="/images/sot-mark-on-dark.svg" alt="">
                   <span>(home_content::BRAND)</span>
               </a>
               <p>(home_content::FOOTER_TAGLINE)</p>

@@ -36,6 +36,11 @@ async fn public_site_serves_developer_pages_and_pdf() {
     ("/styles/home.css", "text/css", "--bg-cream"),
     ("/fonts/fraunces-normal.woff2", "font/woff2", "wOF2"),
     ("/fonts/inter-normal.woff2", "font/woff2", "wOF2"),
+    ("/fonts/space-grotesk-normal.woff2", "font/woff2", "wOF2"),
+    ("/fonts/instrument-serif-italic.woff2", "font/woff2", "wOF2"),
+    ("/icons/favicon.svg", "image/svg+xml", "<svg"),
+    ("/images/sot-mark-on-light.svg", "image/svg+xml", "<svg"),
+    ("/images/sot-mark-on-dark.svg", "image/svg+xml", "<svg"),
   ] {
     let response = web::server::router(None)
       .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())

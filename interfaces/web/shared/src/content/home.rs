@@ -198,7 +198,7 @@ pub mod home {
     (".web", "Copy app command"),
   ];
 
-  pub const HOME_FONTS: [(&str, &[u8]); 5] = [
+  pub const HOME_FONTS: [(&str, &[u8]); 7] = [
     (
       "fraunces-normal.woff2",
       include_bytes!(concat!(
@@ -232,6 +232,20 @@ pub mod home {
       include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../../assets/fonts/lilex-normal.woff2"
+      )),
+    ),
+    (
+      "space-grotesk-normal.woff2",
+      include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../assets/fonts/space-grotesk-normal.woff2"
+      )),
+    ),
+    (
+      "instrument-serif-italic.woff2",
+      include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../assets/fonts/instrument-serif-italic.woff2"
       )),
     ),
   ];

@@ -5,6 +5,9 @@ pub(crate) fn routes() -> Router {
   Router::new()
     .route(ROUTE_STYLESHEET, get(stylesheet))
     .route(ROUTE_TAILWIND, get(tailwind))
+    .route("/icons/favicon.svg", get(favicon))
+    .route("/images/sot-mark-on-light.svg", get(brand_mark))
+    .route("/images/sot-mark-on-dark.svg", get(brand_mark_on_dark))
 }
 
 pub fn layout<'a>(
@@ -42,6 +45,7 @@ pub fn layout_with_refresh<'a>(
                   <meta http-equiv="refresh" content=(seconds.to_string())>
               }
               <title>(browser_title.as_str())</title>
+              <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg">
               <link rel="stylesheet" href=(ROUTE_STYLESHEET)>
               <link rel="stylesheet" href=(stylesheet)>
               <link rel="stylesheet" href=(ROUTE_TAILWIND)>
@@ -49,6 +53,36 @@ pub fn layout_with_refresh<'a>(
           <body class=(body_class)>(child)</body>
       </html>
   }
+}
+
+async fn favicon() -> impl IntoResponse {
+  (
+    [(header::CONTENT_TYPE, "image/svg+xml")],
+    include_str!(concat!(
+      env!("CARGO_MANIFEST_DIR"),
+      "/../../../assets/images/icon/favicon.svg"
+    )),
+  )
+}
+
+async fn brand_mark() -> impl IntoResponse {
+  (
+    [(header::CONTENT_TYPE, "image/svg+xml")],
+    include_str!(concat!(
+      env!("CARGO_MANIFEST_DIR"),
+      "/../../../assets/images/logo/sot-mark-on-light.svg"
+    )),
+  )
+}
+
+async fn brand_mark_on_dark() -> impl IntoResponse {
+  (
+    [(header::CONTENT_TYPE, "image/svg+xml")],
+    include_str!(concat!(
+      env!("CARGO_MANIFEST_DIR"),
+      "/../../../assets/images/logo/sot-mark-on-dark.svg"
+    )),
+  )
 }
 
 pub(crate) fn browser_title(title: &str) -> String {

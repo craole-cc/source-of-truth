@@ -51,7 +51,7 @@
 .vault-main h1,
 .vault-entry h1 {
 	margin: 0;
-	font-family: "DM Serif Display", Georgia, serif;
+	font-family: "Space Grotesk", sans-serif;
 	font-weight: 400;
 	font-size: clamp(3rem, 6vw, 5rem);
 	letter-spacing: -0.05em;
