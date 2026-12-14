@@ -508,7 +508,7 @@ impl VaultService {
   fn search_working(&self, query: &str, limit: usize) -> StdResult<Vec<VaultSearchResult>, String> {
     let indexed = self.search_index(query, limit);
     let commit = indexed.as_ref().map(|(commit, _)| commit.as_str());
-    let paths = overlay_paths(&self.vault, commit)?;
+    let paths = overlay_paths(&self.vault, commit).map_err(|error| error.web_message())?;
     let mut results = search_paths(&self.vault, &paths, query);
     if let Some((_, indexed)) = indexed {
       results.extend(indexed.into_iter().filter(|entry| !paths.contains(&entry.path)));
@@ -643,7 +643,12 @@ impl VaultSearch for VaultService {
       }
       tokio::task::spawn_blocking(move || read_entry(&vault, &path))
         .await
-        .map_err(|error| err_ctx("vault read task failed", error))?
+        .map_err(|source| Error::TaskFailed {
+          task: "vault read",
+          source,
+        })
+        .map_err(|error| error.web_message())?
+        .map_err(|error| error.web_message())
     })
   }
 
@@ -655,7 +660,12 @@ impl VaultSearch for VaultService {
       }
       tokio::task::spawn_blocking(move || edit_entry(&vault, path))
         .await
-        .map_err(|error| err_ctx("vault edit task failed", error))?
+        .map_err(|source| Error::TaskFailed {
+          task: "vault edit",
+          source,
+        })
+        .map_err(|error| error.web_message())?
+        .map_err(|error| error.web_message())
     })
   }
 

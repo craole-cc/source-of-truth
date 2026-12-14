@@ -80,15 +80,15 @@ impl VaultLocation {
   }
 }
 
-pub(super) fn read_entry(loc: &VaultLocation, path: &str) -> StdResult<VaultEntry, String> {
-  let (directory, name) = open_parent(loc, path).map_err(|error| error.to_string())?;
-  let (content, _) = read_file(&directory, name).map_err(|error| error.to_string())?;
+pub(super) fn read_entry(loc: &VaultLocation, path: &str) -> Result<VaultEntry> {
+  let (directory, name) = open_parent(loc, path)?;
+  let (content, _) = read_file(&directory, name)?;
   Ok(entry(path, content))
 }
 
-pub(super) fn edit_entry(loc: &VaultLocation, path: String) -> StdResult<VaultDraft, String> {
-  let (directory, name) = open_parent(loc, &path).map_err(|error| error.to_string())?;
-  let (content, _) = read_file(&directory, name).map_err(|error| error.to_string())?;
+pub(super) fn edit_entry(loc: &VaultLocation, path: String) -> Result<VaultDraft> {
+  let (directory, name) = open_parent(loc, &path)?;
+  let (content, _) = read_file(&directory, name)?;
   let (header, body) = split_markdown(&content);
   Ok(VaultDraft {
     title: title(header, body, &path),
@@ -310,7 +310,7 @@ fn save_error(source: Error) -> VaultSaveError {
   }
 }
 
-pub(super) fn overlay_paths(loc: &VaultLocation, commit: Option<&str>) -> StdResult<HashSet<String>, String> {
+pub(super) fn overlay_paths(loc: &VaultLocation, commit: Option<&str>) -> Result<HashSet<String>> {
   let pathspec = loc.pathspec();
   let mut paths = if let Some(commit) = commit {
     git_paths(
@@ -336,14 +336,14 @@ pub(super) fn overlay_paths(loc: &VaultLocation, commit: Option<&str>) -> StdRes
   Ok(paths)
 }
 
-fn git_paths(loc: &VaultLocation, arguments: &[&str]) -> StdResult<HashSet<String>, String> {
+fn git_paths(loc: &VaultLocation, arguments: &[&str]) -> Result<HashSet<String>> {
   let output = Command::new("git")
     .args(arguments)
     .current_dir(&loc.git)
     .output()
-    .map_err(|error| err_ctx("Could not list working vault files", error))?;
+    .map_err(|source| Error::VaultGitList { source })?;
   if !output.status.success() {
-    return Err("Git could not list working vault files.".into());
+    return Err(Error::VaultGitListFailed { status: output.status });
   }
   Ok(
     output

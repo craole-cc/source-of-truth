@@ -273,6 +273,21 @@ pub mod definitions {
     #[error("entry path must identify a Markdown file")]
     #[diagnostic(code(controller::entry_path_not_markdown), help("Choose a .md or .markdown file."))]
     EntryPathNotMarkdown,
+    #[error("could not list the working vault files")]
+    #[diagnostic(
+      code(controller::vault_git_list),
+      help("Check the vault repository and its permissions, then retry.")
+    )]
+    VaultGitList {
+      #[source]
+      source: IOError,
+    },
+    #[error("Git could not list working vault files.")]
+    #[diagnostic(
+      code(controller::vault_git_list_failed),
+      help("Inspect the Git repository status and retry.")
+    )]
+    VaultGitListFailed { status: ExitStatus },
     #[error("{operation}: {}", path.display())]
     #[diagnostic(
       code(controller::vault_state_io),
