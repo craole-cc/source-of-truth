@@ -51,11 +51,22 @@ a {
 	flex-shrink: 0;
 }
 @media (prefers-color-scheme: dark) {
-	.notes-header {
+	:root:not([data-theme="light"]) {
+		color-scheme: dark;
+	}
+	html:not([data-theme="light"]) .notes-header {
 		background: #17201e;
 		border-color: #31403c;
 		color: #f7f5f0;
 	}
+}
+html[data-theme="dark"] {
+	color-scheme: dark;
+}
+html[data-theme="dark"] .notes-header {
+	background: #17201e;
+	border-color: #31403c;
+	color: #f7f5f0;
 }
 .header-link {
 	margin-left: auto;

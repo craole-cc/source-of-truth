@@ -5,6 +5,7 @@ pub(crate) fn routes() -> Router {
   Router::new()
     .route(ROUTE_STYLESHEET, get(stylesheet))
     .route(ROUTE_TAILWIND, get(tailwind))
+    .route(ROUTE_THEME_SCRIPT, get(theme_script))
     .route("/icons/favicon.svg", get(favicon))
     .route("/images/sot-mark-on-light.svg", get(brand_mark))
     .route("/images/sot-mark-on-dark.svg", get(brand_mark_on_dark))
@@ -35,26 +36,27 @@ pub fn layout_with_refresh<'a>(
   let child = Child::new(child);
   let browser_title = browser_title(title);
   view! {
-      <!DOCTYPE html>
-      <html lang="en">
-          <head>
-              <meta charset="utf-8">
-              <meta name="viewport" content="width=device-width, initial-scale=1">
-              if let Some(description) = description {
-                  <meta name="description" content=(description)>
-              }
-              if let Some(seconds) = refresh_seconds {
-                  <meta http-equiv="refresh" content=(seconds.to_string())>
-              }
-              <title>(browser_title.as_str())</title>
-              <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg">
-              <link rel="stylesheet" href=(ROUTE_STYLESHEET)>
-              <link rel="stylesheet" href=(stylesheet)>
-              <link rel="stylesheet" href=(ROUTE_TAILWIND)>
-          </head>
-          <body class=(body_class)>(child)</body>
-      </html>
-  }
+    <!DOCTYPE html>
+    <html lang="en">
+        <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            if let Some(description) = description {
+                <meta name="description" content=(description)>
+            }
+            if let Some(seconds) = refresh_seconds {
+                <meta http-equiv="refresh" content=(seconds.to_string())>
+            }
+            <title>(browser_title.as_str())</title>
+            <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg">
+            <link rel="stylesheet" href=(ROUTE_STYLESHEET)>
+            <link rel="stylesheet" href=(stylesheet)>
+            <link rel="stylesheet" href=(ROUTE_TAILWIND)>
+            <script src=(ROUTE_THEME_SCRIPT)></script>
+        </head>
+        <body class=(body_class)>(child)</body>
+    </html>
+}
 }
 
 async fn favicon() -> impl IntoResponse {
@@ -124,6 +126,14 @@ pub async fn tailwind() -> impl IntoResponse {
   (
     [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
     include_str!(concat!(env!("OUT_DIR"), "/tailwind.css")),
+  )
+}
+
+pub const ROUTE_THEME_SCRIPT: &str = "/scripts/theme-toggle.js";
+pub async fn theme_script() -> impl IntoResponse {
+  (
+    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+    theme_content::SCRIPT,
   )
 }
 

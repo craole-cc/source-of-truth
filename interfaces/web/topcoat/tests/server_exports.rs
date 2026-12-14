@@ -33,6 +33,7 @@ async fn public_site_serves_developer_pages_and_pdf() {
     ("/presentation", "text/html", "Source of Truth"),
     ("/presentation.pdf", "application/pdf", "%PDF-"),
     ("/scripts/home-nav.js", "text/javascript", "aria-expanded"),
+    ("/scripts/theme-toggle.js", "text/javascript", "data-theme"),
     ("/styles/home.css", "text/css", "--bg-cream"),
     ("/fonts/fraunces-normal.woff2", "font/woff2", "wOF2"),
     ("/fonts/inter-normal.woff2", "font/woff2", "wOF2"),
@@ -91,6 +92,9 @@ async fn public_homepage_links_to_public_resources_without_private_search() {
   assert!(html.contains("aria-controls=\"mobileDrawer\""));
   assert!(html.contains("aria-expanded=\"false\""));
   assert!(html.contains("src=\"/scripts/home-nav.js\""));
+  assert!(html.contains("src=\"/scripts/theme-toggle.js\""));
+  assert!(html.contains("id=\"themeToggleBtn\""));
+  assert!(html.contains("data-label-light=\"Switch to light theme\""));
   assert!(html.contains("prefers-color-scheme: dark"));
   assert!(html.contains("srcset=\"/images/sot-lockup-horizontal-on-dark.svg\""));
   assert!(html.contains("id=\"example\""));

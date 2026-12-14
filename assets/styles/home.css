@@ -107,6 +107,23 @@
 		0 12px 28px rgba(28, 25, 23, 0.1), 0 2px 6px rgba(28, 25, 23, 0.05);
 	--touch-min: 44px;
 	--hairline: 1px solid var(--border-warm);
+
+	/* Top bar surface. The dark values below are re-declared for
+	   prefers-color-scheme and for an explicit data-theme choice. */
+	--topbar-bg: var(--bg-cream);
+	--topbar-ink: var(--ink-primary);
+	--topbar-border: var(--border-warm);
+	--topbar-control-ink: var(--ink-secondary);
+	--topbar-hover-ink: #0c5e57;
+	--topbar-hover-bg: var(--teal-soft);
+	--topbar-divider: var(--border-strong);
+	--topbar-focus: #0c5e57;
+	--avatar-ring-bg: #efe9df;
+	--avatar-ring-border: var(--border-strong);
+	--avatar-ring-ink: var(--ink-secondary);
+	--avatar-ring-hover-ink: #0c5e57;
+	--avatar-ring-hover-border: #0c5e57;
+	--avatar-ring-hover-bg: var(--bg-paper);
 }
 
 @media (min-width: 640px) {
@@ -485,11 +502,12 @@ button {
 	position: relative;
 	z-index: 60;
 	width: 100%;
-	background: var(--bg-cream);
-	color: var(--ink-primary);
-	border-top: 1px solid var(--border-warm);
-	border-bottom: 1px solid var(--border-warm);
-	font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+	background: var(--topbar-bg);
+	color: var(--topbar-ink);
+	border-top: 1px solid var(--topbar-border);
+	border-bottom: 1px solid var(--topbar-border);
+	font-family:
+		"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 @media (min-width: 900px) and (min-height: 540px) {
@@ -553,7 +571,7 @@ button {
 	background: transparent;
 	font-size: 0.88rem;
 	font-weight: 600;
-	color: var(--ink-secondary);
+	color: var(--topbar-control-ink);
 	text-decoration: none;
 	white-space: nowrap;
 	cursor: pointer;
@@ -563,8 +581,8 @@ button {
 }
 
 .nav-item:hover {
-	color: #0c5e57;
-	background: var(--teal-soft);
+	color: var(--topbar-hover-ink);
+	background: var(--topbar-hover-bg);
 }
 
 .nav-item svg {
@@ -577,7 +595,7 @@ button {
 	width: 1px;
 	height: 20px;
 	margin-inline: 6px;
-	background: var(--border-strong);
+	background: var(--topbar-divider);
 	flex-shrink: 0;
 }
 
@@ -590,7 +608,7 @@ button {
 	border: 1px solid transparent;
 	border-radius: var(--radius-sm);
 	background: transparent;
-	color: var(--ink-secondary);
+	color: var(--topbar-control-ink);
 	text-decoration: none;
 	cursor: pointer;
 	transition:
@@ -599,8 +617,8 @@ button {
 }
 
 .icon-btn:hover {
-	color: #0c5e57;
-	background: var(--teal-soft);
+	color: var(--topbar-hover-ink);
+	background: var(--topbar-hover-bg);
 }
 
 .icon-btn svg {
@@ -623,7 +641,7 @@ button {
 }
 
 .avatar-btn:hover {
-	background: var(--teal-soft);
+	background: var(--topbar-hover-bg);
 }
 
 .avatar-ring {
@@ -633,9 +651,9 @@ button {
 	width: 32px;
 	height: 32px;
 	border-radius: 9999px;
-	background: #efe9df;
-	border: 1px solid var(--border-strong);
-	color: var(--ink-secondary);
+	background: var(--avatar-ring-bg);
+	border: 1px solid var(--avatar-ring-border);
+	color: var(--avatar-ring-ink);
 	transition:
 		color 0.15s ease,
 		border-color 0.15s ease,
@@ -643,9 +661,9 @@ button {
 }
 
 .avatar-btn:hover .avatar-ring {
-	color: #0c5e57;
-	border-color: #0c5e57;
-	background: var(--bg-paper);
+	color: var(--avatar-ring-hover-ink);
+	border-color: var(--avatar-ring-hover-border);
+	background: var(--avatar-ring-hover-bg);
 }
 
 .avatar-ring svg {
@@ -657,7 +675,7 @@ button {
 .icon-btn:focus-visible,
 .avatar-btn:focus-visible,
 .menu-btn:focus-visible {
-	outline: 2px solid #0c5e57;
+	outline: 2px solid var(--topbar-focus);
 	outline-offset: 2px;
 }
 
@@ -670,7 +688,7 @@ button {
 	border: 1px solid transparent;
 	border-radius: var(--radius-sm);
 	background: transparent;
-	color: var(--ink-secondary);
+	color: var(--topbar-control-ink);
 	cursor: pointer;
 	transition:
 		color 0.15s ease,
@@ -678,8 +696,8 @@ button {
 }
 
 .menu-btn:hover {
-	color: #0c5e57;
-	background: var(--teal-soft);
+	color: var(--topbar-hover-ink);
+	background: var(--topbar-hover-bg);
 }
 
 .menu-btn svg {
@@ -697,53 +715,66 @@ button {
 	}
 }
 
+/* Dark top bar: follows the system preference unless the theme switcher
+   pinned an explicit data-theme choice on <html>. */
 @media (prefers-color-scheme: dark) {
-	.topbar {
-		background: var(--bg-deep);
-		color: var(--ink-on-deep);
-		border-top-color: var(--border-deep);
-		border-bottom-color: var(--border-deep);
+	:root:not([data-theme="light"]) {
+		color-scheme: dark;
+		--topbar-bg: var(--bg-deep);
+		--topbar-ink: var(--ink-on-deep);
+		--topbar-border: var(--border-deep);
+		--topbar-control-ink: #c2cbc7;
+		--topbar-hover-ink: #5eead4;
+		--topbar-hover-bg: rgba(94, 234, 212, 0.08);
+		--topbar-divider: var(--border-deep);
+		--topbar-focus: #5eead4;
+		--avatar-ring-bg: var(--bg-deep-card);
+		--avatar-ring-border: var(--border-deep);
+		--avatar-ring-ink: #c2cbc7;
+		--avatar-ring-hover-ink: #5eead4;
+		--avatar-ring-hover-border: #5eead4;
+		--avatar-ring-hover-bg: var(--bg-deep);
 	}
+}
 
-	.nav-item,
-	.icon-btn,
-	.menu-btn {
-		color: #c2cbc7;
-	}
+html[data-theme="dark"] {
+	color-scheme: dark;
+	--topbar-bg: var(--bg-deep);
+	--topbar-ink: var(--ink-on-deep);
+	--topbar-border: var(--border-deep);
+	--topbar-control-ink: #c2cbc7;
+	--topbar-hover-ink: #5eead4;
+	--topbar-hover-bg: rgba(94, 234, 212, 0.08);
+	--topbar-divider: var(--border-deep);
+	--topbar-focus: #5eead4;
+	--avatar-ring-bg: var(--bg-deep-card);
+	--avatar-ring-border: var(--border-deep);
+	--avatar-ring-ink: #c2cbc7;
+	--avatar-ring-hover-ink: #5eead4;
+	--avatar-ring-hover-border: #5eead4;
+	--avatar-ring-hover-bg: var(--bg-deep);
+}
 
-	.nav-item:hover,
-	.icon-btn:hover,
-	.menu-btn:hover {
-		color: #5eead4;
-		background: rgba(94, 234, 212, 0.08);
-	}
+/* Theme switcher icon: moon in light mode, sun in dark mode. */
+.theme-toggle .theme-icon-sun {
+	display: none;
+}
 
-	.nav-divider {
-		background: var(--border-deep);
+@media (prefers-color-scheme: dark) {
+	html:not([data-theme="light"]) .theme-toggle .theme-icon-moon {
+		display: none;
 	}
+	html:not([data-theme="light"]) .theme-toggle .theme-icon-sun {
+		display: block;
+	}
+}
 
-	.avatar-btn:hover {
-		background: rgba(94, 234, 212, 0.08);
-	}
+html[data-theme="dark"] .theme-toggle .theme-icon-moon {
+	display: none;
+}
 
-	.avatar-ring {
-		background: var(--bg-deep-card);
-		border-color: var(--border-deep);
-		color: #c2cbc7;
-	}
-
-	.avatar-btn:hover .avatar-ring {
-		color: #5eead4;
-		border-color: #5eead4;
-		background: var(--bg-deep);
-	}
-
-	.nav-item:focus-visible,
-	.icon-btn:focus-visible,
-	.avatar-btn:focus-visible,
-	.menu-btn:focus-visible {
-		outline-color: #5eead4;
-	}
+html[data-theme="dark"] .theme-toggle .theme-icon-sun {
+	display: block;
 }
 
 .mobile-drawer {
