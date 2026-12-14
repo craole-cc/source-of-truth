@@ -1,6 +1,12 @@
 use crate::__internal::prelude::*;
 
 #[test]
+fn internal_prelude_preserves_error_types() {
+  let _: Option<super::__internal::prelude::Error> = None::<Error>;
+  let _: Option<super::__internal::prelude::VaultError> = None::<VaultError>;
+}
+
+#[test]
 fn incomplete_configuration_save_keeps_its_cause_and_code() {
   let error = Error::vault_config_save_incomplete(
     PathBuf::from("/synthetic/vault"),

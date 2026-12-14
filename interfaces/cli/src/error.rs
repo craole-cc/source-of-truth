@@ -6,8 +6,32 @@ pub mod vault;
 #[cfg(test)]
 mod tests;
 
-pub use self::core::{
+pub(crate) mod __internal {
+  pub mod prelude {
+    pub use super::super::{
+      core::{
+        Error,
+        Report,
+        Result,
+      },
+      vault::VaultError,
+    };
+  }
+}
+
+/// Contextual error exports for CLI consumers.
+pub mod prelude {
+  pub use super::__internal::prelude::{
+    Error as CliError,
+    Report as CliReport,
+    Result as CliResult,
+    VaultError as CliVaultError,
+  };
+}
+
+pub use self::__internal::prelude::{
   Error,
   Report,
   Result,
+  VaultError,
 };

@@ -6,7 +6,7 @@ pub mod __internal {
         Error,
         Report,
         Result,
-        vault::VaultError,
+        VaultError,
       },
       dirs::home_dir,
       miette::{
@@ -117,10 +117,11 @@ mod public_broker;
 mod setup;
 
 pub mod prelude {
-  pub use crate::error::{
-    Error as CliError,
-    Report as CliReport,
-    Result as CliResult,
+  pub use crate::error::prelude::{
+    CliError,
+    CliReport,
+    CliResult,
+    CliVaultError,
   };
 }
 
