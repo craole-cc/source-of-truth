@@ -3,7 +3,7 @@
 use crate::__internal::prelude::*;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Command {
+pub enum Command {
   Run,
   Stop,
   Restart,
@@ -40,7 +40,7 @@ pub(super) enum Command {
   Help,
 }
 
-pub(super) fn parse(arguments: impl IntoIterator<Item = String>) -> Result<(Command, Option<PathBuf>)> {
+pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<(Command, Option<PathBuf>)> {
   let mut input = arguments.into_iter();
   let mut config = None;
   let mut remaining = Vec::new();
