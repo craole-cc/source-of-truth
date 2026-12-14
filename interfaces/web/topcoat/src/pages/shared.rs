@@ -8,6 +8,8 @@ pub(crate) fn routes() -> Router {
     .route("/icons/favicon.svg", get(favicon))
     .route("/images/sot-mark-on-light.svg", get(brand_mark))
     .route("/images/sot-mark-on-dark.svg", get(brand_mark_on_dark))
+    .route("/images/sot-lockup-horizontal-on-light.svg", get(brand_lockup_on_light))
+    .route("/images/sot-lockup-horizontal-on-dark.svg", get(brand_lockup_on_dark))
 }
 
 pub fn layout<'a>(
@@ -81,6 +83,26 @@ async fn brand_mark_on_dark() -> impl IntoResponse {
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
       "/../../../assets/images/logo/sot-mark-on-dark.svg"
+    )),
+  )
+}
+
+async fn brand_lockup_on_light() -> impl IntoResponse {
+  (
+    [(header::CONTENT_TYPE, "image/svg+xml")],
+    include_str!(concat!(
+      env!("CARGO_MANIFEST_DIR"),
+      "/../../../assets/images/logo/sot-lockup-horizontal-on-light.svg"
+    )),
+  )
+}
+
+async fn brand_lockup_on_dark() -> impl IntoResponse {
+  (
+    [(header::CONTENT_TYPE, "image/svg+xml")],
+    include_str!(concat!(
+      env!("CARGO_MANIFEST_DIR"),
+      "/../../../assets/images/logo/sot-lockup-horizontal-on-dark.svg"
     )),
   )
 }

@@ -41,6 +41,8 @@ async fn public_site_serves_developer_pages_and_pdf() {
     ("/icons/favicon.svg", "image/svg+xml", "<svg"),
     ("/images/sot-mark-on-light.svg", "image/svg+xml", "<svg"),
     ("/images/sot-mark-on-dark.svg", "image/svg+xml", "<svg"),
+    ("/images/sot-lockup-horizontal-on-light.svg", "image/svg+xml", "<svg"),
+    ("/images/sot-lockup-horizontal-on-dark.svg", "image/svg+xml", "<svg"),
   ] {
     let response = web::server::router(None)
       .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
@@ -90,7 +92,7 @@ async fn public_homepage_links_to_public_resources_without_private_search() {
   assert!(html.contains("aria-expanded=\"false\""));
   assert!(html.contains("src=\"/scripts/home-nav.js\""));
   assert!(html.contains("prefers-color-scheme: dark"));
-  assert!(html.contains("srcset=\"/images/sot-mark-on-dark.svg\""));
+  assert!(html.contains("srcset=\"/images/sot-lockup-horizontal-on-dark.svg\""));
   assert!(html.contains("id=\"example\""));
   assert!(html.contains("Say it once."));
   assert!(html.contains("Every conversation starts from zero."));
@@ -100,7 +102,8 @@ async fn public_homepage_links_to_public_resources_without_private_search() {
   let route = html.split("id=\"note-to-tool\"").nth(1).expect("route section");
   let route = route.split("</section>").next().expect("route section end");
   assert!(route.contains("id=\"workflow\""));
-  assert!(html.contains("class=\"desktop-nav\""));
+  assert!(html.contains("class=\"nav-cluster\""));
+  assert!(html.contains("class=\"topbar\""));
   assert!(html.contains("class=\"drawer-links\""));
   assert!(html.contains("href=\"/docs\""));
   assert!(html.contains("href=\"/presentation.pdf\""));

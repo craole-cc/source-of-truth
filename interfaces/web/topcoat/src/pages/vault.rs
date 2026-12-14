@@ -2199,7 +2199,7 @@ mod tests {
     let response = request(router, "GET", "/", "").await;
     assert_eq!(response.status(), StatusCode::OK);
     let html = body_text(response).await;
-    for class in ["desktop-nav", "drawer-links"] {
+    for class in ["nav-cluster", "drawer-links"] {
       let nav = site_nav(&html, class);
       assert!(nav.contains("href=\"/vault\""), "{class}");
       assert!(!nav.contains("href=\"/notes\""), "{class}");
@@ -2212,7 +2212,7 @@ mod tests {
     let response = request(router, "GET", "/", "").await;
     assert_eq!(response.status(), StatusCode::OK);
     let html = body_text(response).await;
-    for class in ["desktop-nav", "drawer-links"] {
+    for class in ["nav-cluster", "drawer-links"] {
       let nav = site_nav(&html, class);
       assert!(nav.contains("href=\"/vault\""), "{class}");
       assert!(nav.contains("href=\"/notes\""), "{class}");

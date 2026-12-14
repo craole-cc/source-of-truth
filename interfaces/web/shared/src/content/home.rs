@@ -28,6 +28,12 @@ pub mod home {
   pub const NAV_TOGGLE_CLOSE: &str = "Close";
   pub const DESKTOP_NAV_LABEL: &str = "Primary navigation";
   pub const DRAWER_NAV_LABEL: &str = "Mobile primary navigation";
+  pub const TOPBAR_SEARCH_LABEL: &str = "Search";
+  pub const TOPBAR_MEMORY_LABEL: &str = "Memory";
+  pub const TOPBAR_DOCS_LABEL: &str = "Docs";
+  pub const TOPBAR_GITHUB_LABEL: &str = "GitHub";
+  pub const TOPBAR_THEME_LABEL: &str = "Switch to dark theme";
+  pub const TOPBAR_ACCOUNT_LABEL: &str = "Account or sign in";
   pub const FOOTER_NAV_LABEL: &str = "Footer links";
   pub const HERO_DESK_LABEL: &str = "Illustration of one synthetic note reaching an editor, a local agent, and a chat";
   pub const HERO_DESK_CAPTION: &str = "A note written once, read by three tools";

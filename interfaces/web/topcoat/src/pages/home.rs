@@ -151,71 +151,124 @@ async fn render(notes_available: bool, private_session: bool) -> Response {
 
 fn home_header(cx: &Cx, notes_available: bool, private_session: bool) -> Child<'_> {
   Child::new(view! {
-      <header class="site-header">
-          <div class="container header-inner">
-              <a class="brand-link" href="#top" aria-label=(home_content::BRAND)>
+      <header class="topbar">
+          <div class="topbar-inner">
+              <a class="brand" href="#top" aria-label=(home_content::BRAND)>
                   <picture>
-                      <source media="(prefers-color-scheme: dark)" srcset="/images/sot-mark-on-dark.svg">
-                      <img class="brand-mark" src="/images/sot-mark-on-light.svg" alt="">
+                      <source media="(prefers-color-scheme: dark)" srcset="/images/sot-lockup-horizontal-on-dark.svg">
+                      <img src="/images/sot-lockup-horizontal-on-light.svg" alt=(home_content::BRAND)>
                   </picture>
-                  <span>(home_content::BRAND)</span>
               </a>
-              <nav class="desktop-nav" aria-label=(home_content::DESKTOP_NAV_LABEL)>
-                  for (url, label) in home_content::HOME_NAV {
-                      <a class="nav-link" href=(url)>(label)</a>
-                  }
-                  if notes_available {
-                      <a class="nav-link" href="/notes">(home_content::NOTES_LINK)</a>
-                  }
-                  if private_session {
-                      <a class="nav-link" href=(vault_search_content::ROUTE)>
-                          (vault_search_content::TITLE)
-                      </a>
-                  }
-              </nav>
+              (topbar_nav(cx, notes_available, private_session))
               <button
-                  class="nav-toggle"
+                  class="menu-btn"
                   id="menuOpenBtn"
                   type="button"
                   aria-expanded="false"
                   aria-controls="mobileDrawer"
                   aria-label=(home_content::NAV_LABEL_OPEN)
               >
-                  <span aria-hidden="true">"☰ "</span>
-                  (home_content::NAV_TOGGLE_OPEN)
+                  <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <path d="M3.5 5.5H16.5M3.5 10H16.5M3.5 14.5H16.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"></path>
+                  </svg>
               </button>
           </div>
       </header>
+      (mobile_drawer(cx, notes_available, private_session))
+  })
+}
+
+fn topbar_nav(cx: &Cx, notes_available: bool, private_session: bool) -> Child<'_> {
+  Child::new(view! {
+      <nav class="nav-cluster" aria-label=(home_content::DESKTOP_NAV_LABEL)>
+          if private_session {
+                      <a class="nav-item" href=(vault_search_content::ROUTE) aria-label=(home_content::TOPBAR_SEARCH_LABEL)>
+                          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                              <circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.7"></circle>
+                              <path d="M13.2 13.2L17 17" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"></path>
+                          </svg>
+                          <span>(home_content::TOPBAR_SEARCH_LABEL)</span>
+                      </a>
+                  }
+                  if notes_available {
+                      <a class="nav-item" href="/notes" aria-label=(home_content::TOPBAR_MEMORY_LABEL)>
+                          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                              <path d="M10 4.2C8.4 2.8 5.6 3.2 4.8 5.1C3.3 5.5 2.5 7 2.9 8.6C2.3 9.7 2.5 11.2 3.5 12C3.3 13.7 4.6 15.3 6.3 15.5C7.1 16.4 8.6 16.6 10 15.8V4.2Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"></path>
+                              <path d="M10 4.2C11.6 2.8 14.4 3.2 15.2 5.1C16.7 5.5 17.5 7 17.1 8.6C17.7 9.7 17.5 11.2 16.5 12C16.7 13.7 15.4 15.3 13.7 15.5C12.9 16.4 11.4 16.6 10 15.8" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"></path>
+                              <path d="M6.8 7.5C7.5 7.5 8.1 8 8.1 8.7M13.2 7.5C12.5 7.5 11.9 8 11.9 8.7M6.3 11.5C7.1 11.5 7.7 11 8 10.4M13.7 11.5C12.9 11.5 12.3 11 12 10.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
+                          </svg>
+                          <span>(home_content::TOPBAR_MEMORY_LABEL)</span>
+                      </a>
+                  }
+                  <a class="nav-item" href="/docs" aria-label=(home_content::TOPBAR_DOCS_LABEL)>
+                      <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                          <path d="M3.5 4.5C3.5 3.95 3.95 3.5 4.5 3.5H8.5C9.33 3.5 10 4.17 10 5V16.5C10 15.67 9.33 15 8.5 15H4.5C3.95 15 3.5 14.55 3.5 14V4.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"></path>
+                          <path d="M16.5 4.5C16.5 3.95 16.05 3.5 15.5 3.5H11.5C10.67 3.5 10 4.17 10 5V16.5C10 15.67 10.67 15 11.5 15H15.5C16.05 15 16.5 14.55 16.5 14V4.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"></path>
+                      </svg>
+                      <span>(home_content::TOPBAR_DOCS_LABEL)</span>
+                  </a>
+                  <span class="nav-divider" aria-hidden="true"></span>
+                  <a class="icon-btn" href=(home_content::REPOSITORY_URL) aria-label=(home_content::TOPBAR_GITHUB_LABEL) title=(home_content::TOPBAR_GITHUB_LABEL)>
+                      <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                          <path fill-rule="evenodd" clip-rule="evenodd" d="M10 1.8C5.47 1.8 1.8 5.47 1.8 10C1.8 13.62 4.15 16.7 7.41 17.78C7.82 17.85 7.97 17.6 7.97 17.39C7.97 17.2 7.96 16.69 7.96 16.02C5.68 16.51 5.2 14.92 5.2 14.92C4.83 13.97 4.29 13.72 4.29 13.72C3.55 13.21 4.35 13.22 4.35 13.22C5.17 13.28 5.6 14.06 5.6 14.06C6.33 15.31 7.51 14.95 7.99 14.74C8.06 14.21 8.28 13.85 8.51 13.65C6.69 13.44 4.78 12.74 4.78 9.6C4.78 8.7 5.1 7.97 5.63 7.4C5.54 7.19 5.26 6.36 5.71 5.23C5.71 5.23 6.4 5.01 7.96 6.07C8.62 5.89 9.31 5.8 10 5.8C10.69 5.8 11.38 5.89 12.04 6.07C13.6 5.01 14.29 5.23 14.29 5.23C14.74 6.36 14.46 7.19 14.37 7.4C14.9 7.97 15.22 8.7 15.22 9.6C15.22 12.75 13.3 13.44 11.48 13.64C11.77 13.89 12.03 14.39 12.03 15.16C12.03 16.26 12.02 17.14 12.02 17.39C12.02 17.61 12.17 17.86 12.59 17.78C15.85 16.69 18.2 13.62 18.2 10C18.2 5.47 14.53 1.8 10 1.8Z"></path>
+                      </svg>
+                  </a>
+                  <button class="icon-btn" type="button" aria-label=(home_content::TOPBAR_THEME_LABEL) title=(home_content::TOPBAR_THEME_LABEL)>
+                      <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                          <path d="M16.2 12.6A6.5 6.5 0 0 1 7.4 3.8a6.5 6.5 0 1 0 8.8 8.8Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"></path>
+                      </svg>
+                  </button>
+                  <button class="avatar-btn" type="button" aria-label=(home_content::TOPBAR_ACCOUNT_LABEL) title=(home_content::TOPBAR_ACCOUNT_LABEL)>
+                      <span class="avatar-ring">
+                          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                              <circle cx="10" cy="7.2" r="3.1" stroke="currentColor" stroke-width="1.6"></circle>
+                              <path d="M4.2 16.4C4.9 13.6 7.2 12.2 10 12.2C12.8 12.2 15.1 13.6 15.8 16.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path>
+                          </svg>
+                      </span>
+                  </button>
+      </nav>
+  })
+}
+
+fn mobile_drawer(cx: &Cx, notes_available: bool, private_session: bool) -> Child<'_> {
+  Child::new(view! {
       <div
           class="mobile-drawer"
           id="mobileDrawer"
           aria-label=(home_content::DRAWER_NAV_LABEL)
       >
           <div class="drawer-top">
-              <span class="brand-link">(home_content::BRAND)</span>
+              <span class="brand">(home_content::BRAND)</span>
               <button
                   id="menuCloseBtn"
-                  class="nav-toggle"
+                  class="menu-btn"
                   type="button"
                   aria-label=(home_content::NAV_LABEL_CLOSE)
               >
-                  <span aria-hidden="true">"× "</span>
-                  (home_content::NAV_TOGGLE_CLOSE)
+                  <span aria-hidden="true">"×"</span>
               </button>
           </div>
           <nav class="drawer-links" aria-label=(home_content::DRAWER_NAV_LABEL)>
-              for (url, label) in home_content::HOME_NAV {
-                  <a class="drawer-link" href=(url)>
-                      (label)
+              if private_session {
+                  <a class="drawer-link" href=(vault_search_content::ROUTE)>
+                      (home_content::TOPBAR_SEARCH_LABEL)
                       <span aria-hidden="true">" →"</span>
                   </a>
               }
               if notes_available {
-                  <a class="drawer-link" href="/notes">(home_content::NOTES_LINK)</a>
+                  <a class="drawer-link" href="/notes">
+                      (home_content::TOPBAR_MEMORY_LABEL)
+                      <span aria-hidden="true">" →"</span>
+                  </a>
               }
-              if private_session {
-                  <a class="drawer-link" href=(vault_search_content::ROUTE)>
-                      (vault_search_content::TITLE)
+              <a class="drawer-link" href="/docs">
+                  (home_content::TOPBAR_DOCS_LABEL)
+                  <span aria-hidden="true">" →"</span>
+              </a>
+              for (url, label) in home_content::HOME_NAV {
+                  <a class="drawer-link" href=(url)>
+                      (label)
+                      <span aria-hidden="true">" →"</span>
                   </a>
               }
           </nav>
