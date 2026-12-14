@@ -3,7 +3,7 @@ id: rule-rust-code-organization
 type: rule
 title: Rust code organization
 created: 2026-12-01
-modified: 2026-12-01
+modified: 2026-12-14
 author: manual
 source_tool: codex
 visibility: public
@@ -12,7 +12,7 @@ tags: [rust, rules]
 scope: {languages: [rust]}
 summary: Separate code by responsibility, data, and operations.
 always: false
-version: 1
+version: 2
 ---
 
 The `tasks/` reference crate lives outside this repo.
@@ -30,6 +30,10 @@ focused on wiring. Split a file when it contains distinct responsibilities,
 rather than at an arbitrary line count. Name files for what they own.
 Keep functions that implement one operation together, and avoid speculative
 abstractions.
+
+Name modules for their responsibilities instead of repeating the enclosing crate's name. For a command-line crate,
+use a `commands` module when it owns command handling; separate argument parsing from command execution when each has
+its own substantial responsibility. Keep the entry point focused on orchestration.
 
 Put workspace defaults, shared environment overrides, and shared path resolution in `configuration`. Keep the operations
 that use those values in their owning crate. For example, `configuration` resolves the runtime directory and defines

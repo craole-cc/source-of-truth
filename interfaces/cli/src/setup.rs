@@ -190,36 +190,32 @@ fn save_vault_config_with_retry(
           Ok(retry) => retry,
           Err(retry) => {
             return Err(
-              Error::VaultConfigRetryFailed {
-                path: outcome.path.clone(),
-                remote_url: outcome.remote_url.clone(),
-                source: Box::new(error),
-                retry: vec![retry],
-              }
+              Error::vault_config_retry_failed(
+                outcome.path.clone(),
+                outcome.remote_url.clone(),
+                Box::new(error),
+                retry,
+              )
               .into(),
             );
           }
         };
         if retry.is_empty() {
           return Err(
-            Error::VaultConfigSaveIncomplete {
-              path: outcome.path.clone(),
-              remote_url: outcome.remote_url.clone(),
-              source: Box::new(error),
-            }
-            .into(),
+            Error::vault_config_save_incomplete(outcome.path.clone(), outcome.remote_url.clone(), Box::new(error))
+              .into(),
           );
         }
         config_file = Some(match expand_user_path(&retry) {
           Ok(path) => path,
           Err(retry) => {
             return Err(
-              Error::VaultConfigRetryFailed {
-                path: outcome.path.clone(),
-                remote_url: outcome.remote_url.clone(),
-                source: Box::new(error),
-                retry: vec![retry],
-              }
+              Error::vault_config_retry_failed(
+                outcome.path.clone(),
+                outcome.remote_url.clone(),
+                Box::new(error),
+                retry,
+              )
               .into(),
             );
           }

@@ -3,7 +3,7 @@ id: rule-rust-error-module
 type: rule
 title: Rust error module
 created: 2026-12-01
-modified: 2026-12-13
+modified: 2026-12-14
 author: manual
 source_tool: codex
 visibility: public
@@ -12,11 +12,11 @@ tags: [rust, rules]
 scope: {languages: [rust]}
 summary: Use one contextual error module per crate.
 always: false
-version: 5
+version: 6
 ---
 
 Give each crate its own `Error` and `Result` types, defined with `Report<T>` in `error/core.rs` and exported from
-`error.rs`. Use diagnostic reports at binary and framework adapter boundaries. Use `thiserror` for error definitions
+the error module. Use diagnostic reports at binary and framework adapter boundaries. Use `thiserror` for error definitions
 and `miette` for diagnostics.
 Include useful context in error variants and preserve the underlying source when available. Re-export the types at the
 crate root.
@@ -24,7 +24,8 @@ crate root.
 How causes, codes, and source spans are carried: rule-rust-diagnostics. A procedural-macro crate is the one exception:
 its errors wrap `syn::Error` so compiler diagnostics keep their spans (rule-rust-prelude-macros).
 
-Each crate has `error.rs` exporting exactly `Result`, `Error`, and `Report` (thiserror and miette).
+Each crate's error module exports `Result`, `Error`, and `Report` (thiserror and miette). When it groups errors by
+concern, it may additionally expose the group modules and their error types for callers that need to match them.
 Keep implementation modules and helper preludes private to the crate. Resolve re-exports from their actual module:
 inside a nested module, `self` refers to that nested module, not its parent. Check the intended public API and compile
 the crate before reporting it complete.
@@ -37,19 +38,19 @@ reliably. It checks export names only, not their types, origins, or diagnostics.
 report failures and do not silently substitute a different toolchain. If the project provides no checker, or the
 checker cannot run, say so and review the exports by hand.
 
-Each crate has one public error enum. Name it for what the crate operates on:
-internally `Error`, exported as `TaskError`, `BotError` and so on.
-Rule violations, filesystem failures, and decoding failures are all variants of
-that one enum. Do not split validation errors from operation errors into
-separate public types, so callers import one error and match one enum.
+Each crate has one top-level error enum, internally `Error`, exported as `TaskError`, `BotError` and so on.
+Library operations return this enum so callers can propagate one error type.
 
-Keep the enum organized by file. An enum's variants cannot span files, so they
-stay together in `error/core.rs`. Behavior around them lives in sibling files as
-`impl Error` blocks, one concern per file: classifying filesystem failures in
-`files.rs`, building rule-violation errors in `validation.rs`. Do not name a
-file `io.rs`, which reads as `std::io`. If one enum becomes unwieldy, nest a
-private enum and wrap it in a transparent variant rather than exposing a second
-public error.
+Keep its definition in `error/core.rs`. When variants form a substantial group, define that group's error enum in a
+sibling file named for its concern, and wrap it in the top-level enum with `#[error(transparent)]` and
+`#[diagnostic(transparent)]`. Provide a `From` conversion for propagation. Expose a group type when callers need to
+match its variants; matching the top-level error then uses the wrapper and the grouped variant. Put descriptive
+associated constructors on the top-level `Error` in the concern's file, so callers can construct an error with
+`Error::vault_retry_failed(...)` without spelling out the wrapper. Preserve context, diagnostic codes, causes, and
+related errors through the wrapper, and test those guarantees as well as the public construction and matching paths.
+
+Keep other behavior around errors in sibling `impl Error` files by concern, such as `files.rs` for filesystem failure
+classification. Do not name a file `io.rs`, which reads as `std::io`.
 
 Derive `thiserror::Error` and `miette::Diagnostic`. Diagnostic codes are
 prefixed with the crate (`tasks::not_found`) and identify the variant, help

@@ -1,10 +1,12 @@
 pub mod __internal {
   pub mod prelude {
+    pub(crate) use crate::setup;
     pub use {
       crate::error::{
         Error,
         Report,
         Result,
+        vault::VaultError,
       },
       dirs::home_dir,
       miette::{
@@ -108,7 +110,7 @@ pub mod __internal {
   }
 }
 
-mod cli;
+mod commands;
 pub mod error;
 #[cfg(target_os = "linux")]
 mod public_broker;
@@ -123,6 +125,6 @@ pub mod prelude {
 }
 
 pub use {
-  cli::main,
+  commands::main,
   prelude::*,
 };
