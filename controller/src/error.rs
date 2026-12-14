@@ -558,6 +558,182 @@ pub mod definitions {
       #[source]
       source: Box<Error>,
     },
+    #[error("could not resolve the repository root")]
+    #[diagnostic(
+      code(controller::vault_root_resolve),
+      help("Check that the repository root exists and is readable.")
+    )]
+    VaultRootResolve {
+      #[source]
+      source: IOError,
+    },
+    #[error("could not resolve the current directory")]
+    #[diagnostic(
+      code(controller::vault_current_directory),
+      help("Check that the current working directory still exists.")
+    )]
+    VaultCurrentDirectory {
+      #[source]
+      source: IOError,
+    },
+    #[error("vault state directory must not be a symlink")]
+    #[diagnostic(
+      code(controller::vault_state_symlink),
+      help("Point the vault state directory at a real directory.")
+    )]
+    VaultStateSymlink,
+    #[error("vault state directory must be separate from the working vault and repository metadata")]
+    #[diagnostic(
+      code(controller::vault_state_overlap),
+      help("Choose a vault state directory outside the vault and its .git directory.")
+    )]
+    VaultStateSeparate,
+    #[error("Basic Memory mirror helper is missing: {}", path.display())]
+    #[diagnostic(
+      code(controller::vault_helper_missing),
+      help("Install the Basic Memory mirror helper at the reported path.")
+    )]
+    VaultHelperMissing { path: PathBuf },
+    #[error("could not run the Basic Memory mirror helper")]
+    #[diagnostic(
+      code(controller::vault_mirror_spawn),
+      help("Check that the mirror helper is executable and its interpreter is available.")
+    )]
+    VaultMirrorSpawn {
+      #[source]
+      source: IOError,
+    },
+    #[error("Basic Memory setup exceeded the 20-minute timeout")]
+    #[diagnostic(
+      code(controller::vault_mirror_timeout),
+      help("Check Basic Memory and the mirror helper, then retry.")
+    )]
+    VaultMirrorTimeout,
+    #[error("Basic Memory setup failed: {detail}")]
+    #[diagnostic(
+      code(controller::vault_mirror_failed),
+      help("Inspect the mirror helper output and retry.")
+    )]
+    VaultMirrorFailed { detail: String },
+    #[error("the Basic Memory helper did not report its MCP launcher")]
+    #[diagnostic(
+      code(controller::vault_mirror_launcher_missing),
+      help("Check the mirror helper output and retry.")
+    )]
+    VaultMirrorLauncherMissing,
+    #[error("the Basic Memory launcher does not belong to a prepared vault snapshot")]
+    #[diagnostic(
+      code(controller::vault_snapshot_unknown_launcher),
+      help("Rebuild the vault snapshot and retry.")
+    )]
+    VaultSnapshotUnknownLauncher,
+    #[error("refusing a symlinked temporary launcher pointer")]
+    #[diagnostic(
+      code(controller::vault_launcher_pointer_symlink),
+      help("Remove the temporary launcher pointer and retry.")
+    )]
+    VaultLauncherPointerSymlink,
+    #[error("{operation}: {}", path.display())]
+    #[diagnostic(
+      code(controller::vault_launcher_pointer_io),
+      help("Check the vault state directory and its permissions.")
+    )]
+    VaultLauncherPointerIo {
+      operation: &'static str,
+      path: PathBuf,
+      #[source]
+      source: IOError,
+    },
+    #[error("could not start the app-managed MCP launcher")]
+    #[diagnostic(
+      code(controller::vault_mcp_spawn),
+      help("Check the app-managed MCP launcher and retry.")
+    )]
+    VaultMcpSpawn {
+      #[source]
+      source: IOError,
+    },
+    #[error("MCP launcher stdin is unavailable")]
+    #[diagnostic(code(controller::vault_mcp_stdin), help("Restart the application and retry."))]
+    VaultMcpStdinUnavailable,
+    #[error("MCP launcher stdout is unavailable")]
+    #[diagnostic(code(controller::vault_mcp_stdout), help("Restart the application and retry."))]
+    VaultMcpStdoutUnavailable,
+    #[error("could not initialize the MCP launcher")]
+    #[diagnostic(
+      code(controller::vault_mcp_initialize),
+      help("Check the app-managed MCP launcher and retry.")
+    )]
+    VaultMcpInitialize {
+      #[source]
+      source: IOError,
+    },
+    #[error("could not encode an MCP check")]
+    #[diagnostic(code(controller::vault_mcp_encode), help("Restart the application and retry."))]
+    VaultMcpEncode {
+      #[source]
+      source: JsonError,
+    },
+    #[error("could not write an MCP check")]
+    #[diagnostic(
+      code(controller::vault_mcp_write),
+      help("Restart the app-managed MCP launcher and retry.")
+    )]
+    VaultMcpWrite {
+      #[source]
+      source: IOError,
+    },
+    #[error("could not read an MCP check")]
+    #[diagnostic(
+      code(controller::vault_mcp_read),
+      help("Restart the app-managed MCP launcher and retry.")
+    )]
+    VaultMcpRead {
+      #[source]
+      source: IOError,
+    },
+    #[error("the MCP launcher closed without replying")]
+    #[diagnostic(
+      code(controller::vault_mcp_closed),
+      help("Restart the app-managed MCP launcher and retry.")
+    )]
+    VaultMcpClosed,
+    #[error("the MCP launcher returned invalid JSON")]
+    #[diagnostic(
+      code(controller::vault_mcp_invalid_json),
+      help("Check the app-managed MCP launcher and retry.")
+    )]
+    VaultMcpInvalidJson {
+      #[source]
+      source: JsonError,
+    },
+    #[error("{detail}")]
+    #[diagnostic(
+      code(controller::vault_mcp_request_failed),
+      help("Check the app-managed MCP launcher and retry.")
+    )]
+    VaultMcpRequestFailed { detail: String },
+    #[error("the MCP launcher did not complete initialization")]
+    #[diagnostic(
+      code(controller::vault_mcp_initialization),
+      help("Restart the app-managed MCP launcher and retry.")
+    )]
+    VaultMcpInitializationIncomplete,
+    #[error("MCP search probe failed")]
+    #[diagnostic(
+      code(controller::vault_mcp_search_probe),
+      help("Check the read-only vault mirror and retry.")
+    )]
+    VaultMcpSearchProbeFailed,
+    #[error("MCP read probe failed")]
+    #[diagnostic(
+      code(controller::vault_mcp_read_probe),
+      help("Check the read-only vault mirror and retry.")
+    )]
+    VaultMcpReadProbeFailed,
+    #[error("query must contain between 1 and {max} bytes")]
+    #[diagnostic(code(controller::search_query_invalid), help("Shorten the query and retry."))]
+    SearchQueryInvalid { max: usize },
     #[error("{context}")]
     #[diagnostic(
       code(controller::io),
