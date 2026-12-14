@@ -2,8 +2,10 @@ use crate::__internal::prelude::*;
 
 #[test]
 fn internal_prelude_preserves_error_types() {
-  let _: Option<super::__internal::prelude::Error> = None::<Error>;
-  let _: Option<super::__internal::prelude::VaultError> = None::<VaultError>;
+  use super::__internal::prelude::*;
+
+  let _: Option<Error> = None;
+  let _: Option<VaultError> = None;
 }
 
 #[test]
