@@ -46,9 +46,8 @@ impl SetupService {
   }
 
   /// Refuses adoption when this service's explicit config file lies inside the adopted tree.
-  fn ensure_config_outside_adopted(&self, adopted_path: &Path) -> StdResult<(), String> {
+  fn ensure_config_outside_adopted(&self, adopted_path: &Path) -> Result<()> {
     crate::vault::setup::validate_vault_config_outside(adopted_path, self.config.as_deref())
-      .map_err(|error| error.to_string())
   }
 
   /// Consumes the stored preview for adoption confirmation.
@@ -56,26 +55,22 @@ impl SetupService {
   /// Confirmation is bound to the exact preview the caller reviewed: a fresh inventory must
   /// still match it (same resolved path, backup path, entries, counts, and bytes), or adoption
   /// is refused and the caller must preview again. The preview is single-use.
-  fn consume_matching_adoption_preview(&self, path: &Path) -> StdResult<[u8; 32], String> {
+  fn consume_matching_adoption_preview(&self, path: &Path) -> Result<[u8; 32]> {
     let stored = self
       .pending_adoption_preview
       .lock()
-      .map_err(|error| err_ctx("vault setup lock poisoned", error))?
+      .map_err(|poisoned| {
+        drop(poisoned);
+        Error::LockPoisoned { resource: "vault setup" }
+      })?
       .take()
-      .ok_or_else(|| "Preview this repository before confirming adoption.".to_owned())?;
+      .ok_or(Error::VaultAdoptionPreviewRequired)?;
     let (fresh_preview, fresh_digest) =
-      crate::vault::setup::preview_vault_adoption_with_snapshot(&self.root, path).map_err(|error| error.to_string())?;
+      crate::vault::setup::preview_vault_adoption_with_snapshot(&self.root, path)?;
     if (fresh_preview, fresh_digest) != stored {
-      return Err(format!(
-        "{} changed since it was previewed; preview it again before confirming adoption.",
-        path.display()
-      ));
+      return Err(Error::VaultAdoptionPreviewChanged { path: path.to_path_buf() });
     }
     Ok(fresh_digest)
-  }
-
-  fn active(&self) -> StdResult<Arc<VaultService>, String> {
-    self.active_typed().map_err(|error| error.to_string())
   }
 
   fn active_typed(&self) -> Result<Arc<VaultService>> {
@@ -124,7 +119,10 @@ impl VaultSearch for SetupService {
         self
           .pending_adoption_preview
           .lock()
-          .map_err(|error| err_ctx("vault setup lock poisoned", error))?
+          .map_err(|poisoned| {
+            drop(poisoned);
+            Error::LockPoisoned { resource: "vault setup" }.web_message()
+          })?
           .as_ref()
           .is_some_and(|(preview, _)| preview.top_level_entries.is_empty())
       } else {
@@ -133,41 +131,41 @@ impl VaultSearch for SetupService {
       let seed = match seed_choice {
         Some(seed) => seed,
         None => crate::vault::setup::vault_seed_default(self.config.as_deref())
-          .map_err(|error| error.to_string())?
+          .map_err(|error| error.web_message())?
           .unwrap_or(built_in_default),
       };
       if !adopting
         && !matches!(
-          *self
-            .setup_status
-            .lock()
-            .map_err(|error| err_ctx("vault setup lock poisoned", error))?,
+          *self.setup_status.lock().map_err(|poisoned| {
+            drop(poisoned);
+            Error::LockPoisoned { resource: "vault setup" }.web_message()
+          })?,
           VaultSetupStatus::NotConfigured
         )
       {
-        return Err("Vault setup is only available when the selected vault is missing.".into());
+        return Err(Error::VaultSetupNotMissing.web_message());
       }
-      let path = normalize_vault_setup_path(&self.root, &request.path).map_err(|error| error.to_string())?;
-      validate_vault_config_name(self.config.as_deref(), &request.name, &path).map_err(|error| error.to_string())?;
+      let path = normalize_vault_setup_path(&self.root, &request.path).map_err(|error| error.web_message())?;
+      validate_vault_config_name(self.config.as_deref(), &request.name, &path).map_err(|error| error.web_message())?;
       if matches!(request.source, WebVaultSetupSource::ExistingRepository { .. }) {
-        self.ensure_config_outside_adopted(&path)?;
+        self.ensure_config_outside_adopted(&path).map_err(|error| error.web_message())?;
       }
       let pending = self
         .pending
         .lock()
-        .map_err(|error| err_ctx("vault setup lock poisoned", error))?
+        .map_err(|poisoned| {
+          drop(poisoned);
+          Error::LockPoisoned { resource: "vault setup" }.web_message()
+        })?
         .clone();
       let mut outcome = if let Some((name, outcome)) = pending {
         if name != request.name || outcome.path != path {
-          return Err(format!(
-            "A vault was already created at {}; retry with the same name and path to finish saving its configuration.",
-            outcome.path.display()
-          ));
+          return Err(Error::VaultSetupPendingMismatch { path: outcome.path }.web_message());
         }
         outcome
       } else {
         let expected_digest = if matches!(request.source, WebVaultSetupSource::ExistingRepository { .. }) {
-          Some(self.consume_matching_adoption_preview(&path)?)
+          Some(self.consume_matching_adoption_preview(&path).map_err(|error| error.web_message())?)
         } else {
           None
         };
@@ -190,39 +188,43 @@ impl VaultSearch for SetupService {
           },
         )
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.web_message())?;
         let outcome = WebVaultSetupOutcome {
           path: result.path,
           remote_url: result.remote_url,
           backup_path: result.backup_path,
           seed_summary: None,
         };
-        *self
-          .pending
-          .lock()
-          .map_err(|error| err_ctx("vault setup lock poisoned", error))? =
-          Some((request.name.clone(), outcome.clone()));
+        *self.pending.lock().map_err(|poisoned| {
+          drop(poisoned);
+          Error::LockPoisoned { resource: "vault setup" }.web_message()
+        })? = Some((request.name.clone(), outcome.clone()));
         outcome
       };
       if seed {
-        outcome.seed_summary = Some(super::seed::install(&outcome.path).map_err(|error| format!("Vault was prepared at {} but starter entries could not be installed: {error} Retry setup with the same name and path.", outcome.path.display()))?);
+        outcome.seed_summary = Some(super::seed::install(&outcome.path).map_err(|error| Error::VaultSetupSeedFailed {
+          path: outcome.path.clone(),
+          source: Box::new(error),
+        }.web_message())?);
       }
-      crate::vault::setup::save_vault_config_with_seed(self.config.as_deref(), &request.name, &outcome.path, Some(seed)).map_err(|error| {
-        format!("Vault was created at {}{} but its configuration could not be saved: {error}. Retry with the same name and path after fixing the error.", outcome.path.display(), outcome.remote_url.as_ref().map_or_else(String::new, |url| format!(" with remote {url}")))
-      })?;
-      *self
-        .pending
-        .lock()
-        .map_err(|error| err_ctx("vault setup lock poisoned", error))? = None;
+      crate::vault::setup::save_vault_config_with_seed(self.config.as_deref(), &request.name, &outcome.path, Some(seed)).map_err(|error| Error::VaultSetupConfigSaveFailed {
+        path: outcome.path.clone(),
+        remote_url: outcome.remote_url.clone(),
+        source: Box::new(error),
+      }.web_message())?;
+      *self.pending.lock().map_err(|poisoned| {
+        drop(poisoned);
+        Error::LockPoisoned { resource: "vault setup" }.web_message()
+      })? = None;
       let service = Arc::new(VaultService::with_config(self.root.clone(), self.config.as_deref()));
-      *self
-        .service
-        .lock()
-        .map_err(|error| err_ctx("vault service lock poisoned", error))? = Some(service);
-      *self
-        .setup_status
-        .lock()
-        .map_err(|error| err_ctx("vault setup lock poisoned", error))? = VaultSetupStatus::Configured {
+      *self.service.lock().map_err(|poisoned| {
+        drop(poisoned);
+        Error::LockPoisoned { resource: "vault service" }.web_message()
+      })? = Some(service);
+      *self.setup_status.lock().map_err(|poisoned| {
+        drop(poisoned);
+        Error::LockPoisoned { resource: "vault setup" }.web_message()
+      })? = VaultSetupStatus::Configured {
         path: outcome.path.clone(),
         remote_url: outcome.remote_url.clone(),
       };
@@ -233,14 +235,14 @@ impl VaultSearch for SetupService {
   fn adoption_preview(&self, path: PathBuf) -> VaultFuture<'_, StdResult<WebVaultAdoptionPreview, String>> {
     Box::pin(async move {
       // Preview is read-only, so it is available whether or not a vault is already configured.
-      let adopted_path = normalize_vault_setup_path(&self.root, &path).map_err(|error| error.to_string())?;
-      self.ensure_config_outside_adopted(&adopted_path)?;
+      let adopted_path = normalize_vault_setup_path(&self.root, &path).map_err(|error| error.web_message())?;
+      self.ensure_config_outside_adopted(&adopted_path).map_err(|error| error.web_message())?;
       let (preview, digest) = crate::vault::setup::preview_vault_adoption_with_snapshot(&self.root, &path)
-        .map_err(|error| error.to_string())?;
-      *self
-        .pending_adoption_preview
-        .lock()
-        .map_err(|error| err_ctx("vault setup lock poisoned", error))? = Some((preview.clone(), digest));
+        .map_err(|error| error.web_message())?;
+      *self.pending_adoption_preview.lock().map_err(|poisoned| {
+        drop(poisoned);
+        Error::LockPoisoned { resource: "vault setup" }.web_message()
+      })? = Some((preview.clone(), digest));
       Ok(WebVaultAdoptionPreview {
         path: preview.path,
         backup_path: preview.backup_path,
@@ -257,13 +259,13 @@ impl VaultSearch for SetupService {
     Box::pin(async move {
       let _guard = self.setup_lock.lock().await;
       let location = super::working::VaultLocation::resolve(&self.root, self.config.as_deref())
-        .map_err(|error| error.to_string())?;
-      let (added, existing) = super::seed::install(&location.dir).map_err(|error| error.to_string())?;
-      self.active()?.refresh().await.map_err(|error| {
-        format!(
-          "Starter entries were installed ({added} added, {existing} existing paths kept), but refresh failed: {error}"
-        )
-      })?;
+        .map_err(|error| error.web_message())?;
+      let (added, existing) = super::seed::install(&location.dir).map_err(|error| error.web_message())?;
+      self.active_typed().map_err(|error| error.web_message())?.refresh().await.map_err(|error| Error::VaultSeedRefreshFailed {
+        added,
+        existing,
+        detail: error,
+      }.web_message())?;
       Ok(format!(
         "Starter entries installed: {added} added, {existing} existing paths kept. Existing files were not replaced. Vault validation has not run: the available validator requires Python."
       ))
@@ -271,30 +273,30 @@ impl VaultSearch for SetupService {
   }
 
   fn validate(&self) -> VaultFuture<'_, StdResult<String, String>> {
-    Box::pin(async move { self.active()?.validate().await })
+    Box::pin(async move { self.active_typed().map_err(|error| error.web_message())?.validate().await })
   }
 
   fn status(&self) -> VaultFuture<'_, VaultStatus> {
     Box::pin(async move {
-      match self.active() {
+      match self.active_typed() {
         Ok(service) => service.status().await,
         Err(error) => VaultStatus {
           phase: VaultPhase::Failed,
           ready: false,
-          last_error: Some(error),
+          last_error: Some(error.web_message()),
           source_commit: None,
         },
       }
     })
   }
   fn search(&self, query: String, limit: usize) -> VaultFuture<'_, StdResult<Vec<VaultSearchResult>, String>> {
-    Box::pin(async move { self.active()?.search(query, limit).await })
+    Box::pin(async move { self.active_typed().map_err(|error| error.web_message())?.search(query, limit).await })
   }
   fn read(&self, path: String) -> VaultFuture<'_, StdResult<VaultEntry, String>> {
-    Box::pin(async move { self.active()?.read(path).await })
+    Box::pin(async move { self.active_typed().map_err(|error| error.web_message())?.read(path).await })
   }
   fn edit(&self, path: String) -> VaultFuture<'_, StdResult<VaultDraft, String>> {
-    Box::pin(async move { self.active()?.edit(path).await })
+    Box::pin(async move { self.active_typed().map_err(|error| error.web_message())?.edit(path).await })
   }
   fn save(
     &self,
@@ -313,48 +315,48 @@ impl VaultSearch for SetupService {
     })
   }
   fn refresh(&self) -> VaultFuture<'_, StdResult<(), String>> {
-    Box::pin(async move { self.active()?.refresh().await })
+    Box::pin(async move { self.active_typed().map_err(|error| error.web_message())?.refresh().await })
   }
   fn connection_command(&self) -> VaultFuture<'_, Option<String>> {
-    Box::pin(async move { self.active().ok()?.connection_command().await })
+    Box::pin(async move { self.active_typed().ok()?.connection_command().await })
   }
   fn connection_error(&self) -> VaultFuture<'_, Option<String>> {
     Box::pin(async move {
-      match self.active() {
+      match self.active_typed() {
         Ok(service) => service.connection_error().await,
-        Err(error) => Some(error),
+        Err(error) => Some(error.web_message()),
       }
     })
   }
   fn verify_connection(&self) -> VaultFuture<'_, StdResult<String, String>> {
-    Box::pin(async move { self.active()?.verify_connection().await })
+    Box::pin(async move { self.active_typed().map_err(|error| error.web_message())?.verify_connection().await })
   }
   fn connect_clients(&self) -> VaultFuture<'_, Vec<ConnectClientStatus>> {
     Box::pin(async move {
-      match self.active() {
+      match self.active_typed() {
         Ok(service) => service.connect_clients().await,
         Err(_) => Vec::new(),
       }
     })
   }
   fn connect_client_action(&self, client: ConnectClient, install: bool) -> VaultFuture<'_, StdResult<String, String>> {
-    Box::pin(async move { self.active()?.connect_client_action(client, install).await })
+    Box::pin(async move { self.active_typed().map_err(|error| error.web_message())?.connect_client_action(client, install).await })
   }
   fn local_service_status(&self) -> VaultFuture<'_, LocalServiceStatus> {
     Box::pin(async move {
-      match self.active() {
+      match self.active_typed() {
         Ok(service) => service.local_service_status().await,
         Err(error) => LocalServiceStatus {
           phase: LocalServicePhase::Unsupported,
           enabled: false,
           active: false,
-          detail: error,
+          detail: error.web_message(),
         },
       }
     })
   }
   fn local_service_action(&self, enable: bool) -> VaultFuture<'_, StdResult<String, String>> {
-    Box::pin(async move { self.active()?.local_service_action(enable).await })
+    Box::pin(async move { self.active_typed().map_err(|error| error.web_message())?.local_service_action(enable).await })
   }
 }
 

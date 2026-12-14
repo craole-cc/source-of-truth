@@ -880,6 +880,63 @@ pub mod definitions {
       help("Set the named credential and retry.")
     )]
     VaultSetupMissingCredential(&'static str),
+    #[error("preview this repository before confirming adoption")]
+    #[diagnostic(
+      code(controller::vault_adoption_preview_required),
+      help("Preview the repository first, then confirm adoption.")
+    )]
+    VaultAdoptionPreviewRequired,
+    #[error("{path} changed since it was previewed; preview it again before confirming adoption")]
+    #[diagnostic(
+      code(controller::vault_adoption_preview_changed),
+      help("Preview the repository again before confirming adoption.")
+    )]
+    VaultAdoptionPreviewChanged { path: PathBuf },
+    #[error("vault setup is only available when the selected vault is missing")]
+    #[diagnostic(
+      code(controller::vault_setup_not_missing),
+      help("Open the existing vault or choose a missing vault to set up.")
+    )]
+    VaultSetupNotMissing,
+    #[error("a vault was already created at {path}; retry with the same name and path to finish saving its configuration")]
+    #[diagnostic(
+      code(controller::vault_setup_pending_mismatch),
+      help("Retry with the same name and path to finish saving the configuration.")
+    )]
+    VaultSetupPendingMismatch { path: PathBuf },
+    #[error("vault was prepared at {path} but starter entries could not be installed: {source}")]
+    #[diagnostic(
+      code(controller::vault_setup_seed_failed),
+      help("Retry setup with the same name and path after fixing the starter entries.")
+    )]
+    VaultSetupSeedFailed {
+      path: PathBuf,
+      #[source]
+      #[diagnostic_source]
+      source: Box<dyn Diagnostic + Send + Sync>,
+    },
+    #[error("vault was created at {path} but its configuration could not be saved: {source}. Retry with the same name and path after fixing the error.")]
+    #[diagnostic(
+      code(controller::vault_setup_config_save_failed),
+      help("Fix the configuration error and retry with the same name and path.")
+    )]
+    VaultSetupConfigSaveFailed {
+      path: PathBuf,
+      remote_url: Option<String>,
+      #[source]
+      #[diagnostic_source]
+      source: Box<dyn Diagnostic + Send + Sync>,
+    },
+    #[error("starter entries were installed ({added} added, {existing} existing paths kept), but refresh failed: {detail}")]
+    #[diagnostic(
+      code(controller::vault_seed_refresh_failed),
+      help("Refresh the vault to see the installed starter entries.")
+    )]
+    VaultSeedRefreshFailed {
+      added: usize,
+      existing: usize,
+      detail: String,
+    },
     #[error("the vault configuration is not valid UTF-8")]
     #[diagnostic(
       code(controller::vault_config_encoding),
