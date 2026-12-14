@@ -2,7 +2,6 @@ use {
   super::{
     common::{
       AREA_CHOICES,
-      DEFAULT_AREA,
       MAX_CATALOG_BYTES,
       MAX_CATALOG_SOURCE_BYTES,
       MAX_DESCRIPTION_BYTES,
@@ -306,17 +305,55 @@ fn check_skill_path(skill_path: &str, visibility: &str, area: &str) -> SelResult
   }
   Ok(())
 }
-#[allow(clippy::too_many_arguments)]
-pub fn select_skills(
-  vault_root: &Path,
-  include_record: bool,
-  skill_id: Option<&str>,
-  skill_path: Option<&str>,
-  catalog: bool,
-  visibility: &str,
-  area: &str,
-  version: Option<&str>,
-) -> SelResult<Vec<Value>> {
+#[derive(Clone, Copy, Debug, Eq, PartialEq, clap::ValueEnum)]
+pub enum Visibility {
+  Public,
+  Internal,
+  Private,
+}
+
+impl Visibility {
+  const fn as_str(self) -> &'static str {
+    match self {
+      Self::Public => "public",
+      Self::Internal => "internal",
+      Self::Private => "private",
+    }
+  }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, clap::ValueEnum)]
+pub enum Area {
+  Skills,
+  Rules,
+  Memory,
+}
+
+impl Area {
+  const fn as_str(self) -> &'static str {
+    match self {
+      Self::Skills => "skills",
+      Self::Rules => "rules",
+      Self::Memory => "memory",
+    }
+  }
+}
+
+pub struct SelectionRequest<'a> {
+  pub vault_root: &'a Path,
+  pub include_record: bool,
+  pub skill_id: Option<&'a str>,
+  pub skill_path: Option<&'a str>,
+  pub catalog: bool,
+  pub visibility: Visibility,
+  pub area: Area,
+  pub version: Option<&'a str>,
+}
+
+pub fn select_skills(request: SelectionRequest<'_>) -> SelResult<Vec<Value>> {
+  let SelectionRequest { vault_root, include_record, skill_id, skill_path, catalog, visibility, area, version } = request;
+  let visibility = visibility.as_str();
+  let area = area.as_str();
   validate_select_args(skill_id, skill_path, visibility, area, version)?;
   if is_symlink(vault_root) {
     return Err(err("vault root must not be a symlink"));
@@ -576,7 +613,16 @@ fn check_duplicates(
   Ok(())
 }
 pub fn catalog_bytes(vault_root: &Path) -> SelResult<Vec<u8>> {
-  let records = select_skills(vault_root, true, None, None, true, "public", DEFAULT_AREA, None)?;
+  let records = select_skills(SelectionRequest {
+    vault_root,
+    include_record: true,
+    skill_id: None,
+    skill_path: None,
+    catalog: true,
+    visibility: Visibility::Public,
+    area: Area::Skills,
+    version: None,
+  })?;
   let json = serde_json::to_string(&Value::Array(records)).map_err(|e| err(e.to_string()))?;
   let mut encoded = ascii_escape(&json).into_bytes();
   encoded.push(b'\n');
