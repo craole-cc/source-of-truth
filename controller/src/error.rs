@@ -1206,6 +1206,108 @@ pub mod definitions {
       help("Stop the verifier process manually and retry.")
     )]
     PublicArchiveSignal(#[source] Errno),
+    #[error("rule selector is unavailable")]
+    #[diagnostic(
+      code(controller::rule_selector_spawn),
+      help("Check that the rule selector is available and executable.")
+    )]
+    RuleSelectorSpawn {
+      #[source]
+      source: IOError,
+    },
+    #[error("could not read rule selector output")]
+    #[diagnostic(
+      code(controller::rule_selector_read),
+      help("Check the rule selector output and retry.")
+    )]
+    RuleSelectorRead {
+      #[source]
+      source: IOError,
+    },
+    #[error("rule selection could not collect its result")]
+    #[diagnostic(
+      code(controller::rule_selector_wait),
+      help("Check the rule selector process and retry.")
+    )]
+    RuleSelectorWait {
+      #[source]
+      source: IOError,
+    },
+    #[error("rule selection output reader failed")]
+    #[diagnostic(
+      code(controller::rule_selector_output_panicked),
+      help("Restart the application and retry.")
+    )]
+    RuleSelectorOutputPanicked,
+    #[error("invalid rule source encoding")]
+    #[diagnostic(
+      code(controller::rule_source_encoding),
+      help("Check the rule source encoding and retry.")
+    )]
+    RuleSourceEncoding {
+      #[source]
+      source: Base64DecodeError,
+    },
+    #[error("could not encode rule summaries")]
+    #[diagnostic(
+      code(controller::rule_encode_summaries),
+      help("Check the rule summaries and retry.")
+    )]
+    RuleEncodeSummaries {
+      #[source]
+      source: JsonError,
+    },
+    #[error("rule selection returned an invalid result")]
+    #[diagnostic(
+      code(controller::rule_invalid_result),
+      help("Check the rule selector output and retry.")
+    )]
+    RuleInvalidResult {
+      #[source]
+      source: JsonError,
+    },
+    #[error("{message}")]
+    #[diagnostic(
+      code(controller::rule_selection_invalid),
+      help("Correct the rule selection arguments and retry.")
+    )]
+    RuleSelectionInvalid { message: String },
+    #[error("rule scope pattern exceeds its length limit")]
+    #[diagnostic(
+      code(controller::rule_pattern_too_long),
+      help("Shorten the rule scope pattern and retry.")
+    )]
+    RulePatternTooLong,
+    #[error("rule selection exceeds its matching budget")]
+    #[diagnostic(
+      code(controller::rule_matching_budget_exceeded),
+      help("Narrow the rule selection scope and retry.")
+    )]
+    RuleMatchingBudgetExceeded,
+    #[error("more than 50 rules match; narrow the project, language, path, or task scope")]
+    #[diagnostic(
+      code(controller::rule_too_many_matches),
+      help("Narrow the project, language, path, or task scope.")
+    )]
+    RuleTooManyMatches,
+    #[error("rule selector returned a summary without required fields")]
+    #[diagnostic(
+      code(controller::rule_summary_missing_fields),
+      help("Check the rule selector output and retry.")
+    )]
+    RuleSummaryMissingFields,
+    #[error("{name} must be a string")]
+    #[diagnostic(
+      code(controller::rule_argument_not_string),
+      help("Provide the argument as a string.")
+    )]
+    RuleArgumentNotString { name: String },
+    #[error("{name} is invalid")]
+    #[diagnostic(
+      code(controller::rule_argument_invalid),
+      help("Correct the argument value and retry.")
+    )]
+    RuleArgumentInvalid { name: String },
   }
 
   impl Error {
