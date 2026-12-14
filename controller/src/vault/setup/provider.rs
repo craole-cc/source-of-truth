@@ -23,9 +23,11 @@ fn create_github_repository_at(base_url: &str, owner: &str, repository: &str, to
   if !owner_response.status().is_success() {
     return Err(provider_error("GitHub owner lookup", owner_response.status().as_u16()));
   }
-  let owner_data = owner_response
-    .json::<Value>()
-    .map_err(|error| Error::InvalidVaultSetup(err_ctx("GitHub owner lookup failed", error)))?;
+  let owner_data = owner_response.json::<Value>().map_err(|source| Error::VaultSetupProviderResponse {
+    provider: "GitHub",
+    operation: "owner lookup",
+    source,
+  })?;
   let endpoint = if owner_data.get("type").and_then(Value::as_str) == Some("Organization") {
     format!("{base_url}/orgs/{owner}/repos")
   } else {
@@ -46,9 +48,11 @@ fn create_github_repository_at(base_url: &str, owner: &str, repository: &str, to
         authenticated.status().as_u16(),
       ));
     }
-    let authenticated = authenticated
-      .json::<Value>()
-      .map_err(|error| Error::InvalidVaultSetup(err_ctx("GitHub authenticated user lookup failed", error)))?;
+    let authenticated = authenticated.json::<Value>().map_err(|source| Error::VaultSetupProviderResponse {
+      provider: "GitHub",
+      operation: "authenticated user lookup",
+      source,
+    })?;
     if authenticated.get("login").and_then(Value::as_str) != Some(owner) {
       return Err(provider_error(
         "GitHub requested owner does not match the authenticated account",
@@ -69,8 +73,10 @@ fn create_github_repository_at(base_url: &str, owner: &str, repository: &str, to
     return Err(provider_error("GitHub", status.as_u16()));
   }
   let fallback = format!("https://github.com/{owner}/{repository}.git");
-  let value = response.json::<Value>().map_err(|error| {
-    Error::InvalidVaultSetup(err_ctx("GitHub repository creation response could not be read", error))
+  let value = response.json::<Value>().map_err(|source| Error::VaultSetupProviderResponse {
+    provider: "GitHub",
+    operation: "repository creation",
+    source,
   })?;
   let url = value.get("clone_url").and_then(Value::as_str).unwrap_or(&fallback);
   if validate_remote_url(url).is_err() {
@@ -86,7 +92,10 @@ fn create_github_repository_at(base_url: &str, owner: &str, repository: &str, to
 pub(super) fn gitlab_token() -> Result<String> {
   var("GITLAB_TOKEN")
     .or_else(|_| var("GITLAB_PRIVATE_TOKEN"))
-    .map_err(|error| Error::InvalidVaultSetup(err_ctx("GITLAB_TOKEN is not set", error)))
+    .map_err(|source| Error::VaultSetupMissingCredential {
+      name: "GITLAB_TOKEN",
+      source,
+    })
 }
 
 pub(super) fn create_gitlab_repository(namespace: &str, repository: &str, token: &str) -> Result<String> {
@@ -111,9 +120,11 @@ fn create_gitlab_repository_at(base_url: &str, namespace: &str, repository: &str
       namespace_response.status().as_u16(),
     ));
   }
-  let namespace_data = namespace_response
-    .json::<Value>()
-    .map_err(|error| Error::InvalidVaultSetup(err_ctx("GitLab namespace lookup failed", error)))?;
+  let namespace_data = namespace_response.json::<Value>().map_err(|source| Error::VaultSetupProviderResponse {
+    provider: "GitLab",
+    operation: "namespace lookup",
+    source,
+  })?;
   let namespace_id = namespace_data
     .get("id")
     .and_then(Value::as_u64)
@@ -129,8 +140,10 @@ fn create_gitlab_repository_at(base_url: &str, namespace: &str, repository: &str
     return Err(provider_error("GitLab", status.as_u16()));
   }
   let fallback = format!("https://gitlab.com/{namespace}/{repository}.git");
-  let value = response.json::<Value>().map_err(|error| {
-    Error::InvalidVaultSetup(err_ctx("GitLab repository creation response could not be read", error))
+  let value = response.json::<Value>().map_err(|source| Error::VaultSetupProviderResponse {
+    provider: "GitLab",
+    operation: "repository creation",
+    source,
   })?;
   let url = value
     .get("http_url_to_repo")
@@ -150,7 +163,7 @@ fn http_client() -> Result<HttpClient> {
   HttpClient::builder()
     .timeout(Duration::from_secs(20))
     .build()
-    .map_err(|error| Error::InvalidVaultSetup(err_ctx("HTTP client could not be built", error)))
+    .map_err(|source| Error::VaultSetupHttpClient { source })
 }
 
 const fn provider_error(provider: &'static str, status: u16) -> Error {

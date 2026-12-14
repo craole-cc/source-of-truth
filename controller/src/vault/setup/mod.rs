@@ -238,8 +238,10 @@ fn setup_vault_blocking_with_override(
     }
     VaultSetupSource::GitHub { owner, repository } => {
       validate_provider_path(&owner, &repository)?;
-      let token =
-        var("GITHUB_TOKEN").map_err(|error| Error::InvalidVaultSetup(err_ctx("GITHUB_TOKEN is not set", error)))?;
+      let token = var("GITHUB_TOKEN").map_err(|source| Error::VaultSetupMissingCredential {
+        name: "GITHUB_TOKEN",
+        source,
+      })?;
       git::prepare_parent(&path)?;
       git::ensure_target_available(&path)?;
       let remote_url = provider::create_github_repository(&owner, &repository, &token)?;

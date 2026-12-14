@@ -874,12 +874,36 @@ pub mod definitions {
       #[diagnostic_source]
       source: Box<dyn Diagnostic + Send + Sync>,
     },
-    #[error("set {0} to create a hosted vault repository")]
+    #[error("set {name} to create a hosted vault repository")]
     #[diagnostic(
       code(controller::vault_setup_missing_credential),
       help("Set the named credential and retry.")
     )]
-    VaultSetupMissingCredential(&'static str),
+    VaultSetupMissingCredential {
+      name: &'static str,
+      #[source]
+      source: VarError,
+    },
+    #[error("{provider} {operation} response could not be read")]
+    #[diagnostic(
+      code(controller::vault_setup_provider_response),
+      help("Check the provider response and retry.")
+    )]
+    VaultSetupProviderResponse {
+      provider: &'static str,
+      operation: &'static str,
+      #[source]
+      source: HttpError,
+    },
+    #[error("could not build the HTTP client for vault setup")]
+    #[diagnostic(
+      code(controller::vault_setup_http_client),
+      help("Check the HTTP client configuration and retry.")
+    )]
+    VaultSetupHttpClient {
+      #[source]
+      source: HttpError,
+    },
     #[error("preview this repository before confirming adoption")]
     #[diagnostic(
       code(controller::vault_adoption_preview_required),
