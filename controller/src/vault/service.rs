@@ -1069,7 +1069,7 @@ pub(super) fn verify_client(client: &Path) -> StdResult<String, String> {
     if search.pointer("/result/isError").and_then(Value::as_bool) == Some(true) {
       return Err(Error::VaultMcpSearchProbeFailed.web_message());
     }
-    if let Some(entry) = parse_search_results(&search["result"], 1)?.into_iter().next() {
+    if let Some(entry) = parse_search_results(&search["result"], 1).map_err(|error| error.web_message())?.into_iter().next() {
       let read = broker_exchange(
         &mut stdin,
         &mut stdout,
@@ -1122,8 +1122,8 @@ fn broker_exchange(
 
 async fn connect_snapshot(launcher: PathBuf) -> StdResult<McpSession, String> {
   tokio::task::spawn_blocking(move || {
-    let session = McpSession::connect(&launcher)?;
-    session.probe()?;
+    let session = McpSession::connect(&launcher).map_err(|error| error.web_message())?;
+    session.probe().map_err(|error| error.web_message())?;
     Ok(session)
   })
   .await

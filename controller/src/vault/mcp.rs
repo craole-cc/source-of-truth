@@ -55,57 +55,54 @@ impl SessionSlot {
 
 struct SessionIo {
   stdin: ProcessChildStdin,
-  responses: std::sync::mpsc::Receiver<StdResult<String, String>>,
+  responses: std::sync::mpsc::Receiver<Result<String>>,
   next_id: u64,
 }
 
 impl McpSession {
-  pub(super) fn connect(launcher: &Path) -> StdResult<Self, String> {
+  pub(super) fn connect(launcher: &Path) -> Result<Self> {
     Self::connect_with_environment(launcher, false, None)
   }
 
   #[cfg(test)]
-  pub(super) fn connect_test_command(command: Command) -> StdResult<Self, String> {
+  pub(super) fn connect_test_command(command: Command) -> Result<Self> {
     Self::connect_command(command, None)
   }
 
-  pub(super) fn connect_isolated(launcher: &Path, deadline: Instant) -> StdResult<Self, String> {
+  pub(super) fn connect_isolated(launcher: &Path, deadline: Instant) -> Result<Self> {
     if !launcher.is_absolute() {
-      return Err("skill broker launcher path must be absolute".into());
+      return Err(Error::RuleSelectionInvalid {
+        message: "skill broker launcher path must be absolute".into(),
+      });
     }
     Self::connect_with_environment(launcher, true, Some(deadline))
   }
 
-  fn connect_with_environment(
-    launcher: &Path,
-    isolate_environment: bool,
-    deadline: Option<Instant>,
-  ) -> StdResult<Self, String> {
+  fn connect_with_environment(launcher: &Path, isolate_environment: bool, deadline: Option<Instant>) -> Result<Self> {
     let mut command = Command::new(launcher);
     if isolate_environment {
-      command
-        .env_clear()
-        .env(
-          "PATH",
-          env::var_os("PATH").ok_or_else(|| "PATH is required to start the skill broker".to_owned())?,
-        )
-        .env("SOT_MCP_CONNECT_TIMEOUT", "5");
+      command.env_clear().env(
+        "PATH",
+        env::var_os("PATH").ok_or_else(|| Error::RuleSelectionInvalid {
+          message: "PATH is required to start the skill broker".into(),
+        })?,
+      );
+      command.env("SOT_MCP_CONNECT_TIMEOUT", "5");
     }
     Self::connect_command(command, deadline)
   }
 
-  fn connect_command(mut command: Command, deadline: Option<Instant>) -> StdResult<Self, String> {
+  fn connect_command(mut command: Command, deadline: Option<Instant>) -> Result<Self> {
     let child = command
       .stdin(Stdio::piped())
       .stdout(Stdio::piped())
       .stderr(Stdio::inherit())
       .spawn()
-      .map_err(|error| err_ctx("could not start isolated Basic Memory MCP server", error))?;
+      .map_err(|source| Error::McpServerSpawnIsolated { source })?;
     let child = ChildGuard::new(child);
     let stdin = child.take_stdin()?;
-    let flags = fcntl_getfl(&stdin).map_err(|error| err_ctx("could not inspect MCP stdin flags", error))?;
-    fcntl_setfl(&stdin, flags | OFlags::NONBLOCK)
-      .map_err(|error| err_ctx("could not make MCP stdin nonblocking", error))?;
+    let flags = fcntl_getfl(&stdin).map_err(|source| Error::McpStdinInspect { source })?;
+    fcntl_setfl(&stdin, flags | OFlags::NONBLOCK).map_err(|source| Error::McpStdinNonblocking { source })?;
     let stdout = child.take_stdout()?;
     let (sender, responses) = std::sync::mpsc::sync_channel(1);
     thread::spawn(move || read_responses(stdout, &sender));
@@ -117,57 +114,36 @@ impl McpSession {
         next_id: 1,
       }),
     };
-    let initialized = session
-      .exchange_with_deadline(
-        &json!({"jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"source-of-truth","version":"0.1.0"}}}),
-        MCP_TIMEOUT,
-        deadline,
-      )
-      .map_err(|error| err_ctx("MCP initialize failed", error))?;
+    let initialized = session.exchange_with_deadline(
+      &json!({"jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"source-of-truth","version":"0.1.0"}}}),
+      MCP_TIMEOUT,
+      deadline,
+    )?;
     if initialized.get("error").is_some() {
-      return Err("Basic Memory MCP initialization failed".into());
+      return Err(Error::RuleSelectionInvalid {
+        message: "Basic Memory MCP initialization failed".into(),
+      });
     }
-    session
-      .notify_initialized(deadline)
-      .map_err(|error| err_ctx("MCP initialized notification failed", error))?;
-    let tools = session
-      .exchange_with_deadline(
-        &json!({"jsonrpc":"2.0","method":"tools/list","params":{}}),
-        MCP_TIMEOUT,
-        deadline,
-      )
-      .map_err(|error| err_ctx("MCP tools/list failed", error))?;
-    let tool_list = tools
-      .pointer("/result/tools")
-      .and_then(Value::as_array)
-      .ok_or_else(|| "Basic Memory MCP did not return its tool list".to_owned())?;
+    session.notify_initialized(deadline)?;
+    let tools = session.exchange_with_deadline(&json!({"jsonrpc":"2.0","method":"tools/list","params":{}}), MCP_TIMEOUT, deadline)?;
+    let tool_list = tools.pointer("/result/tools").and_then(Value::as_array).ok_or_else(|| Error::RuleSelectionInvalid {
+      message: "Basic Memory MCP did not return its tool list".into(),
+    })?;
     for approved in ["bm_search", "bm_read"] {
-      if !tool_list
-        .iter()
-        .any(|tool| tool.get("name").and_then(Value::as_str) == Some(approved))
-      {
-        return Err("Basic Memory MCP does not expose the approved read/search tools".into());
+      if !tool_list.iter().any(|tool| tool.get("name").and_then(Value::as_str) == Some(approved)) {
+        return Err(Error::RuleSelectionInvalid {
+          message: "Basic Memory MCP does not expose the approved read/search tools".into(),
+        });
       }
     }
     Ok(session)
   }
 
-  pub(super) fn request_method_before(
-    &self,
-    method: &str,
-    params: &Value,
-    deadline: Instant,
-  ) -> StdResult<Value, String> {
-    self
-      .exchange_with_deadline(
-        &json!({"jsonrpc":"2.0","method":method,"params":params}),
-        MCP_TIMEOUT,
-        Some(deadline),
-      )
-      .map_err(|error| format!("MCP {method} failed: {error}"))
+  pub(super) fn request_method_before(&self, method: &str, params: &Value, deadline: Instant) -> Result<Value> {
+    self.exchange_with_deadline(&json!({"jsonrpc":"2.0","method":method,"params":params}), MCP_TIMEOUT, Some(deadline))
   }
 
-  pub(super) fn probe(&self) -> StdResult<(), String> {
+  pub(super) fn probe(&self) -> Result<()> {
     let arguments = json!({
       "query": "source of truth",
       "page": 1,
@@ -180,9 +156,11 @@ impl McpSession {
     Ok(())
   }
 
-  pub(super) fn call_tool(&self, tool_name: &str, arguments: &Value) -> StdResult<Value, String> {
+  pub(super) fn call_tool(&self, tool_name: &str, arguments: &Value) -> Result<Value> {
     if !matches!(tool_name, "bm_search" | "bm_read") {
-      return Err("Basic Memory tool is not allowlisted".into());
+      return Err(Error::RuleSelectionInvalid {
+        message: "Basic Memory tool is not allowlisted".into(),
+      });
     }
     let result = self.exchange(
       &json!({"jsonrpc":"2.0","method":"tools/call","params":{"name":tool_name,"arguments":arguments}}),
@@ -195,7 +173,11 @@ impl McpSession {
       {
         result
       }
-      Ok(_) => return Err("Basic Memory rejected the read/search request".into()),
+      Ok(_) => {
+        return Err(Error::RuleSelectionInvalid {
+          message: "Basic Memory rejected the read/search request".into(),
+        })
+      }
       Err(error) => {
         self.child.kill();
         return Err(error);
@@ -204,13 +186,13 @@ impl McpSession {
     Ok(result.get("result").cloned().unwrap_or(result))
   }
 
-  fn notify_initialized(&self, overall_deadline: Option<Instant>) -> StdResult<(), String> {
+  fn notify_initialized(&self, overall_deadline: Option<Instant>) -> Result<()> {
     let request_deadline = Instant::now() + MCP_TIMEOUT;
     let deadline = overall_deadline.map_or(request_deadline, |overall| overall.min(request_deadline));
-    let io = self
-      .io
-      .lock()
-      .map_err(|error| err_ctx("MCP session lock poisoned", error))?;
+    let io = self.io.lock().map_err(|poisoned| {
+      drop(poisoned);
+      Error::LockPoisoned { resource: "MCP session" }
+    })?;
     self.write_line(
       &io,
       b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n",
@@ -220,32 +202,27 @@ impl McpSession {
     )
   }
 
-  fn exchange(&self, message: &Value, timeout: Duration) -> StdResult<Value, String> {
+  fn exchange(&self, message: &Value, timeout: Duration) -> Result<Value> {
     self.exchange_with_deadline(message, timeout, None)
   }
 
-  fn exchange_with_deadline(
-    &self,
-    message: &Value,
-    timeout: Duration,
-    overall_deadline: Option<Instant>,
-  ) -> StdResult<Value, String> {
+  fn exchange_with_deadline(&self, message: &Value, timeout: Duration, overall_deadline: Option<Instant>) -> Result<Value> {
     let request_deadline = Instant::now() + timeout;
     let deadline = overall_deadline.map_or(request_deadline, |overall| overall.min(request_deadline));
     if Instant::now() >= deadline {
       return Err(timeout_error(overall_deadline, request_deadline));
     }
-    let mut io = self
-      .io
-      .lock()
-      .map_err(|error| err_ctx("MCP session lock poisoned", error))?;
+    let mut io = self.io.lock().map_err(|poisoned| {
+      drop(poisoned);
+      Error::LockPoisoned { resource: "MCP session" }
+    })?;
     let id = io.next_id;
     io.next_id += 1;
     let mut request = message.clone();
     if let Some(object) = request.as_object_mut() {
       object.insert("id".into(), Value::from(id));
     }
-    let mut line = serde_json::to_vec(&request).map_err(|error| err_ctx("could not encode MCP request", error))?;
+    let mut line = serde_json::to_vec(&request).map_err(|source| Error::McpEncodeRequest { source })?;
     line.push(b'\n');
     self.write_line(&io, &line, deadline, request_deadline, overall_deadline)?;
     let mut total_bytes = 0usize;
@@ -253,18 +230,24 @@ impl McpSession {
       let remaining = deadline.saturating_duration_since(Instant::now());
       let response_line = io.responses.recv_timeout(remaining).map_err(|error| match error {
         std::sync::mpsc::RecvTimeoutError::Timeout => timeout_error(overall_deadline, request_deadline),
-        std::sync::mpsc::RecvTimeoutError::Disconnected => "Basic Memory MCP closed before replying".to_owned(),
+        std::sync::mpsc::RecvTimeoutError::Disconnected => Error::RuleSelectionInvalid {
+          message: "Basic Memory MCP closed before replying".into(),
+        },
       })??;
       total_bytes = total_bytes.saturating_add(response_line.len());
       if total_bytes > MAX_MCP_EXCHANGE_BYTES {
-        return Err("Basic Memory MCP response exceeded the maximum size".into());
+        return Err(Error::RuleSelectionInvalid {
+          message: "Basic Memory MCP response exceeded the maximum size".into(),
+        });
       }
       let Ok(response) = serde_json::from_str::<Value>(&response_line) else {
         continue;
       };
       if response.get("id").and_then(Value::as_u64) == Some(id) {
         if overall_deadline.is_some_and(|overall| Instant::now() >= overall) {
-          return Err("public skill materialization exceeded its overall deadline".into());
+          return Err(Error::RuleSelectionInvalid {
+            message: "public skill materialization exceeded its overall deadline".into(),
+          });
         }
         drop(io);
         return Ok(response);
@@ -272,55 +255,60 @@ impl McpSession {
     }
   }
 
-  fn write_line(
-    &self,
-    io: &SessionIo,
-    line: &[u8],
-    deadline: Instant,
-    request_deadline: Instant,
-    overall_deadline: Option<Instant>,
-  ) -> StdResult<(), String> {
+  fn write_line(&self, io: &SessionIo, line: &[u8], deadline: Instant, request_deadline: Instant, overall_deadline: Option<Instant>) -> Result<()> {
     let mut offset = 0;
     while offset < line.len() {
       if Instant::now() >= deadline {
         self.child.kill();
-        return Err(format!(
-          "MCP request write timed out: {}",
-          write_timeout_error(overall_deadline, request_deadline)
-        ));
+        return Err(Error::RuleSelectionInvalid {
+          message: format!("MCP request write timed out: {}", write_timeout_error(overall_deadline, request_deadline)),
+        });
       }
       match write_fd(&io.stdin, &line[offset..]) {
-        Ok(0) => return Err("MCP request stdin accepted a zero-byte write".into()),
+        Ok(0) => {
+          return Err(Error::RuleSelectionInvalid {
+            message: "MCP request stdin accepted a zero-byte write".into(),
+          })
+        }
         Ok(written) => offset += written,
         Err(Errno::AGAIN) => {
           let remaining = deadline.saturating_duration_since(Instant::now());
-          let timeout = Timespec::try_from(remaining).map_err(|error| err_ctx("invalid MCP write timeout", error))?;
+          let timeout = Timespec::try_from(remaining).map_err(|source| Error::McpWriteTimeoutInvalid {
+            source: Box::new(source),
+          })?;
           let mut descriptors = [PollFd::new(&io.stdin, PollFlags::OUT)];
           match poll(&mut descriptors, Some(&timeout)) {
             Ok(0) => {
               self.child.kill();
-              return Err(format!(
-                "MCP request write timed out: {}",
-                write_timeout_error(overall_deadline, request_deadline)
-              ));
+              return Err(Error::RuleSelectionInvalid {
+                message: format!("MCP request write timed out: {}", write_timeout_error(overall_deadline, request_deadline)),
+              });
             }
             Ok(_) | Err(Errno::INTR) => {}
-            Err(error) => return Err(err_ctx("could not wait for MCP stdin", error)),
+            Err(source) => return Err(Error::McpStdinWait { source }),
           }
         }
         Err(Errno::INTR) => {}
-        Err(error) => return Err(err_ctx("could not write MCP request", error)),
+        Err(error) => {
+          return Err(Error::McpWriteRequest {
+            source: IOError::from_raw_os_error(error.raw_os_error()),
+          })
+        }
       }
     }
     Ok(())
   }
 }
 
-fn timeout_error(overall_deadline: Option<Instant>, request_deadline: Instant) -> String {
+fn timeout_error(overall_deadline: Option<Instant>, request_deadline: Instant) -> Error {
   if overall_deadline.is_some_and(|overall| overall <= request_deadline) {
-    "public skill materialization exceeded its overall deadline".into()
+    Error::RuleSelectionInvalid {
+      message: "public skill materialization exceeded its overall deadline".into(),
+    }
   } else {
-    "Basic Memory MCP response timed out".into()
+    Error::RuleSelectionInvalid {
+      message: "Basic Memory MCP response timed out".into(),
+    }
   }
 }
 
@@ -332,7 +320,7 @@ fn write_timeout_error(overall_deadline: Option<Instant>, request_deadline: Inst
   }
 }
 
-fn read_responses(stdout: ProcessChildStdout, sender: &std::sync::mpsc::SyncSender<StdResult<String, String>>) {
+fn read_responses(stdout: ProcessChildStdout, sender: &std::sync::mpsc::SyncSender<Result<String>>) {
   let mut stdout = BufReader::new(stdout);
   loop {
     let mut line = Vec::new();
@@ -340,19 +328,18 @@ fn read_responses(stdout: ProcessChildStdout, sender: &std::sync::mpsc::SyncSend
       let available = match stdout.fill_buf() {
         Ok([]) => return,
         Ok(available) => available,
-        Err(error) => {
-          let _ = sender.send(Err(err_ctx("could not read MCP response", error)));
+        Err(source) => {
+          let _ = sender.send(Err(Error::McpReadResponse { source }));
           return;
         }
       };
-      let consumed = available
-        .iter()
-        .position(|byte| *byte == b'\n')
-        .map_or(available.len(), |index| index + 1);
+      let consumed = available.iter().position(|byte| *byte == b'\n').map_or(available.len(), |index| index + 1);
       let has_newline = available.get(consumed.saturating_sub(1)) == Some(&b'\n');
       let content_bytes = if has_newline { consumed - 1 } else { consumed };
       if line.len().saturating_add(content_bytes) > MAX_MCP_LINE_BYTES {
-        let _ = sender.send(Err("Basic Memory MCP response exceeded the maximum line size".into()));
+        let _ = sender.send(Err(Error::RuleSelectionInvalid {
+          message: "Basic Memory MCP response exceeded the maximum line size".into(),
+        }));
         return;
       }
       line.extend_from_slice(&available[..content_bytes]);
@@ -362,7 +349,7 @@ fn read_responses(stdout: ProcessChildStdout, sender: &std::sync::mpsc::SyncSend
       }
     }
     if sender
-      .send(String::from_utf8(line).map_err(|error| err_ctx("Basic Memory MCP returned invalid UTF-8", error)))
+      .send(String::from_utf8(line).map_err(|source| Error::McpInvalidUtf8 { source: source.utf8_error() }))
       .is_err()
     {
       return;
@@ -370,19 +357,21 @@ fn read_responses(stdout: ProcessChildStdout, sender: &std::sync::mpsc::SyncSend
   }
 }
 
-fn payload_text(response: &Value) -> StdResult<String, String> {
+fn payload_text(response: &Value) -> Result<String> {
   if let Some(content) = response.pointer("/structuredContent") {
-    return serde_json::to_string(content).map_err(|error| err_ctx("could not encode MCP result", error));
+    return serde_json::to_string(content).map_err(|source| Error::McpEncodeResult { source });
   }
   response
     .pointer("/content")
     .and_then(Value::as_array)
     .and_then(|content| content.iter().find_map(|item| item.get("text").and_then(Value::as_str)))
     .map(str::to_owned)
-    .ok_or_else(|| "Basic Memory returned no readable result".into())
+    .ok_or_else(|| Error::RuleSelectionInvalid {
+      message: "Basic Memory returned no readable result".into(),
+    })
 }
 
-fn result_value(response: &Value) -> StdResult<Value, String> {
+fn result_value(response: &Value) -> Result<Value> {
   if let Some(value) = response.get("structuredContent") {
     return Ok(value.clone());
   }
@@ -401,24 +390,30 @@ impl ChildGuard {
     }
   }
 
-  fn take_stdin(&self) -> StdResult<ProcessChildStdin, String> {
+  fn take_stdin(&self) -> Result<ProcessChildStdin> {
     self
       .child
       .lock()
-      .map_err(|error| err_ctx("MCP child lock poisoned", error))?
+      .map_err(|poisoned| {
+        drop(poisoned);
+        Error::LockPoisoned { resource: "MCP child" }
+      })?
       .stdin
       .take()
-      .ok_or_else(|| "MCP stdin unavailable".to_owned())
+      .ok_or(Error::VaultMcpStdinUnavailable)
   }
 
-  fn take_stdout(&self) -> StdResult<ProcessChildStdout, String> {
+  fn take_stdout(&self) -> Result<ProcessChildStdout> {
     self
       .child
       .lock()
-      .map_err(|error| err_ctx("MCP child lock poisoned", error))?
+      .map_err(|poisoned| {
+        drop(poisoned);
+        Error::LockPoisoned { resource: "MCP child" }
+      })?
       .stdout
       .take()
-      .ok_or_else(|| "MCP stdout unavailable".to_owned())
+      .ok_or(Error::VaultMcpStdoutUnavailable)
   }
 
   fn kill(&self) {
@@ -439,13 +434,12 @@ impl Drop for ChildGuard {
   }
 }
 
-pub(super) fn parse_search_results(response: &Value, limit: usize) -> StdResult<Vec<VaultSearchResult>, String> {
+pub(super) fn parse_search_results(response: &Value, limit: usize) -> Result<Vec<VaultSearchResult>> {
   let value = result_value(response)?;
   let payload = value.get("result").unwrap_or(&value);
-  let results = payload
-    .get("results")
-    .and_then(Value::as_array)
-    .ok_or_else(|| "Basic Memory search result has no results array".to_owned())?;
+  let results = payload.get("results").and_then(Value::as_array).ok_or_else(|| Error::RuleSelectionInvalid {
+    message: "Basic Memory search result has no results array".into(),
+  })?;
   Ok(
     results
       .iter()

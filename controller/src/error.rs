@@ -731,6 +731,107 @@ pub mod definitions {
       help("Check the read-only vault mirror and retry.")
     )]
     VaultMcpReadProbeFailed,
+    #[error("could not start the isolated Basic Memory MCP server")]
+    #[diagnostic(
+      code(controller::mcp_server_spawn_isolated),
+      help("Check the MCP server launcher and retry.")
+    )]
+    McpServerSpawnIsolated {
+      #[source]
+      source: IOError,
+    },
+    #[error("could not inspect MCP stdin flags")]
+    #[diagnostic(
+      code(controller::mcp_stdin_inspect),
+      help("Restart the application and retry.")
+    )]
+    McpStdinInspect {
+      #[source]
+      source: Errno,
+    },
+    #[error("could not make MCP stdin nonblocking")]
+    #[diagnostic(
+      code(controller::mcp_stdin_nonblocking),
+      help("Restart the application and retry.")
+    )]
+    McpStdinNonblocking {
+      #[source]
+      source: Errno,
+    },
+    #[error("MCP {operation} failed")]
+    #[diagnostic(
+      code(controller::mcp_exchange),
+      help("Check the MCP server and retry.")
+    )]
+    McpExchange {
+      operation: &'static str,
+      #[source]
+      #[diagnostic_source]
+      source: Box<dyn Diagnostic + Send + Sync>,
+    },
+    #[error("could not encode MCP request")]
+    #[diagnostic(
+      code(controller::mcp_encode_request),
+      help("Restart the application and retry.")
+    )]
+    McpEncodeRequest {
+      #[source]
+      source: JsonError,
+    },
+    #[error("invalid MCP write timeout")]
+    #[diagnostic(
+      code(controller::mcp_write_timeout_invalid),
+      help("Restart the application and retry.")
+    )]
+    McpWriteTimeoutInvalid {
+      #[source]
+      source: Box<dyn StdError + Send + Sync>,
+    },
+    #[error("could not wait for MCP stdin")]
+    #[diagnostic(
+      code(controller::mcp_stdin_wait),
+      help("Restart the application and retry.")
+    )]
+    McpStdinWait {
+      #[source]
+      source: Errno,
+    },
+    #[error("could not write MCP request")]
+    #[diagnostic(
+      code(controller::mcp_write_request),
+      help("Restart the MCP server and retry.")
+    )]
+    McpWriteRequest {
+      #[source]
+      source: IOError,
+    },
+    #[error("could not read MCP response")]
+    #[diagnostic(
+      code(controller::mcp_read_response),
+      help("Restart the MCP server and retry.")
+    )]
+    McpReadResponse {
+      #[source]
+      source: IOError,
+    },
+    #[error("Basic Memory MCP returned invalid UTF-8")]
+    #[diagnostic(
+      code(controller::mcp_invalid_utf8),
+      help("Check the MCP server response and retry.")
+    )]
+    McpInvalidUtf8 {
+      #[source]
+      source: Utf8Error,
+    },
+    #[error("could not encode MCP result")]
+    #[diagnostic(
+      code(controller::mcp_encode_result),
+      help("Restart the application and retry.")
+    )]
+    McpEncodeResult {
+      #[source]
+      source: JsonError,
+    },
     #[error("query must contain between 1 and {max} bytes")]
     #[diagnostic(code(controller::search_query_invalid), help("Shorten the query and retry."))]
     SearchQueryInvalid { max: usize },
@@ -1249,10 +1350,7 @@ pub mod definitions {
       source: Base64DecodeError,
     },
     #[error("could not encode rule summaries")]
-    #[diagnostic(
-      code(controller::rule_encode_summaries),
-      help("Check the rule summaries and retry.")
-    )]
+    #[diagnostic(code(controller::rule_encode_summaries), help("Check the rule summaries and retry."))]
     RuleEncodeSummaries {
       #[source]
       source: JsonError,
