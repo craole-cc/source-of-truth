@@ -376,7 +376,7 @@ pub fn run(args: impl Iterator<Item = OsString>, stderr: &mut impl Write) -> Exi
   if args.is_empty() {
     let _ = writeln!(
       stderr,
-      "Usage: check-rust-public-prelude.py RUSTDOC_JSON [--allow-import-exception SOURCE_FILE=REASON ...]"
+      "Usage: check-rust-public-prelude RUSTDOC_JSON [--allow-import-exception SOURCE_FILE=REASON ...]"
     );
     return ExitCode::from(2);
   }
@@ -515,6 +515,21 @@ mod tests {
     d["index"]["4"]["span"]["filename"] = json!(f);
     d["index"]["5"]["span"] = json!({"filename":f,"begin":[2,1]});
     d["index"]["6"] = json!({"crate_id":0,"visibility":"crate","span":{"filename":f,"begin":[1,1]},"inner":{"use":{"source":"std::fmt::Debug"}}});
+    assert!(violations(&d).iter().any(|s| s.contains("does not start its imports")));
+    fs::write(
+      &file,
+      "/* comment */ use std::fmt::Debug;\nuse crate::__internal::prelude::*;\npub fn parse_port() {}\n",
+    )
+    .unwrap();
+    d["index"]["4"]["span"]["begin"] = json!([3, 1]);
+    assert!(violations(&d).iter().any(|s| s.contains("does not start its imports")));
+    fs::write(
+      &file,
+      "#[sot_macros::prelude]\npub mod ports {\nuse std::fmt::Debug;\nuse crate::__internal::prelude::*;\n}\n",
+    )
+    .unwrap();
+    d["index"]["5"]["span"]["begin"] = json!([4, 1]);
+    d["index"]["4"]["span"]["begin"] = json!([5, 1]);
     assert!(violations(&d).iter().any(|s| s.contains("does not start its imports")));
     fs::remove_dir_all(dir).unwrap();
   }

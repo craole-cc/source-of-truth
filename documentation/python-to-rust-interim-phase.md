@@ -59,11 +59,11 @@ runtime, so replacing them touches product code, not just developer tooling.
 
 | File | Role | Status |
 |---|---|---|
-| `check-error-exports.py` | rustdoc JSON checker for the crate error-module shape | Port to `cargo xtask check-error-exports` |
+| `check-error-exports.py` | rustdoc JSON checker for the crate error-module shape | Removed; Rust binary `check-error-exports` |
 | `check-rules-budget.py` | token/byte budget for always-on rules | Port to `cargo xtask` |
-| `check-rust-api.py` | public API shape checker | Port to `cargo xtask` |
-| `check-rust-entry-points.py` | entry-point shape checker | Port to `cargo xtask check-rust-entry-points` |
-| `check-rust-public-prelude.py` | public prelude checker | Port to `cargo xtask check-rust-public-prelude` |
+| `check-rust-api.py` | public API shape checker | Removed; Rust binary `check-rust-api` |
+| `check-rust-entry-points.py` | entry-point shape checker | Removed; Rust binary `check-rust-entry-points` |
+| `check-rust-public-prelude.py` | public prelude checker | Removed; Rust binary `check-rust-public-prelude` |
 | `check-skill-companion-bodies.py` | companion disclosure / excerpt check | Port to `cargo xtask` |
 | `prompt-cache-probe.py` | prompt-cache probe | Port or retire after equivalent Rust coverage |
 | `prepare-public-generation.py` | public generation preparation at runtime | Part of the public-generation runtime family; trace callers before porting |
@@ -203,14 +203,8 @@ its absence is a known gap, not a pass. Record it in the work tracker with its d
 owner approval, or keep as documentation-only history).
 
 For a new Rust library crate, generate rustdoc JSON with private items using the pinned toolchain and run
-`cargo xtask check-error-exports`, `cargo xtask check-rust-public-prelude`, and
-`cargo xtask check-rust-entry-points` against it. Those commands are the intended Rust replacements for the
-Python checkers in `build/`; until they exist, the checks are reported as unable to run, not run through
-Python.
-
-The named `cargo xtask` checker commands are planned interfaces, not currently available commands. The
-workspace currently has an `xtask` package with individual binaries, but no `cargo xtask` alias or dispatcher
-for those checkers. Bootstrap each checker before relying on it and report unavailable checks accurately.
+`cargo run -p sot-xtask --bin check-error-exports --`, `cargo run -p sot-xtask --bin check-rust-public-prelude --`,
+and `cargo run -p sot-xtask --bin check-rust-entry-points --` against it, passing the rustdoc JSON path after `--`.
 
 ## Third-party Python (not ours to port)
 

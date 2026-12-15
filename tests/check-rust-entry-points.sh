@@ -2,12 +2,11 @@
 set -eu
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 repo=$(CDPATH='' cd -- "${script_dir}/.." && pwd -P)
-export PYTHONDONTWRITEBYTECODE=1
 
-python3 "${script_dir}/check-rust-entry-points.py"
+cargo test --quiet --manifest-path "${repo}/Cargo.toml" -p sot-xtask --bin check-rust-entry-points --locked
 
 scratch=$(mktemp -d)
-trap 'python3 -c "import shutil,sys; shutil.rmtree(sys.argv[1])" "${scratch}"' EXIT HUP INT TERM
+trap 'rm -rf "${scratch}"' EXIT HUP INT TERM
 mkdir -p "${scratch}/src/feature"
 cat >"${scratch}/src/lib.rs" <<'EOF'
 pub mod error;
@@ -24,7 +23,7 @@ pub fn work() {}
 EOF
 rustdoc --edition 2024 --crate-name entry_fixture -Z unstable-options --output-format json \
   --document-private-items -o "${scratch}/doc" "${scratch}/src/lib.rs"
-python3 "${repo}/build/check-rust-entry-points.py" "${scratch}/doc/entry_fixture.json"
+cargo run --quiet --manifest-path "${repo}/Cargo.toml" -p sot-xtask --bin check-rust-entry-points --locked -- "${scratch}/doc/entry_fixture.json"
 
 # Implementation in the crate root must fail even if it is private.
 cat >"${scratch}/src/lib.rs" <<'EOF'
@@ -34,7 +33,7 @@ fn accidental_root_logic() {}
 EOF
 rustdoc --edition 2024 --crate-name entry_fixture -Z unstable-options --output-format json \
   --document-private-items -o "${scratch}/doc" "${scratch}/src/lib.rs"
-if python3 "${repo}/build/check-rust-entry-points.py" "${scratch}/doc/entry_fixture.json" 2>"${scratch}/error"; then
+if cargo run --quiet --manifest-path "${repo}/Cargo.toml" -p sot-xtask --bin check-rust-entry-points --locked -- "${scratch}/doc/entry_fixture.json" 2>"${scratch}/error"; then
   printf '%s\n' 'Expected implementation in lib.rs to be rejected' >&2
   exit 1
 fi
@@ -44,7 +43,7 @@ rg -F 'accidental_root_logic' "${scratch}/error" >/dev/null
 printf '%s\n' 'pub mod feature;' >"${scratch}/src/lib.rs"
 rustdoc --edition 2024 --crate-name entry_fixture -Z unstable-options --output-format json \
   --document-private-items -o "${scratch}/doc" "${scratch}/src/lib.rs"
-if python3 "${repo}/build/check-rust-entry-points.py" "${scratch}/doc/entry_fixture.json" 2>"${scratch}/error"; then
+if cargo run --quiet --manifest-path "${repo}/Cargo.toml" -p sot-xtask --bin check-rust-entry-points --locked -- "${scratch}/doc/entry_fixture.json" 2>"${scratch}/error"; then
   printf '%s\n' 'Expected a missing crate-root error module to be rejected' >&2
   exit 1
 fi
@@ -62,7 +61,7 @@ fn accidental_logic() {}
 EOF
 rustdoc --edition 2024 --crate-name entry_fixture -Z unstable-options --output-format json \
   --document-private-items -o "${scratch}/doc" "${scratch}/src/lib.rs"
-if python3 "${repo}/build/check-rust-entry-points.py" "${scratch}/doc/entry_fixture.json" 2>"${scratch}/error"; then
+if cargo run --quiet --manifest-path "${repo}/Cargo.toml" -p sot-xtask --bin check-rust-entry-points --locked -- "${scratch}/doc/entry_fixture.json" 2>"${scratch}/error"; then
   printf '%s\n' 'Expected implementation in mod.rs to be rejected' >&2
   exit 1
 fi
@@ -75,7 +74,7 @@ pub mod feature;
 EOF
 rustdoc --edition 2024 --crate-name entry_fixture -Z unstable-options --output-format json \
   --document-private-items -o "${scratch}/doc" "${scratch}/src/lib.rs"
-if python3 "${repo}/build/check-rust-entry-points.py" "${scratch}/doc/entry_fixture.json" 2>"${scratch}/error"; then
+if cargo run --quiet --manifest-path "${repo}/Cargo.toml" -p sot-xtask --bin check-rust-entry-points --locked -- "${scratch}/doc/entry_fixture.json" 2>"${scratch}/error"; then
   printf '%s\n' 'Expected inline error module to be rejected' >&2
   exit 1
 fi
@@ -103,7 +102,7 @@ pub fn run() {}
 EOF
 rustdoc --edition 2024 --crate-name entry_binary -Z unstable-options --output-format json \
   --document-private-items -o "${scratch}/bin-doc" "${scratch}/bin/main.rs"
-python3 "${repo}/build/check-rust-entry-points.py" "${scratch}/bin-doc/entry_binary.json"
+cargo run --quiet --manifest-path "${repo}/Cargo.toml" -p sot-xtask --bin check-rust-entry-points --locked -- "${scratch}/bin-doc/entry_binary.json"
 
 # Only the binary crate's direct main definition is exempt from the wiring
 # restriction; orchestration in its body remains valid.
@@ -115,7 +114,7 @@ fn local_helper() { app::prepare(); }
 EOF
 rustdoc --edition 2024 --crate-name entry_binary -Z unstable-options --output-format json \
   --document-private-items -o "${scratch}/bin-doc" "${scratch}/bin/main.rs"
-if python3 "${repo}/build/check-rust-entry-points.py" "${scratch}/bin-doc/entry_binary.json" 2>"${scratch}/error"; then
+if cargo run --quiet --manifest-path "${repo}/Cargo.toml" -p sot-xtask --bin check-rust-entry-points --locked -- "${scratch}/bin-doc/entry_binary.json" 2>"${scratch}/error"; then
   printf '%s\n' 'Expected a helper function in binary main.rs to be rejected' >&2
   exit 1
 fi
@@ -134,7 +133,7 @@ pub fn main() {}
 EOF
 rustdoc --edition 2024 --crate-name entry_binary -Z unstable-options --output-format json \
   --document-private-items -o "${scratch}/bin-doc" "${scratch}/bin/main.rs"
-if python3 "${repo}/build/check-rust-entry-points.py" "${scratch}/bin-doc/entry_binary.json" 2>"${scratch}/error"; then
+if cargo run --quiet --manifest-path "${repo}/Cargo.toml" -p sot-xtask --bin check-rust-entry-points --locked -- "${scratch}/bin-doc/entry_binary.json" 2>"${scratch}/error"; then
   printf '%s\n' 'Expected nested main.rs function to be rejected' >&2
   exit 1
 fi
@@ -158,4 +157,4 @@ fn run() {}
 EOF
 rustdoc --edition 2024 --crate-name entry_binary -Z unstable-options --output-format json \
   --document-private-items -o "${scratch}/bin-doc" "${scratch}/bin/main.rs"
-python3 "${repo}/build/check-rust-entry-points.py" "${scratch}/bin-doc/entry_binary.json"
+cargo run --quiet --manifest-path "${repo}/Cargo.toml" -p sot-xtask --bin check-rust-entry-points --locked -- "${scratch}/bin-doc/entry_binary.json"

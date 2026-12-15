@@ -257,7 +257,7 @@ fn inspect(path: &Path) -> Result<Vec<String>> {
 pub fn run(args: impl Iterator<Item = OsString>, stderr: &mut impl Write) -> ExitCode {
   let args: Vec<_> = args.collect();
   if args.len() != 1 {
-    let _ = writeln!(stderr, "Usage: check-rust-entry-points.py RUSTDOC_JSON");
+    let _ = writeln!(stderr, "Usage: check-rust-entry-points RUSTDOC_JSON");
     return ExitCode::from(2);
   }
   match inspect(Path::new(&args[0])) {
@@ -382,7 +382,7 @@ mod tests {
       invoke(vec![]),
       (
         ExitCode::from(2),
-        "Usage: check-rust-entry-points.py RUSTDOC_JSON\n".into()
+        "Usage: check-rust-entry-points RUSTDOC_JSON\n".into()
       )
     );
     let missing = dir.join("missing");

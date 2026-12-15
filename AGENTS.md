@@ -80,7 +80,7 @@ report any check that could not run or failed. A checker named below that has no
 unable to run; report it, do not substitute the Python original.
 
 For a new Rust library crate, generate rustdoc JSON with private items using the pinned toolchain and run
-`cargo xtask check-error-exports`, `cargo xtask check-rust-public-prelude`, and `cargo xtask check-rust-entry-points`
+`cargo run -p sot-xtask --bin check-error-exports --`, `cargo run -p sot-xtask --bin check-rust-public-prelude --`, and `cargo run -p sot-xtask --bin check-rust-entry-points --`
 against it. Review any import exception against the published rule and give its reason; a checker cannot establish
 whether the exception is justified. Include tests that exercise the intended module, internal-prelude, public-prelude,
 and crate-root API paths as the testing rule requires. Run Clippy with `-D clippy::map_err_ignore` and test that

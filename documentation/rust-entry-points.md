@@ -1,7 +1,7 @@
 # Rust Entry-Point Check
 
 The [published Rust entry-point rule](../library/public/rules/rust/entry-points.md) keeps `lib.rs`, `main.rs`, and
-`mod.rs` focused on module wiring and orchestration. `build/check-rust-entry-points.py` checks item kinds and source
+`mod.rs` focused on module wiring and orchestration. `check-rust-entry-points` checks item kinds and source
 spans from rustdoc JSON. It rejects implementation items in those files, except for the binary crate root's direct
 `main` function in `main.rs`. A binary may instead re-export `main` from an implementation module.
 
@@ -20,8 +20,8 @@ For an individual workspace library, generate rustdoc JSON with private items us
 
 ```sh
 nix develop -c cargo rustdoc -p <package> --lib -- -Z unstable-options --output-format json --document-private-items
-nix develop -c python3 build/check-rust-entry-points.py target/doc/<crate_name>.json
-nix develop -c python3 build/check-error-exports.py target/doc/<crate_name>.json
+nix develop -c cargo run -p sot-xtask --bin check-rust-entry-points -- target/doc/<crate_name>.json
+nix develop -c cargo run -p sot-xtask --bin check-error-exports -- target/doc/<crate_name>.json
 ```
 
 Replace `<package>` with the Cargo package name and `<crate_name>` with its library crate name, using underscores in
@@ -30,7 +30,7 @@ checking one crate directly; the workspace driver below runs the same checks for
 inspect cfg-disabled code. The error-export check verifies names only; the error rule's types, source preservation,
 and diagnostics still require tests and review.
 
-Run `python3 build/check-rust-api.py` from the declared Nix development environment to check every workspace library
+Run `cargo run -p sot-xtask --bin check-rust-api --locked` from the declared Nix development environment to check every workspace library
 target, including `rlib`, `dylib`, `cdylib`, `staticlib`, and procedural-macro outputs. The driver discovers workspace
 members and crate types from Cargo metadata, generates private-item rustdoc JSON with the pinned toolchain, and applies
 the entry-point, error-export, and public-prelude checkers. It removes stale JSON before generation, honors Cargo's

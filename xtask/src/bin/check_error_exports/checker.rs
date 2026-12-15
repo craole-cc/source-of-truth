@@ -150,7 +150,7 @@ fn inspect(path: &Path) -> Result<Vec<String>> {
 pub fn run(args: impl Iterator<Item = OsString>, stderr: &mut impl Write) -> ExitCode {
   let args: Vec<_> = args.collect();
   if args.len() != 1 {
-    let _ = writeln!(stderr, "Usage: check-error-exports.py RUSTDOC_JSON");
+    let _ = writeln!(stderr, "Usage: check-error-exports RUSTDOC_JSON");
     return ExitCode::from(2);
   }
   match inspect(Path::new(&args[0])) {
@@ -274,7 +274,7 @@ mod tests {
     assert_eq!(invoke(path_arg()), (ExitCode::SUCCESS, String::new()));
     assert_eq!(
       invoke(vec![]),
-      (ExitCode::from(2), "Usage: check-error-exports.py RUSTDOC_JSON\n".into())
+      (ExitCode::from(2), "Usage: check-error-exports RUSTDOC_JSON\n".into())
     );
     let missing = root.join("absent.json");
     let (status, message) = invoke(vec![missing.as_os_str().to_owned()]);

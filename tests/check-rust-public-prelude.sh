@@ -2,8 +2,7 @@
 set -eu
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 repo=$(CDPATH='' cd -- "${script_dir}/.." && pwd -P)
-export PYTHONDONTWRITEBYTECODE=1
-python3 "${script_dir}/check-rust-public-prelude.py"
+cargo test --quiet --manifest-path "${repo}/Cargo.toml" -p sot-xtask --bin check-rust-public-prelude --locked
 
 scratch=$(mktemp -d)
 trap 'rm -rf "${scratch}"' EXIT HUP INT TERM
@@ -43,4 +42,4 @@ pub mod prelude {
 EOF
 rustdoc --edition 2024 --crate-name prelude_smoke -Z unstable-options --output-format json \
   --document-private-items -o "${scratch}" "${scratch}/src/lib.rs"
-python3 "${repo}/build/check-rust-public-prelude.py" "${scratch}/prelude_smoke.json"
+cargo run --quiet --manifest-path "${repo}/Cargo.toml" -p sot-xtask --bin check-rust-public-prelude --locked -- "${scratch}/prelude_smoke.json"
