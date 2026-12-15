@@ -8,6 +8,10 @@
   name = "select-skills"
   path = "src/bin/select_skills.rs"
 
+[[bin]]
+  name = "watch-test-fixture"
+  path = "src/bin/watch_test_fixture.rs"
+
 [dependencies]
   base64 = { workspace = true }
   clap = { version = "4", features = ["derive"] }
