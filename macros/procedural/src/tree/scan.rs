@@ -133,7 +133,11 @@ pub(super) fn items(file: &syn::File, options: &Options) -> Result<Vec<Definitio
       if attr.path().is_ident("derive") {
         let derives = attr.parse_args_with(Punctuated::<syn::Path, Token![,]>::parse_terminated)?;
         if derives.iter().all(|path| {
-          path.is_ident("Debug") || path == &parse_quote!(miette::Diagnostic) || path == &parse_quote!(thiserror::Error)
+          let segments: Vec<_> = path.segments.iter().map(|segment| &segment.ident).collect();
+          path.leading_colon.is_none()
+            && (path.is_ident("Debug")
+              || segments.as_slice() == ["miette", "Diagnostic"]
+              || segments.as_slice() == ["thiserror", "Error"])
         }) {
           continue;
         }

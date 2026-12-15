@@ -141,22 +141,6 @@ fn node(
     }
   }
   let definitions = checked_definitions(&exports)?;
-@@
-  let mut errors = None;
-  let definitions: Vec<Definition> = exports.iter().map(|item| item.definition.clone()).collect();
-  check_alias_collisions(&definitions, &mut errors);
-  let internal_definitions: Vec<_> = definitions
-    .iter()
-    .cloned()
-    .map(|mut definition| {
-      definition.alias = definition.name.clone();
-      definition
-    })
-    .collect();
-  check_alias_collisions(&internal_definitions, &mut errors);
-  if let Some(error) = errors {
-    return Err(error);
-  }
   let key_name = path
     .iter()
     .map(|name| name.unraw().to_string())
@@ -208,6 +192,37 @@ fn node(
       })
       .collect(),
   )
+}
+
+fn checked_definitions(exports: &[Export]) -> Result<Vec<Definition>> {
+  let mut errors = None;
+  let definitions: Vec<_> = exports.iter().map(|item| item.definition.clone()).collect();
+  check_alias_collisions(&definitions, &mut errors);
+  let internal: Vec<_> = definitions
+    .iter()
+    .cloned()
+    .map(|mut definition| {
+      definition.alias = definition.name.clone();
+      definition
+    })
+    .collect();
+  check_alias_collisions(&internal, &mut errors);
+  if let Some(error) = errors {
+    return Err(error);
+  }
+  Ok(definitions)
+}
+
+fn child_export(item: NodeExport, child: &Ident, options: &Options) -> Result<Export> {
+  let alias = item.definition.alias.clone();
+  let mut definition = definition_for_parent(&item.definition, options)?;
+  let source = if let Some(internal_alias) = item.internal_alias {
+    definition.name = internal_alias.clone();
+    quote! { super::super::#child::__internal::prelude::#internal_alias }
+  } else {
+    quote! { super::super::#child::prelude::#alias }
+  };
+  Ok(Export { definition, source })
 }
 
 fn definition_for_parent_name(item: &Definition, options: &Options) -> Result<Ident> {
@@ -272,6 +287,22 @@ fn public(exports: &[Export]) -> Vec<proc_macro2::TokenStream> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn rejects_internal_collisions_even_when_public_names_differ() {
+    let export = |alias: Ident| Export {
+      definition: Definition {
+        name: parse_quote!(VaultError),
+        alias,
+        namespace: Namespace::Type,
+        kind: AliasKind::Type,
+        conditions: Vec::new(),
+      },
+      source: quote! { super::Error },
+    };
+    let exports = [export(parse_quote!(FirstError)), export(parse_quote!(SecondError))];
+    assert!(matches!(checked_definitions(&exports), Err(Error::Macro(_))));
+  }
 
   #[test]
   fn invalid_generated_module_alias_keeps_context_and_parser_diagnostic() {
