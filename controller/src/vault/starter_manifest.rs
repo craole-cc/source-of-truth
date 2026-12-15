@@ -114,6 +114,13 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     )),
   ),
   (
+    "public/rules/source-of-truth/secrets.md",
+    include_str!(concat!(
+      env!("CARGO_MANIFEST_DIR"),
+      "/../library/public/rules/source-of-truth/secrets.md"
+    )),
+  ),
+  (
     "public/rules/source-of-truth/verification.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
