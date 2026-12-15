@@ -26,7 +26,7 @@ pub enum Command {
   },
   MaterializeOwnerSkill {
     name: String,
-    visibility: OwnerSkillVisibility,
+    visibility: ControllerOwnerSkillVisibility,
     launcher: PathBuf,
     destination: PathBuf,
     refresh: bool,
@@ -177,8 +177,8 @@ fn parse_owner_skill_materialization(mut arguments: impl Iterator<Item = String>
           return Err(Error::MissingPath { argument });
         };
         visibility = Some(match value.as_str() {
-          "internal" => OwnerSkillVisibility::Internal,
-          "private" => OwnerSkillVisibility::Private,
+          "internal" => ControllerOwnerSkillVisibility::Internal,
+          "private" => ControllerOwnerSkillVisibility::Private,
           _ => return Err(Error::InvalidOwnerSkillVisibility),
         });
       }
@@ -402,8 +402,8 @@ mod tests {
   #[test]
   fn parses_owner_skill_materialization_arguments() {
     for (visibility, expected) in [
-      ("internal", OwnerSkillVisibility::Internal),
-      ("private", OwnerSkillVisibility::Private),
+      ("internal", ControllerOwnerSkillVisibility::Internal),
+      ("private", ControllerOwnerSkillVisibility::Private),
     ] {
       let (command, config) = parse(
         [

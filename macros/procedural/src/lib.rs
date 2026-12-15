@@ -94,6 +94,11 @@ pub fn prelude(attribute: TokenStream, item: TokenStream) -> TokenStream {
 }
 
 /// Generate module preludes from one crate-level hierarchy declaration.
+///
+/// A module override may specify `internal_prefix` independently of `prefix`.
+/// It names that module's internal exports and the names its parent imports;
+/// the public prefix continues to name exports passed up the public hierarchy.
+/// Explicitly overridden private modules may participate without becoming public.
 #[proc_macro]
 pub fn export_tree(input: TokenStream) -> TokenStream {
   error::emit(

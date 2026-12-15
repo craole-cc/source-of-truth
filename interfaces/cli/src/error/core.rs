@@ -2,6 +2,8 @@
 
 use crate::__internal::prelude::*;
 
+export_module!(error::core);
+
 /// A command-line operation result.
 pub type Result<T> = StdResult<T, Error>;
 
@@ -39,7 +41,7 @@ pub enum Error {
   /// A vault setup or configuration failure.
   #[error(transparent)]
   #[diagnostic(transparent)]
-  Vault(#[from] VaultError),
+  Vault(#[from] CliVaultError),
 
   /// The configuration option appeared more than once.
   #[error("config may only be specified once")]

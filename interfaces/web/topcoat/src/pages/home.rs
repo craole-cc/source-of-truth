@@ -121,7 +121,7 @@ async fn render(notes_available: bool, private_session: bool) -> Response {
               <a class="skip-link" href="#main-content">
                   (home_content::SKIP_LINK_LABEL)
               </a>
-              (home_header(cx, notes_available, private_session))
+              (crate::pages::layout::site_header(cx, notes_available, private_session))
               <main id="main-content">
                   (home_hero(cx))
                   (home_old_way_section(cx))
@@ -135,7 +135,7 @@ async fn render(notes_available: bool, private_session: bool) -> Response {
                   (home_status_section(cx))
                   (home_closing_section(cx))
               </main>
-              (home_footer(cx))
+              (crate::pages::layout::site_footer(cx, notes_available, private_session))
               <script src=(ROUTE_HOME_NAV_SCRIPT) defer=""></script>
           </body>
       </html>
@@ -150,219 +150,11 @@ async fn render(notes_available: bool, private_session: bool) -> Response {
   }
 }
 
-fn home_header(cx: &Cx, notes_available: bool, private_session: bool) -> Child<'_> {
-  Child::new(view! {
-      <header class="topbar">
-          <div class="topbar-inner">
-              <a class="brand" href="#top" aria-label=(home_content::BRAND)>
-                  <picture>
-                      <source
-                          media="(prefers-color-scheme: dark)"
-                          srcset="/images/sot-lockup-horizontal-on-dark.svg"
-                      >
-                      <img
-                          src="/images/sot-lockup-horizontal-on-light.svg"
-                          alt=(home_content::BRAND)
-                      >
-                  </picture>
-              </a>
-              (topbar_nav(cx, notes_available, private_session, false))
-              <button
-                  class="menu-btn"
-                  id="menuOpenBtn"
-                  type="button"
-                  aria-expanded="false"
-                  aria-controls="mobileDrawer"
-                  aria-label=(home_content::NAV_LABEL_OPEN)
-              >
-                  <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                      <path
-                          d="M3.5 5.5H16.5M3.5 10H16.5M3.5 14.5H16.5"
-                          stroke="currentColor"
-                          stroke-width="1.7"
-                          stroke-linecap="round"
-                      ></path>
-                  </svg>
-              </button>
-          </div>
-          (topbar_nav(cx, notes_available, private_session, true))
-      </header>
-  })
-}
-
-fn topbar_nav(cx: &Cx, notes_available: bool, private_session: bool, mobile: bool) -> Child<'_> {
-  let class = if mobile { "mobile-drawer" } else { "nav-cluster" };
-  let id = if mobile { "mobileDrawer" } else { "desktopNav" };
-  let label = if mobile {
-    home_content::DRAWER_NAV_LABEL
-  } else {
-    home_content::DESKTOP_NAV_LABEL
-  };
-  Child::new(view! {
-      <nav class=(class) id=(id) aria-label=(label)>
-        <span class="drawer-links">
-          if private_session {
-              <a
-                  class="nav-item"
-                  href=(vault_search_content::ROUTE)
-                  aria-label=(home_content::TOPBAR_SEARCH_LABEL)
-              >
-                  <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                      <circle
-                          cx="9"
-                          cy="9"
-                          r="5.5"
-                          stroke="currentColor"
-                          stroke-width="1.7"
-                      ></circle>
-                      <path
-                          d="M13.2 13.2L17 17"
-                          stroke="currentColor"
-                          stroke-width="1.7"
-                          stroke-linecap="round"
-                      ></path>
-                  </svg>
-                  <span>(home_content::TOPBAR_SEARCH_LABEL)</span>
-              </a>
-          }
-          if notes_available {
-              <a
-                  class="nav-item"
-                  href="/notes"
-                  aria-label=(home_content::TOPBAR_MEMORY_LABEL)
-              >
-                  <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                      <path
-                          d="M10 4.2C8.4 2.8 5.6 3.2 4.8 5.1C3.3 5.5 2.5 7 2.9 8.6C2.3 9.7 2.5 11.2 3.5 12C3.3 13.7 4.6 15.3 6.3 15.5C7.1 16.4 8.6 16.6 10 15.8V4.2Z"
-                          stroke="currentColor"
-                          stroke-width="1.6"
-                          stroke-linejoin="round"
-                      ></path>
-                      <path
-                          d="M10 4.2C11.6 2.8 14.4 3.2 15.2 5.1C16.7 5.5 17.5 7 17.1 8.6C17.7 9.7 17.5 11.2 16.5 12C16.7 13.7 15.4 15.3 13.7 15.5C12.9 16.4 11.4 16.6 10 15.8"
-                          stroke="currentColor"
-                          stroke-width="1.6"
-                          stroke-linejoin="round"
-                      ></path>
-                      <path
-                          d="M6.8 7.5C7.5 7.5 8.1 8 8.1 8.7M13.2 7.5C12.5 7.5 11.9 8 11.9 8.7M6.3 11.5C7.1 11.5 7.7 11 8 10.4M13.7 11.5C12.9 11.5 12.3 11 12 10.4"
-                          stroke="currentColor"
-                          stroke-width="1.5"
-                          stroke-linecap="round"
-                      ></path>
-                  </svg>
-                  <span>(home_content::TOPBAR_MEMORY_LABEL)</span>
-              </a>
-          }
-          <a class="nav-item" href="/docs" aria-label=(home_content::TOPBAR_DOCS_LABEL)>
-              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                  <path
-                      d="M3.5 4.5C3.5 3.95 3.95 3.5 4.5 3.5H8.5C9.33 3.5 10 4.17 10 5V16.5C10 15.67 9.33 15 8.5 15H4.5C3.95 15 3.5 14.55 3.5 14V4.5Z"
-                      stroke="currentColor"
-                      stroke-width="1.6"
-                      stroke-linejoin="round"
-                  ></path>
-                  <path
-                      d="M16.5 4.5C16.5 3.95 16.05 3.5 15.5 3.5H11.5C10.67 3.5 10 4.17 10 5V16.5C10 15.67 10.67 15 11.5 15H15.5C16.05 15 16.5 14.55 16.5 14V4.5Z"
-                      stroke="currentColor"
-                      stroke-width="1.6"
-                      stroke-linejoin="round"
-                  ></path>
-              </svg>
-              <span>(home_content::TOPBAR_DOCS_LABEL)</span>
-          </a>
-        </span>
-        <span class="nav-utilities">(topbar_actions(cx, mobile))</span>
-      </nav>
-  })
-}
-
-fn topbar_actions(cx: &Cx, mobile: bool) -> Child<'_> {
-  Child::new(view! {
-      <span class="nav-divider" aria-hidden="true"></span>
-      <a
-          class="icon-btn"
-          href=(home_content::REPOSITORY_URL)
-          aria-label=(home_content::TOPBAR_GITHUB_LABEL)
-          title=(home_content::TOPBAR_GITHUB_LABEL)
-      >
-          <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-              <path
-                  fill-rule="evenodd"
-                  clip-rule="evenodd"
-                  d="M10 1.8C5.47 1.8 1.8 5.47 1.8 10C1.8 13.62 4.15 16.7 7.41 17.78C7.82 17.85 7.97 17.6 7.97 17.39C7.97 17.2 7.96 16.69 7.96 16.02C5.68 16.51 5.2 14.92 5.2 14.92C4.83 13.97 4.29 13.72 4.29 13.72C3.55 13.21 4.35 13.22 4.35 13.22C5.17 13.28 5.6 14.06 5.6 14.06C6.33 15.31 7.51 14.95 7.99 14.74C8.06 14.21 8.28 13.85 8.51 13.65C6.69 13.44 4.78 12.74 4.78 9.6C4.78 8.7 5.1 7.97 5.63 7.4C5.54 7.19 5.26 6.36 5.71 5.23C5.71 5.23 6.4 5.01 7.96 6.07C8.62 5.89 9.31 5.8 10 5.8C10.69 5.8 11.38 5.89 12.04 6.07C13.6 5.01 14.29 5.23 14.29 5.23C14.74 6.36 14.46 7.19 14.37 7.4C14.9 7.97 15.22 8.7 15.22 9.6C15.22 12.75 13.3 13.44 11.48 13.64C11.77 13.89 12.03 14.39 12.03 15.16C12.03 16.26 12.02 17.14 12.02 17.39C12.02 17.61 12.17 17.86 12.59 17.78C15.85 16.69 18.2 13.62 18.2 10C18.2 5.47 14.53 1.8 10 1.8Z"
-              ></path>
-          </svg>
-      </a>
-      (theme_toggle(cx, mobile))
-      <button
-          class="avatar-btn"
-          type="button"
-          aria-label=(home_content::TOPBAR_ACCOUNT_LABEL)
-          title=(home_content::TOPBAR_ACCOUNT_LABEL)
-      >
-          <span class="avatar-ring">
-              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                  <circle
-                      cx="10"
-                      cy="7.2"
-                      r="3.1"
-                      stroke="currentColor"
-                      stroke-width="1.6"
-                  ></circle>
-                  <path
-                      d="M4.2 16.4C4.9 13.6 7.2 12.2 10 12.2C12.8 12.2 15.1 13.6 15.8 16.4"
-                      stroke="currentColor"
-                      stroke-width="1.6"
-                      stroke-linecap="round"
-                  ></path>
-              </svg>
-          </span>
-      </button>
-  })
-}
-
-fn theme_toggle(cx: &Cx, mobile: bool) -> Child<'_> {
-  let id = if mobile {
-    "mobileThemeToggleBtn"
-  } else {
-    "themeToggleBtn"
-  };
-  Child::new(view! {
-      <button
-          class="icon-btn theme-toggle"
-          id=(id)
-          type="button"
-          data-label-dark=(theme_content::SWITCH_TO_DARK_LABEL)
-          data-label-light=(theme_content::SWITCH_TO_LIGHT_LABEL)
-          aria-label=(theme_content::SWITCH_TO_DARK_LABEL)
-          title=(theme_content::SWITCH_TO_DARK_LABEL)
-      >
-          <svg class="theme-icon-moon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-              <path
-                  d="M16.2 12.6A6.5 6.5 0 0 1 7.4 3.8a6.5 6.5 0 1 0 8.8 8.8Z"
-                  stroke="currentColor"
-                  stroke-width="1.6"
-                  stroke-linejoin="round"
-              ></path>
-          </svg>
-          <svg class="theme-icon-sun" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-              <circle cx="10" cy="10" r="4" stroke="currentColor" stroke-width="1.6"></circle>
-              <path
-                  d="M10 2.6V4.4M10 15.6V17.4M2.6 10H4.4M15.6 10H17.4M4.8 4.8L6.1 6.1M13.9 13.9L15.2 15.2M15.2 4.8L13.9 6.1M6.1 13.9L4.8 15.2"
-                  stroke="currentColor"
-                  stroke-width="1.6"
-                  stroke-linecap="round"
-              ></path>
-          </svg>
-      </button>
-  })
-}
-
 fn home_hero(cx: &Cx) -> Child<'_> {
   Child::new(view! {
       <section class="hero">
           <div class="container hero-grid">
+              <div class="hero-intro">
               <div class="hero-copy">
                   <h1 class="display-xl">(home_content::HERO_TAGLINE)</h1>
                   <p class="lead">(home_content::HERO_COPY)</p>
@@ -376,21 +168,28 @@ fn home_hero(cx: &Cx) -> Child<'_> {
                   </a>
               </div>
               <p class="hero-tools">(home_content::HERO_TOOLS)</p>
+              </div>
               <div class="crafted-desk" aria-label=(home_content::HERO_DESK_LABEL)>
                   <div class="desk-top-strips">
                       <div class="desk-card">
                           <div class="plain-strip">
                               <span>(home_content::HERO_EDITOR_LABEL)</span>
-                              <span class="plain-strip-meta">(home_content::HERO_EDITOR_META)</span>
+                              <span class="plain-strip-meta">
+                                  (home_content::HERO_EDITOR_META)
+                              </span>
                           </div>
                           <div class="desk-mono-body">
                               <div class="desk-code-line">
                                   <span class="desk-code-ln">"14"</span>
-                                  <span class="desk-code-comment">(home_content::HERO_EDITOR_COMMENT)</span>
+                                  <span class="desk-code-comment">
+                                      (home_content::HERO_EDITOR_COMMENT)
+                                  </span>
                               </div>
                               <div class="desk-code-line">
                                   <span class="desk-code-ln">"15"</span>
-                                  <span class="desk-mono-muted">(home_content::HERO_EDITOR_CODE)</span>
+                                  <span class="desk-mono-muted">
+                                      (home_content::HERO_EDITOR_CODE)
+                                  </span>
                               </div>
                           </div>
                       </div>
@@ -409,13 +208,21 @@ fn home_hero(cx: &Cx) -> Child<'_> {
                   <div class="desk-card chat-hero-card">
                       <div class="plain-strip">
                           <span>(home_content::HERO_CHAT_LABEL)</span>
-                          <span class="plain-strip-meta">(home_content::HERO_CHAT_META)</span>
+                          <span class="plain-strip-meta">
+                              (home_content::HERO_CHAT_META)
+                          </span>
                       </div>
                       <div class="chat-hero-body">
                           <div class="chat-hero-user">(home_content::HERO_CHAT_USER)</div>
                           <div class="chat-hero-msg">(home_content::HERO_CHAT_REPLY)</div>
                           <div class="chat-hero-margin">
-                              <svg width="42" height="24" viewBox="0 0 36 22" fill="none" aria-hidden="true">
+                              <svg
+                                  width="42"
+                                  height="24"
+                                  viewBox="0 0 36 22"
+                                  fill="none"
+                                  aria-hidden="true"
+                              >
                                   <path
                                       d="M32 18C22 18 14 14 8 4"
                                       stroke="currentColor"
@@ -430,7 +237,9 @@ fn home_hero(cx: &Cx) -> Child<'_> {
                                       stroke-linejoin="round"
                                   ></path>
                               </svg>
-                              <span class="margin-note">(home_content::HERO_CHAT_NOTE)</span>
+                              <span class="margin-note">
+                                  (home_content::HERO_CHAT_NOTE)
+                              </span>
                           </div>
                       </div>
                   </div>
@@ -827,24 +636,5 @@ fn home_closing_section(cx: &Cx) -> Child<'_> {
               </div>
           </div>
       </section>
-  })
-}
-
-fn home_footer(cx: &Cx) -> Child<'_> {
-  Child::new(view! {
-      <footer class="site-footer">
-          <div class="container">
-              <a class="brand-link" href="#top">
-                  <img class="brand-mark" src="/images/sot-mark-on-dark.svg" alt="">
-                  <span>(home_content::BRAND)</span>
-              </a>
-              <p>(home_content::FOOTER_TAGLINE)</p>
-              <nav class="footer-links" aria-label=(home_content::FOOTER_NAV_LABEL)>
-                  for (url, label) in home_content::FOOTER_LINKS {
-                      <a href=(url)>(label)</a>
-                  }
-              </nav>
-          </div>
-      </footer>
   })
 }

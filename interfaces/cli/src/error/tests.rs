@@ -6,6 +6,8 @@ fn internal_prelude_preserves_error_types() {
 
   let _: Option<Error> = None;
   let _: Option<VaultError> = None;
+  let _: Option<super::vault::__internal::prelude::VaultError> = None::<super::vault::Error>;
+  let _: Option<super::vault::prelude::CliVaultError> = None::<super::vault::Error>;
 }
 
 #[test]

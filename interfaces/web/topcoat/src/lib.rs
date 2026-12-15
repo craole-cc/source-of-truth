@@ -68,9 +68,14 @@ pub mod __internal {
     pub use {
       crate::pages::{
         __internal::prelude::*,
-        shared::{
+        layout::{
           layout,
           layout_with_refresh,
+        },
+        shared::{
+          ROUTE_STYLESHEET as SHARED_STYLESHEET_ROUTE,
+          ROUTE_TAILWIND as SHARED_TAILWIND_ROUTE,
+          ROUTE_THEME_SCRIPT as SHARED_THEME_SCRIPT_ROUTE,
         },
       },
       axum::{

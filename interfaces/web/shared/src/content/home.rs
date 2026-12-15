@@ -34,8 +34,34 @@ pub mod home {
   pub const TOPBAR_GITHUB_LABEL: &str = "GitHub";
   pub const TOPBAR_ACCOUNT_LABEL: &str = "Account or sign in";
   pub const FOOTER_NAV_LABEL: &str = "Footer links";
+  pub const FOOTER_BRAND_TAGLINE: &str = "The memory layer for tools and teams.";
+  pub const FOOTER_BRAND_META: &str = "MIT License · Rust-driven";
+  pub const FOOTER_EXPLORE: [(&str, &str); 2] = [("/docs", "Docs"), ("#status", "Honest status")];
+  pub const FOOTER_PROJECT: [(&str, &str); 3] = [
+    ("/docs", "Architecture"),
+    ("/docs", "Connectors"),
+    ("https://opensource.org/licenses/MIT", "License"),
+  ];
+  pub const FOOTER_FORM_NAME: &str = "Name";
+  pub const FOOTER_FORM_EMAIL: &str = "Your email";
+  pub const FOOTER_FORM_MESSAGE: &str = "Message";
+  pub const FOOTER_FORM_SUBMIT: &str = "Send email";
+  pub const FOOTER_FORM_SUBJECT: &str = "Question about connectors, local setup, or self-hosting";
+  pub const FOOTER_CONTACT_NOTE: &str = "Questions about connectors, local setup, or self-hosting?";
+  pub const FOOTER_EMAIL_LINK: &str = "mailto:hello@sourceoftruth.dev";
+  pub const FOOTER_EXPLORE_LABEL: &str = "Explore";
+  pub const FOOTER_PROJECT_LABEL: &str = "Project";
+  pub const FOOTER_CONTACT_LABEL: &str = "Contact";
+  pub const FOOTER_GITHUB_LABEL: &str = "GitHub";
+  pub const FOOTER_DISCUSSIONS_ICON_LABEL: &str = "Discussions";
+  pub const FOOTER_ISSUES_ICON_LABEL: &str = "Report an issue";
+  pub const FOOTER_SOCIAL_LABEL: &str = "Social links";
+  pub const FOOTER_DISCUSSIONS_URL: &str = "https://github.com/craole-cc/source-of-truth/discussions";
+  pub const FOOTER_ISSUES_URL: &str = "https://github.com/craole-cc/source-of-truth/issues";
+  pub const FOOTER_DESKTOP_LEGAL: &str = "© 2026 Source of Truth";
+  pub const FOOTER_MOBILE_LEGAL: &str = "© 2026 Source of Truth · MIT · Rust-driven";
   pub const HERO_TAGLINE: &str = "Say it once.";
-  pub const HERO_COPY: &str = "Every tool and teammate remembers it. Privately, in plain files you own.";
+  pub const HERO_COPY: &str = "The memory layer for tools and teams.";
   pub const HERO_PRIMARY_LINK: &str = "#status";
   pub const HERO_PRIMARY_ACTION: &str = "Try it on your machine";
   pub const HERO_SECONDARY_LINK: &str = "#old-way";

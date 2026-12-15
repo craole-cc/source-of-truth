@@ -14,6 +14,11 @@ struct Export {
   source: proc_macro2::TokenStream,
 }
 
+struct NodeExport {
+  definition: Definition,
+  internal_alias: Option<Ident>,
+}
+
 pub fn expand(config: Config) -> Result<TokenStream2> {
   let root = PathBuf::from(
     var_os("CARGO_MANIFEST_DIR").ok_or_else(|| Error::new(Span2::call_site(), "CARGO_MANIFEST_DIR is unavailable"))?,
@@ -60,21 +65,11 @@ pub fn expand(config: Config) -> Result<TokenStream2> {
   };
   for module in &modules {
     let child = module.name.clone();
-    for definition in node(module, directory, &mut Vec::new(), &mut arms, &mut keys)? {
-      let alias = definition.alias.clone();
-      let definition = definition_for_parent(&definition, &root_options)?;
-      root_exports.push(Export {
-        definition,
-        source: quote! { super::super::#child::prelude::#alias },
-      });
+    for item in node(module, directory, &mut Vec::new(), &mut arms, &mut keys)? {
+      root_exports.push(child_export(item, &child, &root_options)?);
     }
   }
-  let mut errors = None;
-  let definitions: Vec<_> = root_exports.iter().map(|export| export.definition.clone()).collect();
-  check_alias_collisions(&definitions, &mut errors);
-  if let Some(error) = errors {
-    return Err(error);
-  }
+  checked_definitions(&root_exports)?;
   let mut internal = internal(&root_exports);
   let mut public = public(&root_exports);
   module_aliases(
@@ -115,7 +110,7 @@ fn node(
   path: &mut Vec<Ident>,
   arms: &mut Vec<proc_macro2::TokenStream>,
   keys: &mut std::collections::HashSet<String>,
-) -> Result<Vec<Definition>> {
+) -> Result<Vec<NodeExport>> {
   let file = scan::source(module, directory)?;
   let options = Options {
     prefix: Some(module.prefix.clone().unwrap_or_else(|| module.name.unraw().to_string())),
@@ -124,28 +119,41 @@ fn node(
   };
   let mut exports: Vec<_> = scan::items(&file, &options)?
     .into_iter()
-    .map(|definition| {
+    .map(|mut definition| -> Result<Export> {
       let name = &definition.name;
       let source = quote! { super::super::#name };
-      Export { definition, source }
+      if let Some(prefix) = &module.internal_prefix {
+        let internal_options = Options {
+          prefix: Some(prefix.clone()),
+          ..Options::default()
+        };
+        definition.name = definition_for_parent_name(&definition, &internal_options)?;
+      }
+      Ok(Export { definition, source })
     })
-    .collect();
+    .collect::<Result<Vec<_>>>()?;
   path.push(module.name.clone());
   let child_dir = directory.join(module.name.unraw().to_string());
   for child in &module.children {
     let ident = &child.name;
-    for definition in node(child, &child_dir, path, arms, keys)? {
-      let alias = definition.alias.clone();
-      let definition = definition_for_parent(&definition, &options)?;
-      exports.push(Export {
-        definition,
-        source: quote! { super::super::#ident::prelude::#alias },
-      });
+    for item in node(child, &child_dir, path, arms, keys)? {
+      exports.push(child_export(item, ident, &options)?);
     }
   }
+  let definitions = checked_definitions(&exports)?;
+@@
   let mut errors = None;
   let definitions: Vec<Definition> = exports.iter().map(|item| item.definition.clone()).collect();
   check_alias_collisions(&definitions, &mut errors);
+  let internal_definitions: Vec<_> = definitions
+    .iter()
+    .cloned()
+    .map(|mut definition| {
+      definition.alias = definition.name.clone();
+      definition
+    })
+    .collect();
+  check_alias_collisions(&internal_definitions, &mut errors);
   if let Some(error) = errors {
     return Err(error);
   }
@@ -191,7 +199,19 @@ fn node(
     };
   });
   path.pop();
-  Ok(definitions)
+  Ok(
+    definitions
+      .into_iter()
+      .map(|definition| NodeExport {
+        internal_alias: module.internal_prefix.as_ref().map(|_| definition.name.clone()),
+        definition,
+      })
+      .collect(),
+  )
+}
+
+fn definition_for_parent_name(item: &Definition, options: &Options) -> Result<Ident> {
+  Ok(definition(&item.name, item.namespace, item.kind, &item.conditions, options)?.alias)
 }
 
 fn module_aliases(
@@ -260,6 +280,7 @@ mod tests {
       name,
       alias: None,
       prefix: None,
+      internal_prefix: None,
       suffix: None,
       path_prefix: None,
       inherit: None,

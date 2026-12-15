@@ -161,7 +161,7 @@
 
       devShells = let
         core = import ./build/dev-shell.nix {
-          inherit  isLinux lib pkgs tools;
+          inherit isLinux lib pkgs tools;
         };
         rust = pkgs.mkShell {
           inputsFrom = [core tools.rust.shell];

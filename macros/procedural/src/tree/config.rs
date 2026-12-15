@@ -12,6 +12,7 @@ pub(super) struct Module {
   pub name: Ident,
   pub alias: Option<Ident>,
   pub prefix: Option<String>,
+  pub internal_prefix: Option<String>,
   pub suffix: Option<String>,
   pub path_prefix: Option<syn::LitStr>,
   pub inherit: Option<syn::Path>,
@@ -24,6 +25,7 @@ impl Module {
       name,
       alias: None,
       prefix: None,
+      internal_prefix: None,
       suffix: None,
       path_prefix: None,
       inherit: None,
@@ -107,6 +109,7 @@ impl Module {
       None
     };
     let mut prefix = None;
+    let mut internal_prefix = None;
     let mut suffix = None;
     let mut module_prefix = None;
     let mut inherit = None;
@@ -129,12 +132,13 @@ impl Module {
         } else {
           let option = match key.to_string().as_str() {
             "prefix" => &mut prefix,
+            "internal_prefix" => &mut internal_prefix,
             "suffix" => &mut suffix,
             "module_prefix" => &mut module_prefix,
             _ => {
               return Err(Error::new_spanned(
                 key,
-                "expected prefix, suffix, module_prefix, or inherit",
+                "expected prefix, internal_prefix, suffix, module_prefix, or inherit",
               ));
             }
           };
@@ -159,6 +163,7 @@ impl Module {
       name,
       alias,
       prefix: prefix.map(|value| value.value()),
+      internal_prefix: internal_prefix.map(|value| value.value()),
       suffix: suffix.map(|value| value.value()),
       path_prefix: module_prefix,
       inherit,

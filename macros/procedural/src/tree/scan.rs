@@ -12,7 +12,8 @@ pub(super) fn discover(
   let mut modules = Vec::new();
   for item in &file.items {
     let Item::Mod(declaration) = item else { continue };
-    if !matches!(declaration.vis, Visibility::Public(_))
+    if (!matches!(declaration.vis, Visibility::Public(_))
+      && !overrides.iter().any(|module| module.name == declaration.ident))
       || declaration.content.is_some()
       || !has_native_attributes(declaration)
     {
@@ -129,6 +130,14 @@ pub(super) fn items(file: &syn::File, options: &Options) -> Result<Vec<Definitio
       _ => &[],
     };
     for attr in attrs {
+      if attr.path().is_ident("derive") {
+        let derives = attr.parse_args_with(Punctuated::<syn::Path, Token![,]>::parse_terminated)?;
+        if derives.iter().all(|path| {
+          path.is_ident("Debug") || path == &parse_quote!(miette::Diagnostic) || path == &parse_quote!(thiserror::Error)
+        }) {
+          continue;
+        }
+      }
       if ![
         "doc",
         "cfg",
@@ -217,4 +226,24 @@ fn is_install_hook(path: &syn::Path) -> bool {
   matches(&["export_module"])
     || matches(&["sot_macros", "export_module"])
     || matches(&["crate", "__internal", "prelude", "export_module"])
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn scanner_accepts_known_error_derives_and_rejects_unknown_derives() {
+    let accepted: syn::File = parse_quote! {
+      #[derive(Debug, miette::Diagnostic, thiserror::Error)]
+      pub enum Error {}
+    };
+    assert!(items(&accepted, &Options::default()).is_ok());
+
+    let unknown: syn::File = parse_quote! {
+      #[derive(GenerateExtraItems)]
+      pub struct Value;
+    };
+    assert!(matches!(items(&unknown, &Options::default()), Err(Error::Macro(_))));
+  }
 }

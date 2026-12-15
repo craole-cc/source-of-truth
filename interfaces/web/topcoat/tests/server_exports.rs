@@ -44,6 +44,10 @@ async fn public_site_serves_developer_pages_and_pdf() {
     ("/images/sot-mark-on-dark.svg", "image/svg+xml", "<svg"),
     ("/images/sot-lockup-horizontal-on-light.svg", "image/svg+xml", "<svg"),
     ("/images/sot-lockup-horizontal-on-dark.svg", "image/svg+xml", "<svg"),
+    ("/images/sot-lockup-stacked-on-light.svg", "image/svg+xml", "<svg"),
+    ("/images/sot-lockup-stacked-on-dark.svg", "image/svg+xml", "<svg"),
+    ("/images/sot-wordmark-on-light.svg", "image/svg+xml", "<svg"),
+    ("/images/sot-wordmark-on-dark.svg", "image/svg+xml", "<svg"),
   ] {
     let response = web::server::router(None)
       .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
@@ -97,6 +101,10 @@ async fn public_homepage_links_to_public_resources_without_private_search() {
   assert!(html.contains("data-label-light=\"Switch to light theme\""));
   assert!(html.contains("prefers-color-scheme: dark"));
   assert!(html.contains("srcset=\"/images/sot-lockup-horizontal-on-dark.svg\""));
+  assert!(html.contains("srcset=\"/images/sot-wordmark-on-dark.svg\""));
+  assert!(html.contains("srcset=\"/images/sot-lockup-stacked-on-dark.svg\""));
+  assert!(html.contains("The memory layer for tools and teams."));
+  assert!(!html.contains("href=\"/docs/connectors\""));
   assert!(html.contains("id=\"example\""));
   assert!(html.contains("Say it once."));
   assert!(html.contains("Every conversation starts from zero."));
@@ -112,4 +120,92 @@ async fn public_homepage_links_to_public_resources_without_private_search() {
   assert!(html.contains("href=\"/docs\""));
   assert!(html.contains("href=\"/presentation.pdf\""));
   assert!(!html.contains("href=\"/vault\""));
+}
+
+#[tokio::test]
+async fn footer_links_follow_available_routes() {
+  use {
+    axum::{
+      body::{
+        Body,
+        to_bytes,
+      },
+      http::{
+        Request,
+        StatusCode,
+      },
+    },
+    tower::ServiceExt,
+  };
+  let router = web::server::router(Some("https://notes.example.test".into()));
+  let notes = router
+    .clone()
+    .oneshot(Request::builder().uri("/notes").body(Body::empty()).unwrap())
+    .await
+    .unwrap();
+  assert_eq!(notes.status(), StatusCode::OK);
+  let response = router
+    .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
+    .await
+    .unwrap();
+  let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await.unwrap().to_vec()).unwrap();
+  let footer = html
+    .split("<footer class=\"site-footer\"")
+    .nth(1)
+    .unwrap()
+    .split("</footer>")
+    .next()
+    .unwrap();
+  assert!(footer.contains("href=\"/notes\""));
+  assert!(!footer.contains("href=\"/vault\""));
+  assert!(footer.contains("Rust-driven"));
+  assert!(!footer.contains("Rust-powered"));
+  assert!(!footer.contains("class=\"footer-email\""));
+  assert!(footer.contains("id=\"footer-contact-form\""));
+  assert!(footer.contains("data-mailto=\"mailto:hello@sourceoftruth.dev\""));
+  assert!(footer.contains("</ul></div></div><div class=\"footer-contact\">"));
+  assert!(footer.contains(
+    "</form></div><div class=\"footer-social-bar\"><nav class=\"footer-social\" aria-label=\"Social links\""
+  ));
+  for (id, label) in [
+    ("contact-name", "Name"),
+    ("contact-email", "Your email"),
+    ("contact-message", "Message"),
+  ] {
+    assert!(footer.contains(&format!("<label for=\"{id}\">{label}</label>")));
+    assert!(footer.contains(&format!("id=\"{id}\"")));
+  }
+  let contact_links = footer
+    .split("<nav class=\"footer-social\"")
+    .nth(1)
+    .unwrap()
+    .split("</nav>")
+    .next()
+    .unwrap();
+  assert_eq!(contact_links.matches("class=\"footer-social-btn\"").count(), 3);
+  let mut previous = 0;
+  for (href, label) in [
+    ("https://github.com/craole-cc/source-of-truth", "GitHub"),
+    (
+      "https://github.com/craole-cc/source-of-truth/discussions",
+      "Discussions",
+    ),
+    ("https://github.com/craole-cc/source-of-truth/issues", "Report an issue"),
+  ] {
+    let item = contact_links[previous..].find(&format!("href=\"{href}\"")).unwrap() + previous;
+    assert!(contact_links[item..].starts_with(&format!("href=\"{href}\" aria-label=\"{label}\"")));
+    previous = item + 1;
+  }
+  for dead in [
+    "#search",
+    "#memory",
+    "/docs/architecture",
+    "/docs/connectors",
+    "/changelog",
+    "/rss.xml",
+    "#x",
+    "#discord",
+  ] {
+    assert!(!footer.contains(&format!("href=\"{dead}\"")), "{dead}");
+  }
 }

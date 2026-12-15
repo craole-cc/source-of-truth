@@ -2,6 +2,8 @@
 
 use crate::__internal::prelude::*;
 
+export_module!(error::vault);
+
 /// Failures after a vault repository has been created.
 #[derive(Debug, miette::Diagnostic, thiserror::Error)]
 pub enum Error {
@@ -40,17 +42,6 @@ pub enum Error {
     #[related]
     retry: Vec<CliError>,
   },
-}
-
-mod __internal {
-  pub mod prelude {
-    pub use super::super::Error;
-  }
-}
-
-/// Contextual exports for vault errors.
-pub mod prelude {
-  pub use super::__internal::prelude::Error as VaultError;
 }
 
 impl CliError {

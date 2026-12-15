@@ -18,7 +18,7 @@ in {
       ruamel-yaml
       tiktoken
     ]);
-    
+
   ruleTokenizerCache = runCommand "sot-rule-tokenizer-cache" {} ''
     mkdir -p "$out"
     ln -s ${inputs.rule-tokenizer} "$out/${

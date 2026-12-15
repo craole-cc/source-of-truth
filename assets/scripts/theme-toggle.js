@@ -42,7 +42,7 @@
 
 	const syncBrandLogos = (theme) => {
 		document
-			.querySelectorAll('picture source[media*="prefers-color-scheme"]')
+			.querySelectorAll('picture source[data-theme-logo="dark"]')
 			.forEach((source) => {
 				if (theme === "dark") source.setAttribute("media", "all");
 				else if (theme === "light") source.setAttribute("media", "not all");
@@ -68,6 +68,16 @@
 
 	document.addEventListener("DOMContentLoaded", () => {
 		syncDocument();
+		const contactForm = document.querySelector("#footer-contact-form");
+		if (contactForm) {
+			contactForm.addEventListener("submit", (event) => {
+				event.preventDefault();
+				const fields = new FormData(contactForm);
+				const body = `Name: ${fields.get("name")}\nEmail: ${fields.get("email")}\n\n${fields.get("message")}`;
+				const subject = encodeURIComponent(contactForm.dataset.subject);
+				window.location.href = `${contactForm.dataset.mailto}?subject=${subject}&body=${encodeURIComponent(body)}`;
+			});
+		}
 		document.querySelectorAll(".theme-toggle").forEach((button) => {
 			button.addEventListener("click", () => {
 				const next = effectiveTheme() === "dark" ? "light" : "dark";

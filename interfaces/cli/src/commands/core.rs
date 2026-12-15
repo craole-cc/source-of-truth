@@ -47,8 +47,8 @@ pub async fn main() -> Report<()> {
     }
     Command::Seed => {
       let root = controller_workspace_root()?;
-      let path = selected_vault_path(&root, config.as_deref())?;
-      let (added, skipped) = seed_starter_vault(&path)?;
+      let path = controller_selected_vault_path(&root, config.as_deref())?;
+      let (added, skipped) = controller_seed_starter_vault(&path)?;
       println!("Starter entries: {added} added, {skipped} skipped.");
       eprintln!("Vault validation has not run: the available validator requires Python.");
     }
@@ -74,8 +74,8 @@ pub async fn main() -> Report<()> {
         controller_materialize_owner_skill_bundle_with_refresh(&launcher, visibility, &name, &destination, refresh)
           .await?;
       let visibility_label = match visibility {
-        OwnerSkillVisibility::Internal => "internal",
-        OwnerSkillVisibility::Private => "private",
+        ControllerOwnerSkillVisibility::Internal => "internal",
+        ControllerOwnerSkillVisibility::Private => "private",
       };
       println!("Materialized {visibility_label} skill {name} to {}", path.display());
     }
@@ -87,11 +87,11 @@ pub async fn main() -> Report<()> {
     } => {
       setup::setup_missing_vault(config.as_deref(), !headless).await?;
       let mode = if headless {
-        OpenMode::Headless
+        ControllerOpenMode::Headless
       } else if browser {
-        OpenMode::Browser
+        ControllerOpenMode::Browser
       } else {
-        OpenMode::Reuse
+        ControllerOpenMode::Reuse
       };
       if let Some(path) = config.as_deref() {
         open_with_config(path, restart, mode, tailscale).await?;

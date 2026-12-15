@@ -1,13 +1,14 @@
 pub mod __internal {
   pub mod prelude {
+    pub(crate) use sot_macros::export_module;
+    export_module!(crate, internal);
     pub(crate) use crate::setup;
     pub use {
       crate::error::{
         Error,
-        Error as CliError,
         Report,
         Result,
-        VaultError,
+        *,
       },
       dirs::home_dir,
       miette::{
@@ -21,37 +22,7 @@ pub mod __internal {
           run_with_config,
           set_openbot_access,
         },
-        prelude::{
-          ControllerOpenMode as OpenMode,
-          ControllerOwnerSkillVisibility as OwnerSkillVisibility,
-          ControllerVaultAdoptionPreview as VaultAdoptionPreview,
-          ControllerVaultSetupOutcome as VaultSetupOutcome,
-          ControllerVaultSetupRequest as VaultSetupRequest,
-          ControllerVaultSetupSource as VaultSetupSource,
-          ControllerVaultSetupState as VaultSetupState,
-          controller_app_open,
-          controller_app_open_headless,
-          controller_app_open_with_browser,
-          controller_app_restart,
-          controller_app_run,
-          controller_app_stop,
-          controller_materialize_owner_skill_bundle,
-          controller_materialize_owner_skill_bundle_with_refresh,
-          controller_materialize_skill_bundle,
-          controller_materialize_skill_bundle_with_refresh,
-          controller_normalize_vault_setup_path as normalize_vault_setup_path,
-          controller_preview_vault_adoption as preview_vault_adoption,
-          controller_preview_vault_adoption_with_snapshot as preview_vault_adoption_with_snapshot,
-          controller_probe_vault_setup as probe_vault_setup,
-          controller_save_vault_config_with_seed as save_vault_config_with_seed,
-          controller_seed_starter_vault as seed_starter_vault,
-          controller_selected_vault_path as selected_vault_path,
-          controller_setup_vault as setup_vault,
-          controller_validate_vault_config_name as validate_vault_config_name,
-          controller_validate_vault_config_outside as validate_vault_config_outside,
-          controller_vault_seed_default as vault_seed_default,
-          controller_workspace_root,
-        },
+        prelude::*,
       },
       std::{
         env::{
@@ -111,6 +82,13 @@ pub mod __internal {
   }
 }
 
+sot_macros::export_tree! {
+  root = "src/lib.rs",
+  prefix = "",
+  merge = true,
+  overrides { error(prefix = "") { core(prefix = "cli", internal_prefix = ""), vault(prefix = "cli_vault", internal_prefix = "vault") } }
+}
+
 mod commands;
 pub mod error;
 #[cfg(target_os = "linux")]
@@ -118,12 +96,7 @@ mod public_broker;
 mod setup;
 
 pub mod prelude {
-  pub use crate::error::prelude::{
-    CliError,
-    CliReport,
-    CliResult,
-    CliVaultError,
-  };
+  crate::__internal::prelude::export_module!(crate, public);
 }
 
 pub use {
