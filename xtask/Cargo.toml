@@ -17,6 +17,10 @@
   path = "src/bin/public_mirror_content_contract.rs"
 
 [[bin]]
+  name = "check-rust-entry-points"
+  path = "src/bin/check_rust_entry_points.rs"
+
+[[bin]]
   name = "check-error-exports"
   path = "src/bin/check_error_exports.rs"
 
