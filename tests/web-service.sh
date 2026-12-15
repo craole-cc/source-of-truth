@@ -14,6 +14,7 @@ original_path=${PATH}
 mkdir -p "${test_repo}/build" "${test_home}" "${test_bin}"
 cp "${source_root}/build/web-service.sh" "${test_repo}/build/web-service.sh"
 cp "${source_root}/build/web.sh" "${test_repo}/build/web.sh"
+cp "${source_root}/build/toolchain.sh" "${test_repo}/build/toolchain.sh"
 chmod 755 "${test_home}"
 
 cat >"${test_bin}/nix" <<'MOCK_NIX'
@@ -23,6 +24,9 @@ MOCK_NIX
 
 cat >"${test_bin}/cargo" <<'MOCK_CARGO'
 #!/bin/sh
+case " $* " in
+  *' --bin toolchain '*) printf '%s\n' "${PRJ_ROOT}/library"; exit 0 ;;
+esac
 printf '%s\n' "$*" >"${TEST_CARGO_ARGS}"
 MOCK_CARGO
 
@@ -109,7 +113,7 @@ else
 fi
 rg -q '^PartOf=graphical-session.target$' "${unit_file}"
 rg -q '^WantedBy=graphical-session.target$' "${unit_file}"
-rg -q '^ExecStart="[^"]*/nix" "develop" "--no-write-lock-file" "[^"]*checkout %%h with spaces" "--command" "[^"]*/build/web\.sh" "--headless"$' "${unit_file}"
+rg -q '^ExecStart="[^"]*/nix" "develop" "--no-write-lock-file" "[^"]*checkout %%h with spaces" "--command" "[^"]*/build/web\.sh" --headless$' "${unit_file}"
 rg -Fq 'checkout %%h with spaces' "${unit_file}"
 if rg -qi '"--open"|browser|""$' "${unit_file}"; then
   printf '%s\n' 'the service unit must not open a browser or append an empty argument' >&2
