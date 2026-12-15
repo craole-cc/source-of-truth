@@ -17,6 +17,18 @@
   path = "src/bin/public_mirror_content_contract.rs"
 
 [[bin]]
+  name = "check-skill-companion-bodies"
+  path = "src/bin/check_skill_companion_bodies.rs"
+
+[[bin]]
+  name = "validate-skill-bundles"
+  path = "src/bin/validate_skill_bundles.rs"
+
+[[bin]]
+  name = "check-rules-budget"
+  path = "src/bin/check_rules_budget.rs"
+
+[[bin]]
   name = "check-rust-api"
   path = "src/bin/check_rust_api.rs"
 
@@ -37,8 +49,12 @@
   clap = { version = "4", features = ["derive"] }
   miette.workspace = true
   regex = { workspace = true }
+  rustc-hash = "2"
+  rustix = { version = "1", features = ["fs"] }
   saphyr-parser.workspace = true
   serde_json = { workspace = true }
+  sha2 = "0.11"
+  tiktoken-rs = "=0.12.1"
   thiserror.workspace = true
 
 [lints]

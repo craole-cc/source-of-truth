@@ -49,7 +49,7 @@ Known starting points:
 - `build/check.sh` runs Cargo, the Python rustdoc driver, Nix formatting, vault validation and the rule-budget check.
   `build/test.sh` discovers shell suites. Both need Rust-owned entry points and implementations; a Rust wrapper around
   the old scripts is only a temporary transition and does not satisfy the target.
-- The `check-rust-api` and related xtask binaries, together with `build/check-rules-budget.py`, implement rule enforcement.
+- The `check-rust-api`, `check-rules-budget`, and related xtask binaries implement rule enforcement.
   The published Rust rules currently name some Python checkers; coordinate a published-rule update with the owner
   when replacements are ready. Do not quietly remove an authoritative check or claim an unapproved rule change.
 - `build/validate-vault.sh`, `build/validate-skill-bundles.py` and `build/check-skill-companion-bodies.py` enforce

@@ -60,7 +60,7 @@ runtime, so replacing them touches product code, not just developer tooling.
 | File | Role | Status |
 |---|---|---|
 | `check-error-exports.py` | rustdoc JSON checker for the crate error-module shape | Removed; Rust binary `check-error-exports` |
-| `check-rules-budget.py` | token/byte budget for always-on rules | Port to `cargo xtask` |
+| `check-rules-budget.py` | token/byte budget for always-on rules | Removed; Rust binary `check-rules-budget` |
 | `check-rust-api.py` | public API shape checker | Removed; Rust binary `check-rust-api` |
 | `check-rust-entry-points.py` | entry-point shape checker | Removed; Rust binary `check-rust-entry-points` |
 | `check-rust-public-prelude.py` | public prelude checker | Removed; Rust binary `check-rust-public-prelude` |
@@ -73,7 +73,7 @@ runtime, so replacing them touches product code, not just developer tooling.
 | `public-session-supervisor.py` | public session supervisor at runtime | Trace callers first |
 | `select-rules.py` | rule selection used by the broker | Port to the shared selector library (decision pending) |
 | `select-skills.py` | skill selection used by the broker | Port to the shared selector library (decision pending) |
-| `validate-skill-bundles.py` | skill bundle path validation | Port to `cargo xtask` or the controller |
+| `validate-skill-bundles.py` | skill bundle path validation | Retained for selector and public-generation runtime callers until their migration |
 | `verify-public-archive.py` | public archive verification | Port; must preserve the archive ancestry and mount-boundary checks |
 
 The existing `build/*.sh` runners (for example `build/check.sh`, `build/test.sh`,
@@ -216,6 +216,26 @@ These integrations currently affect normal functionality. The target is a Python
 replacement with equivalent user-facing behaviour; optional integrations may require their own explicitly
 installed dependencies, but the base app must run without them. Do not claim parity from a mock. This is a
 target, not a claim that the current app already meets it.
+
+## Bundle validator port: state and handoff
+
+`build/validate-skill-bundles.py` is still the only runtime validator; no caller is switched.
+
+- **In the build and green:** `xtask/src/bin/validate_skill_bundles.rs` (still exits 2 by design) with
+  `error.rs` (typed errors) and `frontmatter.rs` (restricted frontmatter dialect, CR/LF/CRLF, byte limits).
+  `cargo test -p sot-xtask --bin validate-skill-bundles --locked` passes 5 tests.
+- **Unregistered work in progress (not compiled, tests failing):** `json.rs`, `url.rs`, `patterns.rs`, `path.rs`
+  in the same directory cover metadata validation with duplicate-key rejection, URL and RFC 3339 checks,
+  full-match regexes, and percent-decoded path safety. Known faults to fix before registering them:
+  the pattern table wrongly expects `skill-name-x` to be invalid (it is a valid skill ID), the JSON parser
+  rejects a valid document, and an RFC 3339 stamp with a fractional second plus offset fails.
+- **Still to do:** descriptor-relative walk behind a filesystem trait (`rustix` openat with `O_NONBLOCK`),
+  scan orchestration, CLI modes and golden output, then the caller cutover. The build checklist is
+  Reviewer's spec for `validate-skill-bundles.py` (case IDs A-G).
+- **Decisions taken so far:** hand-rolled URL and calendar checks instead of the `url` crate (Python's
+  acceptance set differs); duplicate JSON keys rejected at every depth; `NaN`/`Infinity` and big integers
+  kept because Python's `json` accepts them; Unix-only descriptor policy; legacy mode keeps exit 0 on
+  failure for now, documented with a comment.
 
 ## Related documents
 
