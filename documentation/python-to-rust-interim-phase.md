@@ -8,11 +8,12 @@ contributors know what to do when they meet the remaining Python while the migra
 treating the old scripts as supported tools.
 
 The target state is not yet reached. `tests/` and `build/` still contain Python files that were written before
-the Rust-first ethos was adopted in `AGENTS.md`. Those files are legacy to be ported, not active project code.
+the Rust-first ethos was adopted in `AGENTS.md`. Those files are legacy to be ported; some remain active runtime
+dependencies until their callers are migrated.
 
 ## The ethos
 
-- This is a Rust project. New automation is Rust-driven: use the `xtask` crate (`cargo xtask <command>`),
+- This is a Rust project. New automation is Rust-driven: use the `xtask` crate,
   `build.rs`, a `[[bin]]` or example target, or tests. The `xtask` crate and any other tooling crate follow the
   same Rust rules as the rest of the workspace.
 - Existing POSIX `build/*.sh` runners stay as thin launchers; do not add logic to them. Logic belongs in Rust.
@@ -75,9 +76,9 @@ runtime, so replacing them touches product code, not just developer tooling.
 | `validate-skill-bundles.py` | skill bundle path validation | Port to `cargo xtask` or the controller |
 | `verify-public-archive.py` | public archive verification | Port; must preserve the archive ancestry and mount-boundary checks |
 
-The corresponding `build/*.sh` runners (for example `build/check.sh`, `build/test.sh`,
-`build/validate-vault.sh`, `build/vault-commit.sh`) are thin launchers. Their Python or shell bodies are
-legacy; the launchers themselves stay, and the logic moves to Rust behind them.
+The existing `build/*.sh` runners (for example `build/check.sh`, `build/test.sh`,
+`build/validate-vault.sh`, `build/vault-commit.sh`) still contain legacy logic. The intended end state is
+thin launchers with that logic moved into Rust. Do not add new logic to the shell runners.
 
 `build/check.sh` currently runs Cargo, the Python rustdoc driver, Nix formatting, vault validation, and the
 rule-budget check. `build/test.sh` discovers the shell suites. Both need Rust-owned entry points and
@@ -109,6 +110,60 @@ In brief:
 4. Report failed, skipped, and unavailable checks. Do not weaken a security property to make a platform
    build pass.
 
+The linked handoff is historical: its branch, checkpoint, and push instructions may be stale. Current user
+instructions and `AGENTS.md` take precedence. In particular, do not push unless the current user authorizes it.
+
+## Baseline and parity evidence
+
+At commit `761d685`, the user reported a `.test` run in the pinned Nix environment in which every suite passed
+except `tests/public-mirror-content-contract.sh`. Its sample-vault assertion expected 27 files and observed 29;
+the other 17 tests in that suite passed. This is user-reported evidence, not a run performed under this plan.
+The run took about 105 seconds. Earlier archive failures under `/tmp` stopped when the user selected `/var/tmp`;
+the current shell test runner defaults its test `TMPDIR` to `/var/tmp`, accepts `SOT_TEST_TMPDIR`, announces each
+suite, and exits on interruption. These are current Linux behavior, not a cross-platform guarantee.
+
+Do not run the legacy Python to create a new comparison baseline. Instead, read its source and tests as published
+specifications; inventory their inputs, outputs, limits, failure cases and callers. Translate each existing
+synthetic case into a Rust test with explicit expected results, including rejection and boundary cases. Use
+existing recorded results, such as the user-reported run above, as historical evidence only. Record case-by-case
+coverage and any ambiguity or behavior that cannot be independently established. A passing Rust suite does not
+prove full parity with unexecuted Python or a real Basic Memory integration. Leave the legacy implementation and
+its callers in place until equivalent evidence and the required caller updates exist; report the remaining gap.
+
+## First implementation slice: public mirror content contract
+
+Start with this bounded slice, not the whole Python migration:
+
+1. Inspect the current worktree and `AGENTS.md`, load the applicable Rust rules, and preserve unrelated changes.
+   Read `documentation/public-mirror-content-contract.md`, `build/public-mirror-content-contract.py`,
+   `tests/public-mirror-content-contract.py`, and `tests/public-mirror-content-contract.sh` without executing
+   them. Search for all callers and package dependencies. In particular, `build/verify-public-archive.py`
+   imports the contract at runtime; replacing only the test does not migrate that runtime.
+2. Record a compact inventory for these files: purpose, callers, inputs, outputs, limits, failure behavior,
+   platform assumptions, security properties, proposed replacement, tests, and disposition. Update it as
+   discoveries are made. Use synthetic data and the checked-in sample vault only.
+3. Implement a Rust contract and tests using an appropriate existing workspace target. Keep the scope focused;
+   do not introduce a library crate solely to avoid using an existing suitable target. Preserve typed YAML
+   behavior, duplicate-key and unsupported-form rejection, byte/node/depth limits, body and separator rules,
+   permalink grammar and collision checks, templates, and project binding. Treat the existing tests and
+   contract document as the detailed checklist; preserve all meaningful success and failure cases, not just
+   the sample-vault assertion. Review parser behavior explicitly rather than assuming a new YAML library matches.
+4. Replace the fixed file-count assertion with a meaningful sample-vault invariant: enumerate and audit every
+   applicable entry and verify expected classifications and errors. Do not assume that a larger count alone
+   establishes compatibility, and do not update 27 to 29 as the only fix.
+5. Run focused Rust tests, the affected build, the pinned formatter and Clippy; report commands and outcomes.
+   Review coverage against every old case and document any unverified parity. Run the new Rust path without
+   Python and do not run `.test` or a shell suite that invokes project Python. Follow all new-library checks
+   from `AGENTS.md` if a library crate is actually introduced.
+6. Define the test and runtime cutover separately. The test runner may point to a Rust suite only after the
+   corresponding coverage is demonstrated. The verifier still imports the Python implementation, so retain
+   that file and explicitly report that public archive runtime migration is unfinished until its caller is
+   ported and verified. Do not wrap the legacy Python in Rust or claim the full `.test` suite passes.
+
+Commit only your own changes in a reviewable migration step. Do not push. If a required behavior cannot be
+established from the specification and recorded evidence, preserve the old path and report the specific gap;
+do not weaken validation or invent an owner decision.
+
 ## The selector library decision
 
 `build/select-rules.py` and `build/select-skills.py` (and their `tests/` counterparts) are the largest
@@ -136,6 +191,10 @@ For a new Rust library crate, generate rustdoc JSON with private items using the
 `cargo xtask check-rust-entry-points` against it. Those commands are the intended Rust replacements for the
 Python checkers in `build/`; until they exist, the checks are reported as unable to run, not run through
 Python.
+
+The named `cargo xtask` checker commands are planned interfaces, not currently available commands. The
+workspace currently has an `xtask` package with individual binaries, but no `cargo xtask` alias or dispatcher
+for those checkers. Bootstrap each checker before relying on it and report unavailable checks accurately.
 
 ## Third-party Python (not ours to port)
 
