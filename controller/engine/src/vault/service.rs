@@ -1546,7 +1546,7 @@ for line in sys.stdin:
     fs::create_dir_all(root.join("build")).expect("create synthetic project");
     fs::create_dir_all(root.join("custom-vault")).expect("create synthetic vault");
     let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-      .join("..")
+      .join("../..")
       .canonicalize()
       .expect("resolve test repository");
     for relative in [
@@ -1815,8 +1815,7 @@ for line in sys.stdin:
     let visibility = visibility.to_owned();
     let name = name.to_owned();
     let script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-      .parent()
-      .expect("engine package is inside the repository")
+      .join("../..")
       .join("tests/phase5-pi-native-skill-refresh.py");
     let pi = env::var_os("SOT_PHASE5_PI").expect("raw Pi executable env");
     let model = env::var_os("SOT_PHASE5_MODEL");

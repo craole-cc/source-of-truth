@@ -605,7 +605,7 @@ mod tests {
     for executable in [&unshare, &helper] {
       set_permissions(executable, Permissions::from_mode(0o700)).expect("make fixture executable");
     }
-    let supervisor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../build/public-session-supervisor.py");
+    let supervisor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/public-session-supervisor.py");
     let (child_sender, child_receiver) = sync_channel(1);
     let (release_sender, release_receiver) = sync_channel::<()>(1);
     let spawning_thread = thread::spawn(move || {

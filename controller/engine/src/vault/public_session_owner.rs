@@ -782,7 +782,7 @@ mod tests {
     ));
     create_dir(&base).expect("exclusively create fixture directory");
     let python = find_python();
-    let supervisor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../build/public-session-supervisor.py");
+    let supervisor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/public-session-supervisor.py");
     let helper = base.join("helper.py");
     let unshare = base.join("unshare.py");
     let config = base.join("config.json");

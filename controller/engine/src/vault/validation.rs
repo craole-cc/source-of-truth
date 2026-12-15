@@ -34,7 +34,7 @@ mod tests {
 
   #[tokio::test]
   async fn validates_an_isolated_vault_and_reports_invalid_entries() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("workspace root");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let vault = temp_dir().join(format!(
       "sot-validation-{}-{}",
       id(),
@@ -45,14 +45,14 @@ mod tests {
     ));
     fs::create_dir_all(vault.join("public/memory")).expect("create synthetic vault");
     assert_eq!(
-      validate(root, &vault).await.expect("valid vault"),
+      validate(&root, &vault).await.expect("valid vault"),
       "vault: 0 entries valid"
     );
     fs::write(vault.join("public/memory/invalid.md"), "invalid").expect("create invalid entry");
-    let error = validate(root, &vault).await.expect_err("invalid vault");
+    let error = validate(&root, &vault).await.expect_err("invalid vault");
     assert_eq!(
       error.code().map(|code| code.to_string()).as_deref(),
-      Some("engine::vault_validation_failed")
+      Some("sot_engine::vault_validation_failed")
     );
     assert!(error.to_string().contains("violation"));
     fs::remove_dir_all(vault).expect("remove synthetic vault");

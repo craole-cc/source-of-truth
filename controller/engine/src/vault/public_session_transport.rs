@@ -326,7 +326,7 @@ mod tests {
     }
     let transport = PublicTransport::start(
       SupervisorInputs {
-        supervisor: Path::new(env!("CARGO_MANIFEST_DIR")).join("../build/public-session-supervisor.py"),
+        supervisor: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/public-session-supervisor.py"),
         unshare,
         runtime_python: python,
         helper,
