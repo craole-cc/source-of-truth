@@ -22,7 +22,7 @@ Use a Kaggle GPU notebook as a free, high-power coding worker for Source of Trut
 1. **Start** the notebook session (GPU on).
 2. Set the task brief in the config cell (goal, scope, acceptance).
 3. Run cells in order: GPU check -> clone/pull -> load rules/context -> load model -> generate changes -> review diff.
-4. Copy the patch/result back (or let the worker push a branch `kaggle/<task>`). 
+4. Copy the patch/result back (or let the worker push a branch `kaggle/<task>`).
 5. **Local gate (orchestrator):** apply/verify, then run:
    ```sh
    nix develop -c ./build/check.sh
