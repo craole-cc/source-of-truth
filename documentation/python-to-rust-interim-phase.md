@@ -164,6 +164,20 @@ Commit only your own changes in a reviewable migration step. Do not push. If a r
 established from the specification and recorded evidence, preserve the old path and report the specific gap;
 do not weaken validation or invent an owner decision.
 
+### Inventory and disposition for this slice
+
+| File | Callers, inputs, outputs | Replacement and disposition |
+|---|---|---|
+| `build/public-mirror-content-contract.py` | Imported at runtime by `build/verify-public-archive.py`; strict YAML/event limits, typed values, body and separator rules, permalink grammar and collisions | Retained unchanged for the runtime. The Rust binary reimplements the contract for tests; runtime cutover waits for the verifier port, and parity with the unexecuted Python is not independently established |
+| `tests/public-mirror-content-contract.py` | Synthetic success/failure cases plus the fixed sample-vault count | Specification only, not executed. Its cases are ported to Rust unit tests, and the fixed count is replaced by an enumerated invariant: every entry is parsed and classified, only the six placeholder templates under `_templates/` fail plain parsing, and no path is unsupported |
+| `tests/public-mirror-content-contract.sh` | Shell suite entry point | Repointed to `cargo test` for the Rust binary and its CLI integration tests |
+
+Parser note: the Rust port reads frontmatter through the `saphyr-parser` event stream. Plain date and timestamp
+scalars resolve to typed values, while quoted dates remain strings. Anchors, aliases, tags, explicit documents,
+merge keys, duplicate and non-string keys, comments, and the byte, node, and depth limits all fail closed. A
+column-zero `...` line is rejected before parsing because the event stream cannot distinguish an explicit document
+end from an implicit one; block-scalar content is indented, so it is unaffected. No Python was run for this slice.
+
 ## The selector library decision
 
 `build/select-rules.py` and `build/select-skills.py` (and their `tests/` counterparts) are the largest

@@ -3,7 +3,11 @@
 Status: enforced by `build/verify-public-archive.py --prepared-shape`. Run the public-only helper inside the declared
 Nix environment so its `python3` has the pinned `ruamel.yaml` parser: `nix develop -c sh build/agent-mirror.sh
 --public-only ...`. The helper checks the parser dependency before starting Basic Memory and fails closed if it is
-missing. Run the synthetic suite with `nix develop -c sh tests/public-mirror-content-contract.sh`.
+missing. Run the synthetic suite with `nix develop -c sh tests/public-mirror-content-contract.sh`; it now runs the
+Rust contract tests for the `sot-xtask` binary `public-mirror-content-contract`: unit tests for the frontmatter
+parser, typed-value resolution, comparison, and document handling, plus a CLI audit of the sample vault. The
+archive runtime is unchanged. The verifier and its callers still use the Python implementation until that caller is
+ported and verified separately; the Rust suite replaces the synthetic tests only and does not establish runtime parity.
 
 The contract compares Markdown while the verifier opens each file relative to its pinned directory descriptor, rejects
 symlinks and hard links, checks the file identity and timestamps before and after reading, enforces a 16 MiB parser
