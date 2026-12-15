@@ -5,6 +5,9 @@ const MAX_MANIFEST_BYTES: usize = 32 * 1024 * 1024;
 const MAX_MANIFEST_ENTRIES: usize = 100_000;
 const MAX_PATH_BYTES: usize = 32 * 1024;
 const MAX_DEPTH: usize = 128;
+// The valid manifest is only four containers deep. This cap also bounds the
+// parser's recursion before it allocates a JSON tree.
+const MAX_JSON_DEPTH: usize = 128;
 
 // Deserialize recursively instead of allowing serde_json's map to overwrite a duplicate.
 struct UniqueValue(Value);
@@ -153,6 +156,82 @@ const fn invalid(reason: &'static str) -> Error {
   Error::ManifestInvalid { reason }
 }
 
+fn unicode_escape(data: &[u8], index: usize) -> Option<u16> {
+  if data.get(index..index + 2)? != b"\\u" {
+    return None;
+  }
+  let mut value = 0u16;
+  for byte in data.get(index + 2..index + 6)? {
+    value = value * 16 + u16::try_from((*byte as char).to_digit(16)?).ok()?;
+  }
+  Some(value)
+}
+
+// Run after the existing structural preflight so its limits retain priority.
+// JSON syntax errors that are not covered here remain serde_json's responsibility.
+fn check_json_values(data: &[u8]) -> Result<()> {
+  let mut index = 0;
+  let mut depth = 0usize;
+  let mut in_string = false;
+  while index < data.len() {
+    let byte = data[index];
+    if in_string {
+      if byte == b'"' {
+        in_string = false;
+      } else if byte == b'\\' {
+        if let Some(code) = unicode_escape(data, index) {
+          if (0xd800..=0xdbff).contains(&code) {
+            if !unicode_escape(data, index + 6).is_some_and(|next| (0xdc00..=0xdfff).contains(&next)) {
+              return Err(invalid("unpaired surrogate"));
+            }
+            index += 12;
+            continue;
+          }
+          if (0xdc00..=0xdfff).contains(&code) {
+            return Err(invalid("unpaired surrogate"));
+          }
+          index += 6;
+          continue;
+        }
+        // Skip an escaped quote or backslash; malformed escapes are parsed later.
+        index += 1;
+      }
+    } else if byte == b'"' {
+      in_string = true;
+    } else if byte == b'[' || byte == b'{' {
+      depth += 1;
+      if depth > MAX_JSON_DEPTH {
+        return Err(Error::ManifestLimit { kind: "JSON depth" });
+      }
+    } else if byte == b']' || byte == b'}' {
+      depth = depth.saturating_sub(1);
+    } else if byte.is_ascii_digit() || (byte == b'-' && data.get(index + 1).is_some_and(u8::is_ascii_digit)) {
+      let start = index;
+      if byte == b'-' {
+        index += 1;
+      }
+      while data.get(index).is_some_and(u8::is_ascii_digit) {
+        index += 1;
+      }
+      if data.get(index).is_some_and(|next| matches!(next, b'.' | b'e' | b'E')) {
+        return Err(invalid("floating-point number"));
+      }
+      let number = from_utf8(&data[start..index]).expect("number contains only ASCII");
+      let in_range = if number.starts_with('-') {
+        number != "-0" && number.parse::<i64>().is_ok()
+      } else {
+        number.parse::<u64>().is_ok()
+      };
+      if !in_range {
+        return Err(invalid("integer range"));
+      }
+      continue;
+    }
+    index += 1;
+  }
+  Ok(())
+}
+
 #[allow(dead_code)]
 pub(super) fn parse_manifest(data: &[u8], max_bytes: usize, max_entries: usize) -> Result<Value> {
   if data.len() > max_bytes.min(MAX_MANIFEST_BYTES) {
@@ -183,6 +262,7 @@ pub(super) fn parse_manifest(data: &[u8], max_bytes: usize, max_entries: usize) 
   if data.windows(13).filter(|window| *window == b"\"path_base64\"").count() > limit {
     return Err(Error::ManifestLimit { kind: "entries" });
   }
+  check_json_values(data)?;
   let UniqueValue(document) = serde_json::from_slice(data).map_err(|source| Error::ManifestJson { source })?;
   if !shape(&document, &["payload", "sha256"]) {
     return Err(invalid("envelope shape"));
@@ -392,6 +472,80 @@ mod tests {
     assert!(matches!(
       manifest_document(&payload(), 1),
       Err(Error::ManifestLimit { kind: "bytes" })
+    ));
+  }
+
+  #[test]
+  fn valid_strings_and_integer_boundaries() {
+    let mut p = payload();
+    p["schema"] = json!("é😀 digits 123 and [ { ] } \\\" quote and \\\\ slash");
+    let bytes = manifest_document(&p, MAX_MANIFEST_BYTES).unwrap();
+    assert!(bytes.windows(12).any(|part| part == br"\ud83d\ude00"));
+    assert!(parse_manifest(&bytes, MAX_MANIFEST_BYTES, 100).is_ok());
+    for number in ["0", "18446744073709551615", "-9223372036854775808"] {
+      assert!(check_json_values(number.as_bytes()).is_ok());
+    }
+    assert!(check_json_values(br#""escaped \\\" [ 1.0 \\\\ end""#).is_ok());
+  }
+
+  #[test]
+  fn rejects_lossy_numbers_before_json_parsing() {
+    for number in ["1.0", "1e2", "1E+2", "-0.0", "1e20", "1e-100"] {
+      assert!(matches!(
+        parse_manifest(number.as_bytes(), 1000, 100),
+        Err(Error::ManifestInvalid {
+          reason: "floating-point number"
+        })
+      ));
+    }
+    for number in ["18446744073709551616", "-9223372036854775809", "-0"] {
+      assert!(matches!(
+        parse_manifest(number.as_bytes(), 1000, 100),
+        Err(Error::ManifestInvalid {
+          reason: "integer range"
+        })
+      ));
+    }
+    for constant in ["Infinity", "NaN", "-Infinity"] {
+      assert!(matches!(
+        parse_manifest(constant.as_bytes(), 1000, 100),
+        Err(Error::ManifestJson { .. })
+      ));
+    }
+  }
+
+  #[test]
+  fn rejects_unpaired_surrogates() {
+    for input in [
+      br#""\ud800""#.as_slice(),
+      br#""\udc00""#,
+      br#""\udc00\ud800""#,
+      br#""\ud800\u0041""#,
+      br#""\ud800"#,
+      br#""\ud800\n""#,
+    ] {
+      assert!(matches!(
+        parse_manifest(input, 1000, 100),
+        Err(Error::ManifestInvalid {
+          reason: "unpaired surrogate"
+        })
+      ));
+    }
+    assert!(check_json_values(br#""\ud83d\ude00""#).is_ok());
+    assert!(check_json_values(br#""\\ud800""#).is_ok());
+  }
+
+  #[test]
+  fn bounded_json_nesting() {
+    let at_limit = format!("{}0{}", "[".repeat(MAX_JSON_DEPTH), "]".repeat(MAX_JSON_DEPTH));
+    assert!(!matches!(
+      parse_manifest(at_limit.as_bytes(), 10000, 100),
+      Err(Error::ManifestLimit { kind: "JSON depth" })
+    ));
+    let too_deep = format!("{}0{}", "[".repeat(MAX_JSON_DEPTH + 1), "]".repeat(MAX_JSON_DEPTH + 1));
+    assert!(matches!(
+      parse_manifest(too_deep.as_bytes(), 10000, 100),
+      Err(Error::ManifestLimit { kind: "JSON depth" })
     ));
   }
 }
