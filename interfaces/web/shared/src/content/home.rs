@@ -35,7 +35,7 @@ pub mod home {
   pub const TOPBAR_ACCOUNT_LABEL: &str = "Account or sign in";
   pub const FOOTER_NAV_LABEL: &str = "Footer links";
   pub const FOOTER_BRAND_TAGLINE: &str = "The memory layer for tools and teams.";
-  pub const FOOTER_BRAND_META: &str = "MIT License · Rust-driven";
+  pub const FOOTER_BRAND_META: &str = "MIT License · Written in Rust";
   pub const FOOTER_EXPLORE: [(&str, &str); 2] = [("/docs", "Docs"), ("#status", "Honest status")];
   pub const FOOTER_PROJECT: [(&str, &str); 3] = [
     ("/docs", "Architecture"),
