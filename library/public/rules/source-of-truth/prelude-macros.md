@@ -3,20 +3,24 @@ id: rule-rust-prelude-macros
 type: rule
 title: Rust prelude macros
 created: 2026-12-01
-modified: 2026-12-07
+modified: 2026-12-15
 author: manual
 source_tool: codex
 visibility: public
 lifecycle: active
 tags: [rust, rules]
-scope: {projects: [source-of-truth], languages: [rust], paths: ["macros/**/*.rs"]}
+scope: {projects: [source-of-truth], languages: [rust]}
 summary: Use SOT macro support for the export tree.
 always: false
-version: 2
+version: 3
 ---
 
 These project-specific instructions apply to the Source of Truth repository. Use the trusted project slug when
 selecting this rule; do not infer project identity from a path match.
+
+Apply this rule when creating or changing workspace Rust module and prelude hierarchies, including crates outside
+`macros/`. Preserve existing public paths when introducing or changing the generated export tree. The macro machinery
+does not replace the import and prelude rules; it implements the applicable export hierarchy.
 
 Use `#[sot_macros::prelude(...)]` for one inline module. Use `sot_macros::export_tree!` for a hierarchy of native
 modules. Both forms leave ordinary Rust items visible to rustfmt.
@@ -58,3 +62,8 @@ and prelude paths without generating new names for them in the parent.
 
 Keep the crate root's public re-exports available when moving implementation into modules. Follow the workspace's
 `.rustfmt.toml` for formatting.
+
+For working examples, see `macros/declarative/tests/native_hierarchy/` for a native export tree and its API paths,
+`interfaces/web/topcoat/src/lib.rs` for `merge = true`, and `interfaces/web/shared/src/content/app.rs` for the inline
+attribute form. Examples illustrate macro use; review them against the current rules rather than assuming every
+existing import or implementation detail conforms.

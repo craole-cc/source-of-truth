@@ -93,10 +93,10 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     )),
   ),
   (
-    "public/rules/rust/prelude-macros.md",
+    "public/rules/source-of-truth/prelude-macros.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../library/public/rules/rust/prelude-macros.md"
+      "/../library/public/rules/source-of-truth/prelude-macros.md"
     )),
   ),
   (

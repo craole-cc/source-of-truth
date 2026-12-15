@@ -12,8 +12,8 @@ constraints for their scopes; use them alongside the user's instructions and the
    returned `snapshot_commit` as `expected_snapshot_commit`. If the read reports that the snapshot changed, select
    again. Selection fails rather than returning a partial list when more than 50 rules match.
 3. For Rust, read `public/rules/rust/core.md` first. Use its rule IDs and each entry's `summary` and `scope` to choose
-   the full rules relevant to the work. The SOT macro rule applies only to this project and relevant macro work; a path
-   match alone does not establish project identity.
+   the full rules relevant to the work. The SOT macro rule applies to this project's Rust export hierarchies, including
+   consuming crates outside `macros/`; a path match alone does not establish project identity.
 4. If the broker is unavailable or its index does not contain a needed rule, read the corresponding files under
    `library/public/rules/` in this checkout. The checkout is the sample vault for a fresh clone. Do not change the
    selected vault, connection settings, or index to work around a missing rule without the owner's direction.

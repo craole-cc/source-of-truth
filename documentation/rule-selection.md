@@ -36,7 +36,7 @@ For each returned path, load the original Markdown source with `bm_read`:
 
 ```json
 {
-  "identifier": "public/rules/rust/prelude-macros.md",
+  "identifier": "public/rules/source-of-truth/prelude-macros.md",
   "exact_source": true,
   "expected_snapshot_commit": "<snapshot_commit from sot_rules_select>"
 }
