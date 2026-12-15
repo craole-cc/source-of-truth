@@ -100,6 +100,34 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     )),
   ),
   (
+    "public/rules/source-of-truth/diagnostics.md",
+    include_str!(concat!(
+      env!("CARGO_MANIFEST_DIR"),
+      "/../library/public/rules/source-of-truth/diagnostics.md"
+    )),
+  ),
+  (
+    "public/rules/source-of-truth/scripting.md",
+    include_str!(concat!(
+      env!("CARGO_MANIFEST_DIR"),
+      "/../library/public/rules/source-of-truth/scripting.md"
+    )),
+  ),
+  (
+    "public/rules/source-of-truth/verification.md",
+    include_str!(concat!(
+      env!("CARGO_MANIFEST_DIR"),
+      "/../library/public/rules/source-of-truth/verification.md"
+    )),
+  ),
+  (
+    "public/rules/source-of-truth/version-control.md",
+    include_str!(concat!(
+      env!("CARGO_MANIFEST_DIR"),
+      "/../library/public/rules/source-of-truth/version-control.md"
+    )),
+  ),
+  (
     "public/rules/rust/preludes.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),

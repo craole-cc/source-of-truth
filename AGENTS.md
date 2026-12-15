@@ -11,6 +11,8 @@ constraints for their scopes; use them alongside the user's instructions and the
    paths from one archived vault snapshot. For each selected rule, call `bm_read` with `exact_source: true` and the
    returned `snapshot_commit` as `expected_snapshot_commit`. If the read reports that the snapshot changed, select
    again. Selection fails rather than returning a partial list when more than 50 rules match.
+   In this repository, select project `source-of-truth`; project-specific rules are in
+   `library/public/rules/source-of-truth/`.
 3. For Rust, read `public/rules/rust/core.md` first. Use its rule IDs and each entry's `summary` and `scope` to choose
    the full rules relevant to the work. The SOT macro rule applies to this project's Rust export hierarchies, including
    consuming crates outside `macros/`; a path match alone does not establish project identity.
