@@ -3,7 +3,7 @@
 ## Status (2026-12-15)
 
 - Local SOT on branch `docs/kaggle-pr2-plan`, cut from `origin/main` at `2a0b971` (clean, after the Kaggle docs merge and
-  the structural refactor: `library/` -> `content/`, `selectors/` -> `controller/engine/selectors/`).
+  the structural refactor: `library/` -> `content/`, `selectors/` -> `controller/selectors/`).
 - Kaggle kernel: `https://www.kaggle.com/code/craole/source-of-truth` (`kernel-metadata.json` aligned to this id).
 - PR 2 scope is expanded beyond Python: **all project-owned non-Rust scripting (Python + POSIX shell) -> Rust**.
 
@@ -13,7 +13,7 @@
   00:00 UTC), 12 hr max session. No real pause: stop the session to save quota. Non-model tasks set
   `USE_GPU_MODEL = False` in the notebook so the model cells are skipped entirely.
 - **Selector architecture (Decision A):** one shared Rust selector library for rules + skills, used by controller and
-  xtask. No duplicated selector logic (no drift). The library is `controller/engine/selectors/` (`sot-selectors`); the xtask
+  xtask. No duplicated selector logic (no drift). The library is `controller/selectors/` (`sot-selectors`); the xtask
   `select-skills` binary is the starting point to fold in, not a parallel implementation to keep.
 - **Boundaries:** `content/` is public demo/seed content. Never put real secrets/tokens in repo, prompts, logs, or
   commits. GitHub token only via Kaggle Secret when push-from-Kaggle is used.
@@ -92,7 +92,7 @@ Each Kaggle session stays small, atomic, and independently verifiable.
 - **Must include:** the Decision A statement and the PR 2 architecture rules above, restated as constraints on the map.
 - **Context:** `AGENTS.md`, `documentation/python-to-rust-inventory.md`, `documentation/python-to-rust-interim-phase.md`,
   `documentation/rust-cross-platform-migration-handoff.md`, `ROADMAP.md` (Phase 5), `xtask/src/bin/select_skills.rs`,
-  `controller/engine/selectors/src/`, `build/select-skills.py`, `build/select-rules.py`.
+  `controller/selectors/src/`, `build/select-skills.py`, `build/select-rules.py`.
 - **Local gate for code PRs:** `nix develop -c ./build/check.sh` plus task-specific cargo checks (`cargo check
   --workspace`, `cargo test --workspace`).
 
