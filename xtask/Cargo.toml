@@ -9,6 +9,10 @@
   path = "src/bin/select_skills.rs"
 
 [[bin]]
+  name = "select-rules"
+  path = "src/bin/select_rules.rs"
+
+[[bin]]
   name = "watch-test-fixture"
   path = "src/bin/watch_test_fixture.rs"
 
@@ -54,6 +58,7 @@
   saphyr-parser.workspace = true
   serde_json = { workspace = true }
   sha2 = "0.11"
+  sot-selectors.workspace = true
   tiktoken-rs = "=0.12.1"
   thiserror.workspace = true
 

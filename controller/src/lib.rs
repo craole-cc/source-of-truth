@@ -45,10 +45,7 @@ pub mod __internal {
         remove_dir_all,
         write,
       },
-      sync::atomic::{
-        AtomicU64,
-        Ordering,
-      },
+      sync::atomic::AtomicU64,
       thread::JoinHandle,
       time::{
         SystemTime,
@@ -210,6 +207,14 @@ pub mod __internal {
         server_ports,
         workspace_root,
       },
+      sot_selectors::rules::{
+        Context as SelectorContext,
+        MATCH_BUDGET,
+        Scope,
+        matches_scope,
+        run as run_rule_selection,
+        select::Request as RuleSelectionRequest,
+      },
       sot_web_shared::{
         content::{
           ConnectClient,
@@ -328,7 +333,12 @@ pub mod __internal {
         },
         sync::{
           Arc,
+          LazyLock,
           Mutex,
+          atomic::{
+            AtomicBool,
+            Ordering,
+          },
           mpsc::{
             Receiver,
             RecvTimeoutError,

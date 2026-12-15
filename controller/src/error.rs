@@ -1361,6 +1361,12 @@ pub mod definitions {
       help("Correct the rule selection arguments and retry.")
     )]
     RuleSelectionInvalid { message: String },
+    #[error("rule scope matching failed")]
+    #[diagnostic(code(controller::rule_scope_match), help("Check the rule scope and retry."))]
+    RuleScopeMatch {
+      #[source]
+      source: sot_selectors::Error,
+    },
     #[error("rule scope pattern exceeds its length limit")]
     #[diagnostic(
       code(controller::rule_pattern_too_long),

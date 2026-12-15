@@ -146,11 +146,16 @@ source tree with a `snapshot_commit`; pass that commit as `expected_snapshot_com
 `exact_source: true`. The read fails if refresh changed the active snapshot, so the client can select again. Selection
 requires an explicit project slug, applies language, path, task, and project scopes together, scans only `rules/`
 directories, and returns summaries without rule bodies. It is capped at 50 results and fails closed when more rules
-match. The selector has a five-second time limit and bounded source/output sizes. It uses the checked-in Python selector
-and trusted legacy project map by absolute paths under the SOT checkout; the desktop and service launchers set
-`PRJ_ROOT`, and the Nix development environment provides Python 3. This is the current checkout-based app layout; a
-future packaged app must include these resources. Ordinary `bm_search` results and non-exact reads remain unpinned and
-can span refreshes.
+match. The owner selector runs through the shared Rust selector library, so it works when `VaultService` is embedded by
+another host. A dedicated worker waits up to five seconds for selection, permits one worker at a time, and fails closed
+on a busy worker, a timeout, malformed active metadata, or an unsafe rule tree. The five-second wait does not include
+time spent waiting for the broker session lock or reading the snapshot commit. Each scan is capped at
+2,048 entries, frontmatter reads at 65,536 bytes per file, matching work at a fixed budget, results at 51 before the
+50-result limit is enforced, and serialized summaries at 128,000 bytes. A worker that times out can finish its already
+bounded scan in the background; its result is discarded. A filesystem call that never returns can hold the worker gate
+indefinitely and leave further rule selection unavailable in that process. Public session preparation still uses the
+legacy Python catalog helper; the owner selector change does not remove that dependency. Ordinary `bm_search` results
+and non-exact reads remain unpinned and can span refreshes.
 
 `sot_skills_select` accepts no arguments to list, or an optional exact `id` to select one active standalone skill under
 `public/skills/`. Its results include the snapshot commit; pass that value to `bm_read` with `exact_source: true` to

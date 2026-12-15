@@ -1,28 +1,48 @@
 //! Rust port of `build/select-skills.py`.
 
-#[path = "select_skills/common.rs"]
-mod common;
-#[path = "select_skills/error.rs"]
-mod error;
-#[path = "select_skills/fields.rs"]
-mod fields;
-#[path = "select_skills/record.rs"]
-mod record;
-#[path = "select_skills/select.rs"]
-mod select;
-
 use {
   clap::Parser,
-  common::{
-    SelResult,
-    err,
-  },
+  sot_selectors::skills::select,
   std::{
     fmt,
     io::Write,
     path::PathBuf,
   },
 };
+
+#[derive(Clone, Copy, Debug, clap::ValueEnum)]
+enum Visibility {
+  Public,
+  Internal,
+  Private,
+}
+
+impl From<Visibility> for select::Visibility {
+  fn from(value: Visibility) -> Self {
+    match value {
+      Visibility::Public => Self::Public,
+      Visibility::Internal => Self::Internal,
+      Visibility::Private => Self::Private,
+    }
+  }
+}
+
+#[derive(Clone, Copy, Debug, clap::ValueEnum)]
+enum Area {
+  Skills,
+  Rules,
+  Memory,
+}
+
+impl From<Area> for select::Area {
+  fn from(value: Area) -> Self {
+    match value {
+      Area::Skills => Self::Skills,
+      Area::Rules => Self::Rules,
+      Area::Memory => Self::Memory,
+    }
+  }
+}
 
 struct MachineHandler;
 
@@ -48,14 +68,14 @@ struct Args {
   #[arg(long)]
   path: Option<String>,
   #[arg(long, value_enum, default_value = "public")]
-  visibility: select::Visibility,
+  visibility: Visibility,
   #[arg(long, value_enum, default_value = "skills")]
-  area: select::Area,
+  area: Area,
   #[arg(long, conflicts_with_all = ["include_record", "id", "path", "visibility", "area"])]
   catalog: bool,
 }
 
-fn main() -> error::Report<()> {
+fn main() -> miette::Result<()> {
   use miette::IntoDiagnostic;
 
   miette::set_hook(Box::new(|_| Box::new(MachineHandler))).into_diagnostic()?;
@@ -70,29 +90,30 @@ fn main() -> error::Report<()> {
       error.print().into_diagnostic()?;
       return Ok(());
     }
-    Err(source) => return Err(error::Error::InvalidArguments(source).into()),
+    Err(source) => return Err(source).into_diagnostic(),
   };
   run(&args)?;
   Ok(())
 }
 
-fn run(args: &Args) -> SelResult<()> {
+fn run(args: &Args) -> miette::Result<()> {
+  use miette::IntoDiagnostic;
   if args.catalog {
     let bytes = select::catalog_bytes(&args.vault_root)?;
-    std::io::stdout().write_all(&bytes).map_err(|e| err(e.to_string()))?;
+    std::io::stdout().write_all(&bytes).into_diagnostic()?;
     return Ok(());
   }
-  let selected = select::select_skills(select::SelectionRequest {
+  let selected = select::select_skills(&select::SelectionRequest {
     vault_root: &args.vault_root,
     include_record: args.include_record,
     skill_id: args.id.as_deref(),
     skill_path: args.path.as_deref(),
     catalog: false,
-    visibility: args.visibility,
-    area: args.area,
+    visibility: args.visibility.into(),
+    area: args.area.into(),
     version: args.version.as_deref(),
   })?;
-  let text = serde_json::to_string_pretty(&serde_json::Value::Array(selected)).map_err(|e| err(e.to_string()))?;
+  let text = serde_json::to_string_pretty(&serde_json::Value::Array(selected)).into_diagnostic()?;
   println!("{text}");
   Ok(())
 }

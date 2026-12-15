@@ -44,6 +44,12 @@ use {
   },
 };
 
+/// Owner-facing, read-only and mutation-aware vault service.
+///
+/// Rule selection uses the shared Rust selector in a bounded worker and does not depend on the executable embedding
+/// this service. At most one selector worker runs at a time. If selection does not finish within five seconds, it fails
+/// closed; its scan may finish in the background, and its result is discarded. A filesystem call that never returns
+/// can hold the worker gate indefinitely, leaving further rule selection unavailable in this process.
 #[derive(Clone)]
 pub struct VaultService {
   state: Arc<Mutex<State>>,

@@ -7,6 +7,7 @@
     "interfaces/web/shared",
     "interfaces/web/topcoat",
     "macros/*",
+    "selectors",
     "xtask",
   ]
   default-members = ["interfaces/cli"]
@@ -67,6 +68,9 @@
 
     [workspace.dependencies.sot-controller]
       path = "controller"
+
+    [workspace.dependencies.sot-selectors]
+      path = "selectors"
 
     [workspace.dependencies.sot-macros]
       path = "macros/declarative"

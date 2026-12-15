@@ -43,6 +43,6 @@ For each returned path, load the original Markdown source with `bm_read`:
 ```
 
 The exact read includes the source SHA-256. If the active snapshot changes after selection, the read fails; run
-`sot_rules_select` again and use the new commit. The local `build/select-rules.py` script implements the matching for
-the checkout-based app, but external agents should use the broker tool so selection remains bound to the archived
-snapshot and its visibility boundary.
+`sot_rules_select` again and use the new commit. The owner broker uses the Rust `select-rules` executable; external
+agents should use the broker tool so selection remains bound to the archived snapshot and its visibility boundary.
+Public session catalog preparation still uses the legacy Python helper.

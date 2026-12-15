@@ -1,6 +1,5 @@
-//! Selector errors and result types.
+//! Typed errors returned by selector operations.
 
-#[path = "error/core.rs"]
 mod core;
 
 pub use self::core::{

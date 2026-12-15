@@ -138,3 +138,68 @@ fn selects_rules_area_and_rejects_wrong_prefix() {
   assert!(!wrong.status.success());
   fs::remove_dir_all(&vault).ok();
 }
+
+#[test]
+fn unfiltered_listing_preserves_duplicate_ids_but_exact_selection_rejects_them() {
+  let vault = temp_vault("duplicate-ids");
+  write_skill(&vault, "Alpha Skill", "A test skill.");
+  let duplicate = vault.join("public/skills/duplicate.md");
+  fs::write(
+    &duplicate,
+    skill_frontmatter("Duplicate Skill", "A second test skill.").replace("skill-test-skill", "skill-test-skill"),
+  )
+  .expect("write duplicate skill");
+
+  let listed = stdout_json(&run(&vault, &[]));
+  assert_eq!(
+    listed
+      .as_array()
+      .expect("array")
+      .iter()
+      .filter(|item| item["id"] == "skill-test-skill")
+      .count(),
+    2
+  );
+  let exact = run(&vault, &["--id".to_owned(), "skill-test-skill".to_owned()]);
+  assert!(!exact.status.success());
+  assert!(String::from_utf8_lossy(&exact.stderr).contains("multiple active"));
+  fs::remove_dir_all(&vault).ok();
+}
+
+#[test]
+fn exact_selection_scans_all_entries_and_catalog_is_not_limited_to_fifty() {
+  let vault = temp_vault("complete-scan");
+  for index in 0..55 {
+    let path = vault.join(format!("public/skills/item-{index:03}.md"));
+    fs::write(
+      path,
+      skill_frontmatter(&format!("Item {index:03}"), "A test skill.")
+        .replace("skill-test-skill", &format!("skill-item-{index:03}")),
+    )
+    .expect("write skill");
+  }
+  let active = stdout_json(&run(&vault, &["--id".to_owned(), "skill-item-002".to_owned()]));
+  assert_eq!(active.as_array().expect("array").len(), 1);
+  let unfiltered = run(&vault, &[]);
+  assert!(
+    !unfiltered.status.success(),
+    "listing must fail rather than return a partial list"
+  );
+  let catalog = stdout_json(&run(&vault, &["--catalog".to_owned()]));
+  assert_eq!(catalog.as_array().expect("array").len(), 55);
+  fs::remove_dir_all(&vault).ok();
+}
+
+#[test]
+fn active_skill_yaml_lists_fail_closed_on_non_strings_and_malformed_quotes() {
+  let vault = temp_vault("invalid-yaml-list");
+  write_skill(&vault, "Test Skill", "A test skill.");
+  let path = vault.join("public/skills/test-skill.md");
+  let original = fs::read_to_string(&path).expect("read fixture");
+  fs::write(&path, original.replace("tags: []", "tags: [1]")).expect("write numeric list");
+  assert!(!run(&vault, &[]).status.success());
+
+  fs::write(&path, original.replace("tags: []", "tags: [\"unterminated]")).expect("write malformed quoted list");
+  assert!(!run(&vault, &[]).status.success());
+  fs::remove_dir_all(&vault).ok();
+}

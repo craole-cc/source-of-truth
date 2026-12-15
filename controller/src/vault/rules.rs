@@ -7,13 +7,73 @@ use crate::{
 
 const MAX_RULE_RESULTS: usize = 50;
 const MAX_SELECTOR_OUTPUT_BYTES: usize = 128_000;
-const SELECTOR_TIMEOUT_POLLS: usize = 200;
+const SELECTOR_TIMEOUT: Duration = Duration::from_secs(5);
 
 type CatalogSelection = (Value, Vec<(String, Vec<u8>)>);
+static RULE_SELECTION_WORKER: LazyLock<Arc<AtomicBool>> = LazyLock::new(|| Arc::new(AtomicBool::new(false)));
+
+#[derive(Debug)]
+enum WorkerError {
+  Busy,
+  Timeout,
+  Spawn(IOError),
+  Panicked,
+}
+
+struct WorkerGuard {
+  gate: Arc<AtomicBool>,
+  release_notifier: Option<SyncSender<()>>,
+}
+
+impl Drop for WorkerGuard {
+  fn drop(&mut self) {
+    self.gate.store(false, Ordering::Release);
+    if let Some(notifier) = self.release_notifier.take() {
+      let _ = notifier.send(());
+    }
+  }
+}
+
+fn run_bounded_worker<T, Work>(
+  gate: Arc<AtomicBool>,
+  timeout: Duration,
+  release_notifier: Option<SyncSender<()>>,
+  work: Work,
+) -> StdResult<T, WorkerError>
+where
+  T: Send + 'static,
+  Work: FnOnce() -> T + Send + 'static,
+{
+  if gate
+    .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+    .is_err()
+  {
+    return Err(WorkerError::Busy);
+  }
+  let worker_gate = Arc::clone(&gate);
+  let (sender, receiver) = sync_channel(1);
+  let spawn = thread::Builder::new().name("sot-rule-selector".into()).spawn(move || {
+    let _guard = WorkerGuard {
+      gate: worker_gate,
+      release_notifier,
+    };
+    let result = work();
+    drop(_guard);
+    let _ = sender.send(result);
+  });
+  if let Err(source) = spawn {
+    gate.store(false, Ordering::Release);
+    return Err(WorkerError::Spawn(source));
+  }
+  match receiver.recv_timeout(timeout) {
+    Ok(result) => Ok(result),
+    Err(RecvTimeoutError::Timeout) => Err(WorkerError::Timeout),
+    Err(RecvTimeoutError::Disconnected) => Err(WorkerError::Panicked),
+  }
+}
 
 pub(super) fn select_summaries(
   vault_root: &Path,
-  selector: &Path,
   project_map: &Path,
   arguments: &Value,
   snapshot_commit: &str,
@@ -33,77 +93,39 @@ pub(super) fn select_summaries(
     });
   }
 
-  let mut command = Command::new("python3");
-  command
-    .arg("-I")
-    .arg("-B")
-    .arg(selector.as_os_str())
-    .arg("--vault-root")
-    .arg(vault_root.as_os_str())
-    .arg(format!("--project={project}"))
-    .arg(format!("--limit={}", MAX_RULE_RESULTS + 1))
-    .arg("--project-map")
-    .arg(project_map.as_os_str());
-  if let Some(language) = language {
-    command.arg(format!("--language={language}"));
-  }
-  if let Some(source_path) = source_path {
-    command.arg(format!("--path={source_path}"));
-  }
-  if let Some(task) = task {
-    command.arg(format!("--task={task}"));
-  }
-  command.stdout(Stdio::piped()).stderr(Stdio::null());
-
-  let mut child = command.spawn().map_err(|source| Error::RuleSelectorSpawn { source })?;
-  let mut stdout = child.stdout.take().ok_or_else(|| Error::RuleSelectionInvalid {
-    message: "rule selector output is unavailable".into(),
-  })?;
-  let stdout_reader = thread::spawn(move || {
-    let mut captured = Vec::with_capacity(MAX_SELECTOR_OUTPUT_BYTES + 1);
-    let mut buffer = [0_u8; 8_192];
-    loop {
-      let count = stdout
-        .read(&mut buffer)
-        .map_err(|source| Error::RuleSelectorRead { source })?;
-      if count == 0 {
-        break;
-      }
-      let remaining = (MAX_SELECTOR_OUTPUT_BYTES + 1).saturating_sub(captured.len());
-      captured.extend_from_slice(&buffer[..count.min(remaining)]);
-    }
-    Ok::<_, Error>(captured)
-  });
-  let mut exited = false;
-  for _ in 0..SELECTOR_TIMEOUT_POLLS {
-    match child.try_wait() {
-      Ok(Some(_)) => {
-        exited = true;
-        break;
-      }
-      Ok(None) => thread::sleep(Duration::from_millis(25)),
-      Err(_) => break,
-    }
-  }
-  if !exited {
-    let _ = child.kill();
-    let _ = child.wait();
-    let _ = stdout_reader.join();
-    return Err(Error::RuleSelectionInvalid {
+  let vault_root = vault_root.to_path_buf();
+  let project_map = project_map.to_path_buf();
+  let project = project.to_owned();
+  let language = language.map(str::to_owned);
+  let source_path = source_path.map(str::to_owned);
+  let task = task.map(str::to_owned);
+  let selected = run_bounded_worker(Arc::clone(&RULE_SELECTION_WORKER), SELECTOR_TIMEOUT, None, move || {
+    run_rule_selection(&RuleSelectionRequest {
+      vault: &vault_root,
+      map: &project_map,
+      project: Some(&project),
+      language: language.as_deref(),
+      source_path: source_path.as_deref(),
+      task: task.as_deref(),
+      limit: MAX_RULE_RESULTS + 1,
+      catalog: false,
+    })
+  })
+  .map_err(|error| match error {
+    WorkerError::Busy => Error::RuleSelectionInvalid {
+      message: "another rule selection is still finishing".into(),
+    },
+    WorkerError::Timeout => Error::RuleSelectionInvalid {
       message: "rule selection exceeded its time limit".into(),
-    });
-  }
-
-  let output = child
-    .wait_with_output()
-    .map_err(|source| Error::RuleSelectorWait { source })?;
-  let selector_stdout = stdout_reader
-    .join()
-    // The panic payload is not an Error and may include private selector details.
-    .map_err(|_panic_payload| Error::RuleSelectorOutputPanicked)??;
-  if !output.status.success() || selector_stdout.len() > MAX_SELECTOR_OUTPUT_BYTES {
+    },
+    WorkerError::Spawn(source) => Error::RuleSelectorSpawn { source },
+    WorkerError::Panicked => Error::RuleSelectorOutputPanicked,
+  })?
+  .map_err(|source| Error::RuleScopeMatch { source })?;
+  let selector_stdout = serde_json::to_vec(&selected).map_err(|source| Error::RuleInvalidResult { source })?;
+  if selector_stdout.len() > MAX_SELECTOR_OUTPUT_BYTES {
     return Err(Error::RuleSelectionInvalid {
-      message: "rule selection failed; check the active vault's rule metadata".into(),
+      message: "rule selection exceeded its output size limit".into(),
     });
   }
   format_summaries(&selector_stdout, snapshot_commit)
@@ -138,7 +160,7 @@ pub(super) fn select_catalog(catalog: &[Value], arguments: &Value, commit: &str)
   }
   let mut rules = Vec::new();
   let mut sources = Vec::new();
-  let mut budget = 2_000_000_usize;
+  let mut budget = MATCH_BUDGET;
   for entry in catalog {
     let source_path = entry
       .get("path")
@@ -172,55 +194,37 @@ pub(super) fn select_catalog(catalog: &[Value], arguments: &Value, commit: &str)
     }
     let scope = entry
       .get("scope")
-      .and_then(Value::as_object)
+      .filter(|value| value.is_object())
       .ok_or_else(|| Error::RuleSelectionInvalid {
         message: "invalid rule catalog scope".into(),
       })?;
-    if let Some(mapped) = entry.get("mapped_project").filter(|value| !value.is_null())
-      && mapped.as_str().ok_or_else(|| Error::RuleSelectionInvalid {
-        message: "invalid mapped project".into(),
-      })?
-        != project
+    let scope: Scope = serde_json::from_value(scope.clone()).map_err(|source| Error::RuleInvalidResult { source })?;
+    if scope
+      .keys()
+      .any(|key| !matches!(key.as_str(), "projects" | "languages" | "paths" | "tasks"))
     {
-      continue;
+      return Err(Error::RuleSelectionInvalid {
+        message: "invalid rule catalog scope".into(),
+      });
     }
-    if let Some(projects) = scope.get("projects") {
-      let projects = projects.as_array().ok_or_else(|| Error::RuleSelectionInvalid {
-        message: "invalid rule catalog projects".into(),
-      })?;
-      if !projects.iter().any(|value| value.as_str() == Some(project)) {
-        continue;
-      }
-    }
-    let mut matches = true;
-    for (key, actual) in [("languages", language), ("paths", path), ("tasks", task)] {
-      if let Some(patterns) = scope.get(key) {
-        let patterns = patterns.as_array().ok_or_else(|| Error::RuleSelectionInvalid {
-          message: "invalid rule catalog patterns".into(),
-        })?;
-        let Some(actual) = actual else {
-          matches = false;
-          break;
-        };
-        let mut pattern_found = false;
-        for pattern in patterns {
-          if glob_matches(
-            actual,
-            pattern.as_str().ok_or_else(|| Error::RuleSelectionInvalid {
-              message: "invalid rule pattern".into(),
-            })?,
-            &mut budget,
-          )? {
-            pattern_found = true;
-            break;
-          }
-        }
-        if !pattern_found {
-          matches = false;
-          break;
-        }
-      }
-    }
+    let mapped_project = match entry.get("mapped_project") {
+      None | Some(Value::Null) => None,
+      Some(value) => Some(value.as_str().ok_or_else(|| Error::RuleSelectionInvalid {
+        message: "invalid mapped project".into(),
+      })?),
+    };
+    let matches = matches_scope(
+      &scope,
+      mapped_project,
+      SelectorContext {
+        project,
+        language,
+        path,
+        task,
+      },
+      &mut budget,
+    )
+    .map_err(|source| Error::RuleScopeMatch { source })?;
     if matches {
       let id = entry
         .get("id")
@@ -253,42 +257,6 @@ pub(super) fn select_catalog(catalog: &[Value], arguments: &Value, commit: &str)
   }
   let bytes = serde_json::to_vec(&rules).map_err(|source| Error::RuleEncodeSummaries { source })?;
   Ok((format_summaries(&bytes, commit)?, sources))
-}
-
-fn glob_matches(value: &str, pattern: &str, budget: &mut usize) -> Result<bool> {
-  let text = value.chars().collect::<Vec<_>>();
-  let pattern = pattern.chars().collect::<Vec<_>>();
-  if pattern.len() > MAX_PATH_BYTES {
-    return Err(Error::RulePatternTooLong);
-  }
-  let cost = (text.len() + 1).saturating_mul(pattern.len() + 1);
-  *budget = budget.checked_sub(cost).ok_or(Error::RuleMatchingBudgetExceeded)?;
-  let mut rows = vec![vec![false; text.len() + 1]; pattern.len() + 1];
-  rows[pattern.len()][text.len()] = true;
-  for i in (0..pattern.len()).rev() {
-    let mut slash_match = false;
-    for j in (0..=text.len()).rev() {
-      rows[i][j] = if pattern[i] == '*' {
-        if pattern.get(i + 1) == Some(&'*') {
-          if pattern.get(i + 2) == Some(&'/') {
-            if j < text.len() && text[j] == '/' && rows[i + 3][j + 1] {
-              slash_match = true;
-            }
-            rows[i + 3][j] || slash_match
-          } else {
-            rows[i + 2][j] || (j < text.len() && rows[i][j + 1])
-          }
-        } else {
-          rows[i + 1][j] || (j < text.len() && text[j] != '/' && rows[i][j + 1])
-        }
-      } else if pattern[i] == '?' {
-        j < text.len() && text[j] != '/' && rows[i + 1][j + 1]
-      } else {
-        j < text.len() && text[j] == pattern[i] && rows[i + 1][j + 1]
-      };
-    }
-  }
-  Ok(rows[0][0])
 }
 
 fn format_summaries(selector_stdout: &[u8], snapshot_commit: &str) -> Result<Value> {
@@ -384,6 +352,74 @@ mod tests {
   use super::*;
 
   #[test]
+  fn bounded_worker_times_out_and_rejects_concurrent_work() {
+    let gate = Arc::new(AtomicBool::new(false));
+    let (started_sender, started_receiver) = sync_channel(1);
+    let (release_sender, release_receiver) = sync_channel(1);
+    let (released_sender, released_receiver) = sync_channel(1);
+    assert!(matches!(
+      run_bounded_worker(Arc::clone(&gate), Duration::ZERO, Some(released_sender), move || {
+        started_sender.send(()).expect("notify that worker started");
+        release_receiver.recv().expect("wait for test release");
+      }),
+      Err(WorkerError::Timeout)
+    ));
+    assert!(matches!(
+      run_bounded_worker(Arc::clone(&gate), Duration::from_secs(1), None, || ()),
+      Err(WorkerError::Busy)
+    ));
+    started_receiver
+      .recv_timeout(Duration::from_secs(5))
+      .expect("timed-out worker started");
+    release_sender.send(()).expect("release timed-out worker");
+    released_receiver
+      .recv_timeout(Duration::from_secs(5))
+      .expect("worker guard released the gate");
+    assert_eq!(
+      run_bounded_worker(Arc::clone(&gate), Duration::from_secs(1), None, || 7).expect("worker is released"),
+      7
+    );
+    assert!(
+      !gate.load(Ordering::Acquire),
+      "successful return observes a released worker gate"
+    );
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn selector_reads_vault_and_map_with_non_utf8_paths() {
+    use std::os::unix::ffi::OsStringExt;
+
+    let root = temp_dir().join(format!(
+      "sot-rules-non-utf8-{}",
+      SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+    ));
+    let vault = root.join(OsString::from_vec(b"vault-\xff".to_vec()));
+    let project_map = root.join(OsString::from_vec(b"map-\xfe.json".to_vec()));
+    let rules = vault.join("public/rules/rust");
+    create_dir_all(&rules).expect("create non-UTF-8 vault directory");
+    write(&project_map, b"{}").expect("write project map");
+    write(
+      rules.join("core.md"),
+      "---\nid: rule-rust-core\ntype: rule\nlifecycle: active\nvisibility: public\nscope: {languages: [rust]}\nsummary: Rust core\n---\n\nCore body.\n",
+    )
+    .expect("write rule");
+
+    let selected = select_summaries(
+      &vault,
+      &project_map,
+      &json!({"project":"source-of-truth","language":"rust"}),
+      &"a".repeat(40),
+    )
+    .expect("select through non-UTF-8 filesystem paths");
+    assert_eq!(
+      selected["structuredContent"]["rules"].as_array().expect("rules").len(),
+      1
+    );
+    remove_dir_all(root).expect("remove non-UTF-8 path fixture");
+  }
+
+  #[test]
   fn snapshot_pin_is_visible_in_text_for_owner_and_public_selection() {
     let summaries = vec![json!({"id":"rule-example", "summary":"Example rule", "path":"public/rules/example.md"})];
     let encoded = serde_json::to_vec(&summaries).expect("encode fixture");
@@ -418,8 +454,20 @@ mod tests {
       ("b", "**/b", true),
       ("rust", "r*", true),
     ] {
+      let scope: Scope = [("paths".to_owned(), vec![pattern.to_owned()])].into_iter().collect();
       assert_eq!(
-        glob_matches(path, pattern, &mut 2_000_000).expect("match scope"),
+        matches_scope(
+          &scope,
+          None,
+          SelectorContext {
+            project: "source-of-truth",
+            language: None,
+            path: Some(path),
+            task: None
+          },
+          &mut MATCH_BUDGET.clone(),
+        )
+        .expect("match scope"),
         expected,
         "{path} {pattern}"
       );

@@ -13,24 +13,16 @@ use {
       SKILL_LIST_FIELDS,
       SelResult,
       err,
+      err_source,
       re_full,
       rel_posix,
     },
     fields::Fields,
   },
-  serde_json::{
-    Map,
-    Value,
-  },
-  std::{
-    collections::HashMap,
-    io::Read,
-    path::{
-      Path,
-      PathBuf,
-    },
-  },
+  crate::__internal::prelude::*,
 };
+
+sot_macros::export_module!(skills::select);
 
 fn rel(path: &Path, vault: &Path) -> String {
   rel_posix(path, vault)
@@ -50,7 +42,7 @@ fn check_path(path: &Path, vault: &Path, entry_id: &str) -> SelResult<String> {
   }
   Ok(entry_path)
 }
-pub fn validate_active_skill(
+pub(crate) fn validate_active_skill(
   path: &Path,
   fields: &Fields,
   vault: &Path,
@@ -139,7 +131,7 @@ fn check_skill_text(text: &str, label: &str) -> SelResult<()> {
   }
   Ok(())
 }
-pub fn validate_active_rule(
+pub(crate) fn validate_active_rule(
   path: &Path,
   fields: &Fields,
   vault: &Path,
@@ -189,7 +181,7 @@ pub fn validate_active_rule(
   str_entry(&mut map, "enforced_by", get("enforced_by"));
   Ok(Some(map))
 }
-pub fn validate_active_memory(
+pub(crate) fn validate_active_memory(
   path: &Path,
   fields: &Fields,
   vault: &Path,
@@ -305,15 +297,32 @@ fn check_skill_path(skill_path: &str, visibility: &str, area: &str) -> SelResult
   }
   Ok(())
 }
-#[derive(Clone, Copy, Debug, Eq, PartialEq, clap::ValueEnum)]
+/// Vault visibility from which entries may be selected.
 pub enum Visibility {
+  /// Entries published for public use.
   Public,
+  /// Entries available to the repository's agents.
   Internal,
+  /// Entries that must remain private.
   Private,
 }
 
+impl std::fmt::Debug for Visibility {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    f.write_str(self.as_str())
+  }
+}
+
+impl PartialEq for Visibility {
+  fn eq(&self, other: &Self) -> bool {
+    self.as_str() == other.as_str()
+  }
+}
+
+impl Eq for Visibility {}
+
 impl Visibility {
-  const fn as_str(self) -> &'static str {
+  const fn as_str(&self) -> &'static str {
     match self {
       Self::Public => "public",
       Self::Internal => "internal",
@@ -322,15 +331,32 @@ impl Visibility {
   }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, clap::ValueEnum)]
+/// Top-level vault area containing entries.
 pub enum Area {
+  /// Reusable skills.
   Skills,
+  /// Scoped and unscoped rules.
   Rules,
+  /// Memory records.
   Memory,
 }
 
+impl std::fmt::Debug for Area {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    f.write_str(self.as_str())
+  }
+}
+
+impl PartialEq for Area {
+  fn eq(&self, other: &Self) -> bool {
+    self.as_str() == other.as_str()
+  }
+}
+
+impl Eq for Area {}
+
 impl Area {
-  const fn as_str(self) -> &'static str {
+  const fn as_str(&self) -> &'static str {
     match self {
       Self::Skills => "skills",
       Self::Rules => "rules",
@@ -339,18 +365,32 @@ impl Area {
   }
 }
 
+/// Filters and output options for selecting skill, rule, or memory records.
 pub struct SelectionRequest<'a> {
+  /// Root of the vault being scanned.
   pub vault_root: &'a Path,
+  /// Include validated normalized record fields in each result.
   pub include_record: bool,
+  /// Optional record ID filter.
   pub skill_id: Option<&'a str>,
+  /// Optional vault-relative path filter.
   pub skill_path: Option<&'a str>,
+  /// Include inactive source entries in catalog mode.
   pub catalog: bool,
+  /// Vault visibility to scan.
   pub visibility: Visibility,
+  /// Vault area to scan.
   pub area: Area,
+  /// Optional version filter.
   pub version: Option<&'a str>,
 }
 
-pub fn select_skills(request: SelectionRequest<'_>) -> SelResult<Vec<Value>> {
+/// Selects matching entries, rejecting malformed active records and symlinks.
+///
+/// # Errors
+///
+/// Returns an error when a selected entry is invalid, inaccessible, or unsafe.
+pub fn select_skills(request: &SelectionRequest<'_>) -> SelResult<Vec<Value>> {
   let SelectionRequest {
     vault_root,
     include_record,
@@ -363,11 +403,13 @@ pub fn select_skills(request: SelectionRequest<'_>) -> SelResult<Vec<Value>> {
   } = request;
   let visibility = visibility.as_str();
   let area = area.as_str();
-  validate_select_args(skill_id, skill_path, visibility, area, version)?;
+  validate_select_args(*skill_id, *skill_path, visibility, area, *version)?;
   if is_symlink(vault_root) {
     return Err(err("vault root must not be a symlink"));
   }
-  let vault = vault_root.canonicalize().map_err(|e| err(e.to_string()))?;
+  let vault = vault_root
+    .canonicalize()
+    .map_err(|source| err_source("cannot resolve vault", source))?;
   if !vault.is_dir() {
     return Err(err("vault root must name an existing directory"));
   }
@@ -391,19 +433,19 @@ pub fn select_skills(request: SelectionRequest<'_>) -> SelResult<Vec<Value>> {
     &vault,
     visibility,
     area,
-    include_record,
-    skill_id,
-    skill_path,
-    catalog,
-    version,
+    *include_record,
+    *skill_id,
+    *skill_path,
+    *catalog,
+    *version,
   )
 }
 fn collect_paths(area_root: &Path, vault: &Path, visibility: &str, area: &str) -> SelResult<Vec<PathBuf>> {
   let mut paths: Vec<PathBuf> = Vec::new();
   let mut visited = 0usize;
-  let entries = std::fs::read_dir(area_root).map_err(|e| err(e.to_string()))?;
+  let entries = std::fs::read_dir(area_root).map_err(|source| err_source("cannot read area", source))?;
   for entry in entries {
-    let entry = entry.map_err(|e| err(e.to_string()))?;
+    let entry = entry.map_err(|source| err_source("cannot read area entry", source))?;
     visited += 1;
     if visited > MAX_TREE_ENTRIES {
       return Err(err(format!(
@@ -423,7 +465,9 @@ fn collect_paths(area_root: &Path, vault: &Path, visibility: &str, area: &str) -
     if !path.is_file() || path.extension().is_none_or(|ext| ext != "md") {
       continue;
     }
-    let resolved = path.canonicalize().map_err(|e| err(e.to_string()))?;
+    let resolved = path
+      .canonicalize()
+      .map_err(|source| err_source("cannot resolve entry", source))?;
     if !resolved.starts_with(vault) {
       return Err(err(format!(
         "{visibility} {area} entry resolves outside the selected vault: {}",
@@ -553,12 +597,12 @@ fn count_id(counts: &mut HashMap<String, usize>, selected: &Map<String, Value>, 
 }
 fn read_catalog_source(path: &Path, total: &mut usize, area: &str) -> SelResult<Vec<u8>> {
   let limit = (2_000_000usize).min(MAX_CATALOG_SOURCE_BYTES.saturating_sub(*total)) + 1;
-  let file = std::fs::File::open(path).map_err(|e| err(e.to_string()))?;
+  let file = std::fs::File::open(path).map_err(|source| err_source("cannot open catalog entry", source))?;
   let mut buf = Vec::new();
   file
     .take(limit as u64)
     .read_to_end(&mut buf)
-    .map_err(|e| err(e.to_string()))?;
+    .map_err(|source| err_source("cannot read catalog entry", source))?;
   if buf.len() > 2_000_000 {
     return Err(err(format!("public {area} entry exceeds the source byte limit")));
   }
@@ -621,8 +665,14 @@ fn check_duplicates(
   }
   Ok(())
 }
+/// Serializes the full public skill catalog without changing captured source.
+///
+/// # Errors
+///
+/// Returns an error if the vault cannot be scanned or an entry exceeds the
+/// catalog's source and entry limits.
 pub fn catalog_bytes(vault_root: &Path) -> SelResult<Vec<u8>> {
-  let records = select_skills(SelectionRequest {
+  let request = SelectionRequest {
     vault_root,
     include_record: true,
     skill_id: None,
@@ -631,8 +681,10 @@ pub fn catalog_bytes(vault_root: &Path) -> SelResult<Vec<u8>> {
     visibility: Visibility::Public,
     area: Area::Skills,
     version: None,
-  })?;
-  let json = serde_json::to_string(&Value::Array(records)).map_err(|e| err(e.to_string()))?;
+  };
+  let records = select_skills(&request)?;
+  let json =
+    serde_json::to_string(&Value::Array(records)).map_err(|source| err_source("cannot encode catalog", source))?;
   let mut encoded = ascii_escape(&json).into_bytes();
   encoded.push(b'\n');
   if encoded.len() > MAX_CATALOG_BYTES {

@@ -6,15 +6,7 @@ use {
     err_source,
     re_full,
   },
-  regex::Regex,
-  std::{
-    collections::{
-      HashMap,
-      HashSet,
-    },
-    io::Read,
-    path::Path,
-  },
+  crate::__internal::prelude::*,
 };
 
 #[derive(Default)]
@@ -204,7 +196,7 @@ pub fn encode_publications(value: &serde_json::Value) -> SelResult<String> {
       ));
     }
   }
-  serde_json::to_string(value).map_err(|e| err(e.to_string()))
+  serde_json::to_string(value).map_err(|source| err_source("cannot encode publications", source))
 }
 fn find_closing(raw: &[u8]) -> Option<usize> {
   if raw.len() < 4 {
@@ -235,12 +227,12 @@ pub fn parse_fields(path: &Path, captured: Option<&[u8]>) -> SelResult<Fields> {
   let raw: Vec<u8> = if let Some(captured) = captured {
     captured[..captured.len().min(MAX_FRONTMATTER_BYTES)].to_vec()
   } else {
-    let file = std::fs::File::open(path).map_err(|e| err(format!("cannot read skill entry: {e}")))?;
+    let file = std::fs::File::open(path).map_err(|source| err_source("cannot open skill entry", source))?;
     let mut buf = Vec::new();
     file
       .take(MAX_FRONTMATTER_BYTES as u64)
       .read_to_end(&mut buf)
-      .map_err(|e| err(format!("cannot read skill entry: {e}")))?;
+      .map_err(|source| err_source("cannot read skill entry", source))?;
     buf
   };
   if !(raw.starts_with(b"---\n") || raw.starts_with(b"---\r\n")) {
@@ -248,7 +240,7 @@ pub fn parse_fields(path: &Path, captured: Option<&[u8]>) -> SelResult<Fields> {
   }
   let closing = find_closing(&raw).ok_or_else(|| err("skill frontmatter is unterminated"))?;
   let header = String::from_utf8(raw[..closing].to_vec())
-    .map_err(|e| err(format!("skill frontmatter is not valid UTF-8: {e}")))?;
+    .map_err(|source| err_source("skill frontmatter is not valid UTF-8", source))?;
   let mut out = Fields::default();
   parse_header_lines(&header, &mut out)?;
   Ok(out)
@@ -355,8 +347,10 @@ fn parse_indented(line: &str, out: &mut Fields, state: &mut ParseState) -> SelRe
   Ok(())
 }
 fn parse_published_line(line: &str, state: &mut ParseState) -> SelResult<()> {
-  let item_re = Regex::new(r"^  -[ \t]+([A-Za-z_][A-Za-z0-9_-]*):[ \t]*(.*)$").map_err(|e| err(e.to_string()))?;
-  let member_re = Regex::new(r"^    ([A-Za-z_][A-Za-z0-9_-]*):[ \t]*(.*)$").map_err(|e| err(e.to_string()))?;
+  let item_re = Regex::new(r"^  -[ \t]+([A-Za-z_][A-Za-z0-9_-]*):[ \t]*(.*)$")
+    .map_err(|source| err_source("invalid publication pattern", source))?;
+  let member_re = Regex::new(r"^    ([A-Za-z_][A-Za-z0-9_-]*):[ \t]*(.*)$")
+    .map_err(|source| err_source("invalid publication member pattern", source))?;
   let caps = if let Some(caps) = item_re.captures(line) {
     if let Some(record) = state.published_current.take() {
       state.published_records.push(record);

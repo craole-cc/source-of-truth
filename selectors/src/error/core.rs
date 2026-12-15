@@ -1,12 +1,9 @@
 //! Typed failures for the selector.
 
-use std::{
-  io,
-  path::PathBuf,
-};
+use crate::__internal::prelude::*;
 
 /// Result of a selector operation.
-pub type Result<T> = std::result::Result<T, Error>;
+pub type Result<T> = StdResult<T, Error>;
 
 /// Report returned by the selector process.
 pub type Report<T> = miette::Result<T>;
@@ -14,25 +11,75 @@ pub type Report<T> = miette::Result<T>;
 /// Errors encountered while selecting entries.
 #[derive(Debug, miette::Diagnostic, thiserror::Error)]
 pub enum Error {
-  /// Command-line arguments do not form a valid selection.
-  #[error("invalid selector arguments")]
-  #[diagnostic(code(xtask::invalid_arguments), help("Check the selector arguments and retry."))]
-  InvalidArguments(#[source] clap::Error),
-  /// Temporary bridge while individual selector cases are migrated.
+  /// An entry or selection context failed validation.
   #[error("{message}")]
   #[diagnostic(code(xtask::legacy_selector), help("Inspect the selected entry and retry."))]
-  Legacy { message: String },
+  Validation {
+    /// Description of the invalid selection context or entry.
+    message: String,
+  },
 
-  /// A legacy selector message that still needs to keep the parsing cause.
+  /// Validation failed while parsing a field.
   #[error("{message}")]
   #[diagnostic(code(xtask::legacy_selector), help("Inspect the selected entry and retry."))]
-  LegacyWithSource {
+  ValidationSource {
     /// The legacy message.
     message: String,
     /// The failure that produced the message.
     #[source]
     source: Box<dyn std::error::Error + Send + Sync>,
   },
+  /// A rule path was outside the selected vault.
+  #[error("rule is outside the selected vault: {path}")]
+  #[diagnostic(code(sot_selectors::outside))]
+  Outside {
+    /// Path that did not belong to the selected vault.
+    path: PathBuf,
+    /// Failure to make the path relative to the vault.
+    #[source]
+    source: std::path::StripPrefixError,
+  },
+  /// A rule failed validation.
+  #[error("invalid rule at {path}: {reason}")]
+  #[diagnostic(code(sot_selectors::rule))]
+  Rule {
+    /// Rule file with invalid metadata.
+    path: PathBuf,
+    /// Reason its metadata was rejected.
+    reason: &'static str,
+  },
+  /// A frontmatter header was not UTF-8.
+  #[error("rule frontmatter is not UTF-8 at {path}")]
+  #[diagnostic(code(sot_selectors::utf8))]
+  Utf8 {
+    /// Entry whose metadata was not valid UTF-8.
+    path: PathBuf,
+    /// UTF-8 decoding failure.
+    #[source]
+    source: std::str::Utf8Error,
+  },
+  /// A project map could not be decoded.
+  #[error("invalid project map at {path}")]
+  #[diagnostic(code(sot_selectors::map))]
+  Map {
+    /// Project map that could not be decoded.
+    path: PathBuf,
+    /// JSON decoding failure.
+    #[source]
+    source: serde_json::Error,
+  },
+  /// A selection context is invalid.
+  #[error("invalid selection context: {0}")]
+  #[diagnostic(code(sot_selectors::context))]
+  Context(&'static str),
+  /// A glob exceeds the supported pattern size.
+  #[error("rule pattern exceeds the 1024-character limit")]
+  #[diagnostic(code(sot_selectors::pattern_too_long))]
+  PatternTooLong,
+  /// Matching exceeded the work budget.
+  #[error("rule matching exceeds its work budget")]
+  #[diagnostic(code(sot_selectors::matching_budget))]
+  MatchingBudgetExceeded,
 
   /// A filesystem operation failed.
   #[error("{operation}: {}", .path.display())]

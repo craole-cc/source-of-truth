@@ -1552,6 +1552,7 @@ dependencies = [
  "sha2",
  "sot-configuration",
  "sot-macros",
+ "sot-selectors",
  "sot-web-shared",
  "sot-web-topcoat",
  "thiserror",
@@ -1577,6 +1578,18 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+ "thiserror",
+]
+
+[[package]]
+name = "sot-selectors"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "miette",
+ "regex",
+ "serde_json",
+ "sot-macros",
  "thiserror",
 ]
 
@@ -1622,6 +1635,7 @@ dependencies = [
  "saphyr-parser",
  "serde_json",
  "sha2",
+ "sot-selectors",
  "thiserror",
  "tiktoken-rs",
 ]

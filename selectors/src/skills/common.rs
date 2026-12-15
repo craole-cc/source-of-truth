@@ -1,7 +1,4 @@
-use {
-  regex::Regex,
-  std::path::Path,
-};
+use crate::__internal::prelude::*;
 
 pub const MAX_TREE_ENTRIES: usize = 2_048;
 pub const MAX_FRONTMATTER_BYTES: usize = 65_536;
@@ -22,13 +19,13 @@ pub const SECRET_PATTERNS: [&str; 3] = [
 pub use super::error::Error as SkillError;
 
 pub fn err(message: impl Into<String>) -> SkillError {
-  SkillError::Legacy {
+  SkillError::Validation {
     message: message.into(),
   }
 }
 
 pub fn err_source(message: impl Into<String>, source: impl std::error::Error + Send + Sync + 'static) -> SkillError {
-  SkillError::LegacyWithSource {
+  SkillError::ValidationSource {
     message: message.into(),
     source: Box::new(source),
   }

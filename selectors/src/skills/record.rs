@@ -9,10 +9,7 @@ use {
     },
     fields::Fields,
   },
-  serde_json::{
-    Map,
-    Value,
-  },
+  crate::__internal::prelude::*,
 };
 
 const SCHEMA_ERROR: &str = "active skill metadata does not match the supported SOT schema";

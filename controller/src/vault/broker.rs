@@ -1373,7 +1373,7 @@ fn prepare_public_listener(
   let root = resource_root
     .canonicalize()
     .map_err(|error| format!("resolve public resource root: {error}"))?;
-  let selector = trusted_resource(&root, "build/select-rules.py");
+  let selector = None;
   let skills_selector = trusted_resource(&root, "build/select-skills.py");
   let project_map = trusted_resource(&root, "build/rule-projects.json");
   Ok((
@@ -1401,7 +1401,7 @@ impl Broker {
     let root = root
       .canonicalize()
       .map_err(|error| format!("could not resolve selector resource root: {error}"))?;
-    let selector = trusted_resource(&root, "build/select-rules.py");
+    let selector = None;
     let skills_selector = trusted_resource(&root, "build/select-skills.py");
     let project_map = trusted_resource(&root, "build/rule-projects.json");
     let socket = socket_path(state_dir)?;
@@ -3169,7 +3169,7 @@ fn read_exact_source_snapshot(snapshot: &ResolvedSnapshot, arguments: &Value) ->
 fn call_rules_select(
   session: &Mutex<SessionSlot>,
   context: &SnapshotContext,
-  selector: Option<&Path>,
+  _selector: Option<&Path>,
   project_map: Option<&Path>,
   arguments: &Value,
 ) -> StdResult<Value, String> {
@@ -3181,17 +3181,14 @@ fn call_rules_select(
     context,
     "The active snapshot has no pristine source tree for rule selection.",
   )?;
-  let (Some(selector), Some(project_map)) = (selector, project_map) else {
+  let Some(project_map) = project_map else {
     return Err("Rule selection resources are unavailable in this app installation.".into());
   };
-  let result = select_summaries(
-    &snapshot.source_root,
-    selector,
-    project_map,
-    arguments,
-    &snapshot.commit,
-  )
-  .map_err(|error| error.to_string());
+  let result = select_summaries(&snapshot.source_root, project_map, arguments, &snapshot.commit)
+    .map_err(|error| error.to_string());
+  if snapshot.current_commit().as_deref() != Some(snapshot.commit.as_str()) {
+    return Err("stale snapshot: active vault snapshot changed while selecting rules".into());
+  }
   drop(active);
   result
 }
@@ -6751,6 +6748,223 @@ for line in sys.stdin:
 
   #[tokio::test]
   #[allow(clippy::too_many_lines)]
+  async fn nested_rust_rules_are_scoped_and_read_from_the_selected_snapshot() {
+    let (state_dir, launcher, _) = temp_snapshot();
+    let source_root = launcher.parent().expect("snapshot generation").join("source/library");
+    let entries = [
+      (
+        "public/rules/rust/core.md",
+        "---\nid: rule-rust-core\ntype: rule\nlifecycle: active\nvisibility: public\nscope: {languages: [rust]}\nsummary: Rust core\nalways: true\n---\n\nCore body.\n",
+      ),
+      (
+        "public/rules/source-of-truth/prelude-macros.md",
+        "---\nid: rule-rust-prelude-macros\ntype: rule\nlifecycle: active\nvisibility: public\nscope: {projects: [source-of-truth], languages: [rust]}\nsummary: Macro exports\n---\n\nMacro body.\n",
+      ),
+    ];
+    for (relative, source) in entries {
+      let path = source_root.join(relative);
+      fs::create_dir_all(path.parent().expect("rule parent")).expect("create rule directory");
+      fs::write(path, source).expect("write synthetic rule");
+    }
+    let pointer = state_dir.join("current-launcher");
+    fs::write(&pointer, launcher.as_os_str().as_encoded_bytes()).expect("write active launcher pointer");
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
+    let selected = dispatch_tool_call(
+      json!(1),
+      "sot_rules_select",
+      json!({"project":"source-of-truth","language":"rust","path":"macros/declarative/src/lib.rs"}),
+      Arc::clone(&session),
+      pointer.clone(),
+    )
+    .await;
+    let rules = selected["result"]["structuredContent"]["rules"]
+      .as_array()
+      .expect("selected rules");
+    assert_eq!(rules.len(), 2);
+    assert!(rules.iter().any(|rule| rule["id"] == "rule-rust-core"));
+    assert!(rules.iter().any(|rule| rule["id"] == "rule-rust-prelude-macros"));
+    let commit = selected["result"]["structuredContent"]["snapshot_commit"].clone();
+    let application = dispatch_tool_call(
+      json!(5),
+      "sot_rules_select",
+      json!({"project":"source-of-truth","language":"rust","path":"interfaces/cli/src/main.rs"}),
+      Arc::clone(&session),
+      pointer.clone(),
+    )
+    .await;
+    let rules = application["result"]["structuredContent"]["rules"]
+      .as_array()
+      .expect("application rules");
+    assert!(rules.iter().any(|rule| rule["id"] == "rule-rust-prelude-macros"));
+    let exact = dispatch_tool_call(
+      json!(2),
+      "bm_read",
+      json!({"identifier":entries[1].0,"exact_source":true,"expected_snapshot_commit":commit}),
+      Arc::clone(&session),
+      pointer.clone(),
+    )
+    .await;
+    assert_eq!(
+      exact.pointer("/result/content/0/text").and_then(Value::as_str),
+      Some(entries[1].1)
+    );
+    let other = dispatch_tool_call(
+      json!(3),
+      "sot_rules_select",
+      json!({"project":"other-project","language":"rust","path":"macros/declarative/src/lib.rs"}),
+      Arc::clone(&session),
+      pointer.clone(),
+    )
+    .await;
+    let rules = other["result"]["structuredContent"]["rules"]
+      .as_array()
+      .expect("other project rules");
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0]["id"], "rule-rust-core");
+
+    let socket = state_dir.join("rule-test.sock");
+    let listener = UnixListener::bind(&socket).expect("bind synthetic broker socket");
+    let (selector, skills_selector, project_map) = selector_resources();
+    let server_session = Arc::clone(&session);
+    let server_pointer = pointer.clone();
+    let server = tokio::spawn(async move {
+      for _ in 0..5 {
+        let (stream, _) = listener.accept().await.expect("accept synthetic broker connection");
+        handle(
+          stream,
+          BrokerAccess::owner_vault(Arc::clone(&server_session)),
+          server_pointer.clone(),
+          selector.clone(),
+          skills_selector.clone(),
+          project_map.clone(),
+        )
+        .await
+        .expect("broker handles request");
+      }
+    });
+    let stream = UnixStream::connect(&socket).await.expect("connect to synthetic broker");
+    let (reader, mut writer) = split(stream);
+    let mut reader = TokioBufReader::new(reader);
+    let mut line = String::new();
+    let request = json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{
+      "name":"sot_rules_select","arguments":{"project":"source-of-truth","language":"rust","path":"macros/declarative/src/lib.rs"}
+    }});
+    let mut encoded = serde_json::to_vec(&request).expect("encode selection request");
+    encoded.push(b'\n');
+    writer.write_all(&encoded).await.expect("send selection request");
+    reader.read_line(&mut line).await.expect("read selection response");
+    let response: Value = serde_json::from_str(&line).expect("decode selection response");
+    assert_eq!(
+      response["result"]["structuredContent"]["rules"]
+        .as_array()
+        .expect("socket rules")
+        .len(),
+      2
+    );
+    let socket_commit = response["result"]["structuredContent"]["snapshot_commit"].clone();
+    let stream = UnixStream::connect(&socket)
+      .await
+      .expect("reconnect to synthetic broker");
+    let (reader, mut writer) = split(stream);
+    let mut reader = TokioBufReader::new(reader);
+    let request = json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{
+      "name":"bm_read","arguments":{"identifier":entries[1].0,"exact_source":true,"expected_snapshot_commit":socket_commit}
+    }});
+    let mut encoded = serde_json::to_vec(&request).expect("encode exact read request");
+    encoded.push(b'\n');
+    writer.write_all(&encoded).await.expect("send exact read request");
+    line.clear();
+    reader.read_line(&mut line).await.expect("read exact source response");
+    let response: Value = serde_json::from_str(&line).expect("decode exact source response");
+    assert_eq!(
+      response.pointer("/result/content/0/text").and_then(Value::as_str),
+      Some(entries[1].1)
+    );
+    for (id, arguments, expected_rule_count, expected_special_rule) in [
+      (
+        7,
+        json!({"project":"source-of-truth","language":"rust","path":"interfaces/cli/src/main.rs"}),
+        2,
+        true,
+      ),
+      (
+        8,
+        json!({"project":"other-project","language":"rust","path":"macros/declarative/src/lib.rs"}),
+        1,
+        false,
+      ),
+    ] {
+      let stream = UnixStream::connect(&socket)
+        .await
+        .expect("reconnect to synthetic broker");
+      let (reader, mut writer) = split(stream);
+      let mut reader = TokioBufReader::new(reader);
+      let request = json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{
+        "name":"sot_rules_select","arguments":arguments
+      }});
+      let mut encoded = serde_json::to_vec(&request).expect("encode scoped selection request");
+      encoded.push(b'\n');
+      writer.write_all(&encoded).await.expect("send scoped selection request");
+      line.clear();
+      reader
+        .read_line(&mut line)
+        .await
+        .expect("read scoped selection response");
+      let response: Value = serde_json::from_str(&line).expect("decode scoped selection response");
+      let rules = response["result"]["structuredContent"]["rules"]
+        .as_array()
+        .expect("scoped socket rules");
+      assert_eq!(rules.len(), expected_rule_count);
+      assert_eq!(
+        rules.iter().any(|rule| rule["id"] == "rule-rust-prelude-macros"),
+        expected_special_rule
+      );
+    }
+    fs::write(
+      launcher.parent().expect("generation").join("snapshot.commit"),
+      format!("{}\n", "b".repeat(40)),
+    )
+    .expect("change snapshot commit for socket exact-read check");
+    let stream = UnixStream::connect(&socket)
+      .await
+      .expect("reconnect for stale exact read");
+    let (reader, mut writer) = split(stream);
+    let mut reader = TokioBufReader::new(reader);
+    let request = json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"bm_read","arguments":{
+      "identifier":entries[1].0,"exact_source":true,"expected_snapshot_commit":socket_commit
+    }}});
+    let mut encoded = serde_json::to_vec(&request).expect("encode stale exact read request");
+    encoded.push(b'\n');
+    writer.write_all(&encoded).await.expect("send stale exact read request");
+    line.clear();
+    reader
+      .read_line(&mut line)
+      .await
+      .expect("read stale exact read response");
+    let response: Value = serde_json::from_str(&line).expect("decode stale exact read response");
+    assert!(response.get("error").is_some());
+    writer.shutdown().await.expect("close synthetic broker request stream");
+    server.await.expect("broker task joins");
+
+    fs::write(
+      launcher.parent().expect("generation").join("snapshot.commit"),
+      format!("{}\n", "b".repeat(40)),
+    )
+    .expect("change snapshot commit");
+    let stale = dispatch_tool_call(
+      json!(4),
+      "bm_read",
+      json!({"identifier":entries[1].0,"exact_source":true,"expected_snapshot_commit":commit}),
+      session,
+      pointer,
+    )
+    .await;
+    assert!(stale.get("error").is_some());
+    fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
+  }
+
+  #[tokio::test]
+  #[allow(clippy::too_many_lines)]
   async fn rule_selection_returns_summary_then_snapshot_pinned_source() {
     let (state_dir, launcher, source_path) = temp_snapshot();
     let source = "---\nid: rule-example\ntype: rule\nlifecycle: active\nscope: {languages: [rust], projects: [source-of-truth]}\nsummary: Summary only é\n---\n\nFull rule body.\n".as_bytes();
@@ -9377,8 +9591,9 @@ for line in sys.stdin:
 
   fn selector_resources() -> (Option<PathBuf>, Option<PathBuf>, Option<PathBuf>) {
     let root = repository_root();
+    let selector = None;
     (
-      Some(root.join("build/select-rules.py")),
+      selector,
       Some(root.join("build/select-skills.py")),
       Some(root.join("build/rule-projects.json")),
     )
