@@ -1,7 +1,7 @@
 ---
 id: rule-rust-core
 type: rule
-title: Rust core
+title: Rust Core Rules
 created: 2026-12-01
 modified: 2026-12-13
 author: manual

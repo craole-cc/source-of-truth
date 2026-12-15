@@ -158,6 +158,7 @@ async fn footer_links_follow_available_routes() {
     .unwrap();
   assert!(footer.contains("href=\"/notes\""));
   assert!(!footer.contains("href=\"/vault\""));
+  assert!(footer.contains("Written in Rust"));
   assert!(footer.contains("Rust-driven"));
   assert!(!footer.contains("Rust-powered"));
   assert!(!footer.contains("class=\"footer-email\""));
