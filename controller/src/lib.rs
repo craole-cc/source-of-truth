@@ -163,9 +163,21 @@ pub mod __internal {
         },
         time::Timespec,
       },
+      serde::{
+        Deserialize,
+        Deserializer,
+        de::{
+          Error as DeError,
+          MapAccess,
+          SeqAccess,
+          Visitor,
+        },
+      },
       serde_json::{
         self,
         Error as JsonError,
+        Map as JsonMap,
+        Number as JsonNumber,
         Value,
         json,
       },

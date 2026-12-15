@@ -7,6 +7,24 @@ pub mod definitions {
 
   #[derive(Debug, miette::Diagnostic, thiserror::Error)]
   pub enum Error {
+    #[error("manifest exceeds the {kind} limit")]
+    #[diagnostic(code(controller::manifest_limit))]
+    ManifestLimit { kind: &'static str },
+    #[error("invalid manifest: {reason}")]
+    #[diagnostic(code(controller::manifest_invalid))]
+    ManifestInvalid { reason: &'static str },
+    #[error("invalid manifest JSON")]
+    #[diagnostic(code(controller::manifest_json))]
+    ManifestJson {
+      #[source]
+      source: JsonError,
+    },
+    #[error("invalid manifest path encoding")]
+    #[diagnostic(code(controller::manifest_base64))]
+    ManifestBase64 {
+      #[source]
+      source: Base64DecodeError,
+    },
     #[error("vault service is not configured")]
     #[diagnostic(code(controller::vault_service_unavailable), help("Set up a vault first."))]
     VaultServiceUnavailable,

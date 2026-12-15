@@ -14,6 +14,7 @@ mod openbot_grant;
 #[cfg(target_os = "linux")]
 mod openbot_management;
 mod public_generation;
+mod public_manifest;
 #[cfg(target_os = "linux")]
 #[allow(dead_code)]
 mod public_session_client;
