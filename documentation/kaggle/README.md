@@ -1,13 +1,13 @@
 # Kaggle GPU Worker (SOT)
 
-Use a Kaggle GPU notebook as a free, high-power coding worker for Source of Truth. Kaggle does the drafting/review with a strong model; this machine (orchestrator) applies the real checks, commits, and PRs.
+Use a Kaggle GPU notebook as a free, high-power coding worker for Source of Truth. Kaggle drafts whole-file changes with a ~30B-class coding model; this machine (orchestrator) applies the real checks, commits, and PRs. Deterministic work (inventories, greps, audits) runs locally, not on Kaggle.
 
 ## What you get
 - GPU: `GPU T4 x2` (2× NVIDIA T4, 16 GB each, separate cards), ~30 hrs/week shared quota (resets Sat 00:00 UTC).
 - Session: up to 12 hrs; interactive sessions idle out (~20 min). There is no pause.
 
 ## Roles
-- **Kaggle worker (GPU model):** clone/pull repo, read the task + SOT rules, draft code/docs changes, run lightweight self-review, produce a patch/diff.
+- **Kaggle worker (GPU model):** clone/pull repo, read the task + SOT rules, draft whole-file changes inside an allow-list of paths, export `changes.patch`.
 - **Orchestrator (local, this agent):** pick the task, write the brief, review the result, run `cargo check --workspace`, `cargo test --workspace`, `nix develop -c ./build/check.sh`, commit, push, open PR.
 
 > `content/` is public demo/seed content in this repo (renamed from `library/`). Do not put secrets or credentials anywhere in the repo or notebook output.
@@ -16,14 +16,14 @@ Use a Kaggle GPU notebook as a free, high-power coding worker for Source of Trut
 1. Kaggle account phone-verified; GPU/internet enabled.
 2. Create a notebook from `documentation/kaggle/sot-worker.ipynb` (or upload it).
 3. Settings: **Accelerator = GPU T4 x2**, **Internet = On**.
-4. (Only if the worker will push) Add a Kaggle Secret `GITHUB_TOKEN` with a fine-grained token scoped to `craole-cc/source-of-truth` contents read/write. Never print it.
+4. No GitHub token is needed: the worker returns a patch, it does not push.
 
 ## Per-session flow
 1. **Start** the notebook session (GPU on).
 2. Set the task brief in the config cell (goal, scope, acceptance).
-3. Set `USE_GPU_MODEL = False` for non-model tasks (inventory, audit, docs). Model cells skip; no GPU quota is burned.
-4. Run cells in order: GPU check -> clone/pull (branch cut from `main`) -> load rules/context -> load model -> generate changes -> diff review.
-5. Copy the patch/result back (or let the worker push a branch `kaggle/<task>`).
+3. Set `USE_GPU_MODEL = True` only for tasks that need the model; also set `ALLOWED_PATHS` (narrow), `TARGET_FILES` (files to change/port, in full), and `RULE_FILES`.
+4. Run cells in order: GPU check -> clone/pull (branch cut from `main`) -> load rules/context -> load model -> draft -> apply + export patch.
+5. After Save Version, fetch the result: `kaggle kernels output craole/source-of-truth -p ./kaggle-out`, then `git apply --check kaggle-out/changes.patch`.
 6. **Local gate (orchestrator):** apply/verify, then run:
    ```sh
    nix develop -c ./build/check.sh
@@ -45,7 +45,7 @@ Use a Kaggle GPU notebook as a free, high-power coding worker for Source of Trut
 - **Risks/notes:** style constraints, API/behavior to preserve
 
 ## Safety / limits
-- No secrets in repo, prompts, logs, or commits. `GITHUB_TOKEN` only via Kaggle Secret.
-- Push to a branch, never `main`.
+- No secrets in repo, prompts, logs, or commits. The worker never holds a GitHub token and never pushes.
+- Model output is applied only under `ALLOWED_PATHS`; `.git/`, `.github/` and `.env*` are always denied.
 - Model output is untrusted until local checks pass.
 - Kaggle free compute is for personal ML/data-science notebook work (no hosted service/endpoint).

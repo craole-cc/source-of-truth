@@ -2,21 +2,35 @@
 
 ## Status (2026-12-15)
 
-- Local SOT on branch `docs/kaggle-pr2-plan`, cut from `origin/main` at `2a0b971` (clean, after the Kaggle docs merge and
-  the structural refactor: `library/` -> `content/`, `selectors/` -> `controller/selectors/`).
+- Kaggle worker docs are on `main` (commit `ddff7ef`); this hardening pass runs on branch `docs/kaggle-hardening`,
+  cut from `origin/main` at `778d81f`.
+- Current tree after the `controller` -> `engine` rename (`778d81f`): `controller/engine/` is `sot-engine`,
+  `controller/selectors/` is `sot-selectors` (unchanged path; confirmed in the root `Cargo.toml` workspace
+  dependencies). The seeded vault is `content/`.
 - Kaggle kernel: `https://www.kaggle.com/code/craole/source-of-truth` (`kernel-metadata.json` aligned to this id).
 - PR 2 scope is expanded beyond Python: **all project-owned non-Rust scripting (Python + POSIX shell) -> Rust**.
 
 ## Decisions
 
 - **Compute:** Kaggle **GPU T4 x2** (2× 16 GB, separate cards), not TPU. ~30 GPU hrs/week shared quota (resets Sat
-  00:00 UTC), 12 hr max session. No real pause: stop the session to save quota. Non-model tasks set
-  `USE_GPU_MODEL = False` in the notebook so the model cells are skipped entirely.
-- **Selector architecture (Decision A):** one shared Rust selector library for rules + skills, used by controller and
-  xtask. No duplicated selector logic (no drift). The library is `controller/selectors/` (`sot-selectors`); the xtask
-  `select-skills` binary is the starting point to fold in, not a parallel implementation to keep.
+  00:00 UTC), 12 hr max session. No real pause: stop the session to save quota. Drafting runs a ~30B-class coder
+  (4-bit, split across both cards). Non-model tasks set `USE_GPU_MODEL = False` so the model cells are skipped.
+- **Selector architecture (Decision A):** one shared Rust selector library for rules + skills, used by `sot-engine`
+  and `xtask`. No duplicated selector logic (no drift). The library is `controller/selectors/` (`sot-selectors`, per
+  the root `Cargo.toml`); the xtask `select-skills` binary is the starting point to fold in, not a parallel
+  implementation to keep.
+- **Worker never pushes:** Kaggle returns `changes.patch`; the local orchestrator applies, gates, commits. No GitHub
+  token on Kaggle, no push cell.
 - **Boundaries:** `content/` is public demo/seed content. Never put real secrets/tokens in repo, prompts, logs, or
-  commits. GitHub token only via Kaggle Secret when push-from-Kaggle is used.
+  commits.
+
+## What goes to Kaggle
+
+- Small, self-contained ports where the Python source, the Rust target and the rules fit in about 15k tokens
+  (`MAX_PROMPT_CHARS`), with `ALLOWED_PATHS` set narrowly and `TARGET_FILES` holding the exact files.
+- Security-parity ports and anything cross-crate stay local: they need the full gate and review, not a 30B first
+  draft.
+- Deterministic work (inventories, greps, audits, P0) runs on this machine, never on Kaggle.
 
 ## PR 2 architecture rules (non-negotiable)
 
@@ -31,10 +45,10 @@
 - **Exclusions preserved:** third-party Python is not ported (NoteDiscovery, Basic Memory, `NOTEDISCOVERY_PYTHON`, and
   the FastEmbed/Pi/Claude agent probes). Opt-in test boundaries stay intact (no Hermes, personal vault, or TheOracle
   coupling).
-- **Local gate:** Kaggle drafts and self-reviews; the local/orchestrator machine runs `cargo check --workspace`,
-  `cargo test --workspace`, and `nix develop -c ./build/check.sh` (or its Rust `xtask` equivalent once ported).
+- **Local gate:** Kaggle drafts; the local/orchestrator machine runs `cargo check --workspace`, `cargo test
+  --workspace`, and `nix develop -c ./build/check.sh` (or its Rust `xtask` equivalent once ported).
 
-## Script inventory baseline (audit at `2a0b971`)
+## Script inventory baseline (re-audited at `778d81f` with `git ls-files`)
 
 | Language | Location | Count | Notes |
 |---|---|---|---|
@@ -51,10 +65,11 @@ architecture map.
 
 ## PR 2 phased plan (P0 -> P3)
 
-Each Kaggle session stays small, atomic, and independently verifiable.
+Each unit stays small, atomic, and independently verifiable. P0 runs **locally** (`git ls-files`, grep, reads);
+Kaggle never sees it.
 
-- **P0 — Complete script inventory & architecture map (no code changes).** Catalog every project-owned Python file
-  (`build/*.py`, `tests/*.py`) and POSIX shell script (`build/*.sh`, root/CI scripts) with:
+- **P0 — Complete script inventory & architecture map (no code changes, runs local).** Catalog every project-owned
+  Python file (`build/*.py`, `tests/*.py`) and POSIX shell script (`build/*.sh`, root/CI scripts) with:
   `file | language | role | callers | inputs/outputs | platform & security notes | target owner (core crate vs xtask vs Rust test) | parity/test requirement | disposition`.
   Confirm single-source-of-truth placement (Decision A: `sot-selectors` owns all rule/skill selection; `sot-engine`
   owns setup/seeding/lifecycle; `xtask` only exposes CLI commands and workspace checks).
@@ -73,12 +88,12 @@ Each Kaggle session stays small, atomic, and independently verifiable.
 ## Rules (non-negotiable)
 
 - No Python wrapper hidden behind a Rust command; no logic added to `.sh` launchers.
-- No secrets in repo/prompts/logs/commits.
+- No secrets in repo/prompts/logs/commits. The worker never holds a GitHub token and never pushes.
 - `content/` is public demo/seed content.
 - Third-party Python not ported: NoteDiscovery, Basic Memory, `NOTEDISCOVERY_PYTHON`.
 - A check with no Rust replacement is "unable to run" (do not run Python to fill the gap).
 
-## P0 task brief (first)
+## P0 task brief (local, first)
 
 - **Goal:** extend the migration map to all project-owned non-Rust scripting so PR 2 ports have no drift, no missed
   callers, and a fixed owner per script (migration §1 + PR 2 architecture rules).
@@ -99,16 +114,20 @@ Each Kaggle session stays small, atomic, and independently verifiable.
 ## Roles
 
 - **TheOracle (coordinator):** owns prioritization, task selection, and Kaggle session start/stop decisions.
-- **Kaggle GPU worker:** drafts/reviews code/docs using SOT rules from the repo; produces patch/diff + risks + local
-  checks. No compile gate.
-- **Local orchestrator/agent:** prepares task brief, applies/reviews result, runs local gates, commits, pushes branch,
-  opens PR.
+- **Kaggle GPU worker:** drafts whole-file changes inside `ALLOWED_PATHS` using SOT rules from the repo; exports
+  `changes.patch`. No compile gate, no token, no push.
+- **Local orchestrator/agent:** prepares task brief, applies/reviews the patch, runs local gates, commits, pushes
+  branch, opens PR.
 
 ## Kaggle Session Flow
 
-1. Start notebook (GPU T4 x2, Internet on). Set `USE_GPU_MODEL = False` for non-model tasks.
-2. Paste task brief/config; run cells; produce patch/diff + risks.
-3. Diff review is a separate cell with its own generation budget; outputs land in `/kaggle/working/`.
-4. Save output to `/kaggle/working` + Save Version.
-5. Stop session (saves quota).
+1. Start notebook (GPU T4 x2, Internet on). Set `USE_GPU_MODEL = False` for anything the orchestrator can do locally.
+2. Set the config cell: `TASK_GOAL`, `TASK_SCOPE`, `ACCEPTANCE`, `ALLOWED_PATHS` (narrow), `TARGET_FILES` (full
+   sources in and out), `RULE_FILES`, `CONTEXT_FILES`; the prompt is size-capped (`MAX_PROMPT_CHARS`, ~15k tokens).
+3. Run cells in order: GPU check -> clone/pull (branch cut from `main`) -> load rules/targets -> load model -> draft
+   -> apply inside the allow-list -> export `changes.patch`. Self-review is opt-in (`RUN_SELF_REVIEW`); the local gate
+   is the real check.
+4. After **Save Version**, fetch with `kaggle kernels output craole/source-of-truth -p ./kaggle-out`, then
+   `git apply --check kaggle-out/changes.patch` locally.
+5. **Stop the session** (saves quota).
 6. Local orchestrator applies changes, runs gates, commits, pushes PR.
