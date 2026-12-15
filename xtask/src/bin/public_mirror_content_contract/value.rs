@@ -10,6 +10,9 @@ use crate::common::{
   Result,
 };
 
+// Bound radix conversion work independently of the frontmatter byte limit.
+const MAX_INTEGER_DIGITS: usize = 4096;
+
 /// A frontmatter value with its YAML-resolved type preserved.
 ///
 /// Integers keep a canonical decimal string so values beyond `i128` do not
@@ -78,7 +81,7 @@ pub fn resolve_plain_scalar(raw: &str) -> Result<TypedValue> {
     "false" | "False" | "FALSE" => return Ok(TypedValue::Bool(false)),
     _ => {}
   }
-  if let Some(int) = parse_int(raw) {
+  if let Some(int) = parse_int(raw)? {
     return Ok(TypedValue::Int(int));
   }
   if is_float(raw) {
@@ -118,7 +121,7 @@ fn digits_value(digits: &str, radix: u32) -> Option<String> {
   Some(decimal.iter().rev().map(|d| (b'0' + d) as char).collect())
 }
 
-fn parse_int(raw: &str) -> Option<String> {
+fn parse_int(raw: &str) -> Result<Option<String>> {
   // The pinned YAML 1.2 resolver strips underscores anywhere and accepts
   // only lowercase 0b, 0x, and 0o prefixes; a leading-zero decimal such as
   // 017 stays decimal.
@@ -127,7 +130,7 @@ fn parse_int(raw: &str) -> Option<String> {
     |rest| ("-", rest),
   );
   if body.is_empty() {
-    return None;
+    return Ok(None);
   }
   let (digits, radix) = body.strip_prefix("0b").map_or_else(
     || {
@@ -138,14 +141,26 @@ fn parse_int(raw: &str) -> Option<String> {
     },
     |binary| (binary, 2),
   );
-  if !digits.chars().any(|c| c.is_ascii_digit()) {
-    return None;
+  let mut count = 0;
+  for digit in digits.chars().filter(|c| *c != '_') {
+    if digit.to_digit(radix).is_none() {
+      return Ok(None);
+    }
+    count += 1;
   }
-  let magnitude = digits_value(digits, radix)?;
+  if count == 0 {
+    return Ok(None);
+  }
+  if count > MAX_INTEGER_DIGITS {
+    return Err(Error::IntegerDigitLimit);
+  }
+  let Some(magnitude) = digits_value(digits, radix) else {
+    return Ok(None);
+  };
   if magnitude == "0" {
-    Some(magnitude)
+    Ok(Some(magnitude))
   } else {
-    Some(format!("{sign}{magnitude}"))
+    Ok(Some(format!("{sign}{magnitude}")))
   }
 }
 
@@ -428,5 +443,26 @@ mod tests {
       resolve_plain_scalar("2026-01-05 01:02:03.1234567Z").unwrap(),
       TypedValue::DateTime("2026-01-05T01:02:03.123457+00:00".into())
     );
+  }
+
+  #[test]
+  fn hexadecimal_letters_compare_as_integers() {
+    let hex = resolve_plain_scalar("0xff").unwrap();
+    assert_eq!(hex, TypedValue::Int("255".into()));
+    assert!(typed_equal(&hex, &resolve_plain_scalar("255").unwrap()));
+    assert_eq!(resolve_plain_scalar("-0xAB").unwrap(), TypedValue::Int("-171".into()));
+  }
+
+  #[test]
+  fn integer_conversion_is_bounded_and_invalid_scalars_remain_text() {
+    let at_limit = "9".repeat(super::MAX_INTEGER_DIGITS);
+    assert_eq!(resolve_plain_scalar(&at_limit).unwrap(), TypedValue::Int(at_limit));
+    let oversized = "9".repeat(super::MAX_INTEGER_DIGITS + 1);
+    assert!(matches!(
+      resolve_plain_scalar(&oversized),
+      Err(crate::common::Error::IntegerDigitLimit)
+    ));
+    let text = format!("{oversized}z");
+    assert_eq!(resolve_plain_scalar(&text).unwrap(), TypedValue::Text(text));
   }
 }

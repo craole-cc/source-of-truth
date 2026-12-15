@@ -51,6 +51,13 @@ pub enum Error {
   #[error("frontmatter exceeds the YAML nesting limit")]
   #[diagnostic(code(xtask::public_mirror_depth_limit), help("Flatten the frontmatter nesting."))]
   YamlDepthLimit,
+  /// An integer has too many digits to normalize within the work limit.
+  #[error("frontmatter integer exceeds the digit limit")]
+  #[diagnostic(
+    code(xtask::public_mirror_integer_limit),
+    help("Reduce the integer's number of digits.")
+  )]
+  IntegerDigitLimit,
   /// The frontmatter contains a comment marker.
   #[error("frontmatter containing comment markers is unsupported")]
   #[diagnostic(code(xtask::public_mirror_comment), help("Remove comments from the frontmatter."))]

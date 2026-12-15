@@ -175,6 +175,8 @@ do not weaken validation or invent an owner decision.
 Parser note: the Rust port reads frontmatter through the `saphyr-parser` event stream. Plain date and timestamp
 scalars resolve to typed values, while quoted dates remain strings. Anchors, aliases, tags, explicit documents,
 merge keys, duplicate and non-string keys, comments, and the byte, node, and depth limits all fail closed. A
+plain integer with more than 4,096 digits also fails closed to bound radix conversion work; this is a stricter
+limit than the legacy contract for some integer forms. Underscores and radix prefixes do not count as digits. A
 column-zero `...` line is rejected before parsing because the event stream cannot distinguish an explicit document
 end from an implicit one; block-scalar content is indented, so it is unaffected. No Python was run for this slice.
 
