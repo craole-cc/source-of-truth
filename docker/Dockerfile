@@ -35,7 +35,7 @@ RUN python3 -m venv /opt/sot/venv \
 WORKDIR /app
 COPY --from=build /src/target/release/sot-cli /usr/local/bin/source-of-truth
 COPY --from=build /src/build /app/build
-COPY --from=build /src/library /seed/library
+COPY --from=build /src/content /seed/content
 
 COPY docker/entrypoint.sh /usr/local/bin/docker-entrypoint
 RUN chmod 0755 /usr/local/bin/docker-entrypoint
@@ -44,7 +44,6 @@ ENV SOT_DOCKER=1 \
   SOT_SERVER_PORT=4261 \
   SOT_LOCAL_ADDRESS=127.0.0.1 \
   SOT_LOCAL_PORT=4262 \
-  SOT_VAULT_ROOT=/vault/library \
   SOT_VAULT_STATE_DIR=/state/vault-index \
   PRJ_CACHE=/state/cache \
   PRJ_ROOT=/app \

@@ -114,7 +114,7 @@ available. Read script usage before passing options, especially for commands tha
 - `clippy` with `-D warnings`.
 - Edition 2021, MSRV pinned in `Cargo.toml`.
 
-### Markdown (`documentation/`, `library/`)
+### Markdown (`documentation/`, `content/`)
 
 - `rumdl` for linting (via treefmt).
 - Frontmatter must conform to the schema in `documentation/schema.md`.
@@ -142,7 +142,7 @@ Examples:
 
 ## Vault Entries
 
-If you add or modify entries under `library/`:
+If you add or modify entries under `content/`:
 
 - Follow the schema in `documentation/schema.md`.
 - Run `build/validate-vault.sh` to verify.

@@ -45,5 +45,5 @@ the current vault on 2026-12-13. Do not repeat adoption or use the steps below o
    location and update it when necessary. The validator does not establish that links resolve.
 
 The SOT `build/vault-commit.sh` helper validates and commits changed public notes in the selected vault
-(`SOT_VAULT_ROOT`, the selected config, or the checkout's `library/` by default) using that vault's own Git
+(`SOT_VAULT_ROOT`, the selected config, or the checkout's `content/` by default) using that vault's own Git
 repository; it never pushes. Push only when you intend to publish its contents to that remote.

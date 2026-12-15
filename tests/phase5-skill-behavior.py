@@ -17,7 +17,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SKILLS = ROOT / "library/public/skills"
+SKILLS = ROOT / "content/public/skills"
 MODEL = os.environ.get("SOT_PHASE5_BEHAVIOR_MODEL", "qwen3:4b-instruct")
 PATTERN = "amber*token"
 PROMPTS = {

@@ -288,10 +288,7 @@ fn parse_timestamp(raw: &str) -> Option<Result<TypedValue>> {
     let shaped =
       take_digits(bytes, 0, 4).is_some() && take_digits(bytes, 5, 2).is_some() && take_digits(bytes, 8, 2).is_some();
     if shaped {
-      return Some(match parse_date(raw) {
-        Some(date) => Ok(TypedValue::Date(date)),
-        None => Err(invalid_timestamp()),
-      });
+      return Some(parse_date(raw).map_or_else(|| Err(invalid_timestamp()), |date| Ok(TypedValue::Date(date))));
     }
     return None;
   }

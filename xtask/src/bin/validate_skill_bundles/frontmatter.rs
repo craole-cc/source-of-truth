@@ -134,7 +134,7 @@ pub fn parse(data: &[u8]) -> Result<BTreeMap<String, String>> {
     "metadata.sot".into(),
     metadata_value.ok_or_else(|| Error::invalid("metadata.sot is required"))?,
   );
-  if !fields.get("name").is_some_and(|v| !v.is_empty()) || !fields.get("description").is_some_and(|v| !v.is_empty()) {
+  if fields.get("name").is_none_or(String::is_empty) || fields.get("description").is_none_or(String::is_empty) {
     return Err(Error::invalid("name and description are required"));
   }
   if fields["description"].len() > 1024 {

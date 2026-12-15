@@ -17,15 +17,190 @@ cleanup() {
 }
 
 set_defaults() {
-  : "${SOT_VAULT_ROOT:=/vault/library}"
+  : "${SOT_VAULT_ROOT:=/content}"
   : "${SOT_VAULT_STATE_DIR:=/state/vault-index}"
   : "${PRJ_CACHE:=/state/cache}"
   : "${NOTEDISCOVERY_PYTHON:=/opt/sot/venv/bin/python}"
   vault_is_empty=false
 }
 
+migrate_legacy_vault_layout() {
+  [ "${SOT_VAULT_ROOT}" = /content ] || return 0
+  if [ -L "${SOT_VAULT_ROOT}" ]; then
+    printf 'Docker: cannot migrate legacy vault: default root %s is a symlink.\n' "${SOT_VAULT_ROOT}" >&2
+    return 1
+  fi
+
+  legacy_vault=${SOT_VAULT_ROOT}/library
+  marker=${SOT_VAULT_ROOT}/.git/sot-docker-content-migration
+  if [ -L "${SOT_VAULT_ROOT}/.git" ]; then
+    if [ -e "${legacy_vault}" ] || [ -L "${legacy_vault}" ]; then
+      printf 'Docker: cannot migrate legacy vault: %s/.git is a symlink.\n' "${SOT_VAULT_ROOT}" >&2
+      return 1
+    fi
+    return 0
+  fi
+  [ -d "${SOT_VAULT_ROOT}/.git" ] || return 0
+
+  if [ -e "${marker}" ] || [ -L "${marker}" ]; then
+    [ ! -L "${marker}" ] && [ -f "${marker}" ] || {
+      printf 'Docker: cannot resume legacy vault migration: marker is not a regular file.\n' >&2
+      return 1
+    }
+    IFS= read -r marker_id < "${marker}" || true
+    [ "${marker_id}" = source-of-truth-docker-content-migration-v1 ] || {
+      printf 'Docker: cannot resume legacy vault migration: marker is invalid.\n' >&2
+      return 1
+    }
+    if ! git -C "${SOT_VAULT_ROOT}" rev-parse --verify HEAD >/dev/null 2>&1; then
+      printf 'Docker: cannot resume legacy vault migration without an existing Git commit.\n' >&2
+      return 1
+    fi
+  else
+    # A root-level public directory identifies the current layout, even when a
+    # user also has an unrelated library directory.
+    if [ -e "${SOT_VAULT_ROOT}/public" ] || [ -L "${SOT_VAULT_ROOT}/public" ]; then
+      return 0
+    fi
+    if [ -L "${legacy_vault}" ]; then
+      printf 'Docker: cannot migrate legacy vault: %s is a symlink.\n' "${legacy_vault}" >&2
+      return 1
+    fi
+    [ -d "${legacy_vault}" ] || return 0
+    [ -d "${legacy_vault}/public" ] || return 0
+
+    for entry in "${SOT_VAULT_ROOT}"/* "${SOT_VAULT_ROOT}"/.[!.]* "${SOT_VAULT_ROOT}"/..?*; do
+      [ -e "${entry}" ] || [ -L "${entry}" ] || continue
+      name=${entry##*/}
+      case "${name}" in
+        .git | library) ;;
+        *)
+          printf 'Docker: cannot migrate legacy vault: unexpected root entry: %s\n' "${entry}" >&2
+          return 1
+          ;;
+      esac
+    done
+
+    if find "${legacy_vault}" -type l -print -quit | grep -q .; then
+      printf 'Docker: cannot migrate legacy vault containing symlinks.\n' >&2
+      return 1
+    fi
+    if ! git -C "${SOT_VAULT_ROOT}" rev-parse --verify HEAD >/dev/null 2>&1; then
+      printf 'Docker: cannot migrate legacy vault without an existing Git commit.\n' >&2
+      return 1
+    fi
+    if [ -n "$(git -C "${SOT_VAULT_ROOT}" status --porcelain --untracked-files=all --ignored)" ]; then
+      printf 'Docker: cannot migrate legacy vault with uncommitted changes; commit or back up the volume first.\n' >&2
+      return 1
+    fi
+
+    # The line based marker is deliberately limited to ordinary path names.
+    for entry in "${legacy_vault}"/* "${legacy_vault}"/.[!.]* "${legacy_vault}"/..?*; do
+      [ -e "${entry}" ] || [ -L "${entry}" ] || continue
+      name=${entry##*/}
+      case "${name}" in
+        . | .. | .git | library)
+          printf 'Docker: cannot migrate legacy vault: reserved root entry: %s\n' "${name}" >&2
+          return 1
+          ;;
+        *'
+'*)
+          printf 'Docker: cannot migrate legacy vault: a root entry contains a newline.\n' >&2
+          return 1
+          ;;
+      esac
+      destination=${SOT_VAULT_ROOT}/${name}
+      if [ -e "${destination}" ] || [ -L "${destination}" ]; then
+        printf 'Docker: cannot migrate legacy vault: destination already exists: %s\n' "${destination}" >&2
+        return 1
+      fi
+    done
+    marker_tmp=${marker}.tmp
+    (umask 077; : > "${marker_tmp}")
+    printf '%s\n' source-of-truth-docker-content-migration-v1 > "${marker_tmp}"
+    for entry in "${legacy_vault}"/* "${legacy_vault}"/.[!.]* "${legacy_vault}"/..?*; do
+      [ -e "${entry}" ] || [ -L "${entry}" ] || continue
+      printf '%s\n' "${entry##*/}" >> "${marker_tmp}"
+    done
+    mv "${marker_tmp}" "${marker}"
+  fi
+
+  if find "${SOT_VAULT_ROOT}" -mindepth 1 -maxdepth 1 ! -name .git ! -name library -type l -print -quit | grep -q .; then
+    printf 'Docker: cannot resume legacy vault migration with a symlink at the root.\n' >&2
+    return 1
+  fi
+  if [ -L "${legacy_vault}" ]; then
+    printf 'Docker: cannot resume legacy vault migration: %s is a symlink.\n' "${legacy_vault}" >&2
+    return 1
+  fi
+  for entry in "${SOT_VAULT_ROOT}"/* "${SOT_VAULT_ROOT}"/.[!.]* "${SOT_VAULT_ROOT}"/..?*; do
+    [ -e "${entry}" ] || [ -L "${entry}" ] || continue
+    name=${entry##*/}
+    case "${name}" in
+      .git | library) continue ;;
+    esac
+    if ! tail -n +2 "${marker}" | grep -F -x -q -- "${name}"; then
+      printf 'Docker: cannot resume legacy vault migration: unexpected root entry: %s\n' "${entry}" >&2
+      return 1
+    fi
+  done
+
+  # Resume only children recorded before the first move. A destination already
+  # present alongside its source is ambiguous and stops without overwriting.
+  tail -n +2 "${marker}" | while IFS= read -r name; do
+    [ -n "${name}" ] || continue
+    case "${name}" in
+      */* | . | .. | .git | library)
+        printf 'Docker: cannot resume legacy vault migration: invalid marker entry.\n' >&2
+        exit 1
+        ;;
+    esac
+    source=${legacy_vault}/${name}
+    destination=${SOT_VAULT_ROOT}/${name}
+    source_exists=false
+    destination_exists=false
+    if [ -e "${source}" ] || [ -L "${source}" ]; then
+      source_exists=true
+    fi
+    if [ -e "${destination}" ] || [ -L "${destination}" ]; then
+      destination_exists=true
+    fi
+    if [ "${source_exists}" = true ] && [ "${destination_exists}" = true ]; then
+      printf 'Docker: cannot resume legacy vault migration: source and destination both exist for %s.\n' "${name}" >&2
+      exit 1
+    fi
+    if [ "${source_exists}" = true ] && find "${source}" -type l -print -quit | grep -q .; then
+      printf 'Docker: cannot resume legacy vault migration: source contains symlinks: %s.\n' "${name}" >&2
+      exit 1
+    fi
+    if [ "${destination_exists}" = true ] && find "${destination}" -type l -print -quit | grep -q .; then
+      printf 'Docker: cannot resume legacy vault migration: destination contains symlinks: %s.\n' "${name}" >&2
+      exit 1
+    fi
+    if [ "${source_exists}" = true ]; then
+      mv "${source}" "${destination}"
+    elif [ "${destination_exists}" != true ]; then
+      printf 'Docker: cannot resume legacy vault migration: both source and destination are missing for %s.\n' "${name}" >&2
+      exit 1
+    fi
+  done
+  if [ -d "${legacy_vault}" ]; then
+    rmdir "${legacy_vault}"
+  fi
+
+  git -C "${SOT_VAULT_ROOT}" add -A
+  head_tree=$(git -C "${SOT_VAULT_ROOT}" rev-parse 'HEAD^{tree}')
+  index_tree=$(git -C "${SOT_VAULT_ROOT}" write-tree)
+  if [ "${head_tree}" != "${index_tree}" ]; then
+    git -C "${SOT_VAULT_ROOT}" -c user.name="${SOT_GIT_USER_NAME:-Docker Source of Truth}" \
+      -c user.email="${SOT_GIT_USER_EMAIL:-docker@source-of-truth.local}" \
+      commit -m "Migrate Docker vault root to content"
+  fi
+  rm "${marker}"
+}
 establish_environment() {
-  mkdir -p /vault /state "${PRJ_CACHE}"
+  mkdir -p "${SOT_VAULT_ROOT}" /state "${PRJ_CACHE}"
+  migrate_legacy_vault_layout
 
   vault_is_empty=false
   if [ -d "${SOT_VAULT_ROOT}" ]; then
@@ -35,29 +210,29 @@ establish_environment() {
   fi
 
   git_initialized=false
-  if [ -d /vault/.git ] && git -C /vault rev-parse --verify HEAD >/dev/null 2>&1; then
+  if [ -d "${SOT_VAULT_ROOT}/.git" ] && git -C "${SOT_VAULT_ROOT}" rev-parse --verify HEAD >/dev/null 2>&1; then
     git_initialized=true
   fi
 
   if [ "${vault_is_empty}" = true ] && [ "${git_initialized}" = false ]; then
     mkdir -p "${SOT_VAULT_ROOT}"
-    cp -a /seed/library/. "${SOT_VAULT_ROOT}/"
+    cp -a /seed/content/. "${SOT_VAULT_ROOT}/"
   fi
 
   if [ "${git_initialized}" = false ]; then
-    git -C /vault init
+    git -C "${SOT_VAULT_ROOT}" init
     git_user_name="${SOT_GIT_USER_NAME:-Docker Source of Truth}"
     git_user_email="${SOT_GIT_USER_EMAIL:-docker@source-of-truth.local}"
-    git -C /vault config user.name "${git_user_name}"
-    git -C /vault config user.email "${git_user_email}"
+    git -C "${SOT_VAULT_ROOT}" config user.name "${git_user_name}"
+    git -C "${SOT_VAULT_ROOT}" config user.email "${git_user_email}"
   fi
-  if [ -z "$(git -C /vault rev-parse HEAD 2>/dev/null || true)" ]; then
-    git -C /vault add library
+  if [ -z "$(git -C "${SOT_VAULT_ROOT}" rev-parse HEAD 2>/dev/null || true)" ]; then
+    git -C "${SOT_VAULT_ROOT}" add .
   fi
-  if [ -z "$(git -C /vault rev-parse HEAD 2>/dev/null || true)" ]; then
+  if [ -z "$(git -C "${SOT_VAULT_ROOT}" rev-parse HEAD 2>/dev/null || true)" ]; then
     git_user_name="${SOT_GIT_USER_NAME:-Docker Source of Truth}"
     git_user_email="${SOT_GIT_USER_EMAIL:-docker@source-of-truth.local}"
-    git -C /vault -c user.name="${git_user_name}" -c user.email="${git_user_email}" \
+    git -C "${SOT_VAULT_ROOT}" -c user.name="${git_user_name}" -c user.email="${git_user_email}" \
       commit -m "Initialize Docker sample vault"
   fi
 
