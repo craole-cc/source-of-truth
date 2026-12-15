@@ -123,7 +123,7 @@ mod tests {
     let error = grant(&path, 1235).expect_err("second grant must fail");
     assert_eq!(
       error.code().map(|code| code.to_string()).as_deref(),
-      Some("controller::openbot_grant_io")
+      Some("engine::openbot_grant_io")
     );
     assert_eq!(granted_uid(&path), Some(1234));
     revoke(&path).expect("revoke access");

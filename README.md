@@ -79,7 +79,7 @@ source-of-truth/          # repository root: tooling, docs, scripts
 ├── build/                # flake modules and POSIX sh runners (check, validate, serve, commit, ...)
 ├── docker/               # Dockerfile and container entrypoint (compose.yaml stays at the root)
 ├── configuration/        # shared config crate (vault root, toolchain, app metadata)
-├── controller/           # web, NoteDiscovery, and agent broker lifecycle
+├── controller/engine/           # web, NoteDiscovery, and agent broker lifecycle
 ├── interfaces/           # command-line entry point and web interface
 └── macros/               # shared Rust macros
 ```

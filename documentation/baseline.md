@@ -49,7 +49,7 @@ older report.
 
 The real CLI was built in the isolated clone and run through a pseudo-terminal with a temporary `HOME`, explicit
 `SOT_VAULT_ROOT`, and a temporary config. With an existing empty TOML config, selecting local setup created a vault and
-its initial commit, then panicked at `controller/src/vault/setup/config.rs:91` (`index not found`) while saving the
+its initial commit, then panicked at `controller/engine/src/vault/setup/config.rs:91` (`index not found`) while saving the
 configuration. An explicit nonexistent config was rejected before setup. This leaves a repository behind and does not
 complete onboarding.
 
@@ -114,14 +114,14 @@ not tested.
 GitHub and GitLab were not run: both create real remote repositories and require explicit owner approval. A future run
 needs the provider account or namespace, an agreed throwaway repository name, a token authorized to create a private
 repository there, and separate Git push authentication. Verify minimum provider permissions at the time of the run.
-Setup does not push content. `controller/src/vault/setup/mod.rs` reads `GITHUB_TOKEN`; `provider.rs` reads
+Setup does not push content. `controller/engine/src/vault/setup/mod.rs` reads `GITHUB_TOKEN`; `provider.rs` reads
 `GITLAB_TOKEN` or `GITLAB_PRIVATE_TOKEN` and sends tokens in HTTP authentication headers. Provider errors record status,
 and remote URLs are validated against embedded HTTPS credentials before being saved; this code inspection is not a
 complete audit of all external HTTP, Git, or logging behavior. No real tokens were used or recorded.
 
 ## Broker And Clients
 
-`controller/src/vault/broker.rs` declares only `bm_search` and `bm_read`, rejects other tool calls, and sets the socket
+`controller/engine/src/vault/broker.rs` declares only `bm_search` and `bm_read`, rejects other tool calls, and sets the socket
 mode to `0600`. The workspace tests passed broker tests including read-tool project pinning and stdio reconnection after
 restart. A live launcher test also listed those two tools, rejected `bm_write`, and showed socket mode `600` with the
 audit user as owner, as described above. This is not a complete security or client acceptance test.
@@ -414,7 +414,7 @@ before changing it: a default or fixture is not necessarily an external-vault bu
   `build/vault-commit.sh`. The mirror also uses `library` as an internal mirror name; the validator and commit script
   contain literal repository paths.
 - Tests: `tests/serve.sh`, `tests/validate-vault.sh`, and `tests/vault-commit.sh` create or inspect `library/` fixtures.
-- Rust: `controller/src/vault/working.rs` includes a `library` fallback. The search also finds
+- Rust: `controller/engine/src/vault/working.rs` includes a `library` fallback. The search also finds
   `configuration/src/toolchain.rs`, where `library` is part of the Rust toolchain source path, not a vault assumption.
 
 ## Remaining Acceptance Work At Initial Audit (2026-12-02)
@@ -1035,8 +1035,8 @@ The bounded command was:
 
 ```sh
 CARGO_TARGET_DIR=/tmp/sot-sep-target nix develop -c cargo test \
-  --manifest-path /tmp/sot-sep-live.zad3dy/controller/Cargo.toml \
-  -p sot-controller live_sep_wire_trial_against_generated_client -- --nocapture
+  --manifest-path /tmp/sot-sep-live.zad3dy/controller/engine/Cargo.toml \
+  -p sot-engine live_sep_wire_trial_against_generated_client -- --nocapture
 ```
 
 The single trial-local test passed in 0.98 seconds. The test's fake snapshot metadata and launchers are fixtures; it did
@@ -1075,16 +1075,16 @@ modified files under `interfaces/web/topcoat`; no broad formatting changes were 
 ### Controller Suite Acceptance With Private Temporary Directory
 
 On 2026-12-13, the full controller library suite was re-run as `craole-cc` with `TMPDIR` set to a private directory
-under `/var/tmp` (`/var/tmp/sot-controller-acceptance-<timestamp>-<pid>`, mode `0700`). `/tmp` is a separate `tmpfs`
+under `/var/tmp` (`/var/tmp/sot-engine-acceptance-<timestamp>-<pid>`, mode `0700`). `/tmp` is a separate `tmpfs`
 mount and the archive verifier correctly rejected the temporary fixtures created there; `/var/tmp` is on the root
 filesystem and writable by `craole-cc`, so the mount-boundary rejections disappeared. All archive safety checks
 remained enabled.
 
-`cargo test --locked -p sot-controller` passed: 235 library tests and 2 integration tests passed, 0 failed, 3
-ignored. The controller crate compiles cleanly (`cargo build --locked -p sot-controller`), `cargo fmt --check
--p sot-controller` passes, and `cargo clippy -p sot-controller` reports no warnings. The 143 `clippy::map_err_ignore`
+`cargo test --locked -p sot-engine` passed: 235 library tests and 2 integration tests passed, 0 failed, 3
+ignored. The controller crate compiles cleanly (`cargo build --locked -p sot-engine`), `cargo fmt --check
+-p sot-engine` passes, and `cargo clippy -p sot-engine` reports no warnings. The 143 `clippy::map_err_ignore`
 and 100 `missing_docs` errors observed under `-D` flags are pre-existing in unchanged controller code
-(`controller/src/vault/skills.rs` and `controller/src/vault/setup/mod.rs`); none are in the lines touched here.
+(`controller/engine/src/vault/skills.rs` and `controller/engine/src/vault/setup/mod.rs`); none are in the lines touched here.
 
 Three genuine fixture failures remained after the mount move and were fixed. Each test created its owner-controlled
 destination parent with `fs::create_dir_all`, which under the `0002` umask yields a group-writable `0o775` directory,
@@ -1093,8 +1093,8 @@ rejected by the `open_materialization_parent` safety check
 explicitly secured with `set_permissions(&parent, Permissions::from_mode(0o700))`, matching the existing convention
 used elsewhere in these files:
 
-- `controller/src/vault/broker.rs`: `synthetic client skills` directory and `owner destination parent` (`2` lines)
-- `controller/src/vault/skills.rs`: `controlled destination parent` (`1` line)
+- `controller/engine/src/vault/broker.rs`: `synthetic client skills` directory and `owner destination parent` (`2` lines)
+- `controller/engine/src/vault/skills.rs`: `controlled destination parent` (`1` line)
 
 No archive safety check was weakened, and all pre-existing uncommitted work in the checkout was preserved. The
 running app was not assessed for restart and was left running.
@@ -1155,10 +1155,10 @@ scope, and name through a unified selector. `select-skills.py` gained a `--area`
 
 ID validation is area-specific: `skill-*` for skills, `rule-*` for rules, memory type prefixes for memory.
 
-Evidence: `cargo test -p sot-controller vault::broker::tests:: --locked` — 47 broker tests pass, including 4 new
+Evidence: `cargo test -p sot-engine vault::broker::tests:: --locked` — 47 broker tests pass, including 4 new
 area filter tests (area skills matches default, area rules selects rules, invalid area rejected, area and id filter).
 `python3 tests/select_skills.py` — 39 tests pass, including 9 new area tests. `cargo fmt --check` and
-`cargo clippy -p sot-controller` are clean.
+`cargo clippy -p sot-engine` are clean.
 
 ## Existing Repository Adoption
 

@@ -6,17 +6,17 @@ pub async fn setup_missing_vault(config: Option<&Path>, allow_prompt: bool) -> R
   if !should_prompt_for_missing_vault(allow_prompt, stdin().is_terminal(), stdout().is_terminal()) {
     return Ok(());
   }
-  let root = controller_workspace_root()?;
-  match controller_probe_vault_setup(&root, config)? {
-    ControllerVaultSetupState::Missing { path } => setup_interactive(config, Some(path), None).await,
-    ControllerVaultSetupState::Ready { .. } => Ok(()),
+  let root = engine_workspace_root()?;
+  match engine_probe_vault_setup(&root, config)? {
+    EngineVaultSetupState::Missing { path } => setup_interactive(config, Some(path), None).await,
+    EngineVaultSetupState::Ready { .. } => Ok(()),
   }
 }
 
 pub async fn setup_command(config: Option<&Path>, seed: Option<bool>) -> Report<()> {
   require_terminal_interactive(stdin().is_terminal(), stdout().is_terminal())?;
-  let root = controller_workspace_root()?;
-  let selected_path = Some(controller_selected_vault_path(&root, config)?);
+  let root = engine_workspace_root()?;
+  let selected_path = Some(engine_selected_vault_path(&root, config)?);
   setup_interactive(config, selected_path, seed).await
 }
 
@@ -62,37 +62,37 @@ async fn setup_interactive(
 
   let mut adoption_empty = false;
   let source = match choice.as_str() {
-    "1" => ControllerVaultSetupSource::Local,
-    "2" => ControllerVaultSetupSource::Clone {
+    "1" => EngineVaultSetupSource::Local,
+    "2" => EngineVaultSetupSource::Clone {
       url: prompt("Git remote URL", None)?,
     },
     "3" => {
       let owner = prompt("GitHub owner or organization", None)?;
       let repository = prompt("Repository name", Some(&suggested_name))?;
-      ControllerVaultSetupSource::GitHub { owner, repository }
+      EngineVaultSetupSource::GitHub { owner, repository }
     }
     "4" => {
       let namespace = prompt("GitLab namespace or group", None)?;
       let repository = prompt("Project name", Some(&suggested_name))?;
-      ControllerVaultSetupSource::GitLab { namespace, repository }
+      EngineVaultSetupSource::GitLab { namespace, repository }
     }
     "5" => {
-      let root = controller_workspace_root()?;
-      let adopted_path = controller_normalize_vault_setup_path(&root, &path)?;
-      controller_validate_vault_config_outside(&adopted_path, config)?;
-      let (preview, preview_digest) = controller_preview_vault_adoption_with_snapshot(&root, &path)?;
+      let root = engine_workspace_root()?;
+      let adopted_path = engine_normalize_vault_setup_path(&root, &path)?;
+      engine_validate_vault_config_outside(&adopted_path, config)?;
+      let (preview, preview_digest) = engine_preview_vault_adoption_with_snapshot(&root, &path)?;
       adoption_empty = preview.top_level_entries.is_empty();
       println!("{}", adoption_preview_message(&preview));
       if prompt("Type yes to adopt this repository", None)? != "yes" {
         return Err(miette!("adoption cancelled; the repository was not changed"));
       }
-      let (confirmed_preview, confirmed_digest) = controller_preview_vault_adoption_with_snapshot(&root, &path)?;
+      let (confirmed_preview, confirmed_digest) = engine_preview_vault_adoption_with_snapshot(&root, &path)?;
       if confirmed_preview != preview || confirmed_digest != preview_digest {
         return Err(miette!(
           "the repository changed since it was previewed; run setup again and preview it before confirming"
         ));
       }
-      ControllerVaultSetupSource::ExistingRepository {
+      EngineVaultSetupSource::ExistingRepository {
         confirmed: true,
         expected_digest: Some(preview_digest),
       }
@@ -108,7 +108,7 @@ async fn setup_interactive(
   let seed = if let Some(seed) = seed_flag {
     seed
   } else {
-    let default = controller_vault_seed_default(config)?.unwrap_or(built_in_default);
+    let default = engine_vault_seed_default(config)?.unwrap_or(built_in_default);
     let answer = prompt(
       "Seed with common starter rules and skills?",
       Some(if default { "Y/n" } else { "y/N" }),
@@ -121,11 +121,11 @@ async fn setup_interactive(
     }
   };
 
-  let root = controller_workspace_root()?;
-  controller_validate_vault_config_name(config, &name, &path)?;
-  let outcome = controller_setup_vault(
+  let root = engine_workspace_root()?;
+  engine_validate_vault_config_name(config, &name, &path)?;
+  let outcome = engine_setup_vault(
     &root,
-    ControllerVaultSetupRequest {
+    EngineVaultSetupRequest {
       name: name.clone(),
       path,
       source,
@@ -134,7 +134,7 @@ async fn setup_interactive(
   .await?;
 
   if seed {
-    let (added, skipped) = controller_seed_starter_vault(&outcome.path)?;
+    let (added, skipped) = engine_seed_starter_vault(&outcome.path)?;
     info!("Starter entries: {added} added, {skipped} skipped.");
     warn!("Vault validation has not run: the available validator requires Python.");
   }
@@ -151,7 +151,7 @@ async fn setup_interactive(
   Ok(())
 }
 
-fn adoption_preview_message(preview: &ControllerVaultAdoptionPreview) -> String {
+fn adoption_preview_message(preview: &EngineVaultAdoptionPreview) -> String {
   let backup = preview.backup_path.as_ref().map_or_else(
     || "no existing files need to move".to_owned(),
     |backup| {
@@ -175,12 +175,12 @@ fn adoption_preview_message(preview: &ControllerVaultAdoptionPreview) -> String 
 fn save_vault_config_with_retry(
   config: Option<&Path>,
   name: &str,
-  outcome: &ControllerVaultSetupOutcome,
+  outcome: &EngineVaultSetupOutcome,
   seed: bool,
 ) -> Report<PathBuf> {
   let mut config_file = config.map(Path::to_path_buf);
   loop {
-    match controller_save_vault_config_with_seed(config_file.as_deref(), name, &outcome.path, Some(seed)) {
+    match engine_save_vault_config_with_seed(config_file.as_deref(), name, &outcome.path, Some(seed)) {
       Ok(path) => return Ok(path),
       Err(error) => {
         let message = partial_save_failure_message(outcome, &error.to_string());
@@ -227,7 +227,7 @@ fn save_vault_config_with_retry(
   }
 }
 
-fn partial_save_failure_message(outcome: &ControllerVaultSetupOutcome, error: &str) -> String {
+fn partial_save_failure_message(outcome: &EngineVaultSetupOutcome, error: &str) -> String {
   let remote = outcome
     .remote_url
     .as_deref()
@@ -346,7 +346,7 @@ mod tests {
 
   #[test]
   fn adoption_preview_message_states_root_counts_and_backup() {
-    let preview = ControllerVaultAdoptionPreview {
+    let preview = EngineVaultAdoptionPreview {
       path: PathBuf::from("/tmp/existing-repository"),
       backup_path: Some(PathBuf::from("/tmp/existing-repository/sot-backup")),
       top_level_entries: vec!["notes.txt".into(), "old".into()],
@@ -369,7 +369,7 @@ mod tests {
 
   #[test]
   fn adoption_preview_message_handles_an_empty_repository() {
-    let preview = ControllerVaultAdoptionPreview {
+    let preview = EngineVaultAdoptionPreview {
       path: PathBuf::from("/tmp/empty-repository"),
       backup_path: None,
       top_level_entries: Vec::new(),
@@ -385,7 +385,7 @@ mod tests {
 
   #[test]
   fn partial_save_failure_reports_repository_and_safe_recovery() {
-    let outcome = ControllerVaultSetupOutcome {
+    let outcome = EngineVaultSetupOutcome {
       path: PathBuf::from("/tmp/vault"),
       remote_url: Some("https://example.com/owner/repo.git".into()),
       backup_path: None,

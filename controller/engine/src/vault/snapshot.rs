@@ -352,7 +352,7 @@ mod tests {
     assert_eq!(error.to_string(), "entry path is invalid");
     assert_eq!(
       error.code().map(|code| code.to_string()).as_deref(),
-      Some("controller::entry_path_invalid")
+      Some("engine::entry_path_invalid")
     );
     let error = validate_vault_path("/absolute.md").expect_err("absolute path");
     assert_eq!(error.to_string(), "entry path must be a relative vault path");

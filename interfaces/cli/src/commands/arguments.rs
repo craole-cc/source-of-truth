@@ -119,7 +119,7 @@ pub enum OwnerSkillVisibility {
   Private,
 }
 
-impl From<OwnerSkillVisibility> for ControllerOwnerSkillVisibility {
+impl From<OwnerSkillVisibility> for EngineOwnerSkillVisibility {
   fn from(visibility: OwnerSkillVisibility) -> Self {
     match visibility {
       OwnerSkillVisibility::Internal => Self::Internal,

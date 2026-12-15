@@ -1518,7 +1518,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
- "sot-controller",
+ "sot-engine",
  "sot-macros",
  "thiserror",
  "tokio",
@@ -1538,7 +1538,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "sot-controller"
+name = "sot-engine"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",

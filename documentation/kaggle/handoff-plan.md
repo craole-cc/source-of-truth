@@ -3,7 +3,7 @@
 ## Status (2026-12-15)
 
 - Local SOT on branch `docs/kaggle-pr2-plan`, cut from `origin/main` at `2a0b971` (clean, after the Kaggle docs merge and
-  the structural refactor: `library/` -> `content/`, `selectors/` -> `controller/selectors/`).
+  the structural refactor: `library/` -> `content/`, `selectors/` -> `controller/engine/selectors/`).
 - Kaggle kernel: `https://www.kaggle.com/code/craole/source-of-truth` (`kernel-metadata.json` aligned to this id).
 - PR 2 scope is expanded beyond Python: **all project-owned non-Rust scripting (Python + POSIX shell) -> Rust**.
 
@@ -13,7 +13,7 @@
   00:00 UTC), 12 hr max session. No real pause: stop the session to save quota. Non-model tasks set
   `USE_GPU_MODEL = False` in the notebook so the model cells are skipped entirely.
 - **Selector architecture (Decision A):** one shared Rust selector library for rules + skills, used by controller and
-  xtask. No duplicated selector logic (no drift). The library is `controller/selectors/` (`sot-selectors`); the xtask
+  xtask. No duplicated selector logic (no drift). The library is `controller/engine/selectors/` (`sot-selectors`); the xtask
   `select-skills` binary is the starting point to fold in, not a parallel implementation to keep.
 - **Boundaries:** `content/` is public demo/seed content. Never put real secrets/tokens in repo, prompts, logs, or
   commits. GitHub token only via Kaggle Secret when push-from-Kaggle is used.
@@ -21,7 +21,7 @@
 ## PR 2 architecture rules (non-negotiable)
 
 - **App-first heavy lifting:** domain logic (vault selection, rules/skills evaluation, config resolution, validation,
-  seeding) belongs in core library crates (`sot-selectors`, `sot-controller`, `sot-configuration`), not duplicated
+  seeding) belongs in core library crates (`sot-selectors`, `sot-engine`, `sot-configuration`), not duplicated
   inside `xtask`.
 - **Thin `xtask` surface:** `xtask` is only a thin CLI/build/CI/verification orchestrator that calls core crates, or
   does workspace-level tasks the app binary itself cannot do.
@@ -56,9 +56,9 @@ Each Kaggle session stays small, atomic, and independently verifiable.
 - **P0 — Complete script inventory & architecture map (no code changes).** Catalog every project-owned Python file
   (`build/*.py`, `tests/*.py`) and POSIX shell script (`build/*.sh`, root/CI scripts) with:
   `file | language | role | callers | inputs/outputs | platform & security notes | target owner (core crate vs xtask vs Rust test) | parity/test requirement | disposition`.
-  Confirm single-source-of-truth placement (Decision A: `sot-selectors` owns all rule/skill selection; `sot-controller`
+  Confirm single-source-of-truth placement (Decision A: `sot-selectors` owns all rule/skill selection; `sot-engine`
   owns setup/seeding/lifecycle; `xtask` only exposes CLI commands and workspace checks).
-- **P1 — Core crate consolidation & Rust check entrypoints.** Wire `sot-selectors` cleanly into both `sot-controller`
+- **P1 — Core crate consolidation & Rust check entrypoints.** Wire `sot-selectors` cleanly into both `sot-engine`
   and `xtask` with parity verification against legacy selectors (`select_skills`, `select_rules`). Port
   repository/build checks (`check-rust-*`, `check-rules-budget`, schema/bundle/companion checks) into `xtask` calling
   shared library functions.
@@ -92,7 +92,7 @@ Each Kaggle session stays small, atomic, and independently verifiable.
 - **Must include:** the Decision A statement and the PR 2 architecture rules above, restated as constraints on the map.
 - **Context:** `AGENTS.md`, `documentation/python-to-rust-inventory.md`, `documentation/python-to-rust-interim-phase.md`,
   `documentation/rust-cross-platform-migration-handoff.md`, `ROADMAP.md` (Phase 5), `xtask/src/bin/select_skills.rs`,
-  `controller/selectors/src/`, `build/select-skills.py`, `build/select-rules.py`.
+  `controller/engine/selectors/src/`, `build/select-skills.py`, `build/select-rules.py`.
 - **Local gate for code PRs:** `nix develop -c ./build/check.sh` plus task-specific cargo checks (`cargo check
   --workspace`, `cargo test --workspace`).
 

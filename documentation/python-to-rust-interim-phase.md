@@ -208,8 +208,8 @@ and `cargo run -p sot-xtask --bin check-rust-entry-points --` against it, passin
 
 ## Third-party Python (not ours to port)
 
-- NoteDiscovery, launched through Python by `controller/src/notes/server.rs`.
-- Basic Memory, resolved by `controller/src/vault/service.rs`.
+- NoteDiscovery, launched through Python by `controller/engine/src/notes/server.rs`.
+- Basic Memory, resolved by `controller/engine/src/vault/service.rs`.
 - The `NOTEDISCOVERY_PYTHON` variable and any pinned third-party interpreter the project deploys as-is.
 
 These integrations currently affect normal functionality. The target is a Python-free default or a

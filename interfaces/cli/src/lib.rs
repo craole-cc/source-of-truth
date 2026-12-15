@@ -15,7 +15,7 @@ pub mod __internal {
         Result as MietteResult,
         miette,
       },
-      sot_controller::{
+      sot_engine::{
         app::{
           open_with_config,
           run_with_config,
@@ -75,7 +75,7 @@ pub mod __internal {
       },
       serde::Deserialize,
       serde_json,
-      sot_controller::app::{
+      sot_engine::app::{
         PublicArchiveSpec,
         PublicMcpBroker,
         PublicMcpBrokerConfig,

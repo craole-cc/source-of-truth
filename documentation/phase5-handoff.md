@@ -17,7 +17,7 @@ collaboration/409 observations are deferred to Phase 16.
 ## Immediate Worktree Handoff
 
 The usage limit interrupted the exact-ID selection worker. The following files contain its uncommitted work and require
-review: `build/select-skills.py`, `controller/src/vault/broker.rs`, `controller/src/vault/skills.rs`, and
+review: `build/select-skills.py`, `controller/engine/src/vault/broker.rs`, `controller/engine/src/vault/skills.rs`, and
 `tests/select_skills.py`. A post-interruption `nix develop --command python3 tests/select_skills.py` passed 24 tests;
 the Rust, broker, formatting, and full integration checks remain unverified. The work is not ready to publish. The
 generated `build/__pycache__/` from the focused Python tests was removed.

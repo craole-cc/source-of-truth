@@ -1,4 +1,4 @@
-#[sot_macros::prelude(prefix = "controller_error")]
+#[sot_macros::prelude(prefix = "engine_error")]
 pub mod definitions {
   use crate::__internal::prelude::*;
 
@@ -8,32 +8,32 @@ pub mod definitions {
   #[derive(Debug, miette::Diagnostic, thiserror::Error)]
   pub enum Error {
     #[error("manifest exceeds the {kind} limit")]
-    #[diagnostic(code(controller::manifest_limit))]
+    #[diagnostic(code(sot_engine::manifest_limit))]
     ManifestLimit { kind: &'static str },
     #[error("invalid manifest: {reason}")]
-    #[diagnostic(code(controller::manifest_invalid))]
+    #[diagnostic(code(sot_engine::manifest_invalid))]
     ManifestInvalid { reason: &'static str },
     #[error("invalid manifest JSON")]
-    #[diagnostic(code(controller::manifest_json))]
+    #[diagnostic(code(sot_engine::manifest_json))]
     ManifestJson {
       #[source]
       source: JsonError,
     },
     #[error("invalid manifest path encoding")]
-    #[diagnostic(code(controller::manifest_base64))]
+    #[diagnostic(code(sot_engine::manifest_base64))]
     ManifestBase64 {
       #[source]
       source: Base64DecodeError,
     },
     #[error("vault service is not configured")]
-    #[diagnostic(code(controller::vault_service_unavailable), help("Set up a vault first."))]
+    #[diagnostic(code(sot_engine::vault_service_unavailable), help("Set up a vault first."))]
     VaultServiceUnavailable,
     #[error("the {resource} lock is unavailable")]
-    #[diagnostic(code(controller::lock_poisoned), help("Restart the application and retry."))]
+    #[diagnostic(code(sot_engine::lock_poisoned), help("Restart the application and retry."))]
     LockPoisoned { resource: &'static str },
     #[error("vault configuration is unavailable")]
     #[diagnostic(
-      code(controller::shared_vault_configuration),
+      code(sot_engine::shared_vault_configuration),
       help("Correct the vault configuration and retry.")
     )]
     SharedVaultConfiguration {
@@ -43,12 +43,12 @@ pub mod definitions {
     },
     #[error("invalid vault entry path: {reason}")]
     #[diagnostic(
-      code(controller::invalid_entry_path),
+      code(sot_engine::invalid_entry_path),
       help("Choose a visible Markdown entry inside the vault.")
     )]
     InvalidEntryPath { reason: String },
     #[error("{operation}")]
-    #[diagnostic(code(controller::entry_io), help("Check the entry and filesystem permissions."))]
+    #[diagnostic(code(sot_engine::entry_io), help("Check the entry and filesystem permissions."))]
     EntryIo {
       operation: &'static str,
       #[source]
@@ -56,7 +56,7 @@ pub mod definitions {
     },
     #[error("{operation}")]
     #[diagnostic(
-      code(controller::entry_filesystem),
+      code(sot_engine::entry_filesystem),
       help("Check the entry and filesystem permissions.")
     )]
     EntryFilesystem {
@@ -66,25 +66,25 @@ pub mod definitions {
     },
     #[error("the entry must be a regular Markdown file within the size limit")]
     #[diagnostic(
-      code(controller::invalid_entry_file),
+      code(sot_engine::invalid_entry_file),
       help("Choose a regular Markdown entry within the size limit.")
     )]
     InvalidEntryFile,
     #[error("the Markdown body is too large or contains a NUL byte")]
     #[diagnostic(
-      code(controller::invalid_entry_body),
+      code(sot_engine::invalid_entry_body),
       help("Reduce the body size and remove NUL bytes.")
     )]
     InvalidEntryBody,
     #[error("could not prepare a save")]
-    #[diagnostic(code(controller::entry_random), help("Check operating system randomness and retry."))]
+    #[diagnostic(code(sot_engine::entry_random), help("Check operating system randomness and retry."))]
     EntryRandom {
       #[source]
       source: RandomError,
     },
     #[error("the entry could not be verified or restored after save; a file remains at {temporary}")]
     #[diagnostic(
-      code(controller::entry_save_recovery),
+      code(sot_engine::entry_save_recovery),
       help("Inspect the recovery file before retrying.")
     )]
     EntrySaveRecovery {
@@ -94,7 +94,7 @@ pub mod definitions {
     },
     #[error("the original entry was restored after save verification failed")]
     #[diagnostic(
-      code(controller::entry_verification_restored),
+      code(sot_engine::entry_verification_restored),
       help("Inspect the cause before retrying.")
     )]
     EntryVerificationRestored {
@@ -104,7 +104,7 @@ pub mod definitions {
     },
     #[error("could not remove temporary entry {temporary}; saved: {published}")]
     #[diagnostic(
-      code(controller::entry_cleanup),
+      code(sot_engine::entry_cleanup),
       help("Inspect the temporary entry before removing it.")
     )]
     EntryCleanup {
@@ -115,7 +115,7 @@ pub mod definitions {
     },
     #[error("save failed and temporary entry {temporary} could not be removed: {cleanup}")]
     #[diagnostic(
-      code(controller::entry_cleanup_after_failure),
+      code(sot_engine::entry_cleanup_after_failure),
       help("Inspect the temporary entry before removing it.")
     )]
     EntryCleanupAfterFailure {
@@ -127,7 +127,7 @@ pub mod definitions {
     },
     #[error("{task} failed")]
     #[diagnostic(
-      code(controller::task_failed),
+      code(sot_engine::task_failed),
       help("Inspect the underlying task failure and retry.")
     )]
     TaskFailed {
@@ -137,7 +137,7 @@ pub mod definitions {
     },
     #[error("{operation}: {} ({added} entries added)", path.display())]
     #[diagnostic(
-      code(controller::seed_io),
+      code(sot_engine::seed_io),
       help("Check the path and permissions; existing entries were not replaced.")
     )]
     SeedIo {
@@ -149,7 +149,7 @@ pub mod definitions {
     },
     #[error("{operation}: {path} ({added} entries added)")]
     #[diagnostic(
-      code(controller::seed_filesystem),
+      code(sot_engine::seed_filesystem),
       help("Inspect the path and retry; existing entries were not replaced.")
     )]
     SeedFilesystem {
@@ -160,7 +160,7 @@ pub mod definitions {
       source: Errno,
     },
     #[error("could not prepare a starter entry ({added} entries added)")]
-    #[diagnostic(code(controller::seed_random), help("Check operating system randomness and retry."))]
+    #[diagnostic(code(sot_engine::seed_random), help("Check operating system randomness and retry."))]
     SeedRandom {
       added: usize,
       #[source]
@@ -168,7 +168,7 @@ pub mod definitions {
     },
     #[error("could not remove temporary starter entry {temporary} ({added} entries added)")]
     #[diagnostic(
-      code(controller::seed_cleanup),
+      code(sot_engine::seed_cleanup),
       help("Inspect the temporary entry before removing it.")
     )]
     SeedCleanup {
@@ -181,7 +181,7 @@ pub mod definitions {
       "starter operation failed and temporary entry {temporary} could not be removed: {cleanup} ({added} entries added)"
     )]
     #[diagnostic(
-      code(controller::seed_cleanup_after_error),
+      code(sot_engine::seed_cleanup_after_error),
       help("Inspect the temporary entry before removing it.")
     )]
     SeedCleanupAfterError {
@@ -193,14 +193,14 @@ pub mod definitions {
       source: Box<dyn Diagnostic + Send + Sync>,
     },
     #[error("invalid starter path: {path}")]
-    #[diagnostic(code(controller::seed_invalid_path), help("Repair the embedded starter manifest."))]
+    #[diagnostic(code(sot_engine::seed_invalid_path), help("Repair the embedded starter manifest."))]
     SeedInvalidPath { path: String },
     #[error("starter entry {path} has no ID")]
-    #[diagnostic(code(controller::seed_missing_id), help("Repair the embedded starter manifest."))]
+    #[diagnostic(code(sot_engine::seed_missing_id), help("Repair the embedded starter manifest."))]
     SeedMissingId { path: String },
     #[error("starter entry {starter} has ID {id}, already used by {}; no entries were added", existing.display())]
     #[diagnostic(
-      code(controller::seed_id_conflict),
+      code(sot_engine::seed_id_conflict),
       help("Resolve the duplicate ID before retrying.")
     )]
     SeedIdConflict {
@@ -209,7 +209,7 @@ pub mod definitions {
       existing: PathBuf,
     },
     #[error("could not make starter path relative to vault: {}", path.display())]
-    #[diagnostic(code(controller::seed_relative_path), help("Check the selected vault directory."))]
+    #[diagnostic(code(sot_engine::seed_relative_path), help("Check the selected vault directory."))]
     SeedRelativePath {
       path: PathBuf,
       #[source]
@@ -217,13 +217,13 @@ pub mod definitions {
     },
     #[error("the private application address is not loopback")]
     #[diagnostic(
-      code(controller::openbot_non_loopback),
+      code(sot_engine::openbot_non_loopback),
       help("Start the application on a local address.")
     )]
     OpenbotNonLoopback,
     #[error("{operation}")]
     #[diagnostic(
-      code(controller::openbot_http),
+      code(sot_engine::openbot_http),
       help("Check the running application and inspect its connection status.")
     )]
     OpenbotHttp {
@@ -233,19 +233,19 @@ pub mod definitions {
     },
     #[error("the private application refused the request (HTTP {status})")]
     #[diagnostic(
-      code(controller::openbot_request_refused),
+      code(sot_engine::openbot_request_refused),
       help("Check the application and its access settings.")
     )]
     OpenbotRequestRefused { status: u16 },
     #[error("the application did not confirm the OpenBot access change")]
     #[diagnostic(
-      code(controller::openbot_unconfirmed),
+      code(sot_engine::openbot_unconfirmed),
       help("Inspect Connect an app for the current status before retrying.")
     )]
     OpenbotUnconfirmed,
     #[error("could not look up the OpenBot account")]
     #[diagnostic(
-      code(controller::openbot_account_lookup),
+      code(sot_engine::openbot_account_lookup),
       help("Check that the OpenBot system account exists.")
     )]
     OpenbotAccountLookup {
@@ -254,13 +254,13 @@ pub mod definitions {
     },
     #[error("the OpenBot system account is unavailable")]
     #[diagnostic(
-      code(controller::openbot_account_unavailable),
+      code(sot_engine::openbot_account_unavailable),
       help("Create the OpenBot system account and retry.")
     )]
     OpenbotAccountUnavailable,
     #[error("OpenBot account lookup returned invalid text")]
     #[diagnostic(
-      code(controller::openbot_account_text),
+      code(sot_engine::openbot_account_text),
       help("Check the id command output and retry.")
     )]
     OpenbotAccountText {
@@ -269,7 +269,7 @@ pub mod definitions {
     },
     #[error("OpenBot account lookup returned an invalid UID")]
     #[diagnostic(
-      code(controller::openbot_account_uid),
+      code(sot_engine::openbot_account_uid),
       help("Check the OpenBot account's UID and retry.")
     )]
     OpenbotAccountUid {
@@ -278,22 +278,22 @@ pub mod definitions {
     },
     #[error("entry path is invalid")]
     #[diagnostic(
-      code(controller::entry_path_invalid),
+      code(sot_engine::entry_path_invalid),
       help("Choose a visible Markdown entry inside the vault.")
     )]
     EntryPathInvalid,
     #[error("entry path must be a relative vault path")]
     #[diagnostic(
-      code(controller::entry_path_not_relative),
+      code(sot_engine::entry_path_not_relative),
       help("Choose a path relative to the vault root.")
     )]
     EntryPathNotRelative,
     #[error("entry path must identify a Markdown file")]
-    #[diagnostic(code(controller::entry_path_not_markdown), help("Choose a .md or .markdown file."))]
+    #[diagnostic(code(sot_engine::entry_path_not_markdown), help("Choose a .md or .markdown file."))]
     EntryPathNotMarkdown,
     #[error("could not list the working vault files")]
     #[diagnostic(
-      code(controller::vault_git_list),
+      code(sot_engine::vault_git_list),
       help("Check the vault repository and its permissions, then retry.")
     )]
     VaultGitList {
@@ -302,13 +302,13 @@ pub mod definitions {
     },
     #[error("Git could not list working vault files.")]
     #[diagnostic(
-      code(controller::vault_git_list_failed),
+      code(sot_engine::vault_git_list_failed),
       help("Inspect the Git repository status and retry.")
     )]
     VaultGitListFailed { status: ExitStatus },
     #[error("{operation}: {}", path.display())]
     #[diagnostic(
-      code(controller::vault_state_io),
+      code(sot_engine::vault_state_io),
       help("Check the vault state directory and its permissions.")
     )]
     VaultStateIo {
@@ -319,13 +319,13 @@ pub mod definitions {
     },
     #[error("the vault state is invalid: {reason}")]
     #[diagnostic(
-      code(controller::vault_state_invalid),
+      code(sot_engine::vault_state_invalid),
       help("Inspect the vault state directory before retrying.")
     )]
     VaultStateInvalid { reason: &'static str },
     #[error("vault state is already in use")]
     #[diagnostic(
-      code(controller::vault_state_locked),
+      code(sot_engine::vault_state_locked),
       help("Stop the other Source of Truth process and retry.")
     )]
     VaultStateLocked {
@@ -334,25 +334,25 @@ pub mod definitions {
     },
     #[error("{detail}")]
     #[diagnostic(
-      code(controller::vault_validation_failed),
+      code(sot_engine::vault_validation_failed),
       help("Correct the reported vault entries and run validation again.")
     )]
     VaultValidationFailed { detail: String },
     #[error("Vault validation failed. Check that Python and the validator dependencies are available.")]
     #[diagnostic(
-      code(controller::vault_validation_unavailable),
+      code(sot_engine::vault_validation_unavailable),
       help("Install Python and the validator dependencies, then retry.")
     )]
     VaultValidationUnavailable,
     #[error("the OpenBot account must not be the root account")]
     #[diagnostic(
-      code(controller::openbot_account_root),
+      code(sot_engine::openbot_account_root),
       help("Use a non-root OpenBot system account.")
     )]
     OpenbotAccountRoot,
     #[error("could not create an OpenBot grant nonce")]
     #[diagnostic(
-      code(controller::openbot_grant_nonce),
+      code(sot_engine::openbot_grant_nonce),
       help("Check the system random source and retry.")
     )]
     OpenbotGrantNonce {
@@ -361,7 +361,7 @@ pub mod definitions {
     },
     #[error("{operation} at {}", path.display())]
     #[diagnostic(
-      code(controller::openbot_grant_io),
+      code(sot_engine::openbot_grant_io),
       help("Check the application state directory and its permissions.")
     )]
     OpenbotGrantIo {
@@ -372,13 +372,13 @@ pub mod definitions {
     },
     #[error("refusing to remove an unsafe OpenBot grant")]
     #[diagnostic(
-      code(controller::openbot_grant_unsafe),
+      code(sot_engine::openbot_grant_unsafe),
       help("Inspect the grant file and remove it manually only if it is safe.")
     )]
     OpenbotGrantUnsafe,
     #[error("OpenBot management is not configured")]
     #[diagnostic(
-      code(controller::openbot_management_not_configured),
+      code(sot_engine::openbot_management_not_configured),
       help("Set SOT_OPENBOT_TEAM_ADDRESS and retry.")
     )]
     OpenbotManagementNotConfigured {
@@ -387,7 +387,7 @@ pub mod definitions {
     },
     #[error("the OpenBot management address is invalid")]
     #[diagnostic(
-      code(controller::openbot_management_address),
+      code(sot_engine::openbot_management_address),
       help("Set SOT_OPENBOT_TEAM_ADDRESS to a loopback IP address and port.")
     )]
     OpenbotManagementAddress {
@@ -396,19 +396,19 @@ pub mod definitions {
     },
     #[error("OpenBot management must use a loopback address.")]
     #[diagnostic(
-      code(controller::openbot_management_non_loopback),
+      code(sot_engine::openbot_management_non_loopback),
       help("Set SOT_OPENBOT_TEAM_ADDRESS to a loopback address.")
     )]
     OpenbotManagementNonLoopback,
     #[error("OpenBot management authentication is not configured.")]
     #[diagnostic(
-      code(controller::openbot_management_token_missing),
+      code(sot_engine::openbot_management_token_missing),
       help("Set SOT_OPENBOT_TEAM_TOKEN_FILE and retry.")
     )]
     OpenbotManagementTokenMissing,
     #[error("could not initialize the OpenBot management client")]
     #[diagnostic(
-      code(controller::openbot_management_client),
+      code(sot_engine::openbot_management_client),
       help("Check the client configuration and retry.")
     )]
     OpenbotManagementClient {
@@ -417,7 +417,7 @@ pub mod definitions {
     },
     #[error("could not reach OpenBot compatibility information")]
     #[diagnostic(
-      code(controller::openbot_management_compatibility_request),
+      code(sot_engine::openbot_management_compatibility_request),
       help("Check that OpenBot is running at the configured address.")
     )]
     OpenbotManagementCompatibilityRequest {
@@ -426,13 +426,13 @@ pub mod definitions {
     },
     #[error("OpenBot compatibility information is unavailable (HTTP {status})")]
     #[diagnostic(
-      code(controller::openbot_management_compatibility_status),
+      code(sot_engine::openbot_management_compatibility_status),
       help("Check the OpenBot version and retry.")
     )]
     OpenbotManagementCompatibilityStatus { status: u16 },
     #[error("OpenBot returned invalid compatibility information")]
     #[diagnostic(
-      code(controller::openbot_management_compatibility_response),
+      code(sot_engine::openbot_management_compatibility_response),
       help("Check the OpenBot version and retry.")
     )]
     OpenbotManagementCompatibilityResponse {
@@ -441,13 +441,13 @@ pub mod definitions {
     },
     #[error("OpenBot does not support the required management protocol.")]
     #[diagnostic(
-      code(controller::openbot_management_protocol),
+      code(sot_engine::openbot_management_protocol),
       help("Upgrade OpenBot to a version that supports MCP server management.")
     )]
     OpenbotManagementProtocolUnsupported,
     #[error("could not reach OpenBot management")]
     #[diagnostic(
-      code(controller::openbot_management_request),
+      code(sot_engine::openbot_management_request),
       help("Check that OpenBot is running at the configured address.")
     )]
     OpenbotManagementRequest {
@@ -456,13 +456,13 @@ pub mod definitions {
     },
     #[error("OpenBot management returned HTTP {status}.")]
     #[diagnostic(
-      code(controller::openbot_management_status),
+      code(sot_engine::openbot_management_status),
       help("Check the OpenBot status and retry.")
     )]
     OpenbotManagementStatus { status: u16 },
     #[error("OpenBot management returned an invalid response")]
     #[diagnostic(
-      code(controller::openbot_management_response),
+      code(sot_engine::openbot_management_response),
       help("Check the OpenBot version and retry.")
     )]
     OpenbotManagementResponse {
@@ -471,13 +471,13 @@ pub mod definitions {
     },
     #[error("OpenBot returned an invalid server list.")]
     #[diagnostic(
-      code(controller::openbot_management_server_list),
+      code(sot_engine::openbot_management_server_list),
       help("Check the OpenBot version and retry.")
     )]
     OpenbotManagementServerList,
     #[error("could not {operation} OpenBot management authentication at {}", path.display())]
     #[diagnostic(
-      code(controller::openbot_management_token_io),
+      code(sot_engine::openbot_management_token_io),
       help("Check the authentication file and its permissions.")
     )]
     OpenbotManagementTokenIo {
@@ -488,97 +488,97 @@ pub mod definitions {
     },
     #[error("OpenBot management authentication file is not private and owner-controlled.")]
     #[diagnostic(
-      code(controller::openbot_management_token_unsafe),
+      code(sot_engine::openbot_management_token_unsafe),
       help("Use a regular file owned by this user with mode 0600.")
     )]
     OpenbotManagementTokenUnsafe,
     #[error("OpenBot management authentication is invalid.")]
     #[diagnostic(
-      code(controller::openbot_management_token_invalid),
+      code(sot_engine::openbot_management_token_invalid),
       help("Use a token between 20 and 512 URL-safe characters.")
     )]
     OpenbotManagementTokenInvalid,
     #[error("OpenBot returned an invalid server ID.")]
     #[diagnostic(
-      code(controller::openbot_management_server_id),
+      code(sot_engine::openbot_management_server_id),
       help("Inspect the OpenBot server list before retrying.")
     )]
     OpenbotManagementServerId,
     #[error("OpenBot did not confirm the server.")]
     #[diagnostic(
-      code(controller::openbot_management_unconfirmed),
+      code(sot_engine::openbot_management_unconfirmed),
       help("Inspect the OpenBot server list before retrying.")
     )]
     OpenbotManagementUnconfirmed,
     #[error("OpenBot did not enable the server.")]
     #[diagnostic(
-      code(controller::openbot_management_not_enabled),
+      code(sot_engine::openbot_management_not_enabled),
       help("Inspect the OpenBot server settings before retrying.")
     )]
     OpenbotManagementNotEnabled,
     #[error("OpenBot saved the server, but its connection test failed.")]
     #[diagnostic(
-      code(controller::openbot_management_connection_test),
+      code(sot_engine::openbot_management_connection_test),
       help("Check the launcher and the OpenBot connection before retrying.")
     )]
     OpenbotManagementConnectionTestFailed,
     #[error("OpenBot did not confirm server removal.")]
     #[diagnostic(
-      code(controller::openbot_management_removal),
+      code(sot_engine::openbot_management_removal),
       help("Inspect the OpenBot server list before retrying.")
     )]
     OpenbotManagementRemovalUnconfirmed,
     #[error("The OpenBot launcher must be an absolute path.")]
     #[diagnostic(
-      code(controller::openbot_management_launcher_relative),
+      code(sot_engine::openbot_management_launcher_relative),
       help("Configure an absolute launcher path.")
     )]
     OpenbotManagementLauncherRelative,
     #[error("The OpenBot launcher path is not valid UTF-8.")]
     #[diagnostic(
-      code(controller::openbot_management_launcher_encoding),
+      code(sot_engine::openbot_management_launcher_encoding),
       help("Configure a launcher path that is valid UTF-8.")
     )]
     OpenbotManagementLauncherEncoding,
     #[error("Multiple Source of Truth servers exist in OpenBot; no configuration was changed.")]
     #[diagnostic(
-      code(controller::openbot_management_ambiguous),
+      code(sot_engine::openbot_management_ambiguous),
       help("Remove the duplicate OpenBot servers and retry.")
     )]
     OpenbotManagementAmbiguous,
     #[error("OpenBot already has a different Source of Truth server; no configuration was changed.")]
     #[diagnostic(
-      code(controller::openbot_management_foreign),
+      code(sot_engine::openbot_management_foreign),
       help("Inspect the existing OpenBot server before retrying.")
     )]
     OpenbotManagementForeignConfiguration,
     #[error("OpenBot returned a server without an ID; no configuration was changed.")]
     #[diagnostic(
-      code(controller::openbot_management_missing_id),
+      code(sot_engine::openbot_management_missing_id),
       help("Inspect the OpenBot server list before retrying.")
     )]
     OpenbotManagementMissingId,
     #[error("OpenBot access was granted, but automatic setup failed: {source}")]
     #[diagnostic(
-      code(controller::openbot_management_setup_failed),
+      code(sot_engine::openbot_management_setup_failed),
       help("OpenBot account access is granted; correct the OpenBot management problem and retry setup.")
     )]
     OpenbotManagementSetupFailed {
       #[source]
-      source: Box<Error>,
+      source: Box<Self>,
     },
     #[error("OpenBot access was revoked, but automatic removal failed: {source}")]
     #[diagnostic(
-      code(controller::openbot_management_removal_failed),
+      code(sot_engine::openbot_management_removal_failed),
       help("OpenBot account access is revoked; remove the OpenBot server manually.")
     )]
     OpenbotManagementRemovalFailed {
       #[source]
-      source: Box<Error>,
+      source: Box<Self>,
     },
     #[error("could not resolve the repository root")]
     #[diagnostic(
-      code(controller::vault_root_resolve),
+      code(sot_engine::vault_root_resolve),
       help("Check that the repository root exists and is readable.")
     )]
     VaultRootResolve {
@@ -587,7 +587,7 @@ pub mod definitions {
     },
     #[error("could not resolve the current directory")]
     #[diagnostic(
-      code(controller::vault_current_directory),
+      code(sot_engine::vault_current_directory),
       help("Check that the current working directory still exists.")
     )]
     VaultCurrentDirectory {
@@ -596,25 +596,25 @@ pub mod definitions {
     },
     #[error("vault state directory must not be a symlink")]
     #[diagnostic(
-      code(controller::vault_state_symlink),
+      code(sot_engine::vault_state_symlink),
       help("Point the vault state directory at a real directory.")
     )]
     VaultStateSymlink,
     #[error("vault state directory must be separate from the working vault and repository metadata")]
     #[diagnostic(
-      code(controller::vault_state_overlap),
+      code(sot_engine::vault_state_overlap),
       help("Choose a vault state directory outside the vault and its .git directory.")
     )]
     VaultStateSeparate,
     #[error("Basic Memory mirror helper is missing: {}", path.display())]
     #[diagnostic(
-      code(controller::vault_helper_missing),
+      code(sot_engine::vault_helper_missing),
       help("Install the Basic Memory mirror helper at the reported path.")
     )]
     VaultHelperMissing { path: PathBuf },
     #[error("could not run the Basic Memory mirror helper")]
     #[diagnostic(
-      code(controller::vault_mirror_spawn),
+      code(sot_engine::vault_mirror_spawn),
       help("Check that the mirror helper is executable and its interpreter is available.")
     )]
     VaultMirrorSpawn {
@@ -623,37 +623,37 @@ pub mod definitions {
     },
     #[error("Basic Memory setup exceeded the 20-minute timeout")]
     #[diagnostic(
-      code(controller::vault_mirror_timeout),
+      code(sot_engine::vault_mirror_timeout),
       help("Check Basic Memory and the mirror helper, then retry.")
     )]
     VaultMirrorTimeout,
     #[error("Basic Memory setup failed: {detail}")]
     #[diagnostic(
-      code(controller::vault_mirror_failed),
+      code(sot_engine::vault_mirror_failed),
       help("Inspect the mirror helper output and retry.")
     )]
     VaultMirrorFailed { detail: String },
     #[error("the Basic Memory helper did not report its MCP launcher")]
     #[diagnostic(
-      code(controller::vault_mirror_launcher_missing),
+      code(sot_engine::vault_mirror_launcher_missing),
       help("Check the mirror helper output and retry.")
     )]
     VaultMirrorLauncherMissing,
     #[error("the Basic Memory launcher does not belong to a prepared vault snapshot")]
     #[diagnostic(
-      code(controller::vault_snapshot_unknown_launcher),
+      code(sot_engine::vault_snapshot_unknown_launcher),
       help("Rebuild the vault snapshot and retry.")
     )]
     VaultSnapshotUnknownLauncher,
     #[error("refusing a symlinked temporary launcher pointer")]
     #[diagnostic(
-      code(controller::vault_launcher_pointer_symlink),
+      code(sot_engine::vault_launcher_pointer_symlink),
       help("Remove the temporary launcher pointer and retry.")
     )]
     VaultLauncherPointerSymlink,
     #[error("{operation}: {}", path.display())]
     #[diagnostic(
-      code(controller::vault_launcher_pointer_io),
+      code(sot_engine::vault_launcher_pointer_io),
       help("Check the vault state directory and its permissions.")
     )]
     VaultLauncherPointerIo {
@@ -664,7 +664,7 @@ pub mod definitions {
     },
     #[error("could not start the app-managed MCP launcher")]
     #[diagnostic(
-      code(controller::vault_mcp_spawn),
+      code(sot_engine::vault_mcp_spawn),
       help("Check the app-managed MCP launcher and retry.")
     )]
     VaultMcpSpawn {
@@ -672,14 +672,14 @@ pub mod definitions {
       source: IOError,
     },
     #[error("MCP launcher stdin is unavailable")]
-    #[diagnostic(code(controller::vault_mcp_stdin), help("Restart the application and retry."))]
+    #[diagnostic(code(sot_engine::vault_mcp_stdin), help("Restart the application and retry."))]
     VaultMcpStdinUnavailable,
     #[error("MCP launcher stdout is unavailable")]
-    #[diagnostic(code(controller::vault_mcp_stdout), help("Restart the application and retry."))]
+    #[diagnostic(code(sot_engine::vault_mcp_stdout), help("Restart the application and retry."))]
     VaultMcpStdoutUnavailable,
     #[error("could not initialize the MCP launcher")]
     #[diagnostic(
-      code(controller::vault_mcp_initialize),
+      code(sot_engine::vault_mcp_initialize),
       help("Check the app-managed MCP launcher and retry.")
     )]
     VaultMcpInitialize {
@@ -687,14 +687,14 @@ pub mod definitions {
       source: IOError,
     },
     #[error("could not encode an MCP check")]
-    #[diagnostic(code(controller::vault_mcp_encode), help("Restart the application and retry."))]
+    #[diagnostic(code(sot_engine::vault_mcp_encode), help("Restart the application and retry."))]
     VaultMcpEncode {
       #[source]
       source: JsonError,
     },
     #[error("could not write an MCP check")]
     #[diagnostic(
-      code(controller::vault_mcp_write),
+      code(sot_engine::vault_mcp_write),
       help("Restart the app-managed MCP launcher and retry.")
     )]
     VaultMcpWrite {
@@ -703,7 +703,7 @@ pub mod definitions {
     },
     #[error("could not read an MCP check")]
     #[diagnostic(
-      code(controller::vault_mcp_read),
+      code(sot_engine::vault_mcp_read),
       help("Restart the app-managed MCP launcher and retry.")
     )]
     VaultMcpRead {
@@ -712,13 +712,13 @@ pub mod definitions {
     },
     #[error("the MCP launcher closed without replying")]
     #[diagnostic(
-      code(controller::vault_mcp_closed),
+      code(sot_engine::vault_mcp_closed),
       help("Restart the app-managed MCP launcher and retry.")
     )]
     VaultMcpClosed,
     #[error("the MCP launcher returned invalid JSON")]
     #[diagnostic(
-      code(controller::vault_mcp_invalid_json),
+      code(sot_engine::vault_mcp_invalid_json),
       help("Check the app-managed MCP launcher and retry.")
     )]
     VaultMcpInvalidJson {
@@ -727,31 +727,31 @@ pub mod definitions {
     },
     #[error("{detail}")]
     #[diagnostic(
-      code(controller::vault_mcp_request_failed),
+      code(sot_engine::vault_mcp_request_failed),
       help("Check the app-managed MCP launcher and retry.")
     )]
     VaultMcpRequestFailed { detail: String },
     #[error("the MCP launcher did not complete initialization")]
     #[diagnostic(
-      code(controller::vault_mcp_initialization),
+      code(sot_engine::vault_mcp_initialization),
       help("Restart the app-managed MCP launcher and retry.")
     )]
     VaultMcpInitializationIncomplete,
     #[error("MCP search probe failed")]
     #[diagnostic(
-      code(controller::vault_mcp_search_probe),
+      code(sot_engine::vault_mcp_search_probe),
       help("Check the read-only vault mirror and retry.")
     )]
     VaultMcpSearchProbeFailed,
     #[error("MCP read probe failed")]
     #[diagnostic(
-      code(controller::vault_mcp_read_probe),
+      code(sot_engine::vault_mcp_read_probe),
       help("Check the read-only vault mirror and retry.")
     )]
     VaultMcpReadProbeFailed,
     #[error("could not start the isolated Basic Memory MCP server")]
     #[diagnostic(
-      code(controller::mcp_server_spawn_isolated),
+      code(sot_engine::mcp_server_spawn_isolated),
       help("Check the MCP server launcher and retry.")
     )]
     McpServerSpawnIsolated {
@@ -759,19 +759,19 @@ pub mod definitions {
       source: IOError,
     },
     #[error("could not inspect MCP stdin flags")]
-    #[diagnostic(code(controller::mcp_stdin_inspect), help("Restart the application and retry."))]
+    #[diagnostic(code(sot_engine::mcp_stdin_inspect), help("Restart the application and retry."))]
     McpStdinInspect {
       #[source]
       source: Errno,
     },
     #[error("could not make MCP stdin nonblocking")]
-    #[diagnostic(code(controller::mcp_stdin_nonblocking), help("Restart the application and retry."))]
+    #[diagnostic(code(sot_engine::mcp_stdin_nonblocking), help("Restart the application and retry."))]
     McpStdinNonblocking {
       #[source]
       source: Errno,
     },
     #[error("MCP {operation} failed")]
-    #[diagnostic(code(controller::mcp_exchange), help("Check the MCP server and retry."))]
+    #[diagnostic(code(sot_engine::mcp_exchange), help("Check the MCP server and retry."))]
     McpExchange {
       operation: &'static str,
       #[source]
@@ -779,14 +779,14 @@ pub mod definitions {
       source: Box<dyn Diagnostic + Send + Sync>,
     },
     #[error("could not encode MCP request")]
-    #[diagnostic(code(controller::mcp_encode_request), help("Restart the application and retry."))]
+    #[diagnostic(code(sot_engine::mcp_encode_request), help("Restart the application and retry."))]
     McpEncodeRequest {
       #[source]
       source: JsonError,
     },
     #[error("invalid MCP write timeout")]
     #[diagnostic(
-      code(controller::mcp_write_timeout_invalid),
+      code(sot_engine::mcp_write_timeout_invalid),
       help("Restart the application and retry.")
     )]
     McpWriteTimeoutInvalid {
@@ -794,41 +794,41 @@ pub mod definitions {
       source: Box<dyn StdError + Send + Sync>,
     },
     #[error("could not wait for MCP stdin")]
-    #[diagnostic(code(controller::mcp_stdin_wait), help("Restart the application and retry."))]
+    #[diagnostic(code(sot_engine::mcp_stdin_wait), help("Restart the application and retry."))]
     McpStdinWait {
       #[source]
       source: Errno,
     },
     #[error("could not write MCP request")]
-    #[diagnostic(code(controller::mcp_write_request), help("Restart the MCP server and retry."))]
+    #[diagnostic(code(sot_engine::mcp_write_request), help("Restart the MCP server and retry."))]
     McpWriteRequest {
       #[source]
       source: IOError,
     },
     #[error("could not read MCP response")]
-    #[diagnostic(code(controller::mcp_read_response), help("Restart the MCP server and retry."))]
+    #[diagnostic(code(sot_engine::mcp_read_response), help("Restart the MCP server and retry."))]
     McpReadResponse {
       #[source]
       source: IOError,
     },
     #[error("Basic Memory MCP returned invalid UTF-8")]
-    #[diagnostic(code(controller::mcp_invalid_utf8), help("Check the MCP server response and retry."))]
+    #[diagnostic(code(sot_engine::mcp_invalid_utf8), help("Check the MCP server response and retry."))]
     McpInvalidUtf8 {
       #[source]
       source: Utf8Error,
     },
     #[error("could not encode MCP result")]
-    #[diagnostic(code(controller::mcp_encode_result), help("Restart the application and retry."))]
+    #[diagnostic(code(sot_engine::mcp_encode_result), help("Restart the application and retry."))]
     McpEncodeResult {
       #[source]
       source: JsonError,
     },
     #[error("query must contain between 1 and {max} bytes")]
-    #[diagnostic(code(controller::search_query_invalid), help("Shorten the query and retry."))]
+    #[diagnostic(code(sot_engine::search_query_invalid), help("Shorten the query and retry."))]
     SearchQueryInvalid { max: usize },
     #[error("{context}")]
     #[diagnostic(
-      code(controller::io),
+      code(sot_engine::io),
       help("Check the filesystem or operating-system state, then retry.")
     )]
     Io {
@@ -837,7 +837,7 @@ pub mod definitions {
       source: IOError,
     },
     #[error("{context}: {}", path.display())]
-    #[diagnostic(code(controller::file), help("Check the file path and permissions, then retry."))]
+    #[diagnostic(code(sot_engine::file), help("Check the file path and permissions, then retry."))]
     File {
       context: &'static str,
       path: PathBuf,
@@ -852,70 +852,70 @@ pub mod definitions {
     Web(#[from] WebError),
     #[error("Source of Truth is already running; use --restart")]
     #[diagnostic(
-      code(controller::already_running),
+      code(sot_engine::already_running),
       help("Use --restart or stop the running application first.")
     )]
     AlreadyRunning,
     #[error("Source of Truth is already starting or running")]
     #[diagnostic(
-      code(controller::already_starting),
+      code(sot_engine::already_starting),
       help("Wait for startup to finish or stop the application first.")
     )]
     AlreadyStarting,
     #[error("could not acquire the Source of Truth application lock")]
     #[diagnostic(
-      code(controller::application_lock),
+      code(sot_engine::application_lock),
       help("Check the application state directory and its permissions.")
     )]
     ApplicationLock(#[source] IOError),
     #[error("refusing symlinked application lock")]
     #[diagnostic(
-      code(controller::symlinked_application_lock),
+      code(sot_engine::symlinked_application_lock),
       help("Remove the symlink and let the application create a real lock file.")
     )]
     SymlinkedApplicationLock,
     #[error("no available web port")]
     #[diagnostic(
-      code(controller::no_available_web_port),
+      code(sot_engine::no_available_web_port),
       help("Stop another service or choose a free port.")
     )]
     NoAvailableWebPort,
     #[error("could not prepare a browser launch URL")]
     #[diagnostic(
-      code(controller::missing_browser_launch_url),
+      code(sot_engine::missing_browser_launch_url),
       help("Check the application address and retry.")
     )]
     MissingBrowserLaunchUrl,
     #[error("SOT_LOCAL_ADDRESS must be 127.0.0.1 in Docker mode")]
     #[diagnostic(
-      code(controller::invalid_docker_local_address),
+      code(sot_engine::invalid_docker_local_address),
       help("Set SOT_LOCAL_ADDRESS to 127.0.0.1.")
     )]
     InvalidDockerLocalAddress,
     #[error("SOT_LOCAL_PORT must be a valid non-zero port in Docker mode")]
     #[diagnostic(
-      code(controller::invalid_docker_local_port),
+      code(sot_engine::invalid_docker_local_port),
       help("Set SOT_LOCAL_PORT to a non-zero port number.")
     )]
     InvalidDockerLocalPort,
     #[error("invalid private browser session record at {}", .0.display())]
     #[diagnostic(
-      code(controller::invalid_desktop_session),
+      code(sot_engine::invalid_desktop_session),
       help("Remove the invalid session record and reopen the application.")
     )]
     InvalidDesktopSession(PathBuf),
     #[error("invalid vault setup: {0}")]
     #[diagnostic(
-      code(controller::invalid_vault_setup),
+      code(sot_engine::invalid_vault_setup),
       help("Correct the vault setup details and retry.")
     )]
     InvalidVaultSetup(String),
     #[error("skill bundle could not be materialized: {0}")]
-    #[diagnostic(code(controller::skill_materialization), help("Inspect the skill bundle and retry."))]
+    #[diagnostic(code(sot_engine::skill_materialization), help("Inspect the skill bundle and retry."))]
     SkillMaterialization(String),
     #[error("could not read existing skill registration file at {}", path.display())]
     #[diagnostic(
-      code(controller::skill_registration_read),
+      code(sot_engine::skill_registration_read),
       help("Check the skill registration file and retry.")
     )]
     SkillRegistrationRead {
@@ -925,7 +925,7 @@ pub mod definitions {
     },
     #[error("existing skill registration file at {} is invalid JSON", path.display())]
     #[diagnostic(
-      code(controller::skill_registration_invalid),
+      code(sot_engine::skill_registration_invalid),
       help("Repair the skill registration file and retry.")
     )]
     SkillRegistrationInvalid {
@@ -935,7 +935,7 @@ pub mod definitions {
     },
     #[error("could not remove stale skill bundle at {} for refresh", path.display())]
     #[diagnostic(
-      code(controller::skill_bundle_remove),
+      code(sot_engine::skill_bundle_remove),
       help("Remove the stale skill bundle manually and retry.")
     )]
     SkillBundleRemove {
@@ -945,19 +945,19 @@ pub mod definitions {
     },
     #[error("could not determine current snapshot commit")]
     #[diagnostic(
-      code(controller::skill_snapshot_commit_missing),
+      code(sot_engine::skill_snapshot_commit_missing),
       help("Check the vault snapshot and retry.")
     )]
     SkillSnapshotCommitMissing,
     #[error("vault setup target already exists and is not empty: {}", .0.display())]
     #[diagnostic(
-      code(controller::vault_setup_target_exists),
+      code(sot_engine::vault_setup_target_exists),
       help("Choose an empty target or open the existing vault.")
     )]
     VaultSetupTargetExists(PathBuf),
     #[error("could not start {command} while setting up the vault at {}", path.display())]
     #[diagnostic(
-      code(controller::command_spawn),
+      code(sot_engine::command_spawn),
       help("Check that the command is installed and can run.")
     )]
     CommandSpawn {
@@ -967,7 +967,7 @@ pub mod definitions {
       source: IOError,
     },
     #[error("{command} failed while setting up the vault at {} ({status}): {output}", path.display())]
-    #[diagnostic(code(controller::command_failed), help("Inspect the command output and retry."))]
+    #[diagnostic(code(sot_engine::command_failed), help("Inspect the command output and retry."))]
     CommandFailed {
       command: &'static str,
       path: PathBuf,
@@ -976,13 +976,13 @@ pub mod definitions {
     },
     #[error("{provider} repository creation failed with HTTP status {status}")]
     #[diagnostic(
-      code(controller::vault_setup_provider),
+      code(sot_engine::vault_setup_provider),
       help("Check the provider status and credentials, then retry.")
     )]
     VaultSetupProvider { provider: &'static str, status: u16 },
     #[error("{provider} may have created repository {remote_url}, but its response could not be read (HTTP {status})")]
     #[diagnostic(
-      code(controller::vault_setup_provider_created),
+      code(sot_engine::vault_setup_provider_created),
       help("Check the provider before retrying; the repository may already exist.")
     )]
     VaultSetupProviderCreated {
@@ -992,7 +992,7 @@ pub mod definitions {
     },
     #[error("{provider} created repository {remote_url}, but local setup did not finish")]
     #[diagnostic(
-      code(controller::remote_created_local_setup),
+      code(sot_engine::remote_created_local_setup),
       help("Finish setup for the created repository before retrying.")
     )]
     RemoteCreatedLocalSetupFailed {
@@ -1004,7 +1004,7 @@ pub mod definitions {
     },
     #[error("set {name} to create a hosted vault repository")]
     #[diagnostic(
-      code(controller::vault_setup_missing_credential),
+      code(sot_engine::vault_setup_missing_credential),
       help("Set the named credential and retry.")
     )]
     VaultSetupMissingCredential {
@@ -1014,7 +1014,7 @@ pub mod definitions {
     },
     #[error("{provider} {operation} response could not be read")]
     #[diagnostic(
-      code(controller::vault_setup_provider_response),
+      code(sot_engine::vault_setup_provider_response),
       help("Check the provider response and retry.")
     )]
     VaultSetupProviderResponse {
@@ -1025,7 +1025,7 @@ pub mod definitions {
     },
     #[error("could not build the HTTP client for vault setup")]
     #[diagnostic(
-      code(controller::vault_setup_http_client),
+      code(sot_engine::vault_setup_http_client),
       help("Check the HTTP client configuration and retry.")
     )]
     VaultSetupHttpClient {
@@ -1034,19 +1034,19 @@ pub mod definitions {
     },
     #[error("preview this repository before confirming adoption")]
     #[diagnostic(
-      code(controller::vault_adoption_preview_required),
+      code(sot_engine::vault_adoption_preview_required),
       help("Preview the repository first, then confirm adoption.")
     )]
     VaultAdoptionPreviewRequired,
     #[error("{path} changed since it was previewed; preview it again before confirming adoption")]
     #[diagnostic(
-      code(controller::vault_adoption_preview_changed),
+      code(sot_engine::vault_adoption_preview_changed),
       help("Preview the repository again before confirming adoption.")
     )]
     VaultAdoptionPreviewChanged { path: PathBuf },
     #[error("vault setup is only available when the selected vault is missing")]
     #[diagnostic(
-      code(controller::vault_setup_not_missing),
+      code(sot_engine::vault_setup_not_missing),
       help("Open the existing vault or choose a missing vault to set up.")
     )]
     VaultSetupNotMissing,
@@ -1054,13 +1054,13 @@ pub mod definitions {
       "a vault was already created at {path}; retry with the same name and path to finish saving its configuration"
     )]
     #[diagnostic(
-      code(controller::vault_setup_pending_mismatch),
+      code(sot_engine::vault_setup_pending_mismatch),
       help("Retry with the same name and path to finish saving the configuration.")
     )]
     VaultSetupPendingMismatch { path: PathBuf },
     #[error("vault was prepared at {path} but starter entries could not be installed: {source}")]
     #[diagnostic(
-      code(controller::vault_setup_seed_failed),
+      code(sot_engine::vault_setup_seed_failed),
       help("Retry setup with the same name and path after fixing the starter entries.")
     )]
     VaultSetupSeedFailed {
@@ -1073,7 +1073,7 @@ pub mod definitions {
       "vault was created at {path} but its configuration could not be saved: {source}. Retry with the same name and path after fixing the error."
     )]
     #[diagnostic(
-      code(controller::vault_setup_config_save_failed),
+      code(sot_engine::vault_setup_config_save_failed),
       help("Fix the configuration error and retry with the same name and path.")
     )]
     VaultSetupConfigSaveFailed {
@@ -1087,7 +1087,7 @@ pub mod definitions {
       "starter entries were installed ({added} added, {existing} existing paths kept), but refresh failed: {detail}"
     )]
     #[diagnostic(
-      code(controller::vault_seed_refresh_failed),
+      code(sot_engine::vault_seed_refresh_failed),
       help("Refresh the vault to see the installed starter entries.")
     )]
     VaultSeedRefreshFailed {
@@ -1097,7 +1097,7 @@ pub mod definitions {
     },
     #[error("the vault configuration is not valid UTF-8")]
     #[diagnostic(
-      code(controller::vault_config_encoding),
+      code(sot_engine::vault_config_encoding),
       help("Save the vault configuration as UTF-8.")
     )]
     VaultConfigEncoding {
@@ -1105,137 +1105,137 @@ pub mod definitions {
       source: Utf8Error,
     },
     #[error("the vault configuration is not valid TOML")]
-    #[diagnostic(code(controller::vault_config_toml), help("Correct the vault configuration TOML."))]
+    #[diagnostic(code(sot_engine::vault_config_toml), help("Correct the vault configuration TOML."))]
     VaultConfigToml {
       #[source]
       source: TomlError,
     },
     #[error("could not start xdg-open for Source of Truth")]
     #[diagnostic(
-      code(controller::browser_opener),
+      code(sot_engine::browser_opener),
       help("Install xdg-open or open the printed address in a browser.")
     )]
     BrowserOpener(#[source] IOError),
     #[error("could not open Source of Truth in the browser ({0})")]
     #[diagnostic(
-      code(controller::browser_launch_failed),
+      code(sot_engine::browser_launch_failed),
       help("Open the printed address in a browser.")
     )]
     BrowserLaunchFailed(ExitStatus),
     #[error("cannot identify {process} process")]
     #[diagnostic(
-      code(controller::cannot_identify_process),
+      code(sot_engine::cannot_identify_process),
       help("Check the process state and stop it before retrying.")
     )]
     CannotIdentifyProcess { process: &'static str },
     #[error("could not read notes command")]
     #[diagnostic(
-      code(controller::cannot_read_notes_command),
+      code(sot_engine::cannot_read_notes_command),
       help("Check the notes command and its permissions.")
     )]
     CannotReadNotesCommand,
     #[error("notes URL missing")]
     #[diagnostic(
-      code(controller::missing_notes_url),
+      code(sot_engine::missing_notes_url),
       help("Set SOT_NOTES_URL or enter the development shell.")
     )]
     MissingNotesUrl,
     #[error("invalid notes URL")]
-    #[diagnostic(code(controller::invalid_notes_url), help("Set SOT_NOTES_URL to a valid URL."))]
+    #[diagnostic(code(sot_engine::invalid_notes_url), help("Set SOT_NOTES_URL to a valid URL."))]
     InvalidNotesUrl,
     #[error("the running NoteDiscovery service cannot be verified for the selected vault; stop it before starting SOT")]
     #[diagnostic(
-      code(controller::existing_notes_vault_mismatch),
+      code(sot_engine::existing_notes_vault_mismatch),
       help("Stop the running NoteDiscovery service before starting Source of Truth.")
     )]
     ExistingNotesVaultMismatch,
     #[error("refusing symlinked notes environment file")]
     #[diagnostic(
-      code(controller::symlinked_notes_environment),
+      code(sot_engine::symlinked_notes_environment),
       help("Remove the symlink and let Source of Truth write the environment file.")
     )]
     SymlinkedNotesEnvironment,
     #[error("public notes directory must not be a symlink")]
     #[diagnostic(
-      code(controller::symlinked_public_notes),
+      code(sot_engine::symlinked_public_notes),
       help("Choose a real directory for public notes.")
     )]
     SymlinkedPublicNotes,
     #[error("notes state must be outside the repository")]
     #[diagnostic(
-      code(controller::notes_state_inside_repository),
+      code(sot_engine::notes_state_inside_repository),
       help("Move the notes state outside the repository.")
     )]
     NotesStateInsideRepository,
     #[error("notes plugins must be outside the repository")]
     #[diagnostic(
-      code(controller::notes_plugins_inside_repository),
+      code(sot_engine::notes_plugins_inside_repository),
       help("Move the notes plugins outside the repository.")
     )]
     NotesPluginsInsideRepository,
     #[error("set AUTHENTICATION_PASSWORD before enabling notes authentication")]
     #[diagnostic(
-      code(controller::missing_authentication_password),
+      code(sot_engine::missing_authentication_password),
       help("Set AUTHENTICATION_PASSWORD or disable notes authentication.")
     )]
     MissingAuthenticationPassword,
     #[error("refusing symlinked notes config")]
     #[diagnostic(
-      code(controller::symlinked_notes_config),
+      code(sot_engine::symlinked_notes_config),
       help("Remove the symlink and let Source of Truth write the notes config.")
     )]
     SymlinkedNotesConfig,
     #[error("the unified notes service currently supports only a loopback HOST")]
     #[diagnostic(
-      code(controller::non_loopback_host),
+      code(sot_engine::non_loopback_host),
       help("Set the notes HOST to a loopback address.")
     )]
     NonLoopbackHost,
     #[error("NOTEDISCOVERY_SRC is required; enter the Nix development shell or set SOT_NOTES_URL")]
     #[diagnostic(
-      code(controller::missing_notes_source),
+      code(sot_engine::missing_notes_source),
       help("Enter the Nix development shell or set SOT_NOTES_URL.")
     )]
     MissingNotesSource,
     #[error("NoteDiscovery source is missing {0}/")]
     #[diagnostic(
-      code(controller::notes_source_missing),
+      code(sot_engine::notes_source_missing),
       help("Restore NoteDiscovery in the development shell or set SOT_NOTES_URL.")
     )]
     NotesSourceMissing(&'static str),
     #[error("HOME is not set")]
-    #[diagnostic(code(controller::missing_home), help("Set HOME and retry."))]
+    #[diagnostic(code(sot_engine::missing_home), help("Set HOME and retry."))]
     MissingHome,
     #[error("no free notes port between {first} and {last}")]
     #[diagnostic(
-      code(controller::no_free_notes_port),
+      code(sot_engine::no_free_notes_port),
       help("Stop another service or widen the notes port range.")
     )]
     NoFreeNotesPort { first: u16, last: u16 },
     #[error("notes process has no PID")]
     #[diagnostic(
-      code(controller::notes_process_has_no_pid),
+      code(sot_engine::notes_process_has_no_pid),
       help("Stop the existing notes process and start it again.")
     )]
     NotesProcessHasNoPid,
     #[error("NoteDiscovery did not start within {0} ms")]
     #[diagnostic(
-      code(controller::notes_startup_timeout),
+      code(sot_engine::notes_startup_timeout),
       help("Inspect the NoteDiscovery log and retry.")
     )]
     NotesStartupTimeout(u64),
     #[error("NoteDiscovery stopped unexpectedly: {0}")]
     #[diagnostic(
-      code(controller::notes_stopped),
+      code(sot_engine::notes_stopped),
       help("Inspect the NoteDiscovery log and restart the service.")
     )]
     NotesStopped(ExitStatus),
     #[error("could not wait for NoteDiscovery")]
-    #[diagnostic(code(controller::notes_wait), help("Inspect the NoteDiscovery process and retry."))]
+    #[diagnostic(code(sot_engine::notes_wait), help("Inspect the NoteDiscovery process and retry."))]
     NotesWait(#[source] IOError),
     #[error("could not read {name} environment variable")]
     #[diagnostic(
-      code(controller::environment_variable),
+      code(sot_engine::environment_variable),
       help("Set the named environment variable and retry.")
     )]
     EnvironmentVariable {
@@ -1245,62 +1245,62 @@ pub mod definitions {
     },
     #[error("failed to stop previous web server")]
     #[diagnostic(
-      code(controller::failed_to_stop_legacy_web),
+      code(sot_engine::failed_to_stop_legacy_web),
       help("Stop the previous web server manually and retry.")
     )]
     FailedToStopLegacyWeb,
     #[error("previous web server did not stop")]
     #[diagnostic(
-      code(controller::legacy_web_did_not_stop),
+      code(sot_engine::legacy_web_did_not_stop),
       help("Stop the previous web server manually and retry.")
     )]
     LegacyWebDidNotStop,
     #[error("failed to stop previous notes server")]
     #[diagnostic(
-      code(controller::failed_to_stop_legacy_notes),
+      code(sot_engine::failed_to_stop_legacy_notes),
       help("Stop the previous notes server manually and retry.")
     )]
     FailedToStopLegacyNotes,
     #[error("application did not stop")]
     #[diagnostic(
-      code(controller::application_did_not_stop),
+      code(sot_engine::application_did_not_stop),
       help("Stop the application manually and retry.")
     )]
     ApplicationDidNotStop,
     #[error("NoteDiscovery exited during startup: {0}")]
-    #[diagnostic(code(controller::notes_exited), help("Inspect the NoteDiscovery log and retry."))]
+    #[diagnostic(code(sot_engine::notes_exited), help("Inspect the NoteDiscovery log and retry."))]
     NotesExited(ExitStatus),
     #[error("could not signal process {pid}")]
-    #[diagnostic(code(controller::run_signal), help("Check the process permissions and state."))]
+    #[diagnostic(code(sot_engine::run_signal), help("Check the process permissions and state."))]
     RunSignal {
       pid: u32,
       #[source]
       source: IOError,
     },
     #[error("failed to stop process {pid}")]
-    #[diagnostic(code(controller::signal_failed), help("Stop the process manually and retry."))]
+    #[diagnostic(code(sot_engine::signal_failed), help("Stop the process manually and retry."))]
     SignalFailed { pid: u32 },
     #[error("public archive verification failed: {detail}")]
     #[diagnostic(
-      code(controller::public_archive_verification),
+      code(sot_engine::public_archive_verification),
       help("Inspect the public archive verification details and retry.")
     )]
     PublicArchiveVerification { detail: String },
     #[error("could not inspect public archive verifier process status")]
     #[diagnostic(
-      code(controller::public_archive_wait),
+      code(sot_engine::public_archive_wait),
       help("Inspect the verifier process and retry.")
     )]
     PublicArchiveWait(#[source] Errno),
     #[error("could not terminate public archive verifier process group")]
     #[diagnostic(
-      code(controller::public_archive_signal),
+      code(sot_engine::public_archive_signal),
       help("Stop the verifier process manually and retry.")
     )]
     PublicArchiveSignal(#[source] Errno),
     #[error("rule selector is unavailable")]
     #[diagnostic(
-      code(controller::rule_selector_spawn),
+      code(sot_engine::rule_selector_spawn),
       help("Check that the rule selector is available and executable.")
     )]
     RuleSelectorSpawn {
@@ -1309,7 +1309,7 @@ pub mod definitions {
     },
     #[error("could not read rule selector output")]
     #[diagnostic(
-      code(controller::rule_selector_read),
+      code(sot_engine::rule_selector_read),
       help("Check the rule selector output and retry.")
     )]
     RuleSelectorRead {
@@ -1318,7 +1318,7 @@ pub mod definitions {
     },
     #[error("rule selection could not collect its result")]
     #[diagnostic(
-      code(controller::rule_selector_wait),
+      code(sot_engine::rule_selector_wait),
       help("Check the rule selector process and retry.")
     )]
     RuleSelectorWait {
@@ -1327,13 +1327,13 @@ pub mod definitions {
     },
     #[error("rule selection output reader failed")]
     #[diagnostic(
-      code(controller::rule_selector_output_panicked),
+      code(sot_engine::rule_selector_output_panicked),
       help("Restart the application and retry.")
     )]
     RuleSelectorOutputPanicked,
     #[error("invalid rule source encoding")]
     #[diagnostic(
-      code(controller::rule_source_encoding),
+      code(sot_engine::rule_source_encoding),
       help("Check the rule source encoding and retry.")
     )]
     RuleSourceEncoding {
@@ -1341,14 +1341,14 @@ pub mod definitions {
       source: Base64DecodeError,
     },
     #[error("could not encode rule summaries")]
-    #[diagnostic(code(controller::rule_encode_summaries), help("Check the rule summaries and retry."))]
+    #[diagnostic(code(sot_engine::rule_encode_summaries), help("Check the rule summaries and retry."))]
     RuleEncodeSummaries {
       #[source]
       source: JsonError,
     },
     #[error("rule selection returned an invalid result")]
     #[diagnostic(
-      code(controller::rule_invalid_result),
+      code(sot_engine::rule_invalid_result),
       help("Check the rule selector output and retry.")
     )]
     RuleInvalidResult {
@@ -1357,55 +1357,55 @@ pub mod definitions {
     },
     #[error("{message}")]
     #[diagnostic(
-      code(controller::rule_selection_invalid),
+      code(sot_engine::rule_selection_invalid),
       help("Correct the rule selection arguments and retry.")
     )]
     RuleSelectionInvalid { message: String },
     #[error("rule scope matching failed")]
-    #[diagnostic(code(controller::rule_scope_match), help("Check the rule scope and retry."))]
+    #[diagnostic(code(sot_engine::rule_scope_match), help("Check the rule scope and retry."))]
     RuleScopeMatch {
       #[source]
       source: sot_selectors::Error,
     },
     #[error("rule scope pattern exceeds its length limit")]
     #[diagnostic(
-      code(controller::rule_pattern_too_long),
+      code(sot_engine::rule_pattern_too_long),
       help("Shorten the rule scope pattern and retry.")
     )]
     RulePatternTooLong,
     #[error("rule selection exceeds its matching budget")]
     #[diagnostic(
-      code(controller::rule_matching_budget_exceeded),
+      code(sot_engine::rule_matching_budget_exceeded),
       help("Narrow the rule selection scope and retry.")
     )]
     RuleMatchingBudgetExceeded,
     #[error("more than 50 rules match; narrow the project, language, path, or task scope")]
     #[diagnostic(
-      code(controller::rule_too_many_matches),
+      code(sot_engine::rule_too_many_matches),
       help("Narrow the project, language, path, or task scope.")
     )]
     RuleTooManyMatches,
     #[error("rule selector returned a summary without required fields")]
     #[diagnostic(
-      code(controller::rule_summary_missing_fields),
+      code(sot_engine::rule_summary_missing_fields),
       help("Check the rule selector output and retry.")
     )]
     RuleSummaryMissingFields,
     #[error("{name} must be a string")]
     #[diagnostic(
-      code(controller::rule_argument_not_string),
+      code(sot_engine::rule_argument_not_string),
       help("Provide the argument as a string.")
     )]
     RuleArgumentNotString { name: String },
     #[error("{name} is invalid")]
     #[diagnostic(
-      code(controller::rule_argument_invalid),
+      code(sot_engine::rule_argument_invalid),
       help("Correct the argument value and retry.")
     )]
     RuleArgumentInvalid { name: String },
     #[error("could not update desktop autostart")]
     #[diagnostic(
-      code(controller::desktop_autostart_update),
+      code(sot_engine::desktop_autostart_update),
       help("Check the desktop autostart configuration and retry.")
     )]
     DesktopAutostartUpdate {
@@ -1414,7 +1414,7 @@ pub mod definitions {
     },
     #[error("could not inspect Hermes ownership marker at {}", path.display())]
     #[diagnostic(
-      code(controller::hermes_marker_inspect),
+      code(sot_engine::hermes_marker_inspect),
       help("Check the Hermes ownership marker and retry.")
     )]
     HermesMarkerInspect {
@@ -1424,7 +1424,7 @@ pub mod definitions {
     },
     #[error("could not read Hermes ownership marker at {}", path.display())]
     #[diagnostic(
-      code(controller::hermes_marker_read),
+      code(sot_engine::hermes_marker_read),
       help("Check the Hermes ownership marker and retry.")
     )]
     HermesMarkerRead {
@@ -1434,7 +1434,7 @@ pub mod definitions {
     },
     #[error("could not inspect Hermes configuration at {}", path.display())]
     #[diagnostic(
-      code(controller::hermes_config_inspect),
+      code(sot_engine::hermes_config_inspect),
       help("Check the Hermes configuration and retry.")
     )]
     HermesConfigInspect {
@@ -1444,7 +1444,7 @@ pub mod definitions {
     },
     #[error("Hermes returned invalid JSON configuration at {}", path.display())]
     #[diagnostic(
-      code(controller::hermes_config_invalid_json),
+      code(sot_engine::hermes_config_invalid_json),
       help("Repair the Hermes configuration JSON and retry.")
     )]
     HermesConfigInvalidJson {
@@ -1454,7 +1454,7 @@ pub mod definitions {
     },
     #[error("configuration at {} contains invalid JSON", path.display())]
     #[diagnostic(
-      code(controller::client_config_invalid_json),
+      code(sot_engine::client_config_invalid_json),
       help("Repair the client configuration JSON and retry.")
     )]
     ClientConfigInvalidJson {
@@ -1464,7 +1464,7 @@ pub mod definitions {
     },
     #[error("configuration at {} contains invalid TOML", path.display())]
     #[diagnostic(
-      code(controller::client_config_invalid_toml),
+      code(sot_engine::client_config_invalid_toml),
       help("Repair the client configuration TOML and retry.")
     )]
     ClientConfigInvalidToml {
@@ -1474,7 +1474,7 @@ pub mod definitions {
     },
     #[error("configuration at {} is not valid UTF-8", path.display())]
     #[diagnostic(
-      code(controller::client_config_invalid_utf8),
+      code(sot_engine::client_config_invalid_utf8),
       help("Save the client configuration as UTF-8.")
     )]
     ClientConfigInvalidUtf8 {
@@ -1484,7 +1484,7 @@ pub mod definitions {
     },
     #[error("could not read configuration at {}", path.display())]
     #[diagnostic(
-      code(controller::client_config_read),
+      code(sot_engine::client_config_read),
       help("Check the configuration file and retry.")
     )]
     ClientConfigRead {
@@ -1494,7 +1494,7 @@ pub mod definitions {
     },
     #[error("could not inspect configuration at {}", path.display())]
     #[diagnostic(
-      code(controller::client_config_inspect),
+      code(sot_engine::client_config_inspect),
       help("Check the configuration path and retry.")
     )]
     ClientConfigInspect {
@@ -1504,7 +1504,7 @@ pub mod definitions {
     },
     #[error("could not inspect configuration directory at {}", path.display())]
     #[diagnostic(
-      code(controller::client_config_dir_inspect),
+      code(sot_engine::client_config_dir_inspect),
       help("Check the configuration directory and retry.")
     )]
     ClientConfigDirInspect {
@@ -1514,7 +1514,7 @@ pub mod definitions {
     },
     #[error("could not encode configuration for {}", path.display())]
     #[diagnostic(
-      code(controller::client_config_encode),
+      code(sot_engine::client_config_encode),
       help("Check the configuration value and retry.")
     )]
     ClientConfigEncode {
@@ -1524,7 +1524,7 @@ pub mod definitions {
     },
     #[error("could not create configuration directory at {}", path.display())]
     #[diagnostic(
-      code(controller::client_config_dir_create),
+      code(sot_engine::client_config_dir_create),
       help("Check the configuration directory permissions and retry.")
     )]
     ClientConfigDirCreate {
@@ -1534,7 +1534,7 @@ pub mod definitions {
     },
     #[error("could not secure configuration directory at {}", path.display())]
     #[diagnostic(
-      code(controller::client_config_dir_secure),
+      code(sot_engine::client_config_dir_secure),
       help("Check the configuration directory permissions and retry.")
     )]
     ClientConfigDirSecure {
@@ -1544,7 +1544,7 @@ pub mod definitions {
     },
     #[error("could not create secure temporary configuration for {}", path.display())]
     #[diagnostic(
-      code(controller::client_config_temp_create),
+      code(sot_engine::client_config_temp_create),
       help("Check the configuration directory and retry.")
     )]
     ClientConfigTempCreate {
@@ -1554,7 +1554,7 @@ pub mod definitions {
     },
     #[error("could not write configuration to {}", path.display())]
     #[diagnostic(
-      code(controller::client_config_write),
+      code(sot_engine::client_config_write),
       help("Check the configuration file and retry.")
     )]
     ClientConfigWrite {
@@ -1564,7 +1564,7 @@ pub mod definitions {
     },
     #[error("could not activate configuration at {}", path.display())]
     #[diagnostic(
-      code(controller::client_config_activate),
+      code(sot_engine::client_config_activate),
       help("Check the configuration file and retry.")
     )]
     ClientConfigActivate {
@@ -1574,7 +1574,7 @@ pub mod definitions {
     },
     #[error("could not ask Hermes for its active config path")]
     #[diagnostic(
-      code(controller::hermes_config_path_query),
+      code(sot_engine::hermes_config_path_query),
       help("Check the Hermes client and retry.")
     )]
     HermesConfigPathQuery {
@@ -1583,7 +1583,7 @@ pub mod definitions {
       source: Box<dyn Diagnostic + Send + Sync>,
     },
     #[error("client configuration lock is unavailable")]
-    #[diagnostic(code(controller::client_config_lock), help("Restart the application and retry."))]
+    #[diagnostic(code(sot_engine::client_config_lock), help("Restart the application and retry."))]
     ClientConfigLock,
   }
 
@@ -1596,14 +1596,14 @@ pub mod definitions {
       }
     }
 
-    pub(crate) fn io(context: &'static str, source: IOError) -> Self {
+    pub(crate) const fn io(context: &'static str, source: IOError) -> Self {
       Self::Io { context, source }
     }
 
     /// Renders the owner-facing message for the web trait, whose methods still
     /// return `String` errors.
     ///
-    /// This is the single conversion point at that boundary; controller code
+    /// This is the single conversion point at that boundary; sot_engine code
     /// keeps the typed error and its source chain.
     pub(crate) fn web_message(&self) -> String {
       self.to_string()
@@ -1613,8 +1613,8 @@ pub mod definitions {
     ///
     /// Delete this function and the `From<IOError>` impl below in step 8
     /// (search for `TEMPORARY_IO_BRIDGE`).
-    pub(crate) fn temporary_io_bridge(source: IOError) -> Self {
-      Self::io("controller I/O failed", source)
+    pub(crate) const fn temporary_io_bridge(source: IOError) -> Self {
+      Self::io("sot_engine I/O failed", source)
     }
   }
 

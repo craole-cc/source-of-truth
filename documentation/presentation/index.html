@@ -1030,7 +1030,7 @@
         </div>
 
         <div class="slide-footer">
-          <span class="source-ref"><strong>Refs:</strong> controller/src/vault/{service,snapshot,mcp,broker,connect}.rs · build/agent-mirror.sh</span>
+          <span class="source-ref"><strong>Refs:</strong> controller/engine/src/vault/{service,snapshot,mcp,broker,connect}.rs · build/agent-mirror.sh</span>
           <span>Slide 4 of 12</span>
         </div>
       </section>
@@ -1188,7 +1188,7 @@
         </div>
 
         <div class="slide-footer">
-          <span class="source-ref"><strong>Refs:</strong> controller/src/vault/{service,broker}.rs · build/agent-mirror.sh · documentation/agent-access.md</span>
+          <span class="source-ref"><strong>Refs:</strong> controller/engine/src/vault/{service,broker}.rs · build/agent-mirror.sh · documentation/agent-access.md</span>
           <span>Slide 6 of 12</span>
         </div>
       </section>
@@ -1239,7 +1239,7 @@
         </div>
 
         <div class="slide-footer">
-          <span class="source-ref"><strong>Refs:</strong> documentation/{schema,rule-selection,skills,skill-bundles}.md · controller/src/vault/{rules,skills,skills_api}.rs</span>
+          <span class="source-ref"><strong>Refs:</strong> documentation/{schema,rule-selection,skills,skill-bundles}.md · controller/engine/src/vault/{rules,skills,skills_api}.rs</span>
           <span>Slide 7 of 12</span>
         </div>
       </section>
@@ -1296,7 +1296,7 @@
         </div>
 
         <div class="slide-footer">
-          <span class="source-ref"><strong>Refs:</strong> documentation/schema.md §Visibility · documentation/agent-access.md · controller/src/vault/snapshot.rs</span>
+          <span class="source-ref"><strong>Refs:</strong> documentation/schema.md §Visibility · documentation/agent-access.md · controller/engine/src/vault/snapshot.rs</span>
           <span>Slide 8 of 12</span>
         </div>
       </section>
@@ -1347,7 +1347,7 @@
         </div>
 
         <div class="slide-footer">
-          <span class="source-ref"><strong>Refs:</strong> controller/src/vault/connect.rs · documentation/agent-access.md §Connect an app</span>
+          <span class="source-ref"><strong>Refs:</strong> controller/engine/src/vault/connect.rs · documentation/agent-access.md §Connect an app</span>
           <span>Slide 9 of 12</span>
         </div>
       </section>
@@ -1437,9 +1437,9 @@
               </thead>
               <tbody>
                 <tr><td>Vault Schema &amp; Validation</td><td><code>documentation/schema.md</code> · <code>build/validate-vault.sh</code> · <code>build/vault-commit.sh</code></td></tr>
-                <tr><td>Snapshot, Broker &amp; Connect</td><td><code>controller/src/vault/{service,snapshot,mcp,broker,connect}.rs</code> · <code>build/agent-mirror.sh</code></td></tr>
-                <tr><td>Rules &amp; Skills Delivery</td><td><code>documentation/{rule-selection,skills,skill-bundles}.md</code> · <code>controller/src/vault/{rules,skills,skills_api}.rs</code></td></tr>
-                <tr><td>Web App &amp; NoteDiscovery</td><td><code>controller/src/{app,supervisor}.rs</code> · <code>interfaces/web/{shared,topcoat}/</code> · <code>build/notediscovery.nix</code></td></tr>
+                <tr><td>Snapshot, Broker &amp; Connect</td><td><code>controller/engine/src/vault/{service,snapshot,mcp,broker,connect}.rs</code> · <code>build/agent-mirror.sh</code></td></tr>
+                <tr><td>Rules &amp; Skills Delivery</td><td><code>documentation/{rule-selection,skills,skill-bundles}.md</code> · <code>controller/engine/src/vault/{rules,skills,skills_api}.rs</code></td></tr>
+                <tr><td>Web App &amp; NoteDiscovery</td><td><code>controller/engine/src/{app,supervisor}.rs</code> · <code>interfaces/web/{shared,topcoat}/</code> · <code>build/notediscovery.nix</code></td></tr>
                 <tr><td>Toolchain &amp; Checks</td><td><code>flake.nix</code> · <code>Cargo.toml</code> · <code>build/{check,test,env,toolchain}.sh</code> · <code>documentation/baseline.md</code></td></tr>
               </tbody>
             </table>
@@ -1559,7 +1559,7 @@
         },
         {
           text: "Walk through Diagram 1 top-to-bottom. Point out two crucial distinctions: (1) NoteDiscovery mounts <code>library/public/</code> ONLY and never commits to Git; (2) The app-managed broker serves live-refreshable snapshots over an owner-only Unix socket, whereas <code>build/agent-mirror.sh</code> is a separate standalone workflow that produces a frozen-snapshot launcher.",
-          refs: "controller/src/vault/{service,snapshot,mcp,broker,connect}.rs\nbuild/agent-mirror.sh\ninterfaces/web/topcoat/"
+          refs: "controller/engine/src/vault/{service,snapshot,mcp,broker,connect}.rs\nbuild/agent-mirror.sh\ninterfaces/web/topcoat/"
         },
         {
           text: "Highlight why SOT wraps both upstream tools carefully. Basic Memory rewrites files to add permalinks (observed EACCES on a read-only fixture), so SOT runs it writable on a disposable mirror prep copy, then read-only in Bubblewrap. Note that the pinned Nix Basic Memory runtime (<code>build/basic-memory-runtime-prototype.nix</code>) is a prototype; the normal app resolves an installed Basic Memory executable. NoteDiscovery (<code>v0.36.0</code>) is built from source via Nix with <code>NOTEDISCOVERY_CONFIG</code> in the state dir.",
@@ -1567,19 +1567,19 @@
         },
         {
           text: "Walk through Diagram 2. Background prep runs <code>git archive HEAD</code> twice: once for the writable-then-read-only Basic Memory index, and once for a pristine <code>source/library/</code> tree. Agents connect via the stable Python launcher to the broker. Search uses Basic Memory; <code>bm_read exact_source=true</code> + <code>expected_snapshot_commit</code> reads original UTF-8 bytes + SHA-256 from <code>source/library/</code>. On refresh, <code>current-launcher</code> switches atomically before replacing the Basic Memory session.",
-          refs: "controller/src/vault/service.rs (prepare_snapshot, install_snapshot)\ncontroller/src/vault/broker.rs\ndocumentation/agent-access.md §Vault Search in the App"
+          refs: "controller/engine/src/vault/service.rs (prepare_snapshot, install_snapshot)\ncontroller/engine/src/vault/broker.rs\ndocumentation/agent-access.md §Vault Search in the App"
         },
         {
           text: "Rules vs. Skills: <code>sot_rules_select</code> scans <code>rules/</code> only (≤50 results, fail-closed, 5s limit) and returns summaries + commit; agents fetch bodies with <code>bm_read exact_source=true</code>. Always-on rules are capped at 2,048 bytes / 512 <code>o200k_base</code> tokens (current Rust core: 854 bytes / 217 tokens). Skills use <code>sot_skills_select</code> (public) and <code>sot_owner_skills_select</code> (owner-only internal/private), plus SEP-2640 for bundles. Cross-client native skill activation remains open in Phase 5.",
-          refs: "documentation/rule-selection.md · build/check-rules-budget.sh\ndocumentation/{skills,skill-bundles}.md\ncontroller/src/vault/{rules,skills,skills_api}.rs"
+          refs: "documentation/rule-selection.md · build/check-rules-budget.sh\ndocumentation/{skills,skill-bundles}.md\ncontroller/engine/src/vault/{rules,skills,skills_api}.rs"
         },
         {
           text: "Be candid about security boundaries. Three planes: Git repo = full visibility; NoteDiscovery = browser password gate, <code>public/</code> only; Broker = owner-user identity, read-only tools, so connect only clients authorized for all visibility levels. Public skills with a private <code>companion</code> are checked for exact copies and ≥160-byte excerpts, but shorter excerpts or paraphrases require owner review.",
-          refs: "documentation/schema.md §Visibility\ndocumentation/agent-access.md §Visibility and Access\ncontroller/src/vault/snapshot.rs"
+          refs: "documentation/schema.md §Visibility\ndocumentation/agent-access.md §Visibility and Access\ncontroller/engine/src/vault/snapshot.rs"
         },
         {
           text: "Explain how developers connect an agent from Vault Search → Connect an app. Installers merge only the <code>source_of_truth</code> entry atomically, preserving other settings and refusing symlinked/invalid configs. Verify connection tests MCP init, tool discovery, and search. Client evidence varies by workflow and snapshot; consult the baseline for the exact scope of each trial.",
-          refs: "controller/src/vault/connect.rs\ndocumentation/agent-access.md §Connect an app\ninterfaces/web/shared/src/content/"
+          refs: "controller/engine/src/vault/connect.rs\ndocumentation/agent-access.md §Connect an app\ninterfaces/web/shared/src/content/"
         },
         {
           text: "Keep status claims strictly accurate. Earlier fresh-clone checks passed at a specific commit, but Phase 4's final cross-machine VM/container acceptance gate is incomplete ('Known-Good State' unwritten). Phase 5 cross-client skill activation is open. Docker support is under active development (in progress—do not cite unverified ports, privileges, or platform claims). Agent write/proposal path is planned for Phase 8.",

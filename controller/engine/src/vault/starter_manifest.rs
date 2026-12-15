@@ -5,182 +5,182 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     "public/rules/nix/attrset-field-access.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../content/public/rules/nix/attrset-field-access.md"
+      "/../../content/public/rules/nix/attrset-field-access.md"
     )),
   ),
   (
     "public/rules/nix/api.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../content/public/rules/nix/api.md"
+      "/../../content/public/rules/nix/api.md"
     )),
   ),
   (
     "public/rules/nix/index.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../content/public/rules/nix/index.md"
+      "/../../content/public/rules/nix/index.md"
     )),
   ),
   (
     "public/rules/nix/libraries.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../content/public/rules/nix/libraries.md"
+      "/../../content/public/rules/nix/libraries.md"
     )),
   ),
   (
     "public/rules/nix/modules.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../content/public/rules/nix/modules.md"
+      "/../../content/public/rules/nix/modules.md"
     )),
   ),
   (
     "public/rules/nix/shared.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../content/public/rules/nix/shared.md"
+      "/../../content/public/rules/nix/shared.md"
     )),
   ),
   (
     "public/rules/rust/code-organization.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../content/public/rules/rust/code-organization.md"
+      "/../../content/public/rules/rust/code-organization.md"
     )),
   ),
   (
     "public/rules/rust/core.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../content/public/rules/rust/core.md"
+      "/../../content/public/rules/rust/core.md"
     )),
   ),
   (
     "public/rules/rust/documentation.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../content/public/rules/rust/documentation.md"
+      "/../../content/public/rules/rust/documentation.md"
     )),
   ),
   (
     "public/rules/rust/entry-points.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../content/public/rules/rust/entry-points.md"
+      "/../../content/public/rules/rust/entry-points.md"
     )),
   ),
   (
     "public/rules/rust/error-module.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../content/public/rules/rust/error-module.md"
+      "/../../content/public/rules/rust/error-module.md"
     )),
   ),
   (
     "public/rules/rust/formatting-and-checks.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../content/public/rules/rust/formatting-and-checks.md"
+      "/../../content/public/rules/rust/formatting-and-checks.md"
     )),
   ),
   (
     "public/rules/rust/imports.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../content/public/rules/rust/imports.md"
+      "/../../content/public/rules/rust/imports.md"
     )),
   ),
   (
     "public/rules/source-of-truth/prelude-macros.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../content/public/rules/source-of-truth/prelude-macros.md"
+      "/../../content/public/rules/source-of-truth/prelude-macros.md"
     )),
   ),
   (
     "public/rules/source-of-truth/diagnostics.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../content/public/rules/source-of-truth/diagnostics.md"
+      "/../../content/public/rules/source-of-truth/diagnostics.md"
     )),
   ),
   (
     "public/rules/source-of-truth/scripting.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../content/public/rules/source-of-truth/scripting.md"
+      "/../../content/public/rules/source-of-truth/scripting.md"
     )),
   ),
   (
     "public/rules/source-of-truth/secrets.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../content/public/rules/source-of-truth/secrets.md"
+      "/../../content/public/rules/source-of-truth/secrets.md"
     )),
   ),
   (
     "public/rules/source-of-truth/verification.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../content/public/rules/source-of-truth/verification.md"
+      "/../../content/public/rules/source-of-truth/verification.md"
     )),
   ),
   (
     "public/rules/source-of-truth/version-control.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../content/public/rules/source-of-truth/version-control.md"
+      "/../../content/public/rules/source-of-truth/version-control.md"
     )),
   ),
   (
     "public/rules/rust/preludes.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../content/public/rules/rust/preludes.md"
+      "/../../content/public/rules/rust/preludes.md"
     )),
   ),
   (
     "public/rules/rust/readable-code.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../content/public/rules/rust/readable-code.md"
+      "/../../content/public/rules/rust/readable-code.md"
     )),
   ),
   (
     "public/rules/rust/record-integrity.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../content/public/rules/rust/record-integrity.md"
+      "/../../content/public/rules/rust/record-integrity.md"
     )),
   ),
   (
     "public/rules/rust/testing.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../content/public/rules/rust/testing.md"
+      "/../../content/public/rules/rust/testing.md"
     )),
   ),
   (
     "public/rules/shell/style.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../content/public/rules/shell/style.md"
+      "/../../content/public/rules/shell/style.md"
     )),
   ),
   (
     "public/skills/commit-messages.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../content/public/skills/commit-messages.md"
+      "/../../content/public/skills/commit-messages.md"
     )),
   ),
   (
     "public/skills/sh-utils.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../content/public/skills/sh-utils.md"
+      "/../../content/public/skills/sh-utils.md"
     )),
   ),
 ];

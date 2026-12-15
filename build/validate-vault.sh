@@ -58,9 +58,14 @@ BUNDLE_RECORDS=${TMP_DIR}/bundle-records
 # Public interfaces mount the whole tree. Refuse links rather than trusting
 # consumers to enforce the same visibility boundary when resolving targets.
 if [ -d "${VAULT_ROOT}/public" ]; then
-  find "${VAULT_ROOT}/public" -type l -print | while IFS= read -r link; do
+  _tmp=$(mktemp) || exit 1
+  find "${VAULT_ROOT}/public" -type l -print >"${_tmp}"
+  _rc=$?
+  while IFS= read -r link; do
     printf '%s: visibility: symlinks are not allowed in public/\n' "${link}"
-  done >>"${VIOLATIONS}"
+  done <"${_tmp}" >>"${VIOLATIONS}"
+  rm -f "${_tmp}"
+  [ "${_rc}" -eq 0 ] || exit "${_rc}"
 fi
 
 find "${VAULT_ROOT}" \
@@ -76,7 +81,14 @@ fi
 cat "${BUNDLE_RECORDS}" >>"${ENTRIES}"
 awk -F '\t' 'NF >= 5 { printf "%s\t%s\n", $1, $5 }' "${BUNDLE_RECORDS}" >>"${IDS}"
 
-ENTRY_COUNT=$(wc -l <"${BUNDLE_RECORDS}" | tr -d '[:space:]')
+if [ -r "${BUNDLE_RECORDS}" ]; then
+  ENTRY_COUNT=$(wc -l <"${BUNDLE_RECORDS}")
+  ENTRY_COUNT=$((ENTRY_COUNT))   # strips leading spaces, validates it's numeric
+else
+  printf '%s: cannot read bundle records: %s\n' "$0" "${BUNDLE_RECORDS}" >&2
+  exit 1
+fi
+
 while IFS= read -r file; do
   ENTRY_COUNT=$((ENTRY_COUNT + 1))
   awk -v path="${file}" -v ids_file="${IDS}" -v entries_file="${ENTRIES}" -v vault_root="${VAULT_ROOT}" '

@@ -58,12 +58,12 @@ Known starting points:
 - `build/select-rules.py`, `build/select-skills.py`, `build/verify-public-archive.py`,
   `build/prepare-public-generation.py`, `build/public-mirror-content-contract.py` and the
   `build/public-session-{prepare,helper,supervisor}.py` family are more than test utilities. Controller and broker code
-  invokes several at runtime. The broker also generates a Python stdio launcher in `controller/src/vault/broker.rs`.
+  invokes several at runtime. The broker also generates a Python stdio launcher in `controller/engine/src/vault/broker.rs`.
   Trace all callers and packaging before replacing them.
 - `tests/` contains Python and shell regression suites, reusable fixture machinery, and opt-in host/client/model
   probes. Rust tests also embed Python or shell fixtures and launch external interpreters. Port the behaviors and
   failure assertions, including opt-in boundaries, rather than merely changing file extensions.
-- `controller/src/notes/server.rs` starts NoteDiscovery through Python and `controller/src/vault/service.rs` resolves
+- `controller/engine/src/notes/server.rs` starts NoteDiscovery through Python and `controller/engine/src/vault/service.rs` resolves
   Basic Memory. These third-party integrations currently affect normal functionality. Decide and implement a
   Python-free default or replacement with equivalent user-facing behavior; optional integrations may require their
   own explicitly installed dependencies, but the base app must run without them. Do not claim parity from a mock.

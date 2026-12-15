@@ -21,7 +21,7 @@ Project specifics on top of rule-rust-error-module, rule-rust-diagnostics, and r
 
 A tool's own output (for example the JSON `select-skills` prints for its caller) is not a diagnostic. Errors leave
 `main` as a returned `miette::Result`, not through `eprintln!`. Existing `println!` and `eprintln!` diagnostics in
-`controller/` are a known defect to migrate when touched.
+`sot_engine/` are a known defect to migrate when touched.
 
 ## Errors
 

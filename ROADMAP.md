@@ -5,7 +5,7 @@ sessions. It is meant to run on your own server as the one place every agent and
 coordinates through.
 
 **How to read this document.** Phases are followed in order except for explicit owner reprioritization. Each is tagged
-**[Core]** (needed for the owner's own use) or **[Adoption]** (needed only for wider use). Phases 1-3 are carried over
+**\[Core]** (needed for the owner's own use) or **\[Adoption]** (needed only for wider use). Phases 1-3 are carried over
 from the previous roadmap and are re-checked in Phase 4. The Phase 4 fresh-machine gate is deferred, and Phase 6
 vault-root decoupling is prioritized before the remaining Phase 5 work. Phase 5 must be resumed before Phase 7.
 Later phases are planned; vault provisioning has some implementation already. Items marked `[?]` are believed done but
@@ -239,7 +239,7 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
 - [x] Broker area filter, so agents can list and fetch `rules` and `skills` by type, scope, and name.
       `sot_skills_select` and `sot_owner_skills_select` accept an optional `area` parameter (skills, rules, memory) that
       selects from the corresponding vault subdirectory. `select-skills.py` gained a `--area` flag with validation for
-      each area type. Evidence: `cargo test -p sot-controller vault::broker::tests:: --locked` — 47 broker tests pass
+      each area type. Evidence: `cargo test -p sot-engine vault::broker::tests:: --locked` — 47 broker tests pass
       including 4 new area filter tests; `python3 tests/select_skills.py` — 39 tests pass including 9 new area tests.
 - [x] **Token budget** for rules delivery: a size cap for the always-on core, summary-first delivery with full text on
       demand, and stable, versioned blocks served byte for byte so prompt caching hits. Basic Memory normalized YAML in
@@ -278,7 +278,7 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
 - [x] Serve skills through the broker with the same scopes as memory. The dedicated public broker is available through
       an opt-in CLI and has synthetic host coverage; owner-vault internal and private standalone selection and pinned
       reads and bundle resources have a disposable live owner-broker probe. Client activation and refresh remain open.
-      Evidence: `cargo test -p sot-controller vault::broker::tests:: --locked` — 25 broker tests pass including public
+      Evidence: `cargo test -p sot-engine vault::broker::tests:: --locked` — 25 broker tests pass including public
       skill selection, exact reads, bundle resources, owner skills, and pinned snapshot reads; all skills-related
       broker tests pass (14 unrelated public-broker/archive tests fail only on mount-boundary environment issues).
 - [x] **Secrets rule:** skills name secrets, never hold them. Added `library/public/rules/rust/secrets.md` governing how
@@ -293,7 +293,7 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
 - [x] **Skill lifecycle:** versioning, deprecation, and a way to test a skill before agents rely on it. `sot_skills_select`
       and `sot_owner_skills_select` accept an optional `version` parameter that selects an exact skill version by ID;
       version requires `--id` and invalid versions are rejected. Selector tests already cover inactive states (draft,
-      deprecated, superseded, expired status/lifecycle are filtered out). Evidence: `cargo test -p sot-controller
+      deprecated, superseded, expired status/lifecycle are filtered out). Evidence: `cargo test -p sot-engine
       vault::broker::tests::` — 53 broker tests pass including 5 new version selection tests; `python3 tests/select_skills.py`
       — 45 tests pass including 6 new version tests.
 - [x] **Skill bundles:** the proposed layout, snapshot-pinned broker API, and local one-bundle CLI materializer are in
@@ -301,8 +301,8 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
       tests exist. Pi and Claude read a broker-materialized synthetic sidecar through correlated read-tool calls in
       isolated client fixtures. Native activation writes a `sot-skill-registration.json` alongside materialized bundles
       for client runtime discovery; `--refresh` detects snapshot commit changes and re-materializes automatically.
-      Evidence: `cargo test -p sot-controller --lib skills_api::tests` — 3 refresh tests pass;
-      `cargo test -p sot-controller --lib broker::tests::public_skill_materialization_publishes_verified_bundle_without_overwrite`
+      Evidence: `cargo test -p sot-engine --lib skills_api::tests` — 3 refresh tests pass;
+      `cargo test -p sot-engine --lib broker::tests::public_skill_materialization_publishes_verified_bundle_without_overwrite`
       — verifies registration file in materialized output; `cargo test -p sot-cli --lib` — 22 CLI tests pass including
       refresh argument parsing.
 - [x] Acceptance, at the tested public-data boundary: Pi and isolated Claude retrieved the same synthetic skill through
@@ -321,7 +321,7 @@ Goal: the vault can live anywhere, and creating one is a supported operation.
 
 - [x] Resolve the selected vault from `SOT_VAULT_ROOT`, the selected config, or the sample `library/` default;
       configuration, controller, and validation/mirror/commit helpers use the selected vault root. Evidence:
-      `cargo test --locked -p sot-configuration -p sot-controller --lib`, `tests/validate-vault.sh`,
+      `cargo test --locked -p sot-configuration -p sot-engine --lib`, `tests/validate-vault.sh`,
       `tests/vault-commit.sh`, and `tests/agent-mirror.sh` (2026-12-11).
 - [x] `agent-mirror.sh`, `validate-vault.sh`, and `vault-commit.sh` support a vault inside its own Git root or nested
       in a larger repository. Evidence: the same focused helper suites, including root-vault and nested-vault cases.

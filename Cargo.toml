@@ -2,12 +2,11 @@
   resolver = "3"
   members = [
     "configuration",
-    "controller",
+    "controller/*",
     "interfaces/cli",
     "interfaces/web/shared",
     "interfaces/web/topcoat",
     "macros/*",
-    "controller/selectors",
     "xtask",
   ]
   default-members = ["interfaces/cli"]
@@ -66,8 +65,8 @@
     [workspace.dependencies.sot-configuration]
       path = "configuration"
 
-    [workspace.dependencies.sot-controller]
-      path = "controller"
+    [workspace.dependencies.sot-engine]
+      path = "controller/engine"
 
     [workspace.dependencies.sot-selectors]
       path = "controller/selectors"

@@ -1816,7 +1816,7 @@ for line in sys.stdin:
     let name = name.to_owned();
     let script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
       .parent()
-      .expect("controller package is inside the repository")
+      .expect("engine package is inside the repository")
       .join("tests/phase5-pi-native-skill-refresh.py");
     let pi = env::var_os("SOT_PHASE5_PI").expect("raw Pi executable env");
     let model = env::var_os("SOT_PHASE5_MODEL");

@@ -36,11 +36,11 @@ pub async fn main() -> Report<()> {
       if let Some(path) = config.as_deref() {
         run_with_config(path, false).await?;
       } else {
-        controller_app_run().await?;
+        engine_app_run().await?;
       }
     }
     Some(Command::Stop) => {
-      controller_app_stop().await?;
+      engine_app_stop().await?;
       info!("Stopped Source of Truth");
     }
     Some(Command::Restart) => {
@@ -48,7 +48,7 @@ pub async fn main() -> Report<()> {
       if let Some(path) = config.as_deref() {
         run_with_config(path, true).await?;
       } else {
-        controller_app_restart().await?;
+        engine_app_restart().await?;
       }
     }
     Some(Command::Setup { seed, no_seed }) => {
@@ -60,9 +60,9 @@ pub async fn main() -> Report<()> {
       println!("{outcome}");
     }
     Some(Command::Seed) => {
-      let root = controller_workspace_root()?;
-      let path = controller_selected_vault_path(&root, config.as_deref())?;
-      let (added, skipped) = controller_seed_starter_vault(&path)?;
+      let root = engine_workspace_root()?;
+      let path = engine_selected_vault_path(&root, config.as_deref())?;
+      let (added, skipped) = engine_seed_starter_vault(&path)?;
       info!("Starter entries: {added} added, {skipped} skipped.");
       warn!("Vault validation has not run: the available validator requires Python.");
     }
@@ -70,7 +70,7 @@ pub async fn main() -> Report<()> {
     Some(Command::PublicBroker { path }) => crate::public_broker::serve(&path).await?,
     Some(Command::MaterializeSkill { name, target }) => {
       let path =
-        controller_materialize_skill_bundle_with_refresh(&target.launcher, &name, &target.destination, target.refresh)
+        engine_materialize_skill_bundle_with_refresh(&target.launcher, &name, &target.destination, target.refresh)
           .await?;
       info!("Materialized {name} to {}", path.display());
     }
@@ -79,8 +79,8 @@ pub async fn main() -> Report<()> {
       visibility,
       target,
     }) => {
-      let visibility = ControllerOwnerSkillVisibility::from(visibility);
-      let path = controller_materialize_owner_skill_bundle_with_refresh(
+      let visibility = EngineOwnerSkillVisibility::from(visibility);
+      let path = engine_materialize_owner_skill_bundle_with_refresh(
         &target.launcher,
         visibility,
         &name,
@@ -89,8 +89,8 @@ pub async fn main() -> Report<()> {
       )
       .await?;
       let visibility_label = match visibility {
-        ControllerOwnerSkillVisibility::Internal => "internal",
-        ControllerOwnerSkillVisibility::Private => "private",
+        EngineOwnerSkillVisibility::Internal => "internal",
+        EngineOwnerSkillVisibility::Private => "private",
       };
       info!("Materialized {visibility_label} skill {name} to {}", path.display());
     }
@@ -102,20 +102,20 @@ pub async fn main() -> Report<()> {
     }) => {
       setup::setup_missing_vault(config.as_deref(), !headless).await?;
       let mode = if headless {
-        ControllerOpenMode::Headless
+        EngineOpenMode::Headless
       } else if browser {
-        ControllerOpenMode::Browser
+        EngineOpenMode::Browser
       } else {
-        ControllerOpenMode::Reuse
+        EngineOpenMode::Reuse
       };
       if let Some(path) = config.as_deref() {
         open_with_config(path, restart, mode, tailscale).await?;
       } else if browser {
-        controller_app_open_with_browser(restart, tailscale).await?;
+        engine_app_open_with_browser(restart, tailscale).await?;
       } else if headless {
-        controller_app_open_headless(restart, tailscale).await?;
+        engine_app_open_headless(restart, tailscale).await?;
       } else {
-        controller_app_open(restart, tailscale).await?;
+        engine_app_open(restart, tailscale).await?;
       }
     }
   }

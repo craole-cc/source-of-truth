@@ -12,7 +12,7 @@ fn vault_error_constructor_preserves_public_matching_and_diagnostics() {
   let error = CliError::vault_config_save_incomplete(
     PathBuf::from("/synthetic/vault"),
     None,
-    Box::new(sot_controller::error::Error::MissingHome),
+    Box::new(sot_engine::error::Error::MissingHome),
   );
   assert_eq!(
     Diagnostic::code(&error).unwrap().to_string(),
@@ -27,7 +27,7 @@ fn vault_errors_convert_to_the_cli_error() {
   let vault_error = VaultError::SaveIncomplete {
     path: PathBuf::from("/synthetic/vault"),
     remote_url: None,
-    source: Box::new(sot_controller::error::Error::MissingHome),
+    source: Box::new(sot_engine::error::Error::MissingHome),
   };
   let error: CliError = vault_error.into();
   assert!(matches!(error, CliError::Vault(VaultError::SaveIncomplete { .. })));
