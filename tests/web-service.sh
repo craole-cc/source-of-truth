@@ -25,7 +25,7 @@ MOCK_NIX
 cat >"${test_bin}/cargo" <<'MOCK_CARGO'
 #!/bin/sh
 case " $* " in
-  *' --bin toolchain '*) printf '%s\n' "${PRJ_ROOT}/library"; exit 0 ;;
+  *' --bin toolchain '*) printf '%s\n' "${PRJ_ROOT}/content"; exit 0 ;;
 esac
 printf '%s\n' "$*" >"${TEST_CARGO_ARGS}"
 MOCK_CARGO
