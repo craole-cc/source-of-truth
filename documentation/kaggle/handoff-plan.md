@@ -10,7 +10,7 @@
 
 - **Compute:** Kaggle **GPU T4 x2** (2× 16 GB, separate cards), not TPU. ~30 GPU hrs/week shared quota (resets Sat 00:00 UTC), 12 hr max session. No real pause: stop the session to save quota.
 - **Selector architecture (Decision A):** one shared Rust selector library for rules + skills, used by controller and xtask. No duplicated selector logic (no drift).
-- **Boundaries:** `library/` is public demo/seed content. Never put real secrets/tokens in repo, prompts, logs, or commits. GitHub token only via Kaggle Secret when push-from-Kaggle is used.
+- **Boundaries:** `content/` is public demo/seed content. Never put real secrets/tokens in repo, prompts, logs, or commits. GitHub token only via Kaggle Secret when push-from-Kaggle is used.
 
 ## Roles
 
@@ -36,7 +36,7 @@ Roadmap = acceptance/evidence. Python→Rust migration = execution path. Phase 5
 
 - No Python wrapper hidden behind a Rust command; no logic added to `.sh` launchers.
 - No secrets in repo/prompts/logs/commits.
-- `library/` is public demo/seed content.
+- `content/` is public demo/seed content.
 - Third-party Python not ported: NoteDiscovery, Basic Memory, `NOTEDISCOVERY_PYTHON`.
 - A check with no Rust replacement is “unable to run” (do not run Python to fill the gap).
 

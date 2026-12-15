@@ -1160,7 +1160,7 @@ mod tests {
         .expect("clock is after epoch")
         .as_nanos()
     ));
-    let sample = root.join("library/public/memory");
+    let sample = root.join("content/public/memory");
     fs::create_dir_all(&sample).expect("create sample fixture");
     let entry = sample.join("example.md");
     fs::write(&entry, "original").expect("write sample fixture");
@@ -1182,7 +1182,7 @@ mod tests {
     let root = Path::new("/tmp/sot-boundary-repository");
     let vault = VaultLocation::fallback(root);
     assert!(validate_state_path(&root.join(".local/state/sot/vault"), root, &vault).is_ok());
-    assert!(validate_state_path(&root.join("library/state"), root, &vault).is_err());
+    assert!(validate_state_path(&root.join("content/state"), root, &vault).is_err());
     assert!(validate_state_path(&root.join("other"), root, &vault).is_ok());
     assert!(validate_state_path(&root.join(".git/state"), root, &vault).is_err());
     assert!(validate_state_path(root, root, &vault).is_err());

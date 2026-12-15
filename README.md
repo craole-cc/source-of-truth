@@ -71,7 +71,7 @@ Current layout:
 
 ```text
 source-of-truth/          # repository root: tooling, docs, scripts
-├── library/              # sample vault and default when no external vault is selected
+├── content/              # sample vault and default when no external vault is selected
 │   ├── public/           # shared interfaces (entries must be visibility: public)
 │   ├── internal/         # repository users and agents (visibility: internal)
 │   └── private/          # never exposed to shared interfaces (visibility: private)
@@ -118,7 +118,7 @@ have passed; evidence is in [the baseline](documentation/baseline.md).
 Run `build/validate-vault.sh` to validate the selected vault. It follows the app's configuration and
 `SOT_VAULT_ROOT` precedence; use `--config FILE` for an explicit configuration or `--vault-root PATH` to validate
 a specific directory directly. `build/vault-commit.sh` validates and commits changed public notes from that vault's own
-Git repository; it never pushes. With no external selection, the checkout's `library/` is the default vault and the
+Git repository; it never pushes. With no external selection, the checkout's `content/` is the default vault and the
 fixture used by the repository's tests.
 The validator requires Python 3 and the adjacent `build/check-skill-companion-bodies.py` and
 `build/validate-skill-bundles.py`; keep all three files together when using the script outside this checkout.
@@ -248,7 +248,7 @@ never changed automatically. On Linux, the shell uses the host Bubblewrap if the
 and the host copy can; set `PRJ_BWRAP` to select a Bubblewrap executable explicitly. Rust and its components are pinned
 in `Cargo.toml`; update that metadata and `flake.lock` together when changing the toolchain. Coding rules for
 contributors and agents are in the vault at
-[library/public/rules/rust/](library/public/rules/rust/) and were moved
+[content/public/rules/rust/](content/public/rules/rust/) and were moved
 there from `documentation/rules/` in Phase 5.
 
 ### Checks and tests
@@ -296,7 +296,7 @@ Runtime and storage details are in
 ### Configuration
 
 - `SOT_VAULT_ROOT`: vault location override. Without it, configuration selects the configured vault or defaults to
-  this checkout's `library/`.
+  this checkout's `content/`.
 - `PORT`: require a specific port.
 - `SOT_NOTES_URL`: use another notes URL, or set it empty to hide the link.
 - `NOTEDISCOVERY_SRC`, `NOTEDISCOVERY_PYTHON`: NoteDiscovery installation and Python environment. The Nix shell

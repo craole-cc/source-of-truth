@@ -48,7 +48,7 @@ PRJ_ROOT=$(CDPATH='' cd "${PRJ_ROOT}" && pwd -P)
 export PRJ_ROOT
 # Resolve the vault through the same precedence as the app where the
 # toolchain is available (SOT_VAULT_ROOT, selected config, then
-# <project>/library); otherwise fall back to SOT_VAULT_ROOT or the default.
+# <project>/content); otherwise fall back to SOT_VAULT_ROOT or the default.
 if [ -n "${explicit_root}" ]; then
   VAULT_ROOT=${explicit_root}
 elif [ -x "${script_dir}/toolchain.sh" ] && [ -f "$(dirname "${script_dir}")/configuration/Cargo.toml" ]; then
@@ -65,7 +65,7 @@ elif [ -n "${config_file}" ]; then
 elif [ -n "${SOT_VAULT_ROOT:-}" ]; then
   VAULT_ROOT=${SOT_VAULT_ROOT}
 else
-  VAULT_ROOT=${PRJ_ROOT}/library
+  VAULT_ROOT=${PRJ_ROOT}/content
 fi
 [ -d "${VAULT_ROOT}" ] || {
   printf '%s\n' "vault-commit: vault directory does not exist: ${VAULT_ROOT}" >&2

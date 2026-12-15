@@ -7,7 +7,7 @@
     "interfaces/web/shared",
     "interfaces/web/topcoat",
     "macros/*",
-    "selectors",
+    "controller/selectors",
     "xtask",
   ]
   default-members = ["interfaces/cli"]
@@ -70,7 +70,7 @@
       path = "controller"
 
     [workspace.dependencies.sot-selectors]
-      path = "selectors"
+      path = "controller/selectors"
 
     [workspace.dependencies.sot-macros]
       path = "macros/declarative"
@@ -138,7 +138,7 @@
     libraries = []
 
   [workspace.metadata.vault]
-    root = "library"
+    root = "content"
     public = "public"
 
   [workspace.metadata.server]

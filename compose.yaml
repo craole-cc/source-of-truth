@@ -6,7 +6,7 @@ x-sot: &sot
     - "127.0.0.1:4261:4261"
     - "127.0.0.1:4262:4262"
   volumes:
-    - source-of-truth-vault:/vault
+    - source-of-truth-vault:/content
     - source-of-truth-state:/state
     - source-of-truth-models:/opt/sot/models
 

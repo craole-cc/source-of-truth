@@ -12,7 +12,7 @@ tags: [restore, vault]
 ---
 
 - [procedure] Clone the repository to restore the vault files.
-- [procedure] Point Basic Memory at the cloned `library/` directory.
-- [procedure] Mount `library/public/` into NoteDiscovery.
+- [procedure] Point Basic Memory at the cloned `content/` directory.
+- [procedure] Mount `content/public/` into NoteDiscovery.
 - [procedure] Verify a known public entry renders in NoteDiscovery.
 - relates_to [[2026-11-28-use-markdown-for-the-vault]]
