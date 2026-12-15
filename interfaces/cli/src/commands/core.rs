@@ -3,28 +3,35 @@
 use {
   super::arguments::{
     Command,
+    OpenBotAction,
     parse,
   },
   crate::__internal::prelude::*,
 };
 
+/// Install a compact stderr subscriber for user-facing status messages.
+///
+/// Ignores failure so an already-installed global subscriber is left alone.
+fn init_tracing() {
+  let _ = tracing_subscriber::fmt()
+    .with_max_level(Level::INFO)
+    .with_writer(stderr)
+    .with_target(false)
+    .without_time()
+    .try_init();
+}
+
 /// Parse and execute the unified application's command-line arguments.
 ///
+/// Invalid arguments and `--help` are reported by clap, which exits the process.
+///
 /// # Errors
-/// Returns an error for an unknown argument or a failed lifecycle operation.
+/// Returns an error for a failed lifecycle operation.
 pub async fn main() -> Report<()> {
-  let (command, config) = parse(args().skip(1))?;
+  let (command, config) = parse(args().skip(1)).unwrap_or_else(|error| error.exit());
+  init_tracing();
   match command {
-    Command::Help => {
-      println!(
-        "Usage: cargo run -- [-c <file> | --config <file>] [--setup [--seed | --no-seed] | --seed | --openbot grant|revoke | --open [--restart] [--browser | --headless] [--tailscale] | --restart | --stop | --materialize-skill <name> --launcher <path> --destination <new-directory> [--refresh] | --materialize-owner-skill <name> --visibility <internal|private> --launcher <path> --destination <new-directory> [--refresh] | --public-broker <config.json> | --help]"
-      );
-    }
-    Command::Stop => {
-      controller_app_stop().await?;
-      println!("Stopped Source of Truth");
-    }
-    Command::Run => {
+    None => {
       setup::setup_missing_vault(config.as_deref(), true).await?;
       if let Some(path) = config.as_deref() {
         run_with_config(path, false).await?;
@@ -32,7 +39,11 @@ pub async fn main() -> Report<()> {
         controller_app_run().await?;
       }
     }
-    Command::Restart => {
+    Some(Command::Stop) => {
+      controller_app_stop().await?;
+      info!("Stopped Source of Truth");
+    }
+    Some(Command::Restart) => {
       setup::setup_missing_vault(config.as_deref(), true).await?;
       if let Some(path) = config.as_deref() {
         run_with_config(path, true).await?;
@@ -40,51 +51,55 @@ pub async fn main() -> Report<()> {
         controller_app_restart().await?;
       }
     }
-    Command::Setup { seed } => setup::setup_command(config.as_deref(), seed).await?,
-    Command::OpenBot { install } => {
-      let outcome = set_openbot_access(install).await?;
+    Some(Command::Setup { seed, no_seed }) => {
+      let seed = seed.then_some(true).or_else(|| no_seed.then_some(false));
+      setup::setup_command(config.as_deref(), seed).await?;
+    }
+    Some(Command::OpenBot { action }) => {
+      let outcome = set_openbot_access(action == OpenBotAction::Grant).await?;
       println!("{outcome}");
     }
-    Command::Seed => {
+    Some(Command::Seed) => {
       let root = controller_workspace_root()?;
       let path = controller_selected_vault_path(&root, config.as_deref())?;
       let (added, skipped) = controller_seed_starter_vault(&path)?;
-      println!("Starter entries: {added} added, {skipped} skipped.");
-      eprintln!("Vault validation has not run: the available validator requires Python.");
+      info!("Starter entries: {added} added, {skipped} skipped.");
+      warn!("Vault validation has not run: the available validator requires Python.");
     }
     #[cfg(target_os = "linux")]
-    Command::PublicBroker { config } => crate::public_broker::serve(&config).await?,
-    Command::MaterializeSkill {
-      name,
-      launcher,
-      destination,
-      refresh,
-    } => {
-      let path = controller_materialize_skill_bundle_with_refresh(&launcher, &name, &destination, refresh).await?;
-      println!("Materialized {name} to {}", path.display());
+    Some(Command::PublicBroker { path }) => crate::public_broker::serve(&path).await?,
+    Some(Command::MaterializeSkill { name, target }) => {
+      let path =
+        controller_materialize_skill_bundle_with_refresh(&target.launcher, &name, &target.destination, target.refresh)
+          .await?;
+      info!("Materialized {name} to {}", path.display());
     }
-    Command::MaterializeOwnerSkill {
+    Some(Command::MaterializeOwnerSkill {
       name,
       visibility,
-      launcher,
-      destination,
-      refresh,
-    } => {
-      let path =
-        controller_materialize_owner_skill_bundle_with_refresh(&launcher, visibility, &name, &destination, refresh)
-          .await?;
+      target,
+    }) => {
+      let visibility = ControllerOwnerSkillVisibility::from(visibility);
+      let path = controller_materialize_owner_skill_bundle_with_refresh(
+        &target.launcher,
+        visibility,
+        &name,
+        &target.destination,
+        target.refresh,
+      )
+      .await?;
       let visibility_label = match visibility {
         ControllerOwnerSkillVisibility::Internal => "internal",
         ControllerOwnerSkillVisibility::Private => "private",
       };
-      println!("Materialized {visibility_label} skill {name} to {}", path.display());
+      info!("Materialized {visibility_label} skill {name} to {}", path.display());
     }
-    Command::Open {
+    Some(Command::Open {
       restart,
       browser,
       headless,
       tailscale,
-    } => {
+    }) => {
       setup::setup_missing_vault(config.as_deref(), !headless).await?;
       let mode = if headless {
         ControllerOpenMode::Headless

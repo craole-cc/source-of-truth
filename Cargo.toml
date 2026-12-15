@@ -28,6 +28,10 @@
     [workspace.dependencies.heck]
       version = "0.5"
 
+      [workspace.dependencies.clap]
+      version = "4.6.10"
+      features = ["derive"]
+
     [workspace.dependencies.miette]
       version = "7"
 

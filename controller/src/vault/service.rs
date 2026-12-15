@@ -1886,7 +1886,7 @@ for line in sys.stdin:
         String::from_utf8_lossy(&output.stderr)
       );
       assert!(
-        String::from_utf8_lossy(&output.stdout).contains(&format!("Materialized {visibility} skill {name}")),
+        String::from_utf8_lossy(&output.stderr).contains(&format!("Materialized {visibility} skill {name}")),
         "CLI success output must identify the selected owner skill"
       );
       for relative in ["SKILL.md", "references/guide.md"] {

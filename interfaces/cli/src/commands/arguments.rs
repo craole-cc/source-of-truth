@@ -2,261 +2,269 @@
 
 use crate::__internal::prelude::*;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Command {
-  Run,
-  Stop,
-  Restart,
-  Setup {
-    seed: Option<bool>,
-  },
-  Seed,
-  OpenBot {
-    install: bool,
-  },
-  #[cfg(target_os = "linux")]
-  PublicBroker {
-    config: PathBuf,
-  },
-  MaterializeSkill {
-    name: String,
-    launcher: PathBuf,
-    destination: PathBuf,
-    refresh: bool,
-  },
-  MaterializeOwnerSkill {
-    name: String,
-    visibility: ControllerOwnerSkillVisibility,
-    launcher: PathBuf,
-    destination: PathBuf,
-    refresh: bool,
-  },
-  Open {
-    restart: bool,
-    browser: bool,
-    headless: bool,
-    tailscale: bool,
-  },
-  Help,
+/// Source of Truth: a Git-backed source of truth for human and agent knowledge.
+///
+/// With no command, the application runs.
+#[derive(Debug, Parser)]
+#[command(disable_help_subcommand = true)]
+struct Cli {
+  /// Path to the configuration file.
+  #[arg(short = 'c', long, global = true, value_name = "FILE")]
+  config: Option<PathBuf>,
+
+  #[command(subcommand)]
+  command: Option<Command>,
 }
 
-pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<(Command, Option<PathBuf>)> {
-  let mut input = arguments.into_iter();
-  let mut config = None;
-  let mut remaining = Vec::new();
-  while let Some(argument) = input.next() {
-    if argument == "-c" || argument == "--config" {
-      if config.is_some() {
-        return Err(Error::DuplicateConfig);
-      }
-      config = Some(PathBuf::from(input.next().ok_or(Error::MissingPath { argument })?));
-    } else {
-      remaining.push(argument);
+#[derive(Clone, Debug, PartialEq, Eq, Subcommand)]
+pub enum Command {
+  /// Stop the running application.
+  #[command(long_flag = "stop")]
+  Stop,
+
+  /// Restart the application.
+  #[command(long_flag = "restart")]
+  Restart,
+
+  /// Interactively set up a vault.
+  #[command(long_flag = "setup")]
+  Setup {
+    /// Seed the vault with starter rules and skills.
+    #[arg(long, conflicts_with = "no_seed")]
+    seed: bool,
+    /// Do not seed the vault.
+    #[arg(long)]
+    no_seed: bool,
+  },
+
+  /// Seed the selected vault with starter rules and skills.
+  #[command(long_flag = "seed")]
+  Seed,
+
+  /// Grant or revoke `OpenBot` access.
+  #[command(long_flag = "openbot")]
+  OpenBot {
+    #[arg(value_enum)]
+    action: OpenBotAction,
+  },
+
+  /// Serve a public-only MCP broker from an explicit configuration file.
+  #[cfg(target_os = "linux")]
+  #[command(long_flag = "public-broker")]
+  PublicBroker {
+    /// Public broker configuration (JSON).
+    #[arg(value_name = "CONFIG")]
+    path: PathBuf,
+  },
+
+  /// Materialize a public skill bundle.
+  #[command(long_flag = "materialize-skill")]
+  MaterializeSkill {
+    name: String,
+    #[command(flatten)]
+    target: MaterializeTarget,
+  },
+
+  /// Materialize an owner skill bundle.
+  #[command(long_flag = "materialize-owner-skill")]
+  MaterializeOwnerSkill {
+    name: String,
+    #[arg(long, value_enum)]
+    visibility: OwnerSkillVisibility,
+    #[command(flatten)]
+    target: MaterializeTarget,
+  },
+
+  /// Open the application.
+  #[command(long_flag = "open")]
+  Open {
+    /// Restart the application first.
+    #[arg(long)]
+    restart: bool,
+    /// Open in a browser.
+    #[arg(long, conflicts_with = "headless")]
+    browser: bool,
+    /// Run without opening anything.
+    #[arg(long)]
+    headless: bool,
+    /// Expose the application over Tailscale.
+    #[arg(long)]
+    tailscale: bool,
+  },
+}
+
+/// Flags shared by both materialization commands.
+#[derive(Args, Clone, Debug, PartialEq, Eq)]
+pub struct MaterializeTarget {
+  /// Path to the broker launcher.
+  #[arg(long, value_name = "PATH")]
+  pub launcher: PathBuf,
+  /// A new directory to materialize into.
+  #[arg(long, value_name = "NEW-DIRECTORY")]
+  pub destination: PathBuf,
+  /// Replace a previously materialized bundle.
+  #[arg(long)]
+  pub refresh: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum OpenBotAction {
+  Grant,
+  Revoke,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum OwnerSkillVisibility {
+  Internal,
+  Private,
+}
+
+impl From<OwnerSkillVisibility> for ControllerOwnerSkillVisibility {
+  fn from(visibility: OwnerSkillVisibility) -> Self {
+    match visibility {
+      OwnerSkillVisibility::Internal => Self::Internal,
+      OwnerSkillVisibility::Private => Self::Private,
     }
   }
-  let mut arguments = remaining.into_iter();
-  let command = match arguments.next().as_deref() {
-    Some("--stop") => Ok(Command::Stop),
-    Some("--open") => {
-      let mut restart = false;
-      let mut browser = false;
-      let mut headless = false;
-      let mut tailscale = false;
-      for argument in arguments {
-        match argument.as_str() {
-          "--restart" if !restart => restart = true,
-          "--browser" if !browser => browser = true,
-          "--headless" if !headless => headless = true,
-          "--tailscale" if !tailscale => tailscale = true,
-          _ => return Err(Error::InvalidOpenArguments),
-        }
-      }
-      if browser && headless {
-        return Err(Error::ConflictingOpenModes);
-      }
-      Ok(Command::Open {
-        restart,
-        browser,
-        headless,
-        tailscale,
-      })
-    }
-    Some("--restart") => Ok(Command::Restart),
-    Some("--setup") => {
-      let seed = match arguments.next().as_deref() {
-        None => None,
-        Some("--seed") => Some(true),
-        Some("--no-seed") => Some(false),
-        _ => return Err(Error::InvalidSetupArguments),
-      };
-      if arguments.next().is_some() {
-        return Err(Error::InvalidSetupArguments);
-      }
-      Ok(Command::Setup { seed })
-    }
-    Some("--seed") if arguments.next().is_none() => Ok(Command::Seed),
-    Some("--openbot") => parse_openbot_action(arguments, config.is_some()),
-    #[cfg(target_os = "linux")]
-    Some("--public-broker") => {
-      let config = arguments.next().ok_or(Error::MissingPublicBrokerConfig)?;
-      if arguments.next().is_some() {
-        return Err(Error::InvalidPublicBrokerArguments);
-      }
-      Ok(Command::PublicBroker {
-        config: PathBuf::from(config),
-      })
-    }
-    Some("--materialize-skill") => {
-      let name = arguments.next().ok_or(Error::MissingSkillName)?;
-      let mut launcher = None;
-      let mut destination = None;
-      let mut refresh = false;
-      while let Some(argument) = arguments.next() {
-        match argument.as_str() {
-          "--launcher" if launcher.is_none() => {
-            let Some(value) = arguments.next() else {
-              return Err(Error::MissingPath { argument });
-            };
-            launcher = Some(PathBuf::from(value));
-          }
-          "--destination" if destination.is_none() => {
-            let Some(value) = arguments.next() else {
-              return Err(Error::MissingPath { argument });
-            };
-            destination = Some(PathBuf::from(value));
-          }
-          "--refresh" if !refresh => refresh = true,
-          _ => {
-            return Err(Error::InvalidMaterializationArguments);
-          }
-        }
-      }
-      Ok(Command::MaterializeSkill {
-        name,
-        launcher: launcher.ok_or(Error::MissingLauncher)?,
-        destination: destination.ok_or(Error::MissingDestination)?,
-        refresh,
-      })
-    }
-    Some("--materialize-owner-skill") => parse_owner_skill_materialization(arguments),
-    Some("--help" | "-h") => Ok(Command::Help),
-    Some(other) => Err(Error::UnknownOption {
-      option: other.to_owned(),
-    }),
-    None => Ok(Command::Run),
-  }?;
-  #[cfg(target_os = "linux")]
-  if matches!(&command, Command::PublicBroker { .. }) && config.is_some() {
-    return Err(Error::InvalidPublicBrokerArguments);
+}
+
+/// Parse arguments (without the program name).
+///
+/// `None` means no command was given, which runs the application.
+///
+/// # Errors
+/// Returns a clap error for invalid arguments, and for `--help`, which the
+/// caller should hand to [`clap::Error::exit`].
+pub fn parse(
+  arguments: impl IntoIterator<Item = String>,
+) -> StdResult<(Option<Command>, Option<PathBuf>), clap::Error> {
+  let argv = once(env!("CARGO_PKG_NAME").to_owned()).chain(arguments);
+  let Cli { config, command } = Cli::try_parse_from(argv)?;
+  if config.is_some()
+    && let Some(flag) = rejects_config(command.as_ref())
+  {
+    return Err(Cli::command().error(
+      ErrorKind::ArgumentConflict,
+      format!("{flag} cannot be combined with --config"),
+    ));
   }
   Ok((command, config))
 }
 
-fn parse_openbot_action(mut arguments: impl Iterator<Item = String>, has_config: bool) -> Result<Command> {
-  let install = match arguments.next().as_deref() {
-    Some("grant") => true,
-    Some("revoke") => false,
-    _ => return Err(Error::InvalidOpenBotArguments),
-  };
-  if arguments.next().is_some() || has_config {
-    return Err(Error::InvalidOpenBotArguments);
+/// Commands that must not receive `--config`.
+const fn rejects_config(command: Option<&Command>) -> Option<&'static str> {
+  match command {
+    Some(Command::OpenBot { .. }) => Some("--openbot"),
+    #[cfg(target_os = "linux")]
+    Some(Command::PublicBroker { .. }) => Some("--public-broker"),
+    _ => None,
   }
-  Ok(Command::OpenBot { install })
-}
-
-fn parse_owner_skill_materialization(mut arguments: impl Iterator<Item = String>) -> Result<Command> {
-  let name = arguments.next().ok_or(Error::MissingOwnerSkillName)?;
-  let mut visibility = None;
-  let mut launcher = None;
-  let mut destination = None;
-  let mut refresh = false;
-  while let Some(argument) = arguments.next() {
-    match argument.as_str() {
-      "--visibility" if visibility.is_none() => {
-        let Some(value) = arguments.next() else {
-          return Err(Error::MissingPath { argument });
-        };
-        visibility = Some(match value.as_str() {
-          "internal" => ControllerOwnerSkillVisibility::Internal,
-          "private" => ControllerOwnerSkillVisibility::Private,
-          _ => return Err(Error::InvalidOwnerSkillVisibility),
-        });
-      }
-      "--launcher" if launcher.is_none() => {
-        let Some(value) = arguments.next() else {
-          return Err(Error::MissingPath { argument });
-        };
-        launcher = Some(PathBuf::from(value));
-      }
-      "--destination" if destination.is_none() => {
-        let Some(value) = arguments.next() else {
-          return Err(Error::MissingPath { argument });
-        };
-        destination = Some(PathBuf::from(value));
-      }
-      "--refresh" if !refresh => refresh = true,
-      _ => return Err(Error::InvalidOwnerMaterializationArguments),
-    }
-  }
-  Ok(Command::MaterializeOwnerSkill {
-    name,
-    visibility: visibility.ok_or(Error::MissingOwnerSkillVisibility)?,
-    launcher: launcher.ok_or(Error::MissingOwnerLauncher)?,
-    destination: destination.ok_or(Error::MissingOwnerDestination)?,
-    refresh,
-  })
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
 
+  type Parsed = StdResult<(Option<Command>, Option<PathBuf>), clap::Error>;
+
+  fn parse_args(values: &[&str]) -> Parsed {
+    parse(values.iter().map(|value| (*value).to_owned()))
+  }
+
+  fn kind(result: Parsed) -> ErrorKind {
+    result.expect_err("arguments should be rejected").kind()
+  }
+
+  fn target(launcher: &str, destination: &str, refresh: bool) -> MaterializeTarget {
+    MaterializeTarget {
+      launcher: launcher.into(),
+      destination: destination.into(),
+      refresh,
+    }
+  }
+
+  #[test]
+  fn no_arguments_runs_the_application() {
+    assert_eq!(parse_args(&[]).unwrap(), (None, None));
+  }
+
   #[test]
   fn parses_openbot_access_actions() {
-    let args = |values: &[&str]| parse(values.iter().map(|value| (*value).to_owned()));
     assert!(matches!(
-      args(&["--openbot", "grant"]),
-      Ok((Command::OpenBot { install: true }, None))
+      parse_args(&["--openbot", "grant"]),
+      Ok((
+        Some(Command::OpenBot {
+          action: OpenBotAction::Grant
+        }),
+        None
+      ))
     ));
     assert!(matches!(
-      args(&["--openbot", "revoke"]),
-      Ok((Command::OpenBot { install: false }, None))
+      parse_args(&["--openbot", "revoke"]),
+      Ok((
+        Some(Command::OpenBot {
+          action: OpenBotAction::Revoke
+        }),
+        None
+      ))
     ));
-    assert!(matches!(args(&["--openbot"]), Err(Error::InvalidOpenBotArguments)));
-    assert!(matches!(
-      args(&["--openbot", "grant", "extra"]),
-      Err(Error::InvalidOpenBotArguments)
-    ));
-    assert!(matches!(
-      args(&["--config", "a", "--openbot", "grant"]),
-      Err(Error::InvalidOpenBotArguments)
-    ));
+    assert_eq!(kind(parse_args(&["--openbot"])), ErrorKind::MissingRequiredArgument);
+    assert_eq!(kind(parse_args(&["--openbot", "other"])), ErrorKind::InvalidValue);
+    assert_eq!(
+      kind(parse_args(&["--openbot", "grant", "extra"])),
+      ErrorKind::UnknownArgument
+    );
+    assert_eq!(
+      kind(parse_args(&["--config", "a", "--openbot", "grant"])),
+      ErrorKind::ArgumentConflict
+    );
   }
 
   #[test]
   fn parses_seed_options_and_rejects_conflicts() {
     for (args, expected) in [
       (vec!["--seed"], Command::Seed),
-      (vec!["--setup", "--seed"], Command::Setup { seed: Some(true) }),
-      (vec!["--setup", "--no-seed"], Command::Setup { seed: Some(false) }),
-      (vec!["--setup"], Command::Setup { seed: None }),
+      (
+        vec!["--setup", "--seed"],
+        Command::Setup {
+          seed: true,
+          no_seed: false,
+        },
+      ),
+      (
+        vec!["--setup", "--no-seed"],
+        Command::Setup {
+          seed: false,
+          no_seed: true,
+        },
+      ),
+      (
+        vec!["--setup"],
+        Command::Setup {
+          seed: false,
+          no_seed: false,
+        },
+      ),
     ] {
-      assert_eq!(parse(args.into_iter().map(String::from)).unwrap().0, expected);
+      assert_eq!(parse_args(&args).unwrap().0, Some(expected));
     }
-    assert!(parse(["--setup", "--seed", "--no-seed"].into_iter().map(String::from)).is_err());
+    assert_eq!(
+      kind(parse_args(&["--setup", "--seed", "--no-seed"])),
+      ErrorKind::ArgumentConflict
+    );
   }
 
   #[test]
   fn parses_tailscale_with_headless() {
-    let (command, config) = parse(["--open", "--headless", "--tailscale"].into_iter().map(String::from)).unwrap();
+    let (command, config) = parse_args(&["--open", "--headless", "--tailscale"]).unwrap();
     assert_eq!(
       command,
-      Command::Open {
+      Some(Command::Open {
         restart: false,
         browser: false,
         headless: true,
         tailscale: true,
-      }
+      })
     );
     assert_eq!(config, None);
   }
@@ -266,16 +274,17 @@ mod tests {
     for args in [
       vec!["-c", "custom.toml", "--open", "--headless"],
       vec!["--open", "--config", "custom.toml", "--headless"],
+      vec!["--open", "--headless", "--config=custom.toml"],
     ] {
-      let (command, config) = parse(args.into_iter().map(String::from)).unwrap();
+      let (command, config) = parse_args(&args).unwrap();
       assert_eq!(
         command,
-        Command::Open {
+        Some(Command::Open {
           restart: false,
           browser: false,
           headless: true,
-          tailscale: false
-        }
+          tailscale: false,
+        })
       );
       assert_eq!(config.as_deref(), Some(Path::new("custom.toml")));
     }
@@ -283,80 +292,78 @@ mod tests {
 
   #[test]
   fn rejects_missing_or_repeated_config() {
-    assert!(parse(std::iter::once(String::from("-c"))).is_err());
-    assert!(parse(["-c", "a", "--config", "b"].into_iter().map(String::from)).is_err());
+    assert_eq!(kind(parse_args(&["-c"])), ErrorKind::InvalidValue);
+    assert_eq!(
+      kind(parse_args(&["-c", "a", "--config", "b"])),
+      ErrorKind::ArgumentConflict
+    );
   }
 
   #[test]
-  fn argument_failures_keep_their_specific_kind_and_context() {
-    let parse_args = |values: &[&str]| parse(values.iter().map(|value| (*value).to_owned()));
-    assert!(matches!(parse_args(&["-c"]), Err(Error::MissingPath { argument }) if argument == "-c"));
-    assert!(matches!(
-      parse_args(&["-c", "a", "-c", "b"]),
-      Err(Error::DuplicateConfig)
-    ));
-    assert!(matches!(
-      parse_args(&["--open", "--browser", "--headless"]),
-      Err(Error::ConflictingOpenModes)
-    ));
-    assert!(matches!(parse_args(&["--unknown"]), Err(Error::UnknownOption { option }) if option == "--unknown"));
+  fn rejects_conflicting_repeated_and_unknown_options() {
+    assert_eq!(
+      kind(parse_args(&["--open", "--browser", "--headless"])),
+      ErrorKind::ArgumentConflict
+    );
+    assert_eq!(
+      kind(parse_args(&["--open", "--restart", "--restart"])),
+      ErrorKind::ArgumentConflict
+    );
+    assert_eq!(kind(parse_args(&["--unknown"])), ErrorKind::UnknownArgument);
+  }
+
+  #[test]
+  fn help_is_reported_as_a_display_error() {
+    for flag in ["--help", "-h"] {
+      assert_eq!(kind(parse_args(&[flag])), ErrorKind::DisplayHelp);
+    }
   }
 
   #[test]
   fn error_paths_share_the_same_type() {
-    let error: crate::CliError = crate::error::Error::DuplicateConfig;
+    let error: crate::CliError = crate::error::Error::MissingHome;
     let result: crate::prelude::CliResult<()> = Err(error);
-    assert!(matches!(
-      result,
-      Err(crate::__internal::prelude::Error::DuplicateConfig)
-    ));
+    assert!(matches!(result, Err(Error::MissingHome)));
   }
 
   #[cfg(target_os = "linux")]
   #[test]
   fn public_broker_requires_one_config_path() {
-    let args = |values: &[&str]| parse(values.iter().map(|value| (*value).to_owned()));
     assert!(matches!(
-      args(&["--public-broker", "/tmp/public.json"]),
-      Ok((Command::PublicBroker { .. }, None))
+      parse_args(&["--public-broker", "/tmp/public.json"]),
+      Ok((Some(Command::PublicBroker { .. }), None))
     ));
-    assert!(matches!(
-      args(&["--public-broker"]),
-      Err(Error::MissingPublicBrokerConfig)
-    ));
-    assert!(matches!(
-      args(&["--public-broker", "a", "b"]),
-      Err(Error::InvalidPublicBrokerArguments)
-    ));
-    assert!(matches!(
-      args(&["--config", "a", "--public-broker", "b"]),
-      Err(Error::InvalidPublicBrokerArguments)
-    ));
+    assert_eq!(
+      kind(parse_args(&["--public-broker"])),
+      ErrorKind::MissingRequiredArgument
+    );
+    assert_eq!(
+      kind(parse_args(&["--public-broker", "a", "b"])),
+      ErrorKind::UnknownArgument
+    );
+    assert_eq!(
+      kind(parse_args(&["--config", "a", "--public-broker", "b"])),
+      ErrorKind::ArgumentConflict
+    );
   }
 
   #[test]
   fn parses_public_skill_materialization_arguments() {
-    let (command, config) = parse(
-      [
-        "--materialize-skill",
-        "check-email",
-        "--launcher",
-        "/state/mcp-client",
-        "--destination",
-        "/tmp/skills/check-email",
-      ]
-      .into_iter()
-      .map(String::from),
-    )
+    let (command, config) = parse_args(&[
+      "--materialize-skill",
+      "check-email",
+      "--launcher",
+      "/state/mcp-client",
+      "--destination",
+      "/tmp/skills/check-email",
+    ])
     .unwrap();
     assert_eq!(
       command,
-      Command::MaterializeSkill {
+      Some(Command::MaterializeSkill {
         name: "check-email".into(),
-        launcher: "/state/mcp-client".into(),
-        destination: "/tmp/skills/check-email".into(),
-        refresh: false,
-      }
+        target: target("/state/mcp-client", "/tmp/skills/check-email", false),
+      })
     );
     assert_eq!(config, None);
   }
@@ -364,6 +371,7 @@ mod tests {
   #[test]
   fn materialization_requires_both_paths_and_rejects_extra_arguments() {
     for args in [
+      vec!["--materialize-skill"],
       vec!["--materialize-skill", "check-email"],
       vec!["--materialize-skill", "check-email", "--launcher", "/state/mcp-client"],
       vec![
@@ -376,59 +384,55 @@ mod tests {
         "extra",
       ],
     ] {
-      assert!(parse(args.into_iter().map(String::from)).is_err());
+      assert!(parse_args(&args).is_err(), "{args:?}");
     }
   }
 
   #[test]
   fn parses_public_skill_materialization_with_refresh() {
-    let (command, _config) = parse(
-      [
-        "--materialize-skill",
-        "check-email",
-        "--launcher",
-        "/state/mcp-client",
-        "--destination",
-        "/tmp/skills/check-email",
-        "--refresh",
-      ]
-      .into_iter()
-      .map(String::from),
-    )
+    let (command, _config) = parse_args(&[
+      "--materialize-skill",
+      "check-email",
+      "--launcher",
+      "/state/mcp-client",
+      "--destination",
+      "/tmp/skills/check-email",
+      "--refresh",
+    ])
     .unwrap();
-    assert!(matches!(command, Command::MaterializeSkill { refresh: true, .. }));
+    assert!(matches!(
+      command,
+      Some(Command::MaterializeSkill {
+        target: MaterializeTarget { refresh: true, .. },
+        ..
+      })
+    ));
   }
 
   #[test]
   fn parses_owner_skill_materialization_arguments() {
     for (visibility, expected) in [
-      ("internal", ControllerOwnerSkillVisibility::Internal),
-      ("private", ControllerOwnerSkillVisibility::Private),
+      ("internal", OwnerSkillVisibility::Internal),
+      ("private", OwnerSkillVisibility::Private),
     ] {
-      let (command, config) = parse(
-        [
-          "--materialize-owner-skill",
-          "staff-guide",
-          "--visibility",
-          visibility,
-          "--launcher",
-          "/state/mcp-client",
-          "--destination",
-          "/tmp/skills/staff-guide",
-        ]
-        .into_iter()
-        .map(String::from),
-      )
+      let (command, config) = parse_args(&[
+        "--materialize-owner-skill",
+        "staff-guide",
+        "--visibility",
+        visibility,
+        "--launcher",
+        "/state/mcp-client",
+        "--destination",
+        "/tmp/skills/staff-guide",
+      ])
       .unwrap();
       assert_eq!(
         command,
-        Command::MaterializeOwnerSkill {
+        Some(Command::MaterializeOwnerSkill {
           name: "staff-guide".into(),
           visibility: expected,
-          launcher: "/state/mcp-client".into(),
-          destination: "/tmp/skills/staff-guide".into(),
-          refresh: false,
-        }
+          target: target("/state/mcp-client", "/tmp/skills/staff-guide", false),
+        })
       );
       assert_eq!(config, None);
     }
@@ -436,24 +440,23 @@ mod tests {
 
   #[test]
   fn owner_materialization_requires_valid_visibility_and_paths() {
-    let args = |values: &[&str]| parse(values.iter().map(|value| (*value).to_owned()));
-    assert!(matches!(
-      args(&["--materialize-owner-skill"]),
-      Err(Error::MissingOwnerSkillName)
-    ));
-    assert!(matches!(
-      args(&[
+    assert_eq!(
+      kind(parse_args(&["--materialize-owner-skill"])),
+      ErrorKind::MissingRequiredArgument
+    );
+    assert_eq!(
+      kind(parse_args(&[
         "--materialize-owner-skill",
         "staff-guide",
         "--launcher",
         "x",
         "--destination",
         "y"
-      ]),
-      Err(Error::MissingOwnerSkillVisibility)
-    ));
-    assert!(matches!(
-      args(&[
+      ])),
+      ErrorKind::MissingRequiredArgument
+    );
+    assert_eq!(
+      kind(parse_args(&[
         "--materialize-owner-skill",
         "staff-guide",
         "--visibility",
@@ -462,22 +465,22 @@ mod tests {
         "x",
         "--destination",
         "y"
-      ]),
-      Err(Error::InvalidOwnerSkillVisibility)
-    ));
-    assert!(matches!(
-      args(&[
+      ])),
+      ErrorKind::InvalidValue
+    );
+    assert_eq!(
+      kind(parse_args(&[
         "--materialize-owner-skill",
         "staff-guide",
         "--visibility",
         "private",
         "--launcher",
         "x"
-      ]),
-      Err(Error::MissingOwnerDestination)
-    ));
-    assert!(
-      args(&[
+      ])),
+      ErrorKind::MissingRequiredArgument
+    );
+    assert_eq!(
+      kind(parse_args(&[
         "--materialize-owner-skill",
         "staff-guide",
         "--visibility",
@@ -488,8 +491,8 @@ mod tests {
         "y",
         "--visibility",
         "internal",
-      ])
-      .is_err()
+      ])),
+      ErrorKind::ArgumentConflict
     );
   }
 }

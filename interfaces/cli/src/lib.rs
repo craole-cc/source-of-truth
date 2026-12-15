@@ -2,7 +2,6 @@ pub mod __internal {
   pub mod prelude {
     pub(crate) use sot_macros::export_module;
     export_module!(crate, internal);
-    pub(crate) use crate::setup;
     pub use {
       crate::error::{
         Error,
@@ -33,15 +32,35 @@ pub mod __internal {
           Error as IOError,
           IsTerminal,
           Write,
+          stderr,
           stdin,
           stdout,
         },
+        iter::once,
         path::{
           Path,
           PathBuf,
         },
         result::Result as StdResult,
       },
+      tracing::{
+        error,
+        info,
+        warn,
+      },
+    };
+    pub(crate) use {
+      crate::setup,
+      clap::{
+        self,
+        Args,
+        CommandFactory,
+        Parser,
+        Subcommand,
+        ValueEnum,
+        error::ErrorKind,
+      },
+      tracing::Level,
     };
     #[cfg(target_os = "linux")]
     pub use {

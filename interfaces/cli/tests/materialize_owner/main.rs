@@ -59,7 +59,7 @@ fn cli_materializes_synthetic_internal_and_private_bundles() {
       "CLI failed: {}",
       String::from_utf8_lossy(&output.stderr)
     );
-    assert!(String::from_utf8_lossy(&output.stdout).contains(&format!("Materialized {visibility} skill {name}")));
+    assert!(String::from_utf8_lossy(&output.stderr).contains(&format!("Materialized {visibility} skill {name}")));
     assert!(
       String::from_utf8(fs::read(destination.join("SKILL.md")).expect("read materialized synthetic root"))
         .expect("synthetic skill is UTF-8")

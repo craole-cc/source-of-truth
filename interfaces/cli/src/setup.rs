@@ -132,20 +132,22 @@ async fn setup_interactive(
     },
   )
   .await?;
+
   if seed {
     let (added, skipped) = controller_seed_starter_vault(&outcome.path)?;
-    println!("Starter entries: {added} added, {skipped} skipped.");
-    eprintln!("Vault validation has not run: the available validator requires Python.");
+    info!("Starter entries: {added} added, {skipped} skipped.");
+    warn!("Vault validation has not run: the available validator requires Python.");
   }
+
   let config_path = save_vault_config_with_retry(config, &name, &outcome, seed)?;
-  println!("Vault ready at {}", outcome.path.display());
+  info!("Vault ready at {}", outcome.path.display());
   if let Some(backup) = &outcome.backup_path {
-    println!("Existing files moved to {}", backup.display());
+    info!("Existing files moved to {}", backup.display());
   }
   if let Some(remote) = outcome.remote_url {
-    println!("Remote: {remote}");
+    info!("Remote: {remote}");
   }
-  println!("Configuration saved to {}", config_path.display());
+  info!("Configuration saved to {}", config_path.display());
   Ok(())
 }
 
@@ -182,7 +184,7 @@ fn save_vault_config_with_retry(
       Ok(path) => return Ok(path),
       Err(error) => {
         let message = partial_save_failure_message(outcome, &error.to_string());
-        eprintln!("{message}");
+        error!("{message}");
         let retry = match prompt(
           "Config file path to retry (enter a path; leave blank to finish without saving)",
           Some(""),
