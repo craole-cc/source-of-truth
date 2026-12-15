@@ -8,9 +8,9 @@ Use a Kaggle GPU notebook as a free, high-power coding worker for Source of Trut
 
 ## Roles
 - **Kaggle worker (GPU model):** clone/pull repo, read the task + SOT rules, draft code/docs changes, run lightweight self-review, produce a patch/diff.
-- **Orchestrator (local, this agent):** pick the task, write the brief, review the result, run `nix develop -c ./build/check.sh` / cargo checks, commit, push, open PR.
+- **Orchestrator (local, this agent):** pick the task, write the brief, review the result, run `cargo check --workspace`, `cargo test --workspace`, `nix develop -c ./build/check.sh`, commit, push, open PR.
 
-> `library/` is public demo/seed content in this repo. Do not put secrets or credentials anywhere in the repo or notebook output.
+> `content/` is public demo/seed content in this repo (renamed from `library/`). Do not put secrets or credentials anywhere in the repo or notebook output.
 
 ## One-time setup
 1. Kaggle account phone-verified; GPU/internet enabled.
@@ -21,17 +21,18 @@ Use a Kaggle GPU notebook as a free, high-power coding worker for Source of Trut
 ## Per-session flow
 1. **Start** the notebook session (GPU on).
 2. Set the task brief in the config cell (goal, scope, acceptance).
-3. Run cells in order: GPU check -> clone/pull -> load rules/context -> load model -> generate changes -> review diff.
-4. Copy the patch/result back (or let the worker push a branch `kaggle/<task>`).
-5. **Local gate (orchestrator):** apply/verify, then run:
+3. Set `USE_GPU_MODEL = False` for non-model tasks (inventory, audit, docs). Model cells skip; no GPU quota is burned.
+4. Run cells in order: GPU check -> clone/pull (branch cut from `main`) -> load rules/context -> load model -> generate changes -> diff review.
+5. Copy the patch/result back (or let the worker push a branch `kaggle/<task>`).
+6. **Local gate (orchestrator):** apply/verify, then run:
    ```sh
    nix develop -c ./build/check.sh
    ```
-   plus any task-specific cargo checks.
-6. **Stop** the session when done. Save Version first. (Stopping saves quota; closing the tab may not.)
+   plus `cargo check --workspace` / `cargo test --workspace` (or the `cargo xtask` equivalent once ported).
+7. **Stop** the session when done. Save Version first. (Stopping saves quota; closing the tab may not.)
 
 ## Quota habits
-- Turn GPU on only while the model is running; stop the session between work blocks.
+- Turn GPU on only while the model is running; stop the session between work blocks. Non-model tasks set `USE_GPU_MODEL = False`.
 - Batch questions into one session (reload cost is a few minutes).
 - Check remaining quota in Kaggle settings / `kaggle quota`.
 - Use Kaggle for model thinking/review/drafting; compile/test locally.

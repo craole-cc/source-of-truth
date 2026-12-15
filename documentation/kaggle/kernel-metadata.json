@@ -1,6 +1,6 @@
 {
-  "id": "craole/source-of-truth-gpu-worker",
-  "title": "source-of-truth-gpu-worker",
+  "id": "craole/source-of-truth",
+  "title": "source-of-truth",
   "code_file": "sot-worker.ipynb",
   "language": "python",
   "kernel_type": "notebook",
