@@ -3,6 +3,7 @@
 
 	const openButton = document.getElementById("menuOpenBtn");
 	const drawer = document.getElementById("mobileDrawer");
+	const navLayout = window.matchMedia("(min-width: 640px)");
 	const desktopLayout = window.matchMedia("(min-width: 900px)");
 
 	if (openButton && drawer) {
@@ -26,8 +27,8 @@
 				setDrawerOpen(false, true);
 			}
 		});
-		desktopLayout.addEventListener("change", () => {
-			if (desktopLayout.matches) setDrawerOpen(false);
+		navLayout.addEventListener("change", () => {
+			if (navLayout.matches) setDrawerOpen(false);
 		});
 	}
 
