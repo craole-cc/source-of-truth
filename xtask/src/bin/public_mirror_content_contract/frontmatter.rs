@@ -41,11 +41,9 @@ fn push_value(stack: &mut [Frame], root: &mut Option<TypedValue>, value: TypedVa
         return Err(Error::YamlTruncated);
       }
       *root = Some(value);
-      Ok(())
     }
     Some(Frame::Seq(items)) => {
       items.push(value);
-      Ok(())
     }
     Some(Frame::Map { entries, pending }) => {
       if let Some(key) = pending.take() {
@@ -59,12 +57,12 @@ fn push_value(stack: &mut [Frame], root: &mut Option<TypedValue>, value: TypedVa
       } else {
         *pending = Some(value);
       }
-      Ok(())
     }
   }
+  Ok(())
 }
 
-const fn check_collection(anchor: usize, tag: &Option<std::borrow::Cow<'_, saphyr_parser::Tag>>) -> Result<()> {
+const fn check_collection(anchor: usize, tag: Option<&saphyr_parser::Tag>) -> Result<()> {
   if anchor != 0 || tag.is_some() {
     return Err(Error::UnsupportedYamlConstruct);
   }
@@ -131,7 +129,7 @@ pub fn parse_frontmatter(source: &str) -> Result<TypedValue> {
       }
       Event::SequenceStart(anchor, tag) => {
         count_node(&mut nodes)?;
-        check_collection(anchor, &tag)?;
+        check_collection(anchor, tag.as_deref())?;
         depth += 1;
         if depth > MAX_YAML_DEPTH {
           return Err(Error::YamlDepthLimit);
@@ -140,7 +138,7 @@ pub fn parse_frontmatter(source: &str) -> Result<TypedValue> {
       }
       Event::MappingStart(anchor, tag) => {
         count_node(&mut nodes)?;
-        check_collection(anchor, &tag)?;
+        check_collection(anchor, tag.as_deref())?;
         depth += 1;
         if depth > MAX_YAML_DEPTH {
           return Err(Error::YamlDepthLimit);
