@@ -20,8 +20,8 @@ For an individual workspace library, generate rustdoc JSON with private items us
 
 ```sh
 nix develop -c cargo rustdoc -p <package> --lib -- -Z unstable-options --output-format json --document-private-items
-nix develop -c cargo run -p sot-xtask --bin check-rust-entry-points -- target/doc/<crate_name>.json
-nix develop -c cargo run -p sot-xtask --bin check-error-exports -- target/doc/<crate_name>.json
+nix develop -c cargo run -p xtask --bin check-rust-entry-points -- target/doc/<crate_name>.json
+nix develop -c cargo run -p xtask --bin check-error-exports -- target/doc/<crate_name>.json
 ```
 
 Replace `<package>` with the Cargo package name and `<crate_name>` with its library crate name, using underscores in
@@ -30,14 +30,14 @@ checking one crate directly; the workspace driver below runs the same checks for
 inspect cfg-disabled code. The error-export check verifies names only; the error rule's types, source preservation,
 and diagnostics still require tests and review.
 
-Run `cargo run -p sot-xtask --bin check-rust-api --locked` from the declared Nix development environment to check every workspace library
+Run `cargo run -p xtask --bin check-rust-api --locked` from the declared Nix development environment to check every workspace library
 target, including `rlib`, `dylib`, `cdylib`, `staticlib`, and procedural-macro outputs. The driver discovers workspace
 members and crate types from Cargo metadata, generates private-item rustdoc JSON with the pinned toolchain, and applies
 the entry-point, error-export, and public-prelude checkers. It removes stale JSON before generation, honors Cargo's
 reported target directory, and fails if generation, artifact discovery, or any checker fails. `build/check.sh` runs
 this driver as part of the project check, and
-`tests/check-rust-api.sh` covers its target selection and command construction without building or testing the
-workspace.
+`cargo test -p xtask --bin check-rust-api` covers its target selection and command construction without building or
+testing the workspace.
 
 The driver has no per-crate skip list and does not convert checker findings into exceptions. Findings require review
 against each target's actual API constraints before they are treated as rule violations. The checkers identify
