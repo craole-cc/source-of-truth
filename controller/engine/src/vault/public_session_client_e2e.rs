@@ -189,7 +189,7 @@ fn supervised_public_mcp_client_reads_public_canaries_without_private_fallback()
 /// Runs the pinned helper, Basic Memory, model and Bubblewrap against a disposable Git fixture.
 ///
 /// Run explicitly with:
-/// `nix develop -c cargo test -p sot-engine public_mcp_session_uses_pinned_basic_memory_fixture --lib -- --ignored
+/// `nix develop -c cargo test -p engine public_mcp_session_uses_pinned_basic_memory_fixture --lib -- --ignored
 /// --nocapture`
 #[test]
 #[ignore = "host integration: pinned Basic Memory/model and unprivileged user namespaces required"]

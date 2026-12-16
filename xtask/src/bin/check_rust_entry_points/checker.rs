@@ -101,7 +101,7 @@ fn line(span: &Value, field: &str) -> Result<Option<u64>> {
 }
 fn is_helper(item_id: &str, record: &Value, root_ids: &[String]) -> Result<bool> {
   if !root_ids.iter().any(|value| value == item_id)
-    || string_field(record, "name")? != Some("__sot_export_module")
+    || string_field(record, "name")? != Some("__export_module")
     || string_field(record, "visibility")? != Some("crate")
     || kind(record, &["macro"])?.is_none()
   {
@@ -153,7 +153,7 @@ fn is_helper(item_id: &str, record: &Value, root_ids: &[String]) -> Result<bool>
     return Ok(false);
   }
   let pattern =
-    EXPORT_TREE_PATTERN.get_or_init(|| Regex::new(r"^\s*sot_macros::export_tree\s*!\s*\{").expect("static regex"));
+    EXPORT_TREE_PATTERN.get_or_init(|| Regex::new(r"^\s*macros::export_tree\s*!\s*\{").expect("static regex"));
   Ok(pattern.is_match(lines[start]))
 }
 fn check(document: &Value) -> Result<Vec<String>> {
@@ -286,11 +286,11 @@ mod tests {
     json!({"root": 0, "index": {
       "0":{"name":"fixture","crate_id":0,"inner":{"module":{"items":["1","2"]}}},
       "1":{"name":"error","crate_id":0,"visibility":"public","span":{"filename":"src/error.rs","begin":[1,1]},"inner":{"module":{"items":[]}}},
-      "2":{"name":"__sot_export_module","crate_id":0,"visibility":"crate","span":{"filename":source,"begin":[1,1],"end":[3,1]},"inner":{"macro":"macro_rules! x {}"}}
+      "2":{"name":"__export_module","crate_id":0,"visibility":"crate","span":{"filename":source,"begin":[1,1],"end":[3,1]},"inner":{"macro":"macro_rules! x {}"}}
     }})
   }
   fn fixture() -> PathBuf {
-    let dir = env::temp_dir().join(format!("sot-entry-points-test-{}", process_id()));
+    let dir = env::temp_dir().join(format!("entry-points-test-{}", process_id()));
     if dir.exists() {
       fs::remove_dir_all(&dir).unwrap();
     }
@@ -302,26 +302,26 @@ mod tests {
     let dir = fixture();
     let source = dir.join("lib.rs");
     let source_name = source.to_str().unwrap();
-    fs::write(&source, "sot_macros::export_tree! {\n  root = \"src/lib.rs\",\n}\n").unwrap();
+    fs::write(&source, "macros::export_tree! {\n  root = \"src/lib.rs\",\n}\n").unwrap();
     let d = doc(source_name);
     assert_eq!(check(&d).unwrap(), Vec::<String>::new());
     let mut public = d.clone();
     public["index"]["2"]["visibility"] = json!("public");
-    assert!(check(&public).unwrap()[0].contains("defines macro __sot_export_module"));
+    assert!(check(&public).unwrap()[0].contains("defines macro __export_module"));
     let mut nested = d.clone();
     nested["index"]["0"]["inner"]["module"]["items"] = json!(["1"]);
-    assert!(check(&nested).unwrap()[0].contains("defines macro __sot_export_module"));
+    assert!(check(&nested).unwrap()[0].contains("defines macro __export_module"));
     let mut extra = d.clone();
     extra["index"]["3"] = json!({"name":"accidental_root_logic","crate_id":0,"span":{"filename":"src/lib.rs","begin":[4,1]},"inner":{"function":{}}});
     assert!(check(&extra).unwrap()[0].contains("defines function accidental_root_logic"));
     fs::write(
       &source,
-      "macro_rules! __sot_export_module {}\nsot_macros::export_tree! {\n}\n",
+      "macro_rules! __export_module {}\nmacros::export_tree! {\n}\n",
     )
     .unwrap();
-    assert!(check(&d).unwrap()[0].contains("defines macro __sot_export_module"));
-    fs::write(&source, "macro_rules! __sot_export_module {}\n").unwrap();
-    assert!(check(&d).unwrap()[0].contains("defines macro __sot_export_module"));
+    assert!(check(&d).unwrap()[0].contains("defines macro __export_module"));
+    fs::write(&source, "macro_rules! __export_module {}\n").unwrap();
+    assert!(check(&d).unwrap()[0].contains("defines macro __export_module"));
     fs::remove_dir_all(dir).unwrap();
   }
   #[test]
@@ -363,7 +363,7 @@ mod tests {
   }
   #[test]
   fn cli_reports_all_statuses() {
-    let dir = env::temp_dir().join(format!("sot-entry-cli-test-{}", process_id()));
+    let dir = env::temp_dir().join(format!("entry-cli-test-{}", process_id()));
     if dir.exists() {
       fs::remove_dir_all(&dir).unwrap();
     }
@@ -423,7 +423,7 @@ mod tests {
       invoke(args()),
       (
         ExitCode::from(1),
-        "src/mod.rs:1 defines macro __sot_export_module; entry-point files may contain only wiring\n".into()
+        "src/mod.rs:1 defines macro __export_module; entry-point files may contain only wiring\n".into()
       )
     );
     fs::remove_dir_all(dir).unwrap();

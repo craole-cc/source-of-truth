@@ -1,6 +1,6 @@
 use crate::__internal::prelude::*;
 
-#[sot_macros::prelude(prefix = "web_topcoat")]
+#[macros::prelude(prefix = "web_topcoat")]
 mod definitions {
   use crate::_prelude::*;
 

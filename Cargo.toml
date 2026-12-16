@@ -19,18 +19,27 @@
     license = "MIT"
 
   [workspace.dependencies]
+    # cli = { path = "interfaces/cli" }
+    configuration = { path = "configuration" }
+    engine = { path = "controller/engine" }
+    macros = { path = "macros/declarative" }
+    macros-proc = { path = "macros/procedural" }
+    selectors = { path = "controller/selectors" }
+    web-shared = { path = "interfaces/web/shared" }
+    web-topcoat = { path = "interfaces/web/topcoat" }
+
     [workspace.dependencies.base64]
       version = "0.22.1"
+
+    [workspace.dependencies.clap]
+      version = "4.6.10"
+      features = ["derive"]
 
     [workspace.dependencies.dirs]
       version = "6"
 
     [workspace.dependencies.heck]
       version = "0.5"
-
-      [workspace.dependencies.clap]
-      version = "4.6.10"
-      features = ["derive"]
 
     [workspace.dependencies.miette]
       version = "7"
@@ -61,27 +70,6 @@
 
     [workspace.dependencies.serde_yaml]
       version = "0.9"
-
-    [workspace.dependencies.sot-configuration]
-      path = "configuration"
-
-    [workspace.dependencies.sot-engine]
-      path = "controller/engine"
-
-    [workspace.dependencies.sot-selectors]
-      path = "controller/selectors"
-
-    [workspace.dependencies.sot-macros]
-      path = "macros/declarative"
-
-    [workspace.dependencies.sot-macros-proc]
-      path = "macros/procedural"
-
-    [workspace.dependencies.sot-web-shared]
-      path = "interfaces/web/shared"
-
-    [workspace.dependencies.sot-web-topcoat]
-      path = "interfaces/web/topcoat"
 
     [workspace.dependencies.syn]
       version = "3.0.10"
@@ -122,39 +110,47 @@
     [workspace.lints.rust]
       unsafe_code = "forbid"
 
-  [workspace.metadata.application]
-    name = "Source of Truth"
-    slug = "source-of-truth"
-    env_prefix = "SOT"
+  [workspace.metadata]
+    [workspace.metadata.application]
+      name = "Source of Truth"
+      slug = "source-of-truth"
+      env_prefix = "SOT"
+      config_dir = "sot"
+      license_name = "MIT License"
+      license_file = "LICENSE"
+      default_branch = "main"
+      contact_email = "hello@sourceoftruth.dev"
+      copyright_year = "2026"
+      site_url = "https://app.sot.craole.cc"
 
-  [workspace.metadata.toolchain]
-    channel = "nightly-2026-11-25"
-    components = ["rust-src", "rust-analyzer", "clippy", "rustfmt"]
-    targets = []
+    [workspace.metadata.toolchain]
+      channel = "nightly-2026-11-25"
+      components = ["rust-src", "rust-analyzer", "clippy", "rustfmt"]
+      targets = []
 
-  [workspace.metadata.build]
-    tools = ["pkg-config", "tailwindcss_4", "topcoat-cli"]
-    libraries = []
+    [workspace.metadata.build]
+      tools = ["pkg-config", "tailwindcss_4", "topcoat-cli"]
+      libraries = []
 
-  [workspace.metadata.vault]
-    root = "content"
-    public = "public"
+    [workspace.metadata.vault]
+      root = "content"
+      public = "public"
 
-  [workspace.metadata.server]
-    host = "127.0.0.1"
-    port = 4261
-    port_span = 20
+    [workspace.metadata.server]
+      host = "127.0.0.1"
+      port = 4261
+      port_span = 20
 
-  [workspace.metadata.notes]
-    port = 8000
-    port_span = 20
-    startup_timeout_ms = 30000
-    poll_interval_ms = 100
-    state_dir = ".local/state/sot/notediscovery"
+    [workspace.metadata.notes]
+      port = 8000
+      port_span = 20
+      startup_timeout_ms = 30000
+      poll_interval_ms = 100
+      state_dir = ".local/state/sot/notediscovery"
 
-  [workspace.metadata.runtime]
-    cache_dir = ".cache"
-    run_dir = "run"
-    app_registry = "app.env"
-    lock_file = "app.lock"
-    notes_registry = "notediscovery.env"
+    [workspace.metadata.runtime]
+      cache_dir = ".cache"
+      run_dir = "run"
+      app_registry = "app.env"
+      lock_file = "app.lock"
+      notes_registry = "notediscovery.env"

@@ -69,7 +69,7 @@ pub fn expected_permalink(relative_path: &str, project: &str) -> Result<String> 
       path: relative_path.to_owned(),
     });
   }
-  if project != "sot-fixtures" && project != "sot-public" {
+  if project != "fixtures" && project != "public" {
     return Err(Error::UnsupportedProject {
       project: project.to_owned(),
     });
@@ -285,7 +285,7 @@ mod tests {
   };
 
   const SOURCE: &[u8] = b"---\ntitle: Example\nactive: true\nnested: {label: note}\n---\n\n  body\n";
-  const EXPECTED: &str = "sot-fixtures/public/example";
+  const EXPECTED: &str = "fixtures/public/example";
 
   fn prepared(permalink: &str) -> Vec<u8> {
     format!("---\ntitle: Example\nactive: true\nnested:\n  label: note\npermalink: {permalink}\n---\n\n  body")
@@ -304,20 +304,20 @@ mod tests {
 
   #[test]
   fn accepts_only_generated_permalink_and_layout_reformat() {
-    compare_markdown(SOURCE, &prepared(EXPECTED), "public/example.md", "sot-fixtures").unwrap();
+    compare_markdown(SOURCE, &prepared(EXPECTED), "public/example.md", "fixtures").unwrap();
   }
 
   #[test]
   fn generated_permalink_is_bound_to_the_project() {
-    let public = prepared("sot-public/public/example");
-    compare_markdown(SOURCE, &public, "public/example.md", "sot-public").unwrap();
-    assert!(compare_markdown(SOURCE, &public, "public/example.md", "sot-fixtures").is_err());
+    let public = prepared("public/public/example");
+    compare_markdown(SOURCE, &public, "public/example.md", "public").unwrap();
+    assert!(compare_markdown(SOURCE, &public, "public/example.md", "fixtures").is_err());
 
     let mut owners = BTreeMap::new();
-    register_permalink(&mut owners, "public/example.md", SOURCE, "sot-public").unwrap();
-    let explicit = b"---\npermalink: sot-public/public/example\n---\n\nBody\n";
+    register_permalink(&mut owners, "public/example.md", SOURCE, "public").unwrap();
+    let explicit = b"---\npermalink: public/public/example\n---\n\nBody\n";
     assert!(matches!(
-      register_permalink(&mut owners, "public/other.md", explicit, "sot-public"),
+      register_permalink(&mut owners, "public/other.md", explicit, "public"),
       Err(Error::PermalinkCollision { .. })
     ));
   }
@@ -326,12 +326,12 @@ mod tests {
   fn rejects_typed_value_and_comment_changes() {
     let changed = replace_bytes(&prepared(EXPECTED), b"active: true", b"active: 1");
     assert!(matches!(
-      compare_markdown(SOURCE, &changed, "public/example.md", "sot-fixtures"),
+      compare_markdown(SOURCE, &changed, "public/example.md", "fixtures"),
       Err(Error::PreparedFrontmatterMismatch { .. })
     ));
     let commented_prepared = replace_bytes(&prepared(EXPECTED), b"title: Example", b"title: Example # unverified");
     assert!(matches!(
-      compare_markdown(SOURCE, &commented_prepared, "public/example.md", "sot-fixtures"),
+      compare_markdown(SOURCE, &commented_prepared, "public/example.md", "fixtures"),
       Err(Error::CommentsUnsupported)
     ));
     let commented_source: &[u8] =
@@ -341,7 +341,7 @@ mod tests {
         commented_source,
         &prepared(EXPECTED),
         "public/example.md",
-        "sot-fixtures"
+        "fixtures"
       ),
       Err(Error::CommentsUnsupported)
     ));
@@ -356,7 +356,7 @@ mod tests {
       acc.push(*b);
       acc
     });
-    compare_markdown(&crlf_source, &prepared(EXPECTED), "public/example.md", "sot-fixtures").unwrap();
+    compare_markdown(&crlf_source, &prepared(EXPECTED), "public/example.md", "fixtures").unwrap();
     for body_change in [&b"  body\r\n"[..], b" body", b"  body ", b"\n  body", b"  body\n\n"] {
       let changed: Vec<u8> = prepared(EXPECTED)
         .windows(6)
@@ -368,7 +368,7 @@ mod tests {
         })
         .unwrap();
       assert!(matches!(
-        compare_markdown(SOURCE, &changed, "public/example.md", "sot-fixtures"),
+        compare_markdown(SOURCE, &changed, "public/example.md", "fixtures"),
         Err(Error::BodyChanged { .. })
       ));
     }
@@ -378,7 +378,7 @@ mod tests {
   fn separator_is_separate_from_body() {
     let changed = replace_bytes(&prepared(EXPECTED), b"---\n\n  body", b"---\n  body");
     assert!(matches!(
-      compare_markdown(SOURCE, &changed, "public/example.md", "sot-fixtures"),
+      compare_markdown(SOURCE, &changed, "public/example.md", "fixtures"),
       Err(Error::SeparatorChanged { .. })
     ));
   }
@@ -390,23 +390,23 @@ mod tests {
       b"nested: {label: note}\n",
       b"permalink: custom/name\nnested: {label: note}\n",
     );
-    compare_markdown(&source, &source.clone(), "public/example.md", "sot-fixtures").unwrap();
-    let changed = replace_bytes(&source, b"custom/name", b"sot-fixtures/public/example");
+    compare_markdown(&source, &source.clone(), "public/example.md", "fixtures").unwrap();
+    let changed = replace_bytes(&source, b"custom/name", b"fixtures/public/example");
     assert!(matches!(
-      compare_markdown(&source, &changed, "public/example.md", "sot-fixtures"),
+      compare_markdown(&source, &changed, "public/example.md", "fixtures"),
       Err(Error::ExistingFieldsChanged { .. })
     ));
   }
 
   #[test]
   fn no_frontmatter_must_remain_byte_identical() {
-    compare_markdown(b"Plain note\n", b"Plain note\n", "public/plain.md", "sot-fixtures").unwrap();
+    compare_markdown(b"Plain note\n", b"Plain note\n", "public/plain.md", "fixtures").unwrap();
     assert!(matches!(
       compare_markdown(
         b"Plain note\n",
         b"Plain note\npermalink\n",
         "public/plain.md",
-        "sot-fixtures"
+        "fixtures"
       ),
       Err(Error::ChangedWithoutFrontmatter { .. })
     ));
@@ -421,36 +421,36 @@ mod tests {
       "_templates/person.md",
     ] {
       assert!(matches!(
-        expected_permalink(path, "sot-fixtures"),
+        expected_permalink(path, "fixtures"),
         Err(Error::InvalidPermalinkPath { .. })
       ));
     }
     assert_eq!(
-      expected_permalink("public/_templates/person.md", "sot-fixtures").unwrap(),
-      "sot-fixtures/public/templates/person"
+      expected_permalink("public/_templates/person.md", "fixtures").unwrap(),
+      "fixtures/public/templates/person"
     );
 
     let mut owners = BTreeMap::new();
-    register_permalink(&mut owners, "public/a.md", b"---\ntitle: A\n---\n\nA", "sot-fixtures").unwrap();
+    register_permalink(&mut owners, "public/a.md", b"---\ntitle: A\n---\n\nA", "fixtures").unwrap();
     assert!(matches!(
       register_permalink(
         &mut owners,
         "public/custom.md",
-        b"---\ntitle: Custom\npermalink: sot-fixtures/public/a\n---\n\nCustom",
-        "sot-fixtures"
+        b"---\ntitle: Custom\npermalink: fixtures/public/a\n---\n\nCustom",
+        "fixtures"
       ),
       Err(Error::PermalinkCollision { .. })
     ));
 
     let mut owners = BTreeMap::new();
-    let template = b"---\ntitle: Person\npermalink: sot-fixtures/public/plain\n---\n\nTemplate";
-    register_permalink(&mut owners, "public/_templates/person.md", template, "sot-fixtures").unwrap();
+    let template = b"---\ntitle: Person\npermalink: fixtures/public/plain\n---\n\nTemplate";
+    register_permalink(&mut owners, "public/_templates/person.md", template, "fixtures").unwrap();
     assert!(matches!(
       register_permalink(
         &mut owners,
         "public/plain.md",
         b"---\ntitle: Plain\n---\n\nPlain",
-        "sot-fixtures"
+        "fixtures"
       ),
       Err(Error::PermalinkCollision { .. })
     ));
@@ -460,28 +460,28 @@ mod tests {
   fn template_placeholders_classified_and_changed_templates_fail() {
     let source: &[u8] = b"---\nid: person-{{timestamp}}\ntype: person\ntitle: \"{{title}}\"\ncreated: {{date}}\nmodified: {{date}}\ntags: []\n---\n\n# {{title}}";
     assert_eq!(
-      source_permalink("public/_templates/person.md", source, "sot-fixtures").unwrap(),
-      "sot-fixtures/public/templates/person"
+      source_permalink("public/_templates/person.md", source, "fixtures").unwrap(),
+      "fixtures/public/templates/person"
     );
-    compare_markdown(source, source, "public/_templates/person.md", "sot-fixtures").unwrap();
+    compare_markdown(source, source, "public/_templates/person.md", "fixtures").unwrap();
     let changed = replace_bytes(
       source,
       b"tags: []",
-      b"permalink: sot-fixtures/public/templates/person\ntags: []",
+      b"permalink: fixtures/public/templates/person\ntags: []",
     );
     assert!(matches!(
-      compare_markdown(source, &changed, "public/_templates/person.md", "sot-fixtures"),
+      compare_markdown(source, &changed, "public/_templates/person.md", "fixtures"),
       Err(Error::ChangedTemplate { .. })
     ));
 
     let mut owners = BTreeMap::new();
-    register_permalink(&mut owners, "public/_templates/person.md", source, "sot-fixtures").unwrap();
+    register_permalink(&mut owners, "public/_templates/person.md", source, "fixtures").unwrap();
     assert!(matches!(
       register_permalink(
         &mut owners,
         "public/another.md",
-        b"---\ntitle: Another\npermalink: sot-fixtures/public/templates/person\n---\n\nBody",
-        "sot-fixtures"
+        b"---\ntitle: Another\npermalink: fixtures/public/templates/person\n---\n\nBody",
+        "fixtures"
       ),
       Err(Error::PermalinkCollision { .. })
     ));
@@ -494,7 +494,7 @@ mod tests {
       "---\npermalink: \"{{timestamp}}\"\ntitle: \"{{title}}\"\n---\n\nTemplate",
     ] {
       assert!(
-        source_permalink("public/_templates/person.md", raw.as_bytes(), "sot-fixtures").is_err(),
+        source_permalink("public/_templates/person.md", raw.as_bytes(), "fixtures").is_err(),
         "{raw}"
       );
     }
@@ -503,12 +503,12 @@ mod tests {
   #[test]
   fn normalized_path_collision_is_rejected_by_grammar() {
     for path in ["public/a b.md", "public/a--b.md"] {
-      assert!(expected_permalink(path, "sot-fixtures").is_err());
+      assert!(expected_permalink(path, "fixtures").is_err());
     }
     assert_eq!(
-      expected_permalink("public/skills/sample-bundle/SKILL.md", "sot-public").unwrap(),
-      "sot-public/public/skills/sample-bundle/skill"
+      expected_permalink("public/skills/sample-bundle/SKILL.md", "public").unwrap(),
+      "public/public/skills/sample-bundle/skill"
     );
-    assert!(expected_permalink("public/other/SKILL.md", "sot-public").is_err());
+    assert!(expected_permalink("public/other/SKILL.md", "public").is_err());
   }
 }

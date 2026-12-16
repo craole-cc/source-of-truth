@@ -80,7 +80,7 @@ def main() -> int:
             "test",
             "--locked",
             "-p",
-            "sot-engine",
+            "engine",
             "--lib",
             TEST,
             "--",

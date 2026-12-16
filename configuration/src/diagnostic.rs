@@ -1,6 +1,7 @@
 // Prepare parser input for diagnostic display without exposing its contents.
 
 use crate::__internal::prelude::*;
+export_module!(diagnostic);
 
 // Preserve byte offsets and line breaks, including for multibyte UTF-8.
 pub fn redact_toml_source(

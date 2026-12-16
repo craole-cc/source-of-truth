@@ -1,4 +1,5 @@
 use crate::__internal::prelude::*;
+
 export_module!(app);
 #[cfg(target_os = "linux")]
 export_module!(manual => pub use crate::vault::{
@@ -199,7 +200,7 @@ async fn run_with_paths(
     let mut deferred = Box::pin(deferred);
     let mut waiting_for_notes =
       matches!(selected_vault, VaultSetupState::Missing { .. }) && var("SOT_NOTES_URL").is_err();
-    let public = sot_web_topcoat::server::serve_on_dynamic(listener, notes_url.clone());
+    let public = serve_on_dynamic(listener, notes_url.clone());
     let local = async {
       match local_mode {
         Some(mode) => serve_desktop(root, &run_dir, notes_url.clone(), mode, vault).await,
@@ -418,7 +419,7 @@ async fn finish_notes(owned: Option<Child>, notes_registry: &Path, notes_identit
 async fn serve_desktop(
   root: PathBuf,
   run_dir: &Path,
-  notes_url: sot_web_topcoat::server::NotesUrl,
+  notes_url: NotesUrl,
   mode: OpenMode,
   vault: Arc<SetupService>,
 ) -> Result<()> {

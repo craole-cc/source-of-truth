@@ -66,7 +66,7 @@ async fn font_instrument_serif() -> Response {
 }
 
 pub(crate) async fn docs() -> impl IntoResponse {
-  Html(home_content::DOCS_PAGE)
+  Html(home_content::PRESENTATION_DOCS_PAGE)
 }
 
 pub(crate) async fn presentation() -> impl IntoResponse {

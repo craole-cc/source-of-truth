@@ -19,6 +19,11 @@ pub fn collect_definitions(items: &[Item], options: &Options, errors: &mut Optio
         definition(&item.ident, Namespace::Type, AliasKind::Type, &item.attrs, options),
         errors,
       ),
+      Item::Trait(item) if is_public(&item.vis) => add_definition(
+        &mut definitions,
+        definition(&item.ident, Namespace::Type, AliasKind::Type, &item.attrs, options),
+        errors,
+      ),
       Item::Fn(item) if is_public(&item.vis) => add_definition(
         &mut definitions,
         definition(

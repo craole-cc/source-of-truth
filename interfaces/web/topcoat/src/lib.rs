@@ -1,4 +1,4 @@
-sot_macros::export_tree! {
+macros::export_tree! {
   root = "src/lib.rs",
   prefix = "web_topcoat",
   merge = true,
@@ -46,8 +46,8 @@ pub mod __internal {
         Error as RandomError,
         getrandom,
       },
-      sot_configuration::Error as ConfigurationError,
-      sot_macros::export_module,
+      configuration::Error as ConfigurationError,
+      macros::export_module,
       std::{
         fmt::Write as FmtWrite,
         net::{
@@ -93,8 +93,8 @@ pub mod __internal {
         routing::get,
       },
       miette::Result as MietteResult,
-      sot_configuration::server_port,
-      sot_web_shared::_prelude::{
+      configuration::server_port,
+      web_shared::_prelude::{
         app_content::BRAND,
         *,
       },

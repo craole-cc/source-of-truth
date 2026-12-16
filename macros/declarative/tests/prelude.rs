@@ -1,4 +1,4 @@
-#[sot_macros::prelude(prefix = "app")]
+#[macros::prelude(prefix = "app")]
 mod values {
   pub const TITLE: &str = "Source of Truth";
 
@@ -14,7 +14,7 @@ fn exposes_the_procedural_attribute() {
 }
 
 mod content {
-  #[sot_macros::prelude(prefix = "app")]
+  #[macros::prelude(prefix = "app")]
   pub mod app {
     pub const TITLE: &str = "Source of Truth";
   }

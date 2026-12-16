@@ -17,7 +17,7 @@ pub(super) struct VaultLocation {
 
 impl VaultLocation {
   pub(super) fn resolve(root: &Path, config: Option<&Path>) -> StdResult<Self, ConfigurationError> {
-    let location = sot_configuration::resolve_vault_with_config(root, config)?;
+    let location = configuration::resolve_vault_with_config(root, config)?;
     Ok(Self {
       dir: location.dir,
       git: location.git,

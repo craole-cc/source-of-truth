@@ -1,4 +1,4 @@
-use sot_macros_proc::prelude;
+use macros_proc::prelude;
 
 #[prelude(
   prefix = "app",

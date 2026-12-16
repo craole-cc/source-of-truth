@@ -2,7 +2,7 @@
 
 use {
   clap::Parser,
-  sot_selectors::rules::select,
+  selectors::rules::select,
   std::fmt,
 };
 

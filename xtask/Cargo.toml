@@ -1,5 +1,5 @@
 [package]
-  name = "sot-xtask"
+  name = "xtask"
   version = "0.1.0"
   edition = "2024"
   description = "Rust-driven automation for Source of Truth"
@@ -58,7 +58,7 @@
   saphyr-parser.workspace = true
   serde_json = { workspace = true }
   sha2 = "0.11"
-  sot-selectors.workspace = true
+  selectors.workspace = true
   tiktoken-rs = "=0.12.1"
   thiserror.workspace = true
 

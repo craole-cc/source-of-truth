@@ -340,7 +340,7 @@ mod tests {
     let error = change_with(&management, Path::new("/tmp/launcher"), true).unwrap_err();
     assert_eq!(
       error.code().map(|code| code.to_string()).as_deref(),
-      Some("sot_engine::openbot_management_connection_test")
+      Some("engine::openbot_management_connection_test")
     );
     assert!(error.to_string().contains("connection test failed"));
     server.join().unwrap();

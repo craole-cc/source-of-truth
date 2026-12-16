@@ -4,7 +4,7 @@ Invalid public forms produce an explicit diagnostic instead of silently
 disappearing from a generated prelude.
 
 ```compile_fail
-use sot_macros_proc::prelude;
+use macros_proc::prelude;
 
 #[prelude(prefix = "app")]
 mod colliding {
@@ -14,7 +14,7 @@ mod colliding {
 ```
 
 ```compile_fail
-use sot_macros_proc::prelude;
+use macros_proc::prelude;
 
 #[prelude(prefix = "app")]
 pub mod values {
@@ -27,7 +27,7 @@ fn main() {
 ```
 
 ```compile_fail
-use sot_macros_proc::prelude;
+use macros_proc::prelude;
 
 mod source {
   pub struct Thing;
@@ -40,7 +40,7 @@ mod imported {
 ```
 
 ```compile_fail
-use sot_macros_proc::prelude;
+use macros_proc::prelude;
 
 #[prelude]
 mod generated {
@@ -52,7 +52,7 @@ mod generated {
 ```
 
 ```compile_fail
-use sot_macros_proc::prelude;
+use macros_proc::prelude;
 
 #[prelude]
 mod invalid_name {
@@ -61,7 +61,7 @@ mod invalid_name {
 ```
 
 ```compile_fail
-use sot_macros_proc::prelude;
+use macros_proc::prelude;
 
 #[prelude]
 mod overlapping_namespaces {

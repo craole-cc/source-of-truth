@@ -17,7 +17,7 @@ impl SyntheticOwnerBroker {
       .duration_since(UNIX_EPOCH)
       .expect("system time follows Unix epoch")
       .as_nanos();
-    let root = std::env::temp_dir().join(format!("sot-cli-owner-e2e-{}-{timestamp}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("cli-owner-e2e-{}-{timestamp}", std::process::id()));
     fs::create_dir(&root).expect("create isolated synthetic fixture");
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).expect("secure synthetic fixture directory");
     let output_root = root.join("materialized");

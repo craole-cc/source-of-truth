@@ -163,7 +163,7 @@ fn adoption_preview_message(preview: &EngineVaultAdoptionPreview) -> String {
     },
   );
   format!(
-    "Adoption preview for {}: {} root files, {} root directories, and {} root symlinks ({} root-file bytes). Each listed entry, including its full contents and filesystem metadata, moves into the backup folder; .git and earlier numbered sot-backup folders stay in place. A folder that already has the complete vault layout is refused instead. Nothing is committed or pushed. ({backup})",
+    "Adoption preview for {}: {} root files, {} root directories, and {} root symlinks ({} root-file bytes). Each listed entry, including its full contents and filesystem metadata, moves into the backup folder; .git and earlier numbered backup folders stay in place. A folder that already has the complete vault layout is refused instead. Nothing is committed or pushed. ({backup})",
     preview.path.display(),
     preview.files,
     preview.directories,
@@ -348,7 +348,7 @@ mod tests {
   fn adoption_preview_message_states_root_counts_and_backup() {
     let preview = EngineVaultAdoptionPreview {
       path: PathBuf::from("/tmp/existing-repository"),
-      backup_path: Some(PathBuf::from("/tmp/existing-repository/sot-backup")),
+      backup_path: Some(PathBuf::from("/tmp/existing-repository/backup")),
       top_level_entries: vec!["notes.txt".into(), "old".into()],
       files: 3,
       directories: 1,
@@ -357,7 +357,7 @@ mod tests {
     };
     let message = adoption_preview_message(&preview);
 
-    assert!(message.contains("/tmp/existing-repository/sot-backup"), "{message}");
+    assert!(message.contains("/tmp/existing-repository/backup"), "{message}");
     assert!(message.contains("notes.txt, old"), "{message}");
     assert!(
       message.contains("3 root files, 1 root directories, and 1 root symlinks (42 root-file bytes)"),

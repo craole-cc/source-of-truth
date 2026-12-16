@@ -86,7 +86,7 @@ fn checker_command(checker: &str, path: &Path) -> Vec<String> {
     "run".into(),
     "--quiet".into(),
     "-p".into(),
-    "sot-xtask".into(),
+    "xtask".into(),
     "--bin".into(),
     checker.into(),
     "--locked".into(),
@@ -280,7 +280,7 @@ mod tests {
   }
   #[test]
   fn failures_continue_without_reusing_stale_json() {
-    let dir = std::env::temp_dir().join(format!("sot-api-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("api-test-{}", std::process::id()));
     fs::create_dir_all(dir.join("doc")).unwrap();
     let data = sample(&dir);
     let target = libraries(&data).unwrap().remove(0);

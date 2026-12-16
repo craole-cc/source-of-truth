@@ -52,7 +52,7 @@ mod tests {
     let error = validate(&root, &vault).await.expect_err("invalid vault");
     assert_eq!(
       error.code().map(|code| code.to_string()).as_deref(),
-      Some("sot_engine::vault_validation_failed")
+      Some("engine::vault_validation_failed")
     );
     assert!(error.to_string().contains("violation"));
     fs::remove_dir_all(vault).expect("remove synthetic vault");

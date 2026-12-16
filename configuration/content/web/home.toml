@@ -1,0 +1,200 @@
+LABEL = "Home"
+SKIP_LINK_LABEL = "Skip to content"
+NAV_LABEL_OPEN = "Open navigation menu"
+NAV_LABEL_CLOSE = "Close navigation menu"
+NAV_TOGGLE_OPEN = "Menu"
+NAV_TOGGLE_CLOSE = "Close"
+DESKTOP_NAV_LABEL = "Primary navigation"
+DRAWER_NAV_LABEL = "Mobile primary navigation"
+TOPBAR_SEARCH_LABEL = "Search"
+TOPBAR_MEMORY_LABEL = "Memory"
+TOPBAR_DOCS_LABEL = "Docs"
+TOPBAR_GITHUB_LABEL = "GitHub"
+TOPBAR_ACCOUNT_LABEL = "Account or sign in"
+FOOTER_NAV_LABEL = "Footer links"
+FOOTER_BRAND_TAGLINE = "The memory layer for tools and teams."
+FOOTER_FORM_NAME = "Name"
+FOOTER_FORM_EMAIL = "Your email"
+FOOTER_FORM_MESSAGE = "Message"
+FOOTER_FORM_SUBMIT = "Send email"
+FOOTER_FORM_SUBJECT = "Question about connectors, local setup, or self-hosting"
+FOOTER_CONTACT_NOTE = "Questions about connectors, local setup, or self-hosting?"
+FOOTER_EXPLORE_LABEL = "Explore"
+FOOTER_PROJECT_LABEL = "Project"
+FOOTER_CONTACT_LABEL = "Contact"
+FOOTER_GITHUB_LABEL = "GitHub"
+FOOTER_DISCUSSIONS_ICON_LABEL = "Discussions"
+FOOTER_ISSUES_ICON_LABEL = "Report an issue"
+FOOTER_SOCIAL_LABEL = "Social links"
+HERO_TAGLINE = "Say it once."
+HERO_COPY = "The memory layer for tools and teams."
+HERO_PRIMARY_LINK = "#status"
+HERO_PRIMARY_ACTION = "Try it on your machine"
+HERO_SECONDARY_LINK = "#old-way"
+HERO_SECONDARY_ACTION = "See how it works"
+HERO_TOOLS = "Works with Codex, Pi, Hermes, VS Code and more."
+HERO_CLOSING_ACTION = "Try it on your machine"
+HERO_DOCS_LABEL = "Docs"
+HERO_PDF_LABEL = "Presentation PDF"
+HERO_CHAT_NOTE = "I never told it this."
+HERO_CARD_LABEL = "Team"
+HERO_EXAMPLE = "We ship on Tuesdays. Postgres, not Mongo."
+HERO_EDITOR_LABEL = "Editor"
+HERO_EDITOR_META = "release.ts"
+HERO_EDITOR_COMMENT = "// We ship on Tuesdays. Postgres, not Mongo."
+HERO_EDITOR_CODE = "export const releaseDay = \"Tuesday\";"
+HERO_AGENT_LABEL = "Local Agent"
+HERO_AGENT_ECHO = "We ship on Tuesdays. Postgres, not Mongo."
+HERO_CHAT_LABEL = "Chat"
+HERO_CHAT_META = "New session"
+HERO_CHAT_USER = "Ready to cut the release?"
+HERO_CHAT_REPLY = "Picked up where we left off: Tuesday releases, Postgres. Want me to draft the migration?"
+HERO_DESK_LABEL = "Crafted desk showing Editor and Local Agent strips, a large Chat window that already knows the decision, and a handwritten Team index card at the lower left"
+SECTION_OLD_WAY_COPY = "Every new chat starts from zero, so people repeat the same context."
+SECTION_ROOMS_COPY = "Visibility labels are meaningful, but Git repository access can read every folder. Public Notes serves public entries only; it does not redact a shared vault by viewer."
+SECTION_SPECIMEN_COPY = "Each entry is a Markdown file with YAML frontmatter. The folder name must match its visibility label."
+SECTION_ROUTE_COPY = "Write and validate the Markdown, commit it, prepare a derived mirror, then expose the mirror to connected tools through read-only access."
+SECTION_KNOWING_COPY = "Facts and decisions, short always-on rules, and on-demand skills use separate entry types and retrieval paths."
+SECTION_CONNECT_COPY = "Connect only clients you trust with all committed vault entries, including private ones. The broker runs as the owning user and does not provide per-agent isolation."
+SECTION_PROPOSAL_COPY = "NEXT: agent write proposals are not shipped. A future review flow would keep suggestions separate until a person accepts them. People can already edit working files in local Vault Search."
+SECTION_TOOLS_COPY = "Client verification is specific to each app and fixture. MCP support alone does not establish compatibility or acceptance."
+SECTION_STATUS_COPY = "Evidence reflects the recorded baseline and follow-up trials. Synthetic access tests do not establish broad client acceptance or a fresh-machine pass."
+SECTION_CLOSING_COPY = "Clone the repository, enter its directory, then use direnv or Nix to load the development environment. Linux is the primary target; Docker is experimental."
+OLD_WAY_TALLY = "||||/ ||||/ ||||"
+OLD_WAY_TALLY_CAPTION = "14 times · this week"
+OLD_WAY_EXAMPLE_LABEL = "Synthetic example: "
+ROOMS_TALLY = "||||/ ||||/ ||||/ ||||"
+STAMP_SYNTHETIC = "SYNTHETIC"
+STAMP_READ_ONLY = "READ ONLY"
+STAMP_NEXT = "NEXT · NOT SHIPPED"
+STAMP_ASK_FIRST = "ASK FIRST"
+OLD_WAY_NOTE = "Explained 14 times this week."
+OLD_WAY_TITLE = "Every conversation starts from zero."
+ROOMS_NOTE = "Same vault. Different visibility labels."
+ROOMS_TITLE = "A label describes visibility. It doesn’t hide a shared folder."
+ROOMS_FINE_PRINT = "Separate synthetic notes, not filtered views. Repository access and connected owner clients can read committed private entries; Public Notes serves public entries only."
+ROOMS_SECTION_LABEL = "Separate entries per visibility label. Repository access reads all folders; Public Notes serves public entries only."
+SPECIMEN_NOTE = "Readable files, useful labels."
+SPECIMEN_TITLE = "Plain Markdown carries the context."
+SPECIMEN_EXAMPLE = """
+---
+id: decision-release-day
+type: decision
+title: Release day
+created: 2026-12-03
+modified: 2026-12-03
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [release, database]
+---
+We ship on Tuesdays. Postgres, not Mongo."""
+SPECIMEN_HOOD = "Folder sets visibility; it does not override repository access. Keep secrets out. Validation catches known patterns but cannot guarantee all secrets. Lifecycle values: draft, active, superseded, expired."
+ROUTE_NOTE = "Ink is canonical. The search copy can be rebuilt."
+ROUTE_TITLE = "A short route from source to search."
+ROUTE_HOOD = "Basic Memory is a prepared mirror used for search. Preparation may normalize that mirror; serving and broker access are read-only. Local Vault Search includes working-copy edits; broker reads use a prepared committed snapshot, including private entries."
+ROUTE_HOOD_BROKER = "The broker runs with the owner’s identity. It is read-only, but does not isolate connected clients."
+KNOWING_NOTE = "Different context, different retrieval."
+KNOWING_TITLE = "Memory, rules, and skills each have a place."
+KNOWING_HOOD = "The 512 o200k_base tokens and 2,048 UTF-8 bytes limits apply together to always-on sources, not the entire prompt or runtime budget. Skills are selected on demand; cross-client acceptance remains open."
+CONNECT_NOTE = "Connect only clients you trust."
+CONNECT_TITLE = "The broker shares its owner’s access."
+CONNECT_PANEL_TITLE = "Connect an app"
+CONNECT_PANEL_EYEBROW = "CLIENT ACCESS · SYNTHETIC TESTS"
+CONNECT_PANEL_NOTE = "Illustrative panel only; this page does not connect or verify a client. Actual connections are managed in local Vault Search."
+CONNECT_PANEL_LINK = "Open local Vault Search →"
+CONNECT_SCOPE = "Connected clients run as the owner and can read all committed entries, including private. Per-agent isolation is not available."
+CONNECT_HOOD = "Codex, Pi, and Hermes have synthetic read-only search/read evidence after refresh. VS Code Copilot Agent chat has an isolated synthetic read; broader connector acceptance remains open. These tests do not establish general acceptance."
+PROPOSAL_NOTE = "A future proposal waits for a person."
+PROPOSAL_TITLE = "Keep future changes reviewable."
+PROPOSAL_SLIP_LABEL = "Example proposal"
+PROPOSAL_SLIP_SOURCE = "Suggested change from Pi: add ‘Rollbacks need approval’"
+PROPOSAL_SLIP_DIFF = "+ Rollbacks need approval."
+PROPOSAL_SLIP_STATIC = "Static illustration only. Proposal controls are not live."
+PROPOSAL_HOOD = "Agent write proposals are a future roadmap item. People can already edit local working files in Vault Search; agents currently have read-only broker tools."
+TOOLS_NOTE = "Support is something to verify."
+TOOLS_TITLE = "Different clients, separate evidence."
+TOOLS_FINE_PRINT = "No universal MCP compatibility is implied. Repository collaborators and connected owner clients can read committed private files; Public Notes is public-only."
+TOOLS_TABLE_LABEL = "One protocol, many seats."
+TOOLS_INVITE = "Connect a supported MCP client and verify its access."
+STATUS_NOTE = "Read-access evidence · Dec 3, 2026"
+STATUS_TITLE = "Working software, with open gates."
+STATUS_FINE_PRINT = "Fresh-machine acceptance remains open. Synthetic fixture tests do not establish broad acceptance, per-agent isolation, or production readiness."
+LEDGER_TITLE = "Project ledger"
+LEDGER_DATE = "EVIDENCE SNAPSHOT · DEC 3, 2026"
+LEDGER_GROUP = "Available and evidence-specific work"
+CLOSING_EYEBROW = "§ 11 · START HERE"
+CLOSING_HEADLINE = "Say it once."
+CLOSING_FINE_PRINT = "Use direnv allow when direnv is installed, or enter the flake with nix develop. .web opens a browser on first use. Linux is the primary target; Docker is experimental. The documented Docker Desktop, Windows, and macOS workflow does not provide private Vault Search."
+FOOTER_TAGLINE = "Plain files. Reviewable history."
+HOOD_LABEL = "Under the hood"
+HOOD_DOCS_LINK = "Read more in the docs →"
+SECTION_OLD_WAY_EYEBROW = "THE OLD WAY"
+SECTION_ROOMS_EYEBROW = "RIGHT KEYS, RIGHT ROOMS"
+SECTION_SPECIMEN_EYEBROW = "A NOTE, UP CLOSE"
+SECTION_ROUTE_EYEBROW = "FROM NOTE TO TOOL"
+SECTION_KNOWING_EYEBROW = "WHAT YOUR TOOLS LEARN"
+SECTION_CONNECT_EYEBROW = "CONNECT IN A MINUTE"
+SECTION_PROPOSAL_EYEBROW = "NEXT: TOOLS PROPOSE, YOU DECIDE"
+SECTION_TOOLS_EYEBROW = "WHO'S AT THE TABLE"
+SECTION_STATUS_EYEBROW = "HONEST STATUS"
+ROUTE_STATIONS_LABEL = "Five station route"
+KNOWING_CATALOGUE_LABEL = "Three kinds of context"
+COPY_BUTTON_LABEL = "Copy"
+ROUTE = "/"
+NOTES_LINK = "Public notes"
+NOTES_TITLE = "Public notes"
+NOTES_BACK = "Back to Source of Truth"
+
+HOME_NAV = [
+  ["#old-way", "The old way"],
+  ["#rooms", "Rooms & keys"],
+  ["#tools", "Tools"],
+  ["#status", "Status"],
+  ["/docs", "Docs"],
+  ["/presentation.pdf", "Presentation PDF"],
+  ["$REPOSITORY_URL", "GitHub"],
+]
+
+HOME_LEDGER_ROWS = [
+  ["Git-backed Markdown vault and visibility validation", "Working today", "available"],
+  ["Local Vault Search and browser editing", "Working today", "available"],
+  ["Codex, Pi, and Hermes synthetic read-only search/read", "Verified in fixtures", "verified"],
+  ["VS Code Copilot Agent chat isolated synthetic read", "Broader connector acceptance open", "open"],
+  ["Fresh-machine acceptance", "Still open", "open"],
+  ["Cursor re-verification", "Deferred", "deferred"],
+  ["Agent write proposals", "Next", "next"],
+  ["Task and session store", "Next", "next"],
+  ["Hosted deployment with per-agent identities", "Next", "next"],
+]
+
+HOME_COPY_COMMANDS = [
+  ["$CLONE_COMMAND", "Copy clone command"],
+  ["$CD_COMMAND", "Copy directory command"],
+  ["direnv allow", "Copy direnv command"],
+  [".web", "Copy app command"],
+]
+
+HOME_FONTS = [
+  ["fraunces-normal.woff2", { bytes = "FONT_FRAUNCES_NORMAL" }],
+  ["fraunces-italic.woff2", { bytes = "FONT_FRAUNCES_ITALIC" }],
+  ["inter-normal.woff2", { bytes = "FONT_INTER_NORMAL" }],
+  ["plus-jakarta-sans-normal.woff2", { bytes = "FONT_PLUS_JAKARTA_SANS_NORMAL" }],
+  ["lilex-normal.woff2", { bytes = "FONT_LILEX_NORMAL" }],
+  ["space-grotesk-normal.woff2", { bytes = "FONT_SPACE_GROTESK_NORMAL" }],
+  ["instrument-serif-italic.woff2", { bytes = "FONT_INSTRUMENT_SERIF_ITALIC" }],
+]
+
+FOOTER_PROJECT = [
+  ["/docs", "Architecture"],
+  ["/docs", "Connectors"],
+  ["$LICENSE_URL", "License"],
+]
+
+FOOTER_LINKS = [
+  ["/docs", "Docs"],
+  ["/presentation.pdf", "Presentation PDF"],
+  ["$REPOSITORY_URL", "GitHub"],
+  ["$LICENSE_URL", "$LICENSE_NAME"],
+]

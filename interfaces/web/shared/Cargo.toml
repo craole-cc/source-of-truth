@@ -1,16 +1,20 @@
 [package]
-  name = "sot-web-shared"
+  name = "web-shared"
   version.workspace = true
   edition.workspace = true
   license.workspace = true
 
 [dependencies]
+  # Internal
+  configuration.workspace = true
+  macros.workspace = true
+
+  # External
   miette.workspace = true
-  sot-macros.workspace = true
   thiserror.workspace = true
 
 [build-dependencies]
-  sot-configuration.workspace = true
+  configuration.workspace = true
 
 [lints]
   workspace = true

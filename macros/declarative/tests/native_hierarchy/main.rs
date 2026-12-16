@@ -10,7 +10,7 @@ pub mod content;
 
 pub mod __internal {
   pub mod prelude {
-    pub(crate) use sot_macros::prelude::{
+    pub(crate) use macros::prelude::{
       export_module,
       export_tree,
     };

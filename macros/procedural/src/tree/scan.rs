@@ -120,52 +120,7 @@ pub(super) fn source(module: &Module, directory: &Path) -> Result<syn::File> {
 pub(super) fn items(file: &syn::File, options: &Options) -> Result<Vec<Definition>> {
   let mut selected = Vec::new();
   for item in &file.items {
-    let attrs: &[Attribute] = match item {
-      Item::Const(item) => &item.attrs,
-      Item::Enum(item) => &item.attrs,
-      Item::Fn(item) => &item.attrs,
-      Item::Struct(item) => &item.attrs,
-      Item::Type(item) => &item.attrs,
-      Item::Use(item) => &item.attrs,
-      _ => &[],
-    };
-    for attr in attrs {
-      if attr.path().is_ident("derive") {
-        let derives = attr.parse_args_with(Punctuated::<syn::Path, Token![,]>::parse_terminated)?;
-        if derives.iter().all(|path| {
-          let segments: Vec<_> = path.segments.iter().map(|segment| &segment.ident).collect();
-          path.leading_colon.is_none()
-            && (path.is_ident("Debug")
-              || segments.as_slice() == ["miette", "Diagnostic"]
-              || segments.as_slice() == ["thiserror", "Error"])
-        }) {
-          continue;
-        }
-      }
-      if ![
-        "doc",
-        "cfg",
-        "allow",
-        "warn",
-        "deny",
-        "forbid",
-        "deprecated",
-        "must_use",
-        "inline",
-        "cold",
-        "track_caller",
-        "repr",
-        "non_exhaustive",
-      ]
-      .iter()
-      .any(|name| attr.path().is_ident(name))
-      {
-        return Err(Error::new_spanned(
-          attr,
-          "item attributes that may change exports are not supported",
-        ));
-      }
-    }
+    validate_item_attributes(item_attributes(item))?;
     match item {
       Item::Mod(module)
         if matches!(module.vis, Visibility::Public(_))
@@ -215,6 +170,69 @@ pub(super) fn items(file: &syn::File, options: &Options) -> Result<Vec<Definitio
   Ok(result)
 }
 
+fn item_attributes(item: &Item) -> &[Attribute] {
+  match item {
+    Item::Const(item) => &item.attrs,
+    Item::Enum(item) => &item.attrs,
+    Item::Fn(item) => &item.attrs,
+    Item::Struct(item) => &item.attrs,
+    Item::Type(item) => &item.attrs,
+    Item::Use(item) => &item.attrs,
+    _ => &[],
+  }
+}
+
+fn validate_item_attributes(attrs: &[Attribute]) -> Result<()> {
+  for attr in attrs {
+    if attr.path().is_ident("derive") {
+      let derives = attr.parse_args_with(Punctuated::<syn::Path, Token![,]>::parse_terminated)?;
+      if derives.iter().all(is_supported_derive) {
+        continue;
+      }
+    }
+    if ![
+      "doc",
+      "cfg",
+      "allow",
+      "warn",
+      "deny",
+      "forbid",
+      "deprecated",
+      "must_use",
+      "inline",
+      "cold",
+      "track_caller",
+      "repr",
+      "non_exhaustive",
+    ]
+    .iter()
+    .any(|name| attr.path().is_ident(name))
+    {
+      return Err(Error::new_spanned(
+        attr,
+        "item attributes that may change exports are not supported",
+      ));
+    }
+  }
+  Ok(())
+}
+
+fn is_supported_derive(path: &syn::Path) -> bool {
+  let segments: Vec<_> = path.segments.iter().map(|segment| &segment.ident).collect();
+  path.leading_colon.is_none()
+    && (path.is_ident("Debug")
+      || path.is_ident("Clone")
+      || path.is_ident("Copy")
+      || path.is_ident("PartialEq")
+      || path.is_ident("Eq")
+      || path.is_ident("Hash")
+      || path.is_ident("Default")
+      || path.is_ident("Ord")
+      || path.is_ident("PartialOrd")
+      || segments.as_slice() == ["miette", "Diagnostic"]
+      || segments.as_slice() == ["thiserror", "Error"])
+}
+
 fn is_install_hook(path: &syn::Path) -> bool {
   if path.leading_colon.is_some() {
     return false;
@@ -228,7 +246,7 @@ fn is_install_hook(path: &syn::Path) -> bool {
         .all(|(segment, name)| segment.ident == *name)
   };
   matches(&["export_module"])
-    || matches(&["sot_macros", "export_module"])
+    || matches(&["macros", "export_module"])
     || matches(&["crate", "__internal", "prelude", "export_module"])
 }
 

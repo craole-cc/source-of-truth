@@ -1,0 +1,7 @@
+ROOT = "content"
+PUBLIC = "public"
+INTERNAL = "internal"
+PRIVATE = "private"
+RULES = "public/rules"
+SKILLS = "public/skills"
+MEMORY = "internal/memory"

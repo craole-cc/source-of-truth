@@ -1,5 +1,5 @@
 #[cfg(target_os = "linux")]
-use sot_web_shared::content::ConnectClientPhase;
+use web_shared::content::ConnectClientPhase;
 use {
   super::{
     MAX_QUERY_BYTES,
@@ -36,7 +36,7 @@ use {
     },
   },
   crate::__internal::prelude::*,
-  sot_web_shared::content::{
+  web_shared::content::{
     ConnectClient,
     ConnectClientStatus,
     LocalServicePhase,
@@ -1625,12 +1625,12 @@ for line in sys.stdin:
     vec![
       json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"synthetic-owner-probe","version":"1"}}}),
       json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
-      json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"sot_owner_skills_select","arguments":{"visibility":"internal","id":"skill-staff-guide"}}}),
+      json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"owner_skills_select","arguments":{"visibility":"internal","id":"skill-staff-guide"}}}),
       json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"internal/skills/staff.md","exact_source":true,"expected_snapshot_commit":commit}}}),
-      json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"sot_owner_skills_select","arguments":{"visibility":"private","id":"skill-account-guide"}}}),
+      json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"owner_skills_select","arguments":{"visibility":"private","id":"skill-account-guide"}}}),
       json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"private/skills/account.md","exact_source":true,"expected_snapshot_commit":commit}}}),
-      json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"sot_owner_skill_bundles_select","arguments":{"visibility":"internal","id":"skill-staff-bundle"}}}),
-      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"sot_owner_skill_bundles_select","arguments":{"visibility":"private","id":"skill-account-bundle"}}}),
+      json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"owner_skill_bundles_select","arguments":{"visibility":"internal","id":"skill-staff-bundle"}}}),
+      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"owner_skill_bundles_select","arguments":{"visibility":"private","id":"skill-account-bundle"}}}),
     ]
   }
 

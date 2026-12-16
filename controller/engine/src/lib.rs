@@ -1,6 +1,6 @@
 //! Owns the Source of Truth application and `NoteDiscovery` process lifecycle.
 
-sot_macros::export_tree! {
+macros::export_tree! {
   root = "src/lib.rs",
   prefix = "engine",
   merge = true,
@@ -20,27 +20,27 @@ mod vault;
 
 pub mod __internal {
   pub mod prelude {
-    pub(crate) use sot_macros::export_module;
+    pub use macros::export_module;
     #[cfg(target_os = "linux")]
-    pub(crate) use std::os::fd::AsFd;
-    #[cfg(target_os = "linux")]
-    pub(crate) use {
+    pub use {
       std::mem::forget,
+      std::os::fd::AsFd,
       tokio::task::{
         JoinHandle as TokioJoinHandle,
         spawn as tokio_spawn,
       },
     };
+
     export_module!(crate, internal);
     #[cfg(all(test, target_os = "linux"))]
-    pub(crate) use std::os::unix::fs::symlink;
+    pub use std::os::unix::fs::symlink;
     #[cfg(all(test, target_os = "linux"))]
-    pub(crate) use std::{
+    pub use std::{
       env::split_paths,
       fs::create_dir,
     };
     #[cfg(test)]
-    pub(crate) use std::{
+    pub use std::{
       fs::{
         remove_dir_all,
         write,
@@ -53,8 +53,8 @@ pub mod __internal {
       },
     };
     #[cfg(test)]
-    pub(crate) use tokio::spawn;
-    pub(crate) use {
+    pub use tokio::spawn;
+    pub use {
       crate::{
         desktop::{
           Desktop,
@@ -106,6 +106,31 @@ pub mod __internal {
         DecodeError as Base64DecodeError,
         Engine as Base64Engine,
         engine::general_purpose::STANDARD as BASE64_STANDARD,
+      },
+      configuration::{
+        __internal::prelude::home_dir,
+        Error as ConfigurationError,
+        VaultChoice,
+        VaultSource,
+        choose_vault,
+        config_path,
+        expand_path,
+        locate_vault,
+        prelude::{
+          APP_LOCK_FILE,
+          APP_REGISTRY_FILE,
+          DEFAULT_NOTES_PORT,
+          DEFAULT_NOTES_PORT_SPAN,
+          DEFAULT_NOTES_STATE_DIR,
+          DEFAULT_VAULT_ROOT,
+          NOTES_POLL_INTERVAL_MS,
+          NOTES_REGISTRY_FILE,
+          NOTES_STARTUP_TIMEOUT_MS,
+        },
+        runtime_dir,
+        server_port_pinned,
+        server_ports,
+        workspace_root,
       },
       getrandom::{
         Error as RandomError,
@@ -160,6 +185,14 @@ pub mod __internal {
         },
         time::Timespec,
       },
+      selectors::rules::{
+        Context as SelectorContext,
+        MATCH_BUDGET,
+        Scope,
+        matches_scope,
+        run as run_rule_selection,
+        select::Request as RuleSelectionRequest,
+      },
       serde::{
         Deserialize,
         Deserializer,
@@ -181,66 +214,6 @@ pub mod __internal {
       sha2::{
         Digest,
         Sha256,
-      },
-      sot_configuration::{
-        __internal::prelude::home_dir,
-        Error as ConfigurationError,
-        VaultChoice,
-        VaultSource,
-        choose_vault,
-        config_path,
-        expand_path,
-        locate_vault,
-        prelude::{
-          APP_LOCK_FILE,
-          APP_REGISTRY_FILE,
-          DEFAULT_NOTES_PORT,
-          DEFAULT_NOTES_PORT_SPAN,
-          DEFAULT_NOTES_STATE_DIR,
-          DEFAULT_VAULT_ROOT,
-          NOTES_POLL_INTERVAL_MS,
-          NOTES_REGISTRY_FILE,
-          NOTES_STARTUP_TIMEOUT_MS,
-        },
-        runtime_dir,
-        server_port_pinned,
-        server_ports,
-        workspace_root,
-      },
-      sot_selectors::rules::{
-        Context as SelectorContext,
-        MATCH_BUDGET,
-        Scope,
-        matches_scope,
-        run as run_rule_selection,
-        select::Request as RuleSelectionRequest,
-      },
-      sot_web_shared::{
-        content::{
-          ConnectClient,
-          ConnectClientStatus,
-          LocalServicePhase,
-          LocalServiceStatus,
-          VaultAdoptionPreview as WebVaultAdoptionPreview,
-          VaultSetupOutcome as WebVaultSetupOutcome,
-          VaultSetupRequest as WebVaultSetupRequest,
-          VaultSetupSource as WebVaultSetupSource,
-          VaultSetupStatus,
-        },
-        prelude::{
-          ContentVaultDraft as VaultDraft,
-          ContentVaultEntry as VaultEntry,
-          ContentVaultFuture as VaultFuture,
-          ContentVaultPhase as VaultPhase,
-          ContentVaultSaveError as VaultSaveError,
-          ContentVaultSearch as VaultSearch,
-          ContentVaultSearchResult as VaultSearchResult,
-          ContentVaultStatus as VaultStatus,
-        },
-      },
-      sot_web_topcoat::{
-        Error as WebError,
-        local as local_web,
       },
       std::{
         collections::{
@@ -390,6 +363,37 @@ pub mod __internal {
         TomlError,
         value,
       },
+      web_shared::{
+        content::{
+          ConnectClient,
+          ConnectClientStatus,
+          LocalServicePhase,
+          LocalServiceStatus,
+          VaultAdoptionPreview as WebVaultAdoptionPreview,
+          VaultSetupOutcome as WebVaultSetupOutcome,
+          VaultSetupRequest as WebVaultSetupRequest,
+          VaultSetupSource as WebVaultSetupSource,
+          VaultSetupStatus,
+        },
+        prelude::{
+          ContentVaultDraft as VaultDraft,
+          ContentVaultEntry as VaultEntry,
+          ContentVaultFuture as VaultFuture,
+          ContentVaultPhase as VaultPhase,
+          ContentVaultSaveError as VaultSaveError,
+          ContentVaultSearch as VaultSearch,
+          ContentVaultSearchResult as VaultSearchResult,
+          ContentVaultStatus as VaultStatus,
+        },
+      },
+      web_topcoat::{
+        Error as WebError,
+        local as local_web,
+        server::{
+          NotesUrl,
+          serve_on_dynamic,
+        },
+      },
     };
     #[cfg(unix)]
     pub(crate) use {
@@ -466,7 +470,7 @@ pub mod prelude {
         },
       },
     },
-    sot_configuration::workspace_root as engine_workspace_root,
+    configuration::workspace_root as engine_workspace_root,
   };
 }
 

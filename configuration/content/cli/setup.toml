@@ -1,0 +1,7 @@
+SETUP_HEADER = "Set up a vault."
+CHOICE_PROMPT = "Choose 1–5"
+CHOICE_INVALID = "choose 1, 2, 3, 4, or 5"
+VAULT_DIR_PROMPT = "Vault directory"
+VAULT_NAME_PROMPT = "Vault config name"
+VAULT_NAME_INVALID = "vault name may contain only letters, numbers, hyphens, and underscores"
+# etc.

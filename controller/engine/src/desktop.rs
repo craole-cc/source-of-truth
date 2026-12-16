@@ -133,7 +133,7 @@ async fn send_openbot_action(address: SocketAddrV4, session: &str, install: bool
   let response = client
     .post(format!("{origin}/vault/connect/client"))
     .header("Origin", &origin)
-    .header("Cookie", format!("sot_local={session}"))
+    .header("Cookie", format!("local={session}"))
     .header("Content-Type", "application/x-www-form-urlencoded")
     .body(body)
     .send()
@@ -346,7 +346,7 @@ mod tests {
         }
         let request = String::from_utf8(request).expect("request text").to_ascii_lowercase();
         assert!(request.contains("post /vault/connect/client "));
-        assert!(request.contains("cookie: sot_local=fixture-session"));
+        assert!(request.contains("cookie: local=fixture-session"));
         assert!(request.contains(&format!("origin: http://{address}")));
         let response = format!(
           "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",

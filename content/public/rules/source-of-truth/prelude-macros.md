@@ -22,10 +22,10 @@ Apply this rule when creating or changing workspace Rust module and prelude hier
 `macros/`. Preserve existing public paths when introducing or changing the generated export tree. The macro machinery
 does not replace the import and prelude rules; it implements the applicable export hierarchy.
 
-Use `#[sot_macros::prelude(...)]` for one inline module. Use `sot_macros::export_tree!` for a hierarchy of native
+Use `#[macros::prelude(...)]` for one inline module. Use `macros::export_tree!` for a hierarchy of native
 modules. Both forms leave ordinary Rust items visible to rustfmt.
 
-Import `sot_macros::export_module` through the crate-root internal prelude. Declare `sot_macros::export_tree!` once at
+Import `macros::export_module` through the crate-root internal prelude. Declare `macros::export_tree!` once at
 the crate root. Each participating source file calls `export_module!` with its path in the tree, such as
 `export_module!(content::app)`. The crate-root internal prelude calls `export_module!(crate, internal)`.
 Rust loads the modules through ordinary `mod` declarations. The generator uses the pinned nightly toolchain to track

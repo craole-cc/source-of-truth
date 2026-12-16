@@ -12,4 +12,4 @@ pub const MAX_YAML_NODES: usize = 10_000;
 /// Maximum YAML collection nesting depth.
 pub const MAX_YAML_DEPTH: usize = 32;
 /// Basic Memory project bound to generated permalinks by default.
-pub const DEFAULT_PROJECT: &str = "sot-fixtures";
+pub const DEFAULT_PROJECT: &str = "fixtures";

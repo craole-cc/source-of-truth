@@ -26,7 +26,7 @@ impl Vault {
   fn new() -> Self {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let path = std::env::temp_dir().join(format!(
-      "sot-select-rules-{}-{}",
+      "select-rules-{}-{}",
       std::process::id(),
       NEXT.fetch_add(1, Ordering::Relaxed)
     ));
@@ -165,7 +165,7 @@ fn rejects_invalid_metadata_even_when_unmatched() {
   let stderr = String::from_utf8_lossy(&output.stderr);
   let diagnostic: Value =
     serde_json::from_str(stderr.trim().strip_prefix("Error: ").expect("error prefix")).expect("diagnostic JSON");
-  assert_eq!(diagnostic["code"], "sot_selectors::rule");
+  assert_eq!(diagnostic["code"], "selectors::rule");
   let mut text = fs::read_to_string(&path).expect("read");
   text = text.replace(
     "scope: {projects: [sample], languages: [rust]}",

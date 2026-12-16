@@ -65,7 +65,14 @@ pub fn expand(config: Config) -> Result<TokenStream2> {
   };
   for module in &modules {
     let child = module.name.clone();
-    for item in node(module, directory, &mut Vec::new(), &mut arms, &mut keys)? {
+    for item in node(
+      module,
+      directory,
+      &mut Vec::new(),
+      &mut arms,
+      &mut keys,
+      Some(&root_options),
+    )? {
       root_exports.push(child_export(item, &child, &root_options)?);
     }
   }
@@ -82,16 +89,16 @@ pub fn expand(config: Config) -> Result<TokenStream2> {
     quote! {}
   } else {
     quote! {
-      pub mod prelude { crate::__sot_export_module!(crate, public); }
+      pub mod prelude { crate::__export_module!(crate, public); }
       pub use self::__internal::prelude::*;
       pub use self::prelude::*;
     }
   };
   Ok(quote! {
     #[doc(hidden)]
-    fn __sot_export_tree_crate_root() {}
-    const _: fn() = crate::__sot_export_tree_crate_root;
-    macro_rules! __sot_export_module {
+    fn __export_tree_crate_root() {}
+    const _: fn() = crate::__export_tree_crate_root;
+    macro_rules! __export_module {
       (crate, internal) => { #(#internal)* };
       (crate, public) => { #(#public)* };
       (manual => $(#[$attribute:meta])* pub use $($tree:tt)*) => {
@@ -99,7 +106,7 @@ pub fn expand(config: Config) -> Result<TokenStream2> {
       };
       #(#arms)*
     }
-    use __sot_export_module;
+    use __export_module;
     #root_public
   })
 }
@@ -110,6 +117,7 @@ fn node(
   path: &mut Vec<Ident>,
   arms: &mut Vec<proc_macro2::TokenStream>,
   keys: &mut std::collections::HashSet<String>,
+  parent_options: Option<&Options>,
 ) -> Result<Vec<NodeExport>> {
   let file = scan::source(module, directory)?;
   let options = Options {
@@ -136,10 +144,11 @@ fn node(
   let child_dir = directory.join(module.name.unraw().to_string());
   for child in &module.children {
     let ident = &child.name;
-    for item in node(child, &child_dir, path, arms, keys)? {
+    for item in node(child, &child_dir, path, arms, keys, Some(&options))? {
       exports.push(child_export(item, ident, &options)?);
     }
   }
+
   let definitions = checked_definitions(&exports)?;
   let key_name = path
     .iter()
@@ -154,6 +163,20 @@ fn node(
   }
   let key = quote! { #(#path)::* };
   let mut internal = internal(&exports);
+
+  if let Some(parent_options) = parent_options {
+    for export in &exports {
+      let parent = definition_for_parent(&export.definition, parent_options)?;
+      let source = &export.source;
+      let name = &export.definition.name;
+      let alias = &export.definition.alias;
+      let parent_alias = &parent.alias;
+      let conditions = &export.definition.conditions;
+      if parent_alias != name && parent_alias != alias {
+        internal.push(quote! { #(#conditions)* pub use #source as #parent_alias; });
+      }
+    }
+  }
   let mut public = public(&exports);
   module_aliases(
     &module.children,
@@ -263,11 +286,16 @@ fn definition_for_parent(child: &Definition, options: &Options) -> Result<Defini
 fn internal(exports: &[Export]) -> Vec<proc_macro2::TokenStream> {
   exports
     .iter()
-    .map(|export| {
+    .flat_map(|export| {
       let source = &export.source;
       let name = &export.definition.name;
+      let alias = &export.definition.alias;
       let conditions = &export.definition.conditions;
-      quote! { #(#conditions)* pub use #source as #name; }
+      let mut out = vec![quote! { #(#conditions)* pub use #source as #name; }];
+      if alias != name {
+        out.push(quote! { #(#conditions)* pub use #source as #alias; });
+      }
+      out
     })
     .collect()
 }

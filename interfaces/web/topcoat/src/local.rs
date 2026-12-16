@@ -12,7 +12,7 @@ use {
   },
 };
 
-const COOKIE: &str = "sot_local";
+const COOKIE: &str = "local";
 const BOOTSTRAP: &str = "/_open/";
 const ISSUE_BOOTSTRAP: &str = "/_open/issue";
 
@@ -381,9 +381,9 @@ mod tests {
   #[test]
   fn session_cookie_requires_the_exact_name_and_value() {
     let mut headers = HeaderMap::new();
-    headers.insert(header::COOKIE, HeaderValue::from_static("other=token; sot_local=wrong"));
+    headers.insert(header::COOKIE, HeaderValue::from_static("other=token; local=wrong"));
     assert!(!has_session(&headers, "token"));
-    headers.append(header::COOKIE, HeaderValue::from_static("sot_local=token; other=wrong"));
+    headers.append(header::COOKIE, HeaderValue::from_static("local=token; other=wrong"));
     assert!(has_session(&headers, "token"));
     assert!(!has_session(&headers, "token-suffix"));
   }

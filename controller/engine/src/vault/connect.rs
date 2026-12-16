@@ -7,7 +7,7 @@ use {
     Value,
     json,
   },
-  sot_web_shared::content::{
+  web_shared::content::{
     ConnectClient,
     ConnectClientPhase,
     ConnectClientStatus,
@@ -589,10 +589,10 @@ pub(super) fn validate_broker_tool_list(response: &Value) -> StdResult<(), Strin
   let expected = HashSet::from([
     "bm_search",
     "bm_read",
-    "sot_rules_select",
-    "sot_skills_select",
-    "sot_owner_skills_select",
-    "sot_owner_skill_bundles_select",
+    "rules_select",
+    "skills_select",
+    "owner_skills_select",
+    "owner_skill_bundles_select",
   ]);
   let names: HashSet<&str> = tools
     .iter()
@@ -600,7 +600,7 @@ pub(super) fn validate_broker_tool_list(response: &Value) -> StdResult<(), Strin
     .collect();
   if tools.len() != expected.len() || names != expected {
     return Err(
-      "The read-only vault launcher must expose only bm_search, bm_read, sot_rules_select, sot_skills_select, sot_owner_skills_select, and sot_owner_skill_bundles_select."
+      "The read-only vault launcher must expose only bm_search, bm_read, rules_select, skills_select, owner_skills_select, and owner_skill_bundles_select."
         .into(),
     );
   }
@@ -1189,7 +1189,7 @@ for line in sys.stdin:
   #[test]
   fn connection_check_rejects_an_unapproved_tool() {
     let tools = json!({"result":{"tools":[
-      {"name":"bm_search"},{"name":"bm_read"},{"name":"sot_rules_select"},{"name":"bm_write"}
+      {"name":"bm_search"},{"name":"bm_read"},{"name":"rules_select"},{"name":"bm_write"}
     ]}});
     assert!(validate_broker_tool_list(&tools).is_err());
   }
@@ -1197,8 +1197,8 @@ for line in sys.stdin:
   #[test]
   fn connection_check_accepts_owner_skill_and_bundle_tools() {
     let tools = json!({"result":{"tools":[
-      {"name":"bm_search"},{"name":"bm_read"},{"name":"sot_rules_select"},{"name":"sot_skills_select"},
-      {"name":"sot_owner_skills_select"},{"name":"sot_owner_skill_bundles_select"}
+      {"name":"bm_search"},{"name":"bm_read"},{"name":"rules_select"},{"name":"skills_select"},
+      {"name":"owner_skills_select"},{"name":"owner_skill_bundles_select"}
     ]}});
     assert!(validate_broker_tool_list(&tools).is_ok());
   }

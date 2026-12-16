@@ -1,6 +1,6 @@
 use {
   crate::__internal::prelude::*,
-  sot_web_shared::content::{
+  web_shared::content::{
     ConnectClient,
     ConnectClientPhase,
     LocalServicePhase,
@@ -144,7 +144,7 @@ async fn setup_action(
     Some("existing") => {
       if form.get("adopt-confirm").map(String::as_str) != Some("yes") {
         return render_setup(Some(
-          "Preview this repository first, then confirm that existing files will move into a sot-backup folder before this folder becomes your vault."
+          "Preview this repository first, then confirm that existing files will move into a backup folder before this folder becomes your vault."
             .into(),
         ))
         .await;
@@ -283,7 +283,7 @@ fn setup_layout<'a>(message: Option<&'a str>, cx: &'a Cx) -> impl View + 'a {
                     <label for="vault-repository">"Repository name"</label>
                     <input id="vault-repository" name="repository" autocomplete="off">
                     <p class="vault-connect-state">
-                        "Adoption keeps .git and earlier numbered sot-backup folders in place and moves everything else, including hidden entries and incomplete legacy public, internal, or private folders, into a new sot-backup folder. Same-filesystem moves preserve contents and filesystem metadata. A folder that already has the complete vault layout is refused instead. Nothing is committed or pushed. Choose Preview adoption first to review what will move, then confirm on the preview page."
+                        "Adoption keeps .git and earlier numbered backup folders in place and moves everything else, including hidden entries and incomplete legacy public, internal, or private folders, into a new backup folder. Same-filesystem moves preserve contents and filesystem metadata. A folder that already has the complete vault layout is refused instead. Nothing is committed or pushed. Choose Preview adoption first to review what will move, then confirm on the preview page."
                     </p>
                     <p class="vault-connect-state">
                         "New GitHub and GitLab repositories are private. Remote creation uses GITHUB_TOKEN or GITLAB_TOKEN from the server environment and does not push your local vault content."
@@ -429,7 +429,7 @@ async fn adopt_action(
   }
   if form.get("adopt-confirm").map(String::as_str) != Some("yes") {
     return render_adopt(Some(
-      "Preview this repository first, then confirm that existing files will move into a sot-backup folder before this folder becomes your vault."
+      "Preview this repository first, then confirm that existing files will move into a backup folder before this folder becomes your vault."
         .into(),
     ))
     .await;
@@ -472,7 +472,7 @@ fn adopt_layout<'a>(message: Option<&'a str>, cx: &'a Cx) -> impl View + 'a {
             <main class="vault-main vault-entry">
                 <h1>"Adopt an existing repository"</h1>
                 <p class="vault-description">
-                    "Enter the folder of an existing local Git repository. Preview shows what adoption will move into a sot-backup folder inside that repository; confirming switches the selected vault to it and adds public starter rules and skills. Nothing is committed or pushed. A name already used for a different folder cannot be repointed."
+                    "Enter the folder of an existing local Git repository. Preview shows what adoption will move into a backup folder inside that repository; confirming switches the selected vault to it and adds public starter rules and skills. Nothing is committed or pushed. A name already used for a different folder cannot be repointed."
                 </p>
                 if let Some(message) = message {
                     <section class="vault-error" role="alert"><p>(message)</p></section>
@@ -1775,7 +1775,7 @@ mod tests {
         .push(path.clone());
       Box::pin(async move {
         Ok(VaultAdoptionPreview {
-          backup_path: Some(path.join("sot-backup")),
+          backup_path: Some(path.join("backup")),
           path,
           top_level_entries: vec!["notes.txt".into(), "old".into()],
           files: 3,
@@ -2064,7 +2064,7 @@ mod tests {
     assert!(
       body_text(response)
         .await
-        .contains("Preview this repository first, then confirm that existing files will move into a sot-backup folder")
+        .contains("Preview this repository first, then confirm that existing files will move into a backup folder")
     );
     assert!(mock.setup_requests.lock().expect("setup request lock").is_empty());
   }
@@ -2083,7 +2083,7 @@ mod tests {
     assert_eq!(response.status(), StatusCode::OK);
     let body = body_text(response).await;
     assert!(body.contains("/tmp/notes"), "{body}");
-    assert!(body.contains("/tmp/notes/sot-backup"), "{body}");
+    assert!(body.contains("/tmp/notes/backup"), "{body}");
     assert!(body.contains("notes.txt, old"), "{body}");
     assert!(body.contains("Confirm adoption"), "{body}");
     assert_eq!(
@@ -2145,7 +2145,7 @@ mod tests {
 
     assert_eq!(preview_response.status(), StatusCode::OK);
     let body = body_text(preview_response).await;
-    assert!(body.contains("/tmp/notes/sot-backup"), "{body}");
+    assert!(body.contains("/tmp/notes/backup"), "{body}");
     assert!(body.contains("Confirm adoption"), "{body}");
     assert!(mock.setup_requests.lock().expect("setup request lock").is_empty());
 

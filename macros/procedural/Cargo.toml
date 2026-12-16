@@ -1,5 +1,5 @@
 [package]
-  name = "sot-macros-proc"
+  name = "macros-proc"
   version.workspace = true
   edition.workspace = true
   license.workspace = true

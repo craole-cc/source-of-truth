@@ -1,11 +1,11 @@
 [package]
-  name = "sot-configuration"
+  name = "configuration"
   version.workspace = true
   edition.workspace = true
   description.workspace = true
   repository.workspace = true
   license.workspace = true
-  build = "build.rs"
+  build = "build/main.rs"
 
 [[bin]]
   name = "toolchain"
@@ -13,8 +13,8 @@
 
 [dependencies]
   dirs.workspace = true
+  macros.workspace = true
   miette.workspace = true
-  sot-macros.workspace = true
   thiserror.workspace = true
   toml.workspace = true
 

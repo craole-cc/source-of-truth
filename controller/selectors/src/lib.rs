@@ -1,7 +1,7 @@
 //! Bounded selectors for rules and skills in a vault.
 #![deny(missing_docs)]
 
-sot_macros::export_tree! {
+macros::export_tree! {
   root = "src/lib.rs",
   prefix = "selector",
   merge = true,
@@ -18,13 +18,13 @@ pub mod rules;
 #[allow(missing_docs)]
 pub mod skills;
 
-sot_macros::export_module!(manual => pub use crate::error::{Error, Report, Result};);
+macros::export_module!(manual => pub use crate::error::{Error, Report, Result};);
 
 /// Names used to implement the selector crate.
 pub mod __internal {
   /// Shared imports and generated contextual exports for implementation modules.
   pub mod prelude {
-    sot_macros::export_module!(crate, internal);
+    macros::export_module!(crate, internal);
     pub(crate) use {
       crate::{
         error::{
@@ -46,7 +46,7 @@ pub mod __internal {
         Value,
         json,
       },
-      sot_macros::export_module,
+      macros::export_module,
       std::{
         collections::{
           BTreeMap,
@@ -75,7 +75,7 @@ pub mod __internal {
 
 /// Public, context-qualified aliases for the selector API.
 pub mod prelude {
-  crate::__sot_export_module!(crate, public);
+  crate::__export_module!(crate, public);
   pub use crate::{
     Error as SelectorError,
     Report as SelectorReport,
@@ -113,7 +113,7 @@ mod tests {
     fn new() -> Self {
       static NEXT: AtomicUsize = AtomicUsize::new(0);
       let path = std::env::temp_dir().join(format!(
-        "sot-selectors-{}-{}",
+        "selectors-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed),
       ));

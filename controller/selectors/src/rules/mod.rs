@@ -9,7 +9,7 @@ mod files;
 /// Rule selection operations and their caller-facing types.
 pub mod select;
 
-sot_macros::export_module!(manual => pub use self::{
+macros::export_module!(manual => pub use self::{
   fields::Scope,
   select::{
     Context,

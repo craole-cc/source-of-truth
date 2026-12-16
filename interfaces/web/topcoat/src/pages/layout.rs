@@ -60,10 +60,10 @@ pub(crate) fn site_header(cx: &Cx, notes_available: bool, private_session: bool)
                       <source
                           data-theme-logo="dark"
                           media="(prefers-color-scheme: dark)"
-                          srcset="/images/sot-lockup-horizontal-on-dark.svg"
+                          srcset="/images/lockup-horizontal-on-dark.svg"
                       >
                       <img
-                          src="/images/sot-lockup-horizontal-on-light.svg"
+                          src="/images/lockup-horizontal-on-light.svg"
                           alt=(home_content::BRAND)
                       >
                   </picture>
@@ -71,10 +71,10 @@ pub(crate) fn site_header(cx: &Cx, notes_available: bool, private_session: bool)
                       <source
                           data-theme-logo="dark"
                           media="(prefers-color-scheme: dark)"
-                          srcset="/images/sot-wordmark-on-dark.svg"
+                          srcset="/images/wordmark-on-dark.svg"
                       >
                       <img
-                          src="/images/sot-wordmark-on-light.svg"
+                          src="/images/wordmark-on-light.svg"
                           alt=(home_content::BRAND)
                       >
                   </picture>
@@ -291,10 +291,10 @@ pub(crate) fn site_footer(cx: &Cx, notes_available: bool, private_session: bool)
                               <source
                                   data-theme-logo="dark"
                                   media="(prefers-color-scheme: dark)"
-                                  srcset="/images/sot-lockup-stacked-on-dark.svg"
+                                  srcset="/images/lockup-stacked-on-dark.svg"
                               >
                               <img
-                                  src="/images/sot-lockup-stacked-on-light.svg"
+                                  src="/images/lockup-stacked-on-light.svg"
                                   alt=(home_content::BRAND)
                               >
                           </picture>
