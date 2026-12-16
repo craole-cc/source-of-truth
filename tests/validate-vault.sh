@@ -1,5 +1,5 @@
 #!/bin/sh
-#DOC Verify template directories are skipped only inside the public vault and placement rule.
+#DOC Verify template skipping, frontmatter contracts, and the flat-vault visibility rule.
 set -eu
 unset APP_VAULT_ROOT APP_CONFIG
 
@@ -175,16 +175,23 @@ fi
 rg -F 'public/memory/_templates/entry.md' "${case1}/nested-result"
 printf '%s\n' 'validator template exemption: passed'
 
-# Hidden Markdown in public directories must still satisfy visibility checks.
+# Hidden Markdown in public directories is validated like any other entry:
+# an unknown visibility value fails even in a dotfile, and a hidden entry in
+# a flat-vault location validates normally.
 hidden_case="${root}/hidden"
-write_entry "${hidden_case}/notes/public/memory/.private.md" "private" "fact"
-write_entry "${hidden_case}/notes/public/memory/.meta/entry.md" "internal" "fact"
-if PRJ_ROOT="${hidden_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${hidden_case}/result"; then
-  printf '%s\n' 'Expected visibility violations in hidden public paths' >&2
+write_entry "${hidden_case}/notes/public/memory/.private.md" "banana" "fact"
+if PRJ_ROOT="${hidden_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${hidden_case}/result" 2>&1; then
+  printf '%s\n' 'Expected an unknown visibility value in a hidden path to fail' >&2
   exit 1
 fi
-rg -F 'public/memory/.private.md: visibility:' "${hidden_case}/result"
-rg -F 'public/memory/.meta/entry.md: visibility:' "${hidden_case}/result"
+rg -F 'public/memory/.private.md: visibility: must be private, internal, or public' "${hidden_case}/result"
+rm "${hidden_case}/notes/public/memory/.private.md"
+write_entry "${hidden_case}/notes/public/memory/.meta/entry.md" "internal" "fact"
+if ! PRJ_ROOT="${hidden_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${hidden_case}/result" 2>&1; then
+  cat "${hidden_case}/result" >&2
+  printf '%s\n' 'Expected a hidden flat-vault entry to validate' >&2
+  exit 1
+fi
 printf '%s\n' 'hidden public entries: passed'
 
 # Public interfaces must not resolve symlinks into another visibility level.
@@ -229,45 +236,43 @@ PRJ_ROOT="${case2}" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
 printf '%s\n' 'legacy IDs and non-skill list fields: passed'
 printf '%s\n' 'matching directory: passed'
 
-# 3. public entry in internal/ fails
+# 3. public entry in internal/ is accepted: folders are organization (§2.1)
 case3="${root}/case3"
 mkdir -p "${case3}/notes/internal/memory/facts"
 write_entry "${case3}/notes/internal/memory/facts/public-in-internal.md" "public" "fact"
-if PRJ_ROOT="${case3}" "$(dirname "$0")/../build/validate-vault.sh" >"${case3}/result" 2>&1; then
-  printf '%s\n' 'Expected violation for public entry in internal/' >&2
+if ! PRJ_ROOT="${case3}" "$(dirname "$0")/../build/validate-vault.sh" >"${case3}/result" 2>&1; then
+  cat "${case3}/result" >&2
+  printf '%s\n' 'Expected a public entry in internal/ to validate' >&2
   exit 1
 fi
-rg -F 'public-in-internal.md' "${case3}/result"
-rg -F 'file is in internal/ but visibility is public' "${case3}/result"
-printf '%s\n' 'public entry in internal: passed'
+printf '%s\n' 'public entry in internal: accepted (flat vault): passed'
 
-# 4. internal entry in public/ fails
+# 4. internal entry in public/ is accepted by the validator; projections
+#    (M2) select by flag, so the flag — not the folder — decides exposure.
 case4="${root}/case4"
 mkdir -p "${case4}/notes/public/memory/facts"
 write_entry "${case4}/notes/public/memory/facts/internal-in-public.md" "internal" "fact"
-if PRJ_ROOT="${case4}" "$(dirname "$0")/../build/validate-vault.sh" >"${case4}/result" 2>&1; then
-  printf '%s\n' 'Expected violation for internal entry in public/' >&2
+if ! PRJ_ROOT="${case4}" "$(dirname "$0")/../build/validate-vault.sh" >"${case4}/result" 2>&1; then
+  cat "${case4}/result" >&2
+  printf '%s\n' 'Expected an internal entry in public/ to validate' >&2
   exit 1
 fi
-rg -F 'internal-in-public.md' "${case4}/result"
-rg -F 'file is in public/ but visibility is internal' "${case4}/result"
-printf '%s\n' 'internal entry in public: passed'
+printf '%s\n' 'internal entry in public: accepted (flat vault): passed'
 
-# 5. private entry in internal/ fails
+# 5. private entry in internal/ is accepted: folders are organization (§2.1)
 case5="${root}/case5"
 mkdir -p "${case5}/notes/internal/memory/facts"
 write_entry "${case5}/notes/internal/memory/facts/private-in-internal.md" "private" "fact"
-if PRJ_ROOT="${case5}" "$(dirname "$0")/../build/validate-vault.sh" >"${case5}/result" 2>&1; then
-  printf '%s\n' 'Expected violation for private entry in internal/' >&2
+if ! PRJ_ROOT="${case5}" "$(dirname "$0")/../build/validate-vault.sh" >"${case5}/result" 2>&1; then
+  cat "${case5}/result" >&2
+  printf '%s\n' 'Expected a private entry in internal/ to validate' >&2
   exit 1
 fi
-rg -F 'private-in-internal.md' "${case5}/result"
-rg -F 'file is in internal/ but visibility is private' "${case5}/result"
-printf '%s\n' 'private entry in internal: passed'
+printf '%s\n' 'private entry in internal: accepted (flat vault): passed'
 
-# 6. stray .md file at notes/ root fails
+# 6. an entry directly under notes/ is a valid flat-vault location
 case6="${root}/case6"
-mkdir -p "${case6}/content"
+mkdir -p "${case6}/notes"
 cat >"${case6}/notes/stray.md" <<EOF
 ---
 id: fact-stray
@@ -282,22 +287,48 @@ lifecycle: active
 tags: [test]
 ---
 EOF
-if PRJ_ROOT="${case6}" "$(dirname "$0")/../build/validate-vault.sh" >"${case6}/result" 2>&1; then
-  printf '%s\n' 'Expected violation for stray file at notes/ root' >&2
+if ! PRJ_ROOT="${case6}" "$(dirname "$0")/../build/validate-vault.sh" >"${case6}/result" 2>&1; then
+  cat "${case6}/result" >&2
+  printf '%s\n' 'Expected an entry at notes/ root to validate' >&2
   exit 1
 fi
-rg -F 'stray.md' "${case6}/result"
-rg -F 'file is not under public/, internal/, or private/' "${case6}/result"
-printf '%s\n' 'stray file at content root: passed'
+printf '%s\n' 'entry at notes/ root: accepted (flat vault): passed'
 
-unknown_visibility="${root}/unknown-visibility-skill-path"
-write_skill "${unknown_visibility}/notes/other/skills/example/sidecar.md" public skill-unknown-visibility
-if PRJ_ROOT="${unknown_visibility}" "$(dirname "$0")/../build/validate-vault.sh" >"${unknown_visibility}/result"; then
-  printf '%s\n' 'Expected an unknown visibility skill path to fail validation' >&2
+# Unknown visibility values fail closed: validation error, even in a
+# flat-vault location that placement no longer judges.
+unknown_visibility="${root}/unknown-visibility-value"
+mkdir -p "${unknown_visibility}/notes/projects/example"
+write_entry "${unknown_visibility}/notes/projects/example/banana.md" "banana" "fact"
+if PRJ_ROOT="${unknown_visibility}" "$(dirname "$0")/../build/validate-vault.sh" >"${unknown_visibility}/result" 2>&1; then
+  printf '%s\n' 'Expected an unknown visibility value to fail validation' >&2
   exit 1
 fi
-rg -F 'notes/other/skills/example/sidecar.md' "${unknown_visibility}/result" >/dev/null
-printf '%s\n' 'unknown visibility skills path remains in generic validation: passed'
+rg -F 'banana.md' "${unknown_visibility}/result" >/dev/null
+rg -F 'visibility: must be private, internal, or public' "${unknown_visibility}/result" >/dev/null
+printf '%s\n' 'unknown visibility value: rejected: passed'
+
+# An entry with no visibility field is valid and defaults to private.
+absent_visibility="${root}/absent-visibility"
+mkdir -p "${absent_visibility}/notes/projects/example"
+cat >"${absent_visibility}/notes/projects/example/default-private.md" <<EOF
+---
+id: fact-default-private
+type: fact
+title: Default Private
+created: 2026-11-28
+modified: 2026-11-28
+author: manual
+source_tool: manual
+lifecycle: active
+tags: [test]
+---
+EOF
+if ! PRJ_ROOT="${absent_visibility}" "$(dirname "$0")/../build/validate-vault.sh" >"${absent_visibility}/result" 2>&1; then
+  cat "${absent_visibility}/result" >&2
+  printf '%s\n' 'Expected an entry without a visibility field to validate' >&2
+  exit 1
+fi
+printf '%s\n' 'absent visibility defaults to private: passed'
 
 dangling_skills="${root}/dangling-private-skills"
 mkdir -p "${dangling_skills}/notes/private"
@@ -309,15 +340,16 @@ fi
 rg -F 'private/skills: skills path must be a real directory' "${dangling_skills}/result" >/dev/null
 printf '%s\n' 'dangling private skills symlink rejection: passed'
 
-# 7. entry directly under visibility is rejected
+# 7. entry directly under a visibility dir is accepted (no type-area rule)
 case7="${root}/case7"
 mkdir -p "${case7}/notes/internal"
 write_entry "${case7}/notes/internal/no-type-dir.md" "internal" "fact"
-if PRJ_ROOT="${case7}" "$(dirname "$0")/../build/validate-vault.sh" >"${case7}/result"; then
-  printf '%s\n' 'Expected a placement violation' >&2
+if ! PRJ_ROOT="${case7}" "$(dirname "$0")/../build/validate-vault.sh" >"${case7}/result" 2>&1; then
+  cat "${case7}/result" >&2
+  printf '%s\n' 'Expected an entry directly under internal/ to validate' >&2
   exit 1
 fi
-rg -F 'placement: entry must be under internal/memory/' "${case7}/result"
+printf '%s\n' 'entry directly under visibility dir: accepted: passed'
 
 # 8. an explicitly selected external vault is validated instead of the sample vault
 case8="${root}/case8"
@@ -397,13 +429,17 @@ if PRJ_ROOT="${case9}" "$(dirname "$0")/../build/validate-vault.sh" >"${case9}/r
   exit 1
 fi
 rg -F 'summary: rule requires a non-empty single-line summary' "${case9}/result"
+# Restore the valid rule, then relocate it: the flat vault accepts a rule
+# anywhere, and the file itself must still satisfy rule field validation.
+cp "${case9}/valid-rule" "${case9}/notes/public/rules/rust/example.md"
 mkdir -p "${case9}/notes/public/memory"
 mv "${case9}/notes/public/rules/rust/example.md" "${case9}/notes/public/memory/example.md"
-if PRJ_ROOT="${case9}" "$(dirname "$0")/../build/validate-vault.sh" >"${case9}/result"; then
-  printf '%s\n' 'Expected a rule placement violation' >&2
+if ! PRJ_ROOT="${case9}" "$(dirname "$0")/../build/validate-vault.sh" >"${case9}/result" 2>&1; then
+  cat "${case9}/result" >&2
+  printf '%s\n' 'Expected a rule outside rules/ to validate (flat vault)' >&2
   exit 1
 fi
-rg -F 'placement: entry must be under public/rules/' "${case9}/result"
+printf '%s\n' 'rule outside rules/ directory: accepted: passed'
 
 case10="${root}/case10"
 write_entry "${case10}/notes/internal/memory/secret.md" "internal" "fact"
@@ -605,15 +641,18 @@ rg -F 'description: skill requires a non-empty single-line description' "${skill
 rg -F 'tools: skill requires a string list' "${skill_case}/result"
 rg -F 'status: must be draft, active, or deprecated' "${skill_case}/result"
 
-mkdir -p "${skill_case}/notes/private/memory"
-mv "${skill_case}/notes/private/skills/private-companion.md" "${skill_case}/notes/private/memory/private-companion.md"
-if PRJ_ROOT="${skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${skill_case}/result"; then
-  printf '%s\n' 'Expected a skill entry under memory/ to fail placement' >&2
+# A skill entry outside skills/ validates in a clean flat-vault fixture
+# (the skill_case vault above is intentionally dirty from earlier sub-tests).
+flat_skill="${root}/flat-skill"
+write_skill "${flat_skill}/notes/private/memory/flat-skill.md" private skill-flat-skill
+if ! PRJ_ROOT="${flat_skill}" "$(dirname "$0")/../build/validate-vault.sh" >"${flat_skill}/result" 2>&1; then
+  cat "${flat_skill}/result" >&2
+  printf '%s\n' 'Expected a skill entry outside skills/ to validate (flat vault)' >&2
   exit 1
 fi
-rg -F 'placement: entry must be under private/skills/' "${skill_case}/result"
+printf '%s\n' 'skill outside skills/ directory: accepted: passed'
 
-printf '%s\n' 'all placement tests passed'
+printf '%s\n' 'all flat-vault visibility tests passed'
 
 bundle_case="${root}/skill-bundles"
 mkdir -p "${bundle_case}/notes/public/skills"

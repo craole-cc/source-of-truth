@@ -22,11 +22,12 @@ if [ "$#" -gt 0 ]; then
     ;;
   esac
 fi
+# The toolchain shim always runs from this checkout, never from a fixture root.
+toolchain_root=$(dirname "${SCRIPT_DIR}")
 if [ -n "${explicit_root}" ]; then
   VAULT_ROOT=${explicit_root}
 else
   # Resolve through the same Rust configuration code as the application.
-  toolchain_root=$(dirname "${SCRIPT_DIR}")
   vault_project_root=${PRJ_ROOT}
   if [ -n "${config_file}" ]; then
     VAULT_ROOT=$(PRJ_ROOT="${toolchain_root}" "${SCRIPT_DIR}/toolchain.sh" vault-root "${vault_project_root}" "${config_file}")
@@ -68,7 +69,7 @@ if [ -d "${VAULT_ROOT}/public" ]; then
   [ "${_rc}" -eq 0 ] || exit "${_rc}"
 fi
 
-backup_dirs=${BACKUP_DIRS:-$(PRJ_ROOT="${PRJ_ROOT}" "${SCRIPT_DIR}/toolchain.sh" backup-dirs)}
+backup_dirs=${BACKUP_DIRS:-$(PRJ_ROOT="${toolchain_root}" "${SCRIPT_DIR}/toolchain.sh" backup-dirs)}
 backup_main=$(printf '%s\n' "${backup_dirs}" | sed -n '1p')
 backup_legacy=$(printf '%s\n' "${backup_dirs}" | sed -n '2p')
 find "${VAULT_ROOT}" \
@@ -255,9 +256,8 @@ while IFS= read -r file; do
             required[5] = "modified"
             required[6] = "author"
             required[7] = "source_tool"
-            required[8] = "visibility"
-            required[9] = "lifecycle"
-            required[10] = "tags"
+            required[8] = "lifecycle"
+            required[9] = "tags"
             types["fact"] = types["preference"] = types["decision"] = 1
             types["project"] = types["person"] = types["procedure"] = 1
             types["rule"] = types["skill"] = 1
@@ -390,7 +390,7 @@ while IFS= read -r file; do
             if (tags_block && tag_items > 0) {
                 tags_valid = 1
             }
-            for (i = 1; i <= 10; i++) {
+            for (i = 1; i <= 9; i++) {
                 key = required[i]
                 if (!present[key]) {
                     violation(key, "required field is missing")
@@ -404,7 +404,7 @@ while IFS= read -r file; do
                     violation("id", "skill IDs must use a lowercase hyphen-separated slug")
                 } else {
                     printf "%s\t%s\n", id, path >> ids_file
-                    printf "%s\t%s\t%s\t%s\t%s\n", id, fields["type"], fields["visibility"], fields["companion"], path >> entries_file
+                    printf "%s\t%s\t%s\t%s\t%s\n", id, fields["type"], (fields["visibility"] == "" ? "private" : fields["visibility"]), fields["companion"], path >> entries_file
                 }
             }
             if (present["type"] && !types[fields["type"]]) {
@@ -453,24 +453,6 @@ while IFS= read -r file; do
             }
             if (present["tags"] && !tags_valid) {
                 violation("tags", "must be a bracketed list or non-empty block list")
-            }
-            if (present["visibility"]) {
-                visibility = fields["visibility"]
-                rel = substr(path, length(vault_root) + (vault_root == "/" ? 1 : 2))
-                first = rel
-                sub("/.*", "", first)
-                if (first == "public" || first == "internal" || first == "private") {
-                    if (first != visibility) {
-                        violation("visibility", "file is in " first "/ but visibility is " visibility)
-                    }
-                    rest = substr(rel, length(first) + 2)
-                    area = rest
-                    sub("/.*", "", area)
-                    expected = (fields["type"] == "rule" ? "rules" : (fields["type"] == "skill" ? "skills" : "memory"))
-                    if (area != expected || rest !~ /\//) violation("placement", "entry must be under " first "/" expected "/")
-                } else {
-                    violation("visibility", "file is not under public/, internal/, or private/")
-                }
             }
         }
     ' "${file}" >>"${VIOLATIONS}"
