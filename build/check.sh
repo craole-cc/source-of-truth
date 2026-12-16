@@ -12,4 +12,4 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo run --quiet -p xtask --bin check-rust-api --locked
 nix fmt -- --fail-on-change
 "${PRJ_SCRIPTS}/validate-vault.sh"
-"${PRJ_SCRIPTS}/check-rules-budget.sh"
+cargo run --quiet -p xtask --bin check-rules-budget --locked

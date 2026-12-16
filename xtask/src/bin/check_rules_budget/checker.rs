@@ -10,18 +10,27 @@ const HASH: [u8; 32] = [
 #[derive(Parser)]
 #[command(about = "Bound the source size and o200k_base token count of always-on rules")]
 struct Args {
-  #[arg(long, default_value_os_t = default_library())]
-  library: PathBuf,
+  #[arg(long)]
+  library: Option<PathBuf>,
   #[arg(long, default_value_t = 2048)]
   max_bytes: usize,
   #[arg(long, default_value_t = 512)]
   max_tokens: usize,
 }
-fn default_library() -> PathBuf {
-  Path::new(env!("CARGO_MANIFEST_DIR"))
+/// The selected vault, resolved in-process through `configuration` so the
+/// checker honors `APP_CONFIG`/`APP_VAULT_ROOT` exactly like the app does.
+fn selected_library(explicit: Option<PathBuf>) -> Result<PathBuf> {
+  if let Some(path) = explicit {
+    return Ok(path);
+  }
+  let root = Path::new(env!("CARGO_MANIFEST_DIR"))
     .parent()
-    .expect("xtask parent")
-    .join("notes")
+    .expect("xtask parent");
+  configuration::vault::select_vault_with_config(root, None)
+    .map(|choice| choice.path)
+    .map_err(|source| Error::Invalid {
+      message: Box::leak(format!("{source}").into_boxed_str()),
+    })
 }
 fn io_error(operation: &'static str, path: &Path, source: io::Error) -> Error {
   Error::Io {
@@ -142,9 +151,15 @@ fn files(library: &Path) -> Result<Vec<PathBuf>> {
   files.sort();
   Ok(files)
 }
-fn inspect(args: &Args, encoding: &CoreBPE, stdout: &mut impl Write, stderr: &mut impl Write) -> Result<bool> {
+fn inspect(
+  args: &Args,
+  library: &Path,
+  encoding: &CoreBPE,
+  stdout: &mut impl Write,
+  stderr: &mut impl Write,
+) -> Result<bool> {
   let mut selected = Vec::new();
-  for path in files(&args.library)? {
+  for path in files(library)? {
     let text = fs::read_to_string(&path).map_err(|source| io_error("cannot read UTF-8 rule source", &path, source))?;
     let active = always(&text).map_err(|error| {
       let _ = writeln!(stderr, "{}: {error}", path.display());
@@ -190,9 +205,16 @@ fn inspect(args: &Args, encoding: &CoreBPE, stdout: &mut impl Write, stderr: &mu
   Ok(true)
 }
 pub fn run(stdout: &mut impl Write, stderr: &mut impl Write) -> ExitCode {
-  let args = Args::parse();
-  if args.max_bytes == 0 || args.max_tokens == 0 || !args.library.is_dir() {
-    let _ = writeln!(stderr, "invalid budget or library root: {}", args.library.display());
+  let mut args = Args::parse();
+  let library = match selected_library(args.library.take()) {
+    Ok(path) => path,
+    Err(error) => {
+      let _ = writeln!(stderr, "{error}");
+      return ExitCode::from(2);
+    }
+  };
+  if args.max_bytes == 0 || args.max_tokens == 0 || !library.is_dir() {
+    let _ = writeln!(stderr, "invalid budget or library root: {}", library.display());
     return ExitCode::from(2);
   }
   let encoding = match tokenizer() {
@@ -202,7 +224,7 @@ pub fn run(stdout: &mut impl Write, stderr: &mut impl Write) -> ExitCode {
       return ExitCode::from(1);
     }
   };
-  match inspect(&args, &encoding, stdout, stderr) {
+  match inspect(&args, &library, &encoding, stdout, stderr) {
     Ok(true) => ExitCode::SUCCESS,
     Ok(false) => ExitCode::from(1),
     Err(error) => {
