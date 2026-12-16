@@ -3,7 +3,7 @@ mod common;
 pub mod prelude {
   pub use {
     crate::common::*,
-    sot_cli::prelude::*,
+    cli::prelude::*,
     std::{
       fs,
       os::unix::fs::PermissionsExt,
@@ -40,7 +40,7 @@ fn cli_materializes_synthetic_internal_and_private_bundles() {
     ),
   ] {
     let destination = fixture.output_root.join(name);
-    let output = Command::new(env!("CARGO_BIN_EXE_sot-cli"))
+    let output = Command::new(env!("CARGO_BIN_EXE_cli"))
       .args([
         "--materialize-owner-skill",
         name,

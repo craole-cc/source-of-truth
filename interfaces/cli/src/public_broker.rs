@@ -135,7 +135,7 @@ mod tests {
 
   #[test]
   fn configuration_rejects_symlinks_nonfiles_and_oversized_input() {
-    let root = std::env::temp_dir().join(format!("sot-cli-config-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("cli-config-{}", std::process::id()));
     std::fs::create_dir(&root).expect("create synthetic configuration directory");
     let target = root.join("oversized.json");
     std::fs::write(

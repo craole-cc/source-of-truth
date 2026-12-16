@@ -1,4 +1,4 @@
-use sot_web_topcoat as web;
+use web_topcoat as web;
 
 #[test]
 fn view_hierarchy_preserves_shared_content_and_module_aliases() {

@@ -31,7 +31,7 @@ cp \
 	"${source_root}/Cargo.lock" \
 	"${test_root}/"
 
-CARGO_TARGET_DIR="${test_base}/target" cargo build --quiet --locked --manifest-path "${source_root}/Cargo.toml" -p sot-xtask --bin watch-test-fixture
+CARGO_TARGET_DIR="${test_base}/target" cargo build --quiet --locked --manifest-path "${source_root}/Cargo.toml" -p xtask --bin watch-test-fixture
 
 WATCH_FIXTURE="${test_base}/target/debug/watch-test-fixture"
 export WATCH_FIXTURE

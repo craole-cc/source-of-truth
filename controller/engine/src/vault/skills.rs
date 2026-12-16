@@ -388,7 +388,7 @@ fn fetch_owner_skill_resources(
     &session,
     "tools/call",
     &json!({
-      "name":"sot_owner_skill_bundles_select",
+      "name":"owner_skill_bundles_select",
       "arguments":{"visibility":visibility,"id":format!("skill-{requested_name}")}
     }),
     deadline,
@@ -2593,7 +2593,7 @@ for line in sys.stdin:
         result = {"protocolVersion":"2024-11-05","capabilities":{"tools":{"listChanged":False},"resources":{"listChanged":False}},"serverInfo":{"name":"synthetic-owner-fixture","version":"1"}}
     elif method == "tools/list":
         result = {"tools":[{"name":"bm_search"},{"name":"bm_read"}]}
-    elif method == "tools/call" and params.get("name") == "sot_owner_skill_bundles_select":
+    elif method == "tools/call" and params.get("name") == "owner_skill_bundles_select":
         result = fixture["selection"]
     elif method == "resources/read":
         result = {"contents":[fixture["resources"][params.get("uri")]]} if params.get("uri") in fixture["resources"] else None
@@ -2724,15 +2724,15 @@ with open(pid_path, "w", encoding="utf-8") as output:
 name = "sample-bundle"
 commit = "c" * 40
 sot = {"id":"skill-sample-bundle","type":"skill","title":"Slow fixture","created":"2026-12-03","modified":"2026-12-03","author":"manual","source_tool":"manual","visibility":"public","lifecycle":"active","tags":[],"version":1,"status":"active","tools":[],"agents":[],"secrets":[]}
-sot_text = json.dumps(sot, separators=(",", ":"))
-root = ("---\nname: sample-bundle\ndescription: Slow synthetic fixture.\nmetadata:\n  sot: '" + sot_text + "'\n---\nRead the reference.\n").encode()
+meta_text = json.dumps(sot, separators=(",", ":"))
+root = ("---\nname: sample-bundle\ndescription: Slow synthetic fixture.\nmetadata:\n  sot: '" + meta_text + "'\n---\nRead the reference.\n").encode()
 root_uri = f"skill://{commit}/{name}/SKILL.md"
 resource_bytes = {root_uri:root}
 for index in range(20):
     uri = f"skill://{commit}/{name}/references/guide-{index}.md"
     resource_bytes[uri] = f"Synthetic reference {index}.\n".encode()
 manifest_resources = [{"uri":uri,"digest":"sha256:"+hashlib.sha256(data).hexdigest(),"size":len(data)} for uri, data in resource_bytes.items()]
-entry = {"uri":root_uri,"frontmatter":{"name":name,"description":"Slow synthetic fixture.","metadata":{"sot":sot_text}},"resources":manifest_resources}
+entry = {"uri":root_uri,"frontmatter":{"name":name,"description":"Slow synthetic fixture.","metadata":{"sot":meta_text}},"resources":manifest_resources}
 for line in sys.stdin:
     try:
         request = json.loads(line)

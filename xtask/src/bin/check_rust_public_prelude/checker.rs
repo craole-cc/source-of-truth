@@ -525,7 +525,7 @@ mod tests {
     assert!(violations(&d).iter().any(|s| s.contains("does not start its imports")));
     fs::write(
       &file,
-      "#[sot_macros::prelude]\npub mod ports {\nuse std::fmt::Debug;\nuse crate::__internal::prelude::*;\n}\n",
+      "#[macros::prelude]\npub mod ports {\nuse std::fmt::Debug;\nuse crate::__internal::prelude::*;\n}\n",
     )
     .unwrap();
     d["index"]["5"]["span"]["begin"] = json!([4, 1]);

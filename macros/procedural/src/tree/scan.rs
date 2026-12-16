@@ -228,7 +228,7 @@ fn is_install_hook(path: &syn::Path) -> bool {
         .all(|(segment, name)| segment.ident == *name)
   };
   matches(&["export_module"])
-    || matches(&["sot_macros", "export_module"])
+    || matches(&["macros", "export_module"])
     || matches(&["crate", "__internal", "prelude", "export_module"])
 }
 

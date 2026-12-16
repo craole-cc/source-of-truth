@@ -16,8 +16,8 @@ export SOT_TEST_SOURCE_ROOT="${source_root}"
 git -C "${test_root}" init -q
 git -C "${test_root}" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 mkdir -p "${test_base}/runtime"
-cargo build --locked -p sot-cli >/dev/null
-app="${CARGO_TARGET_DIR:-${source_root}/target}/debug/sot-cli"
+cargo build --locked -p cli >/dev/null
+app="${CARGO_TARGET_DIR:-${source_root}/target}/debug/cli"
 cat >"${test_base}/bin/notes-python" <<'SH'
 #!/bin/sh
 printf '%s\n' "${NOTES_DIR}" >>"${SOT_TEST_NOTES_MARKER}"

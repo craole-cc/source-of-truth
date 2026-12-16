@@ -8,7 +8,7 @@ set -eu
 cd "${PRJ_ROOT}"
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo run --quiet -p sot-xtask --bin check-rust-api --locked
+cargo run --quiet -p xtask --bin check-rust-api --locked
 nix fmt -- --fail-on-change
 "${PRJ_SCRIPTS}/validate-vault.sh"
 "${PRJ_SCRIPTS}/check-rules-budget.sh"

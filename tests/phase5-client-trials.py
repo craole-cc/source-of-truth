@@ -106,7 +106,7 @@ def inspect_messages(messages: list[tuple[str, dict]], commit: str, kind: str = 
     selected_at = None
     retrieved_at = None
     path = f"public/{kind}s/synthetic.md"
-    selector = "sot_skills_select" if kind == "skill" else "sot_rules_select"
+    selector = "skills_select" if kind == "skill" else "rules_select"
     selection_args = {"id": "skill-synthetic"} if kind == "skill" else {"project": "source-of-truth", "language": "rust"}
     for index, (direction, response) in enumerate(messages):
         if direction != "response" or response.get("id") not in requests or "error" in response:
@@ -215,14 +215,14 @@ def trial(root: Path, client: str, launcher: str, commit: str) -> dict[str, obje
         "OPENAI_API_KEY": "local-ollama-placeholder",
     }
     prompt = (
-        "Use only the Source of Truth MCP tools. Call sot_skills_select with id skill-synthetic. "
+        "Use only the Source of Truth MCP tools. Call skills_select with id skill-synthetic. "
         "Then call bm_read with the identifier path and snapshot_commit returned by that selection, "
         "using exact_source true and expected_snapshot_commit. Report the synthetic skill body. "
         "Do not discover or read local files."
     )
     kind = os.environ.get("SOT_PHASE5_TRIAL_KIND", "skill")
     if kind == "rule":
-        prompt = ("Use only the Source of Truth MCP tools. Call sot_rules_select with project source-of-truth "
+        prompt = ("Use only the Source of Truth MCP tools. Call rules_select with project source-of-truth "
                   "and language rust. Then call bm_read using the selected rule path, exact_source true and "
                   "expected_snapshot_commit from the selection. Report the synthetic rule body. "
                   "Do not discover or read local files.")

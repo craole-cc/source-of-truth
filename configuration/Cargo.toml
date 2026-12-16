@@ -1,5 +1,5 @@
 [package]
-  name = "sot-configuration"
+  name = "configuration"
   version.workspace = true
   edition.workspace = true
   description.workspace = true
@@ -14,7 +14,7 @@
 [dependencies]
   dirs.workspace = true
   miette.workspace = true
-  sot-macros.workspace = true
+  macros.workspace = true
   thiserror.workspace = true
   toml.workspace = true
 

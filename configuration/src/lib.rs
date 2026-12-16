@@ -87,7 +87,7 @@ pub mod __internal {
         Result as MietteResult,
         SourceSpan,
       },
-      sot_macros::prelude::*,
+      macros::prelude::*,
       std::{
         env::{
           args,

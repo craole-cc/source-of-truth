@@ -509,7 +509,7 @@ impl BrokerAccess {
           .unwrap_or_default();
         let arguments = request.pointer("/params/arguments");
         match name {
-          "sot_skills_select" => Ok(()),
+          "skills_select" => Ok(()),
           "bm_read"
             if arguments.and_then(|arguments| arguments.get("exact_source")) == Some(&Value::Bool(true))
               && arguments
@@ -549,7 +549,7 @@ impl BrokerAccess {
           if self.policy == BrokerPolicy::PublicOnly {
             name == Some("bm_read")
           } else {
-            matches!(name, Some("bm_read" | "sot_skills_select"))
+            matches!(name, Some("bm_read" | "skills_select"))
           }
         });
     }
@@ -688,7 +688,7 @@ fn public_only_route_denial(method: &str, request: &Value) -> Option<&'static st
     "tools/call"
       if matches!(
         request.pointer("/params/name").and_then(Value::as_str),
-        Some("sot_owner_skills_select" | "sot_owner_skill_bundles_select")
+        Some("owner_skills_select" | "owner_skill_bundles_select")
       ) =>
     {
       Some("owner skill access is available only through the owner vault connection")
@@ -717,10 +717,10 @@ fn owner_tool_list() -> Value {
   json!([
     {"name":"bm_search","description":"Search the read-only Source of Truth vault.","inputSchema":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
     {"name":"bm_read","description":"Read an entry from the read-only Source of Truth vault. Set exact_source=true to return original Markdown bytes from the active archive snapshot, with its commit and SHA-256.","inputSchema":{"type":"object","properties":{"identifier":{"type":"string"},"exact_source":{"type":"boolean","description":"Return exact UTF-8 source from the active archived snapshot for supported rule and selected skill paths."},"expected_snapshot_commit":{"type":"string","description":"Reject the read if the active snapshot differs from the commit returned by a selection tool."}},"required":["identifier"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
-    {"name":"sot_rules_select","description":"Select scoped rule summaries from the active read-only vault snapshot. Full rule text is read separately with bm_read exact_source=true and expected_snapshot_commit.","inputSchema":{"type":"object","properties":{"project":{"type":"string","description":"Explicit stable project slug from trusted task/workspace context; never inferred from paths."},"language":{"type":"string"},"path":{"type":"string","description":"Project-relative POSIX source path."},"task":{"type":"string"}},"required":["project"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
-    {"name":"sot_skills_select","description":"List active public standalone skill summaries, optionally matching an exact skill ID and version, from the active read-only vault snapshot. Read a returned path with bm_read exact_source=true and expected_snapshot_commit.","inputSchema":{"type":"object","properties":{"id":{"type":"string","maxLength":256,"pattern":"^skill-[a-z0-9]+(-[a-z0-9]+)*$"},"version":{"type":"string","maxLength":256,"pattern":"^[1-9][0-9]*$","description":"Exact skill version to select (requires id)"},"area":{"type":"string","enum":["skills","rules","memory"],"description":"Vault area subdirectory to select from (skills, rules, or memory)"}},"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
-    {"name":"sot_owner_skills_select","description":"List active internal or private standalone skill summaries from the owner vault snapshot. Choose one visibility level and read a returned path with bm_read exact_source=true and expected_snapshot_commit.","inputSchema":{"type":"object","properties":{"visibility":{"type":"string","enum":["internal","private"]},"id":{"type":"string","maxLength":256,"pattern":"^skill-[a-z0-9]+(-[a-z0-9]+)*$"},"version":{"type":"string","maxLength":256,"pattern":"^[1-9][0-9]*$","description":"Exact skill version to select (requires id)"},"area":{"type":"string","enum":["skills","rules","memory"],"description":"Vault area subdirectory to select from (skills, rules, or memory)"}},"required":["visibility"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
-    {"name":"sot_owner_skill_bundles_select","description":"Select active internal or private skill bundle manifests from the owner vault snapshot. Choose one visibility level; read listed resources only through resources/read with the returned owner-skill URI.","inputSchema":{"type":"object","properties":{"visibility":{"type":"string","enum":["internal","private"]},"id":{"type":"string","maxLength":256,"pattern":"^skill-[a-z0-9]+(-[a-z0-9]+)*$"}},"required":["visibility"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}}
+    {"name":"rules_select","description":"Select scoped rule summaries from the active read-only vault snapshot. Full rule text is read separately with bm_read exact_source=true and expected_snapshot_commit.","inputSchema":{"type":"object","properties":{"project":{"type":"string","description":"Explicit stable project slug from trusted task/workspace context; never inferred from paths."},"language":{"type":"string"},"path":{"type":"string","description":"Project-relative POSIX source path."},"task":{"type":"string"}},"required":["project"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
+    {"name":"skills_select","description":"List active public standalone skill summaries, optionally matching an exact skill ID and version, from the active read-only vault snapshot. Read a returned path with bm_read exact_source=true and expected_snapshot_commit.","inputSchema":{"type":"object","properties":{"id":{"type":"string","maxLength":256,"pattern":"^skill-[a-z0-9]+(-[a-z0-9]+)*$"},"version":{"type":"string","maxLength":256,"pattern":"^[1-9][0-9]*$","description":"Exact skill version to select (requires id)"},"area":{"type":"string","enum":["skills","rules","memory"],"description":"Vault area subdirectory to select from (skills, rules, or memory)"}},"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
+    {"name":"owner_skills_select","description":"List active internal or private standalone skill summaries from the owner vault snapshot. Choose one visibility level and read a returned path with bm_read exact_source=true and expected_snapshot_commit.","inputSchema":{"type":"object","properties":{"visibility":{"type":"string","enum":["internal","private"]},"id":{"type":"string","maxLength":256,"pattern":"^skill-[a-z0-9]+(-[a-z0-9]+)*$"},"version":{"type":"string","maxLength":256,"pattern":"^[1-9][0-9]*$","description":"Exact skill version to select (requires id)"},"area":{"type":"string","enum":["skills","rules","memory"],"description":"Vault area subdirectory to select from (skills, rules, or memory)"}},"required":["visibility"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
+    {"name":"owner_skill_bundles_select","description":"Select active internal or private skill bundle manifests from the owner vault snapshot. Choose one visibility level; read listed resources only through resources/read with the returned owner-skill URI.","inputSchema":{"type":"object","properties":{"visibility":{"type":"string","enum":["internal","private"]},"id":{"type":"string","maxLength":256,"pattern":"^skill-[a-z0-9]+(-[a-z0-9]+)*$"}},"required":["visibility"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}}
   ])
 }
 
@@ -2010,7 +2010,7 @@ async fn dispatch_with_snapshot_context(
         Err(_) => json!({"jsonrpc":"2.0","id":id,"error":{"code":-32001,"message":"public skill resources could not be verified"}}),
       });
     }
-    if method == "tools/call" && tool_name == Some("sot_rules_select") {
+    if method == "tools/call" && tool_name == Some("rules_select") {
       let catalog = generation.session.try_lock().ok().and_then(|slot| {
         (slot.validate(&bound_snapshot.commit, generation.epoch).is_ok()
           && matches!(slot.client.as_ref(), Some(PublicSessionProcess::Ready(client)) if client.is_usable()))
@@ -2057,7 +2057,7 @@ async fn dispatch_with_snapshot_context(
         |result| bounded_rule_selection_response(&id, &result),
       ));
     }
-    let is_selection = method == "tools/call" && tool_name == Some("sot_skills_select");
+    let is_selection = method == "tools/call" && tool_name == Some("skills_select");
     let exact_skill_path = (method == "tools/call" && tool_name == Some("bm_read"))
       .then(|| request.pointer("/params/arguments"))
       .flatten()
@@ -2249,7 +2249,7 @@ async fn dispatch_with_authorized_scope(
             .and_then(|tools| {
               tools
                 .iter()
-                .find(|tool| tool.get("name").and_then(Value::as_str) == Some("sot_rules_select"))
+                .find(|tool| tool.get("name").and_then(Value::as_str) == Some("rules_select"))
             })
             .cloned()
         {
@@ -2267,7 +2267,7 @@ async fn dispatch_with_authorized_scope(
             .and_then(|tools| {
               tools
                 .iter()
-                .find(|tool| tool.get("name").and_then(Value::as_str) == Some("sot_skills_select"))
+                .find(|tool| tool.get("name").and_then(Value::as_str) == Some("skills_select"))
             })
             .cloned()
         {
@@ -2303,7 +2303,7 @@ async fn dispatch_with_authorized_scope(
           .is_some_and(|name| {
             matches!(
               name,
-              "sot_rules_select" | "sot_skills_select" | "sot_owner_skills_select" | "sot_owner_skill_bundles_select"
+              "rules_select" | "skills_select" | "owner_skills_select" | "owner_skill_bundles_select"
             )
           }) =>
     {
@@ -2311,9 +2311,9 @@ async fn dispatch_with_authorized_scope(
         .pointer("/params/name")
         .and_then(Value::as_str)
         .unwrap_or_default();
-      if name == "sot_owner_skill_bundles_select" {
+      if name == "owner_skill_bundles_select" {
         bounded_owner_bundle_selection_response(&id, &result)
-      } else if matches!(name, "sot_skills_select" | "sot_owner_skills_select") {
+      } else if matches!(name, "skills_select" | "owner_skills_select") {
         bounded_skill_selection_response(&id, &result)
       } else {
         bounded_rule_selection_response(&id, &result)
@@ -2429,7 +2429,7 @@ async fn dispatch_exact_owner_skill_source(
     .cloned()
     .ok_or_else(|| "owner skill exact read requires arguments".to_owned())?;
   if arguments.get("expected_snapshot_commit").is_none() {
-    return Err("owner skill exact_source requires expected_snapshot_commit from sot_owner_skills_select".into());
+    return Err("owner skill exact_source requires expected_snapshot_commit from owner_skills_select".into());
   }
   tokio::task::spawn_blocking(move || {
     call_exact_owner_skill_source(&session, &snapshot, &arguments, selector.as_deref())
@@ -2458,7 +2458,7 @@ async fn dispatch_tool_request(
     .and_then(Value::as_str)
     .is_some_and(is_owner_skill_path);
   let exact_source = params.pointer("/arguments/exact_source").and_then(Value::as_bool) == Some(true);
-  if name == "sot_rules_select" {
+  if name == "rules_select" {
     let arguments = fixed_project_arguments(&name, params.get("arguments").cloned().unwrap_or_default());
     let snapshot = snapshot.clone();
     tokio::task::spawn_blocking(move || {
@@ -2472,19 +2472,19 @@ async fn dispatch_tool_request(
     })
     .await
     .unwrap_or_else(|_| Err("Rule selection did not complete.".to_owned()))
-  } else if name == "sot_skills_select" {
+  } else if name == "skills_select" {
     let snapshot = snapshot.clone();
     tokio::task::spawn_blocking(move || {
       call_skills_select(&session, &snapshot, skills_selector.as_deref(), params.get("arguments"))
     })
     .await
     .unwrap_or_else(|_| Err("Skill selection did not complete.".to_owned()))
-  } else if name == "sot_owner_skills_select" {
+  } else if name == "owner_skills_select" {
     if policy != BrokerPolicy::OwnerVault {
       return Err("owner skill selection is available only through the owner vault connection".into());
     }
     dispatch_owner_skills_select(session, snapshot, skills_selector, params.get("arguments")).await
-  } else if name == "sot_owner_skill_bundles_select" {
+  } else if name == "owner_skill_bundles_select" {
     if policy != BrokerPolicy::OwnerVault {
       return Err("owner skill bundle selection is available only through the owner vault connection".into());
     }
@@ -2495,7 +2495,7 @@ async fn dispatch_tool_request(
     dispatch_read_tool(params, session, snapshot, skills_selector, policy, public_archive).await
   } else {
     Err(
-      "Only bm_search, bm_read, sot_rules_select, sot_skills_select, sot_owner_skills_select, and sot_owner_skill_bundles_select are exposed by the read-only vault connection."
+      "Only bm_search, bm_read, rules_select, skills_select, owner_skills_select, and owner_skill_bundles_select are exposed by the read-only vault connection."
         .to_owned(),
     )
   }
@@ -2522,7 +2522,7 @@ async fn dispatch_read_tool(
     .and_then(Value::as_str)
     .is_some_and(is_public_skill_path);
   if exact_source && public_skill_source && !expected_snapshot {
-    return Err("public skill exact_source requires expected_snapshot_commit from sot_skills_select".to_owned());
+    return Err("public skill exact_source requires expected_snapshot_commit from skills_select".to_owned());
   }
   if name == "bm_read" && expected_snapshot && !exact_source {
     return Err("expected_snapshot_commit requires exact_source: true".to_owned());
@@ -3046,7 +3046,7 @@ fn call_exact_skill_source(
   let expected = arguments
     .get("expected_snapshot_commit")
     .and_then(Value::as_str)
-    .ok_or_else(|| "public skill exact_source requires expected_snapshot_commit from sot_skills_select".to_owned())?;
+    .ok_or_else(|| "public skill exact_source requires expected_snapshot_commit from skills_select".to_owned())?;
   if expected != snapshot.commit {
     return Err("The active snapshot changed after selection; select again.".into());
   }
@@ -3293,7 +3293,7 @@ struct OwnerSkillSelection {
 
 fn parse_owner_skill_selection(arguments: Option<&Value>) -> StdResult<OwnerSkillSelection, String> {
   let invalid =
-    || "sot_owner_skills_select requires visibility internal or private and an optional valid exact id".to_owned();
+    || "owner_skills_select requires visibility internal or private and an optional valid exact id".to_owned();
   let object = arguments.and_then(Value::as_object).ok_or_else(invalid)?;
   if object
     .keys()
@@ -3374,7 +3374,7 @@ fn call_exact_owner_skill_source(
     .get("expected_snapshot_commit")
     .and_then(Value::as_str)
     .ok_or_else(|| {
-      "owner skill exact_source requires expected_snapshot_commit from sot_owner_skills_select".to_owned()
+      "owner skill exact_source requires expected_snapshot_commit from owner_skills_select".to_owned()
     })?;
   if expected != snapshot.commit {
     return Err("The active snapshot changed after selection; select again.".into());
@@ -3382,7 +3382,7 @@ fn call_exact_owner_skill_source(
   let identifier = arguments
     .get("identifier")
     .and_then(Value::as_str)
-    .ok_or_else(|| "exact_source requires an entry path from sot_owner_skills_select".to_owned())?;
+    .ok_or_else(|| "exact_source requires an entry path from owner_skills_select".to_owned())?;
   let visibility = owner_skill_visibility(identifier)
     .ok_or_else(|| "requested path is not an internal or private skill".to_owned())?;
   super::snapshot::validate_vault_path(identifier).map_err(|error| error.web_message())?;
@@ -3422,7 +3422,7 @@ struct SkillSelection {
 
 fn parse_skill_selection_id(arguments: Option<&Value>) -> StdResult<SkillSelection, String> {
   let invalid = || {
-    "sot_skills_select accepts only a valid exact id, optional version, and optional area; visibility is fixed to public".to_owned()
+    "skills_select accepts only a valid exact id, optional version, and optional area; visibility is fixed to public".to_owned()
   };
   let selection = if let Some(arguments) = arguments {
     let object = arguments.as_object().ok_or_else(invalid)?;
@@ -4485,7 +4485,7 @@ for line in sys.stdin:
           "jsonrpc":"2.0",
           "id":1,
           "method":"tools/call",
-          "params":{"name":"sot_skills_select","arguments":{}}
+          "params":{"name":"skills_select","arguments":{}}
         }),
         selector.clone(),
         skills_selector.clone(),
@@ -4789,7 +4789,7 @@ for line in sys.stdin:
         "jsonrpc":"2.0",
         "id":40,
         "method":"tools/call",
-        "params":{"name":"sot_rules_select","arguments":{"project":"source-of-truth"}}
+        "params":{"name":"rules_select","arguments":{"project":"source-of-truth"}}
       }),
       access.clone(),
       verified.snapshot.clone(),
@@ -5403,7 +5403,7 @@ for line in sys.stdin:
       );
     }
     let selection = dispatch_with_snapshot_context(
-      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{}}}),
+      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"skills_select","arguments":{}}}),
       access.clone(),
       verified.snapshot.clone(),
       selector.clone(),
@@ -5789,11 +5789,11 @@ for line in sys.stdin:
       json!({"jsonrpc":"2.0","id":4,"method":"resources/list","params":{}}),
       json!({"jsonrpc":"2.0","id":5,"method":"resources/read","params":{"uri":skill_uri}}),
       json!({"jsonrpc":"2.0","id":6,"method":"tools/list","params":{}}),
-      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"sot_rules_select","arguments":{"project":"source-of-truth"}}}),
+      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"rules_select","arguments":{"project":"source-of-truth"}}}),
       json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"bm_search","arguments":{"query":"private","scope":"owner"},"scope":"owner"}}),
       json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"private/hidden.md"}}}),
       json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/skills/check-email.md","exact_source":true,"expected_snapshot_commit":fixture.inputs.commit}}}),
-      json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{}}}),
+      json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"skills_select","arguments":{}}}),
     ];
     let (selector, skills_selector, project_map) = selector_resources();
     let responses = serve_public_requests(
@@ -5821,7 +5821,7 @@ for line in sys.stdin:
       .iter()
       .filter_map(|tool| tool.get("name").and_then(Value::as_str))
       .collect();
-    assert_eq!(public_tools, ["bm_read", "sot_skills_select"]);
+    assert_eq!(public_tools, ["bm_read", "skills_select"]);
     for response in &responses[6..9] {
       assert!(response.pointer("/error/message").and_then(Value::as_str).is_some());
     }
@@ -6029,7 +6029,7 @@ for line in sys.stdin:
     let refreshed_responses = serve_public_requests(
       generation_b.request_context(selector, skills_selector, project_map),
       &[
-        json!({"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{}}}),
+        json!({"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"skills_select","arguments":{}}}),
         json!({"jsonrpc":"2.0","id":14,"method":"resources/read","params":{"uri":refreshed_uri}}),
         json!({"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/skills/check-email.md","exact_source":true,"expected_snapshot_commit":next_inputs.commit}}}),
       ],
@@ -6058,7 +6058,7 @@ for line in sys.stdin:
     let (selector, skills_selector, project_map) = selector_resources();
     let refreshed_reconnect = serve_public_requests(
       generation_b.request_context(selector, skills_selector, project_map),
-      &[json!({"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{}}})],
+      &[json!({"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"skills_select","arguments":{}}})],
     )
     .await;
     assert_eq!(
@@ -6771,7 +6771,7 @@ for line in sys.stdin:
     let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let selected = dispatch_tool_call(
       json!(1),
-      "sot_rules_select",
+      "rules_select",
       json!({"project":"source-of-truth","language":"rust","path":"macros/declarative/src/lib.rs"}),
       Arc::clone(&session),
       pointer.clone(),
@@ -6786,7 +6786,7 @@ for line in sys.stdin:
     let commit = selected["result"]["structuredContent"]["snapshot_commit"].clone();
     let application = dispatch_tool_call(
       json!(5),
-      "sot_rules_select",
+      "rules_select",
       json!({"project":"source-of-truth","language":"rust","path":"interfaces/cli/src/main.rs"}),
       Arc::clone(&session),
       pointer.clone(),
@@ -6810,7 +6810,7 @@ for line in sys.stdin:
     );
     let other = dispatch_tool_call(
       json!(3),
-      "sot_rules_select",
+      "rules_select",
       json!({"project":"other-project","language":"rust","path":"macros/declarative/src/lib.rs"}),
       Arc::clone(&session),
       pointer.clone(),
@@ -6847,7 +6847,7 @@ for line in sys.stdin:
     let mut reader = TokioBufReader::new(reader);
     let mut line = String::new();
     let request = json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{
-      "name":"sot_rules_select","arguments":{"project":"source-of-truth","language":"rust","path":"macros/declarative/src/lib.rs"}
+      "name":"rules_select","arguments":{"project":"source-of-truth","language":"rust","path":"macros/declarative/src/lib.rs"}
     }});
     let mut encoded = serde_json::to_vec(&request).expect("encode selection request");
     encoded.push(b'\n');
@@ -6900,7 +6900,7 @@ for line in sys.stdin:
       let (reader, mut writer) = split(stream);
       let mut reader = TokioBufReader::new(reader);
       let request = json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{
-        "name":"sot_rules_select","arguments":arguments
+        "name":"rules_select","arguments":arguments
       }});
       let mut encoded = serde_json::to_vec(&request).expect("encode scoped selection request");
       encoded.push(b'\n');
@@ -6984,7 +6984,7 @@ for line in sys.stdin:
         "jsonrpc":"2.0",
         "id":request_id.clone(),
         "method":"tools/call",
-        "params":{"name":"sot_rules_select","arguments":{"project":"source-of-truth","language":"rust"}}
+        "params":{"name":"rules_select","arguments":{"project":"source-of-truth","language":"rust"}}
       }),
       Arc::clone(&session),
       pointer.clone(),
@@ -7149,7 +7149,7 @@ for line in sys.stdin:
     );
 
     let public_policy_selection = dispatch_tool_request(
-      json!({"name":"sot_owner_skills_select","arguments":{"visibility":"private"}}),
+      json!({"name":"owner_skills_select","arguments":{"visibility":"private"}}),
       Arc::new(Mutex::new(SessionSlot::empty())),
       context.clone(),
       None,
@@ -7253,7 +7253,7 @@ for line in sys.stdin:
 
     let public_selection = json!({
       "jsonrpc":"2.0","id":1,"method":"tools/call",
-      "params":{"name":"sot_owner_skills_select","arguments":{"visibility":"private"}}
+      "params":{"name":"owner_skills_select","arguments":{"visibility":"private"}}
     });
     assert!(
       BrokerAccess::authorize_public_request("tools/call", &public_selection, Some(&snapshot.commit), true,).is_err()
@@ -7330,7 +7330,7 @@ for line in sys.stdin:
     let (selector, skills_selector, _) = selector_resources();
     let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let private_selection = dispatch_tool_request(
-      json!({"name":"sot_owner_skill_bundles_select","arguments":{"visibility":"private"}}),
+      json!({"name":"owner_skill_bundles_select","arguments":{"visibility":"private"}}),
       Arc::clone(&session),
       context.clone(),
       selector,
@@ -7418,7 +7418,7 @@ for line in sys.stdin:
     .expect("misdeclare owner bundle visibility");
     assert!(
       dispatch_tool_request(
-        json!({"name":"sot_owner_skill_bundles_select","arguments":{"visibility":"private"}}),
+        json!({"name":"owner_skill_bundles_select","arguments":{"visibility":"private"}}),
         Arc::new(Mutex::new(SessionSlot::empty())),
         context.clone(),
         None,
@@ -7432,7 +7432,7 @@ for line in sys.stdin:
     );
     fs::remove_dir_all(mismatched_root).expect("remove visibility mismatch fixture");
 
-    let owner_selector = json!({"name":"sot_owner_skill_bundles_select","arguments":{"visibility":"private"}});
+    let owner_selector = json!({"name":"owner_skill_bundles_select","arguments":{"visibility":"private"}});
     assert!(
       dispatch_tool_request(
         owner_selector,
@@ -7481,7 +7481,7 @@ for line in sys.stdin:
       make_bundle("private", &format!("extra-{index:02}"), "active");
     }
     let oversized = dispatch_tool_request(
-      json!({"name":"sot_owner_skill_bundles_select","arguments":{"visibility":"private"}}),
+      json!({"name":"owner_skill_bundles_select","arguments":{"visibility":"private"}}),
       Arc::new(Mutex::new(SessionSlot::empty())),
       context.clone(),
       None,
@@ -7494,7 +7494,7 @@ for line in sys.stdin:
     assert!(oversized.contains("more than 50"));
     let exact = dispatch_tool_request(
       json!({
-        "name":"sot_owner_skill_bundles_select",
+        "name":"owner_skill_bundles_select",
         "arguments":{"visibility":"private","id":"skill-private-bundle"}
       }),
       Arc::new(Mutex::new(SessionSlot::empty())),
@@ -7571,7 +7571,7 @@ for line in sys.stdin:
 
     let selected = dispatch_tool_call(
       Value::from(1),
-      "sot_skills_select",
+      "skills_select",
       json!({}),
       Arc::clone(&session),
       pointer.clone(),
@@ -7602,7 +7602,7 @@ for line in sys.stdin:
 
     let filtered = dispatch_tool_call(
       Value::from(2),
-      "sot_skills_select",
+      "skills_select",
       json!({"id":"skill-check-email"}),
       Arc::clone(&session),
       pointer.clone(),
@@ -7611,7 +7611,7 @@ for line in sys.stdin:
     assert_eq!(filtered.get("result"), selected.get("result"));
     let absent = dispatch_tool_call(
       Value::from(3),
-      "sot_skills_select",
+      "skills_select",
       json!({"id":"skill-hidden"}),
       Arc::clone(&session),
       pointer.clone(),
@@ -7633,7 +7633,7 @@ for line in sys.stdin:
 
     let (selector, skills_selector, project_map) = selector_resources();
     let omitted = dispatch(
-      json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"sot_skills_select"}}),
+      json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"skills_select"}}),
       Arc::clone(&session),
       pointer.clone(),
       selector,
@@ -7653,7 +7653,7 @@ for line in sys.stdin:
 
     let default_selected = dispatch_tool_call(
       Value::from(1),
-      "sot_skills_select",
+      "skills_select",
       json!({}),
       Arc::clone(&session),
       pointer.clone(),
@@ -7661,7 +7661,7 @@ for line in sys.stdin:
     .await;
     let area_selected = dispatch_tool_call(
       Value::from(2),
-      "sot_skills_select",
+      "skills_select",
       json!({"area":"skills"}),
       Arc::clone(&session),
       pointer.clone(),
@@ -7678,7 +7678,7 @@ for line in sys.stdin:
 
     let selected = dispatch_tool_call(
       Value::from(1),
-      "sot_skills_select",
+      "skills_select",
       json!({"area":"rules"}),
       Arc::clone(&session),
       pointer.clone(),
@@ -7715,7 +7715,7 @@ for line in sys.stdin:
 
     let result = dispatch_tool_call(
       Value::from(1),
-      "sot_skills_select",
+      "skills_select",
       json!({"area":"invalid"}),
       Arc::clone(&session),
       pointer.clone(),
@@ -7735,7 +7735,7 @@ for line in sys.stdin:
 
     let selected = dispatch_tool_call(
       Value::from(1),
-      "sot_skills_select",
+      "skills_select",
       json!({"area":"rules","id":"rule-format-code"}),
       Arc::clone(&session),
       pointer.clone(),
@@ -7757,7 +7757,7 @@ for line in sys.stdin:
 
     let selected = dispatch_tool_call(
       Value::from(1),
-      "sot_skills_select",
+      "skills_select",
       json!({"id":"skill-versioned","version":"2"}),
       Arc::clone(&session),
       pointer.clone(),
@@ -7780,7 +7780,7 @@ for line in sys.stdin:
 
     let selected = dispatch_tool_call(
       Value::from(1),
-      "sot_skills_select",
+      "skills_select",
       json!({"id":"skill-versioned","version":"3"}),
       Arc::clone(&session),
       pointer.clone(),
@@ -7801,7 +7801,7 @@ for line in sys.stdin:
 
     let result = dispatch_tool_call(
       Value::from(1),
-      "sot_skills_select",
+      "skills_select",
       json!({"version":"1"}),
       Arc::clone(&session),
       pointer.clone(),
@@ -7821,7 +7821,7 @@ for line in sys.stdin:
 
     let result = dispatch_tool_call(
       Value::from(1),
-      "sot_skills_select",
+      "skills_select",
       json!({"id":"skill-check-email","version":"0"}),
       Arc::clone(&session),
       pointer.clone(),
@@ -7841,7 +7841,7 @@ for line in sys.stdin:
 
     let selected = dispatch_tool_call(
       Value::from(1),
-      "sot_owner_skills_select",
+      "owner_skills_select",
       json!({"visibility":"internal","id":"skill-versioned","version":"2"}),
       Arc::clone(&session),
       pointer.clone(),
@@ -7864,7 +7864,7 @@ for line in sys.stdin:
 
     let result = dispatch_tool_call(
       Value::from(1),
-      "sot_owner_skills_select",
+      "owner_skills_select",
       json!({"visibility":"internal","version":"1"}),
       Arc::clone(&session),
       pointer.clone(),
@@ -7998,10 +7998,10 @@ for line in sys.stdin:
       "author":"manual","source_tool":"manual","visibility":"public","lifecycle":"active","tags":[],"version":1,
       "status":"active","tools":[],"agents":[],"secrets":[]
     });
-    let sot_string = serde_json::to_string(&sot).expect("encode bundle metadata");
-    let sot_yaml = serde_json::to_string(&sot_string).expect("quote bundle metadata");
+    let meta_json = serde_json::to_string(&sot).expect("encode bundle metadata");
+    let meta_json_quoted = serde_json::to_string(&meta_json).expect("quote bundle metadata");
     let skill_source = format!(
-      "---\nname: sample-bundle\ndescription: Synthetic bundle for broker delivery.\nmetadata:\n  sot: {sot_yaml}\n---\n\nRead the reference.\n"
+      "---\nname: sample-bundle\ndescription: Synthetic bundle for broker delivery.\nmetadata:\n  sot: {meta_json_quoted}\n---\n\nRead the reference.\n"
     );
     fs::write(bundle.join("SKILL.md"), skill_source).expect("write bundle skill");
     fs::write(bundle.join("references/guide.md"), b"A synthetic reference.\n").expect("write sidecar");
@@ -8351,7 +8351,7 @@ for line in sys.stdin:
     ] {
       let received = dispatch_tool_call(
         Value::from(1),
-        "sot_skills_select",
+        "skills_select",
         arguments,
         Arc::clone(&session),
         pointer.clone(),
@@ -8765,7 +8765,7 @@ for line in sys.stdin:
     let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let listing = dispatch_tool_call(
       Value::from(1),
-      "sot_skills_select",
+      "skills_select",
       json!({}),
       Arc::clone(&session),
       pointer.clone(),
@@ -8806,7 +8806,7 @@ for line in sys.stdin:
     let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let listing = dispatch_tool_call(
       Value::from(1),
-      "sot_skills_select",
+      "skills_select",
       json!({}),
       Arc::clone(&session),
       pointer.clone(),
@@ -8827,7 +8827,7 @@ for line in sys.stdin:
 
     let selected = dispatch_tool_call(
       Value::from(2),
-      "sot_skills_select",
+      "skills_select",
       json!({"id":"skill-check-email"}),
       Arc::clone(&session),
       pointer.clone(),
@@ -8918,7 +8918,7 @@ for line in sys.stdin:
       let id = format!("skill-{}", "a".repeat(length - 6));
       let response = dispatch_tool_call(
         Value::from(5),
-        "sot_skills_select",
+        "skills_select",
         json!({"id":id}),
         Arc::clone(&session),
         pointer.clone(),
@@ -9007,7 +9007,7 @@ for line in sys.stdin:
         "jsonrpc":"2.0",
         "id":1,
         "method":"tools/call",
-        "params":{"name":"sot_skills_select","arguments":{}}
+        "params":{"name":"skills_select","arguments":{}}
       }),
       BrokerAccess::owner_vault(Arc::clone(&session)),
       context.clone(),
@@ -9105,13 +9105,13 @@ for line in sys.stdin:
       json!({"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":skill_uri}}),
       json!({"jsonrpc":"2.0","id":5,"method":"skills/get","params":{"uri":format!("skill://{commit}/hidden/SKILL.md")}}),
       json!({"jsonrpc":"2.0","id":6,"method":"tools/list","params":{}}),
-      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"sot_rules_select","arguments":{"project":"source-of-truth"}}}),
+      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"rules_select","arguments":{"project":"source-of-truth"}}}),
       json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"bm_search","arguments":{"query":"private","scope":"owner"}},"scope":"owner"}),
       json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"private/rules/hidden.md"}}}),
       json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"private/rules/hidden.md","exact_source":true,"expected_snapshot_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}),
       json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/skills/check-email.md","exact_source":true,"expected_snapshot_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}),
-      json!({"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{}}}),
-      json!({"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{"visibility":"owner"}}}),
+      json!({"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"skills_select","arguments":{}}}),
+      json!({"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"skills_select","arguments":{"visibility":"owner"}}}),
       json!({"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/skills/check-email.md","exact_source":true,"expected_snapshot_commit":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}}),
       json!({"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/skills/unlisted.md","exact_source":true,"expected_snapshot_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}),
     ];
@@ -9170,7 +9170,7 @@ for line in sys.stdin:
       .iter()
       .filter_map(|tool| tool.get("name").and_then(Value::as_str))
       .collect();
-    assert_eq!(public_tools, ["bm_read", "sot_skills_select"]);
+    assert_eq!(public_tools, ["bm_read", "skills_select"]);
     for response in &responses[6..10] {
       assert!(response.pointer("/error/message").and_then(Value::as_str).is_some());
     }
@@ -9305,10 +9305,10 @@ for line in sys.stdin:
       [
         "bm_search",
         "bm_read",
-        "sot_rules_select",
-        "sot_skills_select",
-        "sot_owner_skills_select",
-        "sot_owner_skill_bundles_select"
+        "rules_select",
+        "skills_select",
+        "owner_skills_select",
+        "owner_skill_bundles_select"
       ]
     );
     fs::remove_dir_all(state_dir).expect("remove isolated snapshot fixture");
@@ -9356,7 +9356,7 @@ for line in sys.stdin:
         "jsonrpc":"2.0",
         "id":1,
         "method":"tools/call",
-        "params":{"name":"sot_rules_select","arguments":{"project":"source-of-truth","language":"rust"}}
+        "params":{"name":"rules_select","arguments":{"project":"source-of-truth","language":"rust"}}
       }),
       Arc::clone(&session),
       pointer,
@@ -9473,10 +9473,10 @@ for line in sys.stdin:
       [
         "bm_search",
         "bm_read",
-        "sot_rules_select",
-        "sot_skills_select",
-        "sot_owner_skills_select",
-        "sot_owner_skill_bundles_select"
+        "rules_select",
+        "skills_select",
+        "owner_skills_select",
+        "owner_skill_bundles_select"
       ]
     );
     input
@@ -9491,7 +9491,7 @@ for line in sys.stdin:
         .pointer("/error/message")
         .and_then(Value::as_str)
         .is_some_and(|message| message
-          .contains("Only bm_search, bm_read, sot_rules_select, sot_skills_select, sot_owner_skills_select, and sot_owner_skill_bundles_select"))
+          .contains("Only bm_search, bm_read, rules_select, skills_select, owner_skills_select, and owner_skill_bundles_select"))
     );
 
     drop(input);
@@ -9657,7 +9657,7 @@ for line in sys.stdin:
     let (selector, skills_selector, project_map) = selector_resources();
 
     let result = dispatch(
-      json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{}}}),
+      json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"skills_select","arguments":{}}}),
       session,
       pointer,
       selector,
@@ -9689,7 +9689,7 @@ for line in sys.stdin:
     let (selector, skills_selector, project_map) = selector_resources();
 
     let result = dispatch(
-      json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{}}}),
+      json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"skills_select","arguments":{}}}),
       session,
       pointer,
       selector,
@@ -9721,7 +9721,7 @@ for line in sys.stdin:
     let (selector, skills_selector, project_map) = selector_resources();
 
     let result = dispatch(
-      json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{}}}),
+      json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"skills_select","arguments":{}}}),
       session,
       pointer,
       selector,

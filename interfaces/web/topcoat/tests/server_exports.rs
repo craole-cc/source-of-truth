@@ -1,4 +1,4 @@
-use sot_web_topcoat as web;
+use web_topcoat as web;
 
 #[test]
 fn server_exports_are_available_at_the_crate_root() {

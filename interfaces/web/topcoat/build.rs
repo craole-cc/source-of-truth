@@ -1,5 +1,5 @@
 use {
-  sot_configuration::TAILWIND_STYLESHEET,
+  configuration::TAILWIND_STYLESHEET,
   std::{
     env,
     path::PathBuf,

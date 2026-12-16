@@ -1,6 +1,6 @@
 pub mod __internal {
   pub mod prelude {
-    pub(crate) use sot_macros::export_module;
+    pub(crate) use macros::export_module;
     export_module!(crate, internal);
     pub use {
       crate::error::{
@@ -15,7 +15,7 @@ pub mod __internal {
         Result as MietteResult,
         miette,
       },
-      sot_engine::{
+      engine::{
         app::{
           open_with_config,
           run_with_config,
@@ -75,7 +75,7 @@ pub mod __internal {
       },
       serde::Deserialize,
       serde_json,
-      sot_engine::app::{
+      engine::app::{
         PublicArchiveSpec,
         PublicMcpBroker,
         PublicMcpBrokerConfig,
@@ -101,7 +101,7 @@ pub mod __internal {
   }
 }
 
-sot_macros::export_tree! {
+macros::export_tree! {
   root = "src/lib.rs",
   prefix = "",
   merge = true,

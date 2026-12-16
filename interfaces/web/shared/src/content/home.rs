@@ -1,4 +1,4 @@
-#[sot_macros::prelude(prefix = "home")]
+#[macros::prelude(prefix = "home")]
 pub mod home {
   use crate::__internal::prelude::*;
 

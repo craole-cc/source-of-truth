@@ -47,9 +47,9 @@ EOF
 rustdoc --edition 2024 --crate-type proc-macro --crate-name proc_macro_fixture \
   -Z unstable-options --output-format json --document-private-items \
   -o "${scratch}/doc" "${scratch}/lib.rs"
-cargo run --quiet --manifest-path "${repo}/Cargo.toml" -p sot-xtask --bin check-rust-entry-points --locked -- "${scratch}/doc/proc_macro_fixture.json"
-cargo run --quiet --manifest-path "${repo}/Cargo.toml" -p sot-xtask --bin check-error-exports --locked -- "${scratch}/doc/proc_macro_fixture.json"
-cargo run --quiet --manifest-path "${repo}/Cargo.toml" -p sot-xtask --bin check-rust-public-prelude --locked -- "${scratch}/doc/proc_macro_fixture.json"
+cargo run --quiet --manifest-path "${repo}/Cargo.toml" -p xtask --bin check-rust-entry-points --locked -- "${scratch}/doc/proc_macro_fixture.json"
+cargo run --quiet --manifest-path "${repo}/Cargo.toml" -p xtask --bin check-error-exports --locked -- "${scratch}/doc/proc_macro_fixture.json"
+cargo run --quiet --manifest-path "${repo}/Cargo.toml" -p xtask --bin check-rust-public-prelude --locked -- "${scratch}/doc/proc_macro_fixture.json"
 
 # The required root macro is allowed, while unrelated root implementation remains rejected.
 cat >>"${scratch}/lib.rs" <<'EOF'
@@ -59,7 +59,7 @@ EOF
 rustdoc --edition 2024 --crate-type proc-macro --crate-name proc_macro_fixture \
   -Z unstable-options --output-format json --document-private-items \
   -o "${scratch}/doc" "${scratch}/lib.rs"
-if cargo run --quiet --manifest-path "${repo}/Cargo.toml" -p sot-xtask --bin check-rust-entry-points --locked -- "${scratch}/doc/proc_macro_fixture.json" 2>"${scratch}/error"; then
+if cargo run --quiet --manifest-path "${repo}/Cargo.toml" -p xtask --bin check-rust-entry-points --locked -- "${scratch}/doc/proc_macro_fixture.json" 2>"${scratch}/error"; then
   printf '%s\n' 'Expected unrelated root logic in a proc-macro crate to be rejected' >&2
   exit 1
 fi
@@ -73,7 +73,7 @@ EOF
 rustdoc --edition 2024 --crate-type proc-macro --crate-name proc_macro_fixture \
   -Z unstable-options --output-format json --document-private-items \
   -o "${scratch}/doc" "${scratch}/lib.rs"
-if cargo run --quiet --manifest-path "${repo}/Cargo.toml" -p sot-xtask --bin check-rust-public-prelude --locked -- "${scratch}/doc/proc_macro_fixture.json" 2>"${scratch}/error"; then
+if cargo run --quiet --manifest-path "${repo}/Cargo.toml" -p xtask --bin check-rust-public-prelude --locked -- "${scratch}/doc/proc_macro_fixture.json" 2>"${scratch}/error"; then
   printf '%s\n' 'Expected a direct dependency import in lib.rs to be rejected' >&2
   exit 1
 fi

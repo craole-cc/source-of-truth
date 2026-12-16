@@ -1,6 +1,6 @@
 use {
   crate::__internal::prelude::*,
-  sot_web_shared::content::{
+  web_shared::content::{
     ConnectClient,
     ConnectClientPhase,
     LocalServicePhase,

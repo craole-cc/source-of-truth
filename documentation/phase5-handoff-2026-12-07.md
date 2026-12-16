@@ -42,7 +42,7 @@ host-secret isolation, crash-safe descendant teardown, or Phase 5 completion wit
 
 ## Open Work And Risks
 
-1. **Skill scopes and filtering:** the owner-vault `sot_skills_select` and pinned exact skill reads currently support
+1. **Skill scopes and filtering:** the owner-vault `skills_select` and pinned exact skill reads currently support
    public standalone skills only. The public broker must remain fixed to public content. A local attempt to add
    owner-only `internal` and `private` selection was rolled back before this handoff: its Python selector tests passed,
    but four broker tests failed and the synthetic public-policy dispatch needs a deliberate isolation review. Start from

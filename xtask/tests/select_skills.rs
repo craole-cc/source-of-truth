@@ -20,7 +20,7 @@ fn run(vault: &Path, extra: &[String]) -> Output {
 }
 
 fn temp_vault(name: &str) -> PathBuf {
-  let dir = std::env::temp_dir().join(format!("sot-xtask-test-{name}-{}", std::process::id()));
+  let dir = std::env::temp_dir().join(format!("xtask-test-{name}-{}", std::process::id()));
   let _ = fs::remove_dir_all(&dir);
   fs::create_dir_all(dir.join("public/skills")).expect("create skills dir");
   fs::create_dir_all(dir.join("public/rules")).expect("create rules dir");

@@ -3,7 +3,7 @@
 set -eu
 source_root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
 checker() {
-  cargo run --quiet --manifest-path "${source_root}/Cargo.toml" -p sot-xtask --bin check-rules-budget --locked -- "$@"
+  cargo run --quiet --manifest-path "${source_root}/Cargo.toml" -p xtask --bin check-rules-budget --locked -- "$@"
 }
 test_base=$(mktemp -d)
 trap 'rm -rf "$test_base"' EXIT HUP INT TERM
@@ -53,7 +53,7 @@ if TIKTOKEN_CACHE_DIR="${test_base}/missing-tokenizer-cache" \
 fi
 rg -F 'cannot resolve the pinned o200k_base tokenizer cache' "${test_base}/missing-tokenizer" >/dev/null
 # The Rust unit test exercises the corrupted vocabulary digest without altering the immutable cache.
-cargo test --quiet --manifest-path "${source_root}/Cargo.toml" -p sot-xtask --bin check-rules-budget --locked
+cargo test --quiet --manifest-path "${source_root}/Cargo.toml" -p xtask --bin check-rules-budget --locked
 
 cat >"${library}/public/rules/rust/core.md" <<'EOF'
 ---

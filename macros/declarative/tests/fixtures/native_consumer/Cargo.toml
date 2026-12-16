@@ -5,6 +5,6 @@
   publish = false
 
 [dependencies]
-  sot-macros = { path = "../../.." }
+  macros = { path = "../../.." }
 
 [workspace]

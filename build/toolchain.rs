@@ -1,5 +1,5 @@
 //! Read the workspace toolchain and emit shell defaults.
-use sot_configuration::{
+use configuration::{
   __internal::prelude::*,
   toolchain::Toolchain,
   vault::select_vault_with_config,

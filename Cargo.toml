@@ -62,25 +62,25 @@
     [workspace.dependencies.serde_yaml]
       version = "0.9"
 
-    [workspace.dependencies.sot-configuration]
+    [workspace.dependencies.configuration]
       path = "configuration"
 
-    [workspace.dependencies.sot-engine]
+    [workspace.dependencies.engine]
       path = "controller/engine"
 
-    [workspace.dependencies.sot-selectors]
+    [workspace.dependencies.selectors]
       path = "controller/selectors"
 
-    [workspace.dependencies.sot-macros]
+    [workspace.dependencies.macros]
       path = "macros/declarative"
 
-    [workspace.dependencies.sot-macros-proc]
+    [workspace.dependencies.macros-proc]
       path = "macros/procedural"
 
-    [workspace.dependencies.sot-web-shared]
+    [workspace.dependencies.web-shared]
       path = "interfaces/web/shared"
 
-    [workspace.dependencies.sot-web-topcoat]
+    [workspace.dependencies.web-topcoat]
       path = "interfaces/web/topcoat"
 
     [workspace.dependencies.syn]

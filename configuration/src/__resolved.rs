@@ -1,6 +1,6 @@
 /// Values resolved at runtime from the environment and generated defaults.
 
-#[sot_macros::prelude(prefix = "resolved")]
+#[macros::prelude(prefix = "resolved")]
 pub mod __resolved {
   use crate::__internal::prelude::*;
 

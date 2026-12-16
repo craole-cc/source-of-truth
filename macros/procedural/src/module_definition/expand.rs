@@ -4,7 +4,7 @@ pub fn expand_prelude(options: &Options, mut module: ItemMod) -> Result<TokenStr
   let Some((_, items)) = &mut module.content else {
     return Err(Error::new_spanned(
       module,
-      "`#[sot_macros::prelude]` requires an inline module body",
+      "`#[macros::prelude]` requires an inline module body",
     ));
   };
 

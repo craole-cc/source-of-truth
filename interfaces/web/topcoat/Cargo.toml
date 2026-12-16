@@ -1,5 +1,5 @@
 [package]
-  name = "sot-web-topcoat"
+  name = "web-topcoat"
   version.workspace = true
   edition.workspace = true
   license.workspace = true
@@ -10,9 +10,9 @@
   getrandom = { version = "0.2", features = ["std"] }
   miette.workspace = true
   serde_json.workspace = true
-  sot-configuration.workspace = true
-  sot-macros.workspace = true
-  sot-web-shared.workspace = true
+  configuration.workspace = true
+  macros.workspace = true
+  web-shared.workspace = true
   subtle = "2"
   thiserror.workspace = true
   tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync"] }
@@ -22,7 +22,7 @@
   tower = { version = "0.5", features = ["util"] }
 
 [build-dependencies]
-  sot-configuration.workspace = true
+  configuration.workspace = true
   topcoat = { workspace = true, features = ["tailwind"] }
 
 [lints]

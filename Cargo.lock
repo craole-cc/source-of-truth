@@ -309,10 +309,39 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486"
 
 [[package]]
+name = "cli"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "dirs",
+ "engine",
+ "macros",
+ "miette",
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "colorchoice"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d07550c9036bf2ae0c684c4297d503f838287c83c53686d05370d0e139ae570"
+
+[[package]]
+name = "configuration"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "macros",
+ "miette",
+ "thiserror",
+ "toml",
+]
 
 [[package]]
 name = "const-oid"
@@ -397,6 +426,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9abf33c656a7256451ebb7d0082c5a471820c31269e49d807c538c252352186e"
 dependencies = [
  "stable_deref_trait",
+]
+
+[[package]]
+name = "engine"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "configuration",
+ "getrandom 0.2.17",
+ "macros",
+ "miette",
+ "reqwest",
+ "rustix",
+ "selectors",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sha2",
+ "thiserror",
+ "tokio",
+ "toml",
+ "toml_edit",
+ "web-shared",
+ "web-topcoat",
 ]
 
 [[package]]
@@ -934,6 +987,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
+name = "macros"
+version = "0.1.0"
+dependencies = [
+ "macros-proc",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "macros-proc"
+version = "0.1.0"
+dependencies = [
+ "heck",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+ "thiserror",
+]
+
+[[package]]
 name = "matchit"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1351,6 +1424,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "selectors"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "macros",
+ "miette",
+ "regex",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "serde"
 version = "1.0.229"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1506,138 +1591,6 @@ checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "sot-cli"
-version = "0.1.0"
-dependencies = [
- "clap",
- "dirs",
- "miette",
- "rustix",
- "serde",
- "serde_json",
- "sot-engine",
- "sot-macros",
- "thiserror",
- "tokio",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "sot-configuration"
-version = "0.1.0"
-dependencies = [
- "dirs",
- "miette",
- "sot-macros",
- "thiserror",
- "toml",
-]
-
-[[package]]
-name = "sot-engine"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "getrandom 0.2.17",
- "miette",
- "reqwest",
- "rustix",
- "serde",
- "serde_json",
- "serde_yaml",
- "sha2",
- "sot-configuration",
- "sot-macros",
- "sot-selectors",
- "sot-web-shared",
- "sot-web-topcoat",
- "thiserror",
- "tokio",
- "toml",
- "toml_edit",
-]
-
-[[package]]
-name = "sot-macros"
-version = "0.1.0"
-dependencies = [
- "sot-macros-proc",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "sot-macros-proc"
-version = "0.1.0"
-dependencies = [
- "heck",
- "proc-macro2",
- "quote",
- "syn 3.0.10",
- "thiserror",
-]
-
-[[package]]
-name = "sot-selectors"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "miette",
- "regex",
- "serde_json",
- "sot-macros",
- "thiserror",
-]
-
-[[package]]
-name = "sot-web-shared"
-version = "0.1.0"
-dependencies = [
- "miette",
- "sot-configuration",
- "sot-macros",
- "thiserror",
-]
-
-[[package]]
-name = "sot-web-topcoat"
-version = "0.1.0"
-dependencies = [
- "axum",
- "form_urlencoded",
- "getrandom 0.2.17",
- "miette",
- "serde_json",
- "sot-configuration",
- "sot-macros",
- "sot-web-shared",
- "subtle",
- "thiserror",
- "tokio",
- "topcoat",
- "tower",
-]
-
-[[package]]
-name = "sot-xtask"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "clap",
- "miette",
- "regex",
- "rustc-hash",
- "rustix",
- "saphyr-parser",
- "serde_json",
- "sha2",
- "sot-selectors",
- "thiserror",
- "tiktoken-rs",
 ]
 
 [[package]]
@@ -2325,6 +2278,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "web-shared"
+version = "0.1.0"
+dependencies = [
+ "configuration",
+ "macros",
+ "miette",
+ "thiserror",
+]
+
+[[package]]
 name = "web-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2342,6 +2305,25 @@ checksum = "5a6580f308b1fad9207618087a65c04e7a10bc77e02c8e84e9b00dd4b12fa0bb"
 dependencies = [
  "js-sys",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "web-topcoat"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "configuration",
+ "form_urlencoded",
+ "getrandom 0.2.17",
+ "macros",
+ "miette",
+ "serde_json",
+ "subtle",
+ "thiserror",
+ "tokio",
+ "topcoat",
+ "tower",
+ "web-shared",
 ]
 
 [[package]]
@@ -2455,6 +2437,24 @@ name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
+
+[[package]]
+name = "xtask"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "clap",
+ "miette",
+ "regex",
+ "rustc-hash",
+ "rustix",
+ "saphyr-parser",
+ "selectors",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tiktoken-rs",
+]
 
 [[package]]
 name = "yoke"

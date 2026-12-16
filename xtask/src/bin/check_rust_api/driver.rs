@@ -86,7 +86,7 @@ fn checker_command(checker: &str, path: &Path) -> Vec<String> {
     "run".into(),
     "--quiet".into(),
     "-p".into(),
-    "sot-xtask".into(),
+    "xtask".into(),
     "--bin".into(),
     checker.into(),
     "--locked".into(),

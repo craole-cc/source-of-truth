@@ -1,4 +1,4 @@
-use sot_configuration as configuration;
+use configuration as configuration;
 
 #[test]
 fn resolved_values_follow_the_module_hierarchy() {

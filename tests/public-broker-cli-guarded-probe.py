@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the opt-in CLI public broker with a disposable synthetic vault.
 
-Run serially in the Nix development shell after building sot-cli. The fixture
+Run serially in the Nix development shell after building cli. The fixture
 retains its directory if startup or confirmed cleanup fails.
 """
 
@@ -53,7 +53,7 @@ def main() -> int:
         config.update({"vault": "library", "verifier_home": str(verifier_home), "runtime_config": fixture["config"]})
         config_path = root / "public-broker.json"
         config_path.write_text(json.dumps(config), encoding="utf-8")
-        binary = ROOT / "target/debug/sot-cli"
+        binary = ROOT / "target/debug/cli"
         with (root / "stderr").open("wb") as diagnostic:
             owned = subprocess.Popen([str(binary), "--public-broker", str(config_path)], stdin=subprocess.DEVNULL,
                                      stdout=subprocess.PIPE, stderr=diagnostic, env=env, start_new_session=True, text=True)
@@ -72,7 +72,7 @@ def main() -> int:
             requests = [
                 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"cli-fixture","version":"1"}}},
                 {"jsonrpc":"2.0","method":"notifications/initialized"},
-                {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"sot_skills_select","arguments":{"id":"skill-synthetic"}}},
+                {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"skills_select","arguments":{"id":"skill-synthetic"}}},
                 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/skills/synthetic.md","exact_source":True,"expected_snapshot_commit":commit}}},
                 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"private/skills/private-companion.md"}}},
             ]

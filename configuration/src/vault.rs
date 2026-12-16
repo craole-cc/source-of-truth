@@ -1,4 +1,4 @@
-#[sot_macros::prelude(prefix = "vault")]
+#[macros::prelude(prefix = "vault")]
 pub mod vault {
   use crate::__internal::prelude::*;
 

@@ -24,7 +24,7 @@ generated `build/__pycache__/` from the focused Python tests was removed.
 An uncommitted diff backup is at `$HOME/.local/share/sot/phase5-reviews/interrupted-exact-skill-id.patch`; the live
 worktree is authoritative until reviewed.
 
-The intended change adds an optional exact ID to the legacy standalone public `sot_skills_select` endpoint, preserving
+The intended change adds an optional exact ID to the legacy standalone public `skills_select` endpoint, preserving
 the no-argument behavior and validating the full bounded tree before filtering. It does not add bundle selection, access
 control, or a public-only broker. Important review issue: `call_exact_skill_source` still calls the unfiltered selector,
 so a selected skill may remain unreadable when more than 50 skills exist. Resolve this path safely and test selection

@@ -162,7 +162,7 @@ Record evidence for these checks in `documentation/baseline.md`.
       Setup does not push.
 - [x] **Vault setup C: existing vault.** CLI and headless web cloning, selection, validation, broker reads, public
       search, and restart passed using an isolated local Git source; see `documentation/baseline.md`.
-- [x] **Shared Vault Memory (broker).** `bm_search`, `bm_read`, and `sot_rules_select` are exposed; write tools are
+- [x] **Shared Vault Memory (broker).** `bm_search`, `bm_read`, and `rules_select` are exposed; write tools are
       rejected; the broker is owner-only and scoped to the active checkout. Codex, Pi, and VS Code searched and read
       through their clients. Running Pi and Hermes agent sessions searched and read a synthetic note before and after an
       in-place refresh. Codex also read updated content in the same session, and a different-owner socket parent was
@@ -237,7 +237,7 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
       ID failed in the second trial; search followed by reading the returned path worked. Pi and isolated Claude
       selected the same scoped synthetic Rust rule and read its pinned source through the real public broker.
 - [x] Broker area filter, so agents can list and fetch `rules` and `skills` by type, scope, and name.
-      `sot_skills_select` and `sot_owner_skills_select` accept an optional `area` parameter (skills, rules, memory) that
+      `skills_select` and `owner_skills_select` accept an optional `area` parameter (skills, rules, memory) that
       selects from the corresponding vault subdirectory. `select-skills.py` gained a `--area` flag with validation for
       each area type. Evidence: `cargo test -p sot-engine vault::broker::tests:: --locked` — 47 broker tests pass
       including 4 new area filter tests; `python3 tests/select_skills.py` — 39 tests pass including 9 new area tests.
@@ -290,8 +290,8 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
 - [x] **Identity and access, designed now:** each agent has an identity and one of read-only, propose-only, or trusted,
       per visibility level. The owner accepted the design baseline in `documentation/skills.md` on 2026-12-06;
       authority, credential and deployment choices and implementation remain in Phases 8-12.
-- [x] **Skill lifecycle:** versioning, deprecation, and a way to test a skill before agents rely on it. `sot_skills_select`
-      and `sot_owner_skills_select` accept an optional `version` parameter that selects an exact skill version by ID;
+- [x] **Skill lifecycle:** versioning, deprecation, and a way to test a skill before agents rely on it. `skills_select`
+      and `owner_skills_select` accept an optional `version` parameter that selects an exact skill version by ID;
       version requires `--id` and invalid versions are rejected. Selector tests already cover inactive states (draft,
       deprecated, superseded, expired status/lifecycle are filtered out). Evidence: `cargo test -p sot-engine
       vault::broker::tests::` — 53 broker tests pass including 5 new version selection tests; `python3 tests/select_skills.py`

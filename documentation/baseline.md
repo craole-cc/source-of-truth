@@ -1117,7 +1117,7 @@ Evidence that sharing does not prove two roots are needed:
   memory and skills/rules roots.
 - `build/select-rules.py` and `build/select-skills.py` each accept one `--vault-root` and traverse
   `{visibility}/rules/` and `{visibility}/skills/` within that same root.
-- The owner broker serves rules (`sot_rules_select`) and skills (`sot_skills_select`/`sot_owner_skills_select`) from
+- The owner broker serves rules (`rules_select`) and skills (`skills_select`/`owner_skills_select`) from
   the same active read-only vault snapshot as memory reads (`bm_search`/`bm_read`).
 - Memory, rules, and skills all use the same visibility levels (`public`, `internal`, `private`) and the same
   frontmatter/schema constraints, so no separate access control or Git treatment is required.
@@ -1133,17 +1133,17 @@ skills/rules must be rooted separately.
 On 2026-12-14, Phase 5 item "Serve skills through the broker with the same scopes as memory" was accepted. Skills are
 served through the same read-only agent broker as memory, with the same visibility scoping:
 
-- Public skills: `sot_skills_select` (tool call), `skills/list` and `skills/get` (protocol methods), plus
+- Public skills: `skills_select` (tool call), `skills/list` and `skills/get` (protocol methods), plus
   `resources/read` for skill resources — all available through both the owner vault connection and the dedicated
   public broker, snapshot-pinned with `expected_snapshot_commit` and manifest-verified source bytes.
-- Owner internal/private skills: `sot_owner_skills_select` with `visibility: internal|private` and optional exact ID,
+- Owner internal/private skills: `owner_skills_select` with `visibility: internal|private` and optional exact ID,
   plus pinned exact reads through `bm_read exact_source=true`.
-- Owner skill bundles: `sot_owner_skill_bundles_select` returning `owner-skill://` manifests readable only through
+- Owner skill bundles: `owner_skill_bundles_select` returning `owner-skill://` manifests readable only through
   `resources/read` on the owner-vault route.
 
 ### Broker Area Filter
 
-On 2026-12-14, Phase 5 item "Broker area filter" was accepted. `sot_skills_select` and `sot_owner_skills_select`
+On 2026-12-14, Phase 5 item "Broker area filter" was accepted. `skills_select` and `owner_skills_select`
 accept an optional `area` parameter (`skills`, `rules`, `memory`) so agents can list and fetch entries by type,
 scope, and name through a unified selector. `select-skills.py` gained a `--area` flag with area-specific validation:
 

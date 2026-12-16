@@ -1,4 +1,4 @@
-#[sot_macros::prelude(prefix = "toolchain")]
+#[macros::prelude(prefix = "toolchain")]
 pub mod toolchain {
   use crate::__internal::prelude::*;
 

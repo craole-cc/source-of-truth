@@ -1,4 +1,4 @@
-use sot_native_consumer_fixture as web;
+use native_consumer_fixture as web;
 
 #[test]
 fn consumer_sees_all_scopes() {

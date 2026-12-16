@@ -87,7 +87,7 @@ fn sample_vault_entries_are_fully_classified() {
 
 #[test]
 fn audit_reports_unsupported_paths_and_parse_errors() {
-  let dir = std::env::temp_dir().join(format!("sot-xtask-contract-test-{}", std::process::id()));
+  let dir = std::env::temp_dir().join(format!("xtask-contract-test-{}", std::process::id()));
   let _ = fs::remove_dir_all(&dir);
   fs::create_dir_all(dir.join("public")).expect("create public dir");
   fs::write(dir.join("public/valid.md"), "---\ntitle: Valid\n---\n\nBody\n").expect("write valid");

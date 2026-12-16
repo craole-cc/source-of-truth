@@ -22,7 +22,7 @@ class ClientTraceTest(unittest.TestCase):
         self.commit = "a" * 40
         body = "Synthetic skill body."
         self.selection = ("request", {"id": 1, "method": "tools/call", "params": {
-            "name": "sot_skills_select", "arguments": {"id": "skill-synthetic"}}})
+            "name": "skills_select", "arguments": {"id": "skill-synthetic"}}})
         self.selection_response = ("response", {"id": 1, "result": {"structuredContent": {
             "snapshot_commit": self.commit, "skills": [{"id": "skill-synthetic", "path": "public/skills/synthetic.md"}]}}})
         self.read = ("request", {"id": 2, "method": "tools/call", "params": {"name": "bm_read", "arguments": {
@@ -52,7 +52,7 @@ class ClientTraceTest(unittest.TestCase):
     def test_scoped_rule_exchange_requires_matching_source(self):
         body = "Synthetic rule body."
         selection = ("request", {"id": 1, "method": "tools/call", "params": {
-            "name": "sot_rules_select", "arguments": {"project": "source-of-truth", "language": "rust"}}})
+            "name": "rules_select", "arguments": {"project": "source-of-truth", "language": "rust"}}})
         selected = ("response", {"id": 1, "result": {"structuredContent": {
             "snapshot_commit": self.commit, "rules": [{"id": "rule-synthetic", "path": "public/rules/synthetic.md"}]}}})
         read = ("request", {"id": 2, "method": "tools/call", "params": {"name": "bm_read", "arguments": {

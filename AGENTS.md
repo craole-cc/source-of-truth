@@ -6,7 +6,7 @@ published; do not rewrite it for delivery.
 
 1. Use the broker's `bm_search` to find rules by language and scope, then `bm_read` with the matching result's path.
    Inspect each result's frontmatter before applying it. Rule IDs are not necessarily readable identifiers.
-2. For this repository, call `sot_rules_select` with the project slug `source-of-truth`. Use only that explicit slug;
+2. For this repository, call `rules_select` with the project slug `source-of-truth`. Use only that explicit slug;
    do not infer project identity from paths. For each selected rule, call `bm_read` with `exact_source: true` and the
    returned `snapshot_commit` as `expected_snapshot_commit`. If the snapshot changed, select again. Selection fails
    when more than 50 rules match.

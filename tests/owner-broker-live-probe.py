@@ -24,9 +24,9 @@ def build_cli_binary(env: dict[str, str]) -> Path:
             "build",
             "--locked",
             "-p",
-            "sot-cli",
+            "cli",
             "--bin",
-            "sot-cli",
+            "cli",
             "--message-format=json",
         ],
         cwd=ROOT,
@@ -37,19 +37,19 @@ def build_cli_binary(env: dict[str, str]) -> Path:
         check=False,
     )
     if result.returncode:
-        raise RuntimeError(f"could not build sot-cli: {result.stderr[-2000:]}")
+        raise RuntimeError(f"could not build cli: {result.stderr[-2000:]}")
     for line in result.stdout.splitlines():
         try:
             message = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if message.get("reason") == "compiler-artifact" and message.get("target", {}).get("name") == "sot-cli":
+        if message.get("reason") == "compiler-artifact" and message.get("target", {}).get("name") == "cli":
             executable = message.get("executable")
             if executable:
                 path = Path(executable).resolve(strict=True)
                 if path.is_file() and os.access(path, os.X_OK):
                     return path
-    raise RuntimeError("cargo build did not report the sot-cli executable")
+    raise RuntimeError("cargo build did not report the cli executable")
 
 
 def main() -> int:
@@ -80,7 +80,7 @@ def main() -> int:
             "test",
             "--locked",
             "-p",
-            "sot-engine",
+            "engine",
             "--lib",
             TEST,
             "--",

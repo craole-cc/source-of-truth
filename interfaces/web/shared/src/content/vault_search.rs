@@ -1,4 +1,4 @@
-#[sot_macros::prelude(prefix = "vault_search")]
+#[macros::prelude(prefix = "vault_search")]
 pub mod vault_search {
   pub const TITLE: &str = "Vault Search";
   pub const STYLESHEET: &str = include_str!(concat!(env!("SOT_STYLES_DIR"), "vault.css"));
