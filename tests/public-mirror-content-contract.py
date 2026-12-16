@@ -222,7 +222,7 @@ class ComparisonTests(unittest.TestCase):
 
 class SampleVaultTests(unittest.TestCase):
     def test_sample_vault_frontmatter_and_path_compatibility(self) -> None:
-        count, unsupported, parse_errors = CONTRACT.audit_sample_vault(ROOT / "content" / "public")
+        count, unsupported, parse_errors = CONTRACT.audit_sample_vault(ROOT / "notes" / "public")
         self.assertEqual(count, 34)
         self.assertEqual(unsupported, [])
         self.assertEqual(
@@ -237,7 +237,7 @@ class SampleVaultTests(unittest.TestCase):
             ],
         )
         self.assertEqual(len(parse_errors), 6)
-        public_root = ROOT / "content" / "public"
+        public_root = ROOT / "notes" / "public"
         for path in unsupported + [
             "public/_templates/decision.md",
             "public/_templates/fact.md",

@@ -51,7 +51,7 @@ fn markdown_files(dir: &Path, root: &Path, found: &mut Vec<String>) {
 #[test]
 fn sample_vault_entries_are_fully_classified() {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("repo root");
-  let public = repo.join("content/public");
+  let public = repo.join("notes/public");
   let value = stdout_json(&run(&public));
 
   let mut enumerated = Vec::new();

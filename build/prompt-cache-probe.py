@@ -21,7 +21,7 @@ from typing import Any
 
 OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_MODEL = "qwen3:0.6b"
-CORE_RULE = Path(__file__).resolve().parent.parent / "content/public/rules/rust/core.md"
+CORE_RULE = Path(__file__).resolve().parent.parent / "notes/public/rules/rust/core.md"
 MAX_RESPONSE_BYTES = 1_000_000
 MAX_REQUEST_BYTES = 32_000
 REQUEST_TIMEOUT_SECONDS = 60

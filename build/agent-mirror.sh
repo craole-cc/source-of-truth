@@ -75,7 +75,7 @@ usage() {
   printf 'Usage: %s [--public-only [--public-manifest]] [--config FILE | --vault-root PATH] EXISTING_PARENT BASIC_MEMORY_COMMAND [MODEL_CACHE_SEED_DIR]\n' "$0" >&2
   printf '  EXISTING_PARENT must be separate from the working vault and repository metadata.\n' >&2
   printf '  Vault selection follows the app: SOT_VAULT_ROOT, then the selected config (SOT_CONFIG,\n' >&2
-  printf '  SOT_CONFIG_HOME, or the platform config), then <repo>/content. --config and --vault-root\n' >&2
+  printf '  SOT_CONFIG_HOME, or the platform config), then <repo>/notes. --config and --vault-root\n' >&2
   printf '  select explicitly. The vault must be inside a git repository; a vault nested in a larger\n' >&2
   printf '  repository is archived through its repository-relative path.\n' >&2
   printf '  BASIC_MEMORY_COMMAND is an installed executable path or command name.\n' >&2
@@ -126,7 +126,7 @@ elif [ -n "${config_file}" ]; then
 elif [ -n "${SOT_VAULT_ROOT:-}" ]; then
   vault_root_arg=${SOT_VAULT_ROOT}
 else
-  vault_root_arg=${repo}/content
+  vault_root_arg=${repo}/notes
 fi
 [ -d "${vault_root_arg}" ] || {
   printf 'Error: vault directory does not exist: %s\n' "${vault_root_arg}" >&2

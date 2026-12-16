@@ -292,7 +292,7 @@ pub mod home {
   pub const SPECIMEN_ROWS: [(&str, &str); 4] = [
     ("Type", "decision"),
     ("Written by", "manual (example metadata)"),
-    ("Kept in", "content/internal/memory/decisions/"),
+    ("Kept in", "notes/internal/memory/decisions/"),
     ("Status", "active"),
   ];
   pub const SPECIMEN_NOTE: &str = "Readable files, useful labels.";

@@ -10,11 +10,11 @@ published; do not rewrite it for delivery.
    do not infer project identity from paths. For each selected rule, call `bm_read` with `exact_source: true` and the
    returned `snapshot_commit` as `expected_snapshot_commit`. If the snapshot changed, select again. Selection fails
    when more than 50 rules match.
-3. For Rust, read [Rust Core Rules](content/public/rules/rust/core.md) first and follow its rule IDs.
-4. If the broker is unavailable or its index lacks a needed rule, read the files under `content/public/rules/` in
+3. For Rust, read [Rust Core Rules](notes/public/rules/rust/core.md) first and follow its rule IDs.
+4. If the broker is unavailable or its index lacks a needed rule, read the files under `notes/public/rules/` in
    this checkout, which is the sample vault for a fresh clone. Do not change the selected vault, connection settings,
    or index to work around a missing rule without the owner's direction.
 
-- Project rules live in [SOT Project Rules](content/public/rules/source-of-truth).
+- Project rules live in [SOT Project Rules](notes/public/rules/source-of-truth).
 - Broker setup: [agent-access.md](documentation/agent-access.md).
 - Entry semantics: [schema](documentation/schema.md).

@@ -109,7 +109,7 @@ async fn public_homepage_links_to_public_resources_without_private_search() {
   assert!(html.contains("Say it once."));
   assert!(html.contains("Every conversation starts from zero."));
   assert!(html.contains("NEXT · NOT SHIPPED"));
-  assert!(html.contains("content/internal/memory/decisions/"));
+  assert!(html.contains("notes/internal/memory/decisions/"));
   assert!(!html.contains("If it speaks MCP, it can join."));
   let route = html.split("id=\"note-to-tool\"").nth(1).expect("route section");
   let route = route.split("</section>").next().expect("route section end");

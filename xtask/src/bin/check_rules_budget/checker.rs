@@ -21,7 +21,7 @@ fn default_library() -> PathBuf {
   Path::new(env!("CARGO_MANIFEST_DIR"))
     .parent()
     .expect("xtask parent")
-    .join("content")
+    .join("notes")
 }
 fn io_error(operation: &'static str, path: &Path, source: io::Error) -> Error {
   Error::Io {

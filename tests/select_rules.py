@@ -61,7 +61,7 @@ class RuleSelectionTests(unittest.TestCase):
             self.assertTrue(any(not item["active"] for item in catalog))
 
     def test_public_guides_follow_their_published_scopes(self) -> None:
-        vault = ROOT / "content"
+        vault = ROOT / "notes"
         for path, scoped_rule in (
             ("Libraries/nix/example.nix", "rule-nix-libraries"),
             ("Modules/nix/default.nix", "rule-nix-modules"),
@@ -217,19 +217,19 @@ class RuleSelectionTests(unittest.TestCase):
 
     def test_current_macro_rule_is_not_selected_for_other_projects(self) -> None:
         project_map = json.loads((ROOT / "build/rule-projects.json").read_text(encoding="utf-8"))
-        selected = SELECT_RULES.select_rules(ROOT / "content", "other-project", "rust", "macros/tree.rs", None, project_map)
+        selected = SELECT_RULES.select_rules(ROOT / "notes", "other-project", "rust", "macros/tree.rs", None, project_map)
 
         self.assertNotIn("rule-rust-prelude-macros", [rule["id"] for rule in selected])
 
     def test_current_macro_rule_scope_is_self_contained(self) -> None:
-        selected = SELECT_RULES.select_rules(ROOT / "content", "source-of-truth", "rust", "macros/procedural/src/lib.rs", None, {})
-        other = SELECT_RULES.select_rules(ROOT / "content", "other-project", "rust", "macros/procedural/src/lib.rs", None, {})
+        selected = SELECT_RULES.select_rules(ROOT / "notes", "source-of-truth", "rust", "macros/procedural/src/lib.rs", None, {})
+        other = SELECT_RULES.select_rules(ROOT / "notes", "other-project", "rust", "macros/procedural/src/lib.rs", None, {})
         self.assertIn("rule-rust-prelude-macros", [rule["id"] for rule in selected])
         self.assertNotIn("rule-rust-prelude-macros", [rule["id"] for rule in other])
 
     def test_macro_rule_is_selected_for_mapped_project(self) -> None:
         project_map = json.loads((ROOT / "build/rule-projects.json").read_text(encoding="utf-8"))
-        selected = SELECT_RULES.select_rules(ROOT / "content", "source-of-truth", "rust", "macros/procedural/src/lib.rs", None, project_map)
+        selected = SELECT_RULES.select_rules(ROOT / "notes", "source-of-truth", "rust", "macros/procedural/src/lib.rs", None, project_map)
 
         self.assertIn("rule-rust-prelude-macros", [rule["id"] for rule in selected])
 

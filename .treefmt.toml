@@ -1,5 +1,5 @@
 [global]
-  excludes = ["*.lock", "target/**", ".cache/**", "content/**", "LICENSE"]
+  excludes = ["*.lock", "target/**", ".cache/**", "notes/**", "LICENSE"]
 
 [formatter.alejandra]
   command = "alejandra"

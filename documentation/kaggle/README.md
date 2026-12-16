@@ -10,7 +10,7 @@ Use a Kaggle GPU notebook as a free, high-power coding worker for Source of Trut
 - **Kaggle worker (GPU model):** clone/pull repo, read the task + SOT rules, draft code/docs changes, run lightweight self-review, produce a patch/diff.
 - **Orchestrator (local, this agent):** pick the task, write the brief, review the result, run `cargo check --workspace`, `cargo test --workspace`, `nix develop -c ./build/check.sh`, commit, push, open PR.
 
-> `content/` is public demo/seed content in this repo (renamed from `library/`). Do not put secrets or credentials anywhere in the repo or notebook output.
+> `notes/` is public demo/seed content in this repo (renamed from `library/`). Do not put secrets or credentials anywhere in the repo or notebook output.
 
 ## One-time setup
 1. Kaggle account phone-verified; GPU/internet enabled.

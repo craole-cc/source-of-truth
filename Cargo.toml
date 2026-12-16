@@ -137,7 +137,7 @@
     libraries = []
 
   [workspace.metadata.vault]
-    root = "content"
+    root = "notes"
     public = "public"
 
   [workspace.metadata.server]

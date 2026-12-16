@@ -35,7 +35,7 @@ RUN python3 -m venv /opt/sot/venv \
 WORKDIR /app
 COPY --from=build /src/target/release/sot-cli /usr/local/bin/source-of-truth
 COPY --from=build /src/build /app/build
-COPY --from=build /src/content /seed/content
+COPY --from=build /src/notes /seed/notes
 
 COPY docker/entrypoint.sh /usr/local/bin/docker-entrypoint
 RUN chmod 0755 /usr/local/bin/docker-entrypoint

@@ -17,7 +17,7 @@ cleanup() {
 }
 
 set_defaults() {
-  : "${SOT_VAULT_ROOT:=/content}"
+  : "${SOT_VAULT_ROOT:=/notes}"
   : "${SOT_VAULT_STATE_DIR:=/state/vault-index}"
   : "${PRJ_CACHE:=/state/cache}"
   : "${NOTEDISCOVERY_PYTHON:=/opt/sot/venv/bin/python}"
@@ -25,7 +25,7 @@ set_defaults() {
 }
 
 migrate_legacy_vault_layout() {
-  [ "${SOT_VAULT_ROOT}" = /content ] || return 0
+  [ "${SOT_VAULT_ROOT}" = /notes ] || return 0
   if [ -L "${SOT_VAULT_ROOT}" ]; then
     printf 'Docker: cannot migrate legacy vault: default root %s is a symlink.\n' "${SOT_VAULT_ROOT}" >&2
     return 1
@@ -194,7 +194,7 @@ migrate_legacy_vault_layout() {
   if [ "${head_tree}" != "${index_tree}" ]; then
     git -C "${SOT_VAULT_ROOT}" -c user.name="${SOT_GIT_USER_NAME:-Docker Source of Truth}" \
       -c user.email="${SOT_GIT_USER_EMAIL:-docker@source-of-truth.local}" \
-      commit -m "Migrate Docker vault root to content"
+      commit -m "Migrate Docker vault root to notes"
   fi
   rm "${marker}"
 }
@@ -216,7 +216,7 @@ establish_environment() {
 
   if [ "${vault_is_empty}" = true ] && [ "${git_initialized}" = false ]; then
     mkdir -p "${SOT_VAULT_ROOT}"
-    cp -a /seed/content/. "${SOT_VAULT_ROOT}/"
+    cp -a /seed/notes/. "${SOT_VAULT_ROOT}/"
   fi
 
   if [ "${git_initialized}" = false ]; then
