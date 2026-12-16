@@ -12,6 +12,11 @@
   inherit (lib.strings) fromJSON readFile resolveVersion toJSON;
   inherit (lib.filesystem) mkPath;
 
+  # Fork patch suffix derives from workspace metadata (Cargo.toml is read at
+  # nix evaluation, before the Rust build): a slug change bumps the VERSION
+  # string and therefore busts browser and service-worker caches.
+  slug = (builtins.fromTOML (builtins.readFile ../Cargo.toml)).workspace.metadata.application.slug;
+
   versions = {
     python = resolveVersion pythonVersion (mkPath source ".python-version") "3";
     notediscovery = resolveVersion version (mkPath source "VERSION") "0.36.0";
@@ -120,7 +125,7 @@
       cp -R ${vendor} "$out/${sitePackages}/frontend/vendor"
       install -m 0444 config.yaml VERSION "$out/${sitePackages}/"
       chmod u+w "$out/${sitePackages}/VERSION"
-      printf '%s\n' '${versions.notediscovery}+app1' >"$out/${sitePackages}/VERSION"
+      printf '%s\n' '${versions.notediscovery}+${slug}1' >"$out/${sitePackages}/VERSION"
     '';
 
     pythonImportsCheck = ["backend"];
@@ -157,7 +162,7 @@
 
       const source = readFileSync(process.argv[2], "utf8");
       const version = readFileSync(process.argv[3], "utf8").trim();
-      assert.equal(version, "${versions.notediscovery}+app1", "app patch must invalidate browser and service-worker caches");
+      assert.equal(version, "${versions.notediscovery}+${slug}1", "local patch must invalidate browser and service-worker caches");
 
       const methodStart = source.indexOf("async createNoteFromTemplate() {");
       const methodEnd = source.indexOf("// Clear all tag filters", methodStart);

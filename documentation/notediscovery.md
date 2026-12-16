@@ -22,9 +22,9 @@ runner does not use upstream `run.py`, which creates writable directories relati
 not required or supported by this repository.
 
 The Nix package applies an SOT frontend patch that defaults template-created notes to `memory/` when no folder is
-selected, and uses the app version `0.36.0+app1` to invalidate browser and service-worker caches. Running the runner
-outside Nix with an upstream checkout does not apply this patch; select the destination folder before creating a note
-from a template, or apply the equivalent change to that checkout.
+selected, and uses a slug-derived version (e.g. `0.36.0+source-of-truth1`) to invalidate browser and service-worker
+caches. Running the runner outside Nix with an upstream checkout does not apply this patch; select the destination
+folder before creating a note from a template, or apply the equivalent change to that checkout.
 
 After `direnv allow`, run `.notediscovery` (or `sot-notediscovery`) from the
 development shell and open `http://127.0.0.1:8000`. Run `.help` to list all
