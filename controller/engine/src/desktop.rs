@@ -133,7 +133,7 @@ async fn send_openbot_action(address: SocketAddrV4, session: &str, install: bool
   let response = client
     .post(format!("{origin}/vault/connect/client"))
     .header("Origin", &origin)
-    .header("Cookie", format!("sot_local={session}"))
+    .header("Cookie", format!("{}={session}", configuration::SESSION_COOKIE))
     .header("Content-Type", "application/x-www-form-urlencoded")
     .body(body)
     .send()
@@ -201,7 +201,7 @@ fn session_directory(root: &Path, run_dir: &Path) -> Result<PathBuf> {
   let mut identity = DefaultHasher::new();
   root.canonicalize()?.hash(&mut identity);
   run_dir.canonicalize()?.hash(&mut identity);
-  let directory = runtime.join(format!("sot-session-{uid}-{:016x}", identity.finish()));
+  let directory = runtime.join(format!("{}-session-{uid}-{:016x}", configuration::APP_SLUG, identity.finish()));
   match DirBuilder::new().mode(0o700).create(&directory) {
     Ok(()) => (),
     Err(error) if error.kind() == ErrorKind::AlreadyExists => (),
@@ -244,9 +244,9 @@ impl Desktop {
 
   pub(super) fn open(address: u16, url: &str) -> Result<Self> {
     let runtime = configuration::external_os("XDG_RUNTIME_DIR").map_or_else(temp_dir, PathBuf::from);
-    let directory = runtime.join(format!("sot-browser-{}-{address}", id()));
+    let directory = runtime.join(format!("{}-browser-{}-{address}", configuration::APP_SLUG, id()));
     DirBuilder::new().mode(0o700).create(&directory)?;
-    let page = directory.join("Source of Truth.html");
+    let page = directory.join(format!("{}.html", configuration::APP_NAME));
     let mut launch = Self {
       directory,
       page,
@@ -346,7 +346,7 @@ mod tests {
         }
         let request = String::from_utf8(request).expect("request text").to_ascii_lowercase();
         assert!(request.contains("post /vault/connect/client "));
-        assert!(request.contains("cookie: sot_local=fixture-session"));
+        assert!(request.contains(&format!("cookie: {}=fixture-session", configuration::SESSION_COOKIE)));
         assert!(request.contains(&format!("origin: http://{address}")));
         let response = format!(
           "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",

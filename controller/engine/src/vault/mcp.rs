@@ -115,7 +115,7 @@ impl McpSession {
       }),
     };
     let initialized = session.exchange_with_deadline(
-      &json!({"jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"source-of-truth","version":"0.1.0"}}}),
+      &json!({"jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":configuration::APP_SLUG,"version":"0.1.0"}}}),
       MCP_TIMEOUT,
       deadline,
     )?;
@@ -675,7 +675,7 @@ mod tests {
   #[test]
   fn mcp_request_write_deadline_handles_a_stalled_stdin_reader() {
     let base = temp_dir().join(format!(
-      "sot-mcp-stalled-reader-{}-{}",
+      "mcp-stalled-reader-{}-{}",
       id(),
       SystemTime::now()
         .duration_since(UNIX_EPOCH)

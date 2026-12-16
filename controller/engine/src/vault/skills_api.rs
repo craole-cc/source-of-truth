@@ -28,7 +28,7 @@ pub async fn materialize_skill_bundle(launcher: &Path, name: &str, destination: 
 
 /// Materialize one active public skill with optional refresh support.
 ///
-/// When `refresh` is true, the existing `sot-skill-registration.json` is checked for a
+/// When `refresh` is true, the existing `skill-registration.json` is checked for a
 /// `snapshot_commit`; if it differs from the current snapshot, the destination is removed
 /// and the bundle is re-materialized.
 ///
@@ -102,7 +102,7 @@ pub async fn materialize_owner_skill_bundle(
 
 /// Materialize one explicitly selected active owner skill with optional refresh support.
 ///
-/// When `refresh` is true, the existing `sot-skill-registration.json` is checked for a
+/// When `refresh` is true, the existing `skill-registration.json` is checked for a
 /// `snapshot_commit`; if it differs from the current snapshot, the destination is removed
 /// and the bundle is re-materialized.
 ///
@@ -199,7 +199,7 @@ mod tests {
   #[test]
   fn refresh_keeps_destination_when_commit_matches() {
     let base = temp_dir().join(format!("sot-refresh-match-{}", std::process::id()));
-    let generation = base.join("source-of-truth-memory.gen");
+    let generation = base.join(format!("{}gen", configuration::MEMORY_PREFIX));
     create_dir_all(generation.join("source/library")).expect("create generation dirs");
     write(generation.join("snapshot.commit"), "a".repeat(40)).expect("write commit");
     let launcher = generation.join("serve-mcp.sh");
@@ -219,7 +219,7 @@ mod tests {
   #[test]
   fn refresh_removes_destination_when_commit_changes() {
     let base = temp_dir().join(format!("sot-refresh-change-{}", std::process::id()));
-    let generation = base.join("source-of-truth-memory.gen");
+    let generation = base.join(format!("{}gen", configuration::MEMORY_PREFIX));
     create_dir_all(generation.join("source/library")).expect("create generation dirs");
     write(generation.join("snapshot.commit"), "b".repeat(40)).expect("write new commit");
     let launcher = generation.join("serve-mcp.sh");
@@ -240,7 +240,7 @@ mod tests {
   #[test]
   fn refresh_without_existing_registration_removes_destination() {
     let base = temp_dir().join(format!("sot-refresh-no-reg-{}", std::process::id()));
-    let generation = base.join("source-of-truth-memory.gen");
+    let generation = base.join(format!("{}gen", configuration::MEMORY_PREFIX));
     create_dir_all(generation.join("source/library")).expect("create generation dirs");
     write(generation.join("snapshot.commit"), "a".repeat(40)).expect("write commit");
     let launcher = generation.join("serve-mcp.sh");

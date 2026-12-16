@@ -383,7 +383,7 @@ fn status_hermes(root: &Path, launcher: Option<&Path>) -> ConnectClientStatus {
       conflict(
         ConnectClient::Hermes,
         &path,
-        "A Hermes server already uses the `source-of-truth` name. Nothing was changed.",
+        &format!("A Hermes server already uses the `{}` name. Nothing was changed.", configuration::MCP_SERVER_JSON_ID),
       ),
       managed,
     );
@@ -393,7 +393,7 @@ fn status_hermes(root: &Path, launcher: Option<&Path>) -> ConnectClientStatus {
       conflict(
         ConnectClient::Hermes,
         &path,
-        "A different server already uses the `source-of-truth` name. Nothing was changed.",
+        &format!("A different server already uses the `{}` name. Nothing was changed.", configuration::MCP_SERVER_JSON_ID),
       ),
       managed,
     );
@@ -552,7 +552,7 @@ fn verify_hermes_launcher(launcher: &Path) -> StdResult<(), String> {
         "params":{
           "protocolVersion":"2024-11-05",
           "capabilities":{},
-          "clientInfo":{"name":"source-of-truth-connect-check","version":"0.1.0"}
+          "clientInfo":{"name":"connect-check","version":"0.1.0"}
         }
       }),
     )?;
@@ -799,9 +799,9 @@ fn matching_json_entry<'a>(
 
 fn server_name(client: ConnectClient) -> &'static str {
   if client == ConnectClient::Codex {
-    "source_of_truth"
+    configuration::MCP_SERVER_TOML_ID
   } else {
-    "source-of-truth"
+    configuration::MCP_SERVER_JSON_ID
   }
 }
 
@@ -1118,7 +1118,7 @@ mod tests {
 
   fn temp_dir() -> PathBuf {
     let path = env::temp_dir().join(format!(
-      "sot-connect-{}-{}",
+      "connect-{}-{}",
       std::process::id(),
       NEXT.fetch_add(1, Ordering::Relaxed)
     ));
@@ -1129,7 +1129,7 @@ mod tests {
   #[tokio::test]
   async fn connection_checks_accept_the_app_broker() {
     let state_dir = temp_dir();
-    let generation = state_dir.join("source-of-truth-memory.connection-fixture");
+    let generation = state_dir.join(format!("{}connection-fixture", configuration::MEMORY_PREFIX));
     fs::create_dir_all(generation.join("source/library")).expect("create synthetic archived source tree");
     fs::write(generation.join("snapshot.commit"), format!("{}\n", "a".repeat(40)))
       .expect("write synthetic snapshot commit");
@@ -1251,14 +1251,14 @@ for line in sys.stdin:
     assert_eq!(installed["other"], true);
     assert!(json_entry_matches(
       ConnectClient::Copilot,
-      &installed["mcpServers"]["source-of-truth"],
+      &installed["mcpServers"][configuration::MCP_SERVER_JSON_ID],
       Some(launcher)
     ));
     assert_eq!(fs::symlink_metadata(&path).unwrap().mode() & 0o777, 0o600);
 
-    remove_json_entry(&path, ConnectClient::Copilot, "source-of-truth", launcher).unwrap();
+    remove_json_entry(&path, ConnectClient::Copilot, configuration::MCP_SERVER_JSON_ID, launcher).unwrap();
     let removed: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    assert!(removed["mcpServers"].get("source-of-truth").is_none());
+    assert!(removed["mcpServers"].get(configuration::MCP_SERVER_JSON_ID).is_none());
     assert_eq!(removed["mcpServers"]["notes"], existing["mcpServers"]["notes"]);
     assert_eq!(removed["other"], true);
     fs::remove_dir_all(root).unwrap();
@@ -1268,7 +1268,7 @@ for line in sys.stdin:
   fn json_client_conflict_and_malformed_file_are_left_untouched() {
     let root = temp_dir();
     let path = root.join("mcp-config.json");
-    let conflicting = json!({"mcpServers":{"source-of-truth":{"command":"another","args":[]}},"other":7});
+    let conflicting = json!({"mcpServers":{configuration::MCP_SERVER_JSON_ID:{"command":"another","args":[]}},"other":7});
     let original = serde_json::to_vec(&conflicting).unwrap();
     fs::write(&path, &original).unwrap();
     assert!(write_json_client(&path, ConnectClient::Copilot, Path::new("/state/mcp-client")).is_err());
@@ -1297,13 +1297,13 @@ for line in sys.stdin:
   fn status_finds_an_existing_copilot_connection_under_a_custom_name() {
     let launcher = Path::new("/state/mcp-client");
     let servers: Map<String, Value> = serde_json::from_value(json!({
-      "source-of-truth-test":{"type":"stdio","command":"/state/mcp-client","args":[]},
+      "existing-server-test":{"type":"stdio","command":"/state/mcp-client","args":[]},
       "other":{"type":"stdio","command":"another","args":[]}
     }))
     .unwrap();
     assert_eq!(
       matching_json_entry(&servers, ConnectClient::Copilot, Some(launcher)),
-      Some("source-of-truth-test")
+      Some("existing-server-test")
     );
     assert_eq!(matching_json_entry(&servers, ConnectClient::Copilot, None), None);
   }
@@ -1366,7 +1366,7 @@ for line in sys.stdin:
     fs::write(&path, original).unwrap();
     let changed = br#"{"mcpServers":{"another":{"command":"elsewhere"}}}"#;
     fs::write(&path, changed).unwrap();
-    let result = atomic_write_json(&path, &json!({"mcpServers":{"source-of-truth":{}}}), Some(original));
+    let result = atomic_write_json(&path, &json!({"mcpServers":{configuration::MCP_SERVER_JSON_ID:{}}}), Some(original));
     assert!(result.unwrap_err().contains("configuration changed"));
     assert_eq!(fs::read(&path).unwrap(), changed);
     fs::remove_dir_all(root).unwrap();
@@ -1388,15 +1388,15 @@ for line in sys.stdin:
     assert_eq!(parsed["model"].as_str(), Some("example"));
     assert_eq!(parsed["mcp_servers"]["notes"]["command"].as_str(), Some("notes"));
     assert!(toml_entry_matches(
-      &parsed["mcp_servers"]["source_of_truth"],
+      &parsed["mcp_servers"][configuration::MCP_SERVER_TOML_ID],
       Some(launcher)
     ));
 
-    remove_codex_entry(&path, "source_of_truth", launcher).unwrap();
+    remove_codex_entry(&path, configuration::MCP_SERVER_TOML_ID, launcher).unwrap();
     let removed = fs::read_to_string(&path).unwrap();
     let parsed: toml::Table = toml::from_str(&removed).unwrap();
     assert!(removed.contains("# Keep this user setting."));
-    assert!(parsed["mcp_servers"].get("source_of_truth").is_none());
+    assert!(parsed["mcp_servers"].get(configuration::MCP_SERVER_TOML_ID).is_none());
     assert_eq!(parsed["mcp_servers"]["notes"]["command"].as_str(), Some("notes"));
     fs::remove_dir_all(root).unwrap();
   }
@@ -1405,8 +1405,8 @@ for line in sys.stdin:
   fn codex_conflict_is_not_overwritten() {
     let root = temp_dir();
     let path = root.join("config.toml");
-    let original = "[mcp_servers.source_of_truth]\ncommand = 'another'\nargs = []\n";
-    fs::write(&path, original).unwrap();
+    let original = format!("[mcp_servers.{}]\ncommand = 'another'\nargs = []\n", configuration::MCP_SERVER_TOML_ID);
+    fs::write(&path, &original).unwrap();
     assert!(write_codex_config(&path, Path::new("/state/mcp-client")).is_err());
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
     fs::remove_dir_all(root).unwrap();

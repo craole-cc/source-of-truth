@@ -468,7 +468,7 @@ mod tests {
         .duration_since(UNIX_EPOCH)
         .expect("system time should be after the Unix epoch")
         .as_nanos();
-      let path = env::temp_dir().join(format!("sot-vault-test-{}-{timestamp}", std::process::id()));
+      let path = env::temp_dir().join(format!("vault-test-{}-{timestamp}", std::process::id()));
       fs::create_dir(&path).expect("temporary test directory should be created");
       Self(path)
     }

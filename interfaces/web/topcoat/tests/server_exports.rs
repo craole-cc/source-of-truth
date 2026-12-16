@@ -186,12 +186,12 @@ async fn footer_links_follow_available_routes() {
   assert_eq!(contact_links.matches("class=\"footer-social-btn\"").count(), 3);
   let mut previous = 0;
   for (href, label) in [
-    ("https://github.com/craole-cc/source-of-truth", "GitHub"),
+    (configuration::REPOSITORY_URL, "GitHub"),
     (
-      "https://github.com/craole-cc/source-of-truth/discussions",
+      configuration::FOOTER_DISCUSSIONS_URL,
       "Discussions",
     ),
-    ("https://github.com/craole-cc/source-of-truth/issues", "Report an issue"),
+    (configuration::FOOTER_ISSUES_URL, "Report an issue"),
   ] {
     let item = contact_links[previous..].find(&format!("href=\"{href}\"")).unwrap() + previous;
     assert!(contact_links[item..].starts_with(&format!("href=\"{href}\" aria-label=\"{label}\"")));

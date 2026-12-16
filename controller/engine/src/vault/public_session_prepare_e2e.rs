@@ -396,7 +396,7 @@ async fn fixture_exchange(client_path: &Path, fixture: &Value) -> StdResult<Vec<
       json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"bm_search","arguments":{"query":private_marker}}}),
       json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/synthetic-public-note.md"}}}),
       json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"private/skills/private-companion.md"}}}),
-      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"rules_select","arguments":{"project":"source-of-truth","language":"rust"}}}),
+      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"rules_select","arguments":{"project":configuration::APP_SLUG,"language":"rust"}}}),
       json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"skills_select","arguments":{"id":"skill-synthetic"}}}),
       json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/skills/synthetic.md","exact_source":true,"expected_snapshot_commit":fixture_string(fixture,"commit")}}}),
       json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/skills/synthetic.md","exact_source":true,"expected_snapshot_commit":"stale"}}}),

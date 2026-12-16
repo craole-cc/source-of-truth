@@ -8,6 +8,7 @@
   miette.workspace = true
   macros.workspace = true
   thiserror.workspace = true
+  configuration.workspace = true
 
 [build-dependencies]
   configuration.workspace = true

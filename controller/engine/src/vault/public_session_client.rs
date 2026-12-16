@@ -18,7 +18,7 @@ use {
 };
 
 const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
-const CLIENT_NAME: &str = "source-of-truth-public";
+const CLIENT_NAME: &str = configuration::MCP_CLIENT_ID;
 const CLIENT_VERSION: &str = "0.1.0";
 const ALLOWED_TOOLS: [&str; 2] = ["bm_search", "bm_read"];
 

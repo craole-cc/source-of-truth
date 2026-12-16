@@ -160,12 +160,14 @@ fn ensure_initial_commit(path: &Path) -> Result<()> {
     }
   }
   let mut commit = Command::new("git");
+  let user_name = format!("user.name={}", configuration::APP_NAME);
+  let user_email = format!("user.email={}@localhost", configuration::APP_SLUG);
   commit
     .args([
       "-c",
-      "user.name=Source of Truth",
+      user_name.as_str(),
       "-c",
-      "user.email=source-of-truth@localhost",
+      user_email.as_str(),
       "commit",
       "--quiet",
       "-m",
@@ -1609,7 +1611,7 @@ mod tests {
           .expect("clock should be after epoch")
           .as_nanos();
         let sequence = TEST_DIRECTORY_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let path = temp_dir().join(format!("sot-vault-setup-{}-{nonce}-{sequence}", id()));
+        let path = temp_dir().join(format!("vault-setup-{}-{nonce}-{sequence}", id()));
         match create_dir(&path) {
           Ok(()) => return Self(path),
           Err(error) if error.kind() == ErrorKind::AlreadyExists => {}

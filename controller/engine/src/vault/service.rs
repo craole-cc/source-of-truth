@@ -1045,7 +1045,7 @@ pub(super) fn verify_client(client: &Path) -> StdResult<String, String> {
     let initialize = broker_exchange(
       &mut stdin,
       &mut stdout,
-      &json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"source-of-truth-connect-check","version":"0.1.0"}}}),
+      &json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"connect-check","version":"0.1.0"}}}),
     )
     .map_err(|error| error.web_message())?;
     if initialize
@@ -1371,7 +1371,7 @@ mod tests {
   }
 
   fn service_with_active_snapshot(state_dir: &Path, active: Prepared) -> VaultService {
-    let root = temp_dir().join("synthetic-source-of-truth");
+    let root = temp_dir().join("synthetic-vault");
     let launcher = active.launcher.clone();
     let commit = active.commit.clone();
     VaultService {
@@ -1406,7 +1406,7 @@ mod tests {
   }
 
   fn synthetic_prepared(state_dir: &Path, generation: &str, commit_char: char, marker: &str) -> Prepared {
-    let generation_dir = state_dir.join(format!("source-of-truth-memory.{generation}"));
+    let generation_dir = state_dir.join(format!("{}{generation}", configuration::MEMORY_PREFIX));
     fs::create_dir_all(generation_dir.join("source/library")).expect("create synthetic generation");
     let commit = commit_char.to_string().repeat(40);
     fs::write(generation_dir.join("snapshot.commit"), format!("{commit}\n")).expect("write snapshot commit");
@@ -1579,7 +1579,7 @@ for line in sys.stdin:
     )
     .expect("write synthetic vault config");
 
-    let generation = state_dir.join("source-of-truth-memory.synthetic");
+    let generation = state_dir.join(format!("{}synthetic", configuration::MEMORY_PREFIX));
     let source_root = generation.join("source/library");
     fs::create_dir_all(source_root.join("internal/skills")).expect("create internal skill fixture");
     fs::create_dir_all(source_root.join("private/skills")).expect("create private skill fixture");
@@ -1882,7 +1882,7 @@ for line in sys.stdin:
     let output_root = state_dir.join("materialized-owner-bundles");
     fs::create_dir(&output_root).expect("create synthetic CLI output parent");
     fs::set_permissions(&output_root, Permissions::from_mode(0o700)).expect("secure synthetic CLI output parent");
-    let source_root = state_dir.join("source-of-truth-memory.synthetic/source/library");
+    let source_root = state_dir.join(format!("{}synthetic/source/library", configuration::MEMORY_PREFIX));
     for (visibility, name) in [("internal", "staff-bundle"), ("private", "account-bundle")] {
       let destination = output_root.join(name);
       let output = run_live_owner_cli_materialization(&cli, &client, visibility, name, &destination).await;

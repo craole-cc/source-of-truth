@@ -29,7 +29,7 @@ const MAX_MATERIALIZER_MANIFEST_BYTES: usize = 4_000_000;
 const MAX_SKILL_MATERIALIZATION_TIME: Duration = Duration::from_secs(60);
 
 /// Registration file written alongside materialized bundles for client runtime discovery.
-pub(super) const SKILL_REGISTRATION_FILE: &str = "sot-skill-registration.json";
+pub(super) const SKILL_REGISTRATION_FILE: &str = "skill-registration.json";
 
 struct SkillResourceInfo {
   uri: String,
@@ -789,7 +789,7 @@ fn remove_materialization_directory(directory: &File) -> StdResult<(), String> {
   Ok(())
 }
 
-/// Writes a `sot-skill-registration.json` file into the published skill directory for native client runtime discovery.
+/// Writes a `skill-registration.json` file into the published skill directory for native client runtime discovery.
 fn write_skill_registration(
   parent: &File,
   requested_name: &str,

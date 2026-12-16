@@ -380,7 +380,7 @@ pub mod vault {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-      let path = std::env::temp_dir().join(format!("sot-vault-{}-{nanos}", std::process::id()));
+      let path = std::env::temp_dir().join(format!("vault-{}-{nanos}", std::process::id()));
       std::fs::create_dir(&path).unwrap();
       path
     }

@@ -364,7 +364,7 @@ mod tests {
           .expect("clock should be after epoch")
           .as_nanos();
         let sequence = TEST_DIRECTORY_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let path = temp_dir().join(format!("sot-vault-config-{}-{nonce}-{sequence}", id()));
+        let path = temp_dir().join(format!("vault-config-{}-{nonce}-{sequence}", id()));
         match create_dir(&path) {
           Ok(()) => return Self(path),
           Err(error) if error.kind() == ErrorKind::AlreadyExists => {}

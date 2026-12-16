@@ -299,7 +299,7 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
 - [x] **Skill bundles:** the proposed layout, snapshot-pinned broker API, and local one-bundle CLI materializer are in
       [Skill Bundle Delivery Proposal](documentation/skill-bundles.md). Synthetic validator, broker, and filesystem
       tests exist. Pi and Claude read a broker-materialized synthetic sidecar through correlated read-tool calls in
-      isolated client fixtures. Native activation writes a `sot-skill-registration.json` alongside materialized bundles
+      isolated client fixtures. Native activation writes a `skill-registration.json` alongside materialized bundles
       for client runtime discovery; `--refresh` detects snapshot commit changes and re-materializes automatically.
       Evidence: `cargo test -p sot-engine --lib skills_api::tests` — 3 refresh tests pass;
       `cargo test -p sot-engine --lib broker::tests::public_skill_materialization_publishes_verified_bundle_without_overwrite`

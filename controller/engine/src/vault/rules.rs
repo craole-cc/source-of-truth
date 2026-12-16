@@ -408,7 +408,7 @@ mod tests {
     let selected = select_summaries(
       &vault,
       &project_map,
-      &json!({"project":"source-of-truth","language":"rust"}),
+      &json!({"project":configuration::APP_SLUG,"language":"rust"}),
       &"a".repeat(40),
     )
     .expect("select through non-UTF-8 filesystem paths");
@@ -460,7 +460,7 @@ mod tests {
           &scope,
           None,
           SelectorContext {
-            project: "source-of-truth",
+            project: configuration::APP_SLUG,
             language: None,
             path: Some(path),
             task: None
@@ -474,14 +474,14 @@ mod tests {
     }
     let catalog = vec![
       json!({"id":"rule-one","path":"public/rules/one.md","summary":"One", "source":"", "active":true,
-        "scope":{"projects":["source-of-truth"],"languages":["rust"],"paths":["src/**/*.rs"]},"mapped_project":null}),
+        "scope":{"projects":[configuration::APP_SLUG],"languages":["rust"],"paths":["src/**/*.rs"]},"mapped_project":null}),
       json!({"id":"rule-one","path":"public/rules/two.md","summary":"Two", "source":"", "active":true,
         "scope":{"languages":["rust"]},"mapped_project":"other"}),
       json!({"path":"public/rules/inactive.md","source":"", "active":false}),
     ];
     let (selected, sources) = select_catalog(
       &catalog,
-      &json!({"project":"source-of-truth","language":"rust","path":"src/main.rs"}),
+      &json!({"project":configuration::APP_SLUG,"language":"rust","path":"src/main.rs"}),
       "abc",
     )
     .expect("select");
@@ -490,7 +490,7 @@ mod tests {
       1
     );
     assert_eq!(sources.len(), 3);
-    let (missing, _) = select_catalog(&catalog, &json!({"project":"source-of-truth"}), "abc").expect("select");
+    let (missing, _) = select_catalog(&catalog, &json!({"project":configuration::APP_SLUG}), "abc").expect("select");
     assert_eq!(
       missing["structuredContent"]["rules"]
         .as_array()
@@ -501,7 +501,7 @@ mod tests {
     assert!(
       select_catalog(
         &catalog,
-        &json!({"project":"source-of-truth","visibility":"private"}),
+        &json!({"project":configuration::APP_SLUG,"visibility":"private"}),
         "abc"
       )
       .is_err()
@@ -522,10 +522,10 @@ mod tests {
 
   #[test]
   fn project_identity_must_be_an_explicit_slug() {
-    for invalid in ["", "../source-of-truth", "SourceOfTruth", "source--of-truth"] {
+    for invalid in ["", "../neutral-project", "NeutralProject", "neutral--project"] {
       assert!(!is_project_slug(invalid));
     }
-    assert!(is_project_slug("source-of-truth"));
+    assert!(is_project_slug(configuration::APP_SLUG));
   }
 
   #[test]

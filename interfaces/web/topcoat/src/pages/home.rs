@@ -626,7 +626,7 @@ fn home_closing_section(cx: &Cx) -> Child<'_> {
                   <a
                       class="btn btn-secondary"
                       href="/presentation.pdf"
-                      download="source-of-truth.pdf"
+                      download="presentation.pdf"
                   >
                       (home_content::CLOSING_ACTIONS[1].1)
                   </a>

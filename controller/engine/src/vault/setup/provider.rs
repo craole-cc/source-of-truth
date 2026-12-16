@@ -11,7 +11,7 @@ fn create_github_repository_at(base_url: &str, owner: &str, repository: &str, to
   let client = http_client()?;
   let owner_response = client
     .get(format!("{base_url}/users/{owner}"))
-    .header("User-Agent", "source-of-truth")
+    .header("User-Agent", configuration::APP_SLUG)
     .bearer_auth(token)
     .send()
     .map_err(|error| {
@@ -35,7 +35,7 @@ fn create_github_repository_at(base_url: &str, owner: &str, repository: &str, to
   } else {
     let authenticated = client
       .get(format!("{base_url}/user"))
-      .header("User-Agent", "source-of-truth")
+      .header("User-Agent", configuration::APP_SLUG)
       .bearer_auth(token)
       .send()
       .map_err(|error| {
@@ -67,7 +67,7 @@ fn create_github_repository_at(base_url: &str, owner: &str, repository: &str, to
   };
   let response = client
     .post(endpoint)
-    .header("User-Agent", "source-of-truth")
+    .header("User-Agent", configuration::APP_SLUG)
     .bearer_auth(token)
     .json(&json!({ "name": repository, "private": true }))
     .send()

@@ -57,11 +57,17 @@ fn main() {
 
   let host = text(metadata, "server", "host");
   let port = number(metadata, "server", "port");
+  let slug = text(metadata, "application", "slug");
+  let name = text(metadata, "application", "name");
+  let repository = text(metadata, "application", "repository");
+  // Metadata strings may embed {slug}/{name} placeholders so a rebrand stays a
+  // single Cargo.toml edit (R3); expansion happens once, here.
+  let expand = |value: &str| value.replace("{slug}", slug).replace("{name}", name);
 
   // Single source of truth: add a constant here and it is both defined and
   // re-exported through `__generated::prelude`.
   let constants = [
-    string("APP_NAME", text(metadata, "application", "name")),
+    string("APP_NAME", name),
     string("ENV_PREFIX", text(metadata, "application", "env_prefix")),
     string("DEFAULT_VAULT_ROOT", text(metadata, "vault", "root")),
     string("DEFAULT_VAULT_PUBLIC", text(metadata, "vault", "public")),
@@ -86,12 +92,24 @@ fn main() {
       "u64",
       number(metadata, "notes", "poll_interval_ms"),
     ),
-    string("DEFAULT_NOTES_STATE_DIR", text(metadata, "notes", "state_dir")),
+    string("DEFAULT_NOTES_STATE_DIR", &expand(text(metadata, "notes", "state_dir"))),
     string("DEFAULT_CACHE_DIR", text(metadata, "runtime", "cache_dir")),
     string("RUN_DIR", text(metadata, "runtime", "run_dir")),
     string("APP_REGISTRY_FILE", text(metadata, "runtime", "app_registry")),
     string("APP_LOCK_FILE", text(metadata, "runtime", "lock_file")),
     string("NOTES_REGISTRY_FILE", text(metadata, "runtime", "notes_registry")),
+    string("APP_SLUG", slug),
+    string("SESSION_COOKIE", &format!("{slug}-local")),
+    string("MCP_SERVER_JSON_ID", slug),
+    string("MCP_SERVER_TOML_ID", &slug.replace('-', "_")),
+    string("MEMORY_PREFIX", &format!("{slug}-memory.")),
+    string("REPOSITORY_URL", repository),
+    string("LICENSE_URL", &format!("{repository}/blob/main/LICENSE")),
+    string("FOOTER_DISCUSSIONS_URL", &format!("{repository}/discussions")),
+    string("FOOTER_ISSUES_URL", &format!("{repository}/issues")),
+    string("CLONE_COMMAND", &format!("git clone {repository}.git")),
+    string("CLONE_DIR", slug),
+    string("MCP_CLIENT_ID", &format!("{slug}-public")),
   ];
 
   let mut output = String::new();

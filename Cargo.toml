@@ -126,6 +126,7 @@
     name = "Source of Truth"
     slug = "source-of-truth"
     env_prefix = "SOT"
+    repository = "https://github.com/craole-cc/source-of-truth"
 
   [workspace.metadata.toolchain]
     channel = "nightly-2026-11-25"
@@ -150,7 +151,7 @@
     port_span = 20
     startup_timeout_ms = 30000
     poll_interval_ms = 100
-    state_dir = ".local/state/sot/notediscovery"
+    state_dir = ".local/state/{slug}/notediscovery"
 
   [workspace.metadata.runtime]
     cache_dir = ".cache"

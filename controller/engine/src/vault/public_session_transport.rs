@@ -299,7 +299,7 @@ mod tests {
 
   fn fixture(source: &str) -> (PublicTransport, PathBuf) {
     let base = temp_dir().join(format!(
-      "sot-transport-{}-{}",
+      "transport-{}-{}",
       id(),
       SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos()
     ));
@@ -340,7 +340,7 @@ mod tests {
 
   #[test]
   fn startup_error_retains_owner_for_cleanup_wait() {
-    let base = temp_dir().join(format!("sot-transport-start-{}", id()));
+    let base = temp_dir().join(format!("transport-start-{}", id()));
     create_dir(&base).expect("create transport fixture");
     let missing = base.join("missing-supervisor.py");
     let start = PublicTransport::start(

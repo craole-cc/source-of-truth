@@ -1464,7 +1464,8 @@ fn socket_path(state_dir: &Path) -> StdResult<PathBuf, String> {
 fn broker_socket_path(state_dir: &Path, public: bool) -> StdResult<PathBuf, String> {
   let mut hasher = Sha256::new();
   if public {
-    hasher.update(b"sot-public-broker\0");
+    hasher.update(configuration::APP_SLUG.as_bytes());
+    hasher.update(b"-public-broker\0");
   }
   hasher.update(state_dir.as_os_str().as_encoded_bytes());
   let digest = hasher.finalize();
@@ -1475,7 +1476,7 @@ fn broker_socket_path(state_dir: &Path, public: bool) -> StdResult<PathBuf, Stri
   // Keep this outside the app's per-process runtime directory. Existing stdio
   // clients retain this path after the app exits and use it to find the next
   // broker instance on restart.
-  let directory = Path::new("/tmp").join(format!("sot-mcp-{}-{identity}", geteuid().as_raw()));
+  let directory = Path::new("/tmp").join(format!("{}-mcp-{}-{identity}", configuration::APP_SLUG, geteuid().as_raw()));
   match fs::symlink_metadata(&directory) {
     Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() && metadata.uid() == geteuid().as_raw() => {
       set_permissions(&directory, Permissions::from_mode(0o700))
@@ -2209,7 +2210,7 @@ async fn dispatch_with_authorized_scope(
     "initialize" if access.policy == BrokerPolicy::PublicOnly => Ok(json!({
       "protocolVersion":"2024-11-05",
       "capabilities":{"tools":{"listChanged":false},"resources":{"listChanged":false},"extensions":{"io.modelcontextprotocol/skills":{}}},
-      "serverInfo":{"name":"source-of-truth-vault","version":"0.1.0"}
+      "serverInfo":{"name":format!("{}-vault", configuration::APP_SLUG),"version":"0.1.0"}
     })),
     "initialize" => Ok(json!({
       "protocolVersion":"2024-11-05",
@@ -2218,7 +2219,7 @@ async fn dispatch_with_authorized_scope(
         "resources":{"listChanged":false},
         "extensions":{"io.modelcontextprotocol/skills":{}}
       },
-      "serverInfo":{"name":"source-of-truth-vault","version":"0.1.0"}
+      "serverInfo":{"name":format!("{}-vault", configuration::APP_SLUG),"version":"0.1.0"}
     })),
     "skills/list" | "skills/get" | "resources/list" | "resources/read" => {
       dispatch_skill_protocol_request(
@@ -4040,7 +4041,7 @@ mod tests {
         .generation
         .file_name()
         .and_then(OsStr::to_str)
-        .is_none_or(|name| !name.starts_with("source-of-truth-memory."))
+        .is_none_or(|name| !name.starts_with(configuration::MEMORY_PREFIX))
       || inputs.launcher != inputs.generation.join("serve-mcp.sh")
       || inputs.source_root != inputs.generation.join("source/library")
       || inputs.mirror_root != inputs.generation.join("mirror/library")
@@ -4263,7 +4264,7 @@ mod tests {
       .to_owned();
 
     let state_dir = root.join("state");
-    let generation = state_dir.join("source-of-truth-memory.verified");
+    let generation = state_dir.join(format!("{}verified", configuration::MEMORY_PREFIX));
     let source_root = generation.join("source/library");
     let mirror_root = generation.join("mirror/library");
     let fixture_skill = source_root.join("public/skills/check-email.md");
@@ -4384,7 +4385,7 @@ mod tests {
       .trim()
       .to_owned();
 
-    let generation = fixture.inputs.state_dir.join("source-of-truth-memory.refreshed");
+    let generation = fixture.inputs.state_dir.join(format!("{}refreshed", configuration::MEMORY_PREFIX));
     let source_root = generation.join("source/library");
     let mirror_root = generation.join("mirror/library");
     let source_skill = source_root.join("public/skills/check-email.md");
@@ -4790,7 +4791,7 @@ for line in sys.stdin:
         "jsonrpc":"2.0",
         "id":40,
         "method":"tools/call",
-        "params":{"name":"rules_select","arguments":{"project":"source-of-truth"}}
+        "params":{"name":"rules_select","arguments":{"project":configuration::APP_SLUG}}
       }),
       access.clone(),
       verified.snapshot.clone(),
@@ -5041,7 +5042,7 @@ for line in sys.stdin:
 
   #[test]
   fn public_and_owner_socket_names_are_distinct() {
-    let state = temp_dir().join(format!("sot-socket-scope-{}", id()));
+    let state = temp_dir().join(format!("socket-scope-{}", id()));
     let owner = socket_path(&state).expect("owner socket path");
     let public = public_socket_path(&state).expect("public socket path");
     assert_ne!(owner, public);
@@ -5790,7 +5791,7 @@ for line in sys.stdin:
       json!({"jsonrpc":"2.0","id":4,"method":"resources/list","params":{}}),
       json!({"jsonrpc":"2.0","id":5,"method":"resources/read","params":{"uri":skill_uri}}),
       json!({"jsonrpc":"2.0","id":6,"method":"tools/list","params":{}}),
-      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"rules_select","arguments":{"project":"source-of-truth"}}}),
+      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"rules_select","arguments":{"project":configuration::APP_SLUG}}}),
       json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"bm_search","arguments":{"query":"private","scope":"owner"},"scope":"owner"}}),
       json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"private/hidden.md"}}}),
       json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/skills/check-email.md","exact_source":true,"expected_snapshot_commit":fixture.inputs.commit}}}),
@@ -6406,7 +6407,7 @@ for line in sys.stdin:
 
   fn temp_snapshot() -> (PathBuf, PathBuf, PathBuf) {
     let state_dir = temp_state_dir();
-    let generation = state_dir.join("source-of-truth-memory.fixture");
+    let generation = state_dir.join(format!("{}fixture", configuration::MEMORY_PREFIX));
     let source_path = generation.join("source/library/public/rules/example.md");
     fs::create_dir_all(source_path.parent().expect("source parent")).expect("create mirror fixture");
     let launcher = generation.join("serve-mcp.sh");
@@ -6628,7 +6629,7 @@ for line in sys.stdin:
     let launcher_b = synthetic_session_generation(&state_dir, "generation-b", 'b', "generation-b", None);
     let pointer = state_dir.join("current-launcher");
     let switched_marker = state_dir.join("generation-a-invalidated-pointer");
-    let commit_marker = state_dir.join("source-of-truth-memory.generation-a/snapshot.commit");
+    let commit_marker = state_dir.join(format!("{}generation-a/snapshot.commit", configuration::MEMORY_PREFIX));
     let launcher_a = synthetic_session_generation(
       &state_dir,
       "generation-a",
@@ -6673,7 +6674,7 @@ for line in sys.stdin:
     marker: &str,
     switch_on_first_tool_call: Option<(&Path, &Path, &Path, Option<&Path>)>,
   ) -> PathBuf {
-    let directory = state_dir.join(format!("source-of-truth-memory.{generation}"));
+    let directory = state_dir.join(format!("{}{generation}", configuration::MEMORY_PREFIX));
     fs::create_dir_all(directory.join("source/library")).expect("create synthetic generation");
     fs::write(
       directory.join("snapshot.commit"),
@@ -6759,7 +6760,7 @@ for line in sys.stdin:
       ),
       (
         "public/rules/source-of-truth/prelude-macros.md",
-        "---\nid: rule-rust-prelude-macros\ntype: rule\nlifecycle: active\nvisibility: public\nscope: {projects: [source-of-truth], languages: [rust]}\nsummary: Macro exports\n---\n\nMacro body.\n",
+        String::leak(format!("---\nid: rule-rust-prelude-macros\ntype: rule\nlifecycle: active\nvisibility: public\nscope: {{projects: [{}], languages: [rust]}}\nsummary: Macro exports\n---\n\nMacro body.\n", configuration::APP_SLUG)) as &str,
       ),
     ];
     for (relative, source) in entries {
@@ -6773,7 +6774,7 @@ for line in sys.stdin:
     let selected = dispatch_tool_call(
       json!(1),
       "rules_select",
-      json!({"project":"source-of-truth","language":"rust","path":"macros/declarative/src/lib.rs"}),
+      json!({"project":configuration::APP_SLUG,"language":"rust","path":"macros/declarative/src/lib.rs"}),
       Arc::clone(&session),
       pointer.clone(),
     )
@@ -6788,7 +6789,7 @@ for line in sys.stdin:
     let application = dispatch_tool_call(
       json!(5),
       "rules_select",
-      json!({"project":"source-of-truth","language":"rust","path":"interfaces/cli/src/main.rs"}),
+      json!({"project":configuration::APP_SLUG,"language":"rust","path":"interfaces/cli/src/main.rs"}),
       Arc::clone(&session),
       pointer.clone(),
     )
@@ -6848,7 +6849,7 @@ for line in sys.stdin:
     let mut reader = TokioBufReader::new(reader);
     let mut line = String::new();
     let request = json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{
-      "name":"rules_select","arguments":{"project":"source-of-truth","language":"rust","path":"macros/declarative/src/lib.rs"}
+      "name":"rules_select","arguments":{"project":configuration::APP_SLUG,"language":"rust","path":"macros/declarative/src/lib.rs"}
     }});
     let mut encoded = serde_json::to_vec(&request).expect("encode selection request");
     encoded.push(b'\n');
@@ -6884,7 +6885,7 @@ for line in sys.stdin:
     for (id, arguments, expected_rule_count, expected_special_rule) in [
       (
         7,
-        json!({"project":"source-of-truth","language":"rust","path":"interfaces/cli/src/main.rs"}),
+        json!({"project":configuration::APP_SLUG,"language":"rust","path":"interfaces/cli/src/main.rs"}),
         2,
         true,
       ),
@@ -6968,8 +6969,8 @@ for line in sys.stdin:
   #[allow(clippy::too_many_lines)]
   async fn rule_selection_returns_summary_then_snapshot_pinned_source() {
     let (state_dir, launcher, source_path) = temp_snapshot();
-    let source = "---\nid: rule-example\ntype: rule\nlifecycle: active\nscope: {languages: [rust], projects: [source-of-truth]}\nsummary: Summary only é\n---\n\nFull rule body.\n".as_bytes();
-    fs::write(&source_path, source).expect("write archived rule");
+    let source = format!("---\nid: rule-example\ntype: rule\nlifecycle: active\nscope: {{languages: [rust], projects: [{}]}}\nsummary: Summary only é\n---\n\nFull rule body.\n", configuration::APP_SLUG).into_bytes();
+    fs::write(&source_path, &source).expect("write archived rule");
     let source_root = launcher.parent().expect("snapshot generation").join("source/library");
     let malformed_memory = source_root.join("public/memory/facts/malformed.md");
     fs::create_dir_all(malformed_memory.parent().expect("memory parent")).expect("create memory fixture");
@@ -6985,7 +6986,7 @@ for line in sys.stdin:
         "jsonrpc":"2.0",
         "id":request_id.clone(),
         "method":"tools/call",
-        "params":{"name":"rules_select","arguments":{"project":"source-of-truth","language":"rust"}}
+        "params":{"name":"rules_select","arguments":{"project":configuration::APP_SLUG,"language":"rust"}}
       }),
       Arc::clone(&session),
       pointer.clone(),
@@ -7032,7 +7033,7 @@ for line in sys.stdin:
     .expect("pinned exact read returns a response");
     assert_eq!(
       exact.pointer("/result/content/0/text").and_then(Value::as_str),
-      Some(std::str::from_utf8(source).expect("source is UTF-8"))
+      Some(std::str::from_utf8(&source).expect("source is UTF-8"))
     );
 
     let mismatch = dispatch(
@@ -7280,7 +7281,7 @@ for line in sys.stdin:
   #[allow(clippy::too_many_lines)]
   async fn owner_skill_bundle_route_is_visibility_and_snapshot_bound() {
     let (state_dir, launcher, _) = temp_snapshot();
-    let next_generation = state_dir.join("source-of-truth-memory.next");
+    let next_generation = state_dir.join(format!("{}next", configuration::MEMORY_PREFIX));
     fs::create_dir_all(next_generation.join("source/library")).expect("create next synthetic source");
     let next_launcher = next_generation.join("serve-mcp.sh");
     fs::write(&next_launcher, "#!/bin/sh\n").expect("write next synthetic launcher");
@@ -7990,7 +7991,7 @@ for line in sys.stdin:
 
   fn bundle_skill_snapshot() -> (PathBuf, PathBuf) {
     let (state_dir, pointer, _) = public_skill_snapshot();
-    let source_root = state_dir.join("source-of-truth-memory.fixture/source/library");
+    let source_root = state_dir.join(format!("{}fixture/source/library", configuration::MEMORY_PREFIX));
     let bundle = source_root.join("public/skills/sample-bundle");
     fs::create_dir_all(bundle.join("references")).expect("create bundle references");
     fs::create_dir_all(bundle.join("assets")).expect("create bundle assets");
@@ -8183,7 +8184,7 @@ for line in sys.stdin:
         json!({
           "protocolVersion":"2024-11-05",
           "capabilities":{"extensions":{"io.modelcontextprotocol/skills":{}}},
-          "clientInfo":{"name":"sot-wire-test","version":"0.1.0"}
+          "clientInfo":{"name":"wire-test","version":"0.1.0"}
         }),
       )
       .await;
@@ -8218,7 +8219,7 @@ for line in sys.stdin:
     let skill_uri = TEST_BUNDLE_URI;
     let skill = client.request(4, "resources/read", json!({"uri":skill_uri})).await;
     let skill_path =
-      state_dir.join("source-of-truth-memory.fixture/source/library/public/skills/sample-bundle/SKILL.md");
+      state_dir.join(format!("{}fixture/source/library/public/skills/sample-bundle/SKILL.md", configuration::MEMORY_PREFIX));
     let skill_bytes = fs::read(skill_path).expect("read synthetic SKILL.md fixture");
     assert_eq!(
       skill.pointer("/result/contents/0/text").and_then(Value::as_str),
@@ -8322,7 +8323,7 @@ for line in sys.stdin:
     assert!(!private.to_string().contains("Private body must not appear"));
 
     fs::write(
-      state_dir.join("source-of-truth-memory.fixture/snapshot.commit"),
+      state_dir.join(format!("{}fixture/snapshot.commit", configuration::MEMORY_PREFIX)),
       format!("{}\n", "b".repeat(40)),
     )
     .expect("advance the synthetic active snapshot commit");
@@ -8499,7 +8500,7 @@ for line in sys.stdin:
       .iter()
       .map(|(relative, _, _)| relative.clone())
       .collect::<Vec<_>>();
-    manifest_paths.push("sot-skill-registration.json".to_owned());
+    manifest_paths.push("skill-registration.json".to_owned());
     manifest_paths.sort();
     assert_eq!(
       actual_paths, manifest_paths,
@@ -8556,7 +8557,7 @@ for line in sys.stdin:
   async fn owner_skill_materialization_requires_explicit_visibility_and_keeps_public_default_unchanged() {
     let (state_dir, _pointer) = bundle_skill_snapshot();
     let _cleanup = BrokerStateCleanup(state_dir.clone());
-    let source_root = state_dir.join("source-of-truth-memory.fixture/source/library");
+    let source_root = state_dir.join(format!("{}fixture/source/library", configuration::MEMORY_PREFIX));
     let bundle = source_root.join("private/skills/private-bundle");
     fs::create_dir_all(bundle.join("references")).expect("create owner bundle references");
     let metadata = json!({
@@ -8875,7 +8876,7 @@ for line in sys.stdin:
       Some(selected_commit)
     );
 
-    let new_generation = state_dir.join("source-of-truth-memory.next");
+    let new_generation = state_dir.join(format!("{}next", configuration::MEMORY_PREFIX));
     fs::create_dir_all(new_generation.join("source/library")).expect("create next source");
     let new_launcher = new_generation.join("serve-mcp.sh");
     fs::write(&new_launcher, "#!/bin/sh\n").expect("write next launcher");
@@ -9106,7 +9107,7 @@ for line in sys.stdin:
       json!({"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":skill_uri}}),
       json!({"jsonrpc":"2.0","id":5,"method":"skills/get","params":{"uri":format!("skill://{commit}/hidden/SKILL.md")}}),
       json!({"jsonrpc":"2.0","id":6,"method":"tools/list","params":{}}),
-      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"rules_select","arguments":{"project":"source-of-truth"}}}),
+      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"rules_select","arguments":{"project":configuration::APP_SLUG}}}),
       json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"bm_search","arguments":{"query":"private","scope":"owner"}},"scope":"owner"}),
       json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"private/rules/hidden.md"}}}),
       json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"private/rules/hidden.md","exact_source":true,"expected_snapshot_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}),
@@ -9357,7 +9358,7 @@ for line in sys.stdin:
         "jsonrpc":"2.0",
         "id":1,
         "method":"tools/call",
-        "params":{"name":"rules_select","arguments":{"project":"source-of-truth","language":"rust"}}
+        "params":{"name":"rules_select","arguments":{"project":configuration::APP_SLUG,"language":"rust"}}
       }),
       Arc::clone(&session),
       pointer,
@@ -9402,7 +9403,7 @@ for line in sys.stdin:
     let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let root = repository_root();
     let (broker, client) = Broker::start(&state_dir, &root, Arc::clone(&session)).expect("initial broker starts");
-    assert!(broker.socket.to_string_lossy().starts_with("/tmp/sot-mcp-"));
+    assert!(broker.socket.to_string_lossy().starts_with(&format!("/tmp/{}-mcp-", configuration::APP_SLUG)));
     assert_eq!(
       fs::metadata(&broker.socket)
         .expect("broker socket exists")
@@ -9444,7 +9445,7 @@ for line in sys.stdin:
     let response: Value = serde_json::from_str(&line).expect("initialize response is JSON");
     assert_eq!(
       response.pointer("/result/serverInfo/name").and_then(Value::as_str),
-      Some("source-of-truth-vault")
+      Some(format!("{}-vault", configuration::APP_SLUG).as_str())
     );
 
     drop(broker);

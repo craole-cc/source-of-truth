@@ -1121,7 +1121,7 @@ async fn render_connect(
                         },
                     ) {
                         <p class="vault-connect-state">
-                            "Home Manager owns this Hermes profile, and its source-of-truth name is already in use. Review the declared MCP settings, update or remove that entry, activate Home Manager, then run /reload mcp."
+                            "Home Manager owns this Hermes profile, and its configured MCP server name is already in use. Review the declared MCP settings, update or remove that entry, activate Home Manager, then run /reload mcp."
                         </p>
                     } else if hermes_status.is_some_and(
                         |status| matches!(status.phase, ConnectClientPhase::Conflict),
@@ -1237,16 +1237,18 @@ fn client_configs(command: Option<&str>) -> (String, String, String, String, Str
     .unwrap_or(None)
     .unwrap_or_else(|| "\"<start Vault Search first>\"".into());
   let toml_command = command.map_or_else(|| "\"<start Vault Search first>\"".into(), toml_string);
-  let codex = format!("[mcp_servers.source_of_truth]\ncommand = {toml_command}\nargs = []");
+  let codex = format!("[mcp_servers.{}]\ncommand = {toml_command}\nargs = []", configuration::MCP_SERVER_TOML_ID);
   let pi = format!(
-    "{{\n  \"mcpServers\": {{\n    \"source-of-truth\": {{\n      \"command\": {json_command},\n      \"args\": []\n    }}\n  }}\n}}"
+    "{{\n  \"mcpServers\": {{\n    \"{}\": {{\n      \"command\": {json_command},\n      \"args\": []\n    }}\n  }}\n}}",
+  configuration::MCP_SERVER_JSON_ID
   );
-  let hermes = format!("mcp_servers:\n  source-of-truth:\n    command: {json_command}\n    args: []");
+  let hermes = format!("mcp_servers:\n  {}:\n    command: {json_command}\n    args: []", configuration::MCP_SERVER_JSON_ID);
   let nix_command = command.map_or_else(|| nix_string("<start Vault Search first>"), nix_string);
   let hermes_home_manager =
-    format!("settings.mcp_servers.\"source-of-truth\" = {{\n  command = {nix_command};\n  args = [];\n}};");
+    format!("settings.mcp_servers.\"{}\" = {{\n  command = {nix_command};\n  args = [];\n}};", configuration::MCP_SERVER_JSON_ID);
   let copilot = format!(
-    "{{\n  \"mcpServers\": {{\n    \"source-of-truth\": {{\n      \"type\": \"stdio\",\n      \"command\": {json_command},\n      \"args\": []\n    }}\n  }}\n}}"
+    "{{\n  \"mcpServers\": {{\n    \"{}\": {{\n      \"type\": \"stdio\",\n      \"command\": {json_command},\n      \"args\": []\n    }}\n  }}\n}}",
+  configuration::MCP_SERVER_JSON_ID
   );
   (codex, pi, hermes, hermes_home_manager, copilot)
 }

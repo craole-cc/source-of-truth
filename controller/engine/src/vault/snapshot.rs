@@ -225,7 +225,7 @@ fn is_generation(path: &Path) -> bool {
   path
     .file_name()
     .and_then(|name| name.to_str())
-    .is_some_and(|name| name.starts_with("source-of-truth-memory."))
+    .is_some_and(|name| name.starts_with(configuration::MEMORY_PREFIX))
     && fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
 }
 
