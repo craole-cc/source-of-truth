@@ -18,7 +18,7 @@ version: 1
 This is a Rust project. Do not write, add, run, or depend on Python in the project's own code, including one-off
 helper scripts, data munging, and throwaway checks.
 
-New automation is Rust-driven: use the `xtask` crate (`cargo xtask <command>`), `build.rs`, a `[[bin]]` or example
+New automation is Rust-driven: use the `xtask` crate (`cargo run -p xtask --bin <command>`), `build.rs`, a `[[bin]]` or example
 target, or tests. The `xtask` crate and any other tooling crate follow the same Rust rules as the rest of the
 workspace.
 
