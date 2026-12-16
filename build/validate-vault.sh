@@ -68,8 +68,13 @@ if [ -d "${VAULT_ROOT}/public" ]; then
   [ "${_rc}" -eq 0 ] || exit "${_rc}"
 fi
 
+backup_dirs=${BACKUP_DIRS:-$(PRJ_ROOT="${PRJ_ROOT}" "${SCRIPT_DIR}/toolchain.sh" backup-dirs)}
+backup_main=$(printf '%s\n' "${backup_dirs}" | sed -n '1p')
+backup_legacy=$(printf '%s\n' "${backup_dirs}" | sed -n '2p')
 find "${VAULT_ROOT}" \
-  -type d \( -path "${VAULT_ROOT}/.meta" -o -path "${VAULT_ROOT}/sot-backup" -o -regex "^${VAULT_ROOT}/sot-backup-[0-9]+$" \
+  -type d \( -path "${VAULT_ROOT}/.meta" \
+    -o -path "${VAULT_ROOT}/${backup_main}" -o -regex "^${VAULT_ROOT}/${backup_main}-[0-9]+$" \
+    -o -path "${VAULT_ROOT}/${backup_legacy}" -o -regex "^${VAULT_ROOT}/${backup_legacy}-[0-9]+$" \
   -o -path "${VAULT_ROOT}/public/_templates" \
   -o -path "${VAULT_ROOT}/public/skills/*" -o -path "${VAULT_ROOT}/internal/skills/*" \
   -o -path "${VAULT_ROOT}/private/skills/*" \) -prune -o \

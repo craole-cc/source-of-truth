@@ -183,8 +183,14 @@ mod tests {
   fn preserves_configuration_exports_and_generated_metadata() {
     let _: fn() -> Result<u16, Error> = server_port;
     let _: Option<prelude::ConfigurationError> = None;
-    assert_eq!(__generated::prelude::APP_NAME, "Source of Truth");
-    assert_eq!(prelude::APP_NAME, "Source of Truth");
+    let manifest =
+      std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../Cargo.toml")).expect("read workspace manifest");
+    let manifest: toml::Value = toml::from_str(&manifest).expect("parse workspace manifest");
+    let expected = manifest["workspace"]["metadata"]["application"]["name"]
+      .as_str()
+      .expect("application name");
+    assert_eq!(__generated::prelude::APP_NAME, expected);
+    assert_eq!(prelude::APP_NAME, expected);
     let _: fn() -> Result<u16, Error> = __internal::prelude::resolved_server_port;
   }
 

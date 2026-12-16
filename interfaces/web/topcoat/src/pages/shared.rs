@@ -7,14 +7,14 @@ pub(crate) fn routes() -> Router {
     .route(ROUTE_TAILWIND, get(tailwind))
     .route(ROUTE_THEME_SCRIPT, get(theme_script))
     .route("/icons/favicon.svg", get(favicon))
-    .route("/images/sot-mark-on-light.svg", get(brand_mark))
-    .route("/images/sot-mark-on-dark.svg", get(brand_mark_on_dark))
-    .route("/images/sot-lockup-horizontal-on-light.svg", get(brand_lockup_on_light))
-    .route("/images/sot-lockup-horizontal-on-dark.svg", get(brand_lockup_on_dark))
-    .route("/images/sot-lockup-stacked-on-light.svg", get(brand_stacked_light))
-    .route("/images/sot-lockup-stacked-on-dark.svg", get(brand_stacked_dark))
-    .route("/images/sot-wordmark-on-light.svg", get(brand_wordmark_light))
-    .route("/images/sot-wordmark-on-dark.svg", get(brand_wordmark_dark))
+    .route("/images/mark-on-light.svg", get(brand_mark))
+    .route("/images/mark-on-dark.svg", get(brand_mark_on_dark))
+    .route("/images/lockup-horizontal-on-light.svg", get(brand_lockup_on_light))
+    .route("/images/lockup-horizontal-on-dark.svg", get(brand_lockup_on_dark))
+    .route("/images/lockup-stacked-on-light.svg", get(brand_stacked_light))
+    .route("/images/lockup-stacked-on-dark.svg", get(brand_stacked_dark))
+    .route("/images/wordmark-on-light.svg", get(brand_wordmark_light))
+    .route("/images/wordmark-on-dark.svg", get(brand_wordmark_dark))
 }
 
 async fn brand_stacked_light() -> impl IntoResponse {
@@ -22,7 +22,7 @@ async fn brand_stacked_light() -> impl IntoResponse {
     [(header::CONTENT_TYPE, "image/svg+xml")],
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../../../assets/images/logo/sot-lockup-stacked-on-light.svg"
+      "/../../../assets/images/logo/lockup-stacked-on-light.svg"
     )),
   )
 }
@@ -32,7 +32,7 @@ async fn brand_stacked_dark() -> impl IntoResponse {
     [(header::CONTENT_TYPE, "image/svg+xml")],
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../../../assets/images/logo/sot-lockup-stacked-on-dark.svg"
+      "/../../../assets/images/logo/lockup-stacked-on-dark.svg"
     )),
   )
 }
@@ -42,7 +42,7 @@ async fn brand_wordmark_light() -> impl IntoResponse {
     [(header::CONTENT_TYPE, "image/svg+xml")],
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../../../assets/images/logo/sot-wordmark-on-light.svg"
+      "/../../../assets/images/logo/wordmark-on-light.svg"
     )),
   )
 }
@@ -52,7 +52,7 @@ async fn brand_wordmark_dark() -> impl IntoResponse {
     [(header::CONTENT_TYPE, "image/svg+xml")],
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../../../assets/images/logo/sot-wordmark-on-dark.svg"
+      "/../../../assets/images/logo/wordmark-on-dark.svg"
     )),
   )
 }
@@ -72,7 +72,7 @@ async fn brand_mark() -> impl IntoResponse {
     [(header::CONTENT_TYPE, "image/svg+xml")],
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../../../assets/images/logo/sot-mark-on-light.svg"
+      "/../../../assets/images/logo/mark-on-light.svg"
     )),
   )
 }
@@ -82,7 +82,7 @@ async fn brand_mark_on_dark() -> impl IntoResponse {
     [(header::CONTENT_TYPE, "image/svg+xml")],
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../../../assets/images/logo/sot-mark-on-dark.svg"
+      "/../../../assets/images/logo/mark-on-dark.svg"
     )),
   )
 }
@@ -92,7 +92,7 @@ async fn brand_lockup_on_light() -> impl IntoResponse {
     [(header::CONTENT_TYPE, "image/svg+xml")],
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../../../assets/images/logo/sot-lockup-horizontal-on-light.svg"
+      "/../../../assets/images/logo/lockup-horizontal-on-light.svg"
     )),
   )
 }
@@ -102,7 +102,7 @@ async fn brand_lockup_on_dark() -> impl IntoResponse {
     [(header::CONTENT_TYPE, "image/svg+xml")],
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../../../assets/images/logo/sot-lockup-horizontal-on-dark.svg"
+      "/../../../assets/images/logo/lockup-horizontal-on-dark.svg"
     )),
   )
 }

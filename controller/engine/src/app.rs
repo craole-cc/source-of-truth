@@ -117,7 +117,7 @@ async fn open_local(restart: bool, mode: OpenMode, config: Option<PathBuf>, tail
     }
     let (address, browser_opened, session) = DesktopSession::existing(&paths.root, &paths.run_dir)?;
     let stable_url = format!("http://{address}/");
-    println!("Local Source of Truth (Vault Search): {stable_url}");
+    println!("Local {} (Vault Search): {stable_url}", configuration::APP_NAME);
     if tailscale
       && let Some(public) = public_address(&paths.registry)
       && let Err(error) = publish_tailnet(public).await
@@ -428,7 +428,7 @@ async fn serve_desktop(
     opened,
   } = DesktopSession::bind(&root, run_dir).await?;
   let address = listener.local_addr()?;
-  println!("Local Source of Truth (Vault Search): http://{address}/");
+  println!("Local {} (Vault Search): http://{address}/", configuration::APP_NAME);
   let _ = vault.status().await;
   let server = local_web::serve_on_dynamic(listener, notes_url, vault, credentials.clone());
   let opened_credentials = credentials.clone();
@@ -444,7 +444,7 @@ async fn serve_desktop(
     if configuration::env("DOCKER").ok().as_deref() == Some("1")
       && let Some(url) = credentials.open_url(address)
     {
-      println!("Docker private Source of Truth: {url}");
+      println!("Docker private {}: {url}", configuration::APP_NAME);
       println!("Open this URL once, then use the private browser session.");
     }
     tokio::spawn(mark_opened);

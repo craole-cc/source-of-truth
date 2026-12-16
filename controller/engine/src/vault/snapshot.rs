@@ -362,7 +362,7 @@ mod tests {
 
   #[test]
   fn existing_legacy_state_is_reused() {
-    let home = env::temp_dir().join(format!("sot-state-choice-{}", std::process::id()));
+    let home = env::temp_dir().join(format!("state-choice-{}", std::process::id()));
     fs::create_dir(&home).expect("create isolated home");
     let root = home.join("repository");
     let mut hasher = DefaultHasher::new();

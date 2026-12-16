@@ -269,7 +269,7 @@ mod tests {
   use super::*;
   #[test]
   fn checks_full_excerpt_short_and_redaction() {
-    let dir = env::temp_dir().join(format!("sot-companion-{}", std::process::id()));
+    let dir = env::temp_dir().join(format!("companion-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let private = dir.join("private.md");
     let public = dir.join("public.md");
@@ -316,7 +316,7 @@ mod tests {
   }
   #[test]
   fn bundle_sidecars_are_bounded_and_do_not_follow_symlinks() {
-    let root = env::temp_dir().join(format!("sot-sidecars-{}", std::process::id()));
+    let root = env::temp_dir().join(format!("sidecars-{}", std::process::id()));
     let dir = root.join("skills").join("public");
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join("SKILL.md");
@@ -338,7 +338,7 @@ mod tests {
       ExitCode::from(2)
     );
     assert!(String::from_utf8_lossy(&err).contains("Usage:"));
-    let root = env::temp_dir().join(format!("sot-sidecar-limits-{}", std::process::id()));
+    let root = env::temp_dir().join(format!("sidecar-limits-{}", std::process::id()));
     let dir = root.join("skills").join("public");
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join("SKILL.md");
@@ -352,7 +352,7 @@ mod tests {
 
   #[test]
   fn sidecar_depth_and_byte_limits_fail_closed() {
-    let root = env::temp_dir().join(format!("sot-sidecar-depth-bytes-{}", std::process::id()));
+    let root = env::temp_dir().join(format!("sidecar-depth-bytes-{}", std::process::id()));
     let dir = root.join("skills").join("public");
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join("SKILL.md");
@@ -379,7 +379,7 @@ mod tests {
 
   #[test]
   fn unreadable_or_unresolved_companions_do_not_disclose_content() {
-    let root = env::temp_dir().join(format!("sot-companion-errors-{}", std::process::id()));
+    let root = env::temp_dir().join(format!("companion-errors-{}", std::process::id()));
     fs::create_dir_all(&root).unwrap();
     let entries = root.join("entries");
     let public = root.join("public.md");
@@ -404,7 +404,7 @@ mod tests {
 
   #[test]
   fn closing_delimiter_may_end_one_byte_past_header_limit() {
-    let root = env::temp_dir().join(format!("sot-companion-header-{}", std::process::id()));
+    let root = env::temp_dir().join(format!("companion-header-{}", std::process::id()));
     fs::create_dir_all(&root).unwrap();
     let path = root.join("skill.md");
     fs::write(&path, format!("---\n{}\n---\nbody", "x".repeat(HEADER_LIMIT - 8))).unwrap();

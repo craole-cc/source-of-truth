@@ -34,7 +34,10 @@ fn tokenizer() -> Result<CoreBPE> {
   let cache = configuration::external_os("TIKTOKEN_CACHE_DIR")
     .filter(|v| !v.is_empty())
     .ok_or(Error::Invalid {
-      message: "TIKTOKEN_CACHE_DIR is unset; use the pinned Source of Truth development environment",
+      message: Box::leak(
+        format!("TIKTOKEN_CACHE_DIR is unset; use the pinned {} development environment", configuration::APP_NAME)
+          .into_boxed_str(),
+      ),
     })?;
   let cache = PathBuf::from(cache);
   let root = fs::canonicalize(&cache)

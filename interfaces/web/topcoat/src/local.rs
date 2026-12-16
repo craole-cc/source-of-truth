@@ -233,10 +233,10 @@ async fn authorize_request(access: &Access, request: Request, next: Next) -> Res
     if request.method() != Method::GET || !access.credentials.redeem(token) {
       return StatusCode::NOT_FOUND.into_response();
     }
-    let title = crate::pages::layout::browser_title("Source of Truth");
+    let title = crate::pages::layout::browser_title(configuration::APP_NAME);
     let page = format!(
       "<!doctype html><meta charset=utf-8><meta http-equiv=refresh content='0;url=/'>\
-       <title>{title}</title><a href=/>Open Source of Truth</a>"
+       <title>{title}</title><a href=/>Open {name}</a>", name = configuration::APP_NAME
     );
     let mut response = Html(page).into_response();
     let cookie = format!(

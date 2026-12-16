@@ -52,7 +52,7 @@ where
   }
   let worker_gate = Arc::clone(&gate);
   let (sender, receiver) = sync_channel(1);
-  let spawn = thread::Builder::new().name("sot-rule-selector".into()).spawn(move || {
+  let spawn = thread::Builder::new().name("rule-selector".into()).spawn(move || {
     let _guard = WorkerGuard {
       gate: worker_gate,
       release_notifier,
@@ -391,7 +391,7 @@ mod tests {
     use std::os::unix::ffi::OsStringExt;
 
     let root = temp_dir().join(format!(
-      "sot-rules-non-utf8-{}",
+      "rules-non-utf8-{}",
       SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
     ));
     let vault = root.join(OsString::from_vec(b"vault-\xff".to_vec()));

@@ -573,7 +573,7 @@ mod tests {
   #[test]
   fn public_supervisor_stops_when_its_rust_spawning_thread_exits() {
     let base = temp_dir().join(format!(
-      "sot-supervisor-thread-{}-{}",
+      "supervisor-thread-{}-{}",
       id(),
       SystemTime::now()
         .duration_since(UNIX_EPOCH)

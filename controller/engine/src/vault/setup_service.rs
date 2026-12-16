@@ -484,7 +484,7 @@ mod tests {
           .expect("clock should be after epoch")
           .as_nanos();
         let sequence = TEST_ROOT_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("sot-setup-service-{}-{nonce}-{sequence}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("setup-service-{}-{nonce}-{sequence}", std::process::id()));
         match std::fs::create_dir(&path) {
           Ok(()) => return Self(path),
           Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
@@ -558,7 +558,7 @@ mod tests {
       std::fs::read_to_string(repository.join("notes.txt")).unwrap(),
       "notes\n"
     );
-    assert!(!repository.join("sot-backup").exists());
+    assert!(!repository.join(configuration::BACKUP_DIR_NAME).exists());
   }
 
   #[tokio::test]
@@ -587,7 +587,7 @@ mod tests {
       std::fs::read_to_string(repository.join("notes.txt")).unwrap(),
       "notes\n"
     );
-    assert!(!repository.join("sot-backup").exists());
+    assert!(!repository.join(configuration::BACKUP_DIR_NAME).exists());
   }
 
   #[tokio::test]
@@ -602,7 +602,7 @@ mod tests {
       .adoption_preview(repository.clone())
       .await
       .expect("repository should be previewable");
-    assert_eq!(preview.backup_path, Some(repository.join("sot-backup")));
+    assert_eq!(preview.backup_path, Some(repository.join(configuration::BACKUP_DIR_NAME)));
 
     let outcome = service
       .setup(adoption_request(&repository))
@@ -610,9 +610,9 @@ mod tests {
       .expect("adoption with a matching preview should succeed");
 
     assert_eq!(outcome.path, repository);
-    assert_eq!(outcome.backup_path, Some(repository.join("sot-backup")));
+    assert_eq!(outcome.backup_path, Some(repository.join(configuration::BACKUP_DIR_NAME)));
     assert_eq!(
-      std::fs::read_to_string(repository.join("sot-backup/notes.txt")).unwrap(),
+      std::fs::read_to_string(repository.join(format!("{}/notes.txt", configuration::BACKUP_DIR_NAME))).unwrap(),
       "notes\n"
     );
     assert!(!repository.join("notes.txt").exists());
@@ -666,7 +666,7 @@ mod tests {
 
     assert!(error.contains("changed since it was previewed"), "{error}");
     assert_eq!(std::fs::read_to_string(&notes).unwrap(), "n0tes\n");
-    assert!(!repository.join("sot-backup").exists());
+    assert!(!repository.join(configuration::BACKUP_DIR_NAME).exists());
   }
 
   #[tokio::test]
@@ -697,7 +697,7 @@ mod tests {
       std::fs::read_to_string(repository.join("extra.txt")).unwrap(),
       "extra\n"
     );
-    assert!(!repository.join("sot-backup").exists());
+    assert!(!repository.join(configuration::BACKUP_DIR_NAME).exists());
   }
 
   #[tokio::test]
@@ -712,7 +712,7 @@ mod tests {
       .adoption_preview(repository.clone())
       .await
       .expect("repository should be previewable");
-    std::fs::create_dir(repository.join("sot-backup")).expect("backup folder should be created");
+    std::fs::create_dir(repository.join(configuration::BACKUP_DIR_NAME)).expect("backup folder should be created");
 
     let error = service
       .setup(adoption_request(&repository))
@@ -724,6 +724,6 @@ mod tests {
       std::fs::read_to_string(repository.join("notes.txt")).unwrap(),
       "notes\n"
     );
-    assert!(!repository.join("sot-backup-1").exists());
+    assert!(!repository.join(format!("{}-1", configuration::BACKUP_DIR_NAME)).exists());
   }
 }

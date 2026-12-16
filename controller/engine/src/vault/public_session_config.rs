@@ -562,7 +562,7 @@ mod tests {
 
   #[test]
   fn prepared_catalog_rejects_tampering_and_symlinks() {
-    let root = temp_dir().join(format!("sot-catalog-{}-{:?}", id(), Instant::now()));
+    let root = temp_dir().join(format!("catalog-{}-{:?}", id(), Instant::now()));
     create_dir_all(&root).expect("create catalog fixture");
     let catalog = root.join("skill-catalog.json");
     write(&catalog, b"[]\n").expect("write catalog");
@@ -595,7 +595,7 @@ mod tests {
 
   #[test]
   fn private_config_is_exclusive_and_owner_only() {
-    let parent = temp_dir().join(format!("sot-public-config-{}", id()));
+    let parent = temp_dir().join(format!("public-config-{}", id()));
     create_dir(&parent).expect("create config directory");
     set_permissions(&parent, Permissions::from_mode(0o700)).expect("make config directory private");
     let path = parent.join("runtime.json");
@@ -612,7 +612,7 @@ mod tests {
 
   #[test]
   fn config_parent_rejects_symlink_aliases() {
-    let root = temp_dir().join(format!("sot-public-config-alias-{}", id()));
+    let root = temp_dir().join(format!("public-config-alias-{}", id()));
     let real = root.join("real");
     create_dir_all(real.join("nested")).expect("create real config directory");
     set_permissions(&real, Permissions::from_mode(0o700)).expect("make target private");
@@ -636,7 +636,7 @@ mod tests {
 
   #[test]
   fn fixed_helper_path_rejects_symlinks() {
-    let root = temp_dir().join(format!("sot-public-resource-{}", id()));
+    let root = temp_dir().join(format!("public-resource-{}", id()));
     create_dir_all(root.join("build")).expect("create resource fixture");
     let helper = root.join("build/public-session-helper.py");
     write(&helper, "# fixed helper\n").expect("write helper");

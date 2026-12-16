@@ -48,7 +48,7 @@ pub fn layout_with_refresh<'a>(
 }
 
 pub(crate) fn browser_title(title: &str) -> String {
-  format!("SOT - {title}")
+  format!("{} - {title}", configuration::ENV_PREFIX)
 }
 
 pub(crate) fn site_header(cx: &Cx, notes_available: bool, private_session: bool) -> Child<'_> {
@@ -60,10 +60,10 @@ pub(crate) fn site_header(cx: &Cx, notes_available: bool, private_session: bool)
                       <source
                           data-theme-logo="dark"
                           media="(prefers-color-scheme: dark)"
-                          srcset="/images/sot-lockup-horizontal-on-dark.svg"
+                          srcset="/images/lockup-horizontal-on-dark.svg"
                       >
                       <img
-                          src="/images/sot-lockup-horizontal-on-light.svg"
+                          src="/images/lockup-horizontal-on-light.svg"
                           alt=(home_content::BRAND)
                       >
                   </picture>
@@ -71,10 +71,10 @@ pub(crate) fn site_header(cx: &Cx, notes_available: bool, private_session: bool)
                       <source
                           data-theme-logo="dark"
                           media="(prefers-color-scheme: dark)"
-                          srcset="/images/sot-wordmark-on-dark.svg"
+                          srcset="/images/wordmark-on-dark.svg"
                       >
                       <img
-                          src="/images/sot-wordmark-on-light.svg"
+                          src="/images/wordmark-on-light.svg"
                           alt=(home_content::BRAND)
                       >
                   </picture>
@@ -291,10 +291,10 @@ pub(crate) fn site_footer(cx: &Cx, notes_available: bool, private_session: bool)
                               <source
                                   data-theme-logo="dark"
                                   media="(prefers-color-scheme: dark)"
-                                  srcset="/images/sot-lockup-stacked-on-dark.svg"
+                                  srcset="/images/lockup-stacked-on-dark.svg"
                               >
                               <img
-                                  src="/images/sot-lockup-stacked-on-light.svg"
+                                  src="/images/lockup-stacked-on-light.svg"
                                   alt=(home_content::BRAND)
                               >
                           </picture>
@@ -409,8 +409,8 @@ mod tests {
 
   #[test]
   fn browser_title_prefixes_each_page_title() {
-    assert_eq!(browser_title("Source of Truth"), "SOT - Source of Truth");
-    assert_eq!(browser_title("Public Notes"), "SOT - Public Notes");
-    assert_eq!(browser_title("Vault Search"), "SOT - Vault Search");
+    assert_eq!(browser_title(configuration::APP_NAME), format!("{} - {}", configuration::ENV_PREFIX, configuration::APP_NAME));
+    assert_eq!(browser_title("Public Notes"), format!("{} - Public Notes", configuration::ENV_PREFIX));
+    assert_eq!(browser_title("Vault Search"), format!("{} - Vault Search", configuration::ENV_PREFIX));
   }
 }

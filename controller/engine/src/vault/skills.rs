@@ -665,7 +665,7 @@ fn publish_materialized_resources_with_cleanup(
   let mut random = [0_u8; 16];
   getrandom(&mut random).map_err(|error| format!("could not allocate a private staging directory: {error}"))?;
   let mut stage_name = String::with_capacity(48);
-  write!(stage_name, ".sot-skill-{:032x}.tmp", u128::from_ne_bytes(random)).expect("writing to a string cannot fail");
+  write!(stage_name, ".skill-{:032x}.tmp", u128::from_ne_bytes(random)).expect("writing to a string cannot fail");
   let stage_parent = parent
     .try_clone()
     .map_err(|error| format!("could not retain the skill staging parent: {error}"))?;
@@ -2278,7 +2278,7 @@ mod tests {
 
   #[test]
   fn public_protocol_combines_standalone_and_bundle_sources() {
-    let root = temp_dir().join(format!("sot-public-skills-{}-{:?}", id(), Instant::now()));
+    let root = temp_dir().join(format!("public-skills-{}-{:?}", id(), Instant::now()));
     let bundle = root.join("public/skills/synthetic-bundle");
     create_dir_all(bundle.join("references")).expect("create bundle fixture");
     write(
@@ -2312,7 +2312,7 @@ mod tests {
 
   #[test]
   fn inactive_bundle_root_is_captured_for_verification() {
-    let root = temp_dir().join(format!("sot-inactive-bundle-{}-{:?}", id(), Instant::now()));
+    let root = temp_dir().join(format!("inactive-bundle-{}-{:?}", id(), Instant::now()));
     let bundle = root.join("public/skills/example");
     create_dir_all(&bundle).expect("create bundle fixture");
     let source = b"---\nname: example\ndescription: Example\nmetadata:\n  sot: '{\"visibility\":\"public\",\"lifecycle\":\"active\",\"status\":\"draft\"}'\n---\n\nBody\n";
@@ -2381,7 +2381,7 @@ mod tests {
 
   #[test]
   fn bundle_resource_scan_bounds_empty_directories() {
-    let root = temp_dir().join(format!("sot-bundle-tree-{}-{:?}", id(), Instant::now()));
+    let root = temp_dir().join(format!("bundle-tree-{}-{:?}", id(), Instant::now()));
     let bundle = root.join("public/skills/example");
     create_dir_all(&bundle).expect("create bundle fixture");
     for index in 0..=MAX_BUNDLE_TREE_ENTRIES {
@@ -2620,7 +2620,7 @@ for line in sys.stdin:
       "sidecar-size",
       "response-uri",
     ] {
-      let base = temp_dir().join(format!("sot-owner-materializer-{fault}-{}", id()));
+      let base = temp_dir().join(format!("owner-materializer-{fault}-{}", id()));
       let parent = base.join("output");
       create_dir_all(&parent).expect("create controlled destination parent");
       let launcher = owner_materializer_fixture_launcher(&base, "private", Some(fault));
@@ -2639,7 +2639,7 @@ for line in sys.stdin:
 
   #[test]
   fn owner_materializer_accepts_internal_visibility_through_the_broker_protocol() {
-    let base = temp_dir().join(format!("sot-owner-materializer-internal-{}", id()));
+    let base = temp_dir().join(format!("owner-materializer-internal-{}", id()));
     let parent = base.join("output");
     create_dir_all(&parent).expect("create controlled destination parent");
     set_permissions(&parent, Permissions::from_mode(0o700)).expect("secure controlled destination parent");
@@ -2704,7 +2704,7 @@ for line in sys.stdin:
   #[test]
   fn materializer_overall_deadline_stops_sequential_mcp_requests_and_kills_launcher() {
     let base = temp_dir().join(format!(
-      "sot-skill-deadline-{}-{}",
+      "skill-deadline-{}-{}",
       id(),
       SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -2804,7 +2804,7 @@ for line in sys.stdin:
 
   #[test]
   fn materialization_cleanup_uses_the_open_parent_after_path_replacement() {
-    let base = temp_dir().join(format!("sot-skill-cleanup-{}", std::process::id()));
+    let base = temp_dir().join(format!("skill-cleanup-{}", std::process::id()));
     let parent_path = base.join("output");
     let moved_parent_path = base.join("moved-output");
     create_dir_all(parent_path.join(".skill-stage").join("nested")).expect("create original stage");
@@ -2839,7 +2839,7 @@ for line in sys.stdin:
 
   #[test]
   fn materialization_reports_cleanup_failure_without_replacing_primary_error_or_leaving_staged_data() {
-    let base = temp_dir().join(format!("sot-skill-cleanup-failure-{}", id()));
+    let base = temp_dir().join(format!("skill-cleanup-failure-{}", id()));
     let parent_path = base.join("output");
     create_dir_all(&parent_path).expect("create controlled output parent");
     let parent = File::open(&parent_path).expect("open controlled output parent");
@@ -2865,7 +2865,7 @@ for line in sys.stdin:
 
   #[test]
   fn snapshot_root_symlink_replacement_is_rejected() {
-    let base = temp_dir().join(format!("sot-skill-root-{}", std::process::id()));
+    let base = temp_dir().join(format!("skill-root-{}", std::process::id()));
     let vault = base.join("library");
     let outside = base.join("outside");
     let resource = Path::new("public/skills/sample/SKILL.md");

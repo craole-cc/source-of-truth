@@ -503,7 +503,7 @@ mod tests {
   }
   #[test]
   fn grouped_import_and_order() {
-    let dir = env::temp_dir().join(format!("sot-prelude-test-{}", std::process::id()));
+    let dir = env::temp_dir().join(format!("prelude-test-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let file = dir.join("ports.rs");
     fs::write(&file, "use {\n  super::Item,\n  crate::__internal::prelude::*,\n};\n").unwrap();
@@ -553,7 +553,7 @@ mod tests {
   }
   #[test]
   fn cli_contract() {
-    let dir = env::temp_dir().join(format!("sot-prelude-cli-{}", std::process::id()));
+    let dir = env::temp_dir().join(format!("prelude-cli-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let file = dir.join("doc.json");
     let mut output = Vec::new();

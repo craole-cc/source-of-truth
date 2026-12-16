@@ -9,7 +9,11 @@ pub(super) async fn validate(root: &Path, vault: &Path) -> Result<String> {
     .arg("--vault-root")
     .arg(vault)
     .current_dir(root)
-    .env("PRJ_ROOT", root);
+    .env("PRJ_ROOT", root)
+    .env(
+      "BACKUP_DIRS",
+      format!("{},{}", configuration::BACKUP_DIR_NAME, configuration::LEGACY_BACKUP_DIR_NAME),
+    );
   let output =
     super::public_generation::run_bounded_public_process(command, Instant::now() + Duration::from_secs(60), &[])
       .await?;

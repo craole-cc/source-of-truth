@@ -1153,7 +1153,7 @@ mod tests {
   #[tokio::test]
   async fn failed_vault_selection_never_reads_or_changes_the_sample() {
     let root = temp_dir().join(format!(
-      "sot-unresolved-vault-{}-{}",
+      "unresolved-vault-{}-{}",
       id(),
       SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -1179,14 +1179,14 @@ mod tests {
 
   #[test]
   fn state_boundary_keeps_working_vault_separate() {
-    let root = Path::new("/tmp/sot-boundary-repository");
+    let root = Path::new("/tmp/boundary-repository");
     let vault = VaultLocation::fallback(root);
     assert!(validate_state_path(&root.join(".local/state/sot/vault"), root, &vault).is_ok());
     assert!(validate_state_path(&root.join("notes/state"), root, &vault).is_err());
     assert!(validate_state_path(&root.join("other"), root, &vault).is_ok());
     assert!(validate_state_path(&root.join(".git/state"), root, &vault).is_err());
     assert!(validate_state_path(root, root, &vault).is_err());
-    assert!(validate_state_path(Path::new("/tmp/sot-boundary-state"), root, &vault).is_ok());
+    assert!(validate_state_path(Path::new("/tmp/boundary-state"), root, &vault).is_ok());
   }
 
   #[test]
@@ -1449,7 +1449,7 @@ for line in sys.stdin:
       .duration_since(UNIX_EPOCH)
       .expect("clock is after UNIX epoch")
       .as_nanos();
-    let path = temp_dir().join(format!("sot-service-refresh-{}-{timestamp}", id()));
+    let path = temp_dir().join(format!("service-refresh-{}-{timestamp}", id()));
     fs::create_dir(&path).expect("create isolated refresh state");
     set_permissions(&path, Permissions::from_mode(0o700)).expect("secure isolated refresh state");
     path
@@ -1457,7 +1457,7 @@ for line in sys.stdin:
 
   #[test]
   fn explicit_refresh_during_preparation_runs_again_after_the_current_attempt() {
-    let root = PathBuf::from("/nonexistent-sot-refresh-test");
+    let root = PathBuf::from("/nonexistent-refresh-test");
     let state = State {
       status: VaultStatus {
         phase: VaultPhase::SettingUp,

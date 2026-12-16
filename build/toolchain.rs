@@ -19,6 +19,10 @@ fn run() -> Result<()> {
       let choice = select_vault_with_config(&root, config.as_deref())?;
       println!("{}", choice.path.display());
     }
+    Some("backup-dirs") => {
+      println!("{}", BACKUP_DIR_NAME);
+      println!("{}", LEGACY_BACKUP_DIR_NAME);
+    }
     Some("check") => {
       toolchain.check()?;
       println!("Rust toolchain matches {}", toolchain.channel());

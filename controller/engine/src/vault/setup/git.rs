@@ -250,7 +250,7 @@ pub(super) fn add_origin(path: &Path, url: &str) -> Result<()> {
   run_git(path, &["remote", "add", "origin", url])
 }
 
-const BACKUP_DIRECTORY: &str = "sot-backup";
+const BACKUP_DIRECTORY: &str = configuration::BACKUP_DIR_NAME;
 const VISIBILITY_DIRECTORIES: [&str; 3] = ["public", "internal", "private"];
 
 /// What adoption would move out of a repository, counted without changing anything.
@@ -322,7 +322,7 @@ pub(super) fn adoption_inventory(path: &Path) -> Result<AdoptionInventory> {
 /// Adopts the existing Git repository at `path` as a vault.
 ///
 /// Every top-level entry except `.git` and earlier numbered backup folders is moved into the first free
-/// `sot-backup` folder inside the repository using same-filesystem renames, including hidden
+/// backup folder inside the repository using same-filesystem renames, including hidden
 /// and runtime entries and incomplete legacy
 /// `public`/`internal`/`private` directories. A repository that already has the complete vault
 /// layout is refused instead (see `validate_adoption_target`). Renames preserve bytes, modes,
@@ -413,7 +413,7 @@ fn quarantine_entries_into_backup(
     })?;
     // Quarantine first: the entry lands at a reservation-only name inside the private backup
     // before it earns its final backup name, so a mismatch can still be undone by one rename.
-    let quarantine_name = format!(".sot-quarantine-{index}");
+    let quarantine_name = format!(".quarantine-{index}");
     renameat_with(
       root_directory,
       &name,
@@ -556,8 +556,9 @@ fn validate_adoption_target(path: &Path) -> Result<(Vec<DirEntry>, File)> {
   }
   if has_complete_vault_layout(&root_view) {
     return Err(Error::InvalidVaultSetup(format!(
-      "{} already contains a complete Source of Truth vault layout (public/, internal/, and private/ with memory, rules, and skills); open the existing vault instead of adopting it",
-      path.display()
+      "{} already contains a complete {} vault layout (public/, internal/, and private/ with memory, rules, and skills); open the existing vault instead of adopting it",
+      path.display(),
+      configuration::APP_NAME
     )));
   }
   movable_entries(&root_view).map(|entries| (entries, root_directory))
@@ -587,7 +588,8 @@ pub(super) fn validate_config_outside(path: &Path, explicit_config: Option<&Path
           }
           if resolved.starts_with(path) {
             return Err(Error::InvalidVaultSetup(format!(
-              "the selected Source of Truth config file {} is inside the repository; move it outside before adoption",
+              "the selected {} config file {} is inside the repository; move it outside before adoption",
+              configuration::APP_NAME,
               resolved.display()
             )));
           }
@@ -595,7 +597,7 @@ pub(super) fn validate_config_outside(path: &Path, explicit_config: Option<&Path
         }
         Err(error) if error.kind() == ErrorKind::NotFound => {
           let part = candidate.file_name().ok_or_else(|| {
-            Error::InvalidVaultSetup("could not resolve the selected Source of Truth config path".into())
+            Error::InvalidVaultSetup(format!("could not resolve the selected {} config path", configuration::APP_NAME))
           })?;
           suffix.push(part.to_os_string());
           candidate.pop();
@@ -640,8 +642,9 @@ fn inventory_entry(path: &Path, _top_level: bool, counts: &mut AdoptionCounts) -
   let file_type = metadata.file_type();
   if path.file_name() == Some(std::ffi::OsStr::new("config.toml")) {
     return Err(Error::InvalidVaultSetup(format!(
-      "{} looks like a Source of Truth config file inside the repository; move config files outside the adopted repository before adoption",
-      path.display()
+      "{} looks like a {} config file inside the repository; move config files outside the adopted repository before adoption",
+      path.display(),
+      configuration::APP_NAME
     )));
   }
   if file_type.is_symlink() {
@@ -948,9 +951,11 @@ fn is_backup_entry_name(name: &std::ffi::OsStr) -> bool {
   if name == BACKUP_DIRECTORY {
     return true;
   }
+  let legacy_prefix = format!("{}-", configuration::LEGACY_BACKUP_DIR_NAME);
+  let current_prefix = format!("{BACKUP_DIRECTORY}-");
   name
     .to_str()
-    .and_then(|name| name.strip_prefix("sot-backup-"))
+    .and_then(|name| name.strip_prefix(current_prefix.as_str()).or_else(|| name.strip_prefix(legacy_prefix.as_str())))
     .is_some_and(|suffix| !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
@@ -1100,7 +1105,7 @@ mod tests {
       .expect("existing repository should be adopted")
       .expect("existing material should be backed up");
 
-    assert_eq!(backup, vault.join("sot-backup"));
+    assert_eq!(backup, vault.join(configuration::BACKUP_DIR_NAME));
     assert_eq!(read_to_string(backup.join("notes.txt")).unwrap(), "tracked notes\n");
     assert_eq!(read_to_string(backup.join("old/draft.md")).unwrap(), "draft\n");
     assert!(!vault.join("notes.txt").exists());
@@ -1114,12 +1119,12 @@ mod tests {
     );
     let status = String::from_utf8_lossy(&git_output(&vault, &["status", "--porcelain"]).stdout).into_owned();
     assert!(status.contains("D notes.txt"), "{status}");
-    assert!(status.contains("?? sot-backup/"), "{status}");
+    assert!(status.contains(&format!("?? {}/", configuration::BACKUP_DIR_NAME)), "{status}");
     assert!(status.contains("?? public/.gitkeep"), "{status}");
     for entry in read_dir(&backup).expect("backup should be listed") {
       let entry = entry.expect("backup entry should be readable");
       assert!(
-        !entry.file_name().to_string_lossy().starts_with(".sot-quarantine-"),
+        !entry.file_name().to_string_lossy().starts_with(".quarantine-"),
         "quarantine name should be finalized: {}",
         entry.file_name().to_string_lossy()
       );
@@ -1130,16 +1135,16 @@ mod tests {
   fn adoption_uses_the_next_backup_name_when_one_exists() {
     let directory = TestDirectory::new();
     let vault = existing_repository(&directory.0);
-    create_dir_all(vault.join("sot-backup")).expect("first backup should be created");
-    write(vault.join("sot-backup/previous.txt"), "previous\n").expect("previous backup should be written");
+    create_dir_all(vault.join(configuration::BACKUP_DIR_NAME)).expect("first backup should be created");
+    write(vault.join(format!("{}/previous.txt", configuration::BACKUP_DIR_NAME)), "previous\n").expect("previous backup should be written");
 
     let backup = adopt_with_preview(&vault)
       .expect("existing repository should be adopted")
       .expect("existing material should be backed up");
 
-    assert_eq!(backup, vault.join("sot-backup-1"));
+    assert_eq!(backup, vault.join(format!("{}-1", configuration::BACKUP_DIR_NAME)));
     assert_eq!(
-      read_to_string(vault.join("sot-backup/previous.txt")).unwrap(),
+      read_to_string(vault.join(format!("{}/previous.txt", configuration::BACKUP_DIR_NAME))).unwrap(),
       "previous\n"
     );
     assert_eq!(read_to_string(backup.join("notes.txt")).unwrap(), "tracked notes\n");
@@ -1157,7 +1162,7 @@ mod tests {
     assert!(adopt_with_preview(&vault).is_err());
 
     assert_eq!(read_to_string(vault.join("notes.txt")).unwrap(), "staged\n");
-    assert!(!vault.join("sot-backup").exists());
+    assert!(!vault.join(configuration::BACKUP_DIR_NAME).exists());
     assert!(!vault.join("public/.gitkeep").exists());
   }
 
@@ -1172,7 +1177,7 @@ mod tests {
 
     assert_eq!(read_to_string(vault.join("keep.txt")).unwrap(), "keep\n");
     assert!(!vault.join(".git").exists());
-    assert!(!vault.join("sot-backup").exists());
+    assert!(!vault.join(configuration::BACKUP_DIR_NAME).exists());
     assert!(!vault.join("public/.gitkeep").exists());
   }
 
@@ -1185,7 +1190,7 @@ mod tests {
     assert!(adopt_with_preview(&subfolder).is_err());
 
     assert_eq!(read_to_string(subfolder.join("draft.md")).unwrap(), "draft\n");
-    assert!(!vault.join("sot-backup").exists());
+    assert!(!vault.join(configuration::BACKUP_DIR_NAME).exists());
   }
 
   #[test]
@@ -1208,7 +1213,7 @@ mod tests {
 
     assert!(result.is_err());
     assert_eq!(read_to_string(vault.join("notes.txt")).unwrap(), "tracked notes\n");
-    assert!(!vault.join("sot-backup").exists());
+    assert!(!vault.join(configuration::BACKUP_DIR_NAME).exists());
     assert!(!vault.join("public/.gitkeep").exists());
   }
 
@@ -1235,7 +1240,7 @@ mod tests {
     .expect("confirmed adoption should succeed");
 
     assert_eq!(outcome.path, vault);
-    assert_eq!(outcome.backup_path, Some(vault.join("sot-backup")));
+    assert_eq!(outcome.backup_path, Some(vault.join(configuration::BACKUP_DIR_NAME)));
     assert_eq!(outcome.remote_url, None);
   }
 
@@ -1248,13 +1253,13 @@ mod tests {
       super::super::preview_vault_adoption(&directory.0, &vault).expect("existing repository should be previewable");
 
     assert_eq!(preview.path, vault);
-    assert_eq!(preview.backup_path, Some(vault.join("sot-backup")));
+    assert_eq!(preview.backup_path, Some(vault.join(configuration::BACKUP_DIR_NAME)));
     assert_eq!(preview.top_level_entries, ["notes.txt", "old", "public"]);
     assert_eq!(preview.files, 1);
     assert_eq!(preview.directories, 2);
     assert_eq!(preview.symlinks, 0);
     assert_eq!(preview.bytes, "tracked notes\n".len() as u64);
-    assert!(!vault.join("sot-backup").exists());
+    assert!(!vault.join(configuration::BACKUP_DIR_NAME).exists());
     assert!(!vault.join("public/.gitkeep").exists());
     assert_eq!(read_to_string(vault.join("notes.txt")).unwrap(), "tracked notes\n");
   }
@@ -1302,7 +1307,7 @@ mod tests {
     assert!(super::super::preview_vault_adoption(&directory.0, &vault).is_err());
     assert!(symlink_metadata(vault.join("pipe")).unwrap().file_type().is_fifo());
     assert_eq!(read_to_string(vault.join("notes.txt")).unwrap(), "tracked notes\n");
-    assert!(!vault.join("sot-backup").exists());
+    assert!(!vault.join(configuration::BACKUP_DIR_NAME).exists());
     assert!(!vault.join("public/.gitkeep").exists());
   }
 
@@ -1317,7 +1322,7 @@ mod tests {
     assert!(error.to_string().contains("multiple hard links"), "{error}");
     assert_eq!(read_to_string(vault.join("notes.txt")).unwrap(), "tracked notes\n");
     assert_eq!(read_to_string(vault.join("notes-copy.txt")).unwrap(), "tracked notes\n");
-    assert!(!vault.join("sot-backup").exists());
+    assert!(!vault.join(configuration::BACKUP_DIR_NAME).exists());
     assert!(!vault.join("public/.gitkeep").exists());
   }
 
@@ -1364,7 +1369,7 @@ mod tests {
       read_to_string(vault.join("private/memory/preference.md")).unwrap(),
       "preference\n"
     );
-    assert!(!vault.join("sot-backup").exists());
+    assert!(!vault.join(configuration::BACKUP_DIR_NAME).exists());
     assert!(!vault.join("public/.gitkeep").exists());
   }
 
@@ -1446,7 +1451,7 @@ mod tests {
       "default = 'adopted'\n"
     );
     assert_eq!(read_to_string(vault.join("notes.txt")).unwrap(), "tracked notes\n");
-    assert!(!vault.join("sot-backup").exists());
+    assert!(!vault.join(configuration::BACKUP_DIR_NAME).exists());
     assert!(!vault.join("public/.gitkeep").exists());
   }
 
@@ -1475,7 +1480,7 @@ mod tests {
     let backup = adopt_with_preview(&vault)
       .expect("whole-directory rename should not need to read children")
       .expect("existing material should be backed up");
-    assert_eq!(mode_of(&vault.join("sot-backup")), 0o700);
+    assert_eq!(mode_of(&vault.join(configuration::BACKUP_DIR_NAME)), 0o700);
     assert_eq!(mode_of(&backup.join("locked/secret.txt")), 0o000);
     set_permissions(backup.join("locked/secret.txt"), Permissions::from_mode(0o600))
       .expect("test should restore access to the backed-up file");
@@ -1514,7 +1519,7 @@ mod tests {
       "{error}"
     );
     assert_eq!(read_to_string(vault.join("notes.txt")).unwrap(), "changed notes\n");
-    assert!(!vault.join("sot-backup").exists());
+    assert!(!vault.join(configuration::BACKUP_DIR_NAME).exists());
   }
 
   fn adopt_with_preview(path: &Path) -> Result<Option<PathBuf>> {

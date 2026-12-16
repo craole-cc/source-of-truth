@@ -366,7 +366,7 @@ fn status_hermes(root: &Path, launcher: Option<&Path>) -> ConnectClientStatus {
     if managed {
       let mut status = unavailable(
         ConnectClient::Hermes,
-        "Home Manager owns this Hermes config, and no Source of Truth MCP entry is configured in the active profile.",
+        &format!("Home Manager owns this Hermes config, and no {} MCP entry is configured in the active profile.", configuration::APP_NAME),
         &path,
       );
       status.managed = true;
@@ -499,7 +499,7 @@ fn install_client(client: ConnectClient, launcher: &Path) -> StdResult<(), Strin
 fn install_hermes_client(config: &Path, launcher: &Path) -> StdResult<(), String> {
   if hermes_home_manager_managed(config)? {
     return Err(
-      "Home Manager owns this Hermes config. Add the Source of Truth entry to your declared Hermes MCP servers and activate Home Manager.".into(),
+      format!("Home Manager owns this Hermes config. Add the {} entry to your declared Hermes MCP servers and activate Home Manager.", configuration::APP_NAME).into(),
     );
   }
   ensure_config_parent(config)?;

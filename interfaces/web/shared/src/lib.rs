@@ -55,10 +55,10 @@ mod tests {
   use crate::prelude::*;
   #[test]
   fn names_resolve() {
-    assert_eq!(web_app_content::prelude::APP_TITLE, "Source of Truth");
-    assert_eq!(crate::content::app::TITLE, "Source of Truth");
-    assert_eq!(crate::content::app::__internal::prelude::TITLE, "Source of Truth");
-    assert_eq!(web_home_content::prelude::HOME_TITLE, "Source of Truth");
+    assert_eq!(web_app_content::prelude::APP_TITLE, configuration::APP_NAME);
+    assert_eq!(crate::content::app::TITLE, configuration::APP_NAME);
+    assert_eq!(crate::content::app::__internal::prelude::TITLE, configuration::APP_NAME);
+    assert_eq!(web_home_content::prelude::HOME_TITLE, configuration::APP_NAME);
     assert_eq!(web_home_content::prelude::HOME_HOME_LEDGER_ROWS.len(), 9);
     assert_eq!(web_home_content::prelude::HOME_HOME_ROUTE_STATIONS.len(), 5);
     assert_eq!(web_notes_content::prelude::NOTES_ROUTE, "/notes");

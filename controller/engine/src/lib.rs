@@ -1,4 +1,4 @@
-//! Owns the Source of Truth application and `NoteDiscovery` process lifecycle.
+//! Owns the application and `NoteDiscovery` process lifecycle.
 
 macros::export_tree! {
   root = "src/lib.rs",

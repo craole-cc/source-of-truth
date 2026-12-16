@@ -938,7 +938,7 @@ mod tests {
 
   fn test_root() -> PathBuf {
     let id = NEXT_TEST_ID.fetch_add(1, Ordering::Relaxed);
-    let root = env::temp_dir().join(format!("sot-public-verifier-{}-{id}", std::process::id()));
+    let root = env::temp_dir().join(format!("public-verifier-{}-{id}", std::process::id()));
     fs::create_dir(&root).expect("create unique verifier runner test directory");
     root
   }

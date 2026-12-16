@@ -4,7 +4,7 @@ pub mod home {
 
   pub const TITLE: &str = app_content::TITLE;
   pub const LABEL: &str = "Home";
-  pub const BRAND: &str = "Source of Truth";
+  pub const BRAND: &str = configuration::APP_NAME;
   pub const DOCS_PAGE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../../documentation/presentation/docs.html"
@@ -58,8 +58,8 @@ pub mod home {
   pub const FOOTER_SOCIAL_LABEL: &str = "Social links";
   pub const FOOTER_DISCUSSIONS_URL: &str = configuration::FOOTER_DISCUSSIONS_URL;
   pub const FOOTER_ISSUES_URL: &str = configuration::FOOTER_ISSUES_URL;
-  pub const FOOTER_DESKTOP_LEGAL: &str = "© 2026 Source of Truth";
-  pub const FOOTER_MOBILE_LEGAL: &str = "© 2026 Source of Truth · MIT · Rust-driven";
+  pub const FOOTER_DESKTOP_LEGAL: &str = configuration::FOOTER_LEGAL;
+  pub const FOOTER_MOBILE_LEGAL: &str = configuration::FOOTER_LEGAL_TAGLINE;
   pub const HERO_TAGLINE: &str = "Say it once.";
   pub const HERO_COPY: &str = "The memory layer for tools and teams.";
   pub const HERO_PRIMARY_LINK: &str = "#status";
@@ -385,5 +385,5 @@ pub mod home {
 
   pub const NOTES_LINK: &str = "Public notes";
   pub const NOTES_TITLE: &str = "Public notes";
-  pub const NOTES_BACK: &str = "Back to Source of Truth";
+  pub const NOTES_BACK: &str = configuration::NOTES_BACK_LABEL;
 }

@@ -1,4 +1,4 @@
-//! Prepare and identify the Source of Truth entry in `OpenBot`'s MCP configuration.
+//! Prepare and identify the application entry in `OpenBot`'s MCP configuration.
 
 use {
   crate::__internal::prelude::*,
@@ -15,7 +15,7 @@ use {
   },
 };
 
-const NAME: &str = "Source of Truth";
+const NAME: &str = configuration::APP_NAME;
 
 struct Management {
   address: SocketAddr,
@@ -255,7 +255,7 @@ mod tests {
   #[test]
   fn authentication_file_must_be_private_and_not_a_symlink() {
     let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-    let directory = temp_dir().join(format!("sot-openbot-auth-{}-{nonce}", id()));
+    let directory = temp_dir().join(format!("openbot-auth-{}-{nonce}", id()));
     fs::create_dir(&directory).unwrap();
     let path = directory.join("token");
     let link = directory.join("link");

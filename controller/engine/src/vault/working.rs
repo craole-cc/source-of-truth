@@ -201,7 +201,7 @@ fn replace_file(
 ) -> StdResult<(), VaultSaveError> {
   let mut random = [0; 16];
   getrandom(&mut random).map_err(|source| save_error(Error::EntryRandom { source }))?;
-  let temporary = format!(".sot-edit-{:032x}.tmp", u128::from_ne_bytes(random));
+  let temporary = format!(".edit-{:032x}.tmp", u128::from_ne_bytes(random));
   let mut file = openat(
     directory,
     temporary.as_str(),

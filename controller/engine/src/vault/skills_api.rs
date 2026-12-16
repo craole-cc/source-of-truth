@@ -198,7 +198,7 @@ mod tests {
 
   #[test]
   fn refresh_keeps_destination_when_commit_matches() {
-    let base = temp_dir().join(format!("sot-refresh-match-{}", std::process::id()));
+    let base = temp_dir().join(format!("refresh-match-{}", std::process::id()));
     let generation = base.join(format!("{}gen", configuration::MEMORY_PREFIX));
     create_dir_all(generation.join("source/library")).expect("create generation dirs");
     write(generation.join("snapshot.commit"), "a".repeat(40)).expect("write commit");
@@ -218,7 +218,7 @@ mod tests {
 
   #[test]
   fn refresh_removes_destination_when_commit_changes() {
-    let base = temp_dir().join(format!("sot-refresh-change-{}", std::process::id()));
+    let base = temp_dir().join(format!("refresh-change-{}", std::process::id()));
     let generation = base.join(format!("{}gen", configuration::MEMORY_PREFIX));
     create_dir_all(generation.join("source/library")).expect("create generation dirs");
     write(generation.join("snapshot.commit"), "b".repeat(40)).expect("write new commit");
@@ -239,7 +239,7 @@ mod tests {
 
   #[test]
   fn refresh_without_existing_registration_removes_destination() {
-    let base = temp_dir().join(format!("sot-refresh-no-reg-{}", std::process::id()));
+    let base = temp_dir().join(format!("refresh-no-reg-{}", std::process::id()));
     let generation = base.join(format!("{}gen", configuration::MEMORY_PREFIX));
     create_dir_all(generation.join("source/library")).expect("create generation dirs");
     write(generation.join("snapshot.commit"), "a".repeat(40)).expect("write commit");

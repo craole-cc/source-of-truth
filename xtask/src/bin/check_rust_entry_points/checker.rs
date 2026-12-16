@@ -290,7 +290,7 @@ mod tests {
     }})
   }
   fn fixture() -> PathBuf {
-    let dir = env::temp_dir().join(format!("sot-entry-points-test-{}", process_id()));
+    let dir = env::temp_dir().join(format!("entry-points-test-{}", process_id()));
     if dir.exists() {
       fs::remove_dir_all(&dir).unwrap();
     }
@@ -363,7 +363,7 @@ mod tests {
   }
   #[test]
   fn cli_reports_all_statuses() {
-    let dir = env::temp_dir().join(format!("sot-entry-cli-test-{}", process_id()));
+    let dir = env::temp_dir().join(format!("entry-cli-test-{}", process_id()));
     if dir.exists() {
       fs::remove_dir_all(&dir).unwrap();
     }

@@ -719,7 +719,7 @@ mod tests {
   #[test]
   fn cancellation_stops_supervisor_flooding_stderr() {
     let base = temp_dir().join(format!(
-      "sot-owner-flood-{}-{}",
+      "owner-flood-{}-{}",
       id(),
       SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -773,7 +773,7 @@ mod tests {
   #[test]
   fn real_supervisor_relays_fixture_mcp_and_stops() {
     let base = temp_dir().join(format!(
-      "sot-rust-owner-{}-{}",
+      "rust-owner-{}-{}",
       id(),
       SystemTime::now()
         .duration_since(UNIX_EPOCH)

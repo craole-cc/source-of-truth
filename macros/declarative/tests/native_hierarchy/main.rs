@@ -21,7 +21,7 @@ pub mod __internal {
 
 #[test]
 fn native_module_hierarchy() {
-  assert_eq!(content::app::TITLE, "Source of Truth");
+  assert_eq!(content::app::TITLE, "Example Vault");
   assert_eq!(WEB_CONTENT_LABEL, "parent");
   assert_eq!(WEB_CONTENT_APP_TEST_ONLY_COPY, "enabled");
   #[cfg(target_os = "linux")]
@@ -38,7 +38,7 @@ fn native_module_hierarchy() {
   assert_eq!(prelude::WEB_CONTENT_APP_TITLE_COPY, content::app::TITLE);
   assert_eq!(WEB_CONTENT_APP_TITLE_COPY, content::app::TITLE);
   assert_eq!(WEB_CONTENT_APP_FROM_FILE_COPY, "native asset\n");
-  assert_eq!(web_content_app_title_copy(), "Source of Truth");
+  assert_eq!(web_content_app_title_copy(), "Example Vault");
 }
 
 #[test]

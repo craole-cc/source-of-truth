@@ -110,6 +110,15 @@ fn main() {
     string("CLONE_COMMAND", &format!("git clone {repository}.git")),
     string("CLONE_DIR", slug),
     string("MCP_CLIENT_ID", &format!("{slug}-public")),
+    string("APP_NAME_LOWER", &name.to_lowercase()),
+    string("HOME_LABEL", &format!("{name} home")),
+    string("FOOTER_LEGAL", &format!("© 2026 {name}")),
+    string("FOOTER_LEGAL_TAGLINE", &format!("© 2026 {name} · MIT · Rust-driven")),
+    string("NOTES_BACK_LABEL", &format!("Back to {name}")),
+    string("BACKUP_DIR_NAME", &format!("{slug}-backup")),
+    // Pre-rebrand identifier still recognized on existing repositories; the
+    // check-brand allowlist carries a legacy section for entries like this.
+    string("LEGACY_BACKUP_DIR_NAME", "sot-backup"),
   ];
 
   let mut output = String::new();

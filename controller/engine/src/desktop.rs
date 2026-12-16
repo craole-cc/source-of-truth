@@ -237,7 +237,10 @@ impl Desktop {
       .await
       .map_err(Error::BrowserOpener)?;
     if !status.success() {
-      return Err(Error::BrowserLaunchFailed(status));
+      return Err(Error::BrowserLaunchFailed(format!(
+        "could not open {} in the browser ({status})",
+        configuration::APP_NAME
+      )));
     }
     Ok(())
   }
@@ -260,8 +263,8 @@ impl Desktop {
     write!(
       file,
       "<!doctype html><meta charset=utf-8><meta name=referrer content=no-referrer>\
-       <meta http-equiv=refresh content='0;url={url}'><title>Source of Truth</title>\
-       <a href='{url}' rel=noreferrer>Open Source of Truth</a>"
+       <meta http-equiv=refresh content='0;url={url}'><title>{name}</title>\
+       <a href='{url}' rel=noreferrer>Open {name}</a>", name = configuration::APP_NAME
     )?;
     drop(file);
     launch.opener = Some(
@@ -286,7 +289,10 @@ impl Desktop {
     if let Some(opener) = self.opener.as_mut() {
       let status = opener.wait().await?;
       if !status.success() {
-        return Err(Error::BrowserLaunchFailed(status));
+        return Err(Error::BrowserLaunchFailed(format!(
+        "could not open {} in the browser ({status})",
+        configuration::APP_NAME
+      )));
       }
     }
     pending().await

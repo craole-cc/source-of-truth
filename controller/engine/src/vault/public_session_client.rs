@@ -219,7 +219,7 @@ mod tests {
 
   fn fixture(helper_body: &str) -> (SupervisorInputs, PathBuf) {
     let base = temp_dir().join(format!(
-      "sot-public-client-{}-{}",
+      "public-client-{}-{}",
       id(),
       SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos()
     ));

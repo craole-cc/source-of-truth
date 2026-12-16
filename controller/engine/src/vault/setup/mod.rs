@@ -460,11 +460,11 @@ mod tests {
   #[test]
   fn selected_path_override_must_match_preview_and_setup_path() {
     let root = std::env::temp_dir();
-    let selected_path = root.join("sot-selected-vault");
-    assert!(ensure_selected_path_matches(&root, Some("sot-selected-vault"), &selected_path).is_ok());
+    let selected_path = root.join("selected-vault");
+    assert!(ensure_selected_path_matches(&root, Some("selected-vault"), &selected_path).is_ok());
     assert!(ensure_selected_path_matches(&root, Some(""), &selected_path).is_ok());
     assert!(ensure_selected_path_matches(&root, None, &selected_path).is_ok());
-    let error = ensure_selected_path_matches(&root, Some("sot-other-vault"), &selected_path)
+    let error = ensure_selected_path_matches(&root, Some("other-vault"), &selected_path)
       .expect_err("a conflicting override should be refused");
     assert!(error.to_string().contains(&configuration::env_key("VAULT_ROOT")), "{error}");
   }

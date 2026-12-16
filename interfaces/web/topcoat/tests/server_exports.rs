@@ -30,7 +30,7 @@ async fn public_site_serves_developer_pages_and_pdf() {
   };
   for (path, content_type, marker) in [
     ("/docs", "text/html", "Developer guide"),
-    ("/presentation", "text/html", "Source of Truth"),
+    ("/presentation", "text/html", configuration::APP_NAME),
     ("/presentation.pdf", "application/pdf", "%PDF-"),
     ("/scripts/home-nav.js", "text/javascript", "aria-expanded"),
     ("/scripts/theme-toggle.js", "text/javascript", "data-theme"),
@@ -40,14 +40,14 @@ async fn public_site_serves_developer_pages_and_pdf() {
     ("/fonts/space-grotesk-normal.woff2", "font/woff2", "wOF2"),
     ("/fonts/instrument-serif-italic.woff2", "font/woff2", "wOF2"),
     ("/icons/favicon.svg", "image/svg+xml", "<svg"),
-    ("/images/sot-mark-on-light.svg", "image/svg+xml", "<svg"),
-    ("/images/sot-mark-on-dark.svg", "image/svg+xml", "<svg"),
-    ("/images/sot-lockup-horizontal-on-light.svg", "image/svg+xml", "<svg"),
-    ("/images/sot-lockup-horizontal-on-dark.svg", "image/svg+xml", "<svg"),
-    ("/images/sot-lockup-stacked-on-light.svg", "image/svg+xml", "<svg"),
-    ("/images/sot-lockup-stacked-on-dark.svg", "image/svg+xml", "<svg"),
-    ("/images/sot-wordmark-on-light.svg", "image/svg+xml", "<svg"),
-    ("/images/sot-wordmark-on-dark.svg", "image/svg+xml", "<svg"),
+    ("/images/mark-on-light.svg", "image/svg+xml", "<svg"),
+    ("/images/mark-on-dark.svg", "image/svg+xml", "<svg"),
+    ("/images/lockup-horizontal-on-light.svg", "image/svg+xml", "<svg"),
+    ("/images/lockup-horizontal-on-dark.svg", "image/svg+xml", "<svg"),
+    ("/images/lockup-stacked-on-light.svg", "image/svg+xml", "<svg"),
+    ("/images/lockup-stacked-on-dark.svg", "image/svg+xml", "<svg"),
+    ("/images/wordmark-on-light.svg", "image/svg+xml", "<svg"),
+    ("/images/wordmark-on-dark.svg", "image/svg+xml", "<svg"),
   ] {
     let response = web::server::router(None)
       .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
@@ -100,9 +100,9 @@ async fn public_homepage_links_to_public_resources_without_private_search() {
   assert!(html.contains("id=\"themeToggleBtn\""));
   assert!(html.contains("data-label-light=\"Switch to light theme\""));
   assert!(html.contains("prefers-color-scheme: dark"));
-  assert!(html.contains("srcset=\"/images/sot-lockup-horizontal-on-dark.svg\""));
-  assert!(html.contains("srcset=\"/images/sot-wordmark-on-dark.svg\""));
-  assert!(html.contains("srcset=\"/images/sot-lockup-stacked-on-dark.svg\""));
+  assert!(html.contains("srcset=\"/images/lockup-horizontal-on-dark.svg\""));
+  assert!(html.contains("srcset=\"/images/wordmark-on-dark.svg\""));
+  assert!(html.contains("srcset=\"/images/lockup-stacked-on-dark.svg\""));
   assert!(html.contains("The memory layer for tools and teams."));
   assert!(!html.contains("href=\"/docs/connectors\""));
   assert!(html.contains("id=\"example\""));

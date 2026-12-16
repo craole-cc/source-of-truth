@@ -326,7 +326,7 @@ pub mod definitions {
     #[error("vault state is already in use")]
     #[diagnostic(
       code(engine::vault_state_locked),
-      help("Stop the other Source of Truth process and retry.")
+      help("Stop the other {} process and retry.", configuration::APP_NAME)
     )]
     VaultStateLocked {
       #[source]
@@ -540,13 +540,13 @@ pub mod definitions {
       help("Configure a launcher path that is valid UTF-8.")
     )]
     OpenbotManagementLauncherEncoding,
-    #[error("Multiple Source of Truth servers exist in OpenBot; no configuration was changed.")]
+    #[error("Multiple {} servers exist in OpenBot; no configuration was changed.", configuration::APP_NAME)]
     #[diagnostic(
       code(engine::openbot_management_ambiguous),
       help("Remove the duplicate OpenBot servers and retry.")
     )]
     OpenbotManagementAmbiguous,
-    #[error("OpenBot already has a different Source of Truth server; no configuration was changed.")]
+    #[error("OpenBot already has a different {} server; no configuration was changed.", configuration::APP_NAME)]
     #[diagnostic(
       code(engine::openbot_management_foreign),
       help("Inspect the existing OpenBot server before retrying.")
@@ -850,19 +850,19 @@ pub mod definitions {
     #[error(transparent)]
     #[diagnostic(transparent)]
     Web(#[from] WebError),
-    #[error("Source of Truth is already running; use --restart")]
+    #[error("{} is already running; use --restart", configuration::APP_NAME)]
     #[diagnostic(
       code(engine::already_running),
       help("Use --restart or stop the running application first.")
     )]
     AlreadyRunning,
-    #[error("Source of Truth is already starting or running")]
+    #[error("{} is already starting or running", configuration::APP_NAME)]
     #[diagnostic(
       code(engine::already_starting),
       help("Wait for startup to finish or stop the application first.")
     )]
     AlreadyStarting,
-    #[error("could not acquire the Source of Truth application lock")]
+    #[error("could not acquire the {} application lock", configuration::APP_NAME)]
     #[diagnostic(
       code(engine::application_lock),
       help("Check the application state directory and its permissions.")
@@ -1110,18 +1110,18 @@ pub mod definitions {
       #[source]
       source: TomlError,
     },
-    #[error("could not start xdg-open for Source of Truth")]
+    #[error("could not start xdg-open for {}", configuration::APP_NAME)]
     #[diagnostic(
       code(engine::browser_opener),
       help("Install xdg-open or open the printed address in a browser.")
     )]
     BrowserOpener(#[source] IOError),
-    #[error("could not open Source of Truth in the browser ({0})")]
+    #[error("{0}")]
     #[diagnostic(
       code(engine::browser_launch_failed),
       help("Open the printed address in a browser.")
     )]
-    BrowserLaunchFailed(ExitStatus),
+    BrowserLaunchFailed(String),
     #[error("cannot identify {process} process")]
     #[diagnostic(
       code(engine::cannot_identify_process),
@@ -1146,13 +1146,13 @@ pub mod definitions {
     #[error("the running NoteDiscovery service cannot be verified for the selected vault; stop it before starting SOT")]
     #[diagnostic(
       code(engine::existing_notes_vault_mismatch),
-      help("Stop the running NoteDiscovery service before starting Source of Truth.")
+      help("Stop the running NoteDiscovery service before starting {}.", configuration::APP_NAME)
     )]
     ExistingNotesVaultMismatch,
     #[error("refusing symlinked notes environment file")]
     #[diagnostic(
       code(engine::symlinked_notes_environment),
-      help("Remove the symlink and let Source of Truth write the environment file.")
+      help("Remove the symlink and let {} write the environment file.", configuration::APP_NAME)
     )]
     SymlinkedNotesEnvironment,
     #[error("public notes directory must not be a symlink")]
@@ -1182,7 +1182,7 @@ pub mod definitions {
     #[error("refusing symlinked notes config")]
     #[diagnostic(
       code(engine::symlinked_notes_config),
-      help("Remove the symlink and let Source of Truth write the notes config.")
+      help("Remove the symlink and let {} write the notes config.", configuration::APP_NAME)
     )]
     SymlinkedNotesConfig,
     #[error("the unified notes service currently supports only a loopback HOST")]

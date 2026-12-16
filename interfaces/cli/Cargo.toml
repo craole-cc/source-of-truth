@@ -6,6 +6,7 @@
 
 [dependencies]
   clap.workspace = true
+  configuration.workspace = true
   dirs.workspace = true
   miette = { workspace = true, features = ["fancy"] }
   rustix = { version = "1", features = ["fs"] }
