@@ -363,7 +363,7 @@ pub mod __internal {
         TomlError,
         value,
       },
-      web_shared::{
+      web_api::{
         content::{
           ConnectClient,
           ConnectClientStatus,

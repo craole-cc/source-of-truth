@@ -8,7 +8,7 @@
   # Internal
   configuration.workspace = true
   macros.workspace = true
-  web-shared.workspace = true
+  web-api.workspace = true
 
   # External
   axum = "0.8"

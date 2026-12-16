@@ -448,7 +448,7 @@ dependencies = [
  "tokio",
  "toml",
  "toml_edit",
- "web-shared",
+ "web-api",
  "web-topcoat",
 ]
 
@@ -2278,7 +2278,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "web-shared"
+name = "web-api"
 version = "0.1.0"
 dependencies = [
  "configuration",
@@ -2323,7 +2323,7 @@ dependencies = [
  "tokio",
  "topcoat",
  "tower",
- "web-shared",
+ "web-api",
 ]
 
 [[package]]

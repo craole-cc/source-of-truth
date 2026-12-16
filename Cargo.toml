@@ -4,8 +4,7 @@
     "configuration",
     "controller/*",
     "interfaces/cli",
-    "interfaces/web/shared",
-    "interfaces/web/topcoat",
+    "interfaces/web/*",
     "macros/*",
     "xtask",
   ]
@@ -25,7 +24,7 @@
     macros = { path = "macros/declarative" }
     macros-proc = { path = "macros/procedural" }
     selectors = { path = "controller/selectors" }
-    web-shared = { path = "interfaces/web/shared" }
+    web-api = { path = "interfaces/web/api" }
     web-topcoat = { path = "interfaces/web/topcoat" }
 
     [workspace.dependencies.base64]

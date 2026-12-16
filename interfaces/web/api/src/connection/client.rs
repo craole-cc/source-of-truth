@@ -1,8 +1,8 @@
 use crate::__internal::prelude::*;
-export_module!(api::connect);
+export_module!(connection::client);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ConnectClient {
+pub enum Kind {
   OpenBot,
   Codex,
   Pi,
@@ -10,7 +10,7 @@ pub enum ConnectClient {
   Copilot,
 }
 
-impl ConnectClient {
+impl Kind {
   #[must_use]
   pub const fn id(self) -> &'static str {
     match self {
@@ -36,7 +36,7 @@ impl ConnectClient {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ConnectClientPhase {
+pub enum Phase {
   Ready,
   Installed,
   Conflict,
@@ -45,9 +45,9 @@ pub enum ConnectClientPhase {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ConnectClientStatus {
-  pub client: ConnectClient,
-  pub phase: ConnectClientPhase,
+pub struct Status {
+  pub client: Kind,
+  pub phase: Phase,
   pub entry_name: Option<String>,
   /// Whether the controls may remove the matching user-level entry.
   pub removable: bool,
@@ -55,21 +55,4 @@ pub struct ConnectClientStatus {
   pub managed: bool,
   pub detail: String,
   pub config_path: String,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum LocalServicePhase {
-  Unsupported,
-  Disabled,
-  Enabled,
-  Active,
-  Failed,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct LocalServiceStatus {
-  pub phase: LocalServicePhase,
-  pub enabled: bool,
-  pub active: bool,
-  pub detail: String,
 }

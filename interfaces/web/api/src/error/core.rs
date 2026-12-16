@@ -1,6 +1,5 @@
-//! Typed failures for shared web operations.
-
 use crate::__internal::prelude::*;
+export_module!(error::core);
 
 /// Result type for web shared operations.
 pub type Result<T> = StdResult<T, Error>;

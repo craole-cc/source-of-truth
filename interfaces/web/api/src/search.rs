@@ -1,5 +1,5 @@
 use crate::__internal::prelude::*;
-export_module!(api::search);
+export_module!(search);
 
 pub type Future<'a, T> = Pin<Box<dyn StdFuture<Output = T> + Send + 'a>>;
 
@@ -97,10 +97,10 @@ pub trait Search: Send + Sync {
   fn verify_connection(&self) -> Future<'_, StdResult<String, String>> {
     Box::pin(async { Err("App-managed MCP connections are unavailable.".into()) })
   }
-  fn connect_clients(&self) -> Future<'_, Vec<ConnectClientStatus>> {
+  fn connect_clients(&self) -> Future<'_, Vec<ClientStatus>> {
     Box::pin(async { Vec::new() })
   }
-  fn connect_client_action(&self, _client: ConnectClient, _install: bool) -> Future<'_, StdResult<String, String>> {
+  fn connect_client_action(&self, _client: ClientKind, _install: bool) -> Future<'_, StdResult<String, String>> {
     Box::pin(async { Err("Client installation is unavailable.".into()) })
   }
   fn local_service_status(&self) -> Future<'_, LocalServiceStatus> {

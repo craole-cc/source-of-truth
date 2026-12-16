@@ -10,7 +10,7 @@
   configuration.workspace = true
   macros.workspace = true
   selectors.workspace = true
-  web-shared.workspace = true
+  web-api.workspace = true
   web-topcoat.workspace = true
 
   # External

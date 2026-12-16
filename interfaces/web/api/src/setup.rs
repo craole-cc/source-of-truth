@@ -1,5 +1,5 @@
 use crate::__internal::prelude::*;
-export_module!(api::setup);
+export_module!(setup);
 
 /// Where a new vault's files and Git history should come from.
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   process-group cleanup.
 - Add the Rust application orchestrator in [`interfaces/cli/src/main.rs`](interfaces/cli/src/main.rs), serving the
   landing page and starting NoteDiscovery for public notes. Public-note links are available in the
-  [web interface](interfaces/web/shared/src/content/home.rs).
+  [web interface](interfaces/web/api/src/content/home.rs).
 - Add shell regression suites under [tests/](tests/):
   - [environment initialization](tests/environment.sh)
   - [server lifecycle](tests/serve.sh)

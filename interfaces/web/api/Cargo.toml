@@ -1,5 +1,5 @@
 [package]
-  name = "web-shared"
+  name = "web-api"
   version.workspace = true
   edition.workspace = true
   license.workspace = true

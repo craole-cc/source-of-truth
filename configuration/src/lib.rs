@@ -1,6 +1,5 @@
 include!(concat!(env!("OUT_DIR"), "/metadata.rs"));
 include!(concat!(env!("OUT_DIR"), "/content.rs"));
-
 pub mod assets;
 pub mod diagnostic;
 pub mod error;

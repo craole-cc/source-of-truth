@@ -94,7 +94,7 @@ pub mod __internal {
       },
       miette::Result as MietteResult,
       configuration::server_port,
-      web_shared::_prelude::{
+      web_api::_prelude::{
         app_content::BRAND,
         *,
       },
