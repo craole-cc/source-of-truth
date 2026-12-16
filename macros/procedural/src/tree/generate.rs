@@ -21,7 +21,7 @@ struct NodeExport {
 
 pub fn expand(config: Config) -> Result<TokenStream2> {
   let root = PathBuf::from(
-    var_os("CARGO_MANIFEST_DIR").ok_or_else(|| Error::new(Span2::call_site(), "CARGO_MANIFEST_DIR is unavailable"))?,
+    std::env::var_os("CARGO_MANIFEST_DIR").ok_or_else(|| Error::new(Span2::call_site(), "CARGO_MANIFEST_DIR is unavailable"))?,
   )
   .join(&config.root);
   let call_file = Span::call_site().local_file();

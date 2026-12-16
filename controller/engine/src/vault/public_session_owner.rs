@@ -882,7 +882,7 @@ mod tests {
   }
 
   fn find_python() -> PathBuf {
-    split_paths(&env::var_os("PATH").expect("PATH is set"))
+    split_paths(&configuration::external_os("PATH").expect("PATH is set"))
       .map(|directory| directory.join("python3"))
       .find_map(|path| path.canonicalize().ok().filter(|resolved| resolved.is_file()))
       .expect("find Python")

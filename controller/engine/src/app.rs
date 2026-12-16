@@ -198,7 +198,7 @@ async fn run_with_paths(
     let deferred = wait_for_setup(deferred_root, deferred_registry, deferred_vault);
     let mut deferred = Box::pin(deferred);
     let mut waiting_for_notes =
-      matches!(selected_vault, VaultSetupState::Missing { .. }) && var("SOT_NOTES_URL").is_err();
+      matches!(selected_vault, VaultSetupState::Missing { .. }) && configuration::env("NOTES_URL").is_err();
     let public = web_topcoat::server::serve_on_dynamic(listener, notes_url.clone());
     let local = async {
       match local_mode {
@@ -316,8 +316,8 @@ async fn run_tailscale(args: &[&str]) -> Result<bool> {
 }
 
 fn current_user() -> String {
-  var("USER")
-    .or_else(|_| var("LOGNAME"))
+  configuration::external("USER")
+    .or_else(|_| configuration::external("LOGNAME"))
     .unwrap_or_else(|_| "$USER".to_owned())
 }
 
@@ -367,7 +367,7 @@ async fn start_notes(
   shutdown: impl Future<Output = ()>,
 ) -> Result<Option<(Option<String>, Option<Child>)>> {
   let mut owned = None;
-  let url = match var("SOT_NOTES_URL") {
+  let url = match configuration::env("NOTES_URL") {
     Ok(url) => (!url.is_empty()).then_some(url),
     Err(VarError::NotPresent) => {
       if let VaultSetupState::Missing { .. } = selected_vault {
@@ -392,7 +392,7 @@ async fn start_notes(
     }
     Err(source) => {
       return Err(Error::EnvironmentVariable {
-        name: "SOT_NOTES_URL",
+        name: configuration::env_key("NOTES_URL"),
         source,
       });
     }
@@ -441,7 +441,7 @@ async fn serve_desktop(
     pending().await
   };
   if matches!(&mode, OpenMode::Headless) {
-    if env::var("SOT_DOCKER").ok().as_deref() == Some("1")
+    if configuration::env("DOCKER").ok().as_deref() == Some("1")
       && let Some(url) = credentials.open_url(address)
     {
       println!("Docker private Source of Truth: {url}");

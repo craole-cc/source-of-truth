@@ -515,7 +515,7 @@ fn install_hermes_client(config: &Path, launcher: &Path) -> StdResult<(), String
 
 fn verify_hermes_launcher(launcher: &Path) -> StdResult<(), String> {
   let mut process = Command::new(launcher)
-    .env("SOT_MCP_CONNECT_TIMEOUT", "4")
+    .env(configuration::env_key("MCP_CONNECT_TIMEOUT"), "4")
     .stdin(Stdio::piped())
     .stdout(Stdio::piped())
     .stderr(Stdio::null())
@@ -941,12 +941,12 @@ fn atomic_write_bytes(path: &Path, bytes: &[u8], expected: Option<&[u8]>) -> Std
 }
 
 fn home_join(parts: &[&str]) -> Option<PathBuf> {
-  let home = env::var_os("HOME").map(PathBuf::from)?;
+  let home = configuration::external_os("HOME").map(PathBuf::from)?;
   Some(parts.iter().fold(home, |path, part| path.join(part)))
 }
 
 fn codex_config_path() -> Option<PathBuf> {
-  env::var_os("CODEX_HOME")
+  configuration::external_os("CODEX_HOME")
     .map(PathBuf::from)
     .map(|home| home.join("config.toml"))
     .or_else(|| home_join(&[".codex", "config.toml"]))
@@ -965,9 +965,9 @@ fn json_config_path(client: ConnectClient) -> Option<PathBuf> {
 }
 
 fn copilot_config_path() -> Option<PathBuf> {
-  let home = env::var_os("COPILOT_HOME")
+  let home = configuration::external_os("COPILOT_HOME")
     .map(PathBuf::from)
-    .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".copilot")))?;
+    .or_else(|| configuration::external_os("HOME").map(|home| PathBuf::from(home).join(".copilot")))?;
   Some(home.join("mcp-config.json"))
 }
 
@@ -991,9 +991,9 @@ fn hermes_config_path() -> StdResult<PathBuf, String> {
 }
 
 fn hermes_config_fallback_path() -> Option<PathBuf> {
-  env::var_os("HERMES_HOME")
+  configuration::external_os("HERMES_HOME")
     .map(PathBuf::from)
-    .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".hermes")))
+    .or_else(|| configuration::external_os("HOME").map(|home| PathBuf::from(home).join(".hermes")))
     .map(|home| home.join("config.yaml"))
 }
 
@@ -1001,7 +1001,7 @@ fn available(command: &str) -> bool {
   if Path::new(command).is_absolute() {
     return is_executable(Path::new(command));
   }
-  env::var_os("PATH")
+  configuration::external_os("PATH")
     .as_deref()
     .into_iter()
     .flat_map(env::split_paths)

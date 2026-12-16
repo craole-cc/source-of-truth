@@ -83,11 +83,11 @@ impl McpSession {
     if isolate_environment {
       command.env_clear().env(
         "PATH",
-        env::var_os("PATH").ok_or_else(|| Error::RuleSelectionInvalid {
+        configuration::external_os("PATH").ok_or_else(|| Error::RuleSelectionInvalid {
           message: "PATH is required to start the skill broker".into(),
         })?,
       );
-      command.env("SOT_MCP_CONNECT_TIMEOUT", "5");
+      command.env(configuration::env_key("MCP_CONNECT_TIMEOUT"), "5");
     }
     Self::connect_command(command, deadline)
   }
@@ -581,7 +581,7 @@ mod tests {
         .as_nanos()
     ));
     create_dir(&base).expect("exclusively create supervisor fixture");
-    let python = split_paths(&env::var_os("PATH").expect("PATH is set"))
+    let python = split_paths(&configuration::external_os("PATH").expect("PATH is set"))
       .map(|directory| directory.join("python3"))
       .find_map(|path| path.canonicalize().ok().filter(|resolved| resolved.is_file()))
       .expect("find Python in the declared environment");

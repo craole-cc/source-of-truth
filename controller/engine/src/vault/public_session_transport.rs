@@ -304,7 +304,7 @@ mod tests {
       SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos()
     ));
     create_dir(&base).expect("create transport fixture");
-    let python = split_paths(&env::var_os("PATH").expect("PATH"))
+    let python = split_paths(&configuration::external_os("PATH").expect("PATH"))
       .map(|dir| dir.join("python3"))
       .find_map(|path| path.canonicalize().ok().filter(|path| path.is_file()))
       .expect("find Python");

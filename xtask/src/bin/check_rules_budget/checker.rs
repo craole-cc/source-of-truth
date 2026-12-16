@@ -31,7 +31,7 @@ fn io_error(operation: &'static str, path: &Path, source: io::Error) -> Error {
   }
 }
 fn tokenizer() -> Result<CoreBPE> {
-  let cache = env::var_os("TIKTOKEN_CACHE_DIR")
+  let cache = configuration::external_os("TIKTOKEN_CACHE_DIR")
     .filter(|v| !v.is_empty())
     .ok_or(Error::Invalid {
       message: "TIKTOKEN_CACHE_DIR is unset; use the pinned Source of Truth development environment",

@@ -280,7 +280,7 @@ mod tests {
 
   #[tokio::test]
   async fn killed_owner_leaves_mirror_quarantined() {
-    if let Some(root) = env::var_os("SOT_TEST_KILLED_LEASE_ROOT") {
+    if let Some(root) = configuration::env_os("TEST_KILLED_LEASE_ROOT") {
       let root = PathBuf::from(root);
       let _lease = PreparationLease::acquire(&root).expect("acquire child lease");
       write(root.join("ready"), b"ready").expect("signal child readiness");
@@ -294,7 +294,7 @@ mod tests {
         "--exact",
         "vault::public_session_prepare::tests::killed_owner_leaves_mirror_quarantined",
       ])
-      .env("SOT_TEST_KILLED_LEASE_ROOT", &root)
+      .env(configuration::env_key("TEST_KILLED_LEASE_ROOT"), &root)
       .spawn()
       .expect("start lease owner fixture");
     let deadline = Instant::now() + Duration::from_secs(10);

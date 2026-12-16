@@ -100,7 +100,6 @@ pub mod __internal {
       },
       std::{
         collections::HashMap,
-        env::var,
         io::Error as IOError,
         net::Ipv4Addr,
         num::ParseIntError,

@@ -377,7 +377,7 @@ pub mod home {
   pub const COPY_BUTTON_LABEL: &str = "Copy";
 
   pub const ROUTE: &str = "/";
-  pub const STYLESHEET: &str = include_str!(concat!(env!("SOT_STYLES_DIR"), "home.css"));
+  pub const STYLESHEET: &str = include_str!(concat!(env!("APP_STYLES_DIR"), "home.css"));
   pub const NAV_SCRIPT: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../../assets/scripts/home-nav.js"

@@ -927,7 +927,7 @@ mod tests {
   }
 
   fn python_command(script: &str) -> TokioCommand {
-    let python = env::split_paths(&env::var_os("PATH").expect("test PATH is set"))
+    let python = env::split_paths(&configuration::external_os("PATH").expect("test PATH is set"))
       .map(|directory| directory.join("python3"))
       .find(|candidate| candidate.is_file())
       .expect("python3 is available");

@@ -13,8 +13,8 @@ fn main() {
   println!("cargo:rerun-if-env-changed=TAILWIND_CLI");
   println!("cargo:rerun-if-env-changed=PATH");
 
-  let cli = env::var_os("TAILWIND_CLI").map(PathBuf::from).or_else(|| {
-    env::var_os("PATH").and_then(|path| {
+  let cli = configuration::external_os("TAILWIND_CLI").map(PathBuf::from).or_else(|| {
+    configuration::external_os("PATH").and_then(|path| {
       env::split_paths(&path)
         .map(|directory| {
           directory.join(if cfg!(windows) {

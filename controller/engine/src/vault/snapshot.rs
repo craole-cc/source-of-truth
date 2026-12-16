@@ -6,9 +6,9 @@ use {
 pub(super) fn configured_state_dir(root: &Path) -> Result<PathBuf> {
   select_state_dir(
     root,
-    env::var_os("SOT_VAULT_STATE_DIR"),
-    env::var_os("XDG_STATE_HOME"),
-    env::var_os("HOME"),
+    configuration::env_os("VAULT_STATE_DIR"),
+    configuration::external_os("XDG_STATE_HOME"),
+    configuration::external_os("HOME"),
   )
 }
 
@@ -286,7 +286,7 @@ fn make_removable(path: &Path) -> Result<()> {
 }
 
 pub(super) fn command_exists(command: &str) -> bool {
-  env::var_os("PATH").is_some_and(|path| env::split_paths(&path).any(|directory| directory.join(command).is_file()))
+  configuration::external_os("PATH").is_some_and(|path| env::split_paths(&path).any(|directory| directory.join(command).is_file()))
 }
 
 pub(super) fn concise_error(stderr: &str, stdout: &str) -> String {

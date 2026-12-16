@@ -96,8 +96,8 @@ fn create_github_repository_at(base_url: &str, owner: &str, repository: &str, to
 }
 
 pub(super) fn gitlab_token() -> Result<String> {
-  var("GITLAB_TOKEN")
-    .or_else(|_| var("GITLAB_PRIVATE_TOKEN"))
+  configuration::external("GITLAB_TOKEN")
+    .or_else(|_| configuration::external("GITLAB_PRIVATE_TOKEN"))
     .map_err(|source| Error::VaultSetupMissingCredential {
       name: "GITLAB_TOKEN",
       source,

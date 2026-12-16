@@ -39,7 +39,7 @@ pub fn fixture() -> (SupervisorInputs, PathBuf, PathBuf) {
   .expect("write public skill canary");
   write(private_dir.join("canary.md"), PRIVATE_BODY).expect("write private canary");
 
-  let python = split_paths(&env::var_os("PATH").expect("PATH"))
+  let python = split_paths(&configuration::external_os("PATH").expect("PATH"))
     .map(|directory| directory.join("python3"))
     .find_map(|path| path.canonicalize().ok().filter(|path| path.is_file()))
     .expect("find Python runtime");
@@ -203,7 +203,7 @@ fn public_mcp_session_uses_pinned_basic_memory_fixture() {
   create_dir_all(&base).expect("create fixture root");
   let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
   let builder = root.join("tests/prepare-public-session-client-fixture.py");
-  let python = split_paths(&env::var_os("PATH").expect("PATH"))
+  let python = split_paths(&configuration::external_os("PATH").expect("PATH"))
     .map(|directory| directory.join("python3"))
     .find_map(|path| path.canonicalize().ok().filter(|path| path.is_file()))
     .expect("find Nix development Python");

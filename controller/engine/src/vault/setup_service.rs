@@ -536,7 +536,7 @@ mod tests {
 
   #[tokio::test]
   async fn adoption_without_a_preview_is_refused_without_changes() {
-    if std::env::var_os("SOT_VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
+    if configuration::env_os("VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
       return; // Binding tests assume no vault is preselected through the environment.
     }
     let root = TestRoot::new();
@@ -563,7 +563,7 @@ mod tests {
 
   #[tokio::test]
   async fn adoption_refuses_an_explicit_config_inside_the_repository() {
-    if std::env::var_os("SOT_VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
+    if configuration::env_os("VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
       return;
     }
     let root = TestRoot::new();
@@ -592,7 +592,7 @@ mod tests {
 
   #[tokio::test]
   async fn adoption_with_a_matching_preview_succeeds() {
-    if std::env::var_os("SOT_VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
+    if configuration::env_os("VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
       return; // Binding tests assume no vault is preselected through the environment.
     }
     let root = TestRoot::new();
@@ -630,7 +630,7 @@ mod tests {
 
   #[tokio::test]
   async fn adoption_after_same_length_rewrite_with_restored_mtime_is_refused() {
-    if std::env::var_os("SOT_VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
+    if configuration::env_os("VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
       return;
     }
     let root = TestRoot::new();
@@ -671,7 +671,7 @@ mod tests {
 
   #[tokio::test]
   async fn adoption_after_repository_changes_since_preview_is_refused() {
-    if std::env::var_os("SOT_VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
+    if configuration::env_os("VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
       return; // Binding tests assume no vault is preselected through the environment.
     }
     let root = TestRoot::new();
@@ -702,7 +702,7 @@ mod tests {
 
   #[tokio::test]
   async fn adoption_after_backup_path_is_taken_is_refused() {
-    if std::env::var_os("SOT_VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
+    if configuration::env_os("VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
       return; // Binding tests assume no vault is preselected through the environment.
     }
     let root = TestRoot::new();

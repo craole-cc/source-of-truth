@@ -51,7 +51,7 @@ pub async fn serve() -> Result<()> {
   let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
     .await
     .map_err(|source| Error::Bind { port, source })?;
-  let notes_url = var("SOT_NOTES_URL").ok().filter(|url| !url.is_empty());
+  let notes_url = configuration::env("NOTES_URL").ok().filter(|url| !url.is_empty());
   serve_on(listener, notes_url).await
 }
 

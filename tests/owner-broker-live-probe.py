@@ -75,7 +75,7 @@ def main() -> int:
             "-c",
             "env",
             f"SOT_VAULT_STATE_DIR={state_dir}",
-            f"SOT_PHASE5_SOT_CLI={cli}",
+            f"SOT_PHASE5_CLI={cli}",
             "cargo",
             "test",
             "--locked",

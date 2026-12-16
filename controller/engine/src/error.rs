@@ -379,7 +379,7 @@ pub mod definitions {
     #[error("OpenBot management is not configured")]
     #[diagnostic(
       code(engine::openbot_management_not_configured),
-      help("Set SOT_OPENBOT_TEAM_ADDRESS and retry.")
+      help("Set {} and retry.", configuration::env_key("OPENBOT_TEAM_ADDRESS"))
     )]
     OpenbotManagementNotConfigured {
       #[source]
@@ -388,7 +388,7 @@ pub mod definitions {
     #[error("the OpenBot management address is invalid")]
     #[diagnostic(
       code(engine::openbot_management_address),
-      help("Set SOT_OPENBOT_TEAM_ADDRESS to a loopback IP address and port.")
+      help("Set {} to a loopback IP address and port.", configuration::env_key("OPENBOT_TEAM_ADDRESS"))
     )]
     OpenbotManagementAddress {
       #[source]
@@ -397,13 +397,13 @@ pub mod definitions {
     #[error("OpenBot management must use a loopback address.")]
     #[diagnostic(
       code(engine::openbot_management_non_loopback),
-      help("Set SOT_OPENBOT_TEAM_ADDRESS to a loopback address.")
+      help("Set {} to a loopback address.", configuration::env_key("OPENBOT_TEAM_ADDRESS"))
     )]
     OpenbotManagementNonLoopback,
     #[error("OpenBot management authentication is not configured.")]
     #[diagnostic(
       code(engine::openbot_management_token_missing),
-      help("Set SOT_OPENBOT_TEAM_TOKEN_FILE and retry.")
+      help("Set {} and retry.", configuration::env_key("OPENBOT_TEAM_TOKEN_FILE"))
     )]
     OpenbotManagementTokenMissing,
     #[error("could not initialize the OpenBot management client")]
@@ -886,16 +886,16 @@ pub mod definitions {
       help("Check the application address and retry.")
     )]
     MissingBrowserLaunchUrl,
-    #[error("SOT_LOCAL_ADDRESS must be 127.0.0.1 in Docker mode")]
+    #[error("{} must be 127.0.0.1 in Docker mode", configuration::env_key("LOCAL_ADDRESS"))]
     #[diagnostic(
       code(engine::invalid_docker_local_address),
-      help("Set SOT_LOCAL_ADDRESS to 127.0.0.1.")
+      help("Set {} to 127.0.0.1.", configuration::env_key("LOCAL_ADDRESS"))
     )]
     InvalidDockerLocalAddress,
-    #[error("SOT_LOCAL_PORT must be a valid non-zero port in Docker mode")]
+    #[error("{} must be a valid non-zero port in Docker mode", configuration::env_key("LOCAL_PORT"))]
     #[diagnostic(
       code(engine::invalid_docker_local_port),
-      help("Set SOT_LOCAL_PORT to a non-zero port number.")
+      help("Set {} to a non-zero port number.", configuration::env_key("LOCAL_PORT"))
     )]
     InvalidDockerLocalPort,
     #[error("invalid private browser session record at {}", .0.display())]
@@ -1137,11 +1137,11 @@ pub mod definitions {
     #[error("notes URL missing")]
     #[diagnostic(
       code(engine::missing_notes_url),
-      help("Set SOT_NOTES_URL or enter the development shell.")
+      help("Set {} or enter the development shell.", configuration::env_key("NOTES_URL"))
     )]
     MissingNotesUrl,
     #[error("invalid notes URL")]
-    #[diagnostic(code(engine::invalid_notes_url), help("Set SOT_NOTES_URL to a valid URL."))]
+    #[diagnostic(code(engine::invalid_notes_url), help("Set {} to a valid URL.", configuration::env_key("NOTES_URL")))]
     InvalidNotesUrl,
     #[error("the running NoteDiscovery service cannot be verified for the selected vault; stop it before starting SOT")]
     #[diagnostic(
@@ -1191,16 +1191,16 @@ pub mod definitions {
       help("Set the notes HOST to a loopback address.")
     )]
     NonLoopbackHost,
-    #[error("NOTEDISCOVERY_SRC is required; enter the Nix development shell or set SOT_NOTES_URL")]
+    #[error("NOTEDISCOVERY_SRC is required; enter the Nix development shell or set {}", configuration::env_key("NOTES_URL"))]
     #[diagnostic(
       code(engine::missing_notes_source),
-      help("Enter the Nix development shell or set SOT_NOTES_URL.")
+      help("Enter the Nix development shell or set {}.", configuration::env_key("NOTES_URL"))
     )]
     MissingNotesSource,
     #[error("NoteDiscovery source is missing {0}/")]
     #[diagnostic(
       code(engine::notes_source_missing),
-      help("Restore NoteDiscovery in the development shell or set SOT_NOTES_URL.")
+      help("Restore NoteDiscovery in the development shell or set {}.", configuration::env_key("NOTES_URL"))
     )]
     NotesSourceMissing(&'static str),
     #[error("HOME is not set")]
@@ -1239,7 +1239,7 @@ pub mod definitions {
       help("Set the named environment variable and retry.")
     )]
     EnvironmentVariable {
-      name: &'static str,
+      name: String,
       #[source]
       source: VarError,
     },

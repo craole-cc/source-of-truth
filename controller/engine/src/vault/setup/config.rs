@@ -8,7 +8,7 @@ use {
 /// # Errors
 /// Returns an error when configuration cannot be read or the selected path is invalid.
 pub fn selected_vault_path(root: &Path, config_file: Option<&Path>) -> Result<PathBuf> {
-  let env_dir = var("SOT_VAULT_ROOT").ok();
+  let env_dir = configuration::env("VAULT_ROOT").ok();
   let config_path = config_file.map(Path::to_path_buf).or_else(config_path);
   let text = match config_path {
     Some(path) => match read_to_string(&path) {
@@ -16,7 +16,7 @@ pub fn selected_vault_path(root: &Path, config_file: Option<&Path>) -> Result<Pa
       Err(error)
         if error.kind() == ErrorKind::NotFound
           && config_file.is_none()
-          && var_os("SOT_CONFIG").is_none_or(|value| value.is_empty()) =>
+          && configuration::env_os("CONFIG").is_none_or(|value| value.is_empty()) =>
       {
         None
       }
@@ -49,7 +49,7 @@ pub fn probe_vault_setup(root: &Path, config_file: Option<&Path>) -> Result<Vaul
 
 /// Merges a vault entry into the selected configuration file and makes it the default.
 ///
-/// An explicit config path takes precedence. Otherwise the same `SOT_CONFIG`, `SOT_CONFIG_HOME`,
+/// An explicit config path takes precedence. Otherwise the same `{ENV_PREFIX}_CONFIG`, `{ENV_PREFIX}_CONFIG_HOME`,
 /// and platform config path selection used by vault resolution applies.
 ///
 /// # Errors
@@ -81,7 +81,7 @@ pub fn save_vault_config_with_seed(
     Err(error)
       if error.kind() == ErrorKind::NotFound
         && config_file.is_none()
-        && var_os("SOT_CONFIG").is_none_or(|value| value.is_empty()) =>
+        && configuration::env_os("CONFIG").is_none_or(|value| value.is_empty()) =>
     {
       None
     }
@@ -145,7 +145,7 @@ pub fn vault_seed_default(config_file: Option<&Path>) -> Result<Option<bool>> {
     Err(error)
       if error.kind() == ErrorKind::NotFound
         && config_file.is_none()
-        && var_os("SOT_CONFIG").is_none_or(|value| value.is_empty()) =>
+        && configuration::env_os("CONFIG").is_none_or(|value| value.is_empty()) =>
     {
       return Ok(None);
     }
@@ -177,7 +177,7 @@ pub fn validate_vault_config_name(config_file: Option<&Path>, name: &str, path: 
     Err(error)
       if error.kind() == ErrorKind::NotFound
         && config_file.is_none()
-        && var_os("SOT_CONFIG").is_none_or(|value| value.is_empty()) =>
+        && configuration::env_os("CONFIG").is_none_or(|value| value.is_empty()) =>
     {
       None
     }

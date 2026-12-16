@@ -229,7 +229,7 @@ async fn exercise_broker_fixture(root: &Path) {
     let tampered_resource = fixture_tampered_resource_exchange(&client_path, &fixture).await?;
     let initial = fixture_exchange(&client_path, &fixture).await?;
 
-    if env::var_os("SOT_PHASE5_CLIENT_TRIALS").is_some() {
+    if configuration::env_os("PHASE5_CLIENT_TRIALS").is_some() {
       let mut trial = TokioCommand::new("python3");
       trial
         .arg(root.join("tests/phase5-client-trials.py"))
@@ -511,7 +511,7 @@ fn fixture_base(label: &str) -> PathBuf {
 
 async fn build_fixture(base: &Path, root: &Path, include_refresh: bool) -> Option<Value> {
   create_dir_all(base).expect("create test-owned fixture root");
-  let python = split_paths(&env::var_os("PATH").expect("PATH"))
+  let python = split_paths(&configuration::external_os("PATH").expect("PATH"))
     .map(|directory| directory.join("python3"))
     .find_map(|path| path.canonicalize().ok().filter(|path| path.is_file()))
     .expect("find Python");
@@ -604,7 +604,7 @@ fn invoke_stdio_client(client: &Path, requests: &[Value]) -> StdResult<Vec<Value
   let mut child = Command::new("timeout")
     .args(["--kill-after=5s", "90s"])
     .arg(client)
-    .env("SOT_MCP_CONNECT_TIMEOUT", "10")
+    .env(configuration::env_key("MCP_CONNECT_TIMEOUT"), "10")
     .stdin(Stdio::piped())
     .stdout(Stdio::piped())
     .stderr(Stdio::piped())

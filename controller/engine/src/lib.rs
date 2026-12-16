@@ -252,8 +252,6 @@ pub mod __internal {
           self,
           VarError,
           temp_dir,
-          var,
-          var_os,
         },
         error::Error as StdError,
         ffi::{

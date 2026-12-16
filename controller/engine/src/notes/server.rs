@@ -6,22 +6,22 @@ pub async fn initialize(
   registry: &Path,
   shutdown: impl Future<Output = ()>,
 ) -> Result<Option<(String, Child)>> {
-  if let Ok(host) = var("HOST")
+  if let Ok(host) = configuration::external("HOST")
     && host != "127.0.0.1"
     && !host.eq_ignore_ascii_case("localhost")
   {
     return Err(Error::NonLoopbackHost);
   }
-  let src = PathBuf::from(var_os("NOTEDISCOVERY_SRC").ok_or(Error::MissingNotesSource)?);
+  let src = PathBuf::from(configuration::external_os("NOTEDISCOVERY_SRC").ok_or(Error::MissingNotesSource)?);
   for dir in ["backend", "frontend", "themes", "locales"] {
     if !src.join(dir).is_dir() {
       return Err(Error::NotesSourceMissing(dir));
     }
   }
-  let state = if let Some(state) = var_os("SOT_STATE_DIR") {
+  let state = if let Some(state) = configuration::env_os("STATE_DIR") {
     PathBuf::from(state)
   } else {
-    let home = var_os("HOME").ok_or(Error::MissingHome)?;
+    let home = configuration::external_os("HOME").ok_or(Error::MissingHome)?;
     PathBuf::from(home).join(DEFAULT_NOTES_STATE_DIR)
   };
   let last_port = DEFAULT_NOTES_PORT.saturating_add(DEFAULT_NOTES_PORT_SPAN);
@@ -32,7 +32,7 @@ pub async fn initialize(
       last: last_port,
     })?;
   let (_, environment) = configure_notes(root, vault, &state, port)?;
-  let python = var_os("NOTEDISCOVERY_PYTHON").unwrap_or_else(|| "python3".into());
+  let python = configuration::external_os("NOTEDISCOVERY_PYTHON").unwrap_or_else(|| "python3".into());
   let mut command = TokioCommand::new(python);
   command
     .current_dir(src)

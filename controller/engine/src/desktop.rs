@@ -164,26 +164,26 @@ async fn send_openbot_action(address: SocketAddrV4, session: &str, install: bool
 }
 
 fn container_local_session() -> Result<Option<(Ipv4Addr, u16)>> {
-  if env::var("SOT_DOCKER").ok().as_deref() != Some("1") {
+  if configuration::env("DOCKER").ok().as_deref() != Some("1") {
     return Ok(None);
   }
-  let address = env::var("SOT_LOCAL_ADDRESS")
+  let address = configuration::env("LOCAL_ADDRESS")
     .ok()
     .unwrap_or_else(|| Ipv4Addr::LOCALHOST.to_string())
     .parse::<Ipv4Addr>()
     .map_err(|error| {
-      Error::InvalidVaultSetup(format!("SOT_LOCAL_ADDRESS must be 127.0.0.1 in Docker mode: {error}"))
+      Error::InvalidVaultSetup(format!("{} must be 127.0.0.1 in Docker mode: {error}", configuration::env_key("LOCAL_ADDRESS")))
     })?;
   if address != Ipv4Addr::LOCALHOST {
     return Err(Error::InvalidDockerLocalAddress);
   }
-  let port = env::var("SOT_LOCAL_PORT")
+  let port = configuration::env("LOCAL_PORT")
     .ok()
     .unwrap_or_else(|| "4262".to_owned())
     .parse::<u16>()
     .map_err(|error| {
       Error::InvalidVaultSetup(format!(
-        "SOT_LOCAL_PORT must be a valid non-zero port in Docker mode: {error}"
+        "{} must be a valid non-zero port in Docker mode: {error}", configuration::env_key("LOCAL_PORT")
       ))
     })?;
   if port == 0 {
@@ -193,7 +193,7 @@ fn container_local_session() -> Result<Option<(Ipv4Addr, u16)>> {
 }
 
 fn session_directory(root: &Path, run_dir: &Path) -> Result<PathBuf> {
-  let runtime = var_os("XDG_RUNTIME_DIR")
+  let runtime = configuration::external_os("XDG_RUNTIME_DIR")
     .map(PathBuf::from)
     .filter(|path| path.is_absolute())
     .unwrap_or_else(temp_dir);
@@ -243,7 +243,7 @@ impl Desktop {
   }
 
   pub(super) fn open(address: u16, url: &str) -> Result<Self> {
-    let runtime = var_os("XDG_RUNTIME_DIR").map_or_else(temp_dir, PathBuf::from);
+    let runtime = configuration::external_os("XDG_RUNTIME_DIR").map_or_else(temp_dir, PathBuf::from);
     let directory = runtime.join(format!("sot-browser-{}-{address}", id()));
     DirBuilder::new().mode(0o700).create(&directory)?;
     let page = directory.join("Source of Truth.html");

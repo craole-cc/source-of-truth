@@ -1612,8 +1612,9 @@ fn write_client(client: &Path, socket: &Path) -> StdResult<(), String> {
   let socket = serde_json::to_string(socket.as_os_str().as_encoded_bytes())
     .map_err(|error| format!("could not encode MCP broker path: {error}"))?;
   // JSON encodes the path as bytes; fsdecode preserves arbitrary Unix path bytes through surrogateescape.
+  let timeout_key = configuration::env_key("MCP_CONNECT_TIMEOUT");
   let source = format!(
-    "#!/usr/bin/env python3\nimport json, os, socket, sys, time\nMAX_REQUEST_BYTES = {MAX_REQUEST_BYTES}\npath = os.fsdecode(bytes({socket}))\nwhile True:\n    line = sys.stdin.buffer.readline(MAX_REQUEST_BYTES + 1)\n    if not line:\n        break\n    if len(line) > MAX_REQUEST_BYTES:\n        sys.stderr.write('MCP request exceeded the maximum size\\n')\n        sys.exit(1)\n    try:\n        request = json.loads(line)\n    except Exception:\n        continue\n    if not isinstance(request, dict) or 'id' not in request:\n        continue\n    deadline = time.monotonic() + float(os.environ.get(\"SOT_MCP_CONNECT_TIMEOUT\", \"600\"))\n    while True:\n        try:\n            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as channel:\n                channel.connect(path)\n                channel.sendall(line)\n                channel.shutdown(socket.SHUT_WR)\n                response = bytearray()\n                while not response.endswith(b'\\n'):\n                    part = channel.recv(65536)\n                    if not part:\n                        break\n                    response.extend(part)\n                if not response:\n                    raise ConnectionError(\"MCP broker closed before replying\")\n                sys.stdout.buffer.write(response)\n                sys.stdout.buffer.flush()\n                break\n        except OSError as error:\n            if time.monotonic() >= deadline:\n                sys.stderr.write(f'MCP broker unavailable: {{error}}\\n')\n                sys.exit(1)\n            time.sleep(0.2)\n"
+    "#!/usr/bin/env python3\nimport json, os, socket, sys, time\nMAX_REQUEST_BYTES = {MAX_REQUEST_BYTES}\npath = os.fsdecode(bytes({socket}))\nwhile True:\n    line = sys.stdin.buffer.readline(MAX_REQUEST_BYTES + 1)\n    if not line:\n        break\n    if len(line) > MAX_REQUEST_BYTES:\n        sys.stderr.write('MCP request exceeded the maximum size\\n')\n        sys.exit(1)\n    try:\n        request = json.loads(line)\n    except Exception:\n        continue\n    if not isinstance(request, dict) or 'id' not in request:\n        continue\n    deadline = time.monotonic() + float(os.environ.get(\"{timeout_key}\", \"600\"))\n    while True:\n        try:\n            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as channel:\n                channel.connect(path)\n                channel.sendall(line)\n                channel.shutdown(socket.SHUT_WR)\n                response = bytearray()\n                while not response.endswith(b'\\n'):\n                    part = channel.recv(65536)\n                    if not part:\n                        break\n                    response.extend(part)\n                if not response:\n                    raise ConnectionError(\"MCP broker closed before replying\")\n                sys.stdout.buffer.write(response)\n                sys.stdout.buffer.flush()\n                break\n        except OSError as error:\n            if time.monotonic() >= deadline:\n                sys.stderr.write(f'MCP broker unavailable: {{error}}\\n')\n                sys.exit(1)\n            time.sleep(0.2)\n"
   );
   file
     .write_all(source.as_bytes())
@@ -3646,7 +3647,7 @@ mod tests {
     let socket = base.join(std::ffi::OsString::from_vec(b"socket-\xff".to_vec()));
     write_client(&client, &socket).expect("write generated stdio client");
     let mut child = Command::new(&client)
-      .env("SOT_MCP_CONNECT_TIMEOUT", "0")
+      .env(configuration::env_key("MCP_CONNECT_TIMEOUT"), "0")
       .stdin(Stdio::piped())
       .stdout(Stdio::null())
       .stderr(Stdio::piped())
@@ -4304,7 +4305,7 @@ mod tests {
   }
 
   fn test_executable(name: &str) -> PathBuf {
-    env::split_paths(&env::var_os("PATH").expect("test PATH is set"))
+    env::split_paths(&configuration::external_os("PATH").expect("test PATH is set"))
       .map(|directory| directory.join(name))
       .find(|candidate| candidate.is_file())
       .and_then(|candidate| candidate.canonicalize().ok())
@@ -7915,8 +7916,8 @@ for line in sys.stdin:
     fn start(launcher: &Path) -> Self {
       let mut child = TokioCommand::new(launcher)
         .env_clear()
-        .env("PATH", env::var_os("PATH").expect("test PATH is set"))
-        .env("SOT_MCP_CONNECT_TIMEOUT", "5")
+        .env("PATH", configuration::external_os("PATH").expect("test PATH is set"))
+        .env(configuration::env_key("MCP_CONNECT_TIMEOUT"), "5")
         .kill_on_drop(true)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
