@@ -1,4 +1,4 @@
-x-sot: &sot
+x-app: &app
   build:
     context: .
     dockerfile: docker/Dockerfile
@@ -6,23 +6,23 @@ x-sot: &sot
     - "127.0.0.1:4261:4261"
     - "127.0.0.1:4262:4262"
   volumes:
-    - source-of-truth-vault:/content
-    - source-of-truth-state:/state
-    - source-of-truth-models:/opt/sot/models
+    - app-vault:/notes
+    - app-state:/state
+    - app-models:/opt/app/models
 
 services:
-  source-of-truth:
-    <<: *sot
+  app:
+    <<: *app
 
   #? Opt-in: broader isolation tradeoff, see README. Not for shared hosts.
-  source-of-truth-bubblewrap:
-    <<: *sot
+  app-bubblewrap:
+    <<: *app
     profiles: [bubblewrap]
     cap_add: [SYS_ADMIN, DAC_OVERRIDE, SYS_RESOURCE]
     security_opt: ["seccomp:unconfined"]
     devices: ["/dev/fuse:/dev/fuse"]
 
 volumes:
-  source-of-truth-vault:
-  source-of-truth-state:
-  source-of-truth-models:
+  app-vault:
+  app-state:
+  app-models:

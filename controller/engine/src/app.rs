@@ -117,7 +117,7 @@ async fn open_local(restart: bool, mode: OpenMode, config: Option<PathBuf>, tail
     }
     let (address, browser_opened, session) = DesktopSession::existing(&paths.root, &paths.run_dir)?;
     let stable_url = format!("http://{address}/");
-    println!("Local Source of Truth (Vault Search): {stable_url}");
+    println!("Local {} (Vault Search): {stable_url}", configuration::APP_NAME);
     if tailscale
       && let Some(public) = public_address(&paths.registry)
       && let Err(error) = publish_tailnet(public).await
@@ -198,8 +198,8 @@ async fn run_with_paths(
     let deferred = wait_for_setup(deferred_root, deferred_registry, deferred_vault);
     let mut deferred = Box::pin(deferred);
     let mut waiting_for_notes =
-      matches!(selected_vault, VaultSetupState::Missing { .. }) && var("SOT_NOTES_URL").is_err();
-    let public = sot_web_topcoat::server::serve_on_dynamic(listener, notes_url.clone());
+      matches!(selected_vault, VaultSetupState::Missing { .. }) && configuration::env("NOTES_URL").is_err();
+    let public = web_topcoat::server::serve_on_dynamic(listener, notes_url.clone());
     let local = async {
       match local_mode {
         Some(mode) => serve_desktop(root, &run_dir, notes_url.clone(), mode, vault).await,
@@ -316,8 +316,8 @@ async fn run_tailscale(args: &[&str]) -> Result<bool> {
 }
 
 fn current_user() -> String {
-  var("USER")
-    .or_else(|_| var("LOGNAME"))
+  configuration::external("USER")
+    .or_else(|_| configuration::external("LOGNAME"))
     .unwrap_or_else(|_| "$USER".to_owned())
 }
 
@@ -367,7 +367,7 @@ async fn start_notes(
   shutdown: impl Future<Output = ()>,
 ) -> Result<Option<(Option<String>, Option<Child>)>> {
   let mut owned = None;
-  let url = match var("SOT_NOTES_URL") {
+  let url = match configuration::env("NOTES_URL") {
     Ok(url) => (!url.is_empty()).then_some(url),
     Err(VarError::NotPresent) => {
       if let VaultSetupState::Missing { .. } = selected_vault {
@@ -392,7 +392,7 @@ async fn start_notes(
     }
     Err(source) => {
       return Err(Error::EnvironmentVariable {
-        name: "SOT_NOTES_URL",
+        name: configuration::env_key("NOTES_URL"),
         source,
       });
     }
@@ -418,7 +418,7 @@ async fn finish_notes(owned: Option<Child>, notes_registry: &Path, notes_identit
 async fn serve_desktop(
   root: PathBuf,
   run_dir: &Path,
-  notes_url: sot_web_topcoat::server::NotesUrl,
+  notes_url: web_topcoat::server::NotesUrl,
   mode: OpenMode,
   vault: Arc<SetupService>,
 ) -> Result<()> {
@@ -428,7 +428,7 @@ async fn serve_desktop(
     opened,
   } = DesktopSession::bind(&root, run_dir).await?;
   let address = listener.local_addr()?;
-  println!("Local Source of Truth (Vault Search): http://{address}/");
+  println!("Local {} (Vault Search): http://{address}/", configuration::APP_NAME);
   let _ = vault.status().await;
   let server = local_web::serve_on_dynamic(listener, notes_url, vault, credentials.clone());
   let opened_credentials = credentials.clone();
@@ -441,10 +441,10 @@ async fn serve_desktop(
     pending().await
   };
   if matches!(&mode, OpenMode::Headless) {
-    if env::var("SOT_DOCKER").ok().as_deref() == Some("1")
+    if configuration::env("DOCKER").ok().as_deref() == Some("1")
       && let Some(url) = credentials.open_url(address)
     {
-      println!("Docker private Source of Truth: {url}");
+      println!("Docker private {}: {url}", configuration::APP_NAME);
       println!("Open this URL once, then use the private browser session.");
     }
     tokio::spawn(mark_opened);

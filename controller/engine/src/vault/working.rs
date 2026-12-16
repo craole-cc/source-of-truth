@@ -17,7 +17,7 @@ pub(super) struct VaultLocation {
 
 impl VaultLocation {
   pub(super) fn resolve(root: &Path, config: Option<&Path>) -> StdResult<Self, ConfigurationError> {
-    let location = sot_configuration::resolve_vault_with_config(root, config)?;
+    let location = configuration::resolve_vault_with_config(root, config)?;
     Ok(Self {
       dir: location.dir,
       git: location.git,
@@ -201,7 +201,7 @@ fn replace_file(
 ) -> StdResult<(), VaultSaveError> {
   let mut random = [0; 16];
   getrandom(&mut random).map_err(|source| save_error(Error::EntryRandom { source }))?;
-  let temporary = format!(".sot-edit-{:032x}.tmp", u128::from_ne_bytes(random));
+  let temporary = format!(".edit-{:032x}.tmp", u128::from_ne_bytes(random));
   let mut file = openat(
     directory,
     temporary.as_str(),
@@ -468,7 +468,7 @@ mod tests {
         .duration_since(UNIX_EPOCH)
         .expect("system time should be after the Unix epoch")
         .as_nanos();
-      let path = env::temp_dir().join(format!("sot-vault-test-{}-{timestamp}", std::process::id()));
+      let path = env::temp_dir().join(format!("vault-test-{}-{timestamp}", std::process::id()));
       fs::create_dir(&path).expect("temporary test directory should be created");
       Self(path)
     }

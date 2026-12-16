@@ -31,7 +31,7 @@ cp \
 	"${source_root}/Cargo.lock" \
 	"${test_root}/"
 
-CARGO_TARGET_DIR="${test_base}/target" cargo build --quiet --locked --manifest-path "${source_root}/Cargo.toml" -p sot-xtask --bin watch-test-fixture
+CARGO_TARGET_DIR="${test_base}/target" cargo build --quiet --locked --manifest-path "${source_root}/Cargo.toml" -p xtask --bin watch-test-fixture
 
 WATCH_FIXTURE="${test_base}/target/debug/watch-test-fixture"
 export WATCH_FIXTURE
@@ -68,9 +68,9 @@ PRJ_ROOT="${test_root}"
 PRJ_SCRIPTS="${test_root}/build scripts"
 PRJ_CACHE="${test_base}/cache"
 PORT=42471
-SOT_NOTES_URL=''
+APP_NOTES_URL=''
 PATH="${test_base}/bin:${PATH}"
-export PATH PRJ_ROOT PRJ_SCRIPTS PRJ_CACHE PORT SOT_NOTES_URL
+export PATH PRJ_ROOT PRJ_SCRIPTS PRJ_CACHE PORT APP_NOTES_URL
 
 cleanup() {
 	[ -z "${watcher:-}" ] || kill "${watcher}" 2>/dev/null || :

@@ -1,11 +1,11 @@
 [package]
-  name = "sot-macros"
+  name = "macros"
   version.workspace = true
   edition.workspace = true
   license.workspace = true
 
 [dependencies]
-  sot-macros-proc.workspace = true
+  macros-proc.workspace = true
   tracing.workspace = true
   tracing-subscriber.workspace = true
 

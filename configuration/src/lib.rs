@@ -7,6 +7,47 @@ include!("toolchain.rs");
 mod diagnostic_source;
 include!(concat!(env!("OUT_DIR"), "/metadata.rs"));
 
+/// Read a brand-prefixed application environment variable (`{ENV_PREFIX}_{key}`).
+///
+/// The only sanctioned way for other crates to read application-scoped
+/// environment variables (R2): callers never spell the prefix themselves.
+///
+/// # Errors
+/// Returns [`std::env::VarError`] when the variable is absent or not unicode.
+pub fn env(key: &str) -> std::result::Result<String, std::env::VarError> {
+  std::env::var(format!("{ENV_PREFIX}_{key}"))
+}
+
+/// [`env`] as an [`std::ffi::OsString`]; `None` when absent.
+#[must_use]
+pub fn env_os(key: &str) -> Option<std::ffi::OsString> {
+  std::env::var_os(format!("{ENV_PREFIX}_{key}"))
+}
+
+/// The fully prefixed name of an application environment variable — for
+/// setters (subprocess `.env`, test fixtures) that must spell the real name.
+#[must_use]
+pub fn env_key(key: &str) -> String {
+  format!("{ENV_PREFIX}_{key}")
+}
+
+/// Read a third-party contract variable by literal name (HOST, PATH, PRJ_*…).
+///
+/// Keeps the inventory of every environment variable the system reads inside
+/// this crate, without applying the brand prefix to foreign contracts.
+///
+/// # Errors
+/// Returns [`std::env::VarError`] when the variable is absent or not unicode.
+pub fn external(key: &str) -> std::result::Result<String, std::env::VarError> {
+  std::env::var(key)
+}
+
+/// [`external`] as an [`std::ffi::OsString`]; `None` when absent.
+#[must_use]
+pub fn external_os(key: &str) -> Option<std::ffi::OsString> {
+  std::env::var_os(key)
+}
+
 pub use {
   __resolved::__internal::prelude::{
     STYLES_DIR,
@@ -87,7 +128,7 @@ pub mod __internal {
         Result as MietteResult,
         SourceSpan,
       },
-      sot_macros::prelude::*,
+      macros::prelude::*,
       std::{
         env::{
           args,
@@ -142,8 +183,14 @@ mod tests {
   fn preserves_configuration_exports_and_generated_metadata() {
     let _: fn() -> Result<u16, Error> = server_port;
     let _: Option<prelude::ConfigurationError> = None;
-    assert_eq!(__generated::prelude::APP_NAME, "Source of Truth");
-    assert_eq!(prelude::APP_NAME, "Source of Truth");
+    let manifest =
+      std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../Cargo.toml")).expect("read workspace manifest");
+    let manifest: toml::Value = toml::from_str(&manifest).expect("parse workspace manifest");
+    let expected = manifest["workspace"]["metadata"]["application"]["name"]
+      .as_str()
+      .expect("application name");
+    assert_eq!(__generated::prelude::APP_NAME, expected);
+    assert_eq!(prelude::APP_NAME, expected);
     let _: fn() -> Result<u16, Error> = __internal::prelude::resolved_server_port;
   }
 

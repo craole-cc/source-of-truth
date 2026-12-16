@@ -1,8 +1,8 @@
 [package]
-  name = "sot-xtask"
+  name = "xtask"
   version = "0.1.0"
   edition = "2024"
-  description = "Rust-driven automation for Source of Truth"
+  description = "Rust-driven workspace automation"
 
 [[bin]]
   name = "select-skills"
@@ -48,6 +48,10 @@
   name = "check-error-exports"
   path = "src/bin/check_error_exports.rs"
 
+[[bin]]
+  name = "check-brand"
+  path = "src/bin/check_brand.rs"
+
 [dependencies]
   base64 = { workspace = true }
   clap = { version = "4", features = ["derive"] }
@@ -58,7 +62,8 @@
   saphyr-parser.workspace = true
   serde_json = { workspace = true }
   sha2 = "0.11"
-  sot-selectors.workspace = true
+  configuration.workspace = true
+  selectors.workspace = true
   tiktoken-rs = "=0.12.1"
   thiserror.workspace = true
 

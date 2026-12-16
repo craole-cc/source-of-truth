@@ -74,7 +74,7 @@ On 2026-12-10, the owner broker gained a separate selector for active internal a
 snapshot-pinned exact reads that reselect the requested path. Synthetic tests cover visibility mismatches, inactive
 entries, stale pins, snapshot switches, and rejection by the public broker. The selector suite passed 30 tests and the
 focused broker and connection tool-list tests passed. An independent routing review found no public-dispatch bypass.
-The owner broker now also exposes `sot_owner_skill_bundles_select` for active internal/private bundles; it returns
+The owner broker now also exposes `owner_skill_bundles_select` for active internal/private bundles; it returns
 snapshot-bound `owner-skill://` manifests whose resources are readable only through the owner-vault route. Synthetic
 tests cover visibility and lifecycle, a switched snapshot, catalog limits, and public policy rejection. This follows
 the shared owner-user boundary and does not add per-agent authorization; materialization and client configuration are

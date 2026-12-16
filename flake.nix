@@ -1,5 +1,5 @@
 {
-  description = "Source of Truth development environment";
+  description = "Vault application development environment";
 
   inputs = {
     nixpkgs = {

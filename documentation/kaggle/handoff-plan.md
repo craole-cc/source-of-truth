@@ -3,7 +3,7 @@
 ## Status (2026-12-15)
 
 - Local SOT on branch `docs/kaggle-pr2-plan`, cut from `origin/main` at `2a0b971` (clean, after the Kaggle docs merge and
-  the structural refactor: `library/` -> `content/`, `selectors/` -> `controller/selectors/`).
+  the structural refactor: `library/` -> `content/` (now `notes/`), `selectors/` -> `controller/selectors/`).
 - Kaggle kernel: `https://www.kaggle.com/code/craole/source-of-truth` (`kernel-metadata.json` aligned to this id).
 - PR 2 scope is expanded beyond Python: **all project-owned non-Rust scripting (Python + POSIX shell) -> Rust**.
 
@@ -15,7 +15,7 @@
 - **Selector architecture (Decision A):** one shared Rust selector library for rules + skills, used by controller and
   xtask. No duplicated selector logic (no drift). The library is `controller/selectors/` (`sot-selectors`); the xtask
   `select-skills` binary is the starting point to fold in, not a parallel implementation to keep.
-- **Boundaries:** `content/` is public demo/seed content. Never put real secrets/tokens in repo, prompts, logs, or
+- **Boundaries:** `notes/` is public demo/seed content. Never put real secrets/tokens in repo, prompts, logs, or
   commits. GitHub token only via Kaggle Secret when push-from-Kaggle is used.
 
 ## PR 2 architecture rules (non-negotiable)
@@ -74,7 +74,7 @@ Each Kaggle session stays small, atomic, and independently verifiable.
 
 - No Python wrapper hidden behind a Rust command; no logic added to `.sh` launchers.
 - No secrets in repo/prompts/logs/commits.
-- `content/` is public demo/seed content.
+- `notes/` is public demo/seed content.
 - Third-party Python not ported: NoteDiscovery, Basic Memory, `NOTEDISCOVERY_PYTHON`.
 - A check with no Rust replacement is "unable to run" (do not run Python to fill the gap).
 

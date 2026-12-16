@@ -6,9 +6,9 @@ use {
 pub(super) fn configured_state_dir(root: &Path) -> Result<PathBuf> {
   select_state_dir(
     root,
-    env::var_os("SOT_VAULT_STATE_DIR"),
-    env::var_os("XDG_STATE_HOME"),
-    env::var_os("HOME"),
+    configuration::env_os("VAULT_STATE_DIR"),
+    configuration::external_os("XDG_STATE_HOME"),
+    configuration::external_os("HOME"),
   )
 }
 
@@ -225,7 +225,7 @@ fn is_generation(path: &Path) -> bool {
   path
     .file_name()
     .and_then(|name| name.to_str())
-    .is_some_and(|name| name.starts_with("source-of-truth-memory."))
+    .is_some_and(|name| name.starts_with(configuration::MEMORY_PREFIX))
     && fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
 }
 
@@ -286,7 +286,7 @@ fn make_removable(path: &Path) -> Result<()> {
 }
 
 pub(super) fn command_exists(command: &str) -> bool {
-  env::var_os("PATH").is_some_and(|path| env::split_paths(&path).any(|directory| directory.join(command).is_file()))
+  configuration::external_os("PATH").is_some_and(|path| env::split_paths(&path).any(|directory| directory.join(command).is_file()))
 }
 
 pub(super) fn concise_error(stderr: &str, stdout: &str) -> String {
@@ -362,7 +362,7 @@ mod tests {
 
   #[test]
   fn existing_legacy_state_is_reused() {
-    let home = env::temp_dir().join(format!("sot-state-choice-{}", std::process::id()));
+    let home = env::temp_dir().join(format!("state-choice-{}", std::process::id()));
     fs::create_dir(&home).expect("create isolated home");
     let root = home.join("repository");
     let mut hasher = DefaultHasher::new();

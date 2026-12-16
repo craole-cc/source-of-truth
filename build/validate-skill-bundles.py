@@ -40,7 +40,7 @@ AGENT_FIELDS = {
     "context",
     "metadata",
 }
-SOT_REQUIRED = {
+REQUIRED_KEYS = {
     "id",
     "type",
     "title",
@@ -57,7 +57,7 @@ SOT_REQUIRED = {
     "agents",
     "secrets",
 }
-SOT_OPTIONAL = {
+OPTIONAL_KEYS = {
     "supersedes",
     "superseded_by",
     "expires",
@@ -176,7 +176,7 @@ def parse_frontmatter(data: bytes) -> dict[str, str]:
             continue
         if line.startswith("  "):
             if not metadata_seen or metadata_closed or not line.startswith("  sot:"):
-                raise BundleError("metadata must contain only the SOT string")
+                raise BundleError("metadata must contain only the sot field")
             if metadata_value is not None:
                 raise BundleError("duplicate metadata.sot field")
             metadata_value = scalar(line[len("  sot:") :])
@@ -231,9 +231,9 @@ def validate_sot(raw: str, name: str, visibility: str) -> dict[str, object]:
     if not isinstance(metadata, dict):
         raise BundleError("metadata.sot must contain a JSON object")
     keys = set(metadata)
-    if not SOT_REQUIRED <= keys or keys - (SOT_REQUIRED | SOT_OPTIONAL | {"companion"}):
+    if not REQUIRED_KEYS <= keys or keys - (REQUIRED_KEYS | OPTIONAL_KEYS | {"companion"}):
         raise BundleError("metadata.sot does not match the skill schema fields")
-    if any(not isinstance(metadata[key], str) for key in (SOT_REQUIRED - {"version", "tags", "tools", "agents", "secrets"})):
+    if any(not isinstance(metadata[key], str) for key in (REQUIRED_KEYS - {"version", "tags", "tools", "agents", "secrets"})):
         raise BundleError("metadata.sot string fields must be strings")
     if metadata["type"] != "skill" or metadata["visibility"] != visibility:
         raise BundleError("metadata.sot type or visibility does not match bundle placement")

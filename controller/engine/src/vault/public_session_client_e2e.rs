@@ -39,7 +39,7 @@ pub fn fixture() -> (SupervisorInputs, PathBuf, PathBuf) {
   .expect("write public skill canary");
   write(private_dir.join("canary.md"), PRIVATE_BODY).expect("write private canary");
 
-  let python = split_paths(&env::var_os("PATH").expect("PATH"))
+  let python = split_paths(&configuration::external_os("PATH").expect("PATH"))
     .map(|directory| directory.join("python3"))
     .find_map(|path| path.canonicalize().ok().filter(|path| path.is_file()))
     .expect("find Python runtime");
@@ -107,7 +107,7 @@ for line in sys.stdin:
   }
 
   let inputs = SupervisorInputs {
-    supervisor: Path::new(env!("CARGO_MANIFEST_DIR")).join("../build/public-session-supervisor.py"),
+    supervisor: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/public-session-supervisor.py"),
     unshare,
     runtime_python: python,
     helper,
@@ -189,7 +189,7 @@ fn supervised_public_mcp_client_reads_public_canaries_without_private_fallback()
 /// Runs the pinned helper, Basic Memory, model and Bubblewrap against a disposable Git fixture.
 ///
 /// Run explicitly with:
-/// `nix develop -c cargo test -p sot-engine public_mcp_session_uses_pinned_basic_memory_fixture --lib -- --ignored
+/// `nix develop -c cargo test -p engine public_mcp_session_uses_pinned_basic_memory_fixture --lib -- --ignored
 /// --nocapture`
 #[test]
 #[ignore = "host integration: pinned Basic Memory/model and unprivileged user namespaces required"]
@@ -201,9 +201,9 @@ fn public_mcp_session_uses_pinned_basic_memory_fixture() {
     SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos()
   ));
   create_dir_all(&base).expect("create fixture root");
-  let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+  let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
   let builder = root.join("tests/prepare-public-session-client-fixture.py");
-  let python = split_paths(&env::var_os("PATH").expect("PATH"))
+  let python = split_paths(&configuration::external_os("PATH").expect("PATH"))
     .map(|directory| directory.join("python3"))
     .find_map(|path| path.canonicalize().ok().filter(|path| path.is_file()))
     .expect("find Nix development Python");

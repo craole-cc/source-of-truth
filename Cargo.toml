@@ -62,25 +62,25 @@
     [workspace.dependencies.serde_yaml]
       version = "0.9"
 
-    [workspace.dependencies.sot-configuration]
+    [workspace.dependencies.configuration]
       path = "configuration"
 
-    [workspace.dependencies.sot-engine]
+    [workspace.dependencies.engine]
       path = "controller/engine"
 
-    [workspace.dependencies.sot-selectors]
+    [workspace.dependencies.selectors]
       path = "controller/selectors"
 
-    [workspace.dependencies.sot-macros]
+    [workspace.dependencies.macros]
       path = "macros/declarative"
 
-    [workspace.dependencies.sot-macros-proc]
+    [workspace.dependencies.macros-proc]
       path = "macros/procedural"
 
-    [workspace.dependencies.sot-web-shared]
+    [workspace.dependencies.web-shared]
       path = "interfaces/web/shared"
 
-    [workspace.dependencies.sot-web-topcoat]
+    [workspace.dependencies.web-topcoat]
       path = "interfaces/web/topcoat"
 
     [workspace.dependencies.syn]
@@ -125,7 +125,8 @@
   [workspace.metadata.application]
     name = "Source of Truth"
     slug = "source-of-truth"
-    env_prefix = "SOT"
+    env_prefix = "APP"
+    repository = "https://github.com/craole-cc/source-of-truth"
 
   [workspace.metadata.toolchain]
     channel = "nightly-2026-11-25"
@@ -137,7 +138,7 @@
     libraries = []
 
   [workspace.metadata.vault]
-    root = "content"
+    root = "notes"
     public = "public"
 
   [workspace.metadata.server]
@@ -150,7 +151,7 @@
     port_span = 20
     startup_timeout_ms = 30000
     poll_interval_ms = 100
-    state_dir = ".local/state/sot/notediscovery"
+    state_dir = ".local/state/{slug}/notediscovery"
 
   [workspace.metadata.runtime]
     cache_dir = ".cache"

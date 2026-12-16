@@ -22,7 +22,7 @@ use {
   crate::__internal::prelude::*,
 };
 
-sot_macros::export_module!(skills::select);
+macros::export_module!(skills::select);
 
 fn rel(path: &Path, vault: &Path) -> String {
   rel_posix(path, vault)

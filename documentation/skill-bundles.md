@@ -4,10 +4,10 @@
 
 This document defines the portable skill bundle layout and snapshot-safe delivery contract. The first broker slice now
 validates public bundles and serves `skills/list`, `skills/get`, `resources/list`, and `resources/read` against one
-active archived snapshot. It keeps `sot_skills_select` and `bm_read` available for existing clients and generates a
+active archived snapshot. It keeps `skills_select` and `bm_read` available for existing clients and generates a
 portable `SKILL.md` view for active legacy standalone skills. This is synthetic validator and broker coverage; it does
 not establish client adapter behavior, client activation, identity, or live agent acceptance. The owner-vault broker now
-has a separate `sot_owner_skill_bundles_select` route for explicitly selected active internal/private bundle manifests;
+has a separate `owner_skill_bundles_select` route for explicitly selected active internal/private bundle manifests;
 its `owner-skill://` resource URIs can be read only through the owner-vault connection. This uses the existing shared
 owner-user authority and is not per-agent authorization. The public broker and its public skill catalogs remain
 unchanged. A local CLI helper now
@@ -106,7 +106,7 @@ URI belongs to that same active snapshot. Every resource read resolves through t
 snapshot is no longer active, the server returns a stale snapshot error; clients fetch a new manifest and verify all
 file digests before using any changed resource. The server must never assemble one bundle from multiple commits.
 
-Keep the existing `sot_skills_select` and snapshot-pinned `bm_read` behavior for current clients during migration. The
+Keep the existing `skills_select` and snapshot-pinned `bm_read` behavior for current clients during migration. The
 SEP-2640 methods provide an additional interface; do not overload `bm_read` to return a directory or archive. The
 optional `resources/directory/read` method can be added only if supported clients need navigation beyond the complete
 manifest.

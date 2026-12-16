@@ -17,7 +17,7 @@ use {
   crate::__internal::prelude::*,
 };
 
-sot_macros::export_module!(rules::select);
+macros::export_module!(rules::select);
 
 const MAX_SUMMARY_BYTES: usize = 512;
 const MAX_PATH_BYTES: usize = 1_024;

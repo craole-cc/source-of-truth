@@ -15,7 +15,7 @@ TRIALS = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(TRIALS)
 MARKER = "Synthetic sidecar content."
 SIDECAR = "/skills/synthetic-bundle/references/guide.md"
-MODEL = os.environ.get("SOT_PHASE5_MODEL", "qwen3:4b-instruct")
+MODEL = os.environ.get("APP_PHASE5_MODEL", "qwen3:4b-instruct")
 
 
 def objects(value):
@@ -117,7 +117,7 @@ def main():
             result = run(client, home, bundle)
             print(json.dumps(result), flush=True)
             results.append(result)
-        if os.environ.get("SOT_PHASE5_PI_NATIVE_SKILL") == "1":
+        if os.environ.get("APP_PHASE5_PI_NATIVE_SKILL") == "1":
             native_trial = Path(__file__).with_name("phase5-pi-native-skill-trial.py")
             result = subprocess.run(
                 [sys.executable, "-B", str(native_trial), str(bundle)],

@@ -6,9 +6,10 @@ set -eu
 : "${PRJ_SCRIPTS:=${PRJ_BUILDIR:-${PRJ_ROOT}/build}}"
 
 cd "${PRJ_ROOT}"
+cargo run --quiet -p xtask --bin check-brand --locked
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo run --quiet -p sot-xtask --bin check-rust-api --locked
+cargo run --quiet -p xtask --bin check-rust-api --locked
 nix fmt -- --fail-on-change
 "${PRJ_SCRIPTS}/validate-vault.sh"
 "${PRJ_SCRIPTS}/check-rules-budget.sh"

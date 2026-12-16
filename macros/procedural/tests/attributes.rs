@@ -1,4 +1,4 @@
-use sot_macros_proc::prelude;
+use macros_proc::prelude;
 
 #[prelude(
   prefix = "app",
@@ -11,7 +11,7 @@ use sot_macros_proc::prelude;
 mod values {
   use std::string::String;
 
-  pub const TITLE: &str = "Source of Truth";
+  pub const TITLE: &str = "Example Vault";
 
   #[derive(Debug, Clone)]
   pub struct Example {
@@ -99,8 +99,8 @@ mod raw_keyword {
 fn aliases_cover_item_kinds_and_affixes() {
   use values::prelude::*;
 
-  assert_eq!(APP_TITLE_CONTENT, "Source of Truth");
-  assert_eq!(app_example_content(), "Source of Truth");
+  assert_eq!(APP_TITLE_CONTENT, "Example Vault");
+  assert_eq!(app_example_content(), "Example Vault");
   assert_eq!(app_make_name_content("name"), "name");
   let example = AppExampleContent {
     name: String::from("visible"),
@@ -111,8 +111,8 @@ fn aliases_cover_item_kinds_and_affixes() {
   assert!(matches!(AppStateContent::Ready, AppStateContent::Ready));
   assert!(matches!(AppStateContent::Done, AppStateContent::Done));
   let _: ExplicitGenerated;
-  assert_eq!(values::TITLE, "Source of Truth");
-  assert_eq!(values::__internal::prelude::TITLE, "Source of Truth");
+  assert_eq!(values::TITLE, "Example Vault");
+  assert_eq!(values::__internal::prelude::TITLE, "Example Vault");
   assert!(!values::lint_fixture(false));
 }
 

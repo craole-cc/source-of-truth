@@ -3,7 +3,7 @@
 set -eu
 source_root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
 checker() {
-  cargo run --quiet --manifest-path "${source_root}/Cargo.toml" -p sot-xtask --bin check-rules-budget --locked -- "$@"
+  cargo run --quiet --manifest-path "${source_root}/Cargo.toml" -p xtask --bin check-rules-budget --locked -- "$@"
 }
 test_base=$(mktemp -d)
 trap 'rm -rf "$test_base"' EXIT HUP INT TERM
@@ -53,7 +53,7 @@ if TIKTOKEN_CACHE_DIR="${test_base}/missing-tokenizer-cache" \
 fi
 rg -F 'cannot resolve the pinned o200k_base tokenizer cache' "${test_base}/missing-tokenizer" >/dev/null
 # The Rust unit test exercises the corrupted vocabulary digest without altering the immutable cache.
-cargo test --quiet --manifest-path "${source_root}/Cargo.toml" -p sot-xtask --bin check-rules-budget --locked
+cargo test --quiet --manifest-path "${source_root}/Cargo.toml" -p xtask --bin check-rules-budget --locked
 
 cat >"${library}/public/rules/rust/core.md" <<'EOF'
 ---
@@ -75,16 +75,16 @@ printf '%s\n' '---' 'always: true' '---' >"${configured}/public/rules/rust/core.
 printf '%2049s\n' '' | tr ' ' x >>"${configured}/public/rules/rust/core.md"
 printf '%s\n' '---' 'always: true' '---' 'short' >"${override}/public/rules/rust/core.md"
 printf "default = 'external'\n[vaults.external]\npath = '%s'\n" "${configured}" >"${test_base}/config.toml"
-if env -u SOT_VAULT_ROOT PRJ_ROOT="${source_root}" SOT_CONFIG="${test_base}/config.toml" \
+if env -u APP_VAULT_ROOT PRJ_ROOT="${source_root}" APP_CONFIG="${test_base}/config.toml" \
   "${source_root}/build/check-rules-budget.sh" >"${test_base}/configured-result" 2>&1; then
   printf '%s\n' 'Expected the configured external vault to exceed the budget.' >&2
   exit 1
 fi
 rg -F "${configured}/public/rules/rust/core.md" "${test_base}/configured-result" >/dev/null
-PRJ_ROOT="${source_root}" SOT_CONFIG="${test_base}/config.toml" SOT_VAULT_ROOT="${override}" \
+PRJ_ROOT="${source_root}" APP_CONFIG="${test_base}/config.toml" APP_VAULT_ROOT="${override}" \
   "${source_root}/build/check-rules-budget.sh" >"${test_base}/override-result"
 rg -F 'always-on rules:' "${test_base}/override-result" >/dev/null
-if PRJ_ROOT="${source_root}" SOT_CONFIG="${test_base}/missing.toml" SOT_VAULT_ROOT="${override}" \
+if PRJ_ROOT="${source_root}" APP_CONFIG="${test_base}/missing.toml" APP_VAULT_ROOT="${override}" \
   "${source_root}/build/check-rules-budget.sh" >"${test_base}/missing-result" 2>&1; then
   printf '%s\n' 'Expected a missing config to fail even with a vault override.' >&2
   exit 1

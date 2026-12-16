@@ -9,7 +9,11 @@ pub(super) async fn validate(root: &Path, vault: &Path) -> Result<String> {
     .arg("--vault-root")
     .arg(vault)
     .current_dir(root)
-    .env("PRJ_ROOT", root);
+    .env("PRJ_ROOT", root)
+    .env(
+      "BACKUP_DIRS",
+      format!("{},{}", configuration::BACKUP_DIR_NAME, configuration::LEGACY_BACKUP_DIR_NAME),
+    );
   let output =
     super::public_generation::run_bounded_public_process(command, Instant::now() + Duration::from_secs(60), &[])
       .await?;
@@ -34,9 +38,13 @@ mod tests {
 
   #[tokio::test]
   async fn validates_an_isolated_vault_and_reports_invalid_entries() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("workspace root");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+      .parent()
+      .expect("controller directory")
+      .parent()
+      .expect("workspace root");
     let vault = temp_dir().join(format!(
-      "sot-validation-{}-{}",
+      "validation-{}-{}",
       id(),
       SystemTime::now()
         .duration_since(UNIX_EPOCH)

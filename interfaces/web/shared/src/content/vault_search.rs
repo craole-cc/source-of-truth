@@ -1,7 +1,7 @@
-#[sot_macros::prelude(prefix = "vault_search")]
+#[macros::prelude(prefix = "vault_search")]
 pub mod vault_search {
   pub const TITLE: &str = "Vault Search";
-  pub const STYLESHEET: &str = include_str!(concat!(env!("SOT_STYLES_DIR"), "vault.css"));
+  pub const STYLESHEET: &str = include_str!(concat!(env!("APP_STYLES_DIR"), "vault.css"));
   pub const STATUS_SCRIPT: &str = include_str!("vault_status.js");
   pub const ROUTE: &str = "/vault";
   pub const ENTRY_ROUTE: &str = "/vault/entry";

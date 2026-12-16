@@ -1,6 +1,6 @@
 # Rust Entry-Point Check
 
-The [published Rust entry-point rule](../content/public/rules/rust/entry-points.md) keeps `lib.rs`, `main.rs`, and
+The [published Rust entry-point rule](../notes/public/rules/rust/entry-points.md) keeps `lib.rs`, `main.rs`, and
 `mod.rs` focused on module wiring and orchestration. `check-rust-entry-points` checks item kinds and source
 spans from rustdoc JSON. It rejects implementation items in those files, except for the binary crate root's direct
 `main` function in `main.rs`. A binary may instead re-export `main` from an implementation module.

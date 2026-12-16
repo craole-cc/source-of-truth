@@ -164,7 +164,7 @@ class SkillSelectionTests(unittest.TestCase):
             write_skill(vault, "public", "alpha", extra="companion: skill-private-account\n")
             bundle = vault / "public" / "skills" / "beta-bundle"
             (bundle / "references").mkdir(parents=True)
-            (bundle / "SKILL.md").write_text("not a standalone SOT entry\n", encoding="utf-8")
+            (bundle / "SKILL.md").write_text("not a standalone entry\n", encoding="utf-8")
             (bundle / "references" / "index.md").write_text("sidecar Markdown\n", encoding="utf-8")
             write_skill(vault, "internal", "staff")
             write_skill(vault, "private", "account")
@@ -531,7 +531,7 @@ class SkillSelectionTests(unittest.TestCase):
                 )
                 write_skill(vault, "public", "bad-publication", extra=extra)
 
-                with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "supported SOT schema"):
+                with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "supported schema"):
                     SELECT_SKILLS.select_skills(vault, include_record=True)
 
         for field, value in (("expires", "not-a-date"), ("supersedes", "[INVALID-ID]")):
@@ -539,7 +539,7 @@ class SkillSelectionTests(unittest.TestCase):
                 vault = Path(directory)
                 write_skill(vault, "public", "bad-optional", extra=f"{field}: {value}\n")
 
-                with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "supported SOT schema"):
+                with self.assertRaisesRegex(SELECT_SKILLS.SkillError, "supported schema"):
                     SELECT_SKILLS.select_skills(vault, include_record=True)
 
     def test_visibility_must_match_the_public_skill_path(self) -> None:

@@ -299,12 +299,12 @@ mod tests {
 
   fn fixture(source: &str) -> (PublicTransport, PathBuf) {
     let base = temp_dir().join(format!(
-      "sot-transport-{}-{}",
+      "transport-{}-{}",
       id(),
       SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos()
     ));
     create_dir(&base).expect("create transport fixture");
-    let python = split_paths(&env::var_os("PATH").expect("PATH"))
+    let python = split_paths(&configuration::external_os("PATH").expect("PATH"))
       .map(|dir| dir.join("python3"))
       .find_map(|path| path.canonicalize().ok().filter(|path| path.is_file()))
       .expect("find Python");
@@ -326,7 +326,7 @@ mod tests {
     }
     let transport = PublicTransport::start(
       SupervisorInputs {
-        supervisor: Path::new(env!("CARGO_MANIFEST_DIR")).join("../build/public-session-supervisor.py"),
+        supervisor: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/public-session-supervisor.py"),
         unshare,
         runtime_python: python,
         helper,
@@ -340,7 +340,7 @@ mod tests {
 
   #[test]
   fn startup_error_retains_owner_for_cleanup_wait() {
-    let base = temp_dir().join(format!("sot-transport-start-{}", id()));
+    let base = temp_dir().join(format!("transport-start-{}", id()));
     create_dir(&base).expect("create transport fixture");
     let missing = base.join("missing-supervisor.py");
     let start = PublicTransport::start(

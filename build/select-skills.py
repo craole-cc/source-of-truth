@@ -414,7 +414,7 @@ def validate_source_record(record: dict[str, object]) -> None:
         _BUNDLE_SCHEMA_VALIDATOR = validator
     entry_id = record.get("id")
     if not isinstance(entry_id, str) or not entry_id.startswith("skill-"):
-        raise SkillError("active skill metadata does not match the supported SOT schema")
+        raise SkillError("active skill metadata does not match the supported schema")
     try:
         _BUNDLE_SCHEMA_VALIDATOR.validate_sot(
             json.dumps(record, ensure_ascii=False, separators=(",", ":")),
@@ -422,7 +422,7 @@ def validate_source_record(record: dict[str, object]) -> None:
             str(record.get("visibility", "")),
         )
     except _BUNDLE_SCHEMA_VALIDATOR.BundleError as error:
-        raise SkillError("active skill metadata does not match the supported SOT schema") from error
+        raise SkillError("active skill metadata does not match the supported schema") from error
 
 
 def encode_publications(value: object) -> str:

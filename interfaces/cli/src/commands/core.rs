@@ -41,7 +41,7 @@ pub async fn main() -> Report<()> {
     }
     Some(Command::Stop) => {
       engine_app_stop().await?;
-      info!("Stopped Source of Truth");
+      info!("Stopped {}", configuration::APP_NAME);
     }
     Some(Command::Restart) => {
       setup::setup_missing_vault(config.as_deref(), true).await?;

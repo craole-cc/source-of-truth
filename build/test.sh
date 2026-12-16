@@ -34,7 +34,7 @@ fi
 if [ "${test_mode}" = --rust ]; then
   exec cargo test --workspace --locked
 fi
-TMPDIR=${SOT_TEST_TMPDIR:-/var/tmp}
+TMPDIR=${APP_TEST_TMPDIR:-/var/tmp}
 export TMPDIR
 test_tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$test_tmp"' EXIT

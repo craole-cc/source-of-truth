@@ -28,11 +28,11 @@ A compass needle inside a lobed ring. The lobes are the memory, and the needle i
 
 | Form | File stem | Use |
 |------|-----------|-----|
-| Mark | `sot-mark` | Favicon, avatar, tight spaces |
-| Wordmark (S, compass, T) | `sot-wordmark` | Headers, where people already know SOT |
-| Horizontal lockup | `sot-lockup-horizontal` | First impressions, README, landing page |
-| Stacked lockup | `sot-lockup-stacked` | Square or centred layouts |
-| Loading mark | `sot-mark-loading` | Progress indicator |
+| Mark | `mark` | Favicon, avatar, tight spaces |
+| Wordmark (S, compass, T) | `wordmark` | Headers, where people already know SOT |
+| Horizontal lockup | `lockup-horizontal` | First impressions, README, landing page |
+| Stacked lockup | `lockup-stacked` | Square or centred layouts |
+| Loading mark | `mark-loading` | Progress indicator |
 
 Files are named `sot-<form>[-<layout>][-<colour>].svg`, in `assets/images/logo/`.
 
@@ -101,7 +101,7 @@ For the root `README.md`; the paths are relative to the repo root.
 
 ```html
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/images/logo/sot-lockup-horizontal-on-dark.svg">
-  <img src="assets/images/logo/sot-lockup-horizontal-on-light.svg" alt="Source of Truth" height="64">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/images/logo/lockup-horizontal-on-dark.svg">
+  <img src="assets/images/logo/lockup-horizontal-on-light.svg" alt="Source of Truth" height="64">
 </picture>
 ```

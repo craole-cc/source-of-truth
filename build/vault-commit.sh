@@ -47,8 +47,8 @@ PRJ_ROOT=${PRJ_ROOT:-$(dirname "${script_dir}")}
 PRJ_ROOT=$(CDPATH='' cd "${PRJ_ROOT}" && pwd -P)
 export PRJ_ROOT
 # Resolve the vault through the same precedence as the app where the
-# toolchain is available (SOT_VAULT_ROOT, selected config, then
-# <project>/content); otherwise fall back to SOT_VAULT_ROOT or the default.
+# toolchain is available (APP_VAULT_ROOT, selected config, then
+# <project>/notes); otherwise fall back to APP_VAULT_ROOT or the default.
 if [ -n "${explicit_root}" ]; then
   VAULT_ROOT=${explicit_root}
 elif [ -x "${script_dir}/toolchain.sh" ] && [ -f "$(dirname "${script_dir}")/configuration/Cargo.toml" ]; then
@@ -60,12 +60,12 @@ elif [ -x "${script_dir}/toolchain.sh" ] && [ -f "$(dirname "${script_dir}")/con
     VAULT_ROOT=$(PRJ_ROOT="${toolchain_root}" "${script_dir}/toolchain.sh" vault-root "${vault_project_root}") || exit 1
   fi
 elif [ -n "${config_file}" ]; then
-  printf '%s\n' 'vault-commit: --config requires toolchain.sh from a source-of-truth checkout' >&2
+  printf '%s\n' 'vault-commit: --config requires toolchain.sh from the project checkout' >&2
   exit 2
-elif [ -n "${SOT_VAULT_ROOT:-}" ]; then
-  VAULT_ROOT=${SOT_VAULT_ROOT}
+elif [ -n "${APP_VAULT_ROOT:-}" ]; then
+  VAULT_ROOT=${APP_VAULT_ROOT}
 else
-  VAULT_ROOT=${PRJ_ROOT}/content
+  VAULT_ROOT=${PRJ_ROOT}/notes
 fi
 [ -d "${VAULT_ROOT}" ] || {
   printf '%s\n' "vault-commit: vault directory does not exist: ${VAULT_ROOT}" >&2

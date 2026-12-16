@@ -1,4 +1,4 @@
-use sot_web_topcoat as web;
+use web_topcoat as web;
 
 #[test]
 fn error_exports_remain_available() {

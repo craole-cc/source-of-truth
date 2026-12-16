@@ -20,7 +20,7 @@ fn run(vault: &Path, extra: &[String]) -> Output {
 }
 
 fn temp_vault(name: &str) -> PathBuf {
-  let dir = std::env::temp_dir().join(format!("sot-xtask-test-{name}-{}", std::process::id()));
+  let dir = std::env::temp_dir().join(format!("xtask-test-{name}-{}", std::process::id()));
   let _ = fs::remove_dir_all(&dir);
   fs::create_dir_all(dir.join("public/skills")).expect("create skills dir");
   fs::create_dir_all(dir.join("public/rules")).expect("create rules dir");
@@ -146,7 +146,7 @@ fn unfiltered_listing_preserves_duplicate_ids_but_exact_selection_rejects_them()
   let duplicate = vault.join("public/skills/duplicate.md");
   fs::write(
     &duplicate,
-    skill_frontmatter("Duplicate Skill", "A second test skill.").replace("skill-test-skill", "skill-test-skill"),
+    skill_frontmatter("Duplicate Skill", "A second test skill."),
   )
   .expect("write duplicate skill");
 

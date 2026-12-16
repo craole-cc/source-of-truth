@@ -24,9 +24,9 @@ def build_cli_binary(env: dict[str, str]) -> Path:
             "build",
             "--locked",
             "-p",
-            "sot-cli",
+            "cli",
             "--bin",
-            "sot-cli",
+            "cli",
             "--message-format=json",
         ],
         cwd=ROOT,
@@ -37,29 +37,29 @@ def build_cli_binary(env: dict[str, str]) -> Path:
         check=False,
     )
     if result.returncode:
-        raise RuntimeError(f"could not build sot-cli: {result.stderr[-2000:]}")
+        raise RuntimeError(f"could not build cli: {result.stderr[-2000:]}")
     for line in result.stdout.splitlines():
         try:
             message = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if message.get("reason") == "compiler-artifact" and message.get("target", {}).get("name") == "sot-cli":
+        if message.get("reason") == "compiler-artifact" and message.get("target", {}).get("name") == "cli":
             executable = message.get("executable")
             if executable:
                 path = Path(executable).resolve(strict=True)
                 if path.is_file() and os.access(path, os.X_OK):
                     return path
-    raise RuntimeError("cargo build did not report the sot-cli executable")
+    raise RuntimeError("cargo build did not report the cli executable")
 
 
 def main() -> int:
     env = os.environ.copy()
     for name in (
-        "SOT_VAULT_ROOT",
-        "SOT_CONFIG",
-        "SOT_CONFIG_HOME",
-        "SOT_AGENT_MIRROR_SCRIPT",
-        "SOT_BASIC_MEMORY",
+        "APP_VAULT_ROOT",
+        "APP_CONFIG",
+        "APP_CONFIG_HOME",
+        "APP_AGENT_MIRROR_SCRIPT",
+        "APP_BASIC_MEMORY",
         "PRJ_MODEL_CACHE_SEED",
     ):
         env.pop(name, None)
@@ -74,13 +74,13 @@ def main() -> int:
             "develop",
             "-c",
             "env",
-            f"SOT_VAULT_STATE_DIR={state_dir}",
-            f"SOT_PHASE5_SOT_CLI={cli}",
+            f"APP_VAULT_STATE_DIR={state_dir}",
+            f"APP_PHASE5_CLI={cli}",
             "cargo",
             "test",
             "--locked",
             "-p",
-            "sot-engine",
+            "engine",
             "--lib",
             TEST,
             "--",

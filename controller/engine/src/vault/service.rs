@@ -1,5 +1,5 @@
 #[cfg(target_os = "linux")]
-use sot_web_shared::content::ConnectClientPhase;
+use web_shared::content::ConnectClientPhase;
 use {
   super::{
     MAX_QUERY_BYTES,
@@ -36,7 +36,7 @@ use {
     },
   },
   crate::__internal::prelude::*,
-  sot_web_shared::content::{
+  web_shared::content::{
     ConnectClient,
     ConnectClientStatus,
     LocalServicePhase,
@@ -170,7 +170,7 @@ fn setup_paths(root: &Path, vault: &VaultLocation) -> Result<(PathBuf, PathBuf, 
   check_state_owner(&state_dir, &root)?;
   set_private_permissions(&state_dir)?;
   let state_lock = Arc::new(acquire_state_lock(&state_dir)?);
-  let helper = env::var_os("SOT_AGENT_MIRROR_SCRIPT").map_or_else(|| root.join("build/agent-mirror.sh"), PathBuf::from);
+  let helper = configuration::env_os("AGENT_MIRROR_SCRIPT").map_or_else(|| root.join("build/agent-mirror.sh"), PathBuf::from);
   if !helper.is_file() {
     return Err(Error::VaultHelperMissing { path: helper });
   }
@@ -198,17 +198,17 @@ impl VaultService {
       Ok((root, state_dir, helper, lock)) => (root, state_dir, helper, Some(lock), None),
       Err(error) => (root, PathBuf::new(), PathBuf::new(), None, Some(error)),
     };
-    let basic_memory = env::var_os("SOT_BASIC_MEMORY").unwrap_or_else(|| {
+    let basic_memory = configuration::env_os("BASIC_MEMORY").unwrap_or_else(|| {
       if command_exists("basic-memory") {
         OsString::from("basic-memory")
       } else {
-        env::var_os("HOME").map_or_else(
+        configuration::external_os("HOME").map_or_else(
           || OsString::from("basic-memory"),
           |home| PathBuf::from(home).join(".local/bin/basic-memory").into_os_string(),
         )
       }
     });
-    let model_cache_seed = env::var_os("PRJ_MODEL_CACHE_SEED").map(PathBuf::from);
+    let model_cache_seed = configuration::external_os("PRJ_MODEL_CACHE_SEED").map(PathBuf::from);
     let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let (broker, broker_client, broker_error) =
       start_broker(&root, &state_dir, startup_error.is_none(), Arc::clone(&session));
@@ -496,7 +496,7 @@ impl VaultService {
       .arg(&self.state_dir)
       .arg(&self.basic_memory)
       .current_dir(&self.root)
-      .env("SOT_VAULT_ROOT", &self.vault.dir);
+      .env(configuration::env_key("VAULT_ROOT"), &self.vault.dir);
     let reused_seed = self.model_cache_seed.clone().or_else(|| self.previous_model_cache());
     if let Some(seed) = reused_seed.as_ref() {
       command.arg(seed);
@@ -840,8 +840,8 @@ impl VaultSearch for VaultService {
             phase,
             entry_name: None,
             removable: matches!(phase, ConnectClientPhase::Installed | ConnectClientPhase::Conflict),
-            managed: std::env::var_os("SOT_OPENBOT_TEAM_ADDRESS").is_some()
-              && std::env::var_os("SOT_OPENBOT_TEAM_TOKEN_FILE").is_some(),
+            managed: configuration::env_os("OPENBOT_TEAM_ADDRESS").is_some()
+              && configuration::env_os("OPENBOT_TEAM_TOKEN_FILE").is_some(),
             detail: detail.into(),
             config_path: openbot_client.map_or_else(String::new, |path| path.display().to_string()),
           });
@@ -874,7 +874,7 @@ impl VaultSearch for VaultService {
             if super::openbot_grant::granted_uid(&state_dir) != Some(uid) {
               super::openbot_grant::grant(&state_dir, uid).map_err(|error| error.web_message())?;
             }
-            if std::env::var_os("SOT_OPENBOT_TEAM_ADDRESS").is_some() {
+            if configuration::env_os("OPENBOT_TEAM_ADDRESS").is_some() {
               super::openbot_management::change(launcher, true)
                 .map(|message| format!("OpenBot account access granted. {message}"))
                 .map_err(|source| Error::OpenbotManagementSetupFailed {
@@ -886,7 +886,7 @@ impl VaultSearch for VaultService {
             }
           } else {
             super::openbot_grant::revoke(&state_dir).map_err(|error| error.web_message())?;
-            if std::env::var_os("SOT_OPENBOT_TEAM_ADDRESS").is_some() {
+            if configuration::env_os("OPENBOT_TEAM_ADDRESS").is_some() {
               let launcher = launcher
                 .as_deref()
                 .ok_or("OpenBot access was revoked, but the server could not be identified for removal.")?;
@@ -1026,7 +1026,7 @@ fn start_broker(
 
 pub(super) fn verify_client(client: &Path) -> StdResult<String, String> {
   let mut process = Command::new(client)
-    .env("SOT_MCP_CONNECT_TIMEOUT", "5")
+    .env(configuration::env_key("MCP_CONNECT_TIMEOUT"), "5")
     .stdin(Stdio::piped())
     .stdout(Stdio::piped())
     .stderr(Stdio::null())
@@ -1045,7 +1045,7 @@ pub(super) fn verify_client(client: &Path) -> StdResult<String, String> {
     let initialize = broker_exchange(
       &mut stdin,
       &mut stdout,
-      &json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"source-of-truth-connect-check","version":"0.1.0"}}}),
+      &json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"connect-check","version":"0.1.0"}}}),
     )
     .map_err(|error| error.web_message())?;
     if initialize
@@ -1153,14 +1153,14 @@ mod tests {
   #[tokio::test]
   async fn failed_vault_selection_never_reads_or_changes_the_sample() {
     let root = temp_dir().join(format!(
-      "sot-unresolved-vault-{}-{}",
+      "unresolved-vault-{}-{}",
       id(),
       SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("clock is after epoch")
         .as_nanos()
     ));
-    let sample = root.join("content/public/memory");
+    let sample = root.join("notes/public/memory");
     fs::create_dir_all(&sample).expect("create sample fixture");
     let entry = sample.join("example.md");
     fs::write(&entry, "original").expect("write sample fixture");
@@ -1179,14 +1179,14 @@ mod tests {
 
   #[test]
   fn state_boundary_keeps_working_vault_separate() {
-    let root = Path::new("/tmp/sot-boundary-repository");
+    let root = Path::new("/tmp/boundary-repository");
     let vault = VaultLocation::fallback(root);
     assert!(validate_state_path(&root.join(".local/state/sot/vault"), root, &vault).is_ok());
-    assert!(validate_state_path(&root.join("content/state"), root, &vault).is_err());
+    assert!(validate_state_path(&root.join("notes/state"), root, &vault).is_err());
     assert!(validate_state_path(&root.join("other"), root, &vault).is_ok());
     assert!(validate_state_path(&root.join(".git/state"), root, &vault).is_err());
     assert!(validate_state_path(root, root, &vault).is_err());
-    assert!(validate_state_path(Path::new("/tmp/sot-boundary-state"), root, &vault).is_ok());
+    assert!(validate_state_path(Path::new("/tmp/boundary-state"), root, &vault).is_ok());
   }
 
   #[test]
@@ -1371,7 +1371,7 @@ mod tests {
   }
 
   fn service_with_active_snapshot(state_dir: &Path, active: Prepared) -> VaultService {
-    let root = temp_dir().join("synthetic-source-of-truth");
+    let root = temp_dir().join("synthetic-vault");
     let launcher = active.launcher.clone();
     let commit = active.commit.clone();
     VaultService {
@@ -1406,7 +1406,7 @@ mod tests {
   }
 
   fn synthetic_prepared(state_dir: &Path, generation: &str, commit_char: char, marker: &str) -> Prepared {
-    let generation_dir = state_dir.join(format!("source-of-truth-memory.{generation}"));
+    let generation_dir = state_dir.join(format!("{}{generation}", configuration::MEMORY_PREFIX));
     fs::create_dir_all(generation_dir.join("source/library")).expect("create synthetic generation");
     let commit = commit_char.to_string().repeat(40);
     fs::write(generation_dir.join("snapshot.commit"), format!("{commit}\n")).expect("write snapshot commit");
@@ -1449,7 +1449,7 @@ for line in sys.stdin:
       .duration_since(UNIX_EPOCH)
       .expect("clock is after UNIX epoch")
       .as_nanos();
-    let path = temp_dir().join(format!("sot-service-refresh-{}-{timestamp}", id()));
+    let path = temp_dir().join(format!("service-refresh-{}-{timestamp}", id()));
     fs::create_dir(&path).expect("create isolated refresh state");
     set_permissions(&path, Permissions::from_mode(0o700)).expect("secure isolated refresh state");
     path
@@ -1457,7 +1457,7 @@ for line in sys.stdin:
 
   #[test]
   fn explicit_refresh_during_preparation_runs_again_after_the_current_attempt() {
-    let root = PathBuf::from("/nonexistent-sot-refresh-test");
+    let root = PathBuf::from("/nonexistent-refresh-test");
     let state = State {
       status: VaultStatus {
         phase: VaultPhase::SettingUp,
@@ -1579,7 +1579,7 @@ for line in sys.stdin:
     )
     .expect("write synthetic vault config");
 
-    let generation = state_dir.join("source-of-truth-memory.synthetic");
+    let generation = state_dir.join(format!("{}synthetic", configuration::MEMORY_PREFIX));
     let source_root = generation.join("source/library");
     fs::create_dir_all(source_root.join("internal/skills")).expect("create internal skill fixture");
     fs::create_dir_all(source_root.join("private/skills")).expect("create private skill fixture");
@@ -1625,12 +1625,12 @@ for line in sys.stdin:
     vec![
       json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"synthetic-owner-probe","version":"1"}}}),
       json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
-      json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"sot_owner_skills_select","arguments":{"visibility":"internal","id":"skill-staff-guide"}}}),
+      json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"owner_skills_select","arguments":{"visibility":"internal","id":"skill-staff-guide"}}}),
       json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"internal/skills/staff.md","exact_source":true,"expected_snapshot_commit":commit}}}),
-      json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"sot_owner_skills_select","arguments":{"visibility":"private","id":"skill-account-guide"}}}),
+      json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"owner_skills_select","arguments":{"visibility":"private","id":"skill-account-guide"}}}),
       json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"private/skills/account.md","exact_source":true,"expected_snapshot_commit":commit}}}),
-      json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"sot_owner_skill_bundles_select","arguments":{"visibility":"internal","id":"skill-staff-bundle"}}}),
-      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"sot_owner_skill_bundles_select","arguments":{"visibility":"private","id":"skill-account-bundle"}}}),
+      json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"owner_skill_bundles_select","arguments":{"visibility":"internal","id":"skill-staff-bundle"}}}),
+      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"owner_skill_bundles_select","arguments":{"visibility":"private","id":"skill-account-bundle"}}}),
     ]
   }
 
@@ -1795,7 +1795,7 @@ for line in sys.stdin:
         .arg("--destination")
         .arg(destination)
         .env_clear()
-        .env("PATH", env::var_os("PATH").expect("test PATH"))
+        .env("PATH", configuration::external_os("PATH").expect("test PATH"))
         .env("LANG", "C.UTF-8")
         .output()
         .expect("run owner materializer CLI against the live synthetic broker")
@@ -1818,8 +1818,8 @@ for line in sys.stdin:
       .parent()
       .expect("engine package is inside the repository")
       .join("tests/phase5-pi-native-skill-refresh.py");
-    let pi = env::var_os("SOT_PHASE5_PI").expect("raw Pi executable env");
-    let model = env::var_os("SOT_PHASE5_MODEL");
+    let pi = configuration::env_os("PHASE5_PI").expect("raw Pi executable env");
+    let model = configuration::env_os("PHASE5_MODEL");
     tokio::task::spawn_blocking(move || {
       let mut command = Command::new("timeout");
       command
@@ -1834,11 +1834,11 @@ for line in sys.stdin:
         .arg("--skill")
         .arg(name)
         .env_clear()
-        .env("PATH", env::var_os("PATH").expect("test PATH"))
+        .env("PATH", configuration::external_os("PATH").expect("test PATH"))
         .env("LANG", "C.UTF-8")
-        .env("SOT_PHASE5_PI", pi);
+        .env(configuration::env_key("PHASE5_PI"), pi);
       if let Some(model) = model {
-        command.env("SOT_PHASE5_MODEL", model);
+        command.env(configuration::env_key("PHASE5_MODEL"), model);
       }
       command.output().expect("run isolated Pi owner-skill refresh trial")
     })
@@ -1847,16 +1847,16 @@ for line in sys.stdin:
   }
 
   #[tokio::test]
-  #[ignore = "requires an isolated SOT_VAULT_STATE_DIR; run with tests/owner-broker-live-probe.py"]
+  #[ignore = "requires an isolated vault state dir; run with tests/owner-broker-live-probe.py"]
   async fn live_owner_broker_selects_and_reads_synthetic_internal_and_private_skills() {
-    let state_dir = PathBuf::from(env::var_os("SOT_VAULT_STATE_DIR").expect("isolated state directory env"))
+    let state_dir = PathBuf::from(configuration::env_os("VAULT_STATE_DIR").expect("isolated state directory env"))
       .canonicalize()
       .expect("resolve isolated state directory");
-    let cli = PathBuf::from(env::var_os("SOT_PHASE5_SOT_CLI").expect("built CLI binary path env"))
+    let cli = PathBuf::from(configuration::env_os("PHASE5_CLI").expect("built CLI binary path env"))
       .canonicalize()
       .expect("resolve CLI binary path");
     assert!(
-      env::var_os("SOT_VAULT_ROOT").is_none(),
+      configuration::env_os("VAULT_ROOT").is_none(),
       "the live probe must not inherit a vault override"
     );
     assert!(
@@ -1882,7 +1882,7 @@ for line in sys.stdin:
     let output_root = state_dir.join("materialized-owner-bundles");
     fs::create_dir(&output_root).expect("create synthetic CLI output parent");
     fs::set_permissions(&output_root, Permissions::from_mode(0o700)).expect("secure synthetic CLI output parent");
-    let source_root = state_dir.join("source-of-truth-memory.synthetic/source/library");
+    let source_root = state_dir.join(format!("{}synthetic/source/library", configuration::MEMORY_PREFIX));
     for (visibility, name) in [("internal", "staff-bundle"), ("private", "account-bundle")] {
       let destination = output_root.join(name);
       let output = run_live_owner_cli_materialization(&cli, &client, visibility, name, &destination).await;
@@ -1904,7 +1904,7 @@ for line in sys.stdin:
         );
       }
     }
-    if env::var_os("SOT_PHASE5_PI_NATIVE_REFRESH").is_some() {
+    if configuration::env_os("PHASE5_PI_NATIVE_REFRESH").is_some() {
       let refresh = run_live_pi_owner_skill_refresh(&cli, &client, "internal", "staff-bundle").await;
       assert!(
         refresh.status.success(),

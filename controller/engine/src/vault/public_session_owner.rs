@@ -719,7 +719,7 @@ mod tests {
   #[test]
   fn cancellation_stops_supervisor_flooding_stderr() {
     let base = temp_dir().join(format!(
-      "sot-owner-flood-{}-{}",
+      "owner-flood-{}-{}",
       id(),
       SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -773,7 +773,7 @@ mod tests {
   #[test]
   fn real_supervisor_relays_fixture_mcp_and_stops() {
     let base = temp_dir().join(format!(
-      "sot-rust-owner-{}-{}",
+      "rust-owner-{}-{}",
       id(),
       SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -782,7 +782,7 @@ mod tests {
     ));
     create_dir(&base).expect("exclusively create fixture directory");
     let python = find_python();
-    let supervisor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../build/public-session-supervisor.py");
+    let supervisor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/public-session-supervisor.py");
     let helper = base.join("helper.py");
     let unshare = base.join("unshare.py");
     let config = base.join("config.json");
@@ -882,7 +882,7 @@ mod tests {
   }
 
   fn find_python() -> PathBuf {
-    split_paths(&env::var_os("PATH").expect("PATH is set"))
+    split_paths(&configuration::external_os("PATH").expect("PATH is set"))
       .map(|directory| directory.join("python3"))
       .find_map(|path| path.canonicalize().ok().filter(|resolved| resolved.is_file()))
       .expect("find Python")

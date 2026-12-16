@@ -1004,8 +1004,8 @@
               <rect x="420" y="264" width="320" height="132" rx="6" fill="#FFFFFF" stroke="#0F766E" stroke-width="2" />
               <text x="580" y="288" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="700" fill="#161B22">App-Managed Broker</text>
               <text x="580" y="308" text-anchor="middle" font-size="11.5" fill="#0F766E">Owner-only Unix socket + Python launcher</text>
-              <text x="580" y="328" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#424A53">bm_search · bm_read · sot_rules_select</text>
-              <text x="580" y="345" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#424A53">sot_skills_select · sot_owner_skills_select</text>
+              <text x="580" y="328" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#424A53">bm_search · bm_read · rules_select</text>
+              <text x="580" y="345" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#424A53">skills_select · owner_skills_select</text>
               <text x="580" y="364" text-anchor="middle" font-size="11" fill="#6E7781">Bubblewrap-sandboxed MCP stdio · Read-only</text>
               <text x="580" y="382" text-anchor="middle" font-size="11" fill="#B45309">Rejects all Basic Memory write tools</text>
 
@@ -1213,7 +1213,7 @@
               </h3>
               <ul class="clean-list">
                 <li><strong>Scope matching:</strong> Matched by <code>languages</code>, <code>paths</code>, <code>tasks</code>, and explicit <code>projects</code> slugs. All supplied dimensions must match.</li>
-                <li><strong>Selection tool:</strong> <code>sot_rules_select</code> scans <code>rules/</code> only (≤50 results, 5s limit) and returns one-line summaries + paths + <code>snapshot_commit</code>.</li>
+                <li><strong>Selection tool:</strong> <code>rules_select</code> scans <code>rules/</code> only (≤50 results, 5s limit) and returns one-line summaries + paths + <code>snapshot_commit</code>.</li>
                 <li><strong>Token budget:</strong> Always-on rules are capped at <strong>2,048 bytes / 512 <code>o200k_base</code> tokens</strong> (verified by <code>check-rules-budget.sh</code>).</li>
                 <li><strong>Exact fetch:</strong> Agent fetches full rule body via <code>bm_read exact_source=true</code> pinned to the returned commit.</li>
               </ul>
@@ -1225,7 +1225,7 @@
                 <span class="badge badge-caution">Activation WIP</span>
               </h3>
               <ul class="clean-list">
-                <li><strong>Visibility split:</strong> <code>sot_skills_select</code> serves active public skills; <code>sot_owner_skills_select</code> serves internal/private skills on owner brokers only.</li>
+                <li><strong>Visibility split:</strong> <code>skills_select</code> serves active public skills; <code>owner_skills_select</code> serves internal/private skills on owner brokers only.</li>
                 <li><strong>Skill bundles:</strong> <code>&lt;vis&gt;/skills/&lt;name&gt;/SKILL.md</code> + sidecars served via SEP-2640 (<code>skills/list|get</code>, <code>resources/list|read</code>) with manifest digest checks.</li>
                 <li><strong>Secrets discipline:</strong> Frontmatter may name secret identifiers (e.g. env var names), never values. Validator scans bundles for credential patterns.</li>
                 <li><strong>Open work:</strong> Cross-client native skill auto-activation and refresh remain open in Phase 5.</li>
@@ -1554,7 +1554,7 @@
           refs: "ROADMAP.md §Decisions\ndocumentation/schema.md\nNote: No secrets ever live in vault entries—only secret identifiers (env var names)."
         },
         {
-          text: "Walk through a developer's first 10 minutes. <code>direnv allow</code> (or <code>nix develop</code>) loads Rust nightly + Python 3.12 + formatters from <code>flake.nix</code> and <code>Cargo.toml</code> <code>[workspace.metadata]</code>. <code>.web</code> starts Topcoat on <code>127.0.0.1:4261</code> (picking next free port if busy). Linux desktop users can also launch <code>Source of Truth.desktop</code> or enable <code>.web --service enable</code>.",
+          text: "Walk through a developer's first 10 minutes. <code>direnv allow</code> (or <code>nix develop</code>) loads Rust nightly + Python 3.12 + formatters from <code>flake.nix</code> and <code>Cargo.toml</code> <code>[workspace.metadata]</code>. <code>.web</code> starts Topcoat on <code>127.0.0.1:4261</code> (picking next free port if busy). Linux desktop users can also launch <code>app.desktop</code> or enable <code>.web --service enable</code>.",
           refs: "flake.nix · Cargo.toml · configuration/build.rs\nbuild/env.sh · build/web.sh · build/web-service.sh\nbuild/validate-vault.sh · build/vault-commit.sh"
         },
         {
@@ -1570,7 +1570,7 @@
           refs: "controller/engine/src/vault/service.rs (prepare_snapshot, install_snapshot)\ncontroller/engine/src/vault/broker.rs\ndocumentation/agent-access.md §Vault Search in the App"
         },
         {
-          text: "Rules vs. Skills: <code>sot_rules_select</code> scans <code>rules/</code> only (≤50 results, fail-closed, 5s limit) and returns summaries + commit; agents fetch bodies with <code>bm_read exact_source=true</code>. Always-on rules are capped at 2,048 bytes / 512 <code>o200k_base</code> tokens (current Rust core: 854 bytes / 217 tokens). Skills use <code>sot_skills_select</code> (public) and <code>sot_owner_skills_select</code> (owner-only internal/private), plus SEP-2640 for bundles. Cross-client native skill activation remains open in Phase 5.",
+          text: "Rules vs. Skills: <code>rules_select</code> scans <code>rules/</code> only (≤50 results, fail-closed, 5s limit) and returns summaries + commit; agents fetch bodies with <code>bm_read exact_source=true</code>. Always-on rules are capped at 2,048 bytes / 512 <code>o200k_base</code> tokens (current Rust core: 854 bytes / 217 tokens). Skills use <code>skills_select</code> (public) and <code>owner_skills_select</code> (owner-only internal/private), plus SEP-2640 for bundles. Cross-client native skill activation remains open in Phase 5.",
           refs: "documentation/rule-selection.md · build/check-rules-budget.sh\ndocumentation/{skills,skill-bundles}.md\ncontroller/engine/src/vault/{rules,skills,skills_api}.rs"
         },
         {

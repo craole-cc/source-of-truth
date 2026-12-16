@@ -13,7 +13,7 @@ mod record;
 /// Skill selection operations and their caller-facing types.
 pub mod select;
 
-sot_macros::export_module!(manual => pub use self::select::{
+macros::export_module!(manual => pub use self::select::{
   catalog_bytes,
   select_skills,
 };);

@@ -33,7 +33,7 @@ NATIVE = importlib.util.module_from_spec(NATIVE_SPEC)
 assert NATIVE_SPEC is not None and NATIVE_SPEC.loader is not None
 NATIVE_SPEC.loader.exec_module(NATIVE)
 
-MODEL = os.environ.get("SOT_PHASE5_MODEL", "qwen3:4b-instruct")
+MODEL = os.environ.get("APP_PHASE5_MODEL", "qwen3:4b-instruct")
 STARTUP_TIMEOUT_SECONDS = 20
 TURN_TIMEOUT_SECONDS = 180
 RELOAD_SETTLE_SECONDS = 2

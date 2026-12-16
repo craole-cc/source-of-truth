@@ -1,4 +1,4 @@
-//! Prepare and identify the Source of Truth entry in `OpenBot`'s MCP configuration.
+//! Prepare and identify the application entry in `OpenBot`'s MCP configuration.
 
 use {
   crate::__internal::prelude::*,
@@ -15,7 +15,7 @@ use {
   },
 };
 
-const NAME: &str = "Source of Truth";
+const NAME: &str = configuration::APP_NAME;
 
 struct Management {
   address: SocketAddr,
@@ -25,7 +25,7 @@ struct Management {
 
 impl Management {
   fn from_environment() -> Result<Self> {
-    let address = std::env::var("SOT_OPENBOT_TEAM_ADDRESS")
+    let address = configuration::env("OPENBOT_TEAM_ADDRESS")
       .map_err(|source| Error::OpenbotManagementNotConfigured { source })?
       .parse::<SocketAddr>()
       .map_err(|source| Error::OpenbotManagementAddress { source })?;
@@ -34,7 +34,7 @@ impl Management {
     {
       return Err(Error::OpenbotManagementNonLoopback);
     }
-    let token_path = std::env::var_os("SOT_OPENBOT_TEAM_TOKEN_FILE").ok_or(Error::OpenbotManagementTokenMissing)?;
+    let token_path = configuration::env_os("OPENBOT_TEAM_TOKEN_FILE").ok_or(Error::OpenbotManagementTokenMissing)?;
     let token = read_token(Path::new(&token_path))?;
     let client = HttpClient::builder()
       .no_proxy()
@@ -255,7 +255,7 @@ mod tests {
   #[test]
   fn authentication_file_must_be_private_and_not_a_symlink() {
     let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-    let directory = temp_dir().join(format!("sot-openbot-auth-{}-{nonce}", id()));
+    let directory = temp_dir().join(format!("openbot-auth-{}-{nonce}", id()));
     fs::create_dir(&directory).unwrap();
     let path = directory.join("token");
     let link = directory.join("link");

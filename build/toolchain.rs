@@ -1,5 +1,5 @@
 //! Read the workspace toolchain and emit shell defaults.
-use sot_configuration::{
+use configuration::{
   __internal::prelude::*,
   toolchain::Toolchain,
   vault::select_vault_with_config,
@@ -18,6 +18,10 @@ fn run() -> Result<()> {
       let config = args().nth(3).map(PathBuf::from);
       let choice = select_vault_with_config(&root, config.as_deref())?;
       println!("{}", choice.path.display());
+    }
+    Some("backup-dirs") => {
+      println!("{BACKUP_DIR_NAME}");
+      println!("{LEGACY_BACKUP_DIR_NAME}");
     }
     Some("check") => {
       toolchain.check()?;

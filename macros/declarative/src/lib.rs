@@ -1,5 +1,5 @@
 mod terminal_output;
-pub use sot_macros_proc::{
+pub use macros_proc::{
   export_tree,
   prelude,
 };
@@ -9,7 +9,7 @@ pub use sot_macros_proc::{
 #[allow(clippy::crate_in_macro_def)] // The generated macro belongs to the calling crate.
 macro_rules! export_module {
   ($($tokens:tt)*) => {
-    crate::__sot_export_module! { $($tokens)* }
+    crate::__export_module! { $($tokens)* }
   };
 }
 

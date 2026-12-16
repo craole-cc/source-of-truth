@@ -233,6 +233,7 @@ fn check_json_values(data: &[u8]) -> Result<()> {
 }
 
 #[allow(dead_code)]
+#[allow(clippy::too_many_lines)] // limit checks stay beside the field they bound
 pub(super) fn parse_manifest(data: &[u8], max_bytes: usize, max_entries: usize) -> Result<Value> {
   if data.len() > max_bytes.min(MAX_MANIFEST_BYTES) {
     return Err(Error::ManifestLimit { kind: "bytes" });
@@ -356,6 +357,7 @@ mod tests {
   fn payload() -> Value {
     json!({"schema":"sot-public-tree-manifest-v1", "object_format":"sha1", "commit":"abc", "vault_path":".", "public_tree_id":"def", "entries":[{"path_base64":"cHVibGljL2E=", "mode":"100644", "kind":"blob", "object_id":"abc"}]})
   }
+  #[allow(clippy::needless_pass_by_value)] // tests build payloads inline
   fn parse_payload(value: Value) -> Result<Value> {
     parse_manifest(
       &manifest_document(&value, MAX_MANIFEST_BYTES).unwrap(),

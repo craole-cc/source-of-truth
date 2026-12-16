@@ -1,6 +1,6 @@
 /// Values resolved at runtime from the environment and generated defaults.
 
-#[sot_macros::prelude(prefix = "resolved")]
+#[macros::prelude(prefix = "resolved")]
 pub mod __resolved {
   use crate::__internal::prelude::*;
 
@@ -14,7 +14,7 @@ pub mod __resolved {
   /// # Errors
   /// Returns an error if the workspace root cannot be resolved on disk.
   pub fn workspace_root() -> Result<PathBuf> {
-    var_os("PRJ_ROOT")
+    crate::external_os("PRJ_ROOT")
       .map_or_else(
         || PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/..")),
         PathBuf::from,
@@ -26,7 +26,7 @@ pub mod __resolved {
   /// Locate the runtime directory using `PRJ_CACHE` or the workspace cache default.
   #[must_use]
   pub fn runtime_dir(root: &Path) -> PathBuf {
-    var_os("PRJ_CACHE")
+    crate::external_os("PRJ_CACHE")
       .map_or_else(|| root.join(DEFAULT_CACHE_DIR), PathBuf::from)
       .join(RUN_DIR)
   }
@@ -34,7 +34,7 @@ pub mod __resolved {
   /// Whether the web server port was pinned through the environment.
   #[must_use]
   pub fn server_port_pinned() -> bool {
-    var_os("SOT_SERVER_PORT").is_some() || var_os("PORT").is_some()
+    crate::env_os("SERVER_PORT").is_some() || crate::external_os("PORT").is_some()
   }
 
   /// Ports the web server may bind: only the requested one when pinned,
@@ -65,8 +65,8 @@ pub mod __resolved {
   ///
   /// Returns an error if the requested server port is invalid.
   pub fn server_port() -> Result<u16> {
-    var("SOT_SERVER_PORT")
-      .or_else(|_| var("PORT"))
+    crate::env("SERVER_PORT")
+      .or_else(|_| crate::external("PORT"))
       .map_or(Ok(DEFAULT_SERVER_PORT), |value| {
         value.parse().map_err(Error::InvalidServerPort)
       })

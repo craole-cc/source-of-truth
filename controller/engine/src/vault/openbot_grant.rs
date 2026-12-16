@@ -115,7 +115,7 @@ mod tests {
 
   #[test]
   fn grant_is_persistent_and_revocable() {
-    let path = temp_dir().join(format!("sot-openbot-grant-{}-{}", id(), rand_suffix()));
+    let path = temp_dir().join(format!("openbot-grant-{}-{}", id(), rand_suffix()));
     fs::create_dir(&path).expect("create isolated state");
     assert_eq!(granted_uid(&path), None);
     grant(&path, 1234).expect("grant access");
@@ -134,7 +134,7 @@ mod tests {
 
   #[test]
   fn malformed_or_public_grants_are_not_authorized() {
-    let path = temp_dir().join(format!("sot-openbot-grant-{}-{}", id(), rand_suffix()));
+    let path = temp_dir().join(format!("openbot-grant-{}-{}", id(), rand_suffix()));
     fs::create_dir(&path).expect("create isolated state");
     let grant_path = path.join(GRANT_FILE);
     fs::write(&grant_path, "not a uid\n").expect("write malformed grant");
@@ -149,7 +149,7 @@ mod tests {
 
   #[test]
   fn symlink_grant_is_neither_read_nor_removed() {
-    let path = temp_dir().join(format!("sot-openbot-grant-{}-{}", id(), rand_suffix()));
+    let path = temp_dir().join(format!("openbot-grant-{}-{}", id(), rand_suffix()));
     fs::create_dir(&path).expect("create isolated state");
     let target = path.join("target");
     fs::write(&target, "1234\n").expect("write target");

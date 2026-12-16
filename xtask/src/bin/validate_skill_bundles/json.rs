@@ -8,7 +8,7 @@ use crate::__internal::prelude::*;
 use super::patterns::{full_match, DATE, ENTRY_ID, SKILL_ID, SOURCE_VERSION};
 use super::url;
 
-const SOT_REQUIRED: &[&str] = &[
+const BUNDLE_REQUIRED: &[&str] = &[
   "id",
   "type",
   "title",
@@ -25,8 +25,8 @@ const SOT_REQUIRED: &[&str] = &[
   "agents",
   "secrets",
 ];
-const SOT_OPTIONAL: &[&str] = &["supersedes", "superseded_by", "expires", "confidence", "published"];
-const SOT_STRINGS: &[&str] = &[
+const BUNDLE_OPTIONAL: &[&str] = &["supersedes", "superseded_by", "expires", "confidence", "published"];
+const BUNDLE_STRINGS: &[&str] = &[
   "id",
   "type",
   "title",
@@ -38,8 +38,8 @@ const SOT_STRINGS: &[&str] = &[
   "lifecycle",
   "status",
 ];
-const SOT_LIFECYCLES: &[&str] = &["draft", "active", "superseded", "expired"];
-const SOT_STATUSES: &[&str] = &["draft", "active", "deprecated"];
+const BUNDLE_LIFECYCLES: &[&str] = &["draft", "active", "superseded", "expired"];
+const BUNDLE_STATUSES: &[&str] = &["draft", "active", "deprecated"];
 const IDENTIFIERS: &[&str] = &["cursor", "claude-code", "codex", "hermes", "pi", "manual"];
 const PUBLISHED_FIELDS: &[&str] = &["target", "url", "published_at", "source_version"];
 
@@ -367,14 +367,14 @@ pub fn validate(raw: &str, name: &str, visibility: &str) -> Result<Json> {
   let object = metadata
     .as_object()
     .ok_or_else(|| Error::invalid("metadata.sot must contain a JSON object"))?;
-  if !SOT_REQUIRED.iter().all(|key| object.iter().any(|(pair, _)| pair == key))
+  if !BUNDLE_REQUIRED.iter().all(|key| object.iter().any(|(pair, _)| pair == key))
     || object.iter().any(|(key, _)| {
-      !SOT_REQUIRED.contains(&key.as_str()) && !SOT_OPTIONAL.contains(&key.as_str()) && key != "companion"
+      !BUNDLE_REQUIRED.contains(&key.as_str()) && !BUNDLE_OPTIONAL.contains(&key.as_str()) && key != "companion"
     })
   {
     return Err(Error::invalid("metadata.sot does not match the skill schema fields"));
   }
-  if SOT_STRINGS
+  if BUNDLE_STRINGS
     .iter()
     .any(|key| metadata.get(key).is_none_or(|value| Json::as_str(value).is_none()))
   {
@@ -403,10 +403,10 @@ pub fn validate(raw: &str, name: &str, visibility: &str) -> Result<Json> {
   {
     return Err(Error::invalid("metadata.sot author and source_tool must be recognized identifiers"));
   }
-  if !SOT_LIFECYCLES.contains(&metadata.get("lifecycle").and_then(Json::as_str).unwrap_or_default()) {
+  if !BUNDLE_LIFECYCLES.contains(&metadata.get("lifecycle").and_then(Json::as_str).unwrap_or_default()) {
     return Err(Error::invalid("metadata.sot lifecycle is invalid"));
   }
-  if !SOT_STATUSES.contains(&metadata.get("status").and_then(Json::as_str).unwrap_or_default()) {
+  if !BUNDLE_STATUSES.contains(&metadata.get("status").and_then(Json::as_str).unwrap_or_default()) {
     return Err(Error::invalid("metadata.sot status is invalid"));
   }
   if !metadata.get("version").is_some_and(Json::is_integer)

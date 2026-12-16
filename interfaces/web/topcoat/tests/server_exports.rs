@@ -1,4 +1,4 @@
-use sot_web_topcoat as web;
+use web_topcoat as web;
 
 #[test]
 fn server_exports_are_available_at_the_crate_root() {
@@ -30,7 +30,7 @@ async fn public_site_serves_developer_pages_and_pdf() {
   };
   for (path, content_type, marker) in [
     ("/docs", "text/html", "Developer guide"),
-    ("/presentation", "text/html", "Source of Truth"),
+    ("/presentation", "text/html", configuration::APP_NAME),
     ("/presentation.pdf", "application/pdf", "%PDF-"),
     ("/scripts/home-nav.js", "text/javascript", "aria-expanded"),
     ("/scripts/theme-toggle.js", "text/javascript", "data-theme"),
@@ -40,14 +40,14 @@ async fn public_site_serves_developer_pages_and_pdf() {
     ("/fonts/space-grotesk-normal.woff2", "font/woff2", "wOF2"),
     ("/fonts/instrument-serif-italic.woff2", "font/woff2", "wOF2"),
     ("/icons/favicon.svg", "image/svg+xml", "<svg"),
-    ("/images/sot-mark-on-light.svg", "image/svg+xml", "<svg"),
-    ("/images/sot-mark-on-dark.svg", "image/svg+xml", "<svg"),
-    ("/images/sot-lockup-horizontal-on-light.svg", "image/svg+xml", "<svg"),
-    ("/images/sot-lockup-horizontal-on-dark.svg", "image/svg+xml", "<svg"),
-    ("/images/sot-lockup-stacked-on-light.svg", "image/svg+xml", "<svg"),
-    ("/images/sot-lockup-stacked-on-dark.svg", "image/svg+xml", "<svg"),
-    ("/images/sot-wordmark-on-light.svg", "image/svg+xml", "<svg"),
-    ("/images/sot-wordmark-on-dark.svg", "image/svg+xml", "<svg"),
+    ("/images/mark-on-light.svg", "image/svg+xml", "<svg"),
+    ("/images/mark-on-dark.svg", "image/svg+xml", "<svg"),
+    ("/images/lockup-horizontal-on-light.svg", "image/svg+xml", "<svg"),
+    ("/images/lockup-horizontal-on-dark.svg", "image/svg+xml", "<svg"),
+    ("/images/lockup-stacked-on-light.svg", "image/svg+xml", "<svg"),
+    ("/images/lockup-stacked-on-dark.svg", "image/svg+xml", "<svg"),
+    ("/images/wordmark-on-light.svg", "image/svg+xml", "<svg"),
+    ("/images/wordmark-on-dark.svg", "image/svg+xml", "<svg"),
   ] {
     let response = web::server::router(None)
       .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
@@ -100,16 +100,16 @@ async fn public_homepage_links_to_public_resources_without_private_search() {
   assert!(html.contains("id=\"themeToggleBtn\""));
   assert!(html.contains("data-label-light=\"Switch to light theme\""));
   assert!(html.contains("prefers-color-scheme: dark"));
-  assert!(html.contains("srcset=\"/images/sot-lockup-horizontal-on-dark.svg\""));
-  assert!(html.contains("srcset=\"/images/sot-wordmark-on-dark.svg\""));
-  assert!(html.contains("srcset=\"/images/sot-lockup-stacked-on-dark.svg\""));
+  assert!(html.contains("srcset=\"/images/lockup-horizontal-on-dark.svg\""));
+  assert!(html.contains("srcset=\"/images/wordmark-on-dark.svg\""));
+  assert!(html.contains("srcset=\"/images/lockup-stacked-on-dark.svg\""));
   assert!(html.contains("The memory layer for tools and teams."));
   assert!(!html.contains("href=\"/docs/connectors\""));
   assert!(html.contains("id=\"example\""));
   assert!(html.contains("Say it once."));
   assert!(html.contains("Every conversation starts from zero."));
   assert!(html.contains("NEXT · NOT SHIPPED"));
-  assert!(html.contains("content/internal/memory/decisions/"));
+  assert!(html.contains("notes/internal/memory/decisions/"));
   assert!(!html.contains("If it speaks MCP, it can join."));
   let route = html.split("id=\"note-to-tool\"").nth(1).expect("route section");
   let route = route.split("</section>").next().expect("route section end");
@@ -186,12 +186,12 @@ async fn footer_links_follow_available_routes() {
   assert_eq!(contact_links.matches("class=\"footer-social-btn\"").count(), 3);
   let mut previous = 0;
   for (href, label) in [
-    ("https://github.com/craole-cc/source-of-truth", "GitHub"),
+    (configuration::REPOSITORY_URL, "GitHub"),
     (
-      "https://github.com/craole-cc/source-of-truth/discussions",
+      configuration::FOOTER_DISCUSSIONS_URL,
       "Discussions",
     ),
-    ("https://github.com/craole-cc/source-of-truth/issues", "Report an issue"),
+    (configuration::FOOTER_ISSUES_URL, "Report an issue"),
   ] {
     let item = contact_links[previous..].find(&format!("href=\"{href}\"")).unwrap() + previous;
     assert!(contact_links[item..].starts_with(&format!("href=\"{href}\" aria-label=\"{label}\"")));

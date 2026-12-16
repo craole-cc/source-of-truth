@@ -2,12 +2,12 @@
 
 ## Purpose
 
-NoteDiscovery is the human-facing web UI for the vault. It mounts `content/public/` and provides the browser entry
+NoteDiscovery is the human-facing web UI for the vault. It mounts `notes/public/` and provides the browser entry
 point for non-technical collaborators. It is not the vault and does not own data.
 
 ## Deployment boundary
 
-- Mount `content/public/` only; never mount `content/` or the repository root.
+- Mount `notes/public/` only; never mount `notes/` or the repository root.
 - Keep configuration outside the vault in a state directory, such as `~/.local/state/sot/notediscovery/` or the path
   provided by `SOT_STATE_DIR`. This keeps runtime files out of the canonical store.
 - Do not read `private/` or `internal/`, or write outside `public/`. The NoteDiscovery password gates the web UI only;
@@ -22,7 +22,7 @@ runner does not use upstream `run.py`, which creates writable directories relati
 not required or supported by this repository.
 
 The Nix package applies an SOT frontend patch that defaults template-created notes to `memory/` when no folder is
-selected, and uses the app version `0.36.0+sot1` to invalidate browser and service-worker caches. Running the runner
+selected, and uses the app version `0.36.0+app1` to invalidate browser and service-worker caches. Running the runner
 outside Nix with an upstream checkout does not apply this patch; select the destination folder before creating a note
 from a template, or apply the equivalent change to that checkout.
 
@@ -70,7 +70,7 @@ export PRJ_ROOT=/path/to/sot
 
 - `SOT_STATE_DIR`: defaults to `~/.local/state/sot/notediscovery/`; contains the generated `config.yaml`,
   `plugins/`, and `notediscovery.env`.
-- `notes_dir`: absolute path to `content/public/`, resolved from `PRJ_ROOT` and checked at startup.
+- `notes_dir`: absolute path to `notes/public/`, resolved from `PRJ_ROOT` and checked at startup.
 - `plugins_dir`: `$SOT_STATE_DIR/plugins/`.
 - `HOST`: `127.0.0.1` by default. A non-loopback bind forces authentication on.
 - `PORT`: `8000` by default, overridable.
@@ -97,16 +97,16 @@ When **New from Template** is opened without a selected folder, SOT creates the 
 destination, open the `+` menu on that folder's row, then choose **New from Template**. The global Files `+` menu has no
 folder context, so its template action defaults to `memory/`. Notes saved at the public root do not meet the vault
 layout and must be moved into `memory/` before validation.
-The templates in `content/public/_templates/` supply public,
+The templates in `notes/public/_templates/` supply public,
 draft frontmatter and use the note name as the title. Avoid quotes and colons in titles: upstream substitutes the name
 without YAML escaping. The timestamp-based ID can collide when two notes of the same type are created in one second;
 choose a distinct ID when necessary. Update `modified` when editing outside the commit helper.
 
 The creation dialog has one name field: the name is both the title and filename. UI-created files in
-`content/public/memory/` may therefore contain spaces and capitals; the slug convention applies to entries created by
+`notes/public/memory/` may therefore contain spaces and capitals; the slug convention applies to entries created by
 agents and tools.
 
-The validator skips `content/public/_templates/`; generated notes are validated normally. To review
+The validator skips `notes/public/_templates/`; generated notes are validated normally. To review
 and commit changes, run `.vault-commit --dry-run`, then `.vault-commit`. The helper validates the
 whole vault first, previews rumdl fixes on the changed notes, updates their `modified` dates, validates again, and
 commits only those notes. The dry run lists notes rumdl would reformat. The helper stops if rumdl would change content
@@ -123,8 +123,8 @@ public boundary require manual handling.
 
 ## Verification
 
-- Confirm the configuration's `notes_dir` is exactly `content/public/`.
-- Confirm the state directory is writable and outside `content/`.
+- Confirm the configuration's `notes_dir` is exactly `notes/public/`.
+- Confirm the state directory is writable and outside `notes/`.
 - Build with `nix build .#notediscovery`, then start with `nix run .#notediscovery` and confirm `/health` responds.
 - Confirm `build/validate-vault.sh` passes, so no `internal` entry is misplaced in `public/`.
 

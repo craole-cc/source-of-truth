@@ -35,7 +35,7 @@ fn read_settings(path: &Path) -> Result<HashMap<String, String>> {
   Ok(result)
 }
 fn setting(settings: &HashMap<String, String>, key: &str) -> Option<String> {
-  var(key).ok().or_else(|| settings.get(key).cloned())
+  configuration::external(key).ok().or_else(|| settings.get(key).cloned())
 }
 fn enabled(value: &str) -> bool {
   matches!(value.to_ascii_lowercase().as_str(), "1" | "true" | "yes")

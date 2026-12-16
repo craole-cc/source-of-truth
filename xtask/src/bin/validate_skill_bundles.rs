@@ -1,6 +1,10 @@
 //! Validate skill bundles and their sidecars.
+// The registered modules are the scanner's foundation; main() stays a
+// fail-closed stub until the CLI lands, so they are not referenced yet.
+#[allow(dead_code)]
 #[path = "validate_skill_bundles/error.rs"]
 mod error;
+#[allow(dead_code)]
 #[path = "validate_skill_bundles/frontmatter.rs"]
 mod frontmatter;
 

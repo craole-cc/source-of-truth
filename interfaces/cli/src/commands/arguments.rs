@@ -2,11 +2,17 @@
 
 use crate::__internal::prelude::*;
 
-/// Source of Truth: a Git-backed source of truth for human and agent knowledge.
+/// Command-line interface for the vault application.
 ///
 /// With no command, the application runs.
 #[derive(Debug, Parser)]
-#[command(disable_help_subcommand = true)]
+#[command(
+  disable_help_subcommand = true,
+  about = format!(
+    "{}: a Git-backed source of truth for human and agent knowledge.\n\nWith no command, the application runs.",
+    configuration::APP_NAME
+  )
+)]
 struct Cli {
   /// Path to the configuration file.
   #[arg(short = 'c', long, global = true, value_name = "FILE")]

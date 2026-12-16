@@ -31,7 +31,7 @@ async fn setup_interactive(
 ) -> Report<()> {
   require_terminal_interactive(stdin().is_terminal(), stdout().is_terminal())?;
 
-  println!("Set up a Source of Truth vault.");
+  println!("Set up a {} vault.", configuration::APP_NAME);
   println!("1) Create a local Git repository");
   println!("2) Clone an existing Git remote");
   println!("3) Create a private GitHub repository");
@@ -163,12 +163,13 @@ fn adoption_preview_message(preview: &EngineVaultAdoptionPreview) -> String {
     },
   );
   format!(
-    "Adoption preview for {}: {} root files, {} root directories, and {} root symlinks ({} root-file bytes). Each listed entry, including its full contents and filesystem metadata, moves into the backup folder; .git and earlier numbered sot-backup folders stay in place. A folder that already has the complete vault layout is refused instead. Nothing is committed or pushed. ({backup})",
+    "Adoption preview for {}: {} root files, {} root directories, and {} root symlinks ({} root-file bytes). Each listed entry, including its full contents and filesystem metadata, moves into the backup folder; .git and earlier numbered {backup_dirs} folders stay in place. A folder that already has the complete vault layout is refused instead. Nothing is committed or pushed. ({backup})",
     preview.path.display(),
     preview.files,
     preview.directories,
     preview.symlinks,
     preview.bytes,
+    backup_dirs = configuration::BACKUP_DIR_NAME,
   )
 }
 
@@ -293,7 +294,7 @@ fn default_setup_path() -> Report<PathBuf> {
   Ok(
     home_dir()
       .ok_or_else(|| miette!("could not determine the home directory"))?
-      .join("Source of Truth Vault"),
+      .join(format!("{} Vault", configuration::APP_NAME)),
   )
 }
 
@@ -348,7 +349,7 @@ mod tests {
   fn adoption_preview_message_states_root_counts_and_backup() {
     let preview = EngineVaultAdoptionPreview {
       path: PathBuf::from("/tmp/existing-repository"),
-      backup_path: Some(PathBuf::from("/tmp/existing-repository/sot-backup")),
+      backup_path: Some(PathBuf::from(format!("/tmp/existing-repository/{}", configuration::BACKUP_DIR_NAME))),
       top_level_entries: vec!["notes.txt".into(), "old".into()],
       files: 3,
       directories: 1,
@@ -357,7 +358,7 @@ mod tests {
     };
     let message = adoption_preview_message(&preview);
 
-    assert!(message.contains("/tmp/existing-repository/sot-backup"), "{message}");
+    assert!(message.contains(&format!("/tmp/existing-repository/{}", configuration::BACKUP_DIR_NAME)), "{message}");
     assert!(message.contains("notes.txt, old"), "{message}");
     assert!(
       message.contains("3 root files, 1 root directories, and 1 root symlinks (42 root-file bytes)"),

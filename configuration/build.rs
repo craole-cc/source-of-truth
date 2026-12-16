@@ -57,11 +57,18 @@ fn main() {
 
   let host = text(metadata, "server", "host");
   let port = number(metadata, "server", "port");
+  let slug = text(metadata, "application", "slug");
+  let name = text(metadata, "application", "name");
+  let repository = text(metadata, "application", "repository");
+  // Metadata strings may embed {slug}/{name} placeholders so a rebrand stays a
+  // single Cargo.toml edit (R3); expansion happens once, here.
+  #[allow(clippy::literal_string_with_formatting_args)]
+  let expand = |value: &str| value.replace("{slug}", slug).replace("{name}", name);
 
   // Single source of truth: add a constant here and it is both defined and
   // re-exported through `__generated::prelude`.
   let constants = [
-    string("APP_NAME", text(metadata, "application", "name")),
+    string("APP_NAME", name),
     string("ENV_PREFIX", text(metadata, "application", "env_prefix")),
     string("DEFAULT_VAULT_ROOT", text(metadata, "vault", "root")),
     string("DEFAULT_VAULT_PUBLIC", text(metadata, "vault", "public")),
@@ -86,18 +93,48 @@ fn main() {
       "u64",
       number(metadata, "notes", "poll_interval_ms"),
     ),
-    string("DEFAULT_NOTES_STATE_DIR", text(metadata, "notes", "state_dir")),
+    string("DEFAULT_NOTES_STATE_DIR", &expand(text(metadata, "notes", "state_dir"))),
     string("DEFAULT_CACHE_DIR", text(metadata, "runtime", "cache_dir")),
     string("RUN_DIR", text(metadata, "runtime", "run_dir")),
     string("APP_REGISTRY_FILE", text(metadata, "runtime", "app_registry")),
     string("APP_LOCK_FILE", text(metadata, "runtime", "lock_file")),
     string("NOTES_REGISTRY_FILE", text(metadata, "runtime", "notes_registry")),
+    string("APP_SLUG", slug),
+    string("SESSION_COOKIE", &format!("{slug}-local")),
+    string("MCP_SERVER_JSON_ID", slug),
+    string("MCP_SERVER_TOML_ID", &slug.replace('-', "_")),
+    string("MEMORY_PREFIX", &format!("{slug}-memory.")),
+    string("REPOSITORY_URL", repository),
+    string("LICENSE_URL", &format!("{repository}/blob/main/LICENSE")),
+    string("FOOTER_DISCUSSIONS_URL", &format!("{repository}/discussions")),
+    string("FOOTER_ISSUES_URL", &format!("{repository}/issues")),
+    string("CLONE_COMMAND", &format!("git clone {repository}.git")),
+    string("CLONE_DIR", slug),
+    string("MCP_CLIENT_ID", &format!("{slug}-public")),
+    string("APP_NAME_LOWER", &name.to_lowercase()),
+    string("HOME_LABEL", &format!("{name} home")),
+    string("FOOTER_LEGAL", &format!("© 2026 {name}")),
+    string("FOOTER_LEGAL_TAGLINE", &format!("© 2026 {name} · MIT · Rust-driven")),
+    string("NOTES_BACK_LABEL", &format!("Back to {name}")),
+    string("BACKUP_DIR_NAME", &format!("{slug}-backup")),
+    // Pre-rebrand identifier still recognized on existing repositories; the
+    // check-brand allowlist carries a legacy section for entries like this.
+    string("LEGACY_BACKUP_DIR_NAME", "sot-backup"),
   ];
 
   let mut output = String::new();
-  for constant in &constants {
+  write_constants(&constants, &mut output);
+  write(
+    PathBuf::from(var_os("OUT_DIR").expect("OUT_DIR")).join("metadata.rs"),
+    output,
+  )
+  .expect("write metadata");
+}
+
+fn write_constants(constants: &[Constant], output: &mut String) {
+  for constant in constants {
     writeln!(
-      &mut output,
+      output,
       "pub const {}: {} = {};",
       constant.name, constant.kind, constant.value
     )
@@ -110,22 +147,22 @@ fn main() {
     .collect::<Vec<_>>()
     .join(", ");
   writeln!(
-    &mut output,
+    output,
     "\n/// Every constant generated from workspace metadata.\npub mod __generated {{\n  pub mod __internal {{ pub mod prelude {{ pub use crate::{{{names}}}; }} }}\n  pub use __internal::prelude::*;\n  pub mod prelude {{\n    pub use crate::{{{names}}};"
   )
   .expect("write generated module");
-  for constant in &constants {
+  for constant in constants {
     writeln!(
-      &mut output,
+      output,
       "    pub use crate::{} as GENERATED_{};",
       constant.name, constant.name
     )
     .expect("write generated alias");
   }
   output.push_str("  }\n}\n\npub mod __generated_configuration_prelude {\n");
-  for constant in &constants {
+  for constant in constants {
     writeln!(
-      &mut output,
+      output,
       "  pub use crate::__generated::prelude::GENERATED_{} as CONFIGURATION_GENERATED_{};",
       constant.name, constant.name
     )
@@ -133,9 +170,4 @@ fn main() {
   }
   output.push_str("}\n");
 
-  write(
-    PathBuf::from(var_os("OUT_DIR").expect("OUT_DIR")).join("metadata.rs"),
-    output,
-  )
-  .expect("write metadata");
 }

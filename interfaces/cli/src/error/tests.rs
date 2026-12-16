@@ -15,7 +15,7 @@ fn incomplete_configuration_save_keeps_its_cause_and_code() {
   let error = Error::vault_config_save_incomplete(
     PathBuf::from("/synthetic/vault"),
     Some("https://example.invalid/vault".into()),
-    Box::new(sot_engine::error::Error::MissingHome),
+    Box::new(engine::error::Error::MissingHome),
   );
   assert_eq!(
     Diagnostic::code(&error).unwrap().to_string(),
@@ -30,7 +30,7 @@ fn configuration_retry_failure_keeps_related_error_and_code() {
   let error = Error::vault_config_retry_failed(
     PathBuf::from("/synthetic/vault"),
     None,
-    Box::new(sot_engine::error::Error::MissingHome),
+    Box::new(engine::error::Error::MissingHome),
     Error::MissingHome,
   );
   assert_eq!(

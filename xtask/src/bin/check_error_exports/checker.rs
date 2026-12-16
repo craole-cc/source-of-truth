@@ -260,7 +260,7 @@ mod tests {
   #[test]
   fn cli_status_and_stderr() {
     // An exclusively-created directory is owned by this test alone.
-    let root = env::temp_dir().join(format!("sot-error-exports-test-{}", process_id()));
+    let root = env::temp_dir().join(format!("error-exports-test-{}", process_id()));
     fs::create_dir(&root).expect("create isolated test directory");
     let path = root.join("rustdoc.json");
     let invoke = |args: Vec<OsString>| {

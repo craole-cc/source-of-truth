@@ -1,4 +1,4 @@
-#[sot_macros::prelude(prefix = "vault")]
+#[macros::prelude(prefix = "vault")]
 pub mod vault {
   use crate::__internal::prelude::*;
 
@@ -195,12 +195,12 @@ pub mod vault {
     if let Some(path) = env_home.filter(|path| !path.as_os_str().is_empty()) {
       return Some((path.join("config.toml"), false));
     }
-    platform_dir.map(|path| (path.join("sot").join("config.toml"), false))
+    platform_dir.map(|path| (path.join(crate::APP_SLUG).join("config.toml"), false))
   }
 
   fn selected_config_path(explicit: Option<&Path>) -> Option<(PathBuf, bool)> {
-    let env_file = var_os("SOT_CONFIG").map(PathBuf::from);
-    let env_home = var_os("SOT_CONFIG_HOME").map(PathBuf::from);
+    let env_file = crate::env_os("CONFIG").map(PathBuf::from);
+    let env_home = crate::env_os("CONFIG_HOME").map(PathBuf::from);
     let platform_dir = config_dir();
     select_config_path(
       explicit,
@@ -251,7 +251,7 @@ pub mod vault {
   ///
   /// Returns an error if configuration cannot be read or the selected path is invalid.
   pub fn select_vault_with_config(root: &Path, config_file: Option<&Path>) -> Result<VaultChoice> {
-    let env_dir = var("SOT_VAULT_ROOT").ok();
+    let env_dir = crate::env("VAULT_ROOT").ok();
     let selection = selected_config_path(config_file);
     let text = read_config(selection.clone())?;
     let home = home_dir();
@@ -285,7 +285,7 @@ pub mod vault {
       );
       assert_eq!(
         select_config_path(None, None, None, Some(platform)),
-        Some((platform.join("sot/config.toml"), false))
+        Some((platform.join(crate::APP_SLUG).join("config.toml"), false))
       );
       assert_eq!(select_config_path(None, None, None, None), None);
     }
@@ -380,7 +380,7 @@ pub mod vault {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-      let path = std::env::temp_dir().join(format!("sot-vault-{}-{nanos}", std::process::id()));
+      let path = std::env::temp_dir().join(format!("vault-{}-{nanos}", std::process::id()));
       std::fs::create_dir(&path).unwrap();
       path
     }

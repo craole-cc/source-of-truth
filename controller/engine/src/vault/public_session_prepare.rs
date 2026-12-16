@@ -270,7 +270,7 @@ mod tests {
 
   #[test]
   fn unsupported_quarantine_attribute_fails_closed() {
-    let root = temp_dir().join(format!("sot-preparation-xattr-{}-{:?}", id(), Instant::now()));
+    let root = temp_dir().join(format!("preparation-xattr-{}-{:?}", id(), Instant::now()));
     create_dir_all(&root).expect("create mirror fixture");
     assert!(PreparationLease::acquire_with_attribute(&root, "invalid-namespace.attribute").is_err());
     let mut lease = PreparationLease::acquire(&root).expect("valid attribute remains available");
@@ -280,21 +280,21 @@ mod tests {
 
   #[tokio::test]
   async fn killed_owner_leaves_mirror_quarantined() {
-    if let Some(root) = env::var_os("SOT_TEST_KILLED_LEASE_ROOT") {
+    if let Some(root) = configuration::env_os("TEST_KILLED_LEASE_ROOT") {
       let root = PathBuf::from(root);
       let _lease = PreparationLease::acquire(&root).expect("acquire child lease");
       write(root.join("ready"), b"ready").expect("signal child readiness");
       pending::<()>().await;
       return;
     }
-    let root = temp_dir().join(format!("sot-preparation-killed-{}-{:?}", id(), Instant::now()));
+    let root = temp_dir().join(format!("preparation-killed-{}-{:?}", id(), Instant::now()));
     create_dir_all(&root).expect("create mirror fixture");
     let mut child = TokioCommand::new(env::current_exe().expect("test executable"))
       .args([
         "--exact",
         "vault::public_session_prepare::tests::killed_owner_leaves_mirror_quarantined",
       ])
-      .env("SOT_TEST_KILLED_LEASE_ROOT", &root)
+      .env(configuration::env_key("TEST_KILLED_LEASE_ROOT"), &root)
       .spawn()
       .expect("start lease owner fixture");
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -313,7 +313,7 @@ mod tests {
 
   #[tokio::test]
   async fn cancelled_caller_keeps_mirror_locked_until_owner_finishes() {
-    let root = temp_dir().join(format!("sot-preparation-lease-{}-{:?}", id(), Instant::now()));
+    let root = temp_dir().join(format!("preparation-lease-{}-{:?}", id(), Instant::now()));
     create_dir_all(&root).expect("create mirror fixture");
     let lease = PreparationLease::acquire(&root).expect("acquire mirror lease");
     let mut command = TokioCommand::new("sh");
@@ -338,7 +338,7 @@ mod tests {
 
   #[tokio::test]
   async fn unconfirmed_preparation_quarantines_mirror_inode() {
-    let root = temp_dir().join(format!("sot-preparation-failure-{}-{:?}", id(), Instant::now()));
+    let root = temp_dir().join(format!("preparation-failure-{}-{:?}", id(), Instant::now()));
     create_dir_all(&root).expect("create mirror fixture");
     let lease = PreparationLease::acquire(&root).expect("acquire mirror lease");
     let mut command = TokioCommand::new("sh");
@@ -357,7 +357,7 @@ mod tests {
 
   #[tokio::test]
   async fn attested_failed_preparation_releases_mirror_without_hiding_failure() {
-    let root = temp_dir().join(format!("sot-preparation-attested-{}-{:?}", id(), Instant::now()));
+    let root = temp_dir().join(format!("preparation-attested-{}-{:?}", id(), Instant::now()));
     create_dir_all(&root).expect("create mirror fixture");
     let lease = PreparationLease::acquire(&root).expect("acquire mirror lease");
     let mut command = TokioCommand::new("sh");

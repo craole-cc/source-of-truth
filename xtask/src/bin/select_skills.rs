@@ -2,7 +2,7 @@
 
 use {
   clap::Parser,
-  sot_selectors::skills::select,
+  selectors::skills::select,
   std::{
     fmt,
     io::Write,

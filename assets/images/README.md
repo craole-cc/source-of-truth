@@ -75,7 +75,7 @@ Logo text is already converted to shapes.
 
 ```html
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/images/logo/sot-lockup-horizontal-on-dark.svg">
-  <img src="assets/images/logo/sot-lockup-horizontal-on-light.svg" alt="Source of Truth" height="64">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/images/logo/lockup-horizontal-on-dark.svg">
+  <img src="assets/images/logo/lockup-horizontal-on-light.svg" alt="Source of Truth" height="64">
 </picture>
 ```

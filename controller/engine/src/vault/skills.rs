@@ -29,7 +29,7 @@ const MAX_MATERIALIZER_MANIFEST_BYTES: usize = 4_000_000;
 const MAX_SKILL_MATERIALIZATION_TIME: Duration = Duration::from_secs(60);
 
 /// Registration file written alongside materialized bundles for client runtime discovery.
-pub(super) const SKILL_REGISTRATION_FILE: &str = "sot-skill-registration.json";
+pub(super) const SKILL_REGISTRATION_FILE: &str = "skill-registration.json";
 
 struct SkillResourceInfo {
   uri: String,
@@ -377,6 +377,7 @@ pub(super) fn materialize_owner_skill_bundle(
   Ok(destination.to_path_buf())
 }
 
+#[allow(clippy::too_many_lines)] // resource fetch is a linear protocol transcript
 fn fetch_owner_skill_resources(
   launcher: &Path,
   visibility: &str,
@@ -388,7 +389,7 @@ fn fetch_owner_skill_resources(
     &session,
     "tools/call",
     &json!({
-      "name":"sot_owner_skill_bundles_select",
+      "name":"owner_skill_bundles_select",
       "arguments":{"visibility":visibility,"id":format!("skill-{requested_name}")}
     }),
     deadline,
@@ -525,6 +526,7 @@ fn open_materialization_parent(destination: &Path) -> StdResult<File, String> {
   Ok(parent)
 }
 
+#[allow(clippy::too_many_lines)] // resource fetch is a linear protocol transcript
 fn fetch_public_skill_resources(
   launcher: &Path,
   requested_name: &str,
@@ -665,7 +667,7 @@ fn publish_materialized_resources_with_cleanup(
   let mut random = [0_u8; 16];
   getrandom(&mut random).map_err(|error| format!("could not allocate a private staging directory: {error}"))?;
   let mut stage_name = String::with_capacity(48);
-  write!(stage_name, ".sot-skill-{:032x}.tmp", u128::from_ne_bytes(random)).expect("writing to a string cannot fail");
+  write!(stage_name, ".skill-{:032x}.tmp", u128::from_ne_bytes(random)).expect("writing to a string cannot fail");
   let stage_parent = parent
     .try_clone()
     .map_err(|error| format!("could not retain the skill staging parent: {error}"))?;
@@ -789,7 +791,7 @@ fn remove_materialization_directory(directory: &File) -> StdResult<(), String> {
   Ok(())
 }
 
-/// Writes a `sot-skill-registration.json` file into the published skill directory for native client runtime discovery.
+/// Writes a `skill-registration.json` file into the published skill directory for native client runtime discovery.
 fn write_skill_registration(
   parent: &File,
   requested_name: &str,
@@ -887,9 +889,9 @@ fn validate_active_metadata(entry: &Value, name: &str, visibility: &str) -> StdR
   let metadata = entry
     .pointer("/frontmatter/metadata/sot")
     .and_then(Value::as_str)
-    .ok_or_else(|| "skill manifest has no SOT metadata".to_owned())?;
+    .ok_or_else(|| "skill manifest has no metadata".to_owned())?;
   let record: Value =
-    serde_json::from_str(metadata).map_err(|error| format!("skill SOT metadata is invalid: {error}"))?;
+    serde_json::from_str(metadata).map_err(|error| format!("skill metadata is invalid: {error}"))?;
   if record.get("id").and_then(Value::as_str) != Some(format!("skill-{name}").as_str())
     || record.get("visibility").and_then(Value::as_str) != Some(visibility)
     || record.get("lifecycle").and_then(Value::as_str) != Some("active")
@@ -1572,7 +1574,7 @@ fn bundle_manifest_entry(
     .pointer("/metadata/sot")
     .and_then(Value::as_str)
     .and_then(|value| serde_json::from_str::<Value>(value).ok())
-    .ok_or_else(|| "skill bundle SOT metadata is invalid".to_owned())?;
+    .ok_or_else(|| "skill bundle metadata is invalid".to_owned())?;
   if sot.get("visibility").and_then(Value::as_str) != Some(visibility) {
     return Err("skill bundle visibility does not match its placement".into());
   }
@@ -1886,7 +1888,7 @@ fn bundle_frontmatter(source: &[u8]) -> StdResult<Value, String> {
     }
     if let Some(value) = line.strip_prefix("  sot:") {
       if !metadata_seen || metadata.contains_key("sot") {
-        return Err("bundle metadata has a misplaced or duplicate SOT field".into());
+        return Err("bundle metadata has a misplaced or duplicate field".into());
       }
       metadata.insert("sot".into(), Value::String(yaml_scalar(value.trim())?));
       continue;
@@ -2278,7 +2280,7 @@ mod tests {
 
   #[test]
   fn public_protocol_combines_standalone_and_bundle_sources() {
-    let root = temp_dir().join(format!("sot-public-skills-{}-{:?}", id(), Instant::now()));
+    let root = temp_dir().join(format!("public-skills-{}-{:?}", id(), Instant::now()));
     let bundle = root.join("public/skills/synthetic-bundle");
     create_dir_all(bundle.join("references")).expect("create bundle fixture");
     write(
@@ -2312,7 +2314,7 @@ mod tests {
 
   #[test]
   fn inactive_bundle_root_is_captured_for_verification() {
-    let root = temp_dir().join(format!("sot-inactive-bundle-{}-{:?}", id(), Instant::now()));
+    let root = temp_dir().join(format!("inactive-bundle-{}-{:?}", id(), Instant::now()));
     let bundle = root.join("public/skills/example");
     create_dir_all(&bundle).expect("create bundle fixture");
     let source = b"---\nname: example\ndescription: Example\nmetadata:\n  sot: '{\"visibility\":\"public\",\"lifecycle\":\"active\",\"status\":\"draft\"}'\n---\n\nBody\n";
@@ -2381,7 +2383,7 @@ mod tests {
 
   #[test]
   fn bundle_resource_scan_bounds_empty_directories() {
-    let root = temp_dir().join(format!("sot-bundle-tree-{}-{:?}", id(), Instant::now()));
+    let root = temp_dir().join(format!("bundle-tree-{}-{:?}", id(), Instant::now()));
     let bundle = root.join("public/skills/example");
     create_dir_all(&bundle).expect("create bundle fixture");
     for index in 0..=MAX_BUNDLE_TREE_ENTRIES {
@@ -2488,7 +2490,7 @@ mod tests {
       let sot = json!({
         "id":"skill-example-bundle","visibility":visibility,"lifecycle":lifecycle,"status":"active"
       });
-      json!({"frontmatter":{"metadata":{"sot":serde_json::to_string(&sot).expect("encode SOT metadata")}}})
+      json!({"frontmatter":{"metadata":{"sot":serde_json::to_string(&sot).expect("encode metadata")}}})
     };
     assert!(validate_owner_active_metadata(&make_entry("private", "active"), "example-bundle", "private").is_ok());
     assert!(validate_owner_active_metadata(&make_entry("internal", "active"), "example-bundle", "private").is_err());
@@ -2593,7 +2595,7 @@ for line in sys.stdin:
         result = {"protocolVersion":"2024-11-05","capabilities":{"tools":{"listChanged":False},"resources":{"listChanged":False}},"serverInfo":{"name":"synthetic-owner-fixture","version":"1"}}
     elif method == "tools/list":
         result = {"tools":[{"name":"bm_search"},{"name":"bm_read"}]}
-    elif method == "tools/call" and params.get("name") == "sot_owner_skill_bundles_select":
+    elif method == "tools/call" and params.get("name") == "owner_skill_bundles_select":
         result = fixture["selection"]
     elif method == "resources/read":
         result = {"contents":[fixture["resources"][params.get("uri")]]} if params.get("uri") in fixture["resources"] else None
@@ -2620,7 +2622,7 @@ for line in sys.stdin:
       "sidecar-size",
       "response-uri",
     ] {
-      let base = temp_dir().join(format!("sot-owner-materializer-{fault}-{}", id()));
+      let base = temp_dir().join(format!("owner-materializer-{fault}-{}", id()));
       let parent = base.join("output");
       create_dir_all(&parent).expect("create controlled destination parent");
       let launcher = owner_materializer_fixture_launcher(&base, "private", Some(fault));
@@ -2639,7 +2641,7 @@ for line in sys.stdin:
 
   #[test]
   fn owner_materializer_accepts_internal_visibility_through_the_broker_protocol() {
-    let base = temp_dir().join(format!("sot-owner-materializer-internal-{}", id()));
+    let base = temp_dir().join(format!("owner-materializer-internal-{}", id()));
     let parent = base.join("output");
     create_dir_all(&parent).expect("create controlled destination parent");
     set_permissions(&parent, Permissions::from_mode(0o700)).expect("secure controlled destination parent");
@@ -2704,7 +2706,7 @@ for line in sys.stdin:
   #[test]
   fn materializer_overall_deadline_stops_sequential_mcp_requests_and_kills_launcher() {
     let base = temp_dir().join(format!(
-      "sot-skill-deadline-{}-{}",
+      "skill-deadline-{}-{}",
       id(),
       SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -2724,15 +2726,15 @@ with open(pid_path, "w", encoding="utf-8") as output:
 name = "sample-bundle"
 commit = "c" * 40
 sot = {"id":"skill-sample-bundle","type":"skill","title":"Slow fixture","created":"2026-12-03","modified":"2026-12-03","author":"manual","source_tool":"manual","visibility":"public","lifecycle":"active","tags":[],"version":1,"status":"active","tools":[],"agents":[],"secrets":[]}
-sot_text = json.dumps(sot, separators=(",", ":"))
-root = ("---\nname: sample-bundle\ndescription: Slow synthetic fixture.\nmetadata:\n  sot: '" + sot_text + "'\n---\nRead the reference.\n").encode()
+meta_text = json.dumps(sot, separators=(",", ":"))
+root = ("---\nname: sample-bundle\ndescription: Slow synthetic fixture.\nmetadata:\n  sot: '" + meta_text + "'\n---\nRead the reference.\n").encode()
 root_uri = f"skill://{commit}/{name}/SKILL.md"
 resource_bytes = {root_uri:root}
 for index in range(20):
     uri = f"skill://{commit}/{name}/references/guide-{index}.md"
     resource_bytes[uri] = f"Synthetic reference {index}.\n".encode()
 manifest_resources = [{"uri":uri,"digest":"sha256:"+hashlib.sha256(data).hexdigest(),"size":len(data)} for uri, data in resource_bytes.items()]
-entry = {"uri":root_uri,"frontmatter":{"name":name,"description":"Slow synthetic fixture.","metadata":{"sot":sot_text}},"resources":manifest_resources}
+entry = {"uri":root_uri,"frontmatter":{"name":name,"description":"Slow synthetic fixture.","metadata":{"sot":meta_text}},"resources":manifest_resources}
 for line in sys.stdin:
     try:
         request = json.loads(line)
@@ -2804,7 +2806,7 @@ for line in sys.stdin:
 
   #[test]
   fn materialization_cleanup_uses_the_open_parent_after_path_replacement() {
-    let base = temp_dir().join(format!("sot-skill-cleanup-{}", std::process::id()));
+    let base = temp_dir().join(format!("skill-cleanup-{}", std::process::id()));
     let parent_path = base.join("output");
     let moved_parent_path = base.join("moved-output");
     create_dir_all(parent_path.join(".skill-stage").join("nested")).expect("create original stage");
@@ -2839,7 +2841,7 @@ for line in sys.stdin:
 
   #[test]
   fn materialization_reports_cleanup_failure_without_replacing_primary_error_or_leaving_staged_data() {
-    let base = temp_dir().join(format!("sot-skill-cleanup-failure-{}", id()));
+    let base = temp_dir().join(format!("skill-cleanup-failure-{}", id()));
     let parent_path = base.join("output");
     create_dir_all(&parent_path).expect("create controlled output parent");
     let parent = File::open(&parent_path).expect("open controlled output parent");
@@ -2865,7 +2867,7 @@ for line in sys.stdin:
 
   #[test]
   fn snapshot_root_symlink_replacement_is_rejected() {
-    let base = temp_dir().join(format!("sot-skill-root-{}", std::process::id()));
+    let base = temp_dir().join(format!("skill-root-{}", std::process::id()));
     let vault = base.join("library");
     let outside = base.join("outside");
     let resource = Path::new("public/skills/sample/SKILL.md");

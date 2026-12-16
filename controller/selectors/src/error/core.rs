@@ -31,7 +31,7 @@ pub enum Error {
   },
   /// A rule path was outside the selected vault.
   #[error("rule is outside the selected vault: {path}")]
-  #[diagnostic(code(sot_selectors::outside))]
+  #[diagnostic(code(selectors::outside))]
   Outside {
     /// Path that did not belong to the selected vault.
     path: PathBuf,
@@ -41,7 +41,7 @@ pub enum Error {
   },
   /// A rule failed validation.
   #[error("invalid rule at {path}: {reason}")]
-  #[diagnostic(code(sot_selectors::rule))]
+  #[diagnostic(code(selectors::rule))]
   Rule {
     /// Rule file with invalid metadata.
     path: PathBuf,
@@ -50,7 +50,7 @@ pub enum Error {
   },
   /// A frontmatter header was not UTF-8.
   #[error("rule frontmatter is not UTF-8 at {path}")]
-  #[diagnostic(code(sot_selectors::utf8))]
+  #[diagnostic(code(selectors::utf8))]
   Utf8 {
     /// Entry whose metadata was not valid UTF-8.
     path: PathBuf,
@@ -60,7 +60,7 @@ pub enum Error {
   },
   /// A project map could not be decoded.
   #[error("invalid project map at {path}")]
-  #[diagnostic(code(sot_selectors::map))]
+  #[diagnostic(code(selectors::map))]
   Map {
     /// Project map that could not be decoded.
     path: PathBuf,
@@ -70,15 +70,15 @@ pub enum Error {
   },
   /// A selection context is invalid.
   #[error("invalid selection context: {0}")]
-  #[diagnostic(code(sot_selectors::context))]
+  #[diagnostic(code(selectors::context))]
   Context(&'static str),
   /// A glob exceeds the supported pattern size.
   #[error("rule pattern exceeds the 1024-character limit")]
-  #[diagnostic(code(sot_selectors::pattern_too_long))]
+  #[diagnostic(code(selectors::pattern_too_long))]
   PatternTooLong,
   /// Matching exceeded the work budget.
   #[error("rule matching exceeds its work budget")]
-  #[diagnostic(code(sot_selectors::matching_budget))]
+  #[diagnostic(code(selectors::matching_budget))]
   MatchingBudgetExceeded,
 
   /// A filesystem operation failed.

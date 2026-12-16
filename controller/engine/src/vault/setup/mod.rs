@@ -118,8 +118,8 @@ pub fn validate_vault_config_outside(path: &Path, explicit_config: Option<&Path>
 pub fn preview_vault_adoption_with_snapshot(root: &Path, path: &Path) -> Result<(VaultAdoptionPreview, [u8; 32])> {
   let path = normalize_vault_setup_path(root, path)?;
   // Preview must resolve the selected vault exactly as confirmation will: a path that
-  // SOT_VAULT_ROOT overrides cannot be adopted, so it cannot be previewed for adoption either.
-  let selected = var("SOT_VAULT_ROOT").ok();
+  // Vault-root env overrides cannot be adopted, so it cannot be previewed for adoption either.
+  let selected = configuration::env("VAULT_ROOT").ok();
   ensure_selected_path_matches(root, selected.as_deref(), &path)?;
   let inventory = git::adoption_inventory(&path)?;
   let digest = git::adoption_content_digest(&inventory.top_level, &path)?;
@@ -175,7 +175,7 @@ pub fn normalize_vault_setup_path(root: &Path, path: &Path) -> Result<PathBuf> {
 }
 
 fn setup_vault_blocking(root: &Path, request: VaultSetupRequest) -> Result<VaultSetupOutcome> {
-  let selected = var("SOT_VAULT_ROOT").ok();
+  let selected = configuration::env("VAULT_ROOT").ok();
   setup_vault_blocking_with_override(root, request, selected.as_deref())
 }
 
@@ -238,7 +238,7 @@ fn setup_vault_blocking_with_override(
     }
     VaultSetupSource::GitHub { owner, repository } => {
       validate_provider_path(&owner, &repository)?;
-      let token = var("GITHUB_TOKEN").map_err(|source| Error::VaultSetupMissingCredential {
+      let token = configuration::external("GITHUB_TOKEN").map_err(|source| Error::VaultSetupMissingCredential {
         name: "GITHUB_TOKEN",
         source,
       })?;
@@ -292,9 +292,10 @@ fn ensure_selected_path_matches(root: &Path, selected_override: Option<&str>, pa
   };
   let selected = selected.trim();
   if !selected.is_empty() && normalize_vault_setup_path(root, Path::new(selected))? != path {
-    return Err(Error::InvalidVaultSetup(
-      "the SOT_VAULT_ROOT environment variable selects a different vault path".into(),
-    ));
+    return Err(Error::InvalidVaultSetup(format!(
+      "the {} environment variable selects a different vault path",
+      configuration::env_key("VAULT_ROOT")
+    )));
   }
   Ok(())
 }
@@ -459,13 +460,13 @@ mod tests {
   #[test]
   fn selected_path_override_must_match_preview_and_setup_path() {
     let root = std::env::temp_dir();
-    let selected_path = root.join("sot-selected-vault");
-    assert!(ensure_selected_path_matches(&root, Some("sot-selected-vault"), &selected_path).is_ok());
+    let selected_path = root.join("selected-vault");
+    assert!(ensure_selected_path_matches(&root, Some("selected-vault"), &selected_path).is_ok());
     assert!(ensure_selected_path_matches(&root, Some(""), &selected_path).is_ok());
     assert!(ensure_selected_path_matches(&root, None, &selected_path).is_ok());
-    let error = ensure_selected_path_matches(&root, Some("sot-other-vault"), &selected_path)
+    let error = ensure_selected_path_matches(&root, Some("other-vault"), &selected_path)
       .expect_err("a conflicting override should be refused");
-    assert!(error.to_string().contains("SOT_VAULT_ROOT"), "{error}");
+    assert!(error.to_string().contains(&configuration::env_key("VAULT_ROOT")), "{error}");
   }
 
   #[test]

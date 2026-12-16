@@ -85,7 +85,7 @@
   '';
 in {
   inherit package;
-  seed = pkgs.runCommand "sot-fastembed-model-seed" {env.model_cache = package;} ''
+  seed = pkgs.runCommand "app-fastembed-model-seed" {env.model_cache = package;} ''
     mkdir -p "$out"
     cp -RL "$model_cache/." "$out/"
   '';

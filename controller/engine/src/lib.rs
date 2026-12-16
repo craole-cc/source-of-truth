@@ -1,6 +1,6 @@
-//! Owns the Source of Truth application and `NoteDiscovery` process lifecycle.
+//! Owns the application and `NoteDiscovery` process lifecycle.
 
-sot_macros::export_tree! {
+macros::export_tree! {
   root = "src/lib.rs",
   prefix = "engine",
   merge = true,
@@ -20,7 +20,7 @@ mod vault;
 
 pub mod __internal {
   pub mod prelude {
-    pub(crate) use sot_macros::export_module;
+    pub(crate) use macros::export_module;
     #[cfg(target_os = "linux")]
     pub(crate) use std::os::fd::AsFd;
     #[cfg(target_os = "linux")]
@@ -182,7 +182,7 @@ pub mod __internal {
         Digest,
         Sha256,
       },
-      sot_configuration::{
+      configuration::{
         __internal::prelude::home_dir,
         Error as ConfigurationError,
         VaultChoice,
@@ -207,7 +207,7 @@ pub mod __internal {
         server_ports,
         workspace_root,
       },
-      sot_selectors::rules::{
+      selectors::rules::{
         Context as SelectorContext,
         MATCH_BUDGET,
         Scope,
@@ -215,7 +215,7 @@ pub mod __internal {
         run as run_rule_selection,
         select::Request as RuleSelectionRequest,
       },
-      sot_web_shared::{
+      web_shared::{
         content::{
           ConnectClient,
           ConnectClientStatus,
@@ -238,7 +238,7 @@ pub mod __internal {
           ContentVaultStatus as VaultStatus,
         },
       },
-      sot_web_topcoat::{
+      web_topcoat::{
         Error as WebError,
         local as local_web,
       },
@@ -252,8 +252,6 @@ pub mod __internal {
           self,
           VarError,
           temp_dir,
-          var,
-          var_os,
         },
         error::Error as StdError,
         ffi::{
@@ -466,7 +464,7 @@ pub mod prelude {
         },
       },
     },
-    sot_configuration::workspace_root as engine_workspace_root,
+    configuration::workspace_root as engine_workspace_root,
   };
 }
 

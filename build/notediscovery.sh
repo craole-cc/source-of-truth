@@ -1,5 +1,5 @@
 #!/bin/sh
-#DOC Run NoteDiscovery against the SOT public vault.
+#DOC Run NoteDiscovery against the public vault.
 # NOTEDISCOVERY_SRC must contain backend/, frontend/, themes/, and locales/.
 #DOC Optionally set NOTEDISCOVERY_PYTHON (default python3) and MCP_ENABLED (default false).
 set -eu
@@ -12,7 +12,7 @@ fail() {
 if [ -z "${PRJ_ROOT:-}" ]; then
   PRJ_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || fail 'run from a Git checkout or set PRJ_ROOT'
 fi
-: "${PRJ_ROOT:?PRJ_ROOT must point to the SOT repository root, or run from a Git checkout}"
+: "${PRJ_ROOT:?PRJ_ROOT must point to the project repository root, or run from a Git checkout}"
 repo_root=$(CDPATH='' cd "${PRJ_ROOT}" && pwd -P) || fail "cannot resolve PRJ_ROOT"
 : "${PRJ_SCRIPTS:=${PRJ_BUILDIR:-${repo_root}/build}}"
 PRJ_SCRIPTS=$(CDPATH='' cd "${PRJ_SCRIPTS}" && pwd -P) || fail 'cannot resolve PRJ_SCRIPTS'
@@ -68,12 +68,12 @@ done
 command -v "${NOTEDISCOVERY_PYTHON}" >/dev/null 2>&1 || fail "NOTEDISCOVERY_PYTHON (${NOTEDISCOVERY_PYTHON}) not found in PATH"
 
 umask 077
-state_dir="${SOT_STATE_DIR:-${HOME}/.local/state/sot/notediscovery}"
+state_dir="${APP_STATE_DIR:-${HOME}/.local/state/source-of-truth/notediscovery}"  # must match workspace.metadata.notes.state_dir (sunset script, D8)
 mkdir -p -- "${state_dir}"
-state_dir=$(CDPATH='' cd "${state_dir}" && pwd -P) || fail "cannot resolve SOT_STATE_DIR"
+state_dir=$(CDPATH='' cd "${state_dir}" && pwd -P) || fail "cannot resolve APP_STATE_DIR"
 case "${state_dir}/" in
-"${repo_root}/"*) fail "SOT_STATE_DIR must be outside the repository" ;;
-"${vault_root}/"*) fail "SOT_STATE_DIR must be outside the vault" ;;
+"${repo_root}/"*) fail "APP_STATE_DIR must be outside the repository" ;;
+"${vault_root}/"*) fail "APP_STATE_DIR must be outside the vault" ;;
 *) ;;
 esac
 chmod 700 "${state_dir}"
@@ -190,7 +190,7 @@ YAML
 chmod 600 "${config_file}"
 
 export PRJ_ROOT="${repo_root}"
-export SOT_STATE_DIR="${state_dir}"
+export APP_STATE_DIR="${state_dir}"
 export NOTEDISCOVERY_CONFIG="${config_file}"
 export NOTES_DIR="${notes_dir}"
 export PLUGINS_DIR="${plugins_dir}"

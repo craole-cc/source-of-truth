@@ -8,7 +8,7 @@ pub const WINDOWS_ONLY: &str = "windows";
 pub const LINUX_ONLY: &str = "linux";
 #[cfg(test)]
 pub const TEST_ONLY: &str = "enabled";
-pub const TITLE: &str = "Source of Truth";
+pub const TITLE: &str = "Example Vault";
 pub const FROM_FILE: &str = include_str!("asset.txt");
 #[must_use]
 pub fn title() -> SharedString {

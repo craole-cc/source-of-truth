@@ -60,16 +60,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "sot-macros"
+name = "macros"
 version = "0.1.0"
 dependencies = [
- "sot-macros-proc",
+ "macros-proc",
  "tracing",
  "tracing-subscriber",
 ]
 
 [[package]]
-name = "sot-macros-proc"
+name = "macros-proc"
 version = "0.1.0"
 dependencies = [
  "heck",
@@ -80,10 +80,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "sot-native-consumer-fixture"
+name = "native-consumer-fixture"
 version = "0.0.0"
 dependencies = [
- "sot-macros",
+ "macros",
 ]
 
 [[package]]

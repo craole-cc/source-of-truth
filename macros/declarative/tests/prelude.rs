@@ -1,6 +1,6 @@
-#[sot_macros::prelude(prefix = "app")]
+#[macros::prelude(prefix = "app")]
 mod values {
-  pub const TITLE: &str = "Source of Truth";
+  pub const TITLE: &str = "Example Vault";
 
   pub const fn title() -> &'static str {
     TITLE
@@ -9,14 +9,14 @@ mod values {
 
 #[test]
 fn exposes_the_procedural_attribute() {
-  assert_eq!(values::prelude::APP_TITLE, "Source of Truth");
-  assert_eq!(values::prelude::app_title(), "Source of Truth");
+  assert_eq!(values::prelude::APP_TITLE, "Example Vault");
+  assert_eq!(values::prelude::app_title(), "Example Vault");
 }
 
 mod content {
-  #[sot_macros::prelude(prefix = "app")]
+  #[macros::prelude(prefix = "app")]
   pub mod app {
-    pub const TITLE: &str = "Source of Truth";
+    pub const TITLE: &str = "Example Vault";
   }
 
   pub mod __internal {
@@ -46,7 +46,7 @@ pub use prelude::*;
 
 #[test]
 fn names_follow_the_module_hierarchy() {
-  assert_eq!(content::app::TITLE, "Source of Truth");
+  assert_eq!(content::app::TITLE, "Example Vault");
   assert_eq!(content::app::__internal::prelude::TITLE, content::app::TITLE);
   assert_eq!(content::app::prelude::APP_TITLE, content::app::TITLE);
   assert_eq!(content::APP_TITLE, content::app::TITLE);

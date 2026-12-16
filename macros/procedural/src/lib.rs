@@ -41,7 +41,6 @@ mod __internal {
         quote,
       },
       std::{
-        env::var_os,
         fmt::Display,
         fs::{
           canonicalize,

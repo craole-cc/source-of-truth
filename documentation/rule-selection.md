@@ -1,6 +1,6 @@
 # Rule Selection
 
-Use the broker's `sot_rules_select` tool to select active rule summaries from the same pinned, pristine source snapshot
+Use the broker's `rules_select` tool to select active rule summaries from the same pinned, pristine source snapshot
 used by `bm_read exact_source`. The selector reads only `<visibility>/rules/` entries from the archived vault. It does
 not search Basic Memory's normalized mirror or the current checkout. Its result contains matching rule IDs, paths, and
 one-line summaries, plus the `snapshot_commit` used for selection. Rule bodies are delivered separately through
@@ -38,11 +38,11 @@ For each returned path, load the original Markdown source with `bm_read`:
 {
   "identifier": "public/rules/source-of-truth/prelude-macros.md",
   "exact_source": true,
-  "expected_snapshot_commit": "<snapshot_commit from sot_rules_select>"
+  "expected_snapshot_commit": "<snapshot_commit from rules_select>"
 }
 ```
 
 The exact read includes the source SHA-256. If the active snapshot changes after selection, the read fails; run
-`sot_rules_select` again and use the new commit. The owner broker uses the Rust `select-rules` executable; external
+`rules_select` again and use the new commit. The owner broker uses the Rust `select-rules` executable; external
 agents should use the broker tool so selection remains bound to the archived snapshot and its visibility boundary.
 Public session catalog preparation still uses the legacy Python helper.

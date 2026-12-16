@@ -1,3 +1,3 @@
 fn main() {
-  println!("cargo:rustc-env=SOT_STYLES_DIR={}", sot_configuration::STYLES_DIR);
+  println!("cargo:rustc-env=APP_STYLES_DIR={}", configuration::STYLES_DIR);
 }

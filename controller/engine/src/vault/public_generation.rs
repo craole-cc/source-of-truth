@@ -927,7 +927,7 @@ mod tests {
   }
 
   fn python_command(script: &str) -> TokioCommand {
-    let python = env::split_paths(&env::var_os("PATH").expect("test PATH is set"))
+    let python = env::split_paths(&configuration::external_os("PATH").expect("test PATH is set"))
       .map(|directory| directory.join("python3"))
       .find(|candidate| candidate.is_file())
       .expect("python3 is available");
@@ -938,7 +938,7 @@ mod tests {
 
   fn test_root() -> PathBuf {
     let id = NEXT_TEST_ID.fetch_add(1, Ordering::Relaxed);
-    let root = env::temp_dir().join(format!("sot-public-verifier-{}-{id}", std::process::id()));
+    let root = env::temp_dir().join(format!("public-verifier-{}-{id}", std::process::id()));
     fs::create_dir(&root).expect("create unique verifier runner test directory");
     root
   }

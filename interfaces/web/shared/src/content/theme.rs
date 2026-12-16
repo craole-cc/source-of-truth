@@ -1,4 +1,4 @@
-#[sot_macros::prelude(prefix = "theme")]
+#[macros::prelude(prefix = "theme")]
 pub mod theme {
   pub const SWITCH_TO_DARK_LABEL: &str = "Switch to dark theme";
   pub const SWITCH_TO_LIGHT_LABEL: &str = "Switch to light theme";

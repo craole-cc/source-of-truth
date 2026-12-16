@@ -18,7 +18,7 @@ use {
 };
 
 const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
-const CLIENT_NAME: &str = "source-of-truth-public";
+const CLIENT_NAME: &str = configuration::MCP_CLIENT_ID;
 const CLIENT_VERSION: &str = "0.1.0";
 const ALLOWED_TOOLS: [&str; 2] = ["bm_search", "bm_read"];
 
@@ -219,17 +219,17 @@ mod tests {
 
   fn fixture(helper_body: &str) -> (SupervisorInputs, PathBuf) {
     let base = temp_dir().join(format!(
-      "sot-public-client-{}-{}",
+      "public-client-{}-{}",
       id(),
       SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos()
     ));
     create_dir(&base).expect("create fixture directory");
-    let python = split_paths(&env::var_os("PATH").expect("PATH"))
+    let python = split_paths(&configuration::external_os("PATH").expect("PATH"))
       .map(|dir| dir.join("python3"))
       .find_map(|path| path.canonicalize().ok().filter(|path| path.is_file()))
       .expect("find Python");
     let helper = base.join("helper.py");
-    let supervisor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../build/public-session-supervisor.py");
+    let supervisor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/public-session-supervisor.py");
     let unshare = base.join("unshare.py");
     let config = base.join("config.json");
     write(&helper, helper_body).expect("write helper");

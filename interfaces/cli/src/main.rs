@@ -1,6 +1,6 @@
-use sot_engine::Report;
+use engine::Report;
 
 #[tokio::main]
 async fn main() -> Report<()> {
-  sot_cli::main().await
+  cli::main().await
 }

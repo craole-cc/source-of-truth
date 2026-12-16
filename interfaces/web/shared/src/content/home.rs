@@ -1,10 +1,10 @@
-#[sot_macros::prelude(prefix = "home")]
+#[macros::prelude(prefix = "home")]
 pub mod home {
   use crate::__internal::prelude::*;
 
   pub const TITLE: &str = app_content::TITLE;
   pub const LABEL: &str = "Home";
-  pub const BRAND: &str = "Source of Truth";
+  pub const BRAND: &str = configuration::APP_NAME;
   pub const DOCS_PAGE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../../documentation/presentation/docs.html"
@@ -15,10 +15,10 @@ pub mod home {
   ));
   pub const PRESENTATION_PDF: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../documentation/presentation/source-of-truth.pdf"
+    "/../../../documentation/presentation/presentation.pdf"
   ));
-  pub const REPOSITORY_URL: &str = "https://github.com/craole-cc/source-of-truth";
-  pub const LICENSE_URL: &str = "https://github.com/craole-cc/source-of-truth/blob/main/LICENSE";
+  pub const REPOSITORY_URL: &str = configuration::REPOSITORY_URL;
+  pub const LICENSE_URL: &str = configuration::LICENSE_URL;
   pub const LICENSE_NAME: &str = "MIT License";
 
   pub const SKIP_LINK_LABEL: &str = "Skip to content";
@@ -56,10 +56,10 @@ pub mod home {
   pub const FOOTER_DISCUSSIONS_ICON_LABEL: &str = "Discussions";
   pub const FOOTER_ISSUES_ICON_LABEL: &str = "Report an issue";
   pub const FOOTER_SOCIAL_LABEL: &str = "Social links";
-  pub const FOOTER_DISCUSSIONS_URL: &str = "https://github.com/craole-cc/source-of-truth/discussions";
-  pub const FOOTER_ISSUES_URL: &str = "https://github.com/craole-cc/source-of-truth/issues";
-  pub const FOOTER_DESKTOP_LEGAL: &str = "© 2026 Source of Truth";
-  pub const FOOTER_MOBILE_LEGAL: &str = "© 2026 Source of Truth · MIT · Rust-driven";
+  pub const FOOTER_DISCUSSIONS_URL: &str = configuration::FOOTER_DISCUSSIONS_URL;
+  pub const FOOTER_ISSUES_URL: &str = configuration::FOOTER_ISSUES_URL;
+  pub const FOOTER_DESKTOP_LEGAL: &str = configuration::FOOTER_LEGAL;
+  pub const FOOTER_MOBILE_LEGAL: &str = configuration::FOOTER_LEGAL_TAGLINE;
   pub const HERO_TAGLINE: &str = "Say it once.";
   pub const HERO_COPY: &str = "The memory layer for tools and teams.";
   pub const HERO_PRIMARY_LINK: &str = "#status";
@@ -217,10 +217,10 @@ pub mod home {
 
   pub const HOME_COPY_COMMANDS: [(&str, &str); 4] = [
     (
-      "git clone https://github.com/craole-cc/source-of-truth.git",
+      configuration::CLONE_COMMAND,
       "Copy clone command",
     ),
-    ("cd source-of-truth", "Copy directory command"),
+    (configuration::CLONE_DIR, "Copy directory command"),
     ("direnv allow", "Copy direnv command"),
     (".web", "Copy app command"),
   ];
@@ -292,7 +292,7 @@ pub mod home {
   pub const SPECIMEN_ROWS: [(&str, &str); 4] = [
     ("Type", "decision"),
     ("Written by", "manual (example metadata)"),
-    ("Kept in", "content/internal/memory/decisions/"),
+    ("Kept in", "notes/internal/memory/decisions/"),
     ("Status", "active"),
   ];
   pub const SPECIMEN_NOTE: &str = "Readable files, useful labels.";
@@ -377,7 +377,7 @@ pub mod home {
   pub const COPY_BUTTON_LABEL: &str = "Copy";
 
   pub const ROUTE: &str = "/";
-  pub const STYLESHEET: &str = include_str!(concat!(env!("SOT_STYLES_DIR"), "home.css"));
+  pub const STYLESHEET: &str = include_str!(concat!(env!("APP_STYLES_DIR"), "home.css"));
   pub const NAV_SCRIPT: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../../assets/scripts/home-nav.js"
@@ -385,5 +385,5 @@ pub mod home {
 
   pub const NOTES_LINK: &str = "Public notes";
   pub const NOTES_TITLE: &str = "Public notes";
-  pub const NOTES_BACK: &str = "Back to Source of Truth";
+  pub const NOTES_BACK: &str = configuration::NOTES_BACK_LABEL;
 }

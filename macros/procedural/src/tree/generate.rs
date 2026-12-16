@@ -21,7 +21,7 @@ struct NodeExport {
 
 pub fn expand(config: Config) -> Result<TokenStream2> {
   let root = PathBuf::from(
-    var_os("CARGO_MANIFEST_DIR").ok_or_else(|| Error::new(Span2::call_site(), "CARGO_MANIFEST_DIR is unavailable"))?,
+    std::env::var_os("CARGO_MANIFEST_DIR").ok_or_else(|| Error::new(Span2::call_site(), "CARGO_MANIFEST_DIR is unavailable"))?,
   )
   .join(&config.root);
   let call_file = Span::call_site().local_file();
@@ -82,16 +82,16 @@ pub fn expand(config: Config) -> Result<TokenStream2> {
     quote! {}
   } else {
     quote! {
-      pub mod prelude { crate::__sot_export_module!(crate, public); }
+      pub mod prelude { crate::__export_module!(crate, public); }
       pub use self::__internal::prelude::*;
       pub use self::prelude::*;
     }
   };
   Ok(quote! {
     #[doc(hidden)]
-    fn __sot_export_tree_crate_root() {}
-    const _: fn() = crate::__sot_export_tree_crate_root;
-    macro_rules! __sot_export_module {
+    fn __export_tree_crate_root() {}
+    const _: fn() = crate::__export_tree_crate_root;
+    macro_rules! __export_module {
       (crate, internal) => { #(#internal)* };
       (crate, public) => { #(#public)* };
       (manual => $(#[$attribute:meta])* pub use $($tree:tt)*) => {
@@ -99,7 +99,7 @@ pub fn expand(config: Config) -> Result<TokenStream2> {
       };
       #(#arms)*
     }
-    use __sot_export_module;
+    use __export_module;
     #root_public
   })
 }

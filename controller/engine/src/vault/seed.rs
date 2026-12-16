@@ -58,7 +58,7 @@ pub(super) fn install(root: &Path) -> Result<(usize, usize)> {
     }
     let mut random = [0; 16];
     getrandom(&mut random).map_err(|source| Error::SeedRandom { added, source })?;
-    let temp = format!(".sot-seed-{:032x}.tmp", u128::from_ne_bytes(random));
+    let temp = format!(".seed-{:032x}.tmp", u128::from_ne_bytes(random));
     let mut file = openat(
       &directory,
       temp.as_str(),
@@ -165,10 +165,19 @@ fn inspect_ids(root: &Path, directory: &Path, missing: &HashMap<String, &str>) -
     if metadata.is_dir() {
       let name = entry.file_name();
       let name = name.to_string_lossy();
+      let legacy_prefix = format!("{}-", configuration::LEGACY_BACKUP_DIR_NAME);
+      let current_prefix = format!("{}-", configuration::BACKUP_DIR_NAME);
       let numbered_backup = name
-        .strip_prefix("sot-backup-")
+        .strip_prefix(current_prefix.as_str())
+        .or_else(|| name.strip_prefix(legacy_prefix.as_str()))
         .is_some_and(|suffix| !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit()));
-      if directory == root && (name == ".git" || name == ".meta" || name == "sot-backup" || numbered_backup) {
+      if directory == root
+        && (name == ".git"
+          || name == ".meta"
+          || name == configuration::LEGACY_BACKUP_DIR_NAME
+          || name == configuration::BACKUP_DIR_NAME
+          || numbered_backup)
+      {
         continue;
       }
       if relative == Path::new("public/_templates")
@@ -225,7 +234,7 @@ mod tests {
   fn inaccessible_vault_preserves_the_filesystem_cause() {
     let mut random = [0; 16];
     getrandom(&mut random).unwrap();
-    let missing = temp_dir().join(format!("sot-seed-missing-{:032x}", u128::from_ne_bytes(random)));
+    let missing = temp_dir().join(format!("seed-missing-{:032x}", u128::from_ne_bytes(random)));
     let error = install(&missing).unwrap_err();
     assert!(matches!(&error, Error::SeedIo { added: 0, .. }));
     assert!(std::error::Error::source(&error).is_some());
@@ -235,13 +244,13 @@ mod tests {
   fn cleanup_failure_preserves_the_original_failure_and_progress() {
     let mut random = [0; 16];
     getrandom(&mut random).unwrap();
-    let root = temp_dir().join(format!("sot-seed-cleanup-test-{:032x}", u128::from_ne_bytes(random)));
+    let root = temp_dir().join(format!("seed-cleanup-test-{:032x}", u128::from_ne_bytes(random)));
     create_dir_all(&root).unwrap();
     let directory = File::open(&root).unwrap();
     let original = Error::SeedInvalidPath {
       path: "synthetic".into(),
     };
-    let error = cleanup_failure(&directory, "sot-no-such-owned-temp-file", "public/rules", 3, original);
+    let error = cleanup_failure(&directory, "no-such-owned-temp-file", "public/rules", 3, original);
     assert!(
       matches!(&error, Error::SeedCleanupAfterError { added: 3, source, .. } if (source.as_ref() as &dyn StdError).downcast_ref::<Error>().is_some_and(|cause| matches!(cause, Error::SeedInvalidPath { .. })))
     );
@@ -253,7 +262,7 @@ mod tests {
   fn seeds_idempotently_without_overwriting_existing_entries() {
     let mut random = [0; 16];
     getrandom(&mut random).unwrap();
-    let root = temp_dir().join(format!("sot-seed-test-{:032x}", u128::from_ne_bytes(random)));
+    let root = temp_dir().join(format!("seed-test-{:032x}", u128::from_ne_bytes(random)));
     create_dir_all(root.join("public/skills")).unwrap();
     std::fs::write(root.join("public/skills/commit-messages.md"), "my content").unwrap();
     let (added, existing) = install(&root).unwrap();
@@ -271,7 +280,7 @@ mod tests {
   fn refuses_duplicate_ids_before_adding_files() {
     let mut random = [0; 16];
     getrandom(&mut random).unwrap();
-    let root = temp_dir().join(format!("sot-seed-conflict-{:032x}", u128::from_ne_bytes(random)));
+    let root = temp_dir().join(format!("seed-conflict-{:032x}", u128::from_ne_bytes(random)));
     create_dir_all(root.join("private/memory")).unwrap();
     std::fs::write(
       root.join("private/memory/existing.md"),
@@ -315,7 +324,7 @@ mod tests {
   fn refuses_a_symlinked_starter_directory() {
     let mut random = [0; 16];
     getrandom(&mut random).unwrap();
-    let root = temp_dir().join(format!("sot-seed-test-{:032x}", u128::from_ne_bytes(random)));
+    let root = temp_dir().join(format!("seed-test-{:032x}", u128::from_ne_bytes(random)));
     let outside = root.join("outside");
     create_dir_all(root.join("vault/public")).unwrap();
     create_dir_all(&outside).unwrap();

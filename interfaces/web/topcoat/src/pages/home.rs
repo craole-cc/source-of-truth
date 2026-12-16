@@ -112,7 +112,7 @@ async fn render(notes_available: bool, private_session: bool) -> Response {
               <meta charset="utf-8">
               <meta name="viewport" content="width=device-width, initial-scale=1">
               <meta name="description" content=(home_content::HERO_COPY)>
-              <title>(format!("SOT - {TITLE}"))</title>
+              <title>(format!("{} - {TITLE}", configuration::ENV_PREFIX))</title>
               <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg">
               <link rel="stylesheet" href=(ROUTE_HOME_STYLESHEET)>
               <script src=(crate::pages::shared::ROUTE_THEME_SCRIPT)></script>
@@ -150,6 +150,7 @@ async fn render(notes_available: bool, private_session: bool) -> Response {
   }
 }
 
+#[allow(clippy::too_many_lines)] // layout declaration; length tracks the design, not logic
 fn home_hero(cx: &Cx) -> Child<'_> {
   Child::new(view! {
       <section class="hero">
@@ -626,7 +627,7 @@ fn home_closing_section(cx: &Cx) -> Child<'_> {
                   <a
                       class="btn btn-secondary"
                       href="/presentation.pdf"
-                      download="source-of-truth.pdf"
+                      download="presentation.pdf"
                   >
                       (home_content::CLOSING_ACTIONS[1].1)
                   </a>

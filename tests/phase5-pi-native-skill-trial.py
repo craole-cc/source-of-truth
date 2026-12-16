@@ -21,7 +21,7 @@ TRIALS = importlib.util.module_from_spec(SPEC)
 assert SPEC is not None and SPEC.loader is not None
 SPEC.loader.exec_module(TRIALS)
 
-MODEL = os.environ.get("SOT_PHASE5_MODEL", "qwen3:4b-instruct")
+MODEL = os.environ.get("APP_PHASE5_MODEL", "qwen3:4b-instruct")
 SKILL_NAME = "synthetic-bundle"
 SKILL_PATH = f"/home/agent/agent/skills/{SKILL_NAME}/SKILL.md"
 SIDECAR_PATH = f"/home/agent/agent/skills/{SKILL_NAME}/references/guide.md"

@@ -83,11 +83,11 @@ impl McpSession {
     if isolate_environment {
       command.env_clear().env(
         "PATH",
-        env::var_os("PATH").ok_or_else(|| Error::RuleSelectionInvalid {
+        configuration::external_os("PATH").ok_or_else(|| Error::RuleSelectionInvalid {
           message: "PATH is required to start the skill broker".into(),
         })?,
       );
-      command.env("SOT_MCP_CONNECT_TIMEOUT", "5");
+      command.env(configuration::env_key("MCP_CONNECT_TIMEOUT"), "5");
     }
     Self::connect_command(command, deadline)
   }
@@ -115,7 +115,7 @@ impl McpSession {
       }),
     };
     let initialized = session.exchange_with_deadline(
-      &json!({"jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"source-of-truth","version":"0.1.0"}}}),
+      &json!({"jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":configuration::APP_SLUG,"version":"0.1.0"}}}),
       MCP_TIMEOUT,
       deadline,
     )?;
@@ -573,7 +573,7 @@ mod tests {
   #[test]
   fn public_supervisor_stops_when_its_rust_spawning_thread_exits() {
     let base = temp_dir().join(format!(
-      "sot-supervisor-thread-{}-{}",
+      "supervisor-thread-{}-{}",
       id(),
       SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -581,7 +581,7 @@ mod tests {
         .as_nanos()
     ));
     create_dir(&base).expect("exclusively create supervisor fixture");
-    let python = split_paths(&env::var_os("PATH").expect("PATH is set"))
+    let python = split_paths(&configuration::external_os("PATH").expect("PATH is set"))
       .map(|directory| directory.join("python3"))
       .find_map(|path| path.canonicalize().ok().filter(|resolved| resolved.is_file()))
       .expect("find Python in the declared environment");
@@ -605,7 +605,7 @@ mod tests {
     for executable in [&unshare, &helper] {
       set_permissions(executable, Permissions::from_mode(0o700)).expect("make fixture executable");
     }
-    let supervisor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../build/public-session-supervisor.py");
+    let supervisor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/public-session-supervisor.py");
     let (child_sender, child_receiver) = sync_channel(1);
     let (release_sender, release_receiver) = sync_channel::<()>(1);
     let spawning_thread = thread::spawn(move || {
@@ -675,7 +675,7 @@ mod tests {
   #[test]
   fn mcp_request_write_deadline_handles_a_stalled_stdin_reader() {
     let base = temp_dir().join(format!(
-      "sot-mcp-stalled-reader-{}-{}",
+      "mcp-stalled-reader-{}-{}",
       id(),
       SystemTime::now()
         .duration_since(UNIX_EPOCH)
