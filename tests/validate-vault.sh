@@ -1,12 +1,12 @@
 #!/bin/sh
 #DOC Verify template directories are skipped only inside the public vault and placement rule.
 set -eu
-unset SOT_VAULT_ROOT SOT_CONFIG
+unset APP_VAULT_ROOT APP_CONFIG
 
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT HUP INT TERM
-SOT_CONFIG_HOME="${root}/config"
-export SOT_CONFIG_HOME
+APP_CONFIG_HOME="${root}/config"
+export APP_CONFIG_HOME
 
 # Helper to create a valid entry
 write_entry() {
@@ -323,18 +323,18 @@ rg -F 'placement: entry must be under internal/memory/' "${case7}/result"
 case8="${root}/case8"
 mkdir -p "${case8}/notes/public" "${case8}/external.vault/public/memory"
 printf 'invalid external entry\n' >"${case8}/external.vault/public/memory/invalid.md"
-if PRJ_ROOT="${case8}" SOT_VAULT_ROOT="${case8}/external.vault" "$(dirname "$0")/../build/validate-vault.sh" >"${case8}/result"; then
+if PRJ_ROOT="${case8}" APP_VAULT_ROOT="${case8}/external.vault" "$(dirname "$0")/../build/validate-vault.sh" >"${case8}/result"; then
   printf '%s\n' 'Expected a violation in the selected external vault' >&2
   exit 1
 fi
 rg -F 'external.vault/public/memory/invalid.md' "${case8}/result"
 write_entry "${case8}/external.vault/public/memory/invalid.md" "public" "fact"
-PRJ_ROOT="${case8}" SOT_VAULT_ROOT="${case8}/external.vault" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
+PRJ_ROOT="${case8}" APP_VAULT_ROOT="${case8}/external.vault" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
 printf '%s\n' 'selected external vault: passed'
 
 printf "default = 'external'\n[vaults.external]\npath = '%s'\n" "${case8}/external.vault" >"${root}/config.toml"
 printf 'invalid external entry\n' >"${case8}/external.vault/public/memory/invalid.md"
-if PRJ_ROOT="${case8}" SOT_CONFIG="${root}/config.toml" "$(dirname "$0")/../build/validate-vault.sh" >"${case8}/config-result"; then
+if PRJ_ROOT="${case8}" APP_CONFIG="${root}/config.toml" "$(dirname "$0")/../build/validate-vault.sh" >"${case8}/config-result"; then
   printf '%s\n' 'Expected a violation in the configured external vault' >&2
   exit 1
 fi
@@ -349,8 +349,8 @@ if PRJ_ROOT="${case8}" "$(dirname "$0")/../build/validate-vault.sh" --config "${
   exit 1
 fi
 rg -F 'could not read the vault config' "${case8}/missing-result"
-if PRJ_ROOT="${case8}" SOT_VAULT_ROOT="${case8}/external.vault" SOT_CONFIG="${root}/missing.toml" "$(dirname "$0")/../build/validate-vault.sh" >"${case8}/env-missing-result" 2>&1; then
-  printf '%s\n' 'Expected a missing config to fail even with SOT_VAULT_ROOT' >&2
+if PRJ_ROOT="${case8}" APP_VAULT_ROOT="${case8}/external.vault" APP_CONFIG="${root}/missing.toml" "$(dirname "$0")/../build/validate-vault.sh" >"${case8}/env-missing-result" 2>&1; then
+  printf '%s\n' 'Expected a missing config to fail even with APP_VAULT_ROOT' >&2
   exit 1
 fi
 rg -F 'could not read the vault config' "${case8}/env-missing-result"

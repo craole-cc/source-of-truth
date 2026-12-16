@@ -206,14 +206,14 @@ git reset --hard -q HEAD
 printf 'invalid\n' >notes/public/memory/invalid.md
 mkdir -p "${repo}/external/public"
 before=$(git rev-parse HEAD)
-# SOT_VAULT_ROOT selects the external vault nested in this Git repository;
+# APP_VAULT_ROOT selects the external vault nested in this Git repository;
 # the invalid note in the default notes/ is outside the selected vault.
-PRJ_ROOT="${repo}" SOT_VAULT_ROOT="${repo}/external" build/vault-commit.sh >"${repo}/external-output"
+PRJ_ROOT="${repo}" APP_VAULT_ROOT="${repo}/external" build/vault-commit.sh >"${repo}/external-output"
 rg -F 'vault-commit: no changed public Markdown notes' "${repo}/external-output"
 assert_head_is "${before}"
 mkdir -p "${repo}/external/public/memory"
 printf 'invalid\n' >"${repo}/external/public/memory/invalid.md"
-if PRJ_ROOT="${repo}" SOT_VAULT_ROOT="${repo}/external" build/vault-commit.sh >"${repo}/invalid-output"; then
+if PRJ_ROOT="${repo}" APP_VAULT_ROOT="${repo}/external" build/vault-commit.sh >"${repo}/invalid-output"; then
   printf '%s\n' 'Expected invalid note in selected vault to block commit' >&2
   exit 1
 fi
@@ -234,19 +234,19 @@ rm notes/public/memory/invalid.md
 config_file="${repo}/selected-vault.toml"
 printf "default = 'external'\n[vaults.external]\npath = '%s'\n" "${repo}/external" >"${config_file}"
 printf 'invalid\n' >"${repo}/external/public/memory/config-selected-invalid.md"
-if env -u SOT_VAULT_ROOT PRJ_ROOT="${repo}" SOT_CONFIG="${config_file}" \
+if env -u APP_VAULT_ROOT PRJ_ROOT="${repo}" APP_CONFIG="${config_file}" \
   "${source_dir}/build/vault-commit.sh" --dry-run >"${repo}/config-output" 2>&1; then
   printf '%s\n' 'Expected config-selected invalid note to block commit' >&2
   exit 1
 fi
 rg -F 'external/public/memory/config-selected-invalid.md: frontmatter:' "${repo}/config-output"
-if env -u SOT_VAULT_ROOT -u SOT_CONFIG PRJ_ROOT="${repo}" \
+if env -u APP_VAULT_ROOT -u APP_CONFIG PRJ_ROOT="${repo}" \
   "${source_dir}/build/vault-commit.sh" --dry-run --config "${config_file}" >"${repo}/explicit-config-output" 2>&1; then
   printf '%s\n' 'Expected explicit-config invalid note to block commit' >&2
   exit 1
 fi
 rg -F 'external/public/memory/config-selected-invalid.md: frontmatter:' "${repo}/explicit-config-output"
-if env -u SOT_VAULT_ROOT -u SOT_CONFIG PRJ_ROOT="${repo}" \
+if env -u APP_VAULT_ROOT -u APP_CONFIG PRJ_ROOT="${repo}" \
   "${source_dir}/build/vault-commit.sh" --config "${repo}/missing.toml" >"${repo}/missing-config-output" 2>&1; then
   printf '%s\n' 'Expected missing explicit config to fail' >&2
   exit 1
@@ -257,7 +257,7 @@ printf '\nConfig selected change.\n' >>"${repo}/external/public/memory/external.
 printf 'still staged\n' >>unrelated.txt
 git add unrelated.txt
 before=$(git rev-parse HEAD)
-env -u SOT_VAULT_ROOT PRJ_ROOT="${repo}" SOT_CONFIG="${config_file}" \
+env -u APP_VAULT_ROOT PRJ_ROOT="${repo}" APP_CONFIG="${config_file}" \
   "${source_dir}/build/vault-commit.sh" >"${repo}/config-commit-output"
 git cat-file -e 'HEAD:external/public/memory/external.md'
 git show 'HEAD:external/public/memory/external.md' | rg -F 'Config selected change.'
@@ -295,7 +295,7 @@ NOTE
 git add .
 git commit -qm 'Initial root vault'
 printf '\nRoot change.\n' >>public/memory/root.md
-PRJ_ROOT="${repo2}" SOT_VAULT_ROOT="${repo2}" build/vault-commit.sh >"${repo2}/output"
+PRJ_ROOT="${repo2}" APP_VAULT_ROOT="${repo2}" build/vault-commit.sh >"${repo2}/output"
 git show 'HEAD:public/memory/root.md' | rg -F "modified: ${today}"
 git show 'HEAD:public/memory/root.md' | rg -F 'Root change.'
 printf '%s\n' 'vault commit helper: passed'

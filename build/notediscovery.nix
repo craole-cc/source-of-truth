@@ -120,7 +120,7 @@
       cp -R ${vendor} "$out/${sitePackages}/frontend/vendor"
       install -m 0444 config.yaml VERSION "$out/${sitePackages}/"
       chmod u+w "$out/${sitePackages}/VERSION"
-      printf '%s\n' '${versions.notediscovery}+sot1' >"$out/${sitePackages}/VERSION"
+      printf '%s\n' '${versions.notediscovery}+app1' >"$out/${sitePackages}/VERSION"
     '';
 
     pythonImportsCheck = ["backend"];
@@ -157,7 +157,7 @@
 
       const source = readFileSync(process.argv[2], "utf8");
       const version = readFileSync(process.argv[3], "utf8").trim();
-      assert.equal(version, "${versions.notediscovery}+sot1", "SOT patch must invalidate browser and service-worker caches");
+      assert.equal(version, "${versions.notediscovery}+app1", "app patch must invalidate browser and service-worker caches");
 
       const methodStart = source.indexOf("async createNoteFromTemplate() {");
       const methodEnd = source.indexOf("// Clear all tag filters", methodStart);

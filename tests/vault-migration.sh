@@ -1,7 +1,7 @@
 #!/bin/sh
 #DOC Verify the documented external-vault migration contract
 set -eu
-unset SOT_VAULT_ROOT SOT_CONFIG
+unset APP_VAULT_ROOT APP_CONFIG
 
 root=$(mktemp -d)
 trap 'rm -rf "${root}"' EXIT HUP INT TERM

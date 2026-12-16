@@ -50,7 +50,7 @@ def runtime_closure(executable: Path) -> list[Path]:
 
 def sandbox_args(bwrap: str, closure: list[Path], state: Path, public_fd: int) -> list[str]:
     args = [bwrap, "--unshare-all", "--die-with-parent", "--new-session", "--clearenv"]
-    args.extend(("--setenv", "SOT_SYNTHETIC_EXPECTED", "visible"))
+    args.extend(("--setenv", "APP_SYNTHETIC_EXPECTED", "visible"))
     args.extend(("--dir", "/nix", "--dir", "/nix/store"))
     for path in closure:
         args.extend(("--ro-bind", str(path), str(path)))
@@ -119,11 +119,11 @@ def check_runtime(bwrap: str, closure: list[Path], root: Path) -> int:
         script = "\n".join(
             (
                 "import errno, os, pathlib, socket, sys",
-                "allowed = {'SOT_SYNTHETIC_EXPECTED', 'PWD', 'PYTHONNOUSERSITE', 'LC_CTYPE'}",
+                "allowed = {'APP_SYNTHETIC_EXPECTED', 'PWD', 'PYTHONNOUSERSITE', 'LC_CTYPE'}",
                 "assert set(os.environ) <= allowed, list(os.environ)",
-                "assert 'SOT_HOST_ENV_CANARY' not in os.environ",
+                "assert 'APP_HOST_ENV_CANARY' not in os.environ",
                 "assert os.environ['PWD'] == '/state'",
-                "assert os.environ['SOT_SYNTHETIC_EXPECTED'] == 'visible'",
+                "assert os.environ['APP_SYNTHETIC_EXPECTED'] == 'visible'",
                 "assert pathlib.Path('/public/public-canary.txt').read_text() == 'synthetic-public-canary\\n'",
                 "try:",
                 "    pathlib.Path('/public/write-check').write_text('must fail')",
@@ -165,7 +165,7 @@ def check_runtime(bwrap: str, closure: list[Path], root: Path) -> int:
             str(port),
         ]
         child_env = dict(os.environ)
-        child_env["SOT_HOST_ENV_CANARY"] = "must-not-pass"
+        child_env["APP_HOST_ENV_CANARY"] = "must-not-pass"
         result = run(argv, pass_fds=(public_fd,), env=child_env)
         if result.returncode:
             raise RuntimeError(f"synthetic serving runtime failed ({result.returncode}): {result.stderr.strip()}")

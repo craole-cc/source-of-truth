@@ -74,8 +74,8 @@ git_vault() {
 usage() {
   printf 'Usage: %s [--public-only [--public-manifest]] [--config FILE | --vault-root PATH] EXISTING_PARENT BASIC_MEMORY_COMMAND [MODEL_CACHE_SEED_DIR]\n' "$0" >&2
   printf '  EXISTING_PARENT must be separate from the working vault and repository metadata.\n' >&2
-  printf '  Vault selection follows the app: SOT_VAULT_ROOT, then the selected config (SOT_CONFIG,\n' >&2
-  printf '  SOT_CONFIG_HOME, or the platform config), then <repo>/notes. --config and --vault-root\n' >&2
+  printf '  Vault selection follows the app: APP_VAULT_ROOT, then the selected config (APP_CONFIG,\n' >&2
+  printf '  APP_CONFIG_HOME, or the platform config), then <repo>/notes. --config and --vault-root\n' >&2
   printf '  select explicitly. The vault must be inside a git repository; a vault nested in a larger\n' >&2
   printf '  repository is archived through its repository-relative path.\n' >&2
   printf '  BASIC_MEMORY_COMMAND is an installed executable path or command name.\n' >&2
@@ -121,10 +121,10 @@ elif [ -x "${script_dir}/toolchain.sh" ] && [ -f "${repo}/configuration/Cargo.to
     vault_root_arg=$(PRJ_ROOT="${repo}" "${script_dir}/toolchain.sh" vault-root "${repo}") || exit 1
   fi
 elif [ -n "${config_file}" ]; then
-  printf '%s\n' 'Error: --config requires build/toolchain.sh from a source-of-truth checkout.' >&2
+  printf '%s\n' 'Error: --config requires build/toolchain.sh from the project checkout.' >&2
   exit 2
-elif [ -n "${SOT_VAULT_ROOT:-}" ]; then
-  vault_root_arg=${SOT_VAULT_ROOT}
+elif [ -n "${APP_VAULT_ROOT:-}" ]; then
+  vault_root_arg=${APP_VAULT_ROOT}
 else
   vault_root_arg=${repo}/notes
 fi
@@ -365,7 +365,7 @@ PY
 fi
 
 umask 077
-run_root=$(mktemp -d "${parent}/source-of-truth-memory.XXXXXXXX")
+run_root=$(mktemp -d "${parent}/app-memory.XXXXXXXX")
 mirror=${run_root}/mirror
 source_library=${run_root}/source/library
 prep_home=${run_root}/prep-home

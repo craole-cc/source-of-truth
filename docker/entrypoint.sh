@@ -17,30 +17,34 @@ cleanup() {
 }
 
 set_defaults() {
-  : "${SOT_VAULT_ROOT:=/notes}"
-  : "${SOT_VAULT_STATE_DIR:=/state/vault-index}"
+  : "${APP_VAULT_ROOT:=/notes}"
+  : "${APP_VAULT_STATE_DIR:=/state/vault-index}"
   : "${PRJ_CACHE:=/state/cache}"
-  : "${NOTEDISCOVERY_PYTHON:=/opt/sot/venv/bin/python}"
+  : "${NOTEDISCOVERY_PYTHON:=/opt/app/venv/bin/python}"
   vault_is_empty=false
 }
 
 migrate_legacy_vault_layout() {
-  [ "${SOT_VAULT_ROOT}" = /notes ] || return 0
-  if [ -L "${SOT_VAULT_ROOT}" ]; then
-    printf 'Docker: cannot migrate legacy vault: default root %s is a symlink.\n' "${SOT_VAULT_ROOT}" >&2
+  [ "${APP_VAULT_ROOT}" = /notes ] || return 0
+  if [ -L "${APP_VAULT_ROOT}" ]; then
+    printf 'Docker: cannot migrate legacy vault: default root %s is a symlink.\n' "${APP_VAULT_ROOT}" >&2
     return 1
   fi
 
-  legacy_vault=${SOT_VAULT_ROOT}/library
-  marker=${SOT_VAULT_ROOT}/.git/sot-docker-content-migration
-  if [ -L "${SOT_VAULT_ROOT}/.git" ]; then
+  legacy_vault=${APP_VAULT_ROOT}/library
+  marker=${APP_VAULT_ROOT}/.git/app-docker-content-migration
+  # Recognize the pre-rebrand migration marker on existing repositories.
+  if [ ! -e "${marker}" ] && [ ! -L "${marker}" ] && [ -e "${APP_VAULT_ROOT}/.git/sot-docker-content-migration" ]; then
+    marker=${APP_VAULT_ROOT}/.git/sot-docker-content-migration
+  fi
+  if [ -L "${APP_VAULT_ROOT}/.git" ]; then
     if [ -e "${legacy_vault}" ] || [ -L "${legacy_vault}" ]; then
-      printf 'Docker: cannot migrate legacy vault: %s/.git is a symlink.\n' "${SOT_VAULT_ROOT}" >&2
+      printf 'Docker: cannot migrate legacy vault: %s/.git is a symlink.\n' "${APP_VAULT_ROOT}" >&2
       return 1
     fi
     return 0
   fi
-  [ -d "${SOT_VAULT_ROOT}/.git" ] || return 0
+  [ -d "${APP_VAULT_ROOT}/.git" ] || return 0
 
   if [ -e "${marker}" ] || [ -L "${marker}" ]; then
     [ ! -L "${marker}" ] && [ -f "${marker}" ] || {
@@ -48,18 +52,21 @@ migrate_legacy_vault_layout() {
       return 1
     }
     IFS= read -r marker_id < "${marker}" || true
-    [ "${marker_id}" = source-of-truth-docker-content-migration-v1 ] || {
+    case ${marker_id} in
+    app-docker-content-migration-v1 | source-of-truth-docker-content-migration-v1) ;;
+    *)
       printf 'Docker: cannot resume legacy vault migration: marker is invalid.\n' >&2
       return 1
-    }
-    if ! git -C "${SOT_VAULT_ROOT}" rev-parse --verify HEAD >/dev/null 2>&1; then
+      ;;
+    esac
+    if ! git -C "${APP_VAULT_ROOT}" rev-parse --verify HEAD >/dev/null 2>&1; then
       printf 'Docker: cannot resume legacy vault migration without an existing Git commit.\n' >&2
       return 1
     fi
   else
     # A root-level public directory identifies the current layout, even when a
     # user also has an unrelated library directory.
-    if [ -e "${SOT_VAULT_ROOT}/public" ] || [ -L "${SOT_VAULT_ROOT}/public" ]; then
+    if [ -e "${APP_VAULT_ROOT}/public" ] || [ -L "${APP_VAULT_ROOT}/public" ]; then
       return 0
     fi
     if [ -L "${legacy_vault}" ]; then
@@ -69,7 +76,7 @@ migrate_legacy_vault_layout() {
     [ -d "${legacy_vault}" ] || return 0
     [ -d "${legacy_vault}/public" ] || return 0
 
-    for entry in "${SOT_VAULT_ROOT}"/* "${SOT_VAULT_ROOT}"/.[!.]* "${SOT_VAULT_ROOT}"/..?*; do
+    for entry in "${APP_VAULT_ROOT}"/* "${APP_VAULT_ROOT}"/.[!.]* "${APP_VAULT_ROOT}"/..?*; do
       [ -e "${entry}" ] || [ -L "${entry}" ] || continue
       name=${entry##*/}
       case "${name}" in
@@ -85,11 +92,11 @@ migrate_legacy_vault_layout() {
       printf 'Docker: cannot migrate legacy vault containing symlinks.\n' >&2
       return 1
     fi
-    if ! git -C "${SOT_VAULT_ROOT}" rev-parse --verify HEAD >/dev/null 2>&1; then
+    if ! git -C "${APP_VAULT_ROOT}" rev-parse --verify HEAD >/dev/null 2>&1; then
       printf 'Docker: cannot migrate legacy vault without an existing Git commit.\n' >&2
       return 1
     fi
-    if [ -n "$(git -C "${SOT_VAULT_ROOT}" status --porcelain --untracked-files=all --ignored)" ]; then
+    if [ -n "$(git -C "${APP_VAULT_ROOT}" status --porcelain --untracked-files=all --ignored)" ]; then
       printf 'Docker: cannot migrate legacy vault with uncommitted changes; commit or back up the volume first.\n' >&2
       return 1
     fi
@@ -109,7 +116,7 @@ migrate_legacy_vault_layout() {
           return 1
           ;;
       esac
-      destination=${SOT_VAULT_ROOT}/${name}
+      destination=${APP_VAULT_ROOT}/${name}
       if [ -e "${destination}" ] || [ -L "${destination}" ]; then
         printf 'Docker: cannot migrate legacy vault: destination already exists: %s\n' "${destination}" >&2
         return 1
@@ -117,7 +124,7 @@ migrate_legacy_vault_layout() {
     done
     marker_tmp=${marker}.tmp
     (umask 077; : > "${marker_tmp}")
-    printf '%s\n' source-of-truth-docker-content-migration-v1 > "${marker_tmp}"
+    printf '%s\n' app-docker-content-migration-v1 > "${marker_tmp}"
     for entry in "${legacy_vault}"/* "${legacy_vault}"/.[!.]* "${legacy_vault}"/..?*; do
       [ -e "${entry}" ] || [ -L "${entry}" ] || continue
       printf '%s\n' "${entry##*/}" >> "${marker_tmp}"
@@ -125,7 +132,7 @@ migrate_legacy_vault_layout() {
     mv "${marker_tmp}" "${marker}"
   fi
 
-  if find "${SOT_VAULT_ROOT}" -mindepth 1 -maxdepth 1 ! -name .git ! -name library -type l -print -quit | grep -q .; then
+  if find "${APP_VAULT_ROOT}" -mindepth 1 -maxdepth 1 ! -name .git ! -name library -type l -print -quit | grep -q .; then
     printf 'Docker: cannot resume legacy vault migration with a symlink at the root.\n' >&2
     return 1
   fi
@@ -133,7 +140,7 @@ migrate_legacy_vault_layout() {
     printf 'Docker: cannot resume legacy vault migration: %s is a symlink.\n' "${legacy_vault}" >&2
     return 1
   fi
-  for entry in "${SOT_VAULT_ROOT}"/* "${SOT_VAULT_ROOT}"/.[!.]* "${SOT_VAULT_ROOT}"/..?*; do
+  for entry in "${APP_VAULT_ROOT}"/* "${APP_VAULT_ROOT}"/.[!.]* "${APP_VAULT_ROOT}"/..?*; do
     [ -e "${entry}" ] || [ -L "${entry}" ] || continue
     name=${entry##*/}
     case "${name}" in
@@ -156,7 +163,7 @@ migrate_legacy_vault_layout() {
         ;;
     esac
     source=${legacy_vault}/${name}
-    destination=${SOT_VAULT_ROOT}/${name}
+    destination=${APP_VAULT_ROOT}/${name}
     source_exists=false
     destination_exists=false
     if [ -e "${source}" ] || [ -L "${source}" ]; then
@@ -188,51 +195,51 @@ migrate_legacy_vault_layout() {
     rmdir "${legacy_vault}"
   fi
 
-  git -C "${SOT_VAULT_ROOT}" add -A
-  head_tree=$(git -C "${SOT_VAULT_ROOT}" rev-parse 'HEAD^{tree}')
-  index_tree=$(git -C "${SOT_VAULT_ROOT}" write-tree)
+  git -C "${APP_VAULT_ROOT}" add -A
+  head_tree=$(git -C "${APP_VAULT_ROOT}" rev-parse 'HEAD^{tree}')
+  index_tree=$(git -C "${APP_VAULT_ROOT}" write-tree)
   if [ "${head_tree}" != "${index_tree}" ]; then
-    git -C "${SOT_VAULT_ROOT}" -c user.name="${SOT_GIT_USER_NAME:-Docker Source of Truth}" \
-      -c user.email="${SOT_GIT_USER_EMAIL:-docker@source-of-truth.local}" \
+    git -C "${APP_VAULT_ROOT}" -c user.name="${APP_GIT_USER_NAME:-Docker}" \
+      -c user.email="${APP_GIT_USER_EMAIL:-docker@app.local}" \
       commit -m "Migrate Docker vault root to notes"
   fi
   rm "${marker}"
 }
 establish_environment() {
-  mkdir -p "${SOT_VAULT_ROOT}" /state "${PRJ_CACHE}"
+  mkdir -p "${APP_VAULT_ROOT}" /state "${PRJ_CACHE}"
   migrate_legacy_vault_layout
 
   vault_is_empty=false
-  if [ -d "${SOT_VAULT_ROOT}" ]; then
-    [ -n "$(ls -A "${SOT_VAULT_ROOT}" 2>/dev/null || true)" ] || vault_is_empty=true
+  if [ -d "${APP_VAULT_ROOT}" ]; then
+    [ -n "$(ls -A "${APP_VAULT_ROOT}" 2>/dev/null || true)" ] || vault_is_empty=true
   else
     vault_is_empty=true
   fi
 
   git_initialized=false
-  if [ -d "${SOT_VAULT_ROOT}/.git" ] && git -C "${SOT_VAULT_ROOT}" rev-parse --verify HEAD >/dev/null 2>&1; then
+  if [ -d "${APP_VAULT_ROOT}/.git" ] && git -C "${APP_VAULT_ROOT}" rev-parse --verify HEAD >/dev/null 2>&1; then
     git_initialized=true
   fi
 
   if [ "${vault_is_empty}" = true ] && [ "${git_initialized}" = false ]; then
-    mkdir -p "${SOT_VAULT_ROOT}"
-    cp -a /seed/notes/. "${SOT_VAULT_ROOT}/"
+    mkdir -p "${APP_VAULT_ROOT}"
+    cp -a /seed/notes/. "${APP_VAULT_ROOT}/"
   fi
 
   if [ "${git_initialized}" = false ]; then
-    git -C "${SOT_VAULT_ROOT}" init
-    git_user_name="${SOT_GIT_USER_NAME:-Docker Source of Truth}"
-    git_user_email="${SOT_GIT_USER_EMAIL:-docker@source-of-truth.local}"
-    git -C "${SOT_VAULT_ROOT}" config user.name "${git_user_name}"
-    git -C "${SOT_VAULT_ROOT}" config user.email "${git_user_email}"
+    git -C "${APP_VAULT_ROOT}" init
+    git_user_name="${APP_GIT_USER_NAME:-Docker}"
+    git_user_email="${APP_GIT_USER_EMAIL:-docker@app.local}"
+    git -C "${APP_VAULT_ROOT}" config user.name "${git_user_name}"
+    git -C "${APP_VAULT_ROOT}" config user.email "${git_user_email}"
   fi
-  if [ -z "$(git -C "${SOT_VAULT_ROOT}" rev-parse HEAD 2>/dev/null || true)" ]; then
-    git -C "${SOT_VAULT_ROOT}" add .
+  if [ -z "$(git -C "${APP_VAULT_ROOT}" rev-parse HEAD 2>/dev/null || true)" ]; then
+    git -C "${APP_VAULT_ROOT}" add .
   fi
-  if [ -z "$(git -C "${SOT_VAULT_ROOT}" rev-parse HEAD 2>/dev/null || true)" ]; then
-    git_user_name="${SOT_GIT_USER_NAME:-Docker Source of Truth}"
-    git_user_email="${SOT_GIT_USER_EMAIL:-docker@source-of-truth.local}"
-    git -C "${SOT_VAULT_ROOT}" -c user.name="${git_user_name}" -c user.email="${git_user_email}" \
+  if [ -z "$(git -C "${APP_VAULT_ROOT}" rev-parse HEAD 2>/dev/null || true)" ]; then
+    git_user_name="${APP_GIT_USER_NAME:-Docker}"
+    git_user_email="${APP_GIT_USER_EMAIL:-docker@app.local}"
+    git -C "${APP_VAULT_ROOT}" -c user.name="${git_user_name}" -c user.email="${git_user_email}" \
       commit -m "Initialize Docker sample vault"
   fi
 
@@ -244,7 +251,7 @@ print(Path(backend.__file__).resolve().parent.parent)
 PY
   )
   export NOTEDISCOVERY_SRC NOTEDISCOVERY_PYTHON
-  export SOT_VAULT_ROOT SOT_VAULT_STATE_DIR PRJ_CACHE
+  export APP_VAULT_ROOT APP_VAULT_STATE_DIR PRJ_CACHE
 }
 
 execute_process() {
@@ -257,7 +264,7 @@ execute_process() {
   else
     printf 'Docker: Bubblewrap unavailable; Vault Search cannot prepare an isolated index.\n' >&2
   fi
-  exec /usr/local/bin/source-of-truth --open --headless
+  exec /usr/local/bin/app --open --headless
 }
 
 main "$@"

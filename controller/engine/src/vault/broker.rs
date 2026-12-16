@@ -3642,7 +3642,7 @@ mod tests {
 
   #[test]
   fn generated_stdio_client_bounds_lines_and_decodes_non_utf8_socket_paths() {
-    let base = temp_dir().join(format!("sot broker client bounds {}", id()));
+    let base = temp_dir().join(format!("broker client bounds {}", id()));
     create_dir_all(&base).expect("create broker client fixture");
     let client = base.join("mcp-client");
     let socket = base.join(std::ffi::OsString::from_vec(b"socket-\xff".to_vec()));
@@ -3676,7 +3676,7 @@ mod tests {
 
   #[test]
   fn public_broker_path_separation_resolves_symlink_aliases_and_ancestors() {
-    let base = temp_dir().join(format!("sot public broker path separation {}", id()));
+    let base = temp_dir().join(format!("public broker path separation {}", id()));
     let input = base.join("runtime-input");
     create_dir_all(&input).expect("create runtime input");
     let alias = base.join("runtime-alias");

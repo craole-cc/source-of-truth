@@ -169,7 +169,7 @@ def prepare(base: Path, output: Path, *, include_refresh: bool) -> None:
     commit = PROBE.create_public_snapshot(
         git, repository, source_staging, mirror, public_marker, private_marker, include_skill=True
     )
-    if os.environ.get("SOT_PHASE5_ARCHIVE_STAGER") == "1":
+    if os.environ.get("APP_PHASE5_ARCHIVE_STAGER") == "1":
         status, stdout, stderr = PROBE.run_bounded(
             [str(Path(sys.executable).resolve(strict=True)), str(ROOT / "build/prepare-public-generation.py"),
              "--repository", str(repository), "--commit", commit, "--vault", "library",

@@ -55,11 +55,11 @@ def build_cli_binary(env: dict[str, str]) -> Path:
 def main() -> int:
     env = os.environ.copy()
     for name in (
-        "SOT_VAULT_ROOT",
-        "SOT_CONFIG",
-        "SOT_CONFIG_HOME",
-        "SOT_AGENT_MIRROR_SCRIPT",
-        "SOT_BASIC_MEMORY",
+        "APP_VAULT_ROOT",
+        "APP_CONFIG",
+        "APP_CONFIG_HOME",
+        "APP_AGENT_MIRROR_SCRIPT",
+        "APP_BASIC_MEMORY",
         "PRJ_MODEL_CACHE_SEED",
     ):
         env.pop(name, None)
@@ -74,8 +74,8 @@ def main() -> int:
             "develop",
             "-c",
             "env",
-            f"SOT_VAULT_STATE_DIR={state_dir}",
-            f"SOT_PHASE5_CLI={cli}",
+            f"APP_VAULT_STATE_DIR={state_dir}",
+            f"APP_PHASE5_CLI={cli}",
             "cargo",
             "test",
             "--locked",

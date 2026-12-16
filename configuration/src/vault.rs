@@ -195,7 +195,7 @@ pub mod vault {
     if let Some(path) = env_home.filter(|path| !path.as_os_str().is_empty()) {
       return Some((path.join("config.toml"), false));
     }
-    platform_dir.map(|path| (path.join("sot").join("config.toml"), false))
+    platform_dir.map(|path| (path.join(crate::APP_SLUG).join("config.toml"), false))
   }
 
   fn selected_config_path(explicit: Option<&Path>) -> Option<(PathBuf, bool)> {
@@ -285,7 +285,7 @@ pub mod vault {
       );
       assert_eq!(
         select_config_path(None, None, None, Some(platform)),
-        Some((platform.join("sot/config.toml"), false))
+        Some((platform.join(crate::APP_SLUG).join("config.toml"), false))
       );
       assert_eq!(select_config_path(None, None, None, None), None);
     }

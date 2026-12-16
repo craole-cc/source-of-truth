@@ -16,10 +16,10 @@ from pathlib import Path
 
 # The PATH entry may be a user wrapper that reads personal environment files.
 # Use the reviewed raw client for this host-only synthetic trial instead.
-PI = os.environ.get("SOT_PHASE5_PI", "/nix/store/pl6rglmlibsf9dsfzaj4r50418ljimy8-pi-1.6.0/bin/pi")
-CODEX = os.environ.get("SOT_PHASE5_CODEX", shutil.which("codex") or "codex")
-CLAUDE = os.environ.get("SOT_PHASE5_CLAUDE", shutil.which("claude") or "claude")
-MODEL = os.environ.get("SOT_PHASE5_MODEL", "qwen3:4b-instruct")
+PI = os.environ.get("APP_PHASE5_PI", "/nix/store/pl6rglmlibsf9dsfzaj4r50418ljimy8-pi-1.6.0/bin/pi")
+CODEX = os.environ.get("APP_PHASE5_CODEX", shutil.which("codex") or "codex")
+CLAUDE = os.environ.get("APP_PHASE5_CLAUDE", shutil.which("claude") or "claude")
+MODEL = os.environ.get("APP_PHASE5_MODEL", "qwen3:4b-instruct")
 TIMEOUT = 360
 
 
@@ -220,7 +220,7 @@ def trial(root: Path, client: str, launcher: str, commit: str) -> dict[str, obje
         "using exact_source true and expected_snapshot_commit. Report the synthetic skill body. "
         "Do not discover or read local files."
     )
-    kind = os.environ.get("SOT_PHASE5_TRIAL_KIND", "skill")
+    kind = os.environ.get("APP_PHASE5_TRIAL_KIND", "skill")
     if kind == "rule":
         prompt = ("Use only the Source of Truth MCP tools. Call rules_select with project source-of-truth "
                   "and language rust. Then call bm_read using the selected rule path, exact_source true and "
@@ -297,7 +297,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="sot-phase5-client-trials-") as temporary:
         root = Path(temporary)
         succeeded = True
-        clients = os.environ.get("SOT_PHASE5_CLIENTS", "pi,codex").split(",")
+        clients = os.environ.get("APP_PHASE5_CLIENTS", "pi,codex").split(",")
         if len(clients) != 2 or len(set(clients)) != 2 or any(c not in {"pi", "codex", "claude"} for c in clients):
             raise ValueError("select two distinct supported clients")
         for client in clients:

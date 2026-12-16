@@ -19,7 +19,7 @@ in {
       tiktoken
     ]);
 
-  ruleTokenizerCache = runCommand "sot-rule-tokenizer-cache" {} ''
+  ruleTokenizerCache = runCommand "rule-tokenizer-cache" {} ''
     mkdir -p "$out"
     ln -s ${inputs.rule-tokenizer} "$out/${
       hashString "sha1" ruleTokenizer.url

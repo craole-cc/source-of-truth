@@ -26,8 +26,8 @@ def main() -> int:
     fixture_dir.mkdir()
     fixture_path = root / "fixture.json"
     env = {"HOME": str(root), "PATH": os.environ["PATH"], "LANG": "C.UTF-8",
-           "IN_NIX_SHELL": os.environ.get("IN_NIX_SHELL", "pure"), "SOT_PHASE5_ARCHIVE_STAGER": "1"}
-    for name in ("SOT_PHASE5_PI_NATIVE_SKILL", "SOT_PHASE5_PI", "SOT_PHASE5_MODEL"):
+           "IN_NIX_SHELL": os.environ.get("IN_NIX_SHELL", "pure"), "APP_PHASE5_ARCHIVE_STAGER": "1"}
+    for name in ("APP_PHASE5_PI_NATIVE_SKILL", "APP_PHASE5_PI", "APP_PHASE5_MODEL"):
         if name in os.environ:
             env[name] = os.environ[name]
     owned = None
@@ -98,7 +98,7 @@ def main() -> int:
                 raise RuntimeError(f"bundle materialization failed: {materialized.stderr[-1000:]}")
             if "Synthetic sidecar content." not in (destination / "references/guide.md").read_text():
                 raise RuntimeError("materialized sidecar content is missing")
-            if os.environ.get("SOT_PHASE5_BUNDLE_AGENTS") == "1":
+            if os.environ.get("APP_PHASE5_BUNDLE_AGENTS") == "1":
                 trials = subprocess.run([sys.executable, "-B", str(ROOT / "tests/phase5-bundle-agent-trials.py"), str(destination)],
                                         capture_output=True, text=True, timeout=540, env=env)
                 print(trials.stdout, end="", flush=True)

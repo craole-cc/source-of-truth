@@ -148,7 +148,7 @@ if [ "${1-}" = project ] && [ "${2-}" = add ]; then
       printf '%s\n' 'Public-only mirror included unexpected files' >&2
       exit 1
     }
-    if rg -l 'SOT_PRIVATE_CANARY|SOT_INTERNAL_CANARY' "${library}" >/dev/null; then
+    if rg -l 'APP_PRIVATE_CANARY|APP_INTERNAL_CANARY' "${library}" >/dev/null; then
       printf '%s\n' 'Public-only mirror included a private marker' >&2
       exit 1
     fi
@@ -223,16 +223,16 @@ count_files() {
 }
 
 git -C "${fixture}" init -q
-write_entry "${vault}/public/public canary.md" "SOT_PUBLIC_CANARY \$Format:%H\$"
-write_entry "${vault}/internal/internal-canary.md" SOT_INTERNAL_CANARY
-write_entry "${vault}/private/private-canary.md" SOT_PRIVATE_CANARY
+write_entry "${vault}/public/public canary.md" "APP_PUBLIC_CANARY \$Format:%H\$"
+write_entry "${vault}/internal/internal-canary.md" APP_INTERNAL_CANARY
+write_entry "${vault}/private/private-canary.md" APP_PRIVATE_CANARY
 newline=$(printf '\n')
-write_entry "${vault}/public/line${newline}break.md" SOT_NEWLINE_CANARY
+write_entry "${vault}/public/line${newline}break.md" APP_NEWLINE_CANARY
 printf '\n' >"${vault}/public/.gitattributes"
 git -C "${fixture}" add "${vault_git_pathspec}"
 git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add synthetic full vault'
 initial_commit=$(git -C "${fixture}" rev-parse HEAD)
-write_entry "${vault}/public/untracked-public.md" SOT_UNTRACKED_PUBLIC
+write_entry "${vault}/public/untracked-public.md" APP_UNTRACKED_PUBLIC
 git -C "${fixture}" status --porcelain --untracked-files=all >"${root}/status-before"
 
 export PATH="${fake_bin}:${PATH}"
@@ -254,14 +254,14 @@ run_mirror() {
   : >"${FAKE_MIRROR_LOG}"
   if [ "${mode}" = public ] || [ "${mode}" = public-manifest ]; then
     if [ "${mode}" = public-manifest ]; then
-      if FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" \
+      if FAKE_EXPECT_PUBLIC_ONLY=true APP_VAULT_ROOT="${vault}" \
         sh "${script}" --public-only --public-manifest "${output_parent}" "${fake_bin}/basic-memory" >"${root}/output" 2>&1; then
         :
       else
         cat "${root}/output" >&2
         exit 1
       fi
-    elif FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" \
+    elif FAKE_EXPECT_PUBLIC_ONLY=true APP_VAULT_ROOT="${vault}" \
       sh "${script}" --public-only "${output_parent}" "${fake_bin}/basic-memory" >"${root}/output" 2>&1; then
       :
     else
@@ -270,7 +270,7 @@ run_mirror() {
     fi
     rg -F 'Visibility: public only' "${root}/output" >/dev/null
   else
-    if FAKE_EXPECT_PUBLIC_ONLY=false SOT_VAULT_ROOT="${vault}" \
+    if FAKE_EXPECT_PUBLIC_ONLY=false APP_VAULT_ROOT="${vault}" \
       sh "${script}" "${output_parent}" "${fake_bin}/basic-memory" >"${root}/output" 2>&1; then
       :
     else
@@ -322,7 +322,7 @@ if b"public canary.md" not in paths or any(path.startswith((b"internal/", b"priv
   raise SystemExit("public manifest did not describe only the pinned public tree")
 PY_MANIFEST_ASSERT
     fi
-    if rg -l 'SOT_PRIVATE_CANARY|SOT_INTERNAL_CANARY' "${output_parent}" >/dev/null; then
+    if rg -l 'APP_PRIVATE_CANARY|APP_INTERNAL_CANARY' "${output_parent}" >/dev/null; then
       printf '%s\n' 'Public-only run directory contains a private marker' >&2
       exit 1
     fi
@@ -338,14 +338,14 @@ run_mirror full "${root}/output-full"
 run_mirror public "${root}/output-public"
 run_mirror public-manifest "${root}/output-public-manifest"
 
-# Vault selection follows the app: SOT_CONFIG selects the nested vault,
-# SOT_VAULT_ROOT wins over config, --config selects explicitly, and a missing
-# explicit config fails even when SOT_VAULT_ROOT is set.
+# Vault selection follows the app: APP_CONFIG selects the nested vault,
+# APP_VAULT_ROOT wins over config, --config selects explicitly, and a missing
+# explicit config fails even when APP_VAULT_ROOT is set.
 printf "default = 'external'\n[vaults.external]\npath = '%s'\n" "${vault}" >"${root}/mirror-config.toml"
 mkdir -p "${root}/output-config-vault"
 : >"${FAKE_CONFIG_LOG}"
 : >"${FAKE_MIRROR_LOG}"
-if FAKE_EXPECT_PUBLIC_ONLY=true env -u SOT_VAULT_ROOT SOT_CONFIG="${root}/mirror-config.toml" \
+if FAKE_EXPECT_PUBLIC_ONLY=true env -u APP_VAULT_ROOT APP_CONFIG="${root}/mirror-config.toml" \
   sh "${script}" --public-only "${root}/output-config-vault" "${fake_bin}/basic-memory" >"${root}/config-output" 2>&1; then
   :
 else
@@ -356,7 +356,7 @@ rg -F 'Visibility: public only' "${root}/config-output" >/dev/null
 config_mirror_library=$(awk '/^Snapshot: / {sub(/^Snapshot: /, ""); print; exit}' "${root}/config-output")
 [ -n "${config_mirror_library}" ] && [ -f "${config_mirror_library}/public/public canary.md" ]
 mkdir -p "${root}/output-explicit-config-vault"
-if FAKE_EXPECT_PUBLIC_ONLY=true env -u SOT_VAULT_ROOT -u SOT_CONFIG \
+if FAKE_EXPECT_PUBLIC_ONLY=true env -u APP_VAULT_ROOT -u APP_CONFIG \
   sh "${script}" --public-only --config "${root}/mirror-config.toml" "${root}/output-explicit-config-vault" "${fake_bin}/basic-memory" >"${root}/explicit-config-output" 2>&1; then
   :
 else
@@ -366,7 +366,7 @@ fi
 explicit_config_mirror=$(awk '/^Snapshot: / {sub(/^Snapshot: /, ""); print; exit}' "${root}/explicit-config-output")
 [ -n "${explicit_config_mirror}" ] && [ -f "${explicit_config_mirror}/public/public canary.md" ]
 mkdir -p "${root}/output-explicit-vault-root"
-if env -u SOT_VAULT_ROOT SOT_CONFIG="${root}/missing-inherited.toml" FAKE_EXPECT_PUBLIC_ONLY=true \
+if env -u APP_VAULT_ROOT APP_CONFIG="${root}/missing-inherited.toml" FAKE_EXPECT_PUBLIC_ONLY=true \
   sh "${script}" --public-only --vault-root "${vault}" "${root}/output-explicit-vault-root" \
   "${fake_bin}/basic-memory" >"${root}/explicit-vault-root-output" 2>&1; then
   :
@@ -377,7 +377,7 @@ fi
 rg -F 'Visibility: public only' "${root}/explicit-vault-root-output" >/dev/null
 printf "default = 'missing'\n[vaults.missing]\npath = '%s'\n" "${root}/missing-vault" >"${root}/mirror-wrong-config.toml"
 mkdir -p "${root}/output-env-over-config"
-if FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" SOT_CONFIG="${root}/mirror-wrong-config.toml" \
+if FAKE_EXPECT_PUBLIC_ONLY=true APP_VAULT_ROOT="${vault}" APP_CONFIG="${root}/mirror-wrong-config.toml" \
   sh "${script}" --public-only "${root}/output-env-over-config" "${fake_bin}/basic-memory" >"${root}/env-over-config-output" 2>&1; then
   :
 else
@@ -386,9 +386,9 @@ else
 fi
 rg -F 'Visibility: public only' "${root}/env-over-config-output" >/dev/null
 mkdir -p "${root}/output-missing-config"
-if FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" SOT_CONFIG="${root}/missing.toml" \
+if FAKE_EXPECT_PUBLIC_ONLY=true APP_VAULT_ROOT="${vault}" APP_CONFIG="${root}/missing.toml" \
   sh "${script}" --public-only "${root}/output-missing-config" "${fake_bin}/basic-memory" >"${root}/missing-config-output" 2>&1; then
-  printf '%s\n' 'Expected a missing config to fail even with SOT_VAULT_ROOT' >&2
+  printf '%s\n' 'Expected a missing config to fail even with APP_VAULT_ROOT' >&2
   exit 1
 fi
 rg -F 'could not read the vault config' "${root}/missing-config-output" >/dev/null
@@ -400,7 +400,7 @@ if GIT_DIR="${wrong_git_repo}/.git" GIT_WORK_TREE="${wrong_git_repo}" \
   GIT_OBJECT_DIRECTORY="${wrong_git_repo}/.git/objects" \
   GIT_ALTERNATE_OBJECT_DIRECTORIES="${wrong_git_repo}/.git/objects" \
   GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.repositoryformatversion GIT_CONFIG_VALUE_0=999 \
-  FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" \
+  FAKE_EXPECT_PUBLIC_ONLY=true APP_VAULT_ROOT="${vault}" \
   sh "${script}" --public-only --public-manifest "${root}/output-public-poisoned-git-env" \
   "${fake_bin}/basic-memory" >"${root}/poisoned-git-env-output" 2>&1; then
   :
@@ -411,7 +411,7 @@ fi
 rg -F "Source commit: ${initial_commit}" "${root}/poisoned-git-env-output" >/dev/null
 
 mkdir -p "${root}/output-manifest-requires-public"
-if SOT_VAULT_ROOT="${vault}" sh "${script}" --public-manifest "${root}/output-manifest-requires-public" \
+if APP_VAULT_ROOT="${vault}" sh "${script}" --public-manifest "${root}/output-manifest-requires-public" \
   "${fake_bin}/basic-memory" >"${root}/manifest-requires-public" 2>&1; then
   printf '%s\n' 'Expected --public-manifest to require --public-only' >&2
   exit 1
@@ -423,7 +423,7 @@ mkdir -p "${root}/output-manifest-mount-failure"
 : >"${FAKE_CONFIG_LOG}"
 : >"${FAKE_MIRROR_LOG}"
 : >"${FAKE_SERVE_LOG}"
-if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_FAIL_PUBLIC_MANIFEST=true SOT_VAULT_ROOT="${vault}" \
+if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_FAIL_PUBLIC_MANIFEST=true APP_VAULT_ROOT="${vault}" \
   sh "${script}" --public-only --public-manifest "${root}/output-manifest-mount-failure" \
   "${fake_bin}/basic-memory" >"${root}/manifest-mount-failure" 2>&1; then
   printf '%s\n' 'Expected an unsupported manifest mount boundary to fail closed' >&2
@@ -440,7 +440,7 @@ mkdir -p "${signal_parent}"
 : >"${FAKE_CONFIG_LOG}"
 : >"${FAKE_MIRROR_LOG}"
 : >"${FAKE_SERVE_LOG}"
-if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_SIGNAL_PARENT=true SOT_VAULT_ROOT="${vault}" \
+if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_SIGNAL_PARENT=true APP_VAULT_ROOT="${vault}" \
   sh "${script}" --public-only --public-manifest "${signal_parent}" "${fake_bin}/basic-memory" \
   >"${root}/manifest-signal-output" 2>&1; then
   printf '%s\n' 'Expected TERM during preparation to fail' >&2
@@ -452,7 +452,7 @@ signal_manifest=$(find "${signal_parent}" -name public-tree.manifest.json -type 
 
 mkdir -p "${root}/output-prepared-extra"
 : >"${FAKE_CONFIG_LOG}"
-if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_ADD_EXTRA=true SOT_VAULT_ROOT="${vault}" \
+if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_ADD_EXTRA=true APP_VAULT_ROOT="${vault}" \
   sh "${script}" --public-only --public-manifest "${root}/output-prepared-extra" "${fake_bin}/basic-memory" >"${root}/extra-output" 2>&1; then
   printf '%s\n' 'Expected prepared mirror shape verification to fail' >&2
   exit 1
@@ -468,7 +468,7 @@ for mutation in tamper delete replace; do
   : >"${FAKE_CONFIG_LOG}"
   : >"${FAKE_MIRROR_LOG}"
   : >"${FAKE_SERVE_LOG}"
-  if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_MANIFEST_MUTATION="${mutation}" SOT_VAULT_ROOT="${vault}" \
+  if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_MANIFEST_MUTATION="${mutation}" APP_VAULT_ROOT="${vault}" \
     sh "${script}" --public-only --public-manifest "${output_parent}" "${fake_bin}/basic-memory" \
     >"${root}/manifest-${mutation}-failure" 2>&1; then
     printf 'Expected prepared public manifest %s to fail verification\n' "${mutation}" >&2
@@ -494,7 +494,7 @@ done
 # A Git replace ref cannot substitute another commit or its public blob into
 # the snapshot selected by --public-only.
 original_commit=$(git -C "${fixture}" rev-parse HEAD)
-write_entry "${vault}/public/public canary.md" SOT_REPLACEMENT_CANARY
+write_entry "${vault}/public/public canary.md" APP_REPLACEMENT_CANARY
 git -C "${fixture}" add "${vault_git_pathspec}/public/public canary.md"
 git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email=mirror@example.invalid commit -qm 'Synthetic replacement target'
 replacement_commit=$(git -C "${fixture}" rev-parse HEAD)
@@ -502,7 +502,7 @@ git -C "${fixture}" reset --hard "${original_commit}" >/dev/null
 git -C "${fixture}" replace "${original_commit}" "${replacement_commit}"
 run_mirror public "${root}/output-public-replace-ref"
 rg -F "Source commit: ${original_commit}" "${root}/output" >/dev/null
-printf '%s\n' '---' 'permalink: synthetic/public-canary' '---' '' "SOT_PUBLIC_CANARY \$Format:%H\$" >"${root}/expected-public-canary"
+printf '%s\n' '---' 'permalink: synthetic/public-canary' '---' '' "APP_PUBLIC_CANARY \$Format:%H\$" >"${root}/expected-public-canary"
 cmp "${root}/expected-public-canary" "${source_library}/public/public canary.md"
 cmp "${root}/expected-public-canary" "${mirror_library}/public/public canary.md"
 git -C "${fixture}" replace -d "${original_commit}" >/dev/null
@@ -512,7 +512,7 @@ ln -s "../public/public canary.md" "${vault}/private/private-link.md"
 git -C "${fixture}" add "${vault_git_pathspec}/private/private-link.md"
 git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add private synthetic link'
 mkdir -p "${root}/output-reject-full"
-if FAKE_EXPECT_PUBLIC_ONLY=false SOT_VAULT_ROOT="${vault}" \
+if FAKE_EXPECT_PUBLIC_ONLY=false APP_VAULT_ROOT="${vault}" \
   sh "${script}" "${root}/output-reject-full" "${fake_bin}/basic-memory" >"${root}/reject-full" 2>&1; then
   printf '%s\n' 'Expected default mode to reject the committed private symlink' >&2
   exit 1
@@ -525,7 +525,7 @@ ln -s ../private/private-canary.md "${vault}/public/leak.md"
 git -C "${fixture}" add "${vault_git_pathspec}/public/leak.md"
 git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add public synthetic link'
 mkdir -p "${root}/output-reject-public-link"
-if FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" \
+if FAKE_EXPECT_PUBLIC_ONLY=true APP_VAULT_ROOT="${vault}" \
   sh "${script}" --public-only "${root}/output-reject-public-link" "${fake_bin}/basic-memory" >"${root}/reject-public-link" 2>&1; then
   printf '%s\n' 'Expected public-only mode to reject a symlink in public/' >&2
   exit 1
@@ -546,7 +546,7 @@ printf '"public canary.md" export-ignore\n' >"${vault}/public/.gitattributes"
 git -C "${fixture}" add "${vault_git_pathspec}/public/.gitattributes"
 git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add committed export-ignore rule'
 mkdir -p "${root}/output-reject-public-export-ignore"
-if FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" \
+if FAKE_EXPECT_PUBLIC_ONLY=true APP_VAULT_ROOT="${vault}" \
   sh "${script}" --public-only "${root}/output-reject-public-export-ignore" "${fake_bin}/basic-memory" \
   >"${root}/reject-public-export-ignore" 2>&1; then
   printf '%s\n' 'Expected public-only mode to reject export-ignore' >&2
@@ -558,7 +558,7 @@ printf '"public canary.md" export-subst\n' >"${vault}/public/.gitattributes"
 git -C "${fixture}" add "${vault_git_pathspec}/public/.gitattributes"
 git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add committed export-subst rule'
 mkdir -p "${root}/output-reject-public-export-subst"
-if FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" \
+if FAKE_EXPECT_PUBLIC_ONLY=true APP_VAULT_ROOT="${vault}" \
   sh "${script}" --public-only "${root}/output-reject-public-export-subst" "${fake_bin}/basic-memory" \
   >"${root}/reject-public-export-subst" 2>&1; then
   printf '%s\n' 'Expected public-only mode to reject export-subst' >&2
@@ -572,7 +572,7 @@ printf '\n' >"${vault}/public/.gitattributes"
 git -C "${fixture}" add "${vault_git_pathspec}/public/.gitattributes"
 git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Clear committed public export attributes'
 mkdir -p "${root}/output-reject-public-info-attributes"
-if FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" \
+if FAKE_EXPECT_PUBLIC_ONLY=true APP_VAULT_ROOT="${vault}" \
   sh "${script}" --public-only "${root}/output-reject-public-info-attributes" "${fake_bin}/basic-memory" \
   >"${root}/reject-public-info-attributes" 2>&1; then
   printf '%s\n' 'Expected public-only mode to reject an effective info attribute' >&2
@@ -587,7 +587,7 @@ global_home="${root}/global-home"
 mkdir -p "${global_home}"
 printf '[core]\n  attributesFile = %s\n' "${root}/global attributes" >"${global_home}/.gitconfig"
 mkdir -p "${root}/output-reject-public-global-attributes"
-if FAKE_EXPECT_PUBLIC_ONLY=true HOME="${global_home}" SOT_VAULT_ROOT="${vault}" \
+if FAKE_EXPECT_PUBLIC_ONLY=true HOME="${global_home}" APP_VAULT_ROOT="${vault}" \
   sh "${script}" --public-only "${root}/output-reject-public-global-attributes" "${fake_bin}/basic-memory" \
   >"${root}/reject-public-global-attributes" 2>&1; then
   printf '%s\n' 'Expected public-only mode to reject a global attributes override' >&2
@@ -601,7 +601,7 @@ for race in omitted-file rewritten-blob; do
   : >"${FAKE_MIRROR_LOG}"
   : >"${FAKE_CONFIG_LOG}"
   mkdir -p "${root}/output-reject-public-race-${race}"
-  if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_GIT_RACE="${race}" SOT_VAULT_ROOT="${vault}" \
+  if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_GIT_RACE="${race}" APP_VAULT_ROOT="${vault}" \
     sh "${script}" --public-only --public-manifest "${root}/output-reject-public-race-${race}" "${fake_bin}/basic-memory" \
     >"${root}/reject-public-race-${race}" 2>&1; then
     printf 'Expected the post-extraction verifier to reject the %s archive race\n' "${race}" >&2
@@ -623,14 +623,14 @@ done
 submodule="${vault}/public/submodule"
 mkdir -p "${submodule}"
 git -C "${submodule}" init -q
-write_entry "${submodule}/fixture.md" SOT_SUBMODULE_CANARY
+write_entry "${submodule}/fixture.md" APP_SUBMODULE_CANARY
 git -C "${submodule}" add fixture.md
 git -C "${submodule}" -c user.name='SOT Mirror Test' -c user.email=mirror@example.invalid commit -qm 'Add synthetic submodule content'
 submodule_commit=$(git -C "${submodule}" rev-parse HEAD)
 git -C "${fixture}" update-index --add --cacheinfo 160000 "${submodule_commit}" "${vault_git_path}/public/submodule"
 git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add synthetic public gitlink'
 mkdir -p "${root}/output-reject-public-gitlink"
-if FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" \
+if FAKE_EXPECT_PUBLIC_ONLY=true APP_VAULT_ROOT="${vault}" \
   sh "${script}" --public-only "${root}/output-reject-public-gitlink" "${fake_bin}/basic-memory" >"${root}/reject-public-gitlink" 2>&1; then
   printf '%s\n' 'Expected public-only mode to reject a committed gitlink' >&2
   exit 1

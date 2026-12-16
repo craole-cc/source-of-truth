@@ -285,7 +285,7 @@ For the Rust item-placement check and its limits around binary `main` orchestrat
 
 The app serves at `http://127.0.0.1:4261`. If that port is busy, the launcher chooses the next available port and prints
 its URL; set `PORT` to require a specific one. After a rebuild, an existing tab can reload at the printed Local address.
-You can also open `Source of Truth.desktop` from your Linux file manager.
+You can also open `app.desktop` from your Linux file manager.
 
 - Choose **Vault Search** in the browser,
 - use **Refresh index** after committing changes.
