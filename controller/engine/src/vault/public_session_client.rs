@@ -229,7 +229,7 @@ mod tests {
       .find_map(|path| path.canonicalize().ok().filter(|path| path.is_file()))
       .expect("find Python");
     let helper = base.join("helper.py");
-    let supervisor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../build/public-session-supervisor.py");
+    let supervisor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/public-session-supervisor.py");
     let unshare = base.join("unshare.py");
     let config = base.join("config.json");
     write(&helper, helper_body).expect("write helper");

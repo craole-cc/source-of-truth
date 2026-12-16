@@ -34,9 +34,13 @@ mod tests {
 
   #[tokio::test]
   async fn validates_an_isolated_vault_and_reports_invalid_entries() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("workspace root");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+      .parent()
+      .expect("controller directory")
+      .parent()
+      .expect("workspace root");
     let vault = temp_dir().join(format!(
-      "sot-validation-{}-{}",
+      "validation-{}-{}",
       id(),
       SystemTime::now()
         .duration_since(UNIX_EPOCH)

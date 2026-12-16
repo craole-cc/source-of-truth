@@ -9585,7 +9585,7 @@ for line in sys.stdin:
 
   fn repository_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-      .join("..")
+      .join("../..")
       .canonicalize()
       .expect("resolve repository root")
   }
