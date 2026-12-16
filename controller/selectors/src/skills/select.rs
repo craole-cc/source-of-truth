@@ -237,7 +237,7 @@ fn validate_select_args(
   area: &str,
   version: Option<&str>,
 ) -> SelResult<()> {
-  if !["public", "internal", "private"].contains(&visibility) {
+  if api::Visibility::try_parse(visibility).is_err() {
     return Err(err("skill visibility must be public, internal, or private"));
   }
   if !AREA_CHOICES.contains(&area) {

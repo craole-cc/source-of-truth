@@ -5,6 +5,7 @@
   license.workspace = true
 
 [dependencies]
+  api.workspace = true
   base64.workspace = true
   miette.workspace = true
   regex.workspace = true
