@@ -499,7 +499,7 @@ fn install_client(client: ConnectClient, launcher: &Path) -> StdResult<(), Strin
 fn install_hermes_client(config: &Path, launcher: &Path) -> StdResult<(), String> {
   if hermes_home_manager_managed(config)? {
     return Err(
-      format!("Home Manager owns this Hermes config. Add the {} entry to your declared Hermes MCP servers and activate Home Manager.", configuration::APP_NAME).into(),
+      format!("Home Manager owns this Hermes config. Add the {} entry to your declared Hermes MCP servers and activate Home Manager.", configuration::APP_NAME),
     );
   }
   ensure_config_parent(config)?;

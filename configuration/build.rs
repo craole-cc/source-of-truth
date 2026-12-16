@@ -62,6 +62,7 @@ fn main() {
   let repository = text(metadata, "application", "repository");
   // Metadata strings may embed {slug}/{name} placeholders so a rebrand stays a
   // single Cargo.toml edit (R3); expansion happens once, here.
+  #[allow(clippy::literal_string_with_formatting_args)]
   let expand = |value: &str| value.replace("{slug}", slug).replace("{name}", name);
 
   // Single source of truth: add a constant here and it is both defined and
@@ -122,9 +123,18 @@ fn main() {
   ];
 
   let mut output = String::new();
-  for constant in &constants {
+  write_constants(&constants, &mut output);
+  write(
+    PathBuf::from(var_os("OUT_DIR").expect("OUT_DIR")).join("metadata.rs"),
+    output,
+  )
+  .expect("write metadata");
+}
+
+fn write_constants(constants: &[Constant], output: &mut String) {
+  for constant in constants {
     writeln!(
-      &mut output,
+      output,
       "pub const {}: {} = {};",
       constant.name, constant.kind, constant.value
     )
@@ -137,22 +147,22 @@ fn main() {
     .collect::<Vec<_>>()
     .join(", ");
   writeln!(
-    &mut output,
+    output,
     "\n/// Every constant generated from workspace metadata.\npub mod __generated {{\n  pub mod __internal {{ pub mod prelude {{ pub use crate::{{{names}}}; }} }}\n  pub use __internal::prelude::*;\n  pub mod prelude {{\n    pub use crate::{{{names}}};"
   )
   .expect("write generated module");
-  for constant in &constants {
+  for constant in constants {
     writeln!(
-      &mut output,
+      output,
       "    pub use crate::{} as GENERATED_{};",
       constant.name, constant.name
     )
     .expect("write generated alias");
   }
   output.push_str("  }\n}\n\npub mod __generated_configuration_prelude {\n");
-  for constant in &constants {
+  for constant in constants {
     writeln!(
-      &mut output,
+      output,
       "  pub use crate::__generated::prelude::GENERATED_{} as CONFIGURATION_GENERATED_{};",
       constant.name, constant.name
     )
@@ -160,9 +170,4 @@ fn main() {
   }
   output.push_str("}\n");
 
-  write(
-    PathBuf::from(var_os("OUT_DIR").expect("OUT_DIR")).join("metadata.rs"),
-    output,
-  )
-  .expect("write metadata");
 }

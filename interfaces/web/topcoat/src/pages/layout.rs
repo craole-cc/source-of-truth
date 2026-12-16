@@ -276,6 +276,7 @@ fn theme_toggle(cx: &Cx, mobile: bool) -> Child<'_> {
   })
 }
 
+#[allow(clippy::too_many_lines)] // layout declaration; length tracks the design, not logic
 pub(crate) fn site_footer(cx: &Cx, notes_available: bool, private_session: bool) -> Child<'_> {
   Child::new(view! {
       <footer class="site-footer">

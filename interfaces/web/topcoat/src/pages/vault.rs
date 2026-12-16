@@ -144,8 +144,7 @@ async fn setup_action(
     Some("existing") => {
       if form.get("adopt-confirm").map(String::as_str) != Some("yes") {
         return render_setup(Some(
-          format!("Preview this repository first, then confirm that existing files will move into a {} folder before this folder becomes your vault.", configuration::BACKUP_DIR_NAME)
-            .into(),
+          format!("Preview this repository first, then confirm that existing files will move into a {} folder before this folder becomes your vault.", configuration::BACKUP_DIR_NAME),
         ))
         .await;
       }
@@ -429,8 +428,7 @@ async fn adopt_action(
   }
   if form.get("adopt-confirm").map(String::as_str) != Some("yes") {
     return render_adopt(Some(
-      format!("Preview this repository first, then confirm that existing files will move into a {} folder before this folder becomes your vault.", configuration::BACKUP_DIR_NAME)
-        .into(),
+      format!("Preview this repository first, then confirm that existing files will move into a {} folder before this folder becomes your vault.", configuration::BACKUP_DIR_NAME),
     ))
     .await;
   }

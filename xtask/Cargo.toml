@@ -48,6 +48,10 @@
   name = "check-error-exports"
   path = "src/bin/check_error_exports.rs"
 
+[[bin]]
+  name = "check-brand"
+  path = "src/bin/check_brand.rs"
+
 [dependencies]
   base64 = { workspace = true }
   clap = { version = "4", features = ["derive"] }

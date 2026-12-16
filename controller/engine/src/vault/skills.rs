@@ -377,6 +377,7 @@ pub(super) fn materialize_owner_skill_bundle(
   Ok(destination.to_path_buf())
 }
 
+#[allow(clippy::too_many_lines)] // resource fetch is a linear protocol transcript
 fn fetch_owner_skill_resources(
   launcher: &Path,
   visibility: &str,
@@ -525,6 +526,7 @@ fn open_materialization_parent(destination: &Path) -> StdResult<File, String> {
   Ok(parent)
 }
 
+#[allow(clippy::too_many_lines)] // resource fetch is a linear protocol transcript
 fn fetch_public_skill_resources(
   launcher: &Path,
   requested_name: &str,
@@ -887,9 +889,9 @@ fn validate_active_metadata(entry: &Value, name: &str, visibility: &str) -> StdR
   let metadata = entry
     .pointer("/frontmatter/metadata/sot")
     .and_then(Value::as_str)
-    .ok_or_else(|| "skill manifest has no SOT metadata".to_owned())?;
+    .ok_or_else(|| "skill manifest has no metadata".to_owned())?;
   let record: Value =
-    serde_json::from_str(metadata).map_err(|error| format!("skill SOT metadata is invalid: {error}"))?;
+    serde_json::from_str(metadata).map_err(|error| format!("skill metadata is invalid: {error}"))?;
   if record.get("id").and_then(Value::as_str) != Some(format!("skill-{name}").as_str())
     || record.get("visibility").and_then(Value::as_str) != Some(visibility)
     || record.get("lifecycle").and_then(Value::as_str) != Some("active")
@@ -1572,7 +1574,7 @@ fn bundle_manifest_entry(
     .pointer("/metadata/sot")
     .and_then(Value::as_str)
     .and_then(|value| serde_json::from_str::<Value>(value).ok())
-    .ok_or_else(|| "skill bundle SOT metadata is invalid".to_owned())?;
+    .ok_or_else(|| "skill bundle metadata is invalid".to_owned())?;
   if sot.get("visibility").and_then(Value::as_str) != Some(visibility) {
     return Err("skill bundle visibility does not match its placement".into());
   }
@@ -1886,7 +1888,7 @@ fn bundle_frontmatter(source: &[u8]) -> StdResult<Value, String> {
     }
     if let Some(value) = line.strip_prefix("  sot:") {
       if !metadata_seen || metadata.contains_key("sot") {
-        return Err("bundle metadata has a misplaced or duplicate SOT field".into());
+        return Err("bundle metadata has a misplaced or duplicate field".into());
       }
       metadata.insert("sot".into(), Value::String(yaml_scalar(value.trim())?));
       continue;
@@ -2488,7 +2490,7 @@ mod tests {
       let sot = json!({
         "id":"skill-example-bundle","visibility":visibility,"lifecycle":lifecycle,"status":"active"
       });
-      json!({"frontmatter":{"metadata":{"sot":serde_json::to_string(&sot).expect("encode SOT metadata")}}})
+      json!({"frontmatter":{"metadata":{"sot":serde_json::to_string(&sot).expect("encode metadata")}}})
     };
     assert!(validate_owner_active_metadata(&make_entry("private", "active"), "example-bundle", "private").is_ok());
     assert!(validate_owner_active_metadata(&make_entry("internal", "active"), "example-bundle", "private").is_err());

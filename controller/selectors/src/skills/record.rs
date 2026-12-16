@@ -12,7 +12,7 @@ use {
   crate::__internal::prelude::*,
 };
 
-const SCHEMA_ERROR: &str = "active skill metadata does not match the supported SOT schema";
+const SCHEMA_ERROR: &str = "active skill metadata does not match the supported schema";
 
 pub fn source_record(fields: &Fields) -> SelResult<Map<String, Value>> {
   let required = [

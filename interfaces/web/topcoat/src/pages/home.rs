@@ -150,6 +150,7 @@ async fn render(notes_available: bool, private_session: bool) -> Response {
   }
 }
 
+#[allow(clippy::too_many_lines)] // layout declaration; length tracks the design, not logic
 fn home_hero(cx: &Cx) -> Child<'_> {
   Child::new(view! {
       <section class="hero">

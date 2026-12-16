@@ -207,7 +207,7 @@ mod tests {
       source: std::io::Error::other("fixture I/O failure"),
     };
     assert!(
-      std::error::Error::source(&error).is_some_and(|source| source.is::<std::io::Error>()),
+      std::error::Error::source(&error).is_some_and(<dyn std::error::Error + 'static>::is::<std::io::Error>),
       "filesystem cause should remain available",
     );
   }
@@ -230,7 +230,7 @@ mod tests {
 
     assert!(matches!(error, Error::Map { .. }));
     assert!(
-      std::error::Error::source(&error).is_some_and(|source| source.is::<serde_json::Error>()),
+      std::error::Error::source(&error).is_some_and(<dyn std::error::Error + 'static>::is::<serde_json::Error>),
       "JSON parser cause should remain available",
     );
   }

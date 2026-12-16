@@ -107,6 +107,7 @@ impl VaultSearch for SetupService {
     self.setup_with_seed(request, None)
   }
 
+  #[allow(clippy::too_many_lines)] // scenario setup reads top-to-bottom like the request it mirrors
   fn setup_with_seed(
     &self,
     request: WebVaultSetupRequest,

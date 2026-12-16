@@ -34,6 +34,7 @@ impl Drop for WorkerGuard {
   }
 }
 
+#[allow(clippy::needless_pass_by_value)] // owning the gate is the worker API contract
 fn run_bounded_worker<T, Work>(
   gate: Arc<AtomicBool>,
   timeout: Duration,
@@ -53,12 +54,12 @@ where
   let worker_gate = Arc::clone(&gate);
   let (sender, receiver) = sync_channel(1);
   let spawn = thread::Builder::new().name("rule-selector".into()).spawn(move || {
-    let _guard = WorkerGuard {
+    let guard = WorkerGuard {
       gate: worker_gate,
       release_notifier,
     };
     let result = work();
-    drop(_guard);
+    drop(guard);
     let _ = sender.send(result);
   });
   if let Err(source) = spawn {
@@ -132,6 +133,7 @@ pub(super) fn select_summaries(
 }
 
 /// Selects from the immutable metadata captured by the isolated preparation helper.
+#[allow(clippy::too_many_lines)] // selection rules read as one table; splitting hides the match arms
 pub(super) fn select_catalog(catalog: &[Value], arguments: &Value, commit: &str) -> Result<CatalogSelection> {
   let object = arguments.as_object().ok_or_else(|| Error::RuleSelectionInvalid {
     message: "rule selection arguments must be an object".into(),
@@ -356,9 +358,9 @@ mod tests {
     let gate = Arc::new(AtomicBool::new(false));
     let (started_sender, started_receiver) = sync_channel(1);
     let (release_sender, release_receiver) = sync_channel(1);
-    let (released_sender, released_receiver) = sync_channel(1);
+    let (completed_sender, completed_receiver) = sync_channel(1);
     assert!(matches!(
-      run_bounded_worker(Arc::clone(&gate), Duration::ZERO, Some(released_sender), move || {
+      run_bounded_worker(Arc::clone(&gate), Duration::ZERO, Some(completed_sender), move || {
         started_sender.send(()).expect("notify that worker started");
         release_receiver.recv().expect("wait for test release");
       }),
@@ -372,7 +374,7 @@ mod tests {
       .recv_timeout(Duration::from_secs(5))
       .expect("timed-out worker started");
     release_sender.send(()).expect("release timed-out worker");
-    released_receiver
+    completed_receiver
       .recv_timeout(Duration::from_secs(5))
       .expect("worker guard released the gate");
     assert_eq!(
@@ -454,7 +456,7 @@ mod tests {
       ("b", "**/b", true),
       ("rust", "r*", true),
     ] {
-      let scope: Scope = [("paths".to_owned(), vec![pattern.to_owned()])].into_iter().collect();
+      let scope: Scope = std::iter::once(("paths".to_owned(), vec![pattern.to_owned()])).collect();
       assert_eq!(
         matches_scope(
           &scope,

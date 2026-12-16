@@ -20,8 +20,8 @@ fn run() -> Result<()> {
       println!("{}", choice.path.display());
     }
     Some("backup-dirs") => {
-      println!("{}", BACKUP_DIR_NAME);
-      println!("{}", LEGACY_BACKUP_DIR_NAME);
+      println!("{BACKUP_DIR_NAME}");
+      println!("{LEGACY_BACKUP_DIR_NAME}");
     }
     Some("check") => {
       toolchain.check()?;

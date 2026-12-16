@@ -230,7 +230,7 @@ newline=$(printf '\n')
 write_entry "${vault}/public/line${newline}break.md" APP_NEWLINE_CANARY
 printf '\n' >"${vault}/public/.gitattributes"
 git -C "${fixture}" add "${vault_git_pathspec}"
-git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add synthetic full vault'
+git -C "${fixture}" -c user.name='Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add synthetic full vault'
 initial_commit=$(git -C "${fixture}" rev-parse HEAD)
 write_entry "${vault}/public/untracked-public.md" APP_UNTRACKED_PUBLIC
 git -C "${fixture}" status --porcelain --untracked-files=all >"${root}/status-before"
@@ -496,7 +496,7 @@ done
 original_commit=$(git -C "${fixture}" rev-parse HEAD)
 write_entry "${vault}/public/public canary.md" APP_REPLACEMENT_CANARY
 git -C "${fixture}" add "${vault_git_pathspec}/public/public canary.md"
-git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email=mirror@example.invalid commit -qm 'Synthetic replacement target'
+git -C "${fixture}" -c user.name='Mirror Test' -c user.email=mirror@example.invalid commit -qm 'Synthetic replacement target'
 replacement_commit=$(git -C "${fixture}" rev-parse HEAD)
 git -C "${fixture}" reset --hard "${original_commit}" >/dev/null
 git -C "${fixture}" replace "${original_commit}" "${replacement_commit}"
@@ -510,7 +510,7 @@ git -C "${fixture}" replace -d "${original_commit}" >/dev/null
 # The default mode continues to reject symlinks anywhere in the selected vault.
 ln -s "../public/public canary.md" "${vault}/private/private-link.md"
 git -C "${fixture}" add "${vault_git_pathspec}/private/private-link.md"
-git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add private synthetic link'
+git -C "${fixture}" -c user.name='Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add private synthetic link'
 mkdir -p "${root}/output-reject-full"
 if FAKE_EXPECT_PUBLIC_ONLY=false APP_VAULT_ROOT="${vault}" \
   sh "${script}" "${root}/output-reject-full" "${fake_bin}/basic-memory" >"${root}/reject-full" 2>&1; then
@@ -523,7 +523,7 @@ rg -F 'tracked symlinks exist in the vault' "${root}/reject-full" >/dev/null
 run_mirror public "${root}/output-public-with-private-link"
 ln -s ../private/private-canary.md "${vault}/public/leak.md"
 git -C "${fixture}" add "${vault_git_pathspec}/public/leak.md"
-git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add public synthetic link'
+git -C "${fixture}" -c user.name='Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add public synthetic link'
 mkdir -p "${root}/output-reject-public-link"
 if FAKE_EXPECT_PUBLIC_ONLY=true APP_VAULT_ROOT="${vault}" \
   sh "${script}" --public-only "${root}/output-reject-public-link" "${fake_bin}/basic-memory" >"${root}/reject-public-link" 2>&1; then
@@ -532,19 +532,19 @@ if FAKE_EXPECT_PUBLIC_ONLY=true APP_VAULT_ROOT="${vault}" \
 fi
 rg -F 'tracked symlinks exist in the committed public/ tree' "${root}/reject-public-link" >/dev/null
 git -C "${fixture}" rm -q "${vault_git_pathspec}/public/leak.md"
-git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email=mirror@example.invalid commit -qm 'Remove public synthetic link'
+git -C "${fixture}" -c user.name='Mirror Test' -c user.email=mirror@example.invalid commit -qm 'Remove public synthetic link'
 
 # Pinned committed attributes are checked; working-tree changes do not change the archive.
 printf '%s\n' '# synthetic neutral attributes' >"${vault}/public/.gitattributes"
 git -C "${fixture}" add "${vault_git_pathspec}/public/.gitattributes"
-git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add synthetic public attributes file'
+git -C "${fixture}" -c user.name='Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add synthetic public attributes file'
 printf '"public canary.md" export-ignore\n' >"${vault}/public/.gitattributes"
 run_mirror public "${root}/output-public-working-tree-attributes"
 
 # Committed export attributes must not rewrite or omit public source bytes.
 printf '"public canary.md" export-ignore\n' >"${vault}/public/.gitattributes"
 git -C "${fixture}" add "${vault_git_pathspec}/public/.gitattributes"
-git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add committed export-ignore rule'
+git -C "${fixture}" -c user.name='Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add committed export-ignore rule'
 mkdir -p "${root}/output-reject-public-export-ignore"
 if FAKE_EXPECT_PUBLIC_ONLY=true APP_VAULT_ROOT="${vault}" \
   sh "${script}" --public-only "${root}/output-reject-public-export-ignore" "${fake_bin}/basic-memory" \
@@ -556,7 +556,7 @@ rg -F 'export-ignore or export-subst affects the committed public tree' "${root}
 
 printf '"public canary.md" export-subst\n' >"${vault}/public/.gitattributes"
 git -C "${fixture}" add "${vault_git_pathspec}/public/.gitattributes"
-git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add committed export-subst rule'
+git -C "${fixture}" -c user.name='Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add committed export-subst rule'
 mkdir -p "${root}/output-reject-public-export-subst"
 if FAKE_EXPECT_PUBLIC_ONLY=true APP_VAULT_ROOT="${vault}" \
   sh "${script}" --public-only "${root}/output-reject-public-export-subst" "${fake_bin}/basic-memory" \
@@ -570,7 +570,7 @@ rg -F 'export-ignore or export-subst affects the committed public tree' "${root}
 printf '"%s" export-ignore\n' "${vault_git_path}/public/public canary.md" >"${fixture}/.git/info/attributes"
 printf '\n' >"${vault}/public/.gitattributes"
 git -C "${fixture}" add "${vault_git_pathspec}/public/.gitattributes"
-git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Clear committed public export attributes'
+git -C "${fixture}" -c user.name='Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Clear committed public export attributes'
 mkdir -p "${root}/output-reject-public-info-attributes"
 if FAKE_EXPECT_PUBLIC_ONLY=true APP_VAULT_ROOT="${vault}" \
   sh "${script}" --public-only "${root}/output-reject-public-info-attributes" "${fake_bin}/basic-memory" \
@@ -625,10 +625,10 @@ mkdir -p "${submodule}"
 git -C "${submodule}" init -q
 write_entry "${submodule}/fixture.md" APP_SUBMODULE_CANARY
 git -C "${submodule}" add fixture.md
-git -C "${submodule}" -c user.name='SOT Mirror Test' -c user.email=mirror@example.invalid commit -qm 'Add synthetic submodule content'
+git -C "${submodule}" -c user.name='Mirror Test' -c user.email=mirror@example.invalid commit -qm 'Add synthetic submodule content'
 submodule_commit=$(git -C "${submodule}" rev-parse HEAD)
 git -C "${fixture}" update-index --add --cacheinfo 160000 "${submodule_commit}" "${vault_git_path}/public/submodule"
-git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add synthetic public gitlink'
+git -C "${fixture}" -c user.name='Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add synthetic public gitlink'
 mkdir -p "${root}/output-reject-public-gitlink"
 if FAKE_EXPECT_PUBLIC_ONLY=true APP_VAULT_ROOT="${vault}" \
   sh "${script}" --public-only "${root}/output-reject-public-gitlink" "${fake_bin}/basic-memory" >"${root}/reject-public-gitlink" 2>&1; then

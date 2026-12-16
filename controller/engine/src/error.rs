@@ -1143,7 +1143,7 @@ pub mod definitions {
     #[error("invalid notes URL")]
     #[diagnostic(code(engine::invalid_notes_url), help("Set {} to a valid URL.", configuration::env_key("NOTES_URL")))]
     InvalidNotesUrl,
-    #[error("the running NoteDiscovery service cannot be verified for the selected vault; stop it before starting SOT")]
+    #[error("the running NoteDiscovery service cannot be verified for the selected vault; stop it before starting the app")]
     #[diagnostic(
       code(engine::existing_notes_vault_mismatch),
       help("Stop the running NoteDiscovery service before starting {}.", configuration::APP_NAME)

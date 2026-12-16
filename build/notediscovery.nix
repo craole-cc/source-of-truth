@@ -145,7 +145,7 @@
   app = {
     type = "app";
     program = "${launcher}/bin/notediscovery";
-    meta.description = "Serve the SOT public vault with NoteDiscovery";
+    meta.description = "Serve the public vault with NoteDiscovery";
   };
   placementCheck =
     pkgs.runCommand "notediscovery-template-placement-check" {

@@ -131,7 +131,7 @@ for index, line in enumerate(lines):
         lines[index] = "  sot: '" + json.dumps(record, sort_keys=True, separators=(",", ":")) + "'"
         break
 else:
-    raise SystemExit("missing SOT metadata in test fixture")
+    raise SystemExit("missing metadata in test fixture")
 path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 PY
 }
@@ -668,12 +668,12 @@ for index, line in enumerate(lines):
         lines[index] = "  sot: '" + json.dumps(record, sort_keys=True, separators=(",", ":")) + "'"
         break
 else:
-    raise SystemExit("missing SOT metadata in test fixture")
+    raise SystemExit("missing metadata in test fixture")
 path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 PY
 PRJ_ROOT="${bundle_optional}" "$(dirname "$0")/../build/validate-vault.sh" >"${bundle_optional}/result"
 rg -F 'vault: 1 entries valid' "${bundle_optional}/result" >/dev/null
-printf '%s\n' 'supported optional SOT bundle fields: passed'
+printf '%s\n' 'supported optional bundle fields: passed'
 
 invalid_index=0
 for invalid_record in \
@@ -686,7 +686,7 @@ for invalid_record in \
   write_bundle "${invalid_optional}" public optional-fields
   set_bundle_sot_fields "${invalid_optional}/notes/public/skills/optional-fields/SKILL.md" "{${invalid_record}}"
   if PRJ_ROOT="${invalid_optional}" "$(dirname "$0")/../build/validate-vault.sh" >"${invalid_optional}/result"; then
-    printf '%s\n' 'Expected an invalid optional SOT value to fail' >&2
+    printf '%s\n' 'Expected an invalid optional bundle value to fail' >&2
     exit 1
   fi
   case ${invalid_index} in
@@ -765,10 +765,10 @@ rg -F 'bundle requires one root SKILL.md' "${bundle_invalid}/missing-result" >/d
 write_bundle "${bundle_invalid}" public review-workflow
 sed -i 's/^  sot:/  other:/' "${bundle_invalid}/notes/public/skills/review-workflow/SKILL.md"
 if PRJ_ROOT="${bundle_invalid}" "$(dirname "$0")/../build/validate-vault.sh" >"${bundle_invalid}/metadata-result"; then
-  printf '%s\n' 'Expected invalid SOT metadata to fail' >&2
+  printf '%s\n' 'Expected invalid metadata to fail' >&2
   exit 1
 fi
-rg -F 'metadata must contain only the SOT string' "${bundle_invalid}/metadata-result" >/dev/null
+rg -F 'metadata must contain only the sot field' "${bundle_invalid}/metadata-result" >/dev/null
 printf '%s\n' 'bundle frontmatter rejection cases: passed'
 
 bundle_collision="${root}/bundle-name-collision"

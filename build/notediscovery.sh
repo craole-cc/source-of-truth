@@ -1,5 +1,5 @@
 #!/bin/sh
-#DOC Run NoteDiscovery against the SOT public vault.
+#DOC Run NoteDiscovery against the public vault.
 # NOTEDISCOVERY_SRC must contain backend/, frontend/, themes/, and locales/.
 #DOC Optionally set NOTEDISCOVERY_PYTHON (default python3) and MCP_ENABLED (default false).
 set -eu
@@ -12,7 +12,7 @@ fail() {
 if [ -z "${PRJ_ROOT:-}" ]; then
   PRJ_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || fail 'run from a Git checkout or set PRJ_ROOT'
 fi
-: "${PRJ_ROOT:?PRJ_ROOT must point to the SOT repository root, or run from a Git checkout}"
+: "${PRJ_ROOT:?PRJ_ROOT must point to the project repository root, or run from a Git checkout}"
 repo_root=$(CDPATH='' cd "${PRJ_ROOT}" && pwd -P) || fail "cannot resolve PRJ_ROOT"
 : "${PRJ_SCRIPTS:=${PRJ_BUILDIR:-${repo_root}/build}}"
 PRJ_SCRIPTS=$(CDPATH='' cd "${PRJ_SCRIPTS}" && pwd -P) || fail 'cannot resolve PRJ_SCRIPTS'

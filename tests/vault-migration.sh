@@ -45,10 +45,10 @@ printf '\n%s\n' '[Template](../_templates/fact.md)' >>"${vault}/public/facts/pub
 test -f "${vault}/public/facts/../_templates/fact.md"
 
 git -C "${vault}" init -q
-git -C "${vault}" -c user.name='SOT Migration Test' -c user.email='migration@example.invalid' add \
+git -C "${vault}" -c user.name='Migration Test' -c user.email='migration@example.invalid' add \
   public/facts/public-fact.md public/facts/collision.md public/memory/facts/collision.md \
   internal/procedures/internal-procedure.md private/people/private-person.md
-git -C "${vault}" -c user.name='SOT Migration Test' -c user.email='migration@example.invalid' commit -qm 'Create synthetic legacy vault'
+git -C "${vault}" -c user.name='Migration Test' -c user.email='migration@example.invalid' commit -qm 'Create synthetic legacy vault'
 
 write_entry "${vault}/internal/facts/untracked-fact.md" fact-untracked fact 'Untracked Fact' internal
 

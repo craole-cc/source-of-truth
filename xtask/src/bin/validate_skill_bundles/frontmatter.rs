@@ -90,7 +90,7 @@ pub fn parse(data: &[u8]) -> Result<BTreeMap<String, String>> {
     }
     if line.starts_with("  ") {
       if !metadata_seen || metadata_closed || !line.starts_with("  sot:") {
-        return Err(Error::invalid("metadata must contain only the SOT string"));
+        return Err(Error::invalid("metadata must contain only the sot field"));
       }
       if metadata_value.is_some() {
         return Err(Error::invalid("duplicate metadata.sot field"));
@@ -222,7 +222,7 @@ mod tests {
     let misplaced = b"---\nname: example\n  sot: '{}'\n---\n";
     assert_eq!(
       parse(misplaced).unwrap_err().to_string(),
-      "metadata must contain only the SOT string"
+      "metadata must contain only the sot field"
     );
     let indented = b"---\n name: example\n---\n";
     assert_eq!(

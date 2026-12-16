@@ -146,7 +146,7 @@ fn unfiltered_listing_preserves_duplicate_ids_but_exact_selection_rejects_them()
   let duplicate = vault.join("public/skills/duplicate.md");
   fs::write(
     &duplicate,
-    skill_frontmatter("Duplicate Skill", "A second test skill.").replace("skill-test-skill", "skill-test-skill"),
+    skill_frontmatter("Duplicate Skill", "A second test skill."),
   )
   .expect("write duplicate skill");
 

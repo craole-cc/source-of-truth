@@ -8036,7 +8036,7 @@ for line in sys.stdin:
       .pointer("/frontmatter/metadata/sot")
       .and_then(Value::as_str)
       .and_then(|source| serde_json::from_str::<Value>(source).ok())
-      .expect("complete legacy SOT metadata");
+      .expect("complete legacy metadata");
     assert_eq!(legacy_sot.pointer("/tags/0").and_then(Value::as_str), Some("email"));
     assert_eq!(legacy_sot.pointer("/confidence").and_then(Value::as_f64), Some(0.9));
     assert_eq!(

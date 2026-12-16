@@ -176,7 +176,7 @@ def parse_frontmatter(data: bytes) -> dict[str, str]:
             continue
         if line.startswith("  "):
             if not metadata_seen or metadata_closed or not line.startswith("  sot:"):
-                raise BundleError("metadata must contain only the SOT string")
+                raise BundleError("metadata must contain only the sot field")
             if metadata_value is not None:
                 raise BundleError("duplicate metadata.sot field")
             metadata_value = scalar(line[len("  sot:") :])
