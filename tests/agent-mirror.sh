@@ -25,14 +25,40 @@ cat >"${fake_bin}/git" <<'EOF_GIT'
 set -eu
 archive=false
 archive_path=
+staged_race=false
 for argument do
   [ "${argument}" != archive ] || archive=true
+  [ "${argument}" != mktree ] || staged_race=true
   case "${argument}" in
   --output=*) archive_path=${argument#--output=} ;;
   esac
 done
 "${FAKE_REAL_GIT}" "$@"
-if [ -n "${FAKE_GIT_RACE-}" ] && [ "${archive}" = true ]; then
+if [ -n "${FAKE_GIT_RACE-}" ] && { [ "${archive}" = true ] || [ "${staged_race}" = true ]; }; then
+  if [ "${staged_race}" = true ]; then
+    # The public-only flow never archives: race the verifier's tree
+    # synthesis so the tamper lands between staging and verification.
+    [ -n "${FAKE_TAMPER_PARENT-}" ] || exit 2
+    staged_canary=
+    for candidate in "${FAKE_TAMPER_PARENT}"/app-memory.*/source/library/public/"public canary.md"; do
+      [ -f "${candidate}" ] || continue
+      staged_canary=${candidate}
+      break
+    done
+    [ -n "${staged_canary}" ] || exit 2
+    case "${FAKE_GIT_RACE}" in
+    omitted-file)
+      rm -f -- "${staged_canary}"
+      ;;
+    rewritten-blob)
+      printf '\nsynthetic race rewrite\n' >>"${staged_canary}"
+      ;;
+    *)
+      printf 'Unknown synthetic Git archive race: %s\n' "${FAKE_GIT_RACE}" >&2
+      exit 2
+      ;;
+    esac
+  else
   [ -n "${archive_path}" ] || exit 2
   case "${FAKE_GIT_RACE}" in
   omitted-file)
@@ -60,6 +86,7 @@ PY
     exit 2
     ;;
   esac
+  fi
 fi
 EOF_GIT
 
@@ -596,7 +623,13 @@ global_home="${root}/global-home"
 mkdir -p "${global_home}"
 printf '[core]\n  attributesFile = %s\n' "${root}/global attributes" >"${global_home}/.gitconfig"
 mkdir -p "${root}/output-reject-public-global-attributes"
-if FAKE_EXPECT_PUBLIC_ONLY=true HOME="${global_home}" APP_VAULT_ROOT="${vault}" \
+# The isolated HOME must not hide the operator's Rust toolchain from the
+# projection's cargo invocation (same pass-through as the Python stager).
+rustup_home="${HOME}/.rustup"
+cargo_home="${HOME}/.cargo"
+if FAKE_EXPECT_PUBLIC_ONLY=true HOME="${global_home}" \
+  RUSTUP_HOME="${rustup_home}" CARGO_HOME="${cargo_home}" \
+  APP_VAULT_ROOT="${vault}" \
   sh "${script}" --public-only "${root}/output-reject-public-global-attributes" "${fake_bin}/basic-memory" \
   >"${root}/reject-public-global-attributes" 2>&1; then
   printf '%s\n' 'Expected public-only mode to reject a global attributes override' >&2
@@ -610,7 +643,9 @@ for race in omitted-file rewritten-blob; do
   : >"${FAKE_MIRROR_LOG}"
   : >"${FAKE_CONFIG_LOG}"
   mkdir -p "${root}/output-reject-public-race-${race}"
-  if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_GIT_RACE="${race}" APP_VAULT_ROOT="${vault}" \
+  if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_GIT_RACE="${race}" \
+    FAKE_TAMPER_PARENT="${root}/output-reject-public-race-${race}" \
+    APP_VAULT_ROOT="${vault}" \
     sh "${script}" --public-only --public-manifest "${root}/output-reject-public-race-${race}" "${fake_bin}/basic-memory" \
     >"${root}/reject-public-race-${race}" 2>&1; then
     printf 'Expected the post-extraction verifier to reject the %s archive race\n' "${race}" >&2
