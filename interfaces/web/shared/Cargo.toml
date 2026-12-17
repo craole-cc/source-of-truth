@@ -5,6 +5,7 @@
   license.workspace = true
 
 [dependencies]
+  api.workspace = true
   miette.workspace = true
   macros.workspace = true
   thiserror.workspace = true

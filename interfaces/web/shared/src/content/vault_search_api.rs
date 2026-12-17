@@ -1,6 +1,6 @@
 use crate::__internal::prelude::*;
 
-pub type VaultFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub use api::VaultFuture;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum VaultPhase {

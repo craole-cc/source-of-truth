@@ -2308,6 +2308,7 @@ dependencies = [
 name = "web-shared"
 version = "0.1.0"
 dependencies = [
+ "api",
  "configuration",
  "macros",
  "miette",
