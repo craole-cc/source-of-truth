@@ -14,7 +14,7 @@ unverified.
 ## Known-Good State
 
 *Unknown until the verified evidence is summarized here.* Record exactly what works and its limits from
-`documentation/baseline.md`; this statement does not imply that the deferred Phase 4 fresh-machine gate has passed.
+`notes/internal/docs/baseline.md`; this statement does not imply that the deferred Phase 4 fresh-machine gate has passed.
 
 ## Standing Rules
 
@@ -29,7 +29,7 @@ These apply to every phase. A box is not checked until its rules are met.
   retired.
 - **Evidence.** A checked box names its evidence: a command, a test, or a file. Compilation, HTTP checks, browser
   acceptance, and deployment are separate evidence.
-- **Schema first.** Changes to entry types, frontmatter, or layout update `documentation/schema.md`, the validator, and
+- **Schema first.** Changes to entry types, frontmatter, or layout update `notes/internal/docs/schema.md`, the validator, and
   the tests in the same change.
 - **Cost-aware.** Anything delivered to a model (rules, skills, tool output) has a size budget. Prefer mechanical
   enforcement (formatter, linter, validator) to text a model must read.
@@ -109,7 +109,7 @@ The validator keeps enforcing that the top-level folder equals the entry's `visi
 
 - [x] Repository, MIT license, README, roadmap; Git-backed vault skeleton; dev toolchain (flake, treefmt,
       `check.sh`, `PRJ_ROOT`).
-- [x] Schema (`documentation/schema.md`): six entry types (fact, preference, decision, project, person, procedure),
+- [x] Schema (`notes/internal/docs/schema.md`): six entry types (fact, preference, decision, project, person, procedure),
       required frontmatter, visibility levels, lifecycle states, naming convention.
 - [x] Example entries; frontmatter validator `build/validate-vault.sh` wired into `check.sh`.
 - [x] Visibility contract documented; layout `library/{public,internal,private}`; type subfolders are convention.
@@ -122,7 +122,7 @@ The validator keeps enforcing that the top-level folder equals the entry's `visi
 - [x] Concurrent writes tested within one MCP session on a disposable project. Eight distinct `bm_write` calls
       returned success; two files appeared after the responses, and all eight had expected contents within five seconds.
       Immediate file visibility, crash durability, and independent-process writes remain unverified. See
-      `documentation/baseline.md`.
+      `notes/internal/docs/baseline.md`.
 - [x] Linux mirror workflow keeps index and temporary state outside `library/`.
 
 ### Phase 3: Human UI
@@ -133,13 +133,13 @@ The validator keeps enforcing that the top-level folder equals the entry's `visi
 - [x] Browser edit flow tested (create from template, edit, save, validate); authentication documented.
 - [x] Templates for all six entry types; `build/vault-commit.sh` validates, formats, and commits valid notes.
 - [x] Development-browser acceptance: initial index preparation and homepage, refresh, `.watch` rebuild, reload,
-      search, and edit/save passed in isolated fixtures; see `documentation/baseline.md`.
+      search, and edit/save passed in isolated fixtures; see `notes/internal/docs/baseline.md`.
 - Collaborator browser acceptance and observation of HTTP 409 frequency are tracked in Phase 16.
 - Deferred: comments on documents; simultaneous multi-user editing; runtime fallback chain (Docker, Podman).
 
 ## Phase 4: Baseline and Verification \[Core]
 
-Goal: establish what works, with evidence in `documentation/baseline.md`. The owner deferred the fresh-machine gate so
+Goal: establish what works, with evidence in `notes/internal/docs/baseline.md`. The owner deferred the fresh-machine gate so
 work can proceed to Phase 6. This does not complete Phase 4; keep the gate open and the Known-Good State scoped to
 verified evidence.
 
@@ -148,31 +148,31 @@ verified evidence.
 
 ### Phase 4 Acceptance
 
-Record evidence for these checks in `documentation/baseline.md`.
+Record evidence for these checks in `notes/internal/docs/baseline.md`.
 
 - [x] **Fresh clone.** An isolated clone of `9802a55` with an empty home passed `nix develop`, `.check`, `.test --all`,
       and `nix flake check` for the host system. The Nix store and host PATH remained available; see
-      `documentation/baseline.md`.
+      `notes/internal/docs/baseline.md`.
 - [x] **Re-verify checked boxes** in Phases 1-3, except Cursor tool listing, which the owner deferred to Phase 16.
-      The initial audit and later follow-ups are in `documentation/baseline.md`.
+      The initial audit and later follow-ups are in `notes/internal/docs/baseline.md`.
 - [x] **Vault setup A: new local vault, no remote.** CLI and headless web creation, validation, broker read, public
-      search, and restart passed using isolated synthetic vaults; see `documentation/baseline.md`.
+      search, and restart passed using isolated synthetic vaults; see `notes/internal/docs/baseline.md`.
 - [x] **Vault setup B: new vault plus a remote repo.** GitHub and GitLab CLI and headless web creation, separate
-      pushes, broker reads, public search, and restarts passed with isolated fixtures; see `documentation/baseline.md`.
+      pushes, broker reads, public search, and restarts passed with isolated fixtures; see `notes/internal/docs/baseline.md`.
       Setup does not push.
 - [x] **Vault setup C: existing vault.** CLI and headless web cloning, selection, validation, broker reads, public
-      search, and restart passed using an isolated local Git source; see `documentation/baseline.md`.
+      search, and restart passed using an isolated local Git source; see `notes/internal/docs/baseline.md`.
 - [x] **Shared Vault Memory (broker).** `bm_search`, `bm_read`, and `rules_select` are exposed; write tools are
       rejected; the broker is owner-only and scoped to the active checkout. Codex, Pi, and VS Code searched and read
       through their clients. Running Pi and Hermes agent sessions searched and read a synthetic note before and after an
       in-place refresh. Codex also read updated content in the same session, and a different-owner socket parent was
       rejected. In a separate VS Code refresh trial, the owner confirmed the updated marker in the ordinary `bm_read`
-      tool output in the same chat. See `documentation/baseline.md`. A persistent broker client saw a request queued
+      tool output in the same chat. See `notes/internal/docs/baseline.md`. A persistent broker client saw a request queued
       during index preparation.
-- [x] Document client configuration and the broker lifecycle in `documentation/agent-access.md`, including the
+- [x] Document client configuration and the broker lifecycle in `notes/internal/docs/agent-access.md`, including the
       distinction between app-managed and standalone launchers.
 - [x] Move the separate collaborator and HTTP 409 frequency observations to Phase 16; the owner chose this scope on
-      2026-12-03. The single stale-hash behavior test is recorded in `documentation/baseline.md`.
+      2026-12-03. The single stale-hash behavior test is recorded in `notes/internal/docs/baseline.md`.
 
 ### Phase 4 Deferred Final Testing Gate
 
@@ -193,30 +193,30 @@ because they are the highest-value, lowest-risk item: Markdown plus a small sche
 trusted. Skills follow in the same milestone. Both are read-only for agents here; the owner authors them by hand.
 Agent-proposed rules and skills wait for Phase 8.
 
-The current work sequence and partial evidence are tracked in [Phase 5 Work Tracking](documentation/phase5-work.md).
-The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentation/phase5-handoff-2026-12-10.md).
+The current work sequence and partial evidence are tracked in [Phase 5 Work Tracking](notes/internal/docs/phase5-work.md).
+The latest continuation point is in the [2026-12-10 Phase 5 handoff](notes/internal/docs/phase5-handoff-2026-12-10.md).
 
 ### 5a. Layout and schema
 
 - [x] Move to the visibility-first layout (`memory/`, `rules/`, `skills/` inside each level). The validator, mirror,
       NoteDiscovery mount, tests and documentation use the layout. Browser template creation passed on a synthetic
-      vault; migration fixtures and their limits are in `documentation/baseline.md`. On 2026-12-06 the owner confirmed
+      vault; migration fixtures and their limits are in `notes/internal/docs/baseline.md`. On 2026-12-06 the owner confirmed
       the sample is the only vault; its three visibility directories use the new layout.
 - [x] Add entry types `rule` and `skill` to the schema, the id pattern, and the validator. See
-      `documentation/schema.md` and `tests/validate-vault.sh`.
+      `notes/internal/docs/schema.md` and `tests/validate-vault.sh`.
 - [x] Rule frontmatter: `scope` (languages, paths, task types), `summary` (one line), `always` (true for the short
-      core), `enforced_by` (tools that check it), `version`. See `documentation/schema.md` and
+      core), `enforced_by` (tools that check it), `version`. See `notes/internal/docs/schema.md` and
       `tests/validate-vault.sh`; nested YAML validation has documented limits.
 - [x] Skill frontmatter: `description` (when to use), `tools` needed, `agents` allowed, `secrets` named (never values),
       optional `companion` (id of a private skill), `version`, and `status` (draft, active, deprecated). The validator
       checks supported metadata shapes and resolved companion visibility; it cannot prove arbitrary names are not
-      secrets or detect all quoted private content. See `documentation/schema.md` and `tests/validate-vault.sh`.
+      secrets or detect all quoted private content. See `notes/internal/docs/schema.md` and `tests/validate-vault.sh`.
 - [x] Validator rules: a public entry may reference a private one by id but never quote or embed it, and the reference
       must not carry sensitive text (for example an address in the name). For resolved companions, the validator rejects
       exact full-body copies and reports contiguous excerpts of at least 160 normalized bytes for owner review,
       alongside some private-key and provider-token patterns. Shared boilerplate may trigger review. It cannot detect
       shorter excerpts, paraphrases, all sensitive metadata, or all secrets. The owner accepted review plus these
-      documented limits as the acceptance boundary on 2026-12-10; the procedure is in `documentation/schema.md`.
+      documented limits as the acceptance boundary on 2026-12-10; the procedure is in `notes/internal/docs/schema.md`.
       No secrets belong in entries.
 
 ### 5b. Rules first
@@ -230,7 +230,7 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
 - [x] `nix.md` and `shell.md` are empty today. Seed the Nix rules (for example, attrset field access like
       `primary.name` over camelCase variables) and the shell rules from the owner, not from guesses. The Nix attrset
       seed is in `library/public/rules/nix/`. The owner's imported public Nix and shell guides are in the sample vault
-      without a `dots-` prefix. Their current scopes are in their frontmatter. See `documentation/baseline.md` for
+      without a `dots-` prefix. Their current scopes are in their frontmatter. See `notes/internal/docs/baseline.md` for
       the earlier isolated broker selection and exact-read tests.
 - [x] Delivery: the repo's agent instructions say "load the rules for this task from SOT". The broker selects scoped
       rule summaries and provides snapshot-pinned source reads; search and read remain available. Reading a rule by its
@@ -252,11 +252,11 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
       prelude exports for the selected configuration; existing findings, binary `main` bodies, and remaining unchecked
       rules need review.
 - [x] Supply Rust and the owner's `.dots` Nix and shell rule sets in the sample vault for a fresh clone. The ninth Rust
-      trial and the isolated `.dots` guide delivery test used fresh clones; see `documentation/baseline.md` and
+      trial and the isolated `.dots` guide delivery test used fresh clones; see `notes/internal/docs/baseline.md` and
       `tests/select_rules.py`.
 - [x] **Acceptance test:** an agent writes a small crate and it matches the owner's style with zero manual
       corrections. The first isolated attempt failed compilation and had style and testing deviations; see
-      `documentation/baseline.md`. A second fresh-clone attempt built, tested, and formatted, but failed independent
+      `notes/internal/docs/baseline.md`. A second fresh-clone attempt built, tested, and formatted, but failed independent
       Clippy and still had rule deviations. A third passed independent build, test, formatting, and Clippy checks, but
       its error module exported additional items. A fourth worker trial passed those checks and the error-export
       checker, but source review found prelude deviations. A fifth passed both checkers, but omitted the required
@@ -264,7 +264,7 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
       imports rule. A seventh preserved the source error and tested API paths, but had undocumented public fields and
       exposed a module helper prelude. An eighth passed the checks but missed the shared test helper convention;
       its single-item re-exports follow the pinned formatter. A ninth passed independent checks and source review
-      without human corrections. See `documentation/baseline.md`.
+      without human corrections. See `notes/internal/docs/baseline.md`.
 - [x] Remove `documentation/rules/` only after the Phase 6 global-versus-project review confirms that its content and
       any intended general Nix and shell guidance are represented in the vault. The Phase 6 review (2026-12-13)
       confirmed all Rust content is represented in `library/public/rules/rust/`; `nix.md` and `shell.md` were empty,
@@ -274,7 +274,7 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
 
 - [x] Adapt real skills from the owner's existing ones, splitting a public method and private companion where needed.
       The owner approved the public commit-message and shell-utility skills without companions on 2026-12-06; see
-      `library/public/skills/` and `documentation/phase5-work.md`.
+      `library/public/skills/` and `notes/internal/docs/phase5-work.md`.
 - [x] Serve skills through the broker with the same scopes as memory. The dedicated public broker is available through
       an opt-in CLI and has synthetic host coverage; owner-vault internal and private standalone selection and pinned
       reads and bundle resources have a disposable live owner-broker probe. Client activation and refresh remain open.
@@ -288,7 +288,7 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
       `python3 tests/select_skills.py` — 45 tests pass including `test_secret_like_public_summary_fails_closed`; rule
       synced to CCKI vault at `ccki/public/rules/rust/secrets.md`.
 - [x] **Identity and access, designed now:** each agent has an identity and one of read-only, propose-only, or trusted,
-      per visibility level. The owner accepted the design baseline in `documentation/skills.md` on 2026-12-06;
+      per visibility level. The owner accepted the design baseline in `notes/internal/docs/skills.md` on 2026-12-06;
       authority, credential and deployment choices and implementation remain in Phases 8-12.
 - [x] **Skill lifecycle:** versioning, deprecation, and a way to test a skill before agents rely on it. `skills_select`
       and `owner_skills_select` accept an optional `version` parameter that selects an exact skill version by ID;
@@ -297,7 +297,7 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
       vault::broker::tests::` — 53 broker tests pass including 5 new version selection tests; `python3 tests/select_skills.py`
       — 45 tests pass including 6 new version tests.
 - [x] **Skill bundles:** the proposed layout, snapshot-pinned broker API, and local one-bundle CLI materializer are in
-      [Skill Bundle Delivery Proposal](documentation/skill-bundles.md). Synthetic validator, broker, and filesystem
+      [Skill Bundle Delivery Proposal](notes/internal/docs/skill-bundles.md). Synthetic validator, broker, and filesystem
       tests exist. Pi and Claude read a broker-materialized synthetic sidecar through correlated read-tool calls in
       isolated client fixtures. Native activation writes a `skill-registration.json` alongside materialized bundles
       for client runtime discovery; `--refresh` detects snapshot commit changes and re-materializes automatically.
@@ -312,7 +312,7 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
 ### 5d. Baseline Acceptance
 
 Phase 4 acceptance is now tracked under [Phase 4](#phase-4-baseline-and-verification-core). Preserve its evidence and
-remaining limits in `documentation/baseline.md`.
+remaining limits in `notes/internal/docs/baseline.md`.
 
 ## Phase 6: Vault Decoupling and Provisioning \[Core]
 
@@ -330,12 +330,12 @@ Goal: the vault can live anywhere, and creating one is a supported operation.
       reported 27 valid entries on 2026-12-12. Tests also use disposable vaults.
 - [x] Vault provisioning: guided terminal and missing-vault web setup support local creation, cloning, and private
       GitHub or GitLab creation; an existing local Git vault can also be selected. Setup A/B/C acceptance and hosted
-      provider evidence are recorded in `documentation/baseline.md`; `tests/serve.sh` rechecked local vault setup and
+      provider evidence are recorded in `notes/internal/docs/baseline.md`; `tests/serve.sh` rechecked local vault setup and
       external-vault selection on 2026-12-11.
 - [ ] Support two roots (memory vs skills and rules) only if sharing proves it is needed.
 - [x] Review reusable and project-specific guidance with the owner. On 2026-12-13, the owner accepted the current
       public rule scopes; the imported public guides are present without the former `dots-` prefix.
-- [x] Document external-vault setups and update the README: [vault migration](documentation/vault-migration.md),
+- [x] Document external-vault setups and update the README: [vault migration](notes/internal/docs/vault-migration.md),
       [README](README.md).
 - [x] **CCKI adoption:** the owner used the CLI adoption flow on 2026-12-11, preserving the existing material in
       `sot-backup/`. On 2026-12-13, a separate app instance using the current uncommitted code validated CCKI with
@@ -367,7 +367,7 @@ saved once), then one per email. A crash after email three resumes at email four
 Goal: agents add and revise memory, rules, and skills safely; humans stay in control of what becomes canonical.
 
 - [x] Write-path design note:
-      [threat model, trust levels, scopes, proposal lifecycle, policy controls, and acceptance gates](documentation/agent-write-path.md).
+      [threat model, trust levels, scopes, proposal lifecycle, policy controls, and acceptance gates](notes/internal/docs/agent-write-path.md).
 - [ ] `propose_note`, `propose_edit`, and equivalents for rules and skills (MCP and HTTP), writing only to a proposal
       branch or worktree, never the checked-out vault.
 - [ ] Commits authored as `sot-agent`, with agent, session, and task in the message trailer.

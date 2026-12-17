@@ -1,3 +1,16 @@
+---
+id: procedure-cache-state-migration
+type: procedure
+title: Project cache and state migration strategy
+created: 2026-12-15
+modified: 2026-12-15
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [documentation]
+---
+
 # Project cache and state migration strategy
 
 Status: proposed. The paths and behavior described as targets below are not implemented yet.

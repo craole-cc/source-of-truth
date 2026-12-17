@@ -1,3 +1,16 @@
+---
+id: procedure-kaggle-handoff-plan
+type: procedure
+title: Kaggle Worker Handoff Plan
+created: 2026-12-15
+modified: 2026-12-15
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [documentation]
+---
+
 # Kaggle Worker Handoff Plan
 
 ## Status (2026-12-15)

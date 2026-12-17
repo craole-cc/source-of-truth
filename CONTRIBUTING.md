@@ -114,10 +114,10 @@ available. Read script usage before passing options, especially for commands tha
 - `clippy` with `-D warnings`.
 - Edition 2021, MSRV pinned in `Cargo.toml`.
 
-### Markdown (`documentation/`, `notes/`)
+### Markdown (`notes/`)
 
 - `rumdl` for linting (via treefmt).
-- Frontmatter must conform to the schema in `documentation/schema.md`.
+- Frontmatter must conform to the schema in `notes/internal/docs/schema.md`.
 - Use `typos` for spell checking.
 
 ### Commit Messages
@@ -144,13 +144,13 @@ Examples:
 
 If you add or modify entries under `notes/`:
 
-- Follow the schema in `documentation/schema.md`.
+- Follow the schema in `notes/internal/docs/schema.md`.
 - Run `build/validate-vault.sh` to verify.
 - Use `build/vault-commit.sh` to validate, format, update `modified`, and commit.
 
 ## Running NoteDiscovery Outside Nix
 
-The runner script `build/notediscovery.sh` is self-contained. See `documentation/notediscovery.md` for instructions.
+The runner script `build/notediscovery.sh` is self-contained. See `notes/internal/docs/notediscovery.md` for instructions.
 
 ## License
 

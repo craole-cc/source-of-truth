@@ -1,3 +1,16 @@
+---
+id: procedure-public-broker-operator
+type: procedure
+title: Public Broker Operator Guide
+created: 2026-12-15
+modified: 2026-12-15
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [documentation]
+---
+
 # Public Broker Operator Guide
 
 The Linux CLI can run a dedicated public broker from explicitly selected inputs. This is an opt-in endpoint; the normal

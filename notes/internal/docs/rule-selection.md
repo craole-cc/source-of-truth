@@ -1,3 +1,16 @@
+---
+id: fact-rule-selection
+type: fact
+title: Rule Selection
+created: 2026-12-15
+modified: 2026-12-15
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [documentation]
+---
+
 # Rule Selection
 
 Use the broker's `rules_select` tool to select active rule summaries from the same pinned, pristine source snapshot

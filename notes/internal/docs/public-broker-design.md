@@ -1,3 +1,16 @@
+---
+id: decision-public-broker-design
+type: decision
+title: Standalone Public Broker Design Proposal
+created: 2026-12-15
+modified: 2026-12-15
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [documentation]
+---
+
 # Standalone Public Broker Design Proposal
 
 ## Status And Scope

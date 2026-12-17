@@ -18,7 +18,7 @@ picks up tasks, with you curating what becomes canonical.
 - **Rules are enforced, not just stated.** Standing style rules are delivered to agents automatically and, where
   possible, checked by the formatter, linter, or validator at no token cost.
 - **No secrets in the vault.** A skill may name secret identifiers; the current broker only retrieves skill source.
-  Runtime secret resolution is not implemented. See the [skill secret handoff contract](documentation/skills.md).
+  Runtime secret resolution is not implemented. See the [skill secret handoff contract](notes/internal/docs/skills.md).
 - **Operational state stays out of the vault.** Tasks and sessions live in a separate store and reach the vault only
   as reviewed, promoted entries.
 - **Every move is checkpointed.** Tasks record intent before each action and the outcome after it, so a crash resumes at
@@ -50,7 +50,7 @@ agents, coordinating swarms, and hosting harnesses is planned on top. See the [r
 | Agent read access | Basic Memory over MCP, read-only mirror, local broker | Built; client acceptance in progress |
 | Human interface | NoteDiscovery for public notes, Topcoat web landing page | Built; collaborator trial pending |
 | Rules and skills | New entry types, visibility-first layout, broker area filter | Planned (Phase 5) |
-| Vault provisioning | Guided local, clone, GitHub, and GitLab setup | Implemented; external-root checks passed, see [baseline](documentation/baseline.md) |
+| Vault provisioning | Guided local, clone, GitHub, and GitLab setup | Implemented; external-root checks passed, see [baseline](notes/internal/docs/baseline.md) |
 | Checkpoint layer | Write-ahead step records, idempotency keys, approvals | Planned (Phase 7) |
 | Agent write path | Proposals on a branch, human review and merge | Planned (Phase 8) |
 | Operational store | Tasks and sessions database outside the vault | Planned (Phase 9) |
@@ -75,7 +75,7 @@ source-of-truth/          # repository root: tooling, docs, scripts
 │   ├── public/           # shared interfaces (entries must be visibility: public)
 │   ├── internal/         # repository users and agents (visibility: internal)
 │   └── private/          # never exposed to shared interfaces (visibility: private)
-├── documentation/        # schema, agent access, NoteDiscovery, coding rules
+├── documentation/        # Typst/PDF presentation outputs
 ├── build/                # flake modules and POSIX sh runners (check, validate, serve, commit, ...)
 ├── docker/               # Dockerfile and container entrypoint (compose.yaml stays at the root)
 ├── configuration/        # shared config crate (vault root, toolchain, app metadata)
@@ -84,7 +84,7 @@ source-of-truth/          # repository root: tooling, docs, scripts
 └── macros/               # shared Rust macros
 ```
 
-Vault layout: visibility first, then area. Rules are supported; skills are reserved for a later phase.
+Vault layout: folders are organization only; the `visibility` flag is the access rule. Rules and skills are both supported.
 
 ```text
 <vault>/
@@ -105,7 +105,7 @@ Vault layout: visibility first, then area. Rules are supported; skills are reser
    prepares a snapshot of the committed vault in the background.
 4. Use **Vault Search** to configure or set up the selected Git vault, then add or edit notes in its `public/` tree.
    Run `build/vault-commit.sh` from this checkout to validate and commit changed public notes in the selected vault.
-5. Connect agent tools using [Agent Access](documentation/agent-access.md).
+5. Connect agent tools using [Agent Access](notes/internal/docs/agent-access.md).
 
 Guided setup in the terminal and the missing-vault web flow can initialize a local Git vault, clone a repository, or
 create a private GitHub or GitLab repository. Hosted setup adds the remote but does not push vault content. Set
@@ -113,7 +113,7 @@ create a private GitHub or GitLab repository. Hosted setup adds the remote but d
 tokens with the `api` scope and project-creation permission through the `Authorization: Bearer` header. An existing
 local Git vault can be selected through configuration or `SOT_VAULT_ROOT`; the app and validation/mirror helpers resolve
 the vault directory separately from its Git root. Hosted GitHub and GitLab setup, and the Phase 6 external-root checks,
-have passed; evidence is in [the baseline](documentation/baseline.md).
+have passed; evidence is in [the baseline](notes/internal/docs/baseline.md).
 
 Run `build/validate-vault.sh` to validate the selected vault. It follows the app's configuration and
 `SOT_VAULT_ROOT` precedence; use `--config FILE` for an explicit configuration or `--vault-root PATH` to validate
@@ -265,10 +265,10 @@ there from `documentation/rules/` in Phase 5.
 `build/validate-vault.sh` enforces the entry schema on every Markdown file under the selected vault. With no external
 selection, `build/check.sh` validates the repository's sample vault and prints `vault: N entries valid` on success. The
 schema is in
-[documentation/schema.md](documentation/schema.md).
+[notes/internal/docs/schema.md](notes/internal/docs/schema.md).
 
 For the Rust item-placement check and its limits around binary `main` orchestration, see
-[documentation/rust-entry-points.md](documentation/rust-entry-points.md). Run
+[notes/internal/docs/rust-entry-points.md](notes/internal/docs/rust-entry-points.md). Run
 `tests/check-rust-entry-points.sh` to exercise its synthetic binary and module fixtures.
 
 ### Running the app
@@ -291,7 +291,7 @@ You can also open `app.desktop` from your Linux file manager.
 - use **Refresh index** after committing changes.
 
 Runtime and storage details are in
-[Agent Access](documentation/agent-access.md#vault-search-in-the-app).
+[Agent Access](notes/internal/docs/agent-access.md#vault-search-in-the-app).
 
 ### Configuration
 
@@ -307,7 +307,7 @@ Runtime and storage details are in
 
 By default the unified application also starts NoteDiscovery for the public notes link and stops it when the web
 server stops. An existing NoteDiscovery instance stays running. Page content and CSS live in `interfaces/web/shared`;
-the Topcoat adapter is in `interfaces/web/topcoat`. See [NoteDiscovery](documentation/notediscovery.md) for the
+the Topcoat adapter is in `interfaces/web/topcoat`. See [NoteDiscovery](notes/internal/docs/notediscovery.md) for the
 outside-Nix runtime.
 
 ### Other shortcuts

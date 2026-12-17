@@ -1,3 +1,16 @@
+---
+id: fact-kaggle-gpu-worker
+type: fact
+title: Kaggle GPU Worker (SOT)
+created: 2026-12-15
+modified: 2026-12-15
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [documentation]
+---
+
 # Kaggle GPU Worker (SOT)
 
 Use a Kaggle GPU notebook as a free, high-power coding worker for Source of Truth. Kaggle does the drafting/review with a strong model; this machine (orchestrator) applies the real checks, commits, and PRs.

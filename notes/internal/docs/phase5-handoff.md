@@ -1,3 +1,16 @@
+---
+id: procedure-phase5-handoff
+type: procedure
+title: Phase 5 Handoff
+created: 2026-12-15
+modified: 2026-12-15
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [documentation]
+---
+
 # Phase 5 Handoff
 
 ## Starting Point

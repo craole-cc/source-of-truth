@@ -1,3 +1,16 @@
+---
+id: fact-dots-rule-sources
+type: fact
+title: Dots Rule Sources
+created: 2026-12-15
+modified: 2026-12-15
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [documentation]
+---
+
 # Dots Rule Sources
 
 The sample vault includes public Nix and shell guidance imported from the owner's dotDots guides. The entries no

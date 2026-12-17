@@ -1,3 +1,16 @@
+---
+id: procedure-rust-cross-platform-migration-handoff
+type: procedure
+title: Rust And Cross-Platform Migration Handoff
+created: 2026-12-15
+modified: 2026-12-15
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [documentation]
+---
+
 # Rust And Cross-Platform Migration Handoff
 
 ## Objective And Current State

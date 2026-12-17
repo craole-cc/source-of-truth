@@ -1,3 +1,16 @@
+---
+id: fact-skills
+type: fact
+title: Skill Access And Secret Handoff
+created: 2026-12-15
+modified: 2026-12-15
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [documentation]
+---
+
 # Skill Access And Secret Handoff
 
 This document records the current broker behavior and the requirements for a future skill runtime. It does not define
