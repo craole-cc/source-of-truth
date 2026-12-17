@@ -365,6 +365,7 @@ version = "0.1.0"
 dependencies = [
  "api",
  "clap",
+ "macros",
  "miette",
  "saphyr-parser",
  "thiserror",

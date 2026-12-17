@@ -18,7 +18,7 @@ const MAX_YAML_NODES: usize = 10_000;
 const MAX_YAML_DEPTH: usize = 32;
 
 /// The identity fields a projection gate checks on public entries.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct Entry {
   /// The visibility flag; absent parses as [`Visibility::Private`].
   pub visibility: Visibility,
@@ -160,7 +160,11 @@ fn walk(source: &str) -> Result<Entry, Error> {
     Parser,
   };
 
-  let mut entry = Entry::default();
+  let mut entry = Entry {
+    visibility: Visibility::default(),
+    id: None,
+    entry_type: None,
+  };
   let mut seen: HashSet<String> = HashSet::new();
   let mut pending: Option<String> = None;
   let mut depth = 0usize;
@@ -361,3 +365,5 @@ mod tests {
     assert_eq!(entry.visibility, Visibility::Private);
   }
 }
+
+macros::export_module!(frontmatter);
