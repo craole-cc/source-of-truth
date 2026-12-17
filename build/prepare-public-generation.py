@@ -12,7 +12,7 @@ import argparse
 import json
 import os
 import re
-import selectors
+import shutil
 import signal
 import subprocess
 import sys
@@ -39,38 +39,58 @@ def stop(process: subprocess.Popen) -> None:
     process.wait(timeout=10)
 
 
-def archive_git(git: Path, repository: Path, commit: str, vault: str, output: Path, environment: dict[str, str]) -> None:
-    command = [str(git), "-C", str(repository), "archive", "--format=tar", "--prefix=public/", f"{commit}:{vault}/public"]
+def stage_projection(
+    git: Path,
+    repository: Path,
+    commit: str,
+    vault: str,
+    staging: Path,
+    pathlist: Path,
+    environment: dict[str, str],
+) -> None:
+    """Materialize the flag-selected public projection with the content crate (§2.3)."""
+    workspace = Path(__file__).resolve().parent.parent
+    command = [
+        "cargo", "run", "--quiet",
+        "--manifest-path", str(workspace / "Cargo.toml"),
+        "-p", "content", "--bin", "public-files", "--",
+        "--repository", str(repository),
+        "--revision", commit,
+        "--vault-prefix", vault,
+        "--public-area", "public",
+        "--output", str(staging),
+        "--pathlist", str(pathlist),
+    ]
+    environment = dict(environment)
+    environment["PATH"] = str(git.parent) + os.pathsep + os.environ.get("PATH", "")
+    # The generation HOME is isolated; the Rust toolchain must resolve from
+    # the operator's real home or rustup tries to bootstrap a toolchain.
+    environment["HOME"] = os.path.expanduser("~")
+    for name in ("RUSTUP_HOME", "CARGO_HOME", "RUSTUP_TOOLCHAIN", "CARGO_NET_OFFLINE"):
+        if name in os.environ:
+            environment[name] = os.environ[name]
     deadline = time.monotonic() + TIMEOUT
-    with tempfile.TemporaryFile() as diagnostic, output.open("xb") as target:
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=diagnostic, env=environment, start_new_session=True)
-        assert process.stdout is not None
-        selector = selectors.DefaultSelector()
-        selector.register(process.stdout, selectors.EVENT_READ)
-        size = 0
+    with tempfile.TemporaryFile() as diagnostic:
         try:
-            while True:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0 or not selector.select(remaining):
-                    raise PreparationError("Git archive exceeded its time limit")
-                chunk = os.read(process.stdout.fileno(), 65536)
-                if not chunk:
-                    break
-                size += len(chunk)
-                if size > MAX_ARCHIVE_BYTES:
-                    raise PreparationError("public archive exceeds the byte limit")
-                target.write(chunk)
+            process = subprocess.Popen(
+                command,
+                stdout=diagnostic,
+                stderr=diagnostic,
+                env=environment,
+                stdin=subprocess.DEVNULL,
+            )
+        except OSError as error:
+            raise PreparationError(f"could not start the public projection helper: {error}") from error
+        try:
             status = process.wait(timeout=max(0.01, deadline - time.monotonic()))
-            if status:
-                diagnostic.seek(0)
-                raise PreparationError("Git archive failed: " + diagnostic.read(4096).decode("utf-8", "replace"))
-        except BaseException:
-            if process.poll() is None:
-                stop(process)
-            raise
-        finally:
-            selector.close()
-            process.stdout.close()
+        except subprocess.TimeoutExpired as error:
+            stop(process)
+            raise PreparationError("public projection helper exceeded its time limit") from error
+        if status:
+            diagnostic.seek(0)
+            raise PreparationError(
+                "public projection selection failed: " + diagnostic.read(4096).decode("utf-8", "replace")
+            )
 
 
 def extract_archive(archive: Path, source: Path, mirror: Path) -> None:
@@ -138,13 +158,17 @@ def prepare(repository: Path, commit: str, vault: str, parent: Path, git: Path, 
     environment = {"HOME": str(home), "PATH": str(git.parent), "LANG": "C", "LC_ALL": "C",
                    "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_NO_REPLACE_OBJECTS": "1",
                    "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": ""}
-    archive = generation / "public.tar"
+    staging = generation / "staging"
+    pathlist = generation / "public-paths.bin"
     try:
-        archive_git(git, repository, commit, vault, archive, environment)
-        extract_archive(archive, source, mirror)
-        archive.unlink()
+        stage_projection(git, repository, commit, vault, staging, pathlist, environment)
+        if not pathlist.is_file() or pathlist.stat().st_size == 0:
+            raise PreparationError("selected vault has no public entries by visibility flag")
+        for root in (source, mirror):
+            shutil.copytree(staging / "public", root / "public")
         manifest = generation / "public-tree.manifest.json"
         command = [sys.executable, str(verifier), str(repository), commit, vault, str(source), str(mirror),
+                   "--public-paths", str(pathlist),
                    "--manifest-out", str(manifest), "--prepared-project", "sot-public", "--timeout-seconds", str(TIMEOUT)]
         with tempfile.TemporaryFile() as diagnostic:
             process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=diagnostic, stderr=diagnostic,

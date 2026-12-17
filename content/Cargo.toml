@@ -1,0 +1,20 @@
+[package]
+  name = "content"
+  version.workspace = true
+  edition.workspace = true
+  license.workspace = true
+  description = "What's in it: vault contracts and flag-based projections"
+
+[[bin]]
+  name = "public-files"
+  path = "src/bin/public-files.rs"
+
+[dependencies]
+  api.workspace = true
+  clap.workspace = true
+  miette.workspace = true
+  saphyr-parser.workspace = true
+  thiserror.workspace = true
+
+[lints]
+  workspace = true

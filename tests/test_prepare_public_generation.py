@@ -21,6 +21,9 @@ SPEC = importlib.util.spec_from_file_location("public_generation_stager", SCRIPT
 STAGER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(STAGER)
 
+EXAMPLE = "---\nid: example-a\ntype: fact\nvisibility: public\n---\nPublic synthetic content.\n"
+SECRET = "---\nid: secret-a\ntype: fact\nvisibility: private\n---\nSynthetic private canary.\n"
+
 
 class PublicGenerationTest(unittest.TestCase):
     def setUp(self):
@@ -32,8 +35,8 @@ class PublicGenerationTest(unittest.TestCase):
         self.parent.mkdir()
         (self.repo / "library/public/rules").mkdir(parents=True)
         (self.repo / "library/private").mkdir()
-        (self.repo / "library/public/rules/example.md").write_text("Public synthetic content.\n")
-        (self.repo / "library/private/secret.md").write_text("Synthetic private canary.\n")
+        (self.repo / "library/public/rules/example.md").write_text(EXAMPLE)
+        (self.repo / "library/private/secret.md").write_text(SECRET)
         self.git("init", "--quiet")
 
     def tearDown(self):
@@ -59,8 +62,8 @@ class PublicGenerationTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         output = json.loads(result.stdout)
         source, mirror = Path(output["source"]), Path(output["mirror"])
-        self.assertEqual((source / "public/rules/example.md").read_text(), "Public synthetic content.\n")
-        self.assertEqual((mirror / "public/rules/example.md").read_text(), "Public synthetic content.\n")
+        self.assertEqual((source / "public/rules/example.md").read_text(), EXAMPLE)
+        self.assertEqual((mirror / "public/rules/example.md").read_text(), EXAMPLE)
         self.assertFalse((source / "private").exists())
         self.assertFalse((mirror / "private").exists())
         self.assertTrue(Path(output["manifest"]).is_file())
@@ -71,19 +74,19 @@ class PublicGenerationTest(unittest.TestCase):
         result = self.stage(commit, env={**os.environ, "GIT_DIR": str(self.root / "missing")})
         self.assertEqual(result.returncode, 0, result.stderr)
         source = Path(json.loads(result.stdout)["source"])
-        self.assertEqual((source / "public/rules/example.md").read_text(), "Public synthetic content.\n")
+        self.assertEqual((source / "public/rules/example.md").read_text(), EXAMPLE)
 
     def test_public_symlink_is_rejected(self):
         (self.repo / "library/public/rules/link.md").symlink_to("../../private/secret.md")
         result = self.stage(self.commit())
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("link or special file", result.stderr)
+        self.assertIn("tracked symlinks exist in the committed public/ tree", result.stderr)
 
     def test_export_ignore_cannot_omit_public_entries(self):
         (self.repo / "library/public/.gitattributes").write_text("rules/example.md export-ignore\n")
         result = self.stage(self.commit())
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("verification failed", result.stderr)
+        self.assertIn("export-ignore or export-subst affects the committed public tree", result.stderr)
 
     def test_archive_traversal_is_rejected_before_extraction(self):
         archive = self.root / "hostile.tar"

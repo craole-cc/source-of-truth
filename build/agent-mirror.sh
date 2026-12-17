@@ -47,7 +47,7 @@ fi
 
 # Public snapshots use the explicit repository path, not inherited Git path,
 # work-tree, object-store, or namespace overrides. Leave effective user config
-# available so export attributes are still checked by the public preflight.
+# available so attribute sources stay visible to the public preflight.
 git_public() {
   git_environment_names=$(env | awk -F= '$1 ~ /^GIT_[A-Za-z0-9_]*$/ {print $1}')
   (
@@ -79,7 +79,7 @@ usage() {
   printf '  select explicitly. The vault must be inside a git repository; a vault nested in a larger\n' >&2
   printf '  repository is archived through its repository-relative path.\n' >&2
   printf '  BASIC_MEMORY_COMMAND is an installed executable path or command name.\n' >&2
-  printf '  --public-only archives only committed entries under public/.\n' >&2
+  printf '  --public-only selects committed entries whose visibility flag is public, plus their assets.\n'
   printf '  --public-manifest writes and rechecks a bounded manifest as preparation evidence only.\n' >&2
   printf '  Manifest output requires an ancestry accepted by the verifier; unsupported mount layouts fail closed.\n' >&2
   printf '  Failed opt-in runs retain their private run directory for diagnosis; unchanged manifests are removed.\n' >&2
@@ -262,104 +262,16 @@ else
   vault_tree=${snapshot}
 fi
 archive_tree=${vault_tree}
-if [ "${public_only}" = true ]; then
-  if [ -n "${vault_rel}" ]; then
-    archive_tree="${snapshot}:${vault_rel}/public"
-    archive_attr_path="${vault_rel}/public"
-  else
-    archive_tree="${snapshot}:public"
-    archive_attr_path=public
-  fi
-  # shellcheck disable=SC2310
-  if ! git_vault -C "${vault_git}" cat-file -e "${archive_tree}" 2>/dev/null; then
-    printf 'Error: selected vault has no committed public/ directory: %s\n' "${vault_root}" >&2
-    exit 1
-  fi
-fi
 
-# Refuse archive symlinks: the mirror must contain only regular files and
-# directories so an indexed path cannot escape the external run directory.
-# shellcheck disable=SC2310
-if git_vault -C "${vault_git}" ls-tree -r "${archive_tree}" | awk '$1 == "120000" { found = 1 } END { exit !found }'; then
-  if [ "${public_only}" = true ]; then
-    printf 'Error: tracked symlinks exist in the committed public/ tree; refusing to create mirror.\n' >&2
-  else
+# Refuse archive symlinks in the full-vault archive: the mirror must contain
+# only regular files and directories so an indexed path cannot escape the
+# external run directory. Public mode delegates this check (and gitlink
+# refusal, and frontmatter contract enforcement) to the content crate's
+# selection, which fails closed before anything is staged.
+if [ "${public_only}" != true ]; then
+  # shellcheck disable=SC2310
+  if git_vault -C "${vault_git}" ls-tree -r "${archive_tree}" | awk '$1 == "120000" { found = 1 } END { exit !found }'; then
     printf 'Error: tracked symlinks exist in the vault; refusing to create mirror.\n' >&2
-  fi
-  exit 1
-fi
-
-if [ "${public_only}" = true ]; then
-  # shellcheck disable=SC2310
-  if git_vault -C "${vault_git}" ls-tree -r "${archive_tree}" | awk '$1 == "160000" { found = 1 } END { exit !found }'; then
-    printf 'Error: tracked gitlinks exist in the committed public/ tree; refusing to create mirror.\n' >&2
-    exit 1
-  fi
-
-  # Read attributes from the pinned commit, not the checkout. Keep info/global
-  # attributes active so any effective export transformation fails closed.
-  if python3 - "${vault_git}" "${snapshot}" "${archive_attr_path}" <<'PY'
-import subprocess
-import sys
-import os
-
-repository, snapshot, public_path = sys.argv[1:]
-literal_path = ":(literal)" + public_path
-environment = os.environ.copy()
-environment = {name: value for name, value in environment.items() if not name.startswith("GIT_")}
-environment.update({
-  "GIT_NO_REPLACE_OBJECTS": "1",
-  "GIT_TERMINAL_PROMPT": "0",
-  "GIT_NO_LAZY_FETCH": "1",
-  "GIT_ALLOW_PROTOCOL": "",
-})
-
-try:
-  paths = subprocess.run(
-    ["git", "-C", repository, "ls-tree", "-r", "-t", "-z", "--full-tree", "--name-only", snapshot, "--", literal_path],
-    check=True,
-    stdout=subprocess.PIPE,
-    stderr=subprocess.PIPE,
-    env=environment,
-  ).stdout.split(b"\0")
-  paths = {path for path in paths if path}
-  paths.add(os.fsencode(public_path))
-  result = subprocess.run(
-    ["git", "-C", repository, "check-attr", "--source=" + snapshot, "-z", "--stdin", "export-ignore", "export-subst"],
-    check=True,
-    input=b"\0".join(sorted(paths)) + (b"\0" if paths else b""),
-    stdout=subprocess.PIPE,
-    stderr=subprocess.PIPE,
-    env=environment,
-  ).stdout.split(b"\0")
-except (OSError, subprocess.CalledProcessError) as error:
-  detail = error.stderr.decode("utf-8", "replace").strip() if isinstance(error, subprocess.CalledProcessError) else str(error)
-  print("Could not verify committed public archive attributes: " + detail, file=sys.stderr)
-  sys.exit(1)
-
-if result and result[-1] == b"":
-  result.pop()
-if len(result) % 3:
-  print("Git returned malformed NUL-delimited public archive attributes.", file=sys.stderr)
-  sys.exit(1)
-
-for _, attribute, value in zip(result[::3], result[1::3], result[2::3]):
-  if attribute in (b"export-ignore", b"export-subst") and value not in (b"unset", b"unspecified"):
-    print("export-ignore or export-subst affects the committed public tree.", file=sys.stderr)
-    sys.exit(2)
-PY
-  then
-    :
-  else
-    status=$?
-    case "${status}" in
-    2)
-      printf 'Error: export-ignore or export-subst affects the committed public tree; refusing to create mirror.\n' >&2
-      ;;
-    *)
-      printf 'Error: Git could not verify committed public archive attributes; refusing to create mirror.\n' >&2
-      ;;
-    esac
     exit 1
   fi
 fi
@@ -420,21 +332,38 @@ if [ -n "${cache_seed}" ]; then
 fi
 
 if [ "${public_only}" = true ]; then
-  git_vault -C "${vault_git}" archive --format=tar --prefix=public/ \
-    --output="${run_root}/tmp/library.tar" "${archive_tree}"
+  # The flag decides the published set (2.3): the content crate selects at
+  # the pinned revision, materializes output/public/, and refuses symlinks,
+  # gitlinks, unknown visibility values, public entries that break the
+  # frontmatter contract, and export-ignore/export-subst attribute effects.
+  public_area=public
+  if ! cargo run --quiet --manifest-path "${repo}/Cargo.toml" -p content --bin public-files \
+    -- --repository "${vault_git}" --revision "${snapshot}" \
+    --vault-prefix "${vault_rel}" --public-area "${public_area}" \
+    --output "${run_root}/staging" --pathlist "${run_root}/public-paths"; then
+    printf '%s\n' 'Error: public projection selection failed; refusing to create mirror.' >&2
+    exit 1
+  fi
+  if [ ! -s "${run_root}/public-paths" ]; then
+    printf 'Error: selected vault has no public entries by visibility flag: %s\n' "${vault_root}" >&2
+    exit 1
+  fi
+  cp -a "${run_root}/staging/." "${source_library}/"
+  cp -a "${run_root}/staging/." "${mirror}/library/"
 else
   git_vault -C "${vault_git}" archive --format=tar \
     --output="${run_root}/tmp/library.tar" "${archive_tree}"
+  tar -xf "${run_root}/tmp/library.tar" -C "${source_library}"
+  tar -xf "${run_root}/tmp/library.tar" -C "${mirror}/library"
+  rm "${run_root}/tmp/library.tar"
 fi
-tar -xf "${run_root}/tmp/library.tar" -C "${source_library}"
-tar -xf "${run_root}/tmp/library.tar" -C "${mirror}/library"
-rm "${run_root}/tmp/library.tar"
 mirror_library=${mirror}/library
 
 if [ "${public_only}" = true ]; then
   if [ "${public_manifest}" = true ]; then
     if ! python3 "${script_dir}/verify-public-archive.py" \
       "${vault_git}" "${snapshot}" "${vault_rel:-.}" "${source_library}" "${mirror_library}" \
+      --public-paths "${run_root}/public-paths" \
       --manifest-out "${public_manifest_path}"; then
       printf '%s\n' 'Error: public manifest preparation failed; no public serving process was started.' >&2
       exit 1
@@ -444,7 +373,8 @@ if [ "${public_only}" = true ]; then
     public_manifest_identity=$(stat -Lc '%d:%i' -- "/proc/$$/fd/9")
   else
     python3 "${script_dir}/verify-public-archive.py" \
-      "${vault_git}" "${snapshot}" "${vault_rel:-.}" "${source_library}" "${mirror_library}"
+      "${vault_git}" "${snapshot}" "${vault_rel:-.}" "${source_library}" "${mirror_library}" \
+      --public-paths "${run_root}/public-paths"
   fi
 fi
 
@@ -494,13 +424,15 @@ if [ "${public_only}" = true ]; then
   if [ "${public_manifest}" = true ]; then
     if ! python3 "${script_dir}/verify-public-archive.py" \
       "${vault_git}" "${snapshot}" "${vault_rel:-.}" "${source_library}" "${mirror_library}" \
+      --public-paths "${run_root}/public-paths" \
       --prepared-shape --verify-manifest "${public_manifest_path}"; then
       printf '%s\n' 'Error: prepared public manifest recheck failed; no public serving process was started.' >&2
       exit 1
     fi
   else
     python3 "${script_dir}/verify-public-archive.py" \
-      "${vault_git}" "${snapshot}" "${vault_rel:-.}" "${source_library}" "${mirror_library}" --prepared-shape
+      "${vault_git}" "${snapshot}" "${vault_rel:-.}" "${source_library}" "${mirror_library}" \
+      --public-paths "${run_root}/public-paths" --prepared-shape
   fi
 fi
 

@@ -4118,6 +4118,15 @@ mod tests {
       .arg(&inputs.vault_path)
       .arg(&inputs.source_root)
       .arg(&inputs.mirror_root)
+      .arg("--public-paths")
+      .arg(
+        crate::vault::public_generation::write_public_pathfile(
+          &inputs.repository,
+          &inputs.commit,
+          &inputs.vault_path,
+          &runtime.git_executable,
+        )?,
+      )
       .arg("--prepared-shape")
       .arg(manifest_mode)
       .arg(&inputs.manifest)
@@ -4233,7 +4242,11 @@ mod tests {
     fs::write(&public_source_path, &public_source).expect("write Git public skill");
     let private_path = repository.join(vault_path).join("private/hidden.md");
     fs::create_dir_all(private_path.parent().expect("fixture private parent")).expect("create private path");
-    fs::write(private_path, b"private corpus fixture\n").expect("write private Git entry");
+    fs::write(
+      private_path,
+      b"---\nid: hidden-private\ntype: note\nvisibility: private\n---\n\nprivate corpus fixture\n",
+    )
+    .expect("write private Git entry");
     run_fixture_git(&git, &repository, &["add", "."]);
     run_fixture_git(
       &git,
@@ -4715,7 +4728,8 @@ for line in sys.stdin:
   async fn public_rule_exact_read_is_pinned_and_manifest_verified() {
     let mut fixture = verified_public_fixture();
     let rule_path = "public/rules/synthetic.md";
-    let rule = b"---\nid: rule-synthetic\n---\nSynthetic public rule.\n";
+    let rule =
+      b"---\nid: rule-synthetic\ntype: rule\nvisibility: public\n---\nSynthetic public rule.\n";
     for root in [
       fixture.inputs.repository.join("vault"),
       fixture.inputs.source_root.clone(),

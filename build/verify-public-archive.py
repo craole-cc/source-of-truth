@@ -14,6 +14,7 @@ import selectors
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -642,6 +643,146 @@ def read_stable_file(
     return bytes(data)
 
 
+def read_selection(path: str) -> list[tuple[bytes, bytes]]:
+    """Read repository/staged path pairs emitted by the content crate."""
+    with open(path, "rb") as handle:
+        stream = handle.read()
+    parts = [part for part in stream.split(b"\0") if part]
+    if len(parts) % 2:
+        fail("selection pathlist is malformed")
+    pairs = list(zip(parts[0::2], parts[1::2]))
+    if len({repo for repo, _ in pairs}) != len(pairs):
+        fail("selection pathlist contains duplicate repository paths")
+    return pairs
+
+
+def compute_selection(git_repository: str, commit: str, vault_path: str, deadline: float) -> list[tuple[bytes, bytes]]:
+    """Ask the content crate for the flag-selected projection pairs."""
+    workspace = Path(__file__).resolve().parent.parent
+    prefix = "" if vault_path == "." else vault_path.rstrip("/")
+    handle = tempfile.NamedTemporaryFile(prefix="public-paths-", suffix=".bin", delete=False)
+    pathlist = handle.name
+    handle.close()
+    try:
+        command = [
+            "cargo", "run", "--quiet",
+            "--manifest-path", str(workspace / "Cargo.toml"),
+            "-p", "content", "--bin", "public-files", "--",
+            "--repository", git_repository,
+            "--revision", commit,
+            "--vault-prefix", prefix,
+            "--public-area", "public",
+            "--pathlist", pathlist,
+        ]
+        try:
+            result = subprocess.run(
+                command,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                timeout=max(1.0, remaining(deadline)),
+            )
+        except subprocess.TimeoutExpired:
+            remaining(deadline)
+            fail("public selection helper exceeded the time limit")
+        except OSError as error:
+            fail(f"could not run the public selection helper: {error}")
+        if result.returncode != 0:
+            detail = result.stderr.decode("utf-8", "replace").strip()
+            fail("public selection failed: " + detail)
+        return read_selection(pathlist)
+    finally:
+        try:
+            os.unlink(pathlist)
+        except OSError:
+            pass
+
+
+def git_records(
+    repository: str,
+    commit: str,
+    paths: list[bytes],
+    deadline: float,
+) -> dict[bytes, tuple[bytes, bytes, bytes]]:
+    """Resolve selected repository paths to (mode, kind, object id) at the commit."""
+    resolved: dict[bytes, tuple[bytes, bytes, bytes]] = {}
+    for start in range(0, len(paths), 512):
+        chunk = paths[start : start + 512]
+        wanted = {os.fsdecode(path) for path in chunk}
+        arguments = [
+            "ls-tree",
+            "-r",
+            "-t",
+            "-z",
+            "--full-tree",
+            commit,
+            "--",
+            *(f":(literal){path}" for path in sorted(wanted)),
+        ]
+        seen: set[bytes] = set()
+        for record in nul_records(repository, arguments, deadline):
+            try:
+                header, path = record.split(b"\t", 1)
+                mode, kind, object_id = header.split(b" ", 2)
+            except ValueError:
+                fail("Git returned a malformed tree entry")
+            if path in resolved:
+                fail("Git returned a duplicate tree entry")
+            resolved[path] = (mode, kind, object_id)
+            seen.add(path)
+        missing = wanted - {os.fsdecode(path) for path in seen}
+        if missing:
+            fail("selected path is missing from the pinned commit: " + sorted(missing)[0])
+    return resolved
+
+
+def selected_tree_id(
+    repository: str,
+    entries: list[tuple[bytes, bytes, bytes]],
+    deadline: float,
+) -> dict[bytes, bytes]:
+    """Synthesize the git tree id of the staged projection (§2.3)."""
+    files: dict[bytes, list[tuple[bytes, bytes, bytes]]] = {}
+    dirs: set[bytes] = {b""}
+    for path, mode, object_id in entries:
+        parent, _separator, name = path.rpartition(b"/")
+        files.setdefault(parent, []).append((name, mode, object_id))
+        parts = path.split(b"/")[:-1]
+        for index in range(len(parts)):
+            dirs.add(b"/".join(parts[: index + 1]))
+    tree_ids: dict[bytes, bytes] = {}
+    for directory in sorted(dirs, key=lambda item: (item.count(b"/"), item), reverse=True):
+        records: list[tuple[bytes, bytes, bytes]] = []
+        for name, mode, object_id in files.get(directory, []):
+            records.append((name, name, mode + b" blob " + object_id))
+        for child in dirs:
+            if child == directory:
+                continue
+            parent, _separator, name = child.rpartition(b"/")
+            if parent == directory:
+                records.append((name + b"/", name, b"040000 tree " + tree_ids[child]))
+        records.sort(key=lambda item: item[0])
+        payload = b"".join(body + b"\t" + name + b"\0" for _key, name, body in records)
+        environment = git_environment()
+        try:
+            result = subprocess.run(
+                ["git", "-C", repository, "mktree", "-z"],
+                input=payload,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=environment,
+                timeout=max(1.0, remaining(deadline)),
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            fail(f"could not synthesize the public tree id: {error}")
+        if result.returncode != 0:
+            fail("could not synthesize the public tree id: " + result.stderr.decode("utf-8", "replace").strip())
+        tree_id = result.stdout.split()
+        if not tree_id:
+            fail("could not synthesize the public tree id")
+        tree_ids[directory] = tree_id[0]
+    return tree_ids
+
+
 def verify_root(
     root: Path,
     git_repository: str,
@@ -651,7 +792,10 @@ def verify_root(
     limits: dict[str, int],
     deadline: float,
     manifest_entries: list[tuple[bytes, bytes, bytes, bytes]] | None = None,
-) -> tuple[int, int, bytes]:
+    selections: list[tuple[bytes, bytes]] | None = None,
+) -> tuple[int, int, bytes | None]:
+    if selections is None:
+        fail("public selection is required")
     root_fd = open_directory(root)
     try:
         names: list[bytes] = []
@@ -671,59 +815,60 @@ def verify_root(
         os.close(root_fd)
 
     vault_path = validate_vault_path(vault_path)
-    public_path = "public" if vault_path == "." else f"{vault_path.rstrip('/')}/public"
-    pathspec = ":(literal)" + public_path
-    public_tree_records = nul_records(
-        git_repository,
-        ["ls-tree", "-d", "-z", "--full-tree", commit, "--", pathspec],
-        deadline,
-    )
-    public_tree_id: bytes | None = None
-    for record in public_tree_records:
-        try:
-            header, path = record.split(b"\t", 1)
-            mode, kind, object_id = header.split(b" ", 2)
-        except ValueError:
-            fail("Git returned a malformed public tree entry")
-        if mode != b"040000" or kind != b"tree" or path != os.fsencode(public_path) or public_tree_id is not None:
-            fail("Git did not return exactly one selected public tree")
-        public_tree_id = object_id
-    if public_tree_id is None:
+    if not selections:
         fail("the pinned commit has no selected public tree")
+    repository_paths = [repo for repo, _ in selections]
+    records = git_records(git_repository, commit, repository_paths, deadline)
+    staged = sorted(staged for _, staged in selections)
+    if len(set(staged)) != len(staged):
+        fail("selection pathlist contains duplicate staged paths")
 
-    records = nul_records(git_repository, ["ls-tree", "-r", "-t", "-z", public_tree_id.decode("ascii")], deadline)
-    expected_files = 0
-    expected_directories = 1
+    parents: set[bytes] = set()
+    for path in staged:
+        parent, separator, _name = path.rpartition(b"/")
+        del separator, _name
+        if parent:
+            parents.add(parent)
+    expected_files = len(selections)
+    expected_directories = 1 + len(parents)
+    if expected_files + expected_directories > limits["max_entries"]:
+        fail("pinned public tree exceeds the entry limit")
+    for parent in sorted(parents, key=lambda item: (item.count(b"/"), item)):
+        directory_fd = open_relative_directory(public_fd, relative_components(parent))
+        os.close(directory_fd)
+
     manifest_estimated_bytes = 0
-    try:
-        for record in records:
-            remaining(deadline)
-            try:
-                header, path = record.split(b"\t", 1)
-                mode, kind, object_id = header.split(b" ", 2)
-            except ValueError:
-                fail("Git returned a malformed NUL-delimited tree entry")
-            components = relative_components(path)
+    tree_ids: dict[bytes, bytes] = {}
+    if manifest_entries is not None:
+        tree_ids = selected_tree_id(
+            git_repository,
+            [(path, mode, object_id) for path, (mode, _kind, object_id) in
+             ((staged_path, records[repo]) for repo, staged_path in selections)],
+            deadline,
+        )
+        for directory in sorted(parents):
+            directory_id = tree_ids.get(directory)
+            if directory_id is None:
+                fail("selected public directory is missing from the synthesized tree")
             limits["entries"] += 1
             if limits["entries"] > limits["max_entries"]:
                 fail("pinned public tree exceeds the entry limit")
-            if kind == b"tree" and mode == b"040000":
-                expected_directories += 1
-                directory_fd = open_relative_directory(public_fd, components)
-                os.close(directory_fd)
-                if manifest_entries is not None:
-                    manifest_estimated_bytes += len(base64.b64encode(path)) + len(mode) + len(kind) + len(object_id) + 64
-                    if len(manifest_entries) >= MAX_MANIFEST_ENTRIES:
-                        fail("public manifest exceeds the hard entry limit")
-                    if manifest_estimated_bytes > limits["max_manifest_bytes"]:
-                        fail("public manifest exceeds the byte limit")
-                    manifest_entries.append((path, mode, kind, object_id))
-                continue
+            mode, kind = b"040000", b"tree"
+            manifest_estimated_bytes += len(base64.b64encode(directory)) + len(mode) + len(kind) + len(directory_id) + 64
+            if len(manifest_entries) >= MAX_MANIFEST_ENTRIES:
+                fail("public manifest exceeds the hard entry limit")
+            if manifest_estimated_bytes > limits["max_manifest_bytes"]:
+                fail("public manifest exceeds the byte limit")
+            manifest_entries.append((directory, mode, kind, directory_id))
+    try:
+        for repo, path in sorted(selections, key=lambda pair: pair[1]):
+            remaining(deadline)
+            mode, kind, object_id = records[repo]
             if kind != b"blob" or mode not in (b"100644", b"100755"):
                 fail(f"pinned public tree contains unsupported Git mode {mode.decode('ascii', 'replace')}")
-            expected_files += 1
-            if expected_files > limits["max_entries"]:
-                fail("pinned public tree exceeds the file entry limit")
+            limits["entries"] += 1
+            if limits["entries"] > limits["max_entries"]:
+                fail("pinned public tree exceeds the entry limit")
             verify_file(public_fd, path, mode, object_id, object_format, limits, deadline)
             if manifest_entries is not None:
                 manifest_estimated_bytes += len(base64.b64encode(path)) + len(mode) + len(kind) + len(object_id) + 64
@@ -744,6 +889,9 @@ def verify_root(
         fail(f"{root} contains missing or extra files")
     if actual_entries != expected_files + expected_directories:
         fail(f"{root} contains missing or extra directories")
+    public_tree_id = tree_ids.get(b"")
+    if manifest_entries is not None and public_tree_id is None:
+        fail("selected public tree could not be synthesized")
     return expected_files, actual_entries, public_tree_id
 
 
@@ -1065,6 +1213,10 @@ def run(args: argparse.Namespace) -> None:
     if len(args.commit) != expected_oid_hex_length or any(char not in "0123456789abcdef" for char in args.commit):
         fail("commit must be a lowercase object ID for the repository's Git object format")
     git_output(repository, ["cat-file", "-e", f"{args.commit}^{{commit}}"], deadline)
+    if args.public_paths:
+        selections = read_selection(args.public_paths)
+    else:
+        selections = compute_selection(repository, args.commit, args.vault_path, deadline)
     limits: dict[str, int] = {
         "entries": 0,
         "total_bytes": 0,
@@ -1078,7 +1230,7 @@ def run(args: argparse.Namespace) -> None:
     )
     source_files, source_entries, public_tree_id = verify_root(
         Path(args.source_root), repository, args.commit, args.vault_path, object_format, limits, deadline,
-        manifest_entries,
+        manifest_entries, selections,
     )
     if manifest_entries is not None:
         remaining(deadline)
@@ -1116,7 +1268,8 @@ def run(args: argparse.Namespace) -> None:
         print(f"verified prepared mirror shape, {assets} non-Markdown files, and {markdown} Markdown contents against {source_files} pinned public files")
         return
     mirror_files, mirror_entries, _ = verify_root(
-        Path(args.mirror_root), repository, args.commit, args.vault_path, object_format, limits, deadline
+        Path(args.mirror_root), repository, args.commit, args.vault_path, object_format, limits, deadline,
+        None, selections,
     )
     if source_files != mirror_files or source_entries != mirror_entries:
         fail("source and mirror public trees differ")
@@ -1151,6 +1304,13 @@ def main() -> int:
     parser.add_argument("source_root", help="absolute pristine source/library directory")
     parser.add_argument("mirror_root", help="absolute mirror/library directory")
     parser.add_argument("--prepared-shape", action="store_true", help="verify prepared paths, types and non-Markdown bytes")
+    parser.add_argument(
+        "--public-paths",
+        help=(
+            "NUL-delimited repository/staged path pairs from the content crate's public-files "
+            "--pathlist; when omitted the selection is computed with the content crate"
+        ),
+    )
     parser.add_argument("--prepared-project", choices=("sot-fixtures", "sot-public"), default="sot-fixtures")
     manifest_group = parser.add_mutually_exclusive_group()
     manifest_group.add_argument(
