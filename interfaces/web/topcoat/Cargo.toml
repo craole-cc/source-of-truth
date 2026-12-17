@@ -5,7 +5,7 @@
   license.workspace = true
 
 [dependencies]
-  api.workspace = true
+  api = { workspace = true, features = ["http"] }
   axum = "0.8"
   content.workspace = true
   form_urlencoded = "1"

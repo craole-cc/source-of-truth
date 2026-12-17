@@ -18,6 +18,10 @@ use {
     principal::Principal,
     visibility::Visibility,
   },
+  serde::{
+    Deserialize,
+    Serialize,
+  },
   std::{
     future::Future,
     pin::Pin,
@@ -28,7 +32,8 @@ use {
 pub type VaultFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// Index phase reported by [`Store::status`].
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Phase {
   /// No vault configured or first setup running.
   SettingUp,
@@ -41,7 +46,7 @@ pub enum Phase {
 }
 
 /// Index health plus source commit (§3.4 `GET /status`).
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 pub struct Status {
   /// Index phase.
   pub phase: Phase,
