@@ -3,6 +3,7 @@
   members = [
     "api",
     "configuration",
+    "content",
     "controller/*",
     "interfaces/cli",
     "interfaces/web/shared",
