@@ -12,10 +12,15 @@
 [dependencies]
   api.workspace = true
   clap.workspace = true
+  configuration.workspace = true
   macros.workspace = true
   miette.workspace = true
+  regex.workspace = true
   saphyr-parser.workspace = true
   thiserror.workspace = true
+
+[dev-dependencies]
+  serde_json.workspace = true
 
 [lints]
   workspace = true
