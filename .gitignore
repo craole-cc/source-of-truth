@@ -38,3 +38,4 @@ credentials.json
 /.local/
 /*cache/
 /downloads/
+/kaggle_notebooks/
