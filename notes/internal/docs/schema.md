@@ -15,8 +15,8 @@ tags: [documentation]
 
 ## Purpose
 
-This schema defines the contract for entries in the vault. The validator at
-`build/validate-vault.sh` enforces the mechanical rules. Plain Markdown files
+This schema defines the contract for entries in the vault. The validator behind
+`cargo run -p xtask --bin validate-vault` enforces the mechanical rules. Plain Markdown files
 with YAML frontmatter under `notes/` are the only source of truth; Git
 provides their history.
 

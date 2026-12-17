@@ -11,5 +11,5 @@ cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo run --quiet -p xtask --bin check-rust-api --locked
 nix fmt -- --fail-on-change
-"${PRJ_SCRIPTS}/validate-vault.sh"
+cargo run --quiet -p xtask --bin validate-vault --locked
 cargo run --quiet -p xtask --bin check-rules-budget --locked

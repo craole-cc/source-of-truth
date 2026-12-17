@@ -46,6 +46,20 @@ script_dir=$(CDPATH='' cd "$(dirname "$0")" && pwd -P)
 PRJ_ROOT=${PRJ_ROOT:-$(dirname "${script_dir}")}
 PRJ_ROOT=$(CDPATH='' cd "${PRJ_ROOT}" && pwd -P)
 export PRJ_ROOT
+# Run the Rust validator against the resolved root: the checkout's xtask
+# interface when available, otherwise a prebuilt validator placed beside this
+# script (isolated fixture repositories).
+validate_vault() {
+  if [ -f "$(dirname "${script_dir}")/Cargo.toml" ]; then
+    cargo run --quiet --locked --manifest-path "$(dirname "${script_dir}")/Cargo.toml" \
+      -p xtask --bin validate-vault -- --vault-root "$1"
+  elif [ -x "${script_dir}/validate-vault" ]; then
+    "${script_dir}/validate-vault" --vault-root "$1"
+  else
+    printf '%s\n' 'vault-commit: validate-vault is unavailable' >&2
+    return 1
+  fi
+}
 # Resolve the vault through the same precedence as the app where the
 # toolchain is available (APP_VAULT_ROOT, selected config, then
 # <project>/notes); otherwise fall back to APP_VAULT_ROOT or the default.
@@ -165,7 +179,7 @@ if [ -s "${tmp_dir}/warnings" ]; then
     printf '%s\n' 're-run with --include-moves to commit these'
   fi
 fi
-"${script_dir}/validate-vault.sh" --vault-root "${VAULT_ROOT}"
+validate_vault "${VAULT_ROOT}"
 
 files="${tmp_dir}/files"
 : >"${files}"
@@ -293,7 +307,7 @@ xargs -0 sh -c '
     if ! cmp -s "$file" "$tmp_dir/note"; then mv "$tmp_dir/note" "$file"; fi
   done
 ' sh <"${files}"
-"${script_dir}/validate-vault.sh" --vault-root "${VAULT_ROOT}"
+validate_vault "${VAULT_ROOT}"
 if [ -s "${tmp_dir}/add" ]; then
   git add -A --pathspec-from-file="${tmp_dir}/add" --pathspec-file-nul
 fi

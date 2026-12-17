@@ -90,7 +90,7 @@ runtime, so replacing them touches product code, not just developer tooling.
 | `verify-public-archive.py` | public archive verification | Port; must preserve the archive ancestry and mount-boundary checks |
 
 The existing `build/*.sh` runners (for example `build/check.sh`, `build/test.sh`,
-`build/validate-vault.sh`, `build/vault-commit.sh`) still contain legacy logic. The intended end state is
+`build/vault-commit.sh`) still contain legacy logic. The intended end state is
 thin launchers with that logic moved into Rust. Do not add new logic to the shell runners.
 
 `build/check.sh` currently runs Cargo, the Python rustdoc driver, Nix formatting, vault validation, and the

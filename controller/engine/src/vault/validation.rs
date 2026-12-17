@@ -1,34 +1,23 @@
-//! Run the existing vault validator for the selected working vault.
+//! Run the vault validator for the selected working vault.
 
 use crate::__internal::prelude::*;
 
+const VALIDATION_BUDGET: Duration = Duration::from_secs(60);
+
 pub(super) async fn validate(root: &Path, vault: &Path) -> Result<String> {
-  let mut command = TokioCommand::new("sh");
-  command
-    .arg(root.join("build/validate-vault.sh"))
-    .arg("--vault-root")
-    .arg(vault)
-    .current_dir(root)
-    .env("PRJ_ROOT", root)
-    .env(
-      "BACKUP_DIRS",
-      format!("{},{}", configuration::BACKUP_DIR_NAME, configuration::LEGACY_BACKUP_DIR_NAME),
-    );
-  let output =
-    super::public_generation::run_bounded_public_process(command, Instant::now() + Duration::from_secs(60), &[])
-      .await?;
-  let text = if output.stdout.is_empty() {
-    &output.stderr
-  } else {
-    &output.stdout
-  };
-  let detail = String::from_utf8_lossy(text).trim().to_owned();
-  if output.status.success() {
-    Ok(detail)
-  } else if detail.is_empty() {
-    Err(Error::VaultValidationUnavailable)
-  } else {
-    Err(Error::VaultValidationFailed { detail })
+  let vault = vault.to_path_buf();
+  let helpers = root.join("build");
+  let task = tokio::task::spawn_blocking(move || content::validate::validate(&vault, &helpers));
+  let completed = tokio::time::timeout(VALIDATION_BUDGET, task).await;
+  match completed {
+    Ok(Ok(Ok(report))) if report.passed() => Ok(report.render().trim_end().to_owned()),
+    Ok(Ok(Ok(report))) => Err(Error::VaultValidationFailed {
+      detail: report.render().trim().to_owned(),
+    }),
+    Ok(Ok(Err(error))) => Err(Error::VaultValidationFailed {
+      detail: error.to_string(),
+    }),
+    Ok(Err(_)) | Err(_) => Err(Error::VaultValidationUnavailable),
   }
 }
 

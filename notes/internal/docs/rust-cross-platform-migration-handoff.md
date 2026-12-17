@@ -65,8 +65,9 @@ Known starting points:
 - The `check-rust-api`, `check-rules-budget`, and related xtask binaries implement rule enforcement.
   The published Rust rules currently name some Python checkers; coordinate a published-rule update with the owner
   when replacements are ready. Do not quietly remove an authoritative check or claim an unapproved rule change.
-- `build/validate-vault.sh`, `build/validate-skill-bundles.py` and `build/check-skill-companion-bodies.py` enforce
-  vault schema, bounded bundle paths and companion disclosure checks. Their synthetic suites define important edge
+- `content::validate` (behind `cargo run -p xtask --bin validate-vault`), `build/validate-skill-bundles.py` and
+  `build/check-skill-companion-bodies.py` enforce vault schema, bounded bundle paths and companion disclosure
+  checks. Their synthetic suites define important edge
   cases, including owner-review diagnostics that must not print private content.
 - `build/select-rules.py`, `build/select-skills.py`, `build/verify-public-archive.py`,
   `build/prepare-public-generation.py`, `build/public-mirror-content-contract.py` and the
