@@ -1,3 +1,16 @@
+---
+id: fact-public-mirror-content-contract
+type: fact
+title: Public Mirror Content Contract
+created: 2026-12-15
+modified: 2026-12-15
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [documentation]
+---
+
 # Public Mirror Content Contract
 
 Status: enforced by `build/verify-public-archive.py --prepared-shape`. Run the public-only helper inside the declared

@@ -1,4 +1,5 @@
-//! Install the published public starter entries without replacing vault files.
+//! Install the embedded starter entries — public rules and skills plus the
+//! internal help subset — without replacing vault files.
 
 use {
   super::starter_manifest::ENTRIES,
@@ -299,7 +300,8 @@ mod tests {
     assert_ne!(ENTRIES, []);
     for (path, content) in ENTRIES {
       assert!(
-        path.starts_with("public/") && Path::new(path).extension().is_some_and(|extension| extension == "md"),
+        (path.starts_with("public/") || path.starts_with("internal/"))
+          && Path::new(path).extension().is_some_and(|extension| extension == "md"),
         "invalid path: {path}"
       );
       assert!(paths.insert(*path), "duplicate path: {path}");

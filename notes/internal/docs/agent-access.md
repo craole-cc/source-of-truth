@@ -1,3 +1,16 @@
+---
+id: fact-agent-access
+type: fact
+title: Agent Access
+created: 2026-12-15
+modified: 2026-12-15
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [documentation]
+---
+
 # Agent Access
 
 This document records the Basic Memory indexing trials, fixture-only client examples, vault visibility, and observed

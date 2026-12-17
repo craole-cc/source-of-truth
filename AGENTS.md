@@ -16,5 +16,5 @@ published; do not rewrite it for delivery.
    or index to work around a missing rule without the owner's direction.
 
 - Project rules live in [SOT Project Rules](notes/public/rules/source-of-truth).
-- Broker setup: [agent-access.md](documentation/agent-access.md).
-- Entry semantics: [schema](documentation/schema.md).
+- Broker setup: [agent-access.md](notes/internal/docs/agent-access.md).
+- Entry semantics: [schema](notes/internal/docs/schema.md).

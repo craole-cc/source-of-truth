@@ -35,7 +35,7 @@ pub enum Command {
   /// Interactively set up a vault.
   #[command(long_flag = "setup")]
   Setup {
-    /// Seed the vault with starter rules and skills.
+    /// Seed the vault with starter rules, skills, and help docs.
     #[arg(long, conflicts_with = "no_seed")]
     seed: bool,
     /// Do not seed the vault.
@@ -43,7 +43,7 @@ pub enum Command {
     no_seed: bool,
   },
 
-  /// Seed the selected vault with starter rules and skills.
+  /// Seed the selected vault with starter rules, skills, and help docs.
   #[command(long_flag = "seed")]
   Seed,
 

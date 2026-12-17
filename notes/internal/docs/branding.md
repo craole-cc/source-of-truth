@@ -1,3 +1,16 @@
+---
+id: fact-branding
+type: fact
+title: Source of Truth branding
+created: 2026-12-15
+modified: 2026-12-15
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [documentation]
+---
+
 # Source of Truth branding
 
 This file is the single reference for the SOT brand. Assets are in `assets/images/`, fonts in `assets/fonts/`.

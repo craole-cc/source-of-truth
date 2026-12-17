@@ -1,3 +1,16 @@
+---
+id: fact-rust-entry-points
+type: fact
+title: Rust Entry-Point Check
+created: 2026-12-15
+modified: 2026-12-15
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [documentation]
+---
+
 # Rust Entry-Point Check
 
 The [published Rust entry-point rule](../notes/public/rules/rust/entry-points.md) keeps `lib.rs`, `main.rs`, and

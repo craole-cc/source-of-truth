@@ -1,3 +1,16 @@
+---
+id: decision-agent-write-path
+type: decision
+title: Agent Write Path Design
+created: 2026-12-15
+modified: 2026-12-15
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [documentation]
+---
+
 # Agent Write Path Design
 
 ## Status and scope

@@ -1,3 +1,16 @@
+---
+id: fact-rust-path-review
+type: fact
+title: Rust Path Review
+created: 2026-12-15
+modified: 2026-12-15
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [documentation]
+---
+
 # Rust Path Review
 
 For a new Rust library, Clippy's `absolute_paths` lint can help find qualified implementation paths that bypass the

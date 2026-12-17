@@ -1,3 +1,16 @@
+---
+id: fact-notediscovery
+type: fact
+title: NoteDiscovery
+created: 2026-12-15
+modified: 2026-12-15
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [documentation]
+---
+
 # NoteDiscovery
 
 ## Purpose

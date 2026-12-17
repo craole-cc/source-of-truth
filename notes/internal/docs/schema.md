@@ -1,10 +1,23 @@
+---
+id: fact-entry-schema
+type: fact
+title: Entry Schema
+created: 2026-12-15
+modified: 2026-12-15
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [documentation]
+---
+
 # Entry Schema
 
 ## Purpose
 
 This schema defines the contract for entries in the vault. The validator at
 `build/validate-vault.sh` enforces the mechanical rules. Plain Markdown files
-with YAML frontmatter under `library/` are the only source of truth; Git
+with YAML frontmatter under `notes/` are the only source of truth; Git
 provides their history.
 
 ## Entry Types
@@ -55,7 +68,7 @@ to legacy rules while their metadata is being migrated. All supplied scope dimen
 list are alternatives. A missing task, language, or path context does not match a rule that declares that dimension.
 The optional `always` boolean defaults to false, and `enforced_by` may list existing mechanical checks. Rules live
 under `<visibility>/rules/`; memory entries live under `<visibility>/memory/`. The frontmatter validator checks
-supported scope shapes and placement, but does not fully validate nested YAML structures or detect every secret. Never
+supported scope shapes, but does not fully validate nested YAML structures or detect every secret. Never
 put secrets in entries. See [Rule Selection](rule-selection.md) for the executable matching behavior.
 
 ## Skill Fields
@@ -126,30 +139,23 @@ delivery or validate arbitrary YAML forms beyond the documented subset.
 
 | Level | Meaning and access | Publishing eligibility |
 |-------|--------------------|------------------------|
-| `private` | Restricted content; visible to anyone with repository access and to Basic Memory. | Not eligible. |
-| `internal` | Content for repository users and agents, not public distribution. | Not eligible. |
-| `public` | Content intended for public access; visible to repository users, agents, and web UI users when placed under `library/public/`. | Eligible, subject to lifecycle. |
+| `private` | Owner only. The default when the field is absent. | Not eligible. |
+| `internal` | The app's canonical docs (decisions, schema, architecture, help — §2.6) plus team-shared notes; collaborators signed in to the app, plus the owner. Never public distribution. | Not eligible. |
+| `public` | The world: readable by anyone, authenticated or not, read-only. | Eligible, subject to lifecycle. |
 
-NoteDiscovery sees `library/public/` only. `library/private/` is never exposed to the web UI. Basic Memory can index a
-prepared, read-only mirror of committed vault content. Its project can include private entries, so restrict client
-access accordingly. See [Agent Access](agent-access.md).
+Visibility is a strict enum in each entry's frontmatter and is the only source of truth.
+Folders are organization, not access: any entry may live in any folder. The validator rejects
+unknown values; a value that fails to parse is treated as `private` at runtime (fail closed).
 
-Repository access equals full visibility. The layout is `library/{public,internal,private}/`. The first path component
-under `library/` must equal the entry's `visibility` value. An entry with `visibility: public` must be under
-`library/public/`, and vice versa. The validator enforces this placement rule: top-level directory equals visibility,
-and entries use the appropriate area. NoteDiscovery mounts `library/public/` only, so a mismatch could expose non-public
-content or hide public content from the web UI.
+### Two planes
 
-### Operations
-
-- **Repository access equals full visibility.** Anyone with access to the git remote can read `private/`, `internal/`,
-  and `public/` entries. Grant repo access accordingly.
-- **The web UI mounts `library/public/` only.** NoteDiscovery's notes directory must point at `library/public/`, never
-  at `library/` or the repository root. Verify the mount path before deploying.
-- **The web UI password gates the browser, not git.** A collaborator with the NoteDiscovery password sees `public/`
-  entries; a collaborator with repository access sees everything. These are separate access planes.
-- **Run the validator before publishing.** `build/validate-vault.sh` enforces that placement and visibility agree. A
-  `public` entry outside `library/public/`, or a non-`public` entry inside it, is a violation.
+- **Repository access equals full visibility.** Anyone with git access can read every entry at
+  every level. Collaborators do not receive repository access; they use the app.
+- **The API enforces visibility on every request** using the caller's principal (anonymous,
+  session, or token). Anonymous callers can read `public` entries and nothing else, and cannot
+  write at any level.
+- **Published projections** (the NoteDiscovery mount, any public remote) are derived from the
+  flag, never from folder names, and contain only validated `public` entries.
 
 ## Lifecycle States
 
@@ -174,7 +180,7 @@ Directories provide the namespace, while readable names make entries easy to
 find. Filenames must not be auto-suffixed with IDs.
 
 These slug conventions apply to entries created by agents and tools. In NoteDiscovery, the dialog's single name field
-supplies both the title and filename, so UI-created files in `library/public/` may contain spaces and capitals.
+supplies both the title and filename, so UI-created files in `notes/public/` may contain spaces and capitals.
 
 ## Example
 
@@ -202,4 +208,4 @@ tags: [storage, architecture]
 - Conversation transcripts.
 - Binary blobs.
 - Secrets, including keys, tokens, and credentials.
-- Derived indexes and temporary tool state. Configure these outside `library/`; they are not canonical vault content.
+- Derived indexes and temporary tool state. Configure these outside `notes/`; they are not canonical vault content.

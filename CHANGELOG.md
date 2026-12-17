@@ -39,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `themes/`, and `locales/`).
 - Split the NoteDiscovery package derivation into [`build/notediscovery.nix`](build/notediscovery.nix).
 - Document the outside-Nix runtime and its environment variables in
-  [documentation/notediscovery.md](documentation/notediscovery.md), including use with a uv-managed virtual environment.
+  [notes/internal/docs/notediscovery.md](notes/internal/docs/notediscovery.md), including use with a uv-managed virtual environment.
 
 ### Changed
 
@@ -63,7 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial repository structure: [`library/`](library/) (entries, public, private, .meta),
   [`documentation/`](documentation/), and [`build/`](build/).
-- Schema document (`documentation/schema.md`) with entry types, required frontmatter fields, visibility levels,
+- Schema document (`notes/internal/docs/schema.md`) with entry types, required frontmatter fields, visibility levels,
   lifecycle states.
 - Example entries under `library/entries/` (one per type).
 - Frontmatter validator (`build/validate-vault.sh`) enforcing schema, id format, uniqueness, and placement rules.

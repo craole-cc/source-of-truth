@@ -1,3 +1,16 @@
+---
+id: decision-python-to-rust-interim-phase
+type: decision
+title: "Python to Rust: Interim Phase"
+created: 2026-12-15
+modified: 2026-12-15
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [documentation]
+---
+
 # Python to Rust: Interim Phase
 
 ## Purpose

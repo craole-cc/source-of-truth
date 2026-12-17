@@ -213,7 +213,7 @@ pub trait VaultSearch: Send + Sync {
   fn adoption_preview(&self, _path: PathBuf) -> VaultFuture<'_, StdResult<VaultAdoptionPreview, String>> {
     Box::pin(async { Err("Adoption preview is unavailable.".into()) })
   }
-  /// Adds the bundled public starter rules and skills to the selected vault.
+  /// Adds the bundled starter rules, skills, and internal help docs to the selected vault.
   fn seed_starter(&self) -> VaultFuture<'_, StdResult<String, String>> {
     Box::pin(async { Err("Starter entries are unavailable.".into()) })
   }

@@ -1,3 +1,16 @@
+---
+id: fact-python-to-rust-inventory
+type: fact
+title: Python to Rust Inventory
+created: 2026-12-15
+modified: 2026-12-15
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [documentation]
+---
+
 # Python to Rust Inventory
 
 ## Status (2026-12-15)

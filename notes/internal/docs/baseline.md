@@ -1,3 +1,16 @@
+---
+id: fact-phase-4-baseline
+type: fact
+title: Phase 4 Baseline Audit
+created: 2026-12-15
+modified: 2026-12-15
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [documentation]
+---
+
 # Phase 4 Baseline Audit
 
 Audit date: 2026-12-02. Tested commit: `889fcbd8bdce1e1d57915e9b6dfa6a79c0f1cea6`.
