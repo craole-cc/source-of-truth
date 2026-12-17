@@ -2343,8 +2343,10 @@ dependencies = [
 name = "web-topcoat"
 version = "0.1.0"
 dependencies = [
+ "api",
  "axum",
  "configuration",
+ "content",
  "form_urlencoded",
  "getrandom 0.2.17",
  "macros",

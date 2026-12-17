@@ -43,6 +43,14 @@ pub struct Guarded<S: Store + ?Sized> {
   inner: Arc<S>,
 }
 
+impl<S: Store + ?Sized> Clone for Guarded<S> {
+  fn clone(&self) -> Self {
+    Self {
+      inner: Arc::clone(&self.inner),
+    }
+  }
+}
+
 impl<S: Store + ?Sized> Guarded<S> {
   /// Wraps a raw store.
   #[must_use]

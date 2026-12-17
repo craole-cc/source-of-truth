@@ -214,6 +214,21 @@ pub mod __internal {
         run as run_rule_selection,
         select::Request as RuleSelectionRequest,
       },
+      api::{
+        ApiError,
+        Draft,
+        Entry,
+        EntryId,
+        Guarded,
+        Hit,
+        Phase,
+        Principal,
+        Query,
+        Revision,
+        Status,
+        Store,
+        Visibility,
+      },
       web_shared::{
         content::{
           ConnectClient,
@@ -227,14 +242,8 @@ pub mod __internal {
           VaultSetupStatus,
         },
         prelude::{
-          ContentVaultDraft as VaultDraft,
-          ContentVaultEntry as VaultEntry,
           ContentVaultFuture as VaultFuture,
-          ContentVaultPhase as VaultPhase,
-          ContentVaultSaveError as VaultSaveError,
           ContentVaultSearch as VaultSearch,
-          ContentVaultSearchResult as VaultSearchResult,
-          ContentVaultStatus as VaultStatus,
         },
       },
       web_topcoat::{
@@ -258,7 +267,6 @@ pub mod __internal {
           OsString,
         },
         fmt::{
-          Display,
           Formatter,
           Result as FmtResult,
           Write as FmtWrite,
