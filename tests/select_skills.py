@@ -8,6 +8,19 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+VALIDATE_VAULT = [
+    "cargo",
+    "run",
+    "--quiet",
+    "--locked",
+    "--manifest-path",
+    str(ROOT / "Cargo.toml"),
+    "-p",
+    "xtask",
+    "--bin",
+    "validate-vault",
+    "--",
+]
 SPEC = importlib.util.spec_from_file_location("select_skills", ROOT / "build/select-skills.py")
 assert SPEC and SPEC.loader
 SELECT_SKILLS = importlib.util.module_from_spec(SPEC)
@@ -273,7 +286,7 @@ class SkillSelectionTests(unittest.TestCase):
                         SELECT_SKILLS.select_skills(vault)
 
                     validated = subprocess.run(
-                        ["sh", str(ROOT / "build/validate-vault.sh"), "--vault-root", str(vault)],
+                        [*VALIDATE_VAULT, "--vault-root", str(vault)],
                         env={**os.environ, "PRJ_ROOT": str(ROOT)},
                         capture_output=True,
                         check=False,
@@ -307,7 +320,7 @@ class SkillSelectionTests(unittest.TestCase):
                         SELECT_SKILLS.select_skills(vault)
 
                     validated = subprocess.run(
-                        ["sh", str(ROOT / "build/validate-vault.sh"), "--vault-root", str(vault)],
+                        [*VALIDATE_VAULT, "--vault-root", str(vault)],
                         env={**os.environ, "PRJ_ROOT": str(ROOT)},
                         capture_output=True,
                         check=False,
@@ -331,7 +344,7 @@ class SkillSelectionTests(unittest.TestCase):
             self.assertEqual(selected[0]["description"], 'Read the page called "Inbox"')
 
             validated = subprocess.run(
-                ["sh", str(ROOT / "build/validate-vault.sh"), "--vault-root", str(vault)],
+                [*VALIDATE_VAULT, "--vault-root", str(vault)],
                 env={**os.environ, "PRJ_ROOT": str(ROOT)},
                 capture_output=True,
                 check=False,
@@ -353,7 +366,7 @@ class SkillSelectionTests(unittest.TestCase):
                     SELECT_SKILLS.select_skills(vault)
 
                 validated = subprocess.run(
-                    ["sh", str(ROOT / "build/validate-vault.sh"), "--vault-root", str(vault)],
+                    [*VALIDATE_VAULT, "--vault-root", str(vault)],
                     env={**os.environ, "PRJ_ROOT": str(ROOT)},
                     capture_output=True,
                     check=False,
@@ -377,7 +390,7 @@ class SkillSelectionTests(unittest.TestCase):
                 SELECT_SKILLS.select_skills(vault)
 
             validated = subprocess.run(
-                ["sh", str(ROOT / "build/validate-vault.sh"), "--vault-root", str(vault)],
+                [*VALIDATE_VAULT, "--vault-root", str(vault)],
                 env={**os.environ, "PRJ_ROOT": str(ROOT)},
                 capture_output=True,
                 check=False,
@@ -396,7 +409,7 @@ class SkillSelectionTests(unittest.TestCase):
             )
 
             validated = subprocess.run(
-                ["sh", str(ROOT / "build/validate-vault.sh"), "--vault-root", str(vault)],
+                [*VALIDATE_VAULT, "--vault-root", str(vault)],
                 env={**os.environ, "PRJ_ROOT": str(ROOT)},
                 capture_output=True,
                 check=False,
@@ -423,7 +436,7 @@ class SkillSelectionTests(unittest.TestCase):
                 SELECT_SKILLS.select_skills(vault)
 
             validated = subprocess.run(
-                ["sh", str(ROOT / "build/validate-vault.sh"), "--vault-root", str(vault)],
+                [*VALIDATE_VAULT, "--vault-root", str(vault)],
                 env={**os.environ, "PRJ_ROOT": str(ROOT)},
                 capture_output=True,
                 check=False,
@@ -467,7 +480,7 @@ class SkillSelectionTests(unittest.TestCase):
             )
 
             validated = subprocess.run(
-                ["sh", str(ROOT / "build/validate-vault.sh"), "--vault-root", str(vault)],
+                [*VALIDATE_VAULT, "--vault-root", str(vault)],
                 env={**os.environ, "PRJ_ROOT": str(ROOT)},
                 capture_output=True,
                 check=False,

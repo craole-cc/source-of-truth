@@ -52,6 +52,10 @@
   name = "check-brand"
   path = "src/bin/check_brand.rs"
 
+[[bin]]
+  name = "validate-vault"
+  path = "src/bin/validate_vault.rs"
+
 [dependencies]
   base64 = { workspace = true }
   clap = { version = "4", features = ["derive"] }
@@ -63,6 +67,7 @@
   serde_json = { workspace = true }
   sha2 = "0.11"
   configuration.workspace = true
+  content.workspace = true
   selectors.workspace = true
   tiktoken-rs = "=0.12.1"
   thiserror.workspace = true

@@ -139,6 +139,6 @@ public boundary require manual handling.
 - Confirm the configuration's `notes_dir` is exactly `notes/public/`.
 - Confirm the state directory is writable and outside `notes/`.
 - Build with `nix build .#notediscovery`, then start with `nix run .#notediscovery` and confirm `/health` responds.
-- Confirm `build/validate-vault.sh` passes, so no `internal` entry is misplaced in `public/`.
+- Confirm `cargo run -p xtask --bin validate-vault` passes, so no `internal` entry is misplaced in `public/`.
 
 Notes created without a template need SOT frontmatter before they can pass the vault validator.

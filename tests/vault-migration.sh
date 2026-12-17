@@ -60,13 +60,16 @@ cp "${vault}/public/_templates/fact.md" "${original}/fact-template.md"
 cp "${vault}/public/facts/collision.md" "${original}/legacy-collision.md"
 cp "${vault}/public/memory/facts/collision.md" "${original}/existing-collision.md"
 
-if sh "$(dirname "$0")/../build/validate-vault.sh" --vault-root "${vault}" >"${root}/legacy-result" 2>&1; then
-  printf '%s\n' 'Expected the legacy type-first layout to fail validation' >&2
+# M1 removed the placement rule: folders are organization (schema §2.1), so
+# the legacy type-first layout validates and migration reorganizes for
+# navigation rather than to satisfy the validator.
+if ! cargo run --quiet --locked --manifest-path "$(dirname "$0")/../Cargo.toml" \
+  -p xtask --bin validate-vault -- --vault-root "${vault}" >"${root}/legacy-result" 2>&1; then
+  cat "${root}/legacy-result" >&2
+  printf '%s\n' 'Expected the legacy type-first layout to validate (placement is not judged)' >&2
   exit 1
 fi
-rg -F 'public/facts/public-fact.md: placement:' "${root}/legacy-result"
-rg -F 'internal/procedures/internal-procedure.md: placement:' "${root}/legacy-result"
-rg -F 'private/people/private-person.md: placement:' "${root}/legacy-result"
+rg -F 'entries valid' "${root}/legacy-result"
 
 for visibility in public internal private; do
   mkdir -p "${vault}/${visibility}/memory" "${vault}/${visibility}/rules" "${vault}/${visibility}/skills"
@@ -109,5 +112,6 @@ git -C "${vault}" status --short --untracked-files=all >"${root}/migration-statu
 rg -F '?? internal/memory/facts/untracked-fact.md' "${root}/migration-status"
 rg -F '?? public/_templates/fact.md' "${root}/migration-status"
 
-sh "$(dirname "$0")/../build/validate-vault.sh" --vault-root "${vault}"
+cargo run --quiet --locked --manifest-path "$(dirname "$0")/../Cargo.toml" \
+  -p xtask --bin validate-vault -- --vault-root "${vault}"
 printf '%s\n' 'external-vault migration regression: passed'

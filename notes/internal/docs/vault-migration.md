@@ -44,11 +44,12 @@ the current vault on 2026-12-13. Do not repeat adoption or use the steps below o
 5. From the SOT checkout inside `nix develop`, validate the external vault using its absolute path:
 
    ```sh
-   sh build/validate-vault.sh --vault-root /absolute/path/to/vault
+   cargo run -p xtask --bin validate-vault -- --vault-root /absolute/path/to/vault
    ```
 
    Resolve reported errors, review `git diff` and `git status` in the vault repository, and commit the intended
-   changes there. The validator checks placement and basic frontmatter; it is not a complete secrets scanner.
+   changes there. The validator checks frontmatter and visibility flags — directories are organization, not
+placement rules — and it is not a complete secrets scanner.
 
 6. Refresh the SOT index after the vault commit and check a known moved entry through the broker. Restart the app, then
    check the public view and search through NoteDiscovery. In an isolated trial, NoteDiscovery's existing search index

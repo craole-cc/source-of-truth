@@ -115,8 +115,8 @@ local Git vault can be selected through configuration or `SOT_VAULT_ROOT`; the a
 the vault directory separately from its Git root. Hosted GitHub and GitLab setup, and the Phase 6 external-root checks,
 have passed; evidence is in [the baseline](notes/internal/docs/baseline.md).
 
-Run `build/validate-vault.sh` to validate the selected vault. It follows the app's configuration and
-`SOT_VAULT_ROOT` precedence; use `--config FILE` for an explicit configuration or `--vault-root PATH` to validate
+Run `cargo run -p xtask --bin validate-vault` to validate the selected vault. It follows the app's configuration and
+`APP_VAULT_ROOT` precedence; use `--config FILE` for an explicit configuration or `--vault-root PATH` to validate
 a specific directory directly. `build/vault-commit.sh` validates and commits changed public notes from that vault's own
 Git repository; it never pushes. With no external selection, the checkout's `notes/` is the default vault and the
 fixture used by the repository's tests.
@@ -262,7 +262,7 @@ there from `documentation/rules/` in Phase 5.
 | `build/toolchain.sh describe` | Show the selected toolchain |
 | `build/toolchain.sh check` | Check the active compiler and components |
 
-`build/validate-vault.sh` enforces the entry schema on every Markdown file under the selected vault. With no external
+`cargo run -p xtask --bin validate-vault` enforces the entry schema on every Markdown file under the selected vault. With no external
 selection, `build/check.sh` validates the repository's sample vault and prints `vault: N entries valid` on success. The
 schema is in
 [notes/internal/docs/schema.md](notes/internal/docs/schema.md).

@@ -10,10 +10,9 @@ assert_head_is() {
   [ "${current_head}" = "$1" ]
 }
 source_dir=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
+cargo build --quiet --locked --manifest-path "${source_dir}/Cargo.toml" -p xtask --bin validate-vault
 mkdir -p "${repo}/build" "${repo}/notes/public/memory"
-cp "${source_dir}/build/validate-vault.sh" "${source_dir}/build/vault-commit.sh" \
-  "${source_dir}/build/check-skill-companion-bodies.py" \
-  "${source_dir}/build/validate-skill-bundles.py" "${repo}/build/"
+cp "${source_dir}/target/debug/validate-vault" "${source_dir}/build/vault-commit.sh" "${repo}/build/"
 cp "${source_dir}/.rumdl.toml" "${repo}/"
 cd "${repo}"
 git init -q
@@ -268,9 +267,7 @@ after=$(git rev-parse HEAD)
 # A vault at its Git root uses public/ directly as the repository prefix.
 repo2=$(mktemp -d)
 mkdir -p "${repo2}/build" "${repo2}/public/memory"
-cp "${source_dir}/build/validate-vault.sh" "${source_dir}/build/vault-commit.sh" \
-  "${source_dir}/build/check-skill-companion-bodies.py" \
-  "${source_dir}/build/validate-skill-bundles.py" "${repo2}/build/"
+cp "${source_dir}/target/debug/validate-vault" "${source_dir}/build/vault-commit.sh" "${repo2}/build/"
 cp "${source_dir}/.rumdl.toml" "${repo2}/"
 cd "${repo2}"
 git init -q

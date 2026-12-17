@@ -49,7 +49,7 @@ shortcuts. Run `.help` to see the available commands and tool versions.
 - `cargo test --workspace --locked`
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`
 - `nix fmt -- --fail-on-change`
-- `build/validate-vault.sh` (Markdown frontmatter schema validation)
+- `cargo run --quiet -p xtask --bin validate-vault --locked` (Markdown frontmatter schema validation)
 
 `.check` runs Rust tests, Clippy, formatting checks, and vault validation. `.test` runs the shell regression suites;
 use `.test --all` to run those suites and Rust workspace tests. Run the commands relevant to your changes and include
@@ -81,7 +81,7 @@ generated from the scripts in `build/`.
 | `.run` / `.serve` | Start or restart the unified app; `.run --watch` watches source files |
 | `.serve --stop` | Stop the running app and its managed NoteDiscovery process |
 | `.status` | Show Git status; accepts `--fetch` and `--verbose` |
-| `build/validate-vault.sh` | Validate Markdown frontmatter against the schema |
+| `cargo run -p xtask --bin validate-vault` | Validate Markdown frontmatter against the schema |
 | `build/vault-commit.sh` | Validate, format, and commit public notes; `--dry-run` previews and `--include-moves` includes deletions or renames |
 | `.commit MESSAGE` / `.mark MESSAGE` | Stage all changes, commit, and push; `.mark` does this only when the tree is dirty |
 
@@ -145,7 +145,7 @@ Examples:
 If you add or modify entries under `notes/`:
 
 - Follow the schema in `notes/internal/docs/schema.md`.
-- Run `build/validate-vault.sh` to verify.
+- Run `cargo run -p xtask --bin validate-vault` to verify.
 - Use `build/vault-commit.sh` to validate, format, update `modified`, and commit.
 
 ## Running NoteDiscovery Outside Nix

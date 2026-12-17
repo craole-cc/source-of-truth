@@ -22,6 +22,9 @@ pub mod frontmatter;
 /// Flag-based selection and staging of the public projection (§2.3).
 #[allow(missing_docs)]
 pub mod projection;
+/// Vault-wide entry validation: the `validate-vault` contract (§2.7).
+#[allow(missing_docs)]
+pub mod validate;
 
 /// Names used to implement the content crate.
 pub mod __internal {
