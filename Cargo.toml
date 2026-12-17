@@ -24,6 +24,9 @@
     [workspace.dependencies.base64]
       version = "0.22.1"
 
+    [workspace.dependencies.content]
+      path = "content"
+
     [workspace.dependencies.dirs]
       version = "6"
 

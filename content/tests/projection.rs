@@ -37,7 +37,14 @@ impl Fixture {
     for (path, contents) in files {
       let full = root.join(path);
       fs::create_dir_all(full.parent().expect("parent")).expect("create parent");
-      fs::write(full, contents).expect("write fixture");
+      fs::write(&full, contents).expect("write fixture");
+      if path
+        .rsplit_once('.')
+        .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("sh"))
+      {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&full, fs::Permissions::from_mode(0o755)).expect("chmod fixture");
+      }
     }
     git(&root, &["add", "-A"]);
     git(
@@ -208,6 +215,49 @@ fn symlinks_and_bad_revisions_fail_closed() {
     public_paths(Path::new("git"), &fixture.root, "abc123", "vault"),
     Err(projection::Error::Revision)
   ));
+}
+
+#[test]
+fn materialize_strips_vault_and_area_and_keeps_exec_bits() {
+  use std::os::unix::fs::PermissionsExt;
+  let fixture = Fixture::new(&[
+    ("vault/public/x.md", PUBLIC),
+    ("vault/internal/by-flag.md", PUBLIC),
+    ("vault/public/deploy.sh", "echo hi\n"),
+  ]);
+  let output = std::env::temp_dir().join(format!("content-materialize-{}", std::process::id()));
+  let _ = fs::remove_dir_all(&output);
+  let staged = projection::materialize(
+    Path::new("git"),
+    &fixture.root,
+    &fixture.revision(),
+    "vault",
+    "public",
+    &output,
+  )
+  .expect("materialize");
+  let pairs: Vec<(&str, &str)> = staged
+    .iter()
+    .map(|entry| (entry.repository_path.as_str(), entry.staged_path.as_str()))
+    .collect();
+  assert_eq!(
+    pairs,
+    vec![
+      ("vault/internal/by-flag.md", "internal/by-flag.md"),
+      ("vault/public/deploy.sh", "deploy.sh"),
+      ("vault/public/x.md", "x.md"),
+    ]
+  );
+  assert_eq!(
+    fs::read_to_string(output.join("public/x.md")).expect("staged content"),
+    PUBLIC
+  );
+  let mode = fs::metadata(output.join("public/deploy.sh"))
+    .expect("deploy metadata")
+    .permissions()
+    .mode();
+  assert_eq!(mode & 0o777, 0o755);
+  let _ = fs::remove_dir_all(&output);
 }
 
 #[test]

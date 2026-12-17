@@ -491,6 +491,31 @@ fn validate_inputs(spec: &PublicArchiveSpec, runtime: &PublicVerifierRuntime) ->
   Ok(())
 }
 
+/// Write the content crate's flag-selected projection pairs for the
+/// verifier's `--public-paths`, so verification never shells out to cargo.
+pub fn write_public_pathfile(
+  repository: &Path,
+  commit: &str,
+  vault_path: &str,
+  git: &Path,
+) -> std::result::Result<PathBuf, String> {
+  let trimmed = vault_path.strip_suffix('/').unwrap_or(vault_path);
+  let prefix = if trimmed == "." { "" } else { trimmed };
+  let staged = content::projection::select(git, repository, commit, prefix, "public")
+    .map_err(|error| format!("public projection selection failed: {error}"))?;
+  let mut stream = Vec::new();
+  for entry in &staged {
+    stream.extend_from_slice(entry.repository_path.as_bytes());
+    stream.push(0);
+    stream.extend_from_slice(entry.staged_path.as_bytes());
+    stream.push(0);
+  }
+  let short_commit = &commit[..commit.len().min(12)];
+  let path = std::env::temp_dir().join(format!("public-paths-{}-{short_commit}.bin", std::process::id()));
+  std::fs::write(&path, stream).map_err(|error| format!("could not write the public pathlist: {error}"))?;
+  Ok(path)
+}
+
 fn public_archive_error(detail: impl Into<String>) -> Error {
   Error::PublicArchiveVerification { detail: detail.into() }
 }
@@ -539,6 +564,10 @@ enum VerificationInput<'a> {
   Batch(&'a [u8], &'a [String]),
 }
 
+#[expect(
+  clippy::too_many_lines,
+  reason = "The verifier command carries its explicit selection inputs."
+)]
 fn run_verifier<'a>(
   spec: &'a PublicArchiveSpec,
   runtime: &'a PublicVerifierRuntime,
@@ -600,6 +629,16 @@ fn run_verifier<'a>(
       .arg(&spec.vault_path)
       .arg(&spec.source_root)
       .arg(&spec.mirror_root)
+      .arg("--public-paths")
+      .arg(
+        write_public_pathfile(
+          &spec.repository,
+          &spec.commit,
+          &spec.vault_path,
+          &runtime.git_executable,
+        )
+        .map_err(public_archive_error)?,
+      )
       .arg("--prepared-shape")
       .arg("--prepared-project")
       .arg("sot-public")

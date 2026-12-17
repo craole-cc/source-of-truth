@@ -212,7 +212,15 @@ write_entry() {
   *.md | *.MARKDOWN)
     name=$(basename -- "${path%.*}")
     slug=$(printf '%s' "${name}" | tr '[:upper:] ' '[:lower:]-' | tr -cd 'a-z0-9-')
-    printf '%s\n' '---' "permalink: synthetic/${slug}" '---' '' "${marker}" >"${path}"
+    case ${path} in
+    */public/*)
+      printf '%s\n' '---' "permalink: synthetic/${slug}" "id: synthetic/${slug}" \
+        'type: note' 'visibility: public' '---' '' "${marker}" >"${path}"
+      ;;
+    *)
+      printf '%s\n' '---' "permalink: synthetic/${slug}" '---' '' "${marker}" >"${path}"
+      ;;
+    esac
     ;;
   *) printf '%s\n' "${marker}" >"${path}" ;;
   esac
@@ -502,7 +510,8 @@ git -C "${fixture}" reset --hard "${original_commit}" >/dev/null
 git -C "${fixture}" replace "${original_commit}" "${replacement_commit}"
 run_mirror public "${root}/output-public-replace-ref"
 rg -F "Source commit: ${original_commit}" "${root}/output" >/dev/null
-printf '%s\n' '---' 'permalink: synthetic/public-canary' '---' '' "APP_PUBLIC_CANARY \$Format:%H\$" >"${root}/expected-public-canary"
+printf '%s\n' '---' 'permalink: synthetic/public-canary' 'id: synthetic/public-canary' \
+  'type: note' 'visibility: public' '---' '' "APP_PUBLIC_CANARY \$Format:%H\$" >"${root}/expected-public-canary"
 cmp "${root}/expected-public-canary" "${source_library}/public/public canary.md"
 cmp "${root}/expected-public-canary" "${mirror_library}/public/public canary.md"
 git -C "${fixture}" replace -d "${original_commit}" >/dev/null

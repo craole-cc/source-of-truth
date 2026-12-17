@@ -287,7 +287,8 @@ def create_public_snapshot(
     public.mkdir(parents=True)
     (private / "skills").mkdir(parents=True)
     (public / PUBLIC_NOTE).write_text(
-        "---\npermalink: sot-fixtures/synthetic-public-note\n---\n\n"
+        "---\npermalink: sot-fixtures/synthetic-public-note\n"
+        "id: synthetic-public-note\ntype: note\nvisibility: public\n---\n\n"
         f"# Synthetic Public Note\n\nPublic marker: {public_marker}\n",
         encoding="utf-8",
     )
@@ -330,6 +331,7 @@ def create_public_snapshot(
         sot = json.dumps(metadata, separators=(",", ":"))
         (bundle / "SKILL.md").write_text(
             "---\nname: synthetic-bundle\n"
+            "id: skill-synthetic-bundle\ntype: skill\nvisibility: public\n"
             "description: Use when asked whether synthetic public bundle delivery succeeded.\n"
             f"metadata:\n  sot: '{sot}'\n---\n\n"
             "For these checks, read `references/guide.md` relative to the directory containing this SKILL.md. "
@@ -337,7 +339,8 @@ def create_public_snapshot(
             encoding="utf-8",
         )
         (bundle / "references/guide.md").write_text(
-            "---\n- opaque resource, not note metadata\n---\n\nSynthetic sidecar content.\n", encoding="utf-8"
+            "---\nid: guide-synthetic-bundle\ntype: note\nvisibility: public\n---\n\n"
+            "Synthetic sidecar content.\n", encoding="utf-8"
         )
     run_checked([str(git), "-C", str(repository), "init", "--quiet"], timeout=20)
     run_checked([str(git), "-C", str(repository), "add", "library"], timeout=20)

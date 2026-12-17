@@ -1,6 +1,8 @@
 #!/bin/sh
 #DOC Verify public archive trees against pinned Git blobs
 set -eu
+# Warm the public projection helper used when --public-paths is omitted.
+cargo build --quiet -p content --bin public-files
 
 root=$(mktemp -d)
 cleanup() {
@@ -21,7 +23,7 @@ write_fixture() {
 }
 
 write_markdown() {
-  printf '%s\n' '---' "permalink: $3" '---' '' "$2" >"$1"
+  printf '%s\n' '---' "permalink: $3" "id: $3" 'type: note' 'visibility: public' '---' '' "$2" >"$1"
 }
 
 verify() {
@@ -70,7 +72,7 @@ break.md" 'newline fixture' 'synthetic/line-break'
   write_markdown "${fixture_vault}/public/colon:name.md" 'colon fixture' 'synthetic/colon'
   write_markdown "${fixture_vault}/public/café.md" 'unicode fixture' 'synthetic/unicode'
   write_markdown "${fixture_vault}/public/alternate.MARKDOWN" 'markdown fixture' 'synthetic/alternate'
-  printf '%s\n' '---' 'title: Supported' '---' '' 'Supported body' >"${fixture_vault}/public/supported.md"
+  printf '%s\n' '---' 'title: Supported' 'id: supported-a' 'type: note' 'visibility: public' '---' '' 'Supported body' >"${fixture_vault}/public/supported.md"
   write_fixture "${fixture_vault}/public/asset.bin" 'binary fixture'
   mkdir -p "${fixture_vault}/public/skills/example/references" "${fixture_vault}/public/skills/standalone" "${fixture_vault}/public/rules"
   write_fixture "${fixture_vault}/public/skills/example/a.txt" 'first resource'
@@ -83,8 +85,8 @@ break.md" 'newline fixture' 'synthetic/line-break'
   write_markdown "${fixture_vault}/public/rules/example.md" 'rule fixture' 'synthetic/rule'
   write_markdown "${fixture_vault}/public/executable.md" 'executable fixture' 'synthetic/executable'
   chmod 0755 "${fixture_vault}/public/executable.md"
-  write_fixture "${fixture_vault}/internal/internal.md" 'internal marker'
-  write_fixture "${fixture_vault}/private/private.md" 'private marker'
+  printf '%s\n' '---' 'title: Internal' '---' '' 'internal marker' >"${fixture_vault}/internal/internal.md"
+  printf '%s\n' '---' 'title: Private' '---' '' 'private marker' >"${fixture_vault}/private/private.md"
   git -C "${fixture_repo}" add .
   git -C "${fixture_repo}" -c user.name='Archive Test' -c user.email=archive@example.invalid commit -qm 'Synthetic archive fixture'
   commit=$(git -C "${fixture_repo}" rev-parse HEAD)
@@ -356,7 +358,7 @@ PY_MOUNT_BOUNDARY
   cmp "${status_before}" "${status_after}"
 
   # A supported note may gain only its path-derived permalink and lose one final LF.
-  printf '%s\n' '---' 'title: Supported' 'permalink: sot-fixtures/public/supported' '---' '' 'Supported body' \
+  printf '%s\n' '---' 'title: Supported' 'id: supported-a' 'type: note' 'visibility: public' 'permalink: sot-fixtures/public/supported' '---' '' 'Supported body' \
     >"${mirror_root}/public/supported.md"
   python3 - "${mirror_root}/public/supported.md" <<'PY'
 from pathlib import Path
@@ -366,13 +368,16 @@ path.write_bytes(path.read_bytes().rstrip(b'\n'))
 PY
   python3 "${script}" "${fixture_repo}" "${commit}" "${vault_path}" "${source_root}" "${mirror_root}" --prepared-shape
   # Prepared Markdown bytes may differ, but cannot exceed the configured read limits.
-  python3 - "${mirror_root}/public/alternate.MARKDOWN" <<'PY'
-from pathlib import Path
+  file_limit=$(python3 - "${source_root}" <<'PY'
+import os
 import sys
-Path(sys.argv[1]).write_bytes(b'x' * 65)
+print(max(os.stat(os.path.join(directory, name)).st_size
+          for directory, _, files in os.walk(sys.argv[1]) for name in files))
 PY
+  )
+  dd if=/dev/zero bs=1 count=$((file_limit + 1)) 2>/dev/null | tr '\0' 'x' >"${mirror_root}/public/alternate.MARKDOWN"
   expect_failure python3 "${script}" "${fixture_repo}" "${commit}" "${vault_path}" "${source_root}" "${mirror_root}" \
-    --prepared-shape --max-file-bytes 64
+    --prepared-shape --max-file-bytes "${file_limit}"
   rg -F 'prepared Markdown exceeds the per-file byte limit' "${root}/failure.out" >/dev/null
   cp "${source_root}/public/alternate.MARKDOWN" "${mirror_root}/public/alternate.MARKDOWN"
   python3 - "${script}" "${root}" <<'PY'
@@ -439,13 +444,9 @@ PY
   printf '%s\n' 'Xinary fixture' >"${mirror_root}/public/asset.bin"
   expect_failure python3 "${script}" "${fixture_repo}" "${commit}" "${vault_path}" "${source_root}" "${mirror_root}" --prepared-shape
   rg -F 'prepared non-Markdown file bytes differ' "${root}/failure.out" >/dev/null
-  python3 - "${mirror_root}/public/asset.bin" <<'PY'
-from pathlib import Path
-import sys
-Path(sys.argv[1]).write_bytes(b'x' * 65)
-PY
+  dd if=/dev/zero bs=1 count=$((file_limit + 1)) 2>/dev/null | tr '\0' 'x' >"${mirror_root}/public/asset.bin"
   expect_failure python3 "${script}" "${fixture_repo}" "${commit}" "${vault_path}" "${source_root}" "${mirror_root}" \
-    --prepared-shape --max-file-bytes 64
+    --prepared-shape --max-file-bytes "${file_limit}"
   rg -F 'prepared asset exceeds the per-file byte limit' "${root}/failure.out" >/dev/null
   cp "${source_root}/public/asset.bin" "${mirror_root}/public/asset.bin"
   source_total_bytes=$(
@@ -494,7 +495,7 @@ PY
   tar -xf "${root}/archive-${format}.tar" -C "${mirror_root}"
 
   # A replacement ref must not change the pinned commit or blob resolution.
-  write_fixture "${fixture_vault}/public/space name.md" 'replacement-only content'
+  printf '%s\n' '---' 'id: space-name' 'type: note' 'visibility: public' '---' '' 'replacement-only content' >"${fixture_vault}/public/space name.md"
   git -C "${fixture_repo}" add "${vault_pathspec}/public/space name.md"
   git -C "${fixture_repo}" -c user.name='Archive Test' -c user.email=archive@example.invalid commit -qm 'Replacement tree'
   replacement_commit=$(git -C "${fixture_repo}" rev-parse HEAD)
@@ -548,7 +549,7 @@ EOF_GIT
     printf '%s\n' 'Expected public archive timeout failure' >&2
     exit 1
   fi
-  rg -F 'exceeded the verification time limit' "${root}/timeout.out" >/dev/null
+  rg -e 'exceeded (the verification|its) time limit' "${root}/timeout.out" >/dev/null
 
   # A symlinked public subtree is rejected through descriptor-relative opens.
   mv "${source_root}/public" "${source_root}/public.saved"
@@ -583,7 +584,7 @@ run_sha_fixture sha256
 root_repo="${root}/repo-root-vault"
 mkdir -p "${root_repo}/public" "${root_repo}/internal" "${root_repo}/private"
 git -C "${root_repo}" init -q
-write_fixture "${root_repo}/public/root.md" 'repository-root vault fixture'
+printf '%s\n' '---' 'id: root-a' 'type: note' 'visibility: public' '---' '' 'repository-root vault fixture' >"${root_repo}/public/root.md"
 git -C "${root_repo}" add .
 git -C "${root_repo}" -c user.name='Archive Test' -c user.email=archive@example.invalid commit -qm 'Root vault fixture'
 root_commit=$(git -C "${root_repo}" rev-parse HEAD)
