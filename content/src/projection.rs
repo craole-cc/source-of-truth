@@ -228,10 +228,16 @@ fn select_entries(
   let entries = tree_entries(git, repository, revision, &prefix)?;
   let mut markdown: Vec<(String, bool)> = Vec::new();
   let mut assets: Vec<(String, String)> = Vec::new();
+  let mut special: Vec<(String, String)> = Vec::new();
   for (mode, path) in entries {
     match mode.as_str() {
-      "120000" => return Err(Error::Symlink),
-      "160000" => return Err(Error::Gitlink),
+      // Symlinks and gitlinks cannot carry frontmatter, so their publication
+      // flag is unknowable; they are rejected only when their directory chain
+      // is public, after the Markdown flags are known (§2.3).
+      "120000" | "160000" => {
+        special.push((mode, path));
+        continue;
+      }
       _ => {}
     }
     if is_markdown(&path) {
@@ -272,6 +278,25 @@ fn select_entries(
       if let Some(all_public) = directories.get(&directory) {
         if *all_public {
           selected.push((mode, path));
+        }
+        break;
+      }
+      if directory.is_empty() || directory == prefix {
+        break;
+      }
+      directory = parent_directory(&directory);
+    }
+  }
+  for (mode, path) in &special {
+    let mut directory = parent_directory(path);
+    loop {
+      if let Some(all_public) = directories.get(&directory) {
+        if *all_public {
+          return Err(if mode == "120000" {
+            Error::Symlink
+          } else {
+            Error::Gitlink
+          });
         }
         break;
       }
