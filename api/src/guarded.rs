@@ -3,7 +3,7 @@
 //! Rules encoded here, and nowhere else:
 //! - search post-filters every hit by `can_read` (snippets leak content);
 //! - read of an unreadable entry → 404 anonymous, 403 authenticated;
-//! - save gates `Write(draft.visibility)`;
+//! - save gates `Write` on the entry's current visibility (updates) or on the claimed `draft.visibility` (creates);
 //! - visibility change gates write on both sides (§3.3);
 //! - delete gates `Write` on the entry's current visibility (§3.7);
 //! - refresh gates `Admin`.
@@ -23,7 +23,10 @@ use {
       Query,
       Revision,
     },
-    error::ApiError,
+    error::{
+      ApiError,
+      ErrorCode,
+    },
     principal::Principal,
     store::{
       Status,
@@ -80,7 +83,14 @@ impl<S: Store + ?Sized> Store for Guarded<S> {
   fn save(&self, principal: &Principal, draft: Draft) -> VaultFuture<'_, Result<Entry, ApiError>> {
     let principal = principal.clone();
     Box::pin(async move {
-      gate(&principal, Action::Write, draft.visibility)?;
+      // The stored entry decides the gate, not the draft's claim: an
+      // update checks write on the entry's current visibility, a create
+      // (no entry yet) checks the visibility being claimed (§3.3).
+      match self.inner.read(&principal, draft.id.clone()).await {
+        Ok(current) => gate(&principal, Action::Write, current.visibility)?,
+        Err(error) if error.code == ErrorCode::NotFound => gate(&principal, Action::Write, draft.visibility)?,
+        Err(error) => return Err(error),
+      }
       self.inner.save(&principal, draft).await
     })
   }
@@ -142,6 +152,7 @@ mod tests {
     deleted: Mutex<bool>,
     refreshed: Mutex<bool>,
     hits: Vec<Hit>,
+    existing: bool,
   }
 
   impl MockStore {
@@ -159,6 +170,7 @@ mod tests {
         last_principal: Mutex::new(None),
         deleted: Mutex::new(false),
         refreshed: Mutex::new(false),
+        existing: true,
         hits: vec![
           Hit {
             title: "Public".into(),
@@ -179,6 +191,14 @@ mod tests {
         ],
       }
     }
+
+    /// A store whose target entry does not exist (the create path).
+    fn missing() -> Self {
+      Self {
+        existing: false,
+        ..Self::new(Visibility::Private)
+      }
+    }
   }
 
   impl Store for MockStore {
@@ -189,6 +209,9 @@ mod tests {
     }
 
     fn read(&self, _principal: &Principal, _id: EntryId) -> VaultFuture<'_, Result<Entry, ApiError>> {
+      if !self.existing {
+        return Box::pin(std::future::ready(Err(ApiError::not_found())));
+      }
       let entry = self.entry.lock().expect("lock").clone();
       Box::pin(async move { Ok(entry) })
     }
@@ -292,18 +315,34 @@ mod tests {
   }
 
   #[test]
-  fn save_gates_the_draft_visibility() {
+  fn save_gates_on_the_entries_current_visibility_not_the_drafts_claim() {
     let store = guarded(Visibility::Public);
     let denied = block_on(store.save(&Principal::anonymous(), draft(Visibility::Public))).expect_err("anonymous");
     assert_eq!(denied.code, ErrorCode::NotFound);
 
     let editor = Principal::session("s", Role::Editor);
-    let denied = block_on(store.save(&editor, draft(Visibility::Public))).expect_err("editor");
+    // A public entry is owner-only to write: claiming `internal` in the
+    // draft must not open it up to an editor.
+    let denied = block_on(store.save(&editor, draft(Visibility::Internal))).expect_err("editor on a public entry");
     assert_eq!(denied.code, ErrorCode::Forbidden);
 
-    // The gate passed: the ungated store was reached.
-    block_on(store.save(&editor, draft(Visibility::Internal))).expect("editor");
+    // Against an internal entry the editor's claim and the store agree.
+    let store = guarded(Visibility::Internal);
+    block_on(store.save(&editor, draft(Visibility::Internal))).expect("editor on an internal entry");
     assert!(block_on(store.save(&Principal::owner(), draft(Visibility::Public))).is_ok());
+  }
+
+  #[test]
+  fn save_of_a_missing_entry_gates_on_the_claimed_visibility() {
+    let store = Guarded::new(Arc::new(MockStore::missing()));
+    let editor = Principal::session("s", Role::Editor);
+
+    // Create path: there is no stored visibility, so the claim decides.
+    block_on(store.save(&editor, draft(Visibility::Internal))).expect("editor creating internal");
+    let denied = block_on(store.save(&editor, draft(Visibility::Public))).expect_err("editor creating public");
+    assert_eq!(denied.code, ErrorCode::Forbidden);
+    let denied = block_on(store.save(&Principal::anonymous(), draft(Visibility::Public))).expect_err("anonymous");
+    assert_eq!(denied.code, ErrorCode::NotFound);
   }
 
   #[test]
