@@ -49,9 +49,9 @@ async fn index_status_script() -> impl IntoResponse {
   )
 }
 
-async fn index_status(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Response {
-  let status = vault.status().await;
-  if matches!(status.phase, VaultPhase::SettingUp | VaultPhase::Refreshing) {
+async fn index_status(Extension(store): Extension<Guarded<dyn Store>>) -> Response {
+  let status = store.status().await;
+  if matches!(status.phase, Phase::SettingUp | Phase::Refreshing) {
     return StatusCode::NO_CONTENT.into_response();
   }
   let context = Cx::default();
@@ -62,25 +62,27 @@ async fn index_status(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Resp
 async fn view(
   Extension(notes_url): Extension<Option<String>>,
   Extension(vault): Extension<Arc<dyn VaultSearch>>,
+  Extension(store): Extension<Guarded<dyn Store>>,
+  Extension(principal): Extension<Principal>,
   axum::extract::Query(params): axum::extract::Query<HashMap<String, String>>,
 ) -> Response {
   match vault.setup_status().await {
     VaultSetupStatus::NotConfigured => return render_setup(None).await,
     VaultSetupStatus::Failed { detail } => {
-      let status = vault.status().await;
+      let status = store.status().await;
       return render_search(None, status, String::new(), Some(Err(detail)), FAILED_TITLE).await;
     }
     VaultSetupStatus::Configured { .. } => {}
   }
-  let status = vault.status().await;
+  let status = store.status().await;
   let query = params.get("q").cloned();
   let results = match query
     .as_deref()
     .filter(|query| !search_waiting(&status) && !query.trim().is_empty())
   {
-    Some(query) => match vault.search(query.to_owned(), 30).await {
+    Some(query) => match store.search(&principal, Query::new(query.to_owned(), 30)).await {
       Ok(results) => Some(Ok(results)),
-      Err(error) => Some(Err(error)),
+      Err(error) => Some(Err(error.message)),
     },
     None => None,
   };
@@ -94,12 +96,15 @@ async fn view(
   .await
 }
 
-async fn setup_view(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Response {
+async fn setup_view(
+  Extension(vault): Extension<Arc<dyn VaultSearch>>,
+  Extension(store): Extension<Guarded<dyn Store>>,
+) -> Response {
   match vault.setup_status().await {
     VaultSetupStatus::NotConfigured => render_setup(None).await,
     VaultSetupStatus::Configured { .. } => (StatusCode::SEE_OTHER, [(header::LOCATION, ROUTE)]).into_response(),
     VaultSetupStatus::Failed { detail } => {
-      let status = vault.status().await;
+      let status = store.status().await;
       render_search(None, status, String::new(), Some(Err(detail)), FAILED_TITLE).await
     }
   }
@@ -107,6 +112,7 @@ async fn setup_view(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Respon
 
 async fn setup_action(
   Extension(vault): Extension<Arc<dyn VaultSearch>>,
+  Extension(store): Extension<Guarded<dyn Store>>,
   axum::extract::Form(form): axum::extract::Form<HashMap<String, String>>,
 ) -> Response {
   match vault.setup_status().await {
@@ -115,7 +121,7 @@ async fn setup_action(
       return (StatusCode::CONFLICT, [(header::LOCATION, ROUTE)]).into_response();
     }
     VaultSetupStatus::Failed { detail } => {
-      let status = vault.status().await;
+      let status = store.status().await;
       return render_search(None, status, String::new(), Some(Err(detail)), FAILED_TITLE).await;
     }
   }
@@ -593,27 +599,30 @@ async fn validate_vault(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Re
   render_document(document, cx, "vault validation").await
 }
 
-async fn refresh(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Response {
-  match vault.refresh().await {
+async fn refresh(
+  Extension(store): Extension<Guarded<dyn Store>>,
+  Extension(principal): Extension<Principal>,
+) -> Response {
+  match store.refresh(&principal).await {
     Ok(()) => (StatusCode::SEE_OTHER, [(header::LOCATION, ROUTE)]).into_response(),
     Err(error) => {
-      let status = vault.status().await;
-      render_search(None, status, String::new(), Some(Err(error)), REFRESH_ERROR_TITLE).await
+      let status = store.status().await;
+      render_search(None, status, String::new(), Some(Err(error.message)), REFRESH_ERROR_TITLE).await
     }
   }
 }
 
 async fn render_search(
   notes_url: Option<String>,
-  status: VaultStatus,
+  status: Status,
   query: String,
-  results: Option<StdResult<Vec<VaultSearchResult>, String>>,
+  results: Option<StdResult<Vec<Hit>, String>>,
   error_title: &'static str,
 ) -> Response {
   let context = Cx::default();
   let cx = &context;
   let waiting = search_waiting(&status);
-  let refreshing = status.ready && matches!(status.phase, VaultPhase::Refreshing);
+  let refreshing = status.ready && matches!(status.phase, Phase::Refreshing);
   let document = layout_with_refresh(
     cx,
     TITLE,
@@ -1277,9 +1286,27 @@ fn nix_string(value: &str) -> String {
   escaped
 }
 
+async fn load_draft(store: &Guarded<dyn Store>, principal: &Principal, path: &str) -> StdResult<Draft, String> {
+  let entry = store
+    .read(principal, EntryId::new(path))
+    .await
+    .map_err(|error| error.message)?;
+  let (_, body) = split_markdown(&entry.content);
+  Ok(Draft {
+    id: entry.id,
+    title: entry.title,
+    body: body.to_owned(),
+    revision: Some(entry.revision),
+    base: None,
+    visibility: entry.visibility,
+    source: entry.source,
+  })
+}
+
 async fn entry_view(
   Extension(notes_url): Extension<Option<String>>,
-  Extension(vault): Extension<Arc<dyn VaultSearch>>,
+  Extension(store): Extension<Guarded<dyn Store>>,
+  Extension(principal): Extension<Principal>,
   axum::extract::Query(params): axum::extract::Query<HashMap<String, String>>,
 ) -> Response {
   let path = params.get("path").cloned().unwrap_or_default();
@@ -1290,7 +1317,7 @@ async fn entry_view(
   if params.get("edit").is_some_and(|value| value == "1") {
     return render_editor(
       notes_url,
-      vault.edit(path.clone()).await,
+      load_draft(&store, &principal, &path).await,
       Some(path),
       search_query,
       None,
@@ -1299,12 +1326,22 @@ async fn entry_view(
     .await;
   }
   let saved = params.get("saved").is_some_and(|value| value == "1");
-  render_entry(notes_url, vault.read(path).await, search_query, saved).await
+  render_entry(
+    notes_url,
+    store
+      .read(&principal, EntryId::new(&path))
+      .await
+      .map_err(|error| error.message),
+    search_query,
+    saved,
+  )
+  .await
 }
 
 async fn save_entry(
   Extension(notes_url): Extension<Option<String>>,
-  Extension(vault): Extension<Arc<dyn VaultSearch>>,
+  Extension(store): Extension<Guarded<dyn Store>>,
+  Extension(principal): Extension<Principal>,
   axum::extract::Form(form): axum::extract::Form<HashMap<String, String>>,
 ) -> Response {
   let path = form.get("path").cloned().unwrap_or_default();
@@ -1316,15 +1353,27 @@ async fn save_entry(
   if path.is_empty() || revision.is_empty() {
     return StatusCode::BAD_REQUEST.into_response();
   }
-  match vault.save(path.clone(), revision.clone(), body.clone()).await {
+  // The form carries no visibility input: updates are gated on the
+  // entry's stored visibility, and a create after a delete fails
+  // closed at the most restrictive claim (§3.3).
+  let draft = Draft {
+    id: EntryId::new(&path),
+    title: String::new(),
+    body: body.clone(),
+    revision: Some(Revision::new(&revision)),
+    base: None,
+    visibility: Visibility::Private,
+    source: None,
+  };
+  match store.save(&principal, draft).await {
     Ok(entry) => (
       StatusCode::SEE_OTHER,
-      [(header::LOCATION, format!("{}&saved=1", entry_link(&entry.path, &search_query)))],
+      [(header::LOCATION, format!("{}&saved=1", entry_link(entry.id.as_str(), &search_query)))],
     )
       .into_response(),
-    Err(VaultSaveError::VaultSaveConflict) => render_editor(
+    Err(error) if error.code == ErrorCode::RevisionConflict => render_editor(
       notes_url,
-      vault.edit(path.clone()).await,
+      load_draft(&store, &principal, &path).await,
       Some(path),
       search_query,
       Some((body, revision, "This entry changed since you opened it. Your submitted text is preserved below. Copy it before reloading the latest version.".to_owned())),
@@ -1333,17 +1382,10 @@ async fn save_entry(
     .await,
     Err(error) => render_editor(
       notes_url,
-      vault.edit(path.clone()).await,
+      load_draft(&store, &principal, &path).await,
       Some(path),
       search_query,
-      Some((
-        body,
-        revision,
-        match error {
-          VaultSaveError::VaultOperation { source } => source.to_string(),
-          other => other.to_string(),
-        },
-      )),
+      Some((body, revision, error.message)),
       StatusCode::INTERNAL_SERVER_ERROR,
     )
     .await,
@@ -1352,12 +1394,17 @@ async fn save_entry(
 
 async fn render_entry(
   notes_url: Option<String>,
-  entry: StdResult<VaultEntry, String>,
+  entry: StdResult<Entry, String>,
   search_query: String,
   saved: bool,
 ) -> Response {
   let (entry_title, entry_path, entry_markdown, entry_error) = match entry {
-    Ok(entry) => (Some(entry.title), Some(entry.path), Some(entry.content), None),
+    Ok(entry) => (
+      Some(entry.title),
+      Some(entry.id.into_string()),
+      Some(entry.content),
+      None,
+    ),
     Err(error) => (None, None, None, Some(error)),
   };
   let context = Cx::default();
@@ -1419,7 +1466,7 @@ async fn render_entry(
 
 async fn render_editor(
   notes_url: Option<String>,
-  draft: StdResult<VaultDraft, String>,
+  draft: StdResult<Draft, String>,
   fallback_path: Option<String>,
   search_query: String,
   submitted: Option<(String, String, String)>,
@@ -1428,9 +1475,9 @@ async fn render_editor(
   let (title, draft_path, draft_body, draft_revision, load_error) = match draft {
     Ok(draft) => (
       Some(draft.title),
-      Some(draft.path),
+      Some(draft.id.into_string()),
       Some(draft.body),
-      Some(draft.revision),
+      Some(draft.revision.map_or_else(String::new, Revision::into_string)),
       None,
     ),
     Err(error) => (None, fallback_path, None, None, Some(error)),
@@ -1565,21 +1612,21 @@ fn editor_content<'a>(cx: &'a Cx, content: &EditorContent<'a>) -> impl View + 'a
 }
 }
 
-const fn search_waiting(status: &VaultStatus) -> bool {
-  !status.ready && matches!(status.phase, VaultPhase::SettingUp | VaultPhase::Refreshing)
+const fn search_waiting(status: &Status) -> bool {
+  !status.ready && matches!(status.phase, Phase::SettingUp | Phase::Refreshing)
 }
 
-fn index_controls<'a>(status: &'a VaultStatus, cx: &'a Cx) -> Child<'a> {
+fn index_controls<'a>(status: &'a Status, cx: &'a Cx) -> Child<'a> {
   Child::new(view! {
     (status_view(status, cx))
-    if status.ready || matches!(status.phase, VaultPhase::Failed) {
+    if status.ready || matches!(status.phase, Phase::Failed) {
         <form class="vault-refresh" method="post" action=(ROUTE)>
             if status.ready {
                 <span>(status_caption(status, cx))</span>
             }
             <button
                 type="submit"
-                disabled=(matches!(status.phase, VaultPhase::Refreshing))
+                disabled=(matches!(status.phase, Phase::Refreshing))
             >
                 (refresh_label(status.ready))
             </button>
@@ -1588,50 +1635,50 @@ fn index_controls<'a>(status: &'a VaultStatus, cx: &'a Cx) -> Child<'a> {
 })
 }
 
-fn status_view<'a>(status: &'a VaultStatus, cx: &'a Cx) -> Child<'a> {
+fn status_view<'a>(status: &'a Status, cx: &'a Cx) -> Child<'a> {
   match &status.phase {
-    VaultPhase::SettingUp if !status.ready => Child::new(view! {
+    Phase::SettingUp if !status.ready => Child::new(view! {
         <section class="vault-status" role="status" aria-live="polite">
             <h2>(SETUP_TITLE)</h2>
             <p>(NOT_READY_HINT)</p>
         </section>
     }),
-    VaultPhase::SettingUp => Child::new(view! {
+    Phase::SettingUp => Child::new(view! {
         <section class="vault-status" role="status" aria-live="polite">
             <h2>(SETUP_TITLE)</h2>
             <p>(STALE_LABEL)</p>
         </section>
     }),
-    VaultPhase::Failed if !status.ready => Child::new(view! {
+    Phase::Failed if !status.ready => Child::new(view! {
         <section class="vault-status error" role="alert">
             <h2>(FAILED_TITLE)</h2>
             <p>(status.last_error.as_deref().unwrap_or(FAILED_BODY))</p>
             <p>(WORKING_SEARCH_HINT)</p>
         </section>
     }),
-    VaultPhase::Failed => Child::new(view! {
+    Phase::Failed => Child::new(view! {
         <section class="vault-status error" role="status">
             <h2>(STALE_LABEL)</h2>
             <p>(status.last_error.as_deref().unwrap_or(FAILED_BODY))</p>
         </section>
     }),
-    VaultPhase::Refreshing if !status.ready => Child::new(view! {
+    Phase::Refreshing if !status.ready => Child::new(view! {
         <section class="vault-status" role="status" aria-live="polite">
             <h2>(SETUP_TITLE)</h2>
             <p>(NOT_READY_HINT)</p>
         </section>
     }),
-    VaultPhase::Refreshing => Child::new(view! {
+    Phase::Refreshing => Child::new(view! {
         <section class="vault-status" role="status" aria-live="polite">
             <h2>(REFRESHING_LABEL)</h2>
             <p>(STALE_LABEL)</p>
         </section>
     }),
-    VaultPhase::Ready => Child::new(view! { <p class="vault-status" role="status">(READY_LABEL)</p> }),
+    Phase::Ready => Child::new(view! { <p class="vault-status" role="status">(READY_LABEL)</p> }),
   }
 }
 
-fn status_caption<'a>(status: &'a VaultStatus, cx: &'a Cx) -> Child<'a> {
+fn status_caption<'a>(status: &'a Status, cx: &'a Cx) -> Child<'a> {
   if let Some(commit) = status.source_commit.as_deref() {
     Child::new(view! {
         "Index source: "
@@ -1647,7 +1694,7 @@ const fn refresh_label(ready: bool) -> &'static str {
 }
 
 fn results_view<'a>(
-  results: StdResult<Vec<VaultSearchResult>, String>,
+  results: StdResult<Vec<Hit>, String>,
   query: &'a str,
   error_title: &'a str,
   cx: &'a Cx,
@@ -1668,10 +1715,10 @@ fn results_view<'a>(
             </h2>
             <div class="vault-result-list">
                 for result in results {
-                    <a class="vault-result" href=(entry_link(&result.path, query))>
+                    <a class="vault-result" href=(entry_link(result.id.as_str(), query))>
                         <h3>(result.title)</h3>
                         <p>(result.snippet)</p>
-                        <p class="vault-path">(result.path)</p>
+                        <p class="vault-path">(result.id.as_str())</p>
                     </a>
                 }
             </div>
@@ -1795,64 +1842,84 @@ mod tests {
       Box::pin(async move { error.map_or_else(|| Ok("vault: 21 entries valid".into()), Err) })
     }
 
-    fn status(&self) -> VaultFuture<'_, VaultStatus> {
-      Box::pin(async {
-        VaultStatus {
-          phase: VaultPhase::Failed,
-          ready: false,
-          last_error: None,
-          source_commit: None,
-        }
-      })
+  }
+
+  /// Test double for the entry store the pages run on.
+  struct MockStore;
+
+  impl Store for MockStore {
+    fn search(&self, _principal: &Principal, _query: Query) -> VaultFuture<'_, StdResult<Vec<Hit>, ApiError>> {
+      Box::pin(std::future::ready(Ok(Vec::new())))
     }
 
-    fn search(&self, _query: String, _limit: usize) -> VaultFuture<'_, StdResult<Vec<VaultSearchResult>, String>> {
-      Box::pin(async { Ok(Vec::new()) })
+    fn read(&self, _principal: &Principal, id: EntryId) -> VaultFuture<'_, StdResult<Entry, ApiError>> {
+      Box::pin(std::future::ready(Ok(Entry {
+        id,
+        title: "Note".into(),
+        content: "---\ntitle: Note\n---\nBody\n".into(),
+        revision: Revision::new("rev-1"),
+        visibility: Visibility::Private,
+        source: None,
+      })))
     }
 
-    fn read(&self, path: String) -> VaultFuture<'_, StdResult<VaultEntry, String>> {
-      Box::pin(async move {
-        Ok(VaultEntry {
-          title: String::new(),
-          path,
-          content: String::new(),
-        })
-      })
+    fn save(&self, _principal: &Principal, draft: Draft) -> VaultFuture<'_, StdResult<Entry, ApiError>> {
+      let entry = Entry {
+        id: draft.id,
+        title: draft.title,
+        content: draft.body,
+        revision: Revision::new("rev-2"),
+        visibility: draft.visibility,
+        source: None,
+      };
+      Box::pin(std::future::ready(Ok(entry)))
     }
 
-    fn edit(&self, path: String) -> VaultFuture<'_, StdResult<VaultDraft, String>> {
-      Box::pin(async move {
-        Ok(VaultDraft {
-          title: String::new(),
-          path,
-          body: String::new(),
-          revision: String::new(),
-        })
-      })
-    }
-
-    fn save(
+    fn set_visibility(
       &self,
-      path: String,
-      _revision: String,
-      _body: String,
-    ) -> VaultFuture<'_, StdResult<VaultEntry, VaultSaveError>> {
-      Box::pin(async move {
-        Ok(VaultEntry {
-          title: String::new(),
-          path,
-          content: String::new(),
-        })
-      })
+      _principal: &Principal,
+      id: EntryId,
+      to: Visibility,
+      _revision: Revision,
+    ) -> VaultFuture<'_, StdResult<Entry, ApiError>> {
+      let entry = Entry {
+        id,
+        title: "Note".into(),
+        content: "---\ntitle: Note\n---\nBody\n".into(),
+        revision: Revision::new("rev-2"),
+        visibility: to,
+        source: None,
+      };
+      Box::pin(std::future::ready(Ok(entry)))
     }
 
-    fn refresh(&self) -> VaultFuture<'_, StdResult<(), String>> {
-      Box::pin(async { Ok(()) })
+    fn delete(&self, _principal: &Principal, _id: EntryId) -> VaultFuture<'_, StdResult<(), ApiError>> {
+      Box::pin(std::future::ready(Ok(())))
+    }
+
+    fn status(&self) -> VaultFuture<'_, Status> {
+      Box::pin(std::future::ready(Status {
+        phase: Phase::Failed,
+        ready: false,
+        last_error: None,
+        source_commit: None,
+      }))
+    }
+
+    fn refresh(&self, _principal: &Principal) -> VaultFuture<'_, StdResult<(), ApiError>> {
+      Box::pin(std::future::ready(Ok(())))
     }
   }
 
   fn app(vault: Arc<dyn VaultSearch>) -> Router {
-    routes().layer(Extension(None::<String>)).layer(Extension(vault))
+    // The annotation matters: `Extension<Guarded<MockStore>>` would not
+    // satisfy a handler that extracts `Extension<Guarded<dyn Store>>`.
+    let store: Guarded<dyn Store> = Guarded::new(Arc::new(MockStore));
+    routes()
+      .layer(Extension(None::<String>))
+      .layer(Extension(vault))
+      .layer(Extension(store))
+      .layer(Extension(Principal::owner()))
   }
 
   async fn body_text(response: Response) -> String {
@@ -2195,7 +2262,7 @@ mod tests {
   #[tokio::test]
   async fn local_router_serves_developer_pages() {
     let vault = Arc::new(MockVault::new(VaultSetupStatus::NotConfigured));
-    let router = local_router(Arc::new(Mutex::new(None)), vault.clone());
+    let router = local_router(Arc::new(Mutex::new(None)), vault.clone(), Guarded::new(Arc::new(MockStore)));
     let response = request(router, "GET", "/", "").await;
     assert_eq!(response.status(), StatusCode::OK);
     let html = body_text(response).await;
@@ -2208,6 +2275,7 @@ mod tests {
     let router = local_router(
       Arc::new(Mutex::new(Some("https://notes.example.test".into()))),
       vault.clone(),
+      Guarded::new(Arc::new(MockStore)),
     );
     let response = request(router, "GET", "/", "").await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -2219,12 +2287,12 @@ mod tests {
     }
 
     for (path, marker) in [("/docs", "Developer guide"), ("/presentation", configuration::APP_NAME)] {
-      let router = local_router(Arc::new(Mutex::new(None)), vault.clone());
+      let router = local_router(Arc::new(Mutex::new(None)), vault.clone(), Guarded::new(Arc::new(MockStore)));
       let response = request(router, "GET", path, "").await;
       assert_eq!(response.status(), StatusCode::OK);
       assert!(body_text(response).await.contains(marker));
     }
-    let router = local_router(Arc::new(Mutex::new(None)), vault);
+    let router = local_router(Arc::new(Mutex::new(None)), vault, Guarded::new(Arc::new(MockStore)));
     let response = request(router, "GET", "/presentation.pdf", "").await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()[header::CONTENT_TYPE], "application/pdf");

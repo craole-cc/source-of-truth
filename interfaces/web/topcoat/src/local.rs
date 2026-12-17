@@ -158,9 +158,10 @@ pub async fn serve_on(
   listener: TcpListener,
   notes_url: Option<String>,
   vault: Arc<dyn VaultSearch>,
+  store: Guarded<dyn Store>,
   credentials: Credentials,
 ) -> Result<()> {
-  serve_on_dynamic(listener, Arc::new(Mutex::new(notes_url)), vault, credentials).await
+  serve_on_dynamic(listener, Arc::new(Mutex::new(notes_url)), vault, store, credentials).await
 }
 
 /// Run the local application with a dynamically updated notes URL.
@@ -171,6 +172,7 @@ pub async fn serve_on_dynamic(
   listener: TcpListener,
   notes_url: crate::server::NotesUrl,
   vault: Arc<dyn VaultSearch>,
+  store: Guarded<dyn Store>,
   credentials: Credentials,
 ) -> Result<()> {
   let address = listener.local_addr().map_err(|source| Error::Serve { source })?;
@@ -188,7 +190,7 @@ pub async fn serve_on_dynamic(
     origin: format!("http://{address}"),
     credentials,
   };
-  let router = local_router(notes_url, vault)
+  let router = local_router(notes_url, vault, store)
     .route(ISSUE_BOOTSTRAP, post(issue_open))
     .route("/_open/{token}", get(|| async { StatusCode::NOT_FOUND }))
     .layer(Extension(access.clone()))

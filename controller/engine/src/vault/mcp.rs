@@ -475,7 +475,7 @@ impl Drop for ChildGuard {
   }
 }
 
-pub(super) fn parse_search_results(response: &Value, limit: usize) -> Result<Vec<VaultSearchResult>> {
+pub(super) fn parse_search_results(response: &Value, limit: usize) -> Result<Vec<Hit>> {
   let value = result_value(response)?;
   let payload = value.get("result").unwrap_or(&value);
   let results = payload
@@ -502,11 +502,14 @@ pub(super) fn parse_search_results(response: &Value, limit: usize) -> Result<Vec
           .chars()
           .take(512)
           .collect();
-        Some(VaultSearchResult {
+        Some(Hit {
           title,
-          path,
+          id: EntryId::new(path),
           snippet,
           score: item.get("score").and_then(Value::as_f64),
+          // The basic-memory project mirrors the public projection.
+          visibility: Visibility::Public,
+          source: Some("index".into()),
         })
       })
       .collect(),

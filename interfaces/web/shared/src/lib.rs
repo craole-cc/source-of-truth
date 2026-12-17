@@ -68,11 +68,12 @@ mod tests {
 
   #[test]
   fn vault_api_types_follow_the_export_hierarchy() {
-    let _: Option<crate::content::VaultStatus> = None;
-    let _: Option<crate::content::__internal::prelude::VaultStatus> = None;
-    let _: Option<crate::content::prelude::ContentVaultStatus> = None;
-    let _: Option<crate::__internal::prelude::VaultStatus> = None;
-    let _: Option<crate::prelude::ContentVaultStatus> = None;
-    let _: Option<crate::ContentVaultStatus> = None;
+    // Entry payloads moved to `api`; the trait and its future alias stay.
+    let _: Option<crate::content::VaultFuture<()>> = None;
+    let _: Option<crate::content::__internal::prelude::VaultFuture<()>> = None;
+    let _: Option<crate::content::prelude::ContentVaultFuture<()>> = None;
+    let _: Option<crate::__internal::prelude::VaultFuture<()>> = None;
+    let _: Option<crate::prelude::ContentVaultFuture<()>> = None;
+    let _: Option<crate::ContentVaultFuture<()>> = None;
   }
 }

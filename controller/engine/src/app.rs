@@ -430,7 +430,8 @@ async fn serve_desktop(
   let address = listener.local_addr()?;
   println!("Local {} (Vault Search): http://{address}/", configuration::APP_NAME);
   let _ = vault.status().await;
-  let server = local_web::serve_on_dynamic(listener, notes_url, vault, credentials.clone());
+  let store: Guarded<dyn Store> = Guarded::new(vault.clone());
+  let server = local_web::serve_on_dynamic(listener, notes_url, vault, store, credentials.clone());
   let opened_credentials = credentials.clone();
   let opened_path = opened.clone();
   let mark_opened = async move {

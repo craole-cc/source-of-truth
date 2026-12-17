@@ -29,13 +29,16 @@ use {
   },
   crate::__internal::prelude::*,
   content::working::{
+    Error as WorkingError,
     SaveError,
     VaultLocation,
-    edit_entry,
+    create_entry,
+    delete_entry,
     overlay_paths,
     read_entry,
     save_entry,
     search_paths,
+    set_visibility as set_entry_visibility,
   },
   web_shared::content::{
     ConnectClient,
@@ -70,29 +73,8 @@ pub struct VaultService {
   broker_client: Option<PathBuf>,
 }
 
-#[derive(Debug)]
-struct SharedConfigurationFailure(Arc<ConfigurationError>);
-
-impl Display for SharedConfigurationFailure {
-  fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
-    self.0.fmt(formatter)
-  }
-}
-
-impl StdError for SharedConfigurationFailure {
-  fn source(&self) -> Option<&(dyn StdError + 'static)> {
-    Some(self.0.as_ref())
-  }
-}
-
-impl Diagnostic for SharedConfigurationFailure {
-  fn diagnostic_source(&self) -> Option<&dyn Diagnostic> {
-    Some(self.0.as_ref())
-  }
-}
-
 struct State {
-  status: VaultStatus,
+  status: Status,
   launcher: Option<PathBuf>,
   launcher_validated: bool,
   work: RefreshWork,
@@ -110,7 +92,7 @@ enum RefreshWork {
 struct IndexedSearch {
   query: String,
   limit: usize,
-  results: Vec<VaultSearchResult>,
+  results: Vec<Hit>,
 }
 
 struct Prepared {
@@ -215,14 +197,14 @@ impl VaultService {
       start_broker(&root, &state_dir, startup_error.is_none(), Arc::clone(&session));
     let restored = restore_snapshot(&state_dir);
     let initial_status = match restored.as_ref() {
-      Some((_, commit)) => VaultStatus {
-        phase: VaultPhase::SettingUp,
+      Some((_, commit)) => Status {
+        phase: Phase::SettingUp,
         ready: false,
         last_error: None,
         source_commit: Some(commit.clone()),
       },
-      None => VaultStatus {
-        phase: VaultPhase::SettingUp,
+      None => Status {
+        phase: Phase::SettingUp,
         ready: false,
         last_error: None,
         source_commit: None,
@@ -231,8 +213,8 @@ impl VaultService {
     Self {
       state: Arc::new(Mutex::new(State {
         status: if startup_error.is_some() {
-          VaultStatus {
-            phase: VaultPhase::Failed,
+          Status {
+            phase: Phase::Failed,
             ready: false,
             last_error: startup_error.clone(),
             source_commit: None,
@@ -273,7 +255,7 @@ impl VaultService {
         .web_message()
       })?;
       if let Some(error) = &self.startup_error {
-        state.status.phase = VaultPhase::Failed;
+        state.status.phase = Phase::Failed;
         state.status.ready = state.launcher.is_some();
         state.status.last_error = Some(error.clone());
         return Ok(());
@@ -290,9 +272,9 @@ impl VaultService {
       state.work = RefreshWork::Running;
       state.initial_started = true;
       state.status.phase = if state.launcher.is_some() {
-        VaultPhase::Refreshing
+        Phase::Refreshing
       } else {
-        VaultPhase::SettingUp
+        Phase::SettingUp
       };
       state.status.ready = state.launcher_validated;
       state.status.last_error = None;
@@ -323,16 +305,16 @@ impl VaultService {
     });
     if let Ok(mut state) = self.state.lock() {
       if let Err(error) = outcome {
-        state.status.phase = VaultPhase::Failed;
+        state.status.phase = Phase::Failed;
         state.status.ready = state.launcher_validated;
         state.status.last_error = Some(error);
       }
       if state.work == RefreshWork::Pending {
         state.work = RefreshWork::Running;
         state.status.phase = if state.launcher_validated {
-          VaultPhase::Refreshing
+          Phase::Refreshing
         } else {
-          VaultPhase::SettingUp
+          Phase::SettingUp
         };
         state.status.last_error = None;
         return true;
@@ -367,9 +349,9 @@ impl VaultService {
     state.launcher = Some(launcher.clone());
     state.launcher_validated = true;
     state.status.phase = if finished && state.work != RefreshWork::Pending {
-      VaultPhase::Ready
+      Phase::Ready
     } else {
-      VaultPhase::Refreshing
+      Phase::Refreshing
     };
     state.status.ready = true;
     state.status.source_commit = Some(commit);
@@ -394,8 +376,8 @@ impl VaultService {
   ) -> Self {
     Self {
       state: Arc::new(Mutex::new(State {
-        status: VaultStatus {
-          phase: VaultPhase::Ready,
+        status: Status {
+          phase: Phase::Ready,
           ready: true,
           last_error: None,
           source_commit: Some(commit),
@@ -540,27 +522,19 @@ impl VaultService {
     cache.is_dir().then_some(cache)
   }
 
-  fn search_working(&self, query: &str, limit: usize) -> StdResult<Vec<VaultSearchResult>, String> {
+  fn search_working(&self, query: &str, limit: usize) -> StdResult<Vec<Hit>, String> {
     let indexed = self.search_index(query, limit);
     let commit = indexed.as_ref().map(|(commit, _)| commit.as_str());
     let paths = overlay_paths(&self.vault, commit).map_err(|error| error.to_string())?;
-    let mut results = search_paths(&self.vault, &paths, query)
-      .into_iter()
-      .map(|hit| VaultSearchResult {
-        title: hit.title,
-        path: hit.id.into_string(),
-        snippet: hit.snippet,
-        score: hit.score,
-      })
-      .collect::<Vec<_>>();
+    let mut results = search_paths(&self.vault, &paths, query);
     if let Some((_, indexed)) = indexed {
-      results.extend(indexed.into_iter().filter(|entry| !paths.contains(&entry.path)));
+      results.extend(indexed.into_iter().filter(|hit| !paths.contains(hit.id.as_str())));
     }
     results.truncate(limit);
     Ok(results)
   }
 
-  fn search_index(&self, query: &str, limit: usize) -> Option<(String, Vec<VaultSearchResult>)> {
+  fn search_index(&self, query: &str, limit: usize) -> Option<(String, Vec<Hit>)> {
     {
       let state = self.state.lock().ok()?;
       if let Some(recent) = &state.recent_search
@@ -636,6 +610,192 @@ impl VaultService {
   }
 }
 
+/// Maps a working-tree failure onto the stable API errors (§3.4).
+fn store_error(error: WorkingError) -> ApiError {
+  match error {
+    WorkingError::EntryNotFound => ApiError::not_found(),
+    other => ApiError::internal(other.to_string()),
+  }
+}
+
+/// Maps save-time failures: revision conflicts carry the current
+/// revision so a client can re-read and reconcile (§3.6).
+fn store_save_error(error: SaveError) -> ApiError {
+  match error {
+    SaveError::Conflict {
+      current_revision, ..
+    } => ApiError::conflict(format!(
+      "the entry changed since it was opened; current revision is {current_revision}"
+    )),
+    SaveError::Operation(WorkingError::EntryNotFound) => ApiError::not_found(),
+    SaveError::Operation(other) => ApiError::internal(other.to_string()),
+  }
+}
+
+impl Store for VaultService {
+  fn search(&self, _principal: &Principal, query: Query) -> VaultFuture<'_, StdResult<Vec<Hit>, ApiError>> {
+    if let Some(error) = &self.vault_error {
+      return Box::pin(std::future::ready(Err(ApiError::internal(error.to_string()))));
+    }
+    if query.q.trim().is_empty() || query.q.len() > MAX_QUERY_BYTES || query.q.contains('\0') {
+      let message = Error::SearchQueryInvalid { max: MAX_QUERY_BYTES }.web_message();
+      return Box::pin(std::future::ready(Err(ApiError::validation(message))));
+    }
+    let limit = query.limit;
+    let q = query.q;
+    let service = self.clone();
+    Box::pin(async move {
+      tokio::task::spawn_blocking(move || service.search_working(&q, limit.clamp(1, MAX_RESULTS)))
+        .await
+        .map_err(|source| {
+          ApiError::internal(
+            Error::TaskFailed {
+              task: "vault search",
+              source,
+            }
+            .web_message(),
+          )
+        })?
+        .map_err(ApiError::internal)
+    })
+  }
+
+  fn read(&self, _principal: &Principal, id: EntryId) -> VaultFuture<'_, StdResult<Entry, ApiError>> {
+    if let Some(error) = &self.vault_error {
+      return Box::pin(std::future::ready(Err(ApiError::internal(error.to_string()))));
+    }
+    let vault = self.vault.clone();
+    let path = id.into_string();
+    Box::pin(async move {
+      let entry = tokio::task::spawn_blocking(move || read_entry(&vault, &path))
+        .await
+        .map_err(|source| {
+          ApiError::internal(
+            Error::TaskFailed {
+              task: "vault read",
+              source,
+            }
+            .web_message(),
+          )
+        })?
+        .map_err(store_error)?;
+      Ok(entry)
+    })
+  }
+
+  fn save(&self, _principal: &Principal, draft: Draft) -> VaultFuture<'_, StdResult<Entry, ApiError>> {
+    if let Some(error) = &self.vault_error {
+      return Box::pin(std::future::ready(Err(ApiError::internal(error.to_string()))));
+    }
+    let vault = self.vault.clone();
+    let edit_lock = Arc::clone(&self.edit_lock);
+    let path = draft.id.into_string();
+    let body = draft.body;
+    let revision = draft.revision;
+    let base = draft.base;
+    let visibility = draft.visibility;
+    Box::pin(async move {
+      tokio::task::spawn_blocking(move || {
+        let _guard = edit_lock.lock().map_err(|poisoned| {
+          drop(poisoned.into_inner());
+          ApiError::internal(
+            Error::LockPoisoned {
+              resource: "vault edit",
+            }
+            .web_message(),
+          )
+        })?;
+        let outcome = revision.map_or_else(
+          || create_entry(&vault, &path, &body, visibility),
+          |revision| save_entry(&vault, &path, revision.as_str(), &body, base.as_deref()),
+        );
+        outcome
+          .map(|outcome| outcome.entry)
+          .map_err(store_save_error)
+      })
+      .await
+      .map_err(|source| {
+        ApiError::internal(
+          Error::TaskFailed {
+            task: "vault save",
+            source,
+          }
+          .web_message(),
+        )
+      })?
+    })
+  }
+
+  fn set_visibility(
+    &self,
+    _principal: &Principal,
+    id: EntryId,
+    to: Visibility,
+    revision: Revision,
+  ) -> VaultFuture<'_, StdResult<Entry, ApiError>> {
+    if let Some(error) = &self.vault_error {
+      return Box::pin(std::future::ready(Err(ApiError::internal(error.to_string()))));
+    }
+    let vault = self.vault.clone();
+    let path = id.into_string();
+    Box::pin(async move {
+      tokio::task::spawn_blocking(move || set_entry_visibility(&vault, &path, to, revision.as_str()))
+        .await
+        .map_err(|source| {
+          ApiError::internal(
+            Error::TaskFailed {
+              task: "vault visibility",
+              source,
+            }
+            .web_message(),
+          )
+        })?
+        .map_err(store_save_error)
+    })
+  }
+
+  fn delete(&self, _principal: &Principal, id: EntryId) -> VaultFuture<'_, StdResult<(), ApiError>> {
+    if let Some(error) = &self.vault_error {
+      return Box::pin(std::future::ready(Err(ApiError::internal(error.to_string()))));
+    }
+    let vault = self.vault.clone();
+    let path = id.into_string();
+    Box::pin(async move {
+      tokio::task::spawn_blocking(move || delete_entry(&vault, &path))
+        .await
+        .map_err(|source| {
+          ApiError::internal(
+            Error::TaskFailed {
+              task: "vault delete",
+              source,
+            }
+            .web_message(),
+          )
+        })?
+        .map_err(store_error)
+    })
+  }
+
+  fn status(&self) -> VaultFuture<'_, Status> {
+    Box::pin(async move {
+      let _ = self.schedule_refresh(true);
+      self.state.lock().map_or_else(
+        |_| Status {
+          phase: Phase::Failed,
+          ready: false,
+          last_error: Some("vault status lock poisoned".into()),
+          source_commit: None,
+        },
+        |state| state.status.clone(),
+      )
+    })
+  }
+
+  fn refresh(&self, _principal: &Principal) -> VaultFuture<'_, StdResult<(), ApiError>> {
+    Box::pin(async move { self.schedule_refresh(false).map_err(ApiError::internal) })
+  }
+}
+
 impl VaultSearch for VaultService {
   fn validate(&self) -> VaultFuture<'_, StdResult<String, String>> {
     Box::pin(async move {
@@ -646,136 +806,6 @@ impl VaultSearch for VaultService {
         .await
         .map_err(|error| error.web_message())
     })
-  }
-
-  fn status(&self) -> VaultFuture<'_, VaultStatus> {
-    Box::pin(async move {
-      let _ = self.schedule_refresh(true);
-      self.state.lock().map_or_else(
-        |_| VaultStatus {
-          phase: VaultPhase::Failed,
-          ready: false,
-          last_error: Some("vault status lock poisoned".into()),
-          source_commit: None,
-        },
-        |state| state.status.clone(),
-      )
-    })
-  }
-
-  fn search(&self, query: String, limit: usize) -> VaultFuture<'_, StdResult<Vec<VaultSearchResult>, String>> {
-    Box::pin(async move {
-      if let Some(error) = &self.vault_error {
-        return Err(error.to_string());
-      }
-      if query.trim().is_empty() || query.len() > MAX_QUERY_BYTES || query.contains('\0') {
-        return Err(Error::SearchQueryInvalid { max: MAX_QUERY_BYTES }.web_message());
-      }
-      let service = self.clone();
-      tokio::task::spawn_blocking(move || service.search_working(&query, limit.clamp(1, MAX_RESULTS)))
-        .await
-        .map_err(|source| {
-          Error::TaskFailed {
-            task: "vault search",
-            source,
-          }
-          .web_message()
-        })?
-    })
-  }
-
-  fn read(&self, path: String) -> VaultFuture<'_, StdResult<VaultEntry, String>> {
-    let vault = self.vault.clone();
-    Box::pin(async move {
-      if let Some(error) = &self.vault_error {
-        return Err(error.to_string());
-      }
-      let entry = tokio::task::spawn_blocking(move || read_entry(&vault, &path))
-        .await
-        .map_err(|source| Error::TaskFailed {
-          task: "vault read",
-          source,
-        })
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())?;
-      Ok(VaultEntry {
-        title: entry.title,
-        path: entry.id.into_string(),
-        content: entry.content,
-      })
-    })
-  }
-
-  fn edit(&self, path: String) -> VaultFuture<'_, StdResult<VaultDraft, String>> {
-    let vault = self.vault.clone();
-    Box::pin(async move {
-      if let Some(error) = &self.vault_error {
-        return Err(error.to_string());
-      }
-      let draft = tokio::task::spawn_blocking(move || edit_entry(&vault, path))
-        .await
-        .map_err(|source| Error::TaskFailed {
-          task: "vault edit",
-          source,
-        })
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())?;
-      Ok(VaultDraft {
-        title: draft.title,
-        path: draft.id.into_string(),
-        body: draft.body,
-        revision: draft.revision.map_or(String::new(), api::Revision::into_string),
-      })
-    })
-  }
-
-  fn save(
-    &self,
-    path: String,
-    revision: String,
-    body: String,
-  ) -> VaultFuture<'_, StdResult<VaultEntry, VaultSaveError>> {
-    let vault = self.vault.clone();
-    let edit_lock = Arc::clone(&self.edit_lock);
-    Box::pin(async move {
-      if let Some(error) = &self.vault_error {
-        return Err(VaultSaveError::VaultOperation {
-          source: Box::new(Error::SharedVaultConfiguration {
-            source: Box::new(SharedConfigurationFailure(Arc::clone(error))),
-          }),
-        });
-      }
-      tokio::task::spawn_blocking(move || {
-        let _guard = edit_lock.lock().map_err(|poisoned| {
-          drop(poisoned.into_inner());
-          VaultSaveError::VaultOperation {
-            source: Box::new(Error::LockPoisoned { resource: "vault edit" }),
-          }
-        })?;
-        match save_entry(&vault, &path, &revision, &body, None) {
-          Ok(outcome) => Ok(VaultEntry {
-            title: outcome.entry.title,
-            path: outcome.entry.id.into_string(),
-            content: outcome.entry.content,
-          }),
-          Err(SaveError::Conflict { .. }) => Err(VaultSaveError::VaultSaveConflict),
-          Err(SaveError::Operation(source)) => Err(VaultSaveError::VaultOperation {
-            source: Box::new(source),
-          }),
-        }
-      })
-      .await
-      .map_err(|source| VaultSaveError::VaultOperation {
-        source: Box::new(Error::TaskFailed {
-          task: "vault save",
-          source,
-        }),
-      })?
-    })
-  }
-
-  fn refresh(&self) -> VaultFuture<'_, StdResult<(), String>> {
-    Box::pin(async move { self.schedule_refresh(false) })
   }
 
   fn connection_command(&self) -> VaultFuture<'_, Option<String>> {
@@ -1113,7 +1143,7 @@ pub(super) fn verify_client(client: &Path) -> StdResult<String, String> {
       let read = broker_exchange(
         &mut stdin,
         &mut stdout,
-        &json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":entry.path,"project":"sot-fixtures"}}}),
+        &json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":entry.id.into_string(),"project":"sot-fixtures"}}}),
       )
       .map_err(|error| error.web_message())?;
       if read.pointer("/result/isError").and_then(Value::as_bool) == Some(true) {
@@ -1197,11 +1227,27 @@ mod tests {
 
     let service = VaultService::with_config(root.clone(), Some(&root.join("missing-config.toml")));
     let path = "public/memory/example.md".to_owned();
+    let owner = Principal::owner();
     assert!(service.validate().await.is_err());
-    assert!(service.search("original".into(), 10).await.is_err());
-    assert!(service.read(path.clone()).await.is_err());
-    assert!(service.edit(path.clone()).await.is_err());
-    assert!(service.save(path, "revision".into(), "changed".into()).await.is_err());
+    assert!(service.search(&owner, Query::new("original", 10)).await.is_err());
+    assert!(service.read(&owner, EntryId::new(&path)).await.is_err());
+    assert!(
+      service
+        .save(
+          &owner,
+          Draft {
+            id: EntryId::new(&path),
+            title: String::new(),
+            body: "changed".into(),
+            revision: Some(Revision::new("revision")),
+            base: None,
+            visibility: Visibility::Private,
+            source: None,
+          },
+        )
+        .await
+        .is_err()
+    );
     assert_eq!(fs::read_to_string(entry).expect("read sample fixture"), "original");
     drop(service);
     fs::remove_dir_all(root).expect("remove sample fixture");
@@ -1406,8 +1452,8 @@ mod tests {
     let commit = active.commit.clone();
     VaultService {
       state: Arc::new(Mutex::new(State {
-        status: VaultStatus {
-          phase: VaultPhase::Ready,
+        status: Status {
+          phase: Phase::Ready,
           ready: true,
           last_error: None,
           source_commit: Some(commit.clone()),
@@ -1489,8 +1535,8 @@ for line in sys.stdin:
   fn explicit_refresh_during_preparation_runs_again_after_the_current_attempt() {
     let root = PathBuf::from("/nonexistent-refresh-test");
     let state = State {
-      status: VaultStatus {
-        phase: VaultPhase::SettingUp,
+      status: Status {
+        phase: Phase::SettingUp,
         ready: false,
         last_error: None,
         source_commit: None,

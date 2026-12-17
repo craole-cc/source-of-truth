@@ -91,6 +91,94 @@ impl SetupService {
   }
 }
 
+impl Store for SetupService {
+  fn search(&self, principal: &Principal, query: Query) -> VaultFuture<'_, StdResult<Vec<Hit>, ApiError>> {
+    let principal = principal.clone();
+    Box::pin(async move {
+      self
+        .active_typed()
+        .map_err(|error| ApiError::internal(error.web_message()))?
+        .search(&principal, query)
+        .await
+    })
+  }
+
+  fn read(&self, principal: &Principal, id: EntryId) -> VaultFuture<'_, StdResult<Entry, ApiError>> {
+    let principal = principal.clone();
+    Box::pin(async move {
+      self
+        .active_typed()
+        .map_err(|error| ApiError::internal(error.web_message()))?
+        .read(&principal, id)
+        .await
+    })
+  }
+
+  fn save(&self, principal: &Principal, draft: Draft) -> VaultFuture<'_, StdResult<Entry, ApiError>> {
+    let principal = principal.clone();
+    Box::pin(async move {
+      self
+        .active_typed()
+        .map_err(|error| ApiError::internal(error.web_message()))?
+        .save(&principal, draft)
+        .await
+    })
+  }
+
+  fn set_visibility(
+    &self,
+    principal: &Principal,
+    id: EntryId,
+    to: Visibility,
+    revision: Revision,
+  ) -> VaultFuture<'_, StdResult<Entry, ApiError>> {
+    let principal = principal.clone();
+    Box::pin(async move {
+      self
+        .active_typed()
+        .map_err(|error| ApiError::internal(error.web_message()))?
+        .set_visibility(&principal, id, to, revision)
+        .await
+    })
+  }
+
+  fn delete(&self, principal: &Principal, id: EntryId) -> VaultFuture<'_, StdResult<(), ApiError>> {
+    let principal = principal.clone();
+    Box::pin(async move {
+      self
+        .active_typed()
+        .map_err(|error| ApiError::internal(error.web_message()))?
+        .delete(&principal, id)
+        .await
+    })
+  }
+
+  fn status(&self) -> VaultFuture<'_, Status> {
+    Box::pin(async move {
+      match self.active_typed() {
+        Ok(service) => service.status().await,
+        Err(error) => Status {
+          phase: Phase::Failed,
+          ready: false,
+          last_error: Some(error.web_message()),
+          source_commit: None,
+        },
+      }
+    })
+  }
+
+  fn refresh(&self, principal: &Principal) -> VaultFuture<'_, StdResult<(), ApiError>> {
+    let principal = principal.clone();
+    Box::pin(async move {
+      self
+        .active_typed()
+        .map_err(|error| ApiError::internal(error.web_message()))?
+        .refresh(&principal)
+        .await
+    })
+  }
+}
+
 impl VaultSearch for SetupService {
   fn setup_status(&self) -> VaultFuture<'_, VaultSetupStatus> {
     Box::pin(async move {
@@ -312,13 +400,13 @@ impl VaultSearch for SetupService {
       self
         .active_typed()
         .map_err(|error| error.web_message())?
-        .refresh()
+        .refresh(&Principal::owner())
         .await
         .map_err(|error| {
           Error::VaultSeedRefreshFailed {
             added,
             existing,
-            detail: error,
+            detail: error.message,
           }
           .web_message()
         })?;
@@ -338,71 +426,6 @@ impl VaultSearch for SetupService {
     })
   }
 
-  fn status(&self) -> VaultFuture<'_, VaultStatus> {
-    Box::pin(async move {
-      match self.active_typed() {
-        Ok(service) => service.status().await,
-        Err(error) => VaultStatus {
-          phase: VaultPhase::Failed,
-          ready: false,
-          last_error: Some(error.web_message()),
-          source_commit: None,
-        },
-      }
-    })
-  }
-  fn search(&self, query: String, limit: usize) -> VaultFuture<'_, StdResult<Vec<VaultSearchResult>, String>> {
-    Box::pin(async move {
-      self
-        .active_typed()
-        .map_err(|error| error.web_message())?
-        .search(query, limit)
-        .await
-    })
-  }
-  fn read(&self, path: String) -> VaultFuture<'_, StdResult<VaultEntry, String>> {
-    Box::pin(async move {
-      self
-        .active_typed()
-        .map_err(|error| error.web_message())?
-        .read(path)
-        .await
-    })
-  }
-  fn edit(&self, path: String) -> VaultFuture<'_, StdResult<VaultDraft, String>> {
-    Box::pin(async move {
-      self
-        .active_typed()
-        .map_err(|error| error.web_message())?
-        .edit(path)
-        .await
-    })
-  }
-  fn save(
-    &self,
-    path: String,
-    revision: String,
-    body: String,
-  ) -> VaultFuture<'_, StdResult<VaultEntry, VaultSaveError>> {
-    Box::pin(async move {
-      self
-        .active_typed()
-        .map_err(|source| VaultSaveError::VaultOperation {
-          source: Box::new(source),
-        })?
-        .save(path, revision, body)
-        .await
-    })
-  }
-  fn refresh(&self) -> VaultFuture<'_, StdResult<(), String>> {
-    Box::pin(async move {
-      self
-        .active_typed()
-        .map_err(|error| error.web_message())?
-        .refresh()
-        .await
-    })
-  }
   fn connection_command(&self) -> VaultFuture<'_, Option<String>> {
     Box::pin(async move { self.active_typed().ok()?.connection_command().await })
   }

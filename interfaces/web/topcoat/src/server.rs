@@ -13,7 +13,11 @@ async fn current_notes_url(State(notes): State<NotesUrl>, mut request: Request, 
 ///
 /// This router is separate from [`router`], so the public server never exposes
 /// vault routes or receives a vault service.
-pub(crate) fn local_router(notes_url: NotesUrl, vault: Arc<dyn VaultSearch>) -> Router {
+pub(crate) fn local_router(
+  notes_url: NotesUrl,
+  vault: Arc<dyn VaultSearch>,
+  store: Guarded<dyn Store>,
+) -> Router {
   Router::new()
     .route("/", get(home::local_view))
     .route("/docs", get(home::docs))
@@ -27,6 +31,8 @@ pub(crate) fn local_router(notes_url: NotesUrl, vault: Arc<dyn VaultSearch>) -> 
     .merge(vault::routes())
     .layer(from_fn_with_state(notes_url, current_notes_url))
     .layer(Extension(vault))
+    .layer(Extension(store))
+    .layer(Extension(Principal::owner()))
 }
 
 pub fn router(notes_url: Option<String>) -> Router {
