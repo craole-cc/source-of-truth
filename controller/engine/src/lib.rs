@@ -197,7 +197,6 @@ pub mod __internal {
           DEFAULT_NOTES_PORT,
           DEFAULT_NOTES_PORT_SPAN,
           DEFAULT_NOTES_STATE_DIR,
-          DEFAULT_VAULT_ROOT,
           NOTES_POLL_INTERVAL_MS,
           NOTES_REGISTRY_FILE,
           NOTES_STARTUP_TIMEOUT_MS,
