@@ -306,7 +306,7 @@ impl VaultSearch for SetupService {
   fn seed_starter(&self) -> VaultFuture<'_, StdResult<String, String>> {
     Box::pin(async move {
       let _guard = self.setup_lock.lock().await;
-      let location = super::working::VaultLocation::resolve(&self.root, self.config.as_deref())
+      let location = content::working::VaultLocation::resolve(&self.root, self.config.as_deref())
         .map_err(|error| error.to_string())?;
       let (added, existing) = super::seed::install(&location.dir).map_err(|error| error.web_message())?;
       self

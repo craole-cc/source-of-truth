@@ -43,7 +43,6 @@ mod skills_api;
 mod snapshot;
 mod starter_manifest;
 mod validation;
-mod working;
 
 /// Install the embedded starter set without replacing existing entries.
 ///

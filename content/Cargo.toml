@@ -11,6 +11,9 @@
 
 [dependencies]
   api.workspace = true
+  getrandom = { version = "0.2", features = ["std"] }
+  rustix = { version = "1", features = ["fs"] }
+  sha2 = "0.11"
   clap.workspace = true
   configuration.workspace = true
   macros.workspace = true

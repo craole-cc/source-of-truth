@@ -16,6 +16,9 @@ macros::export_tree! {
   overrides {}
 }
 
+/// Three-way (diff3) merge for save reconciliation (§3.6).
+#[allow(missing_docs)]
+pub mod diff3;
 /// Frontmatter contract: strict parsing down to the publication fields.
 #[allow(missing_docs)]
 pub mod frontmatter;
@@ -25,6 +28,9 @@ pub mod projection;
 /// Vault-wide entry validation: the `validate-vault` contract (§2.7).
 #[allow(missing_docs)]
 pub mod validate;
+/// Read/edit/save/delete over the local Markdown files (§2.7).
+#[allow(missing_docs)]
+pub mod working;
 
 /// Names used to implement the content crate.
 pub mod __internal {

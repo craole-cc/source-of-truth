@@ -26,16 +26,17 @@ use {
       set_private_permissions,
       snapshot_commit,
     },
-    working::{
-      VaultLocation,
-      edit_entry,
-      overlay_paths,
-      read_entry,
-      save_entry,
-      search_paths,
-    },
   },
   crate::__internal::prelude::*,
+  content::working::{
+    SaveError,
+    VaultLocation,
+    edit_entry,
+    overlay_paths,
+    read_entry,
+    save_entry,
+    search_paths,
+  },
   web_shared::content::{
     ConnectClient,
     ConnectClientStatus,
@@ -542,8 +543,16 @@ impl VaultService {
   fn search_working(&self, query: &str, limit: usize) -> StdResult<Vec<VaultSearchResult>, String> {
     let indexed = self.search_index(query, limit);
     let commit = indexed.as_ref().map(|(commit, _)| commit.as_str());
-    let paths = overlay_paths(&self.vault, commit).map_err(|error| error.web_message())?;
-    let mut results = search_paths(&self.vault, &paths, query);
+    let paths = overlay_paths(&self.vault, commit).map_err(|error| error.to_string())?;
+    let mut results = search_paths(&self.vault, &paths, query)
+      .into_iter()
+      .map(|hit| VaultSearchResult {
+        title: hit.title,
+        path: hit.id.into_string(),
+        snippet: hit.snippet,
+        score: hit.score,
+      })
+      .collect::<Vec<_>>();
     if let Some((_, indexed)) = indexed {
       results.extend(indexed.into_iter().filter(|entry| !paths.contains(&entry.path)));
     }
@@ -681,14 +690,19 @@ impl VaultSearch for VaultService {
       if let Some(error) = &self.vault_error {
         return Err(error.to_string());
       }
-      tokio::task::spawn_blocking(move || read_entry(&vault, &path))
+      let entry = tokio::task::spawn_blocking(move || read_entry(&vault, &path))
         .await
         .map_err(|source| Error::TaskFailed {
           task: "vault read",
           source,
         })
-        .map_err(|error| error.web_message())?
-        .map_err(|error| error.web_message())
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+      Ok(VaultEntry {
+        title: entry.title,
+        path: entry.id.into_string(),
+        content: entry.content,
+      })
     })
   }
 
@@ -698,14 +712,20 @@ impl VaultSearch for VaultService {
       if let Some(error) = &self.vault_error {
         return Err(error.to_string());
       }
-      tokio::task::spawn_blocking(move || edit_entry(&vault, path))
+      let draft = tokio::task::spawn_blocking(move || edit_entry(&vault, path))
         .await
         .map_err(|source| Error::TaskFailed {
           task: "vault edit",
           source,
         })
-        .map_err(|error| error.web_message())?
-        .map_err(|error| error.web_message())
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+      Ok(VaultDraft {
+        title: draft.title,
+        path: draft.id.into_string(),
+        body: draft.body,
+        revision: draft.revision.map_or(String::new(), api::Revision::into_string),
+      })
     })
   }
 
@@ -732,7 +752,17 @@ impl VaultSearch for VaultService {
             source: Box::new(Error::LockPoisoned { resource: "vault edit" }),
           }
         })?;
-        save_entry(&vault, &path, &revision, &body)
+        match save_entry(&vault, &path, &revision, &body, None) {
+          Ok(outcome) => Ok(VaultEntry {
+            title: outcome.entry.title,
+            path: outcome.entry.id.into_string(),
+            content: outcome.entry.content,
+          }),
+          Err(SaveError::Conflict { .. }) => Err(VaultSaveError::VaultSaveConflict),
+          Err(SaveError::Operation(source)) => Err(VaultSaveError::VaultOperation {
+            source: Box::new(source),
+          }),
+        }
       })
       .await
       .map_err(|source| VaultSaveError::VaultOperation {
