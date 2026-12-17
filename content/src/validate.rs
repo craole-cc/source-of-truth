@@ -1050,7 +1050,7 @@ fn quoted_skill_item(item: &str) -> bool {
 
 const ESCAPABLE: &[u8] = b"0abtnvfre \"/\\N_LP";
 
-const REQUIRED_FIELDS: [&str; 9] = [
+pub(crate) const REQUIRED_FIELDS: [&str; 9] = [
   "id",
   "type",
   "title",

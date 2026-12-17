@@ -258,6 +258,29 @@ pub enum Error {
   #[error("the entry does not exist")]
   #[diagnostic(code(content::working::entry_not_found), help("Choose an existing entry."))]
   EntryNotFound,
+  /// The document's frontmatter is missing or malformed.
+  #[error("frontmatter: {0}")]
+  #[diagnostic(
+    code(content::working::entry_frontmatter),
+    help("Repair the frontmatter fence and YAML.")
+  )]
+  EntryFrontmatter(String),
+  /// The document omits fields the entry contract requires.
+  #[error("frontmatter: required field is missing: {0}")]
+  #[diagnostic(code(content::working::entry_missing_fields), help("Add the missing fields."))]
+  EntryMissingFields(String),
+  /// The document's visibility disagrees with the authorized value.
+  #[error("frontmatter: visibility {found} does not match the authorized {expected}")]
+  #[diagnostic(
+    code(content::working::entry_visibility_mismatch),
+    help("Submit the visibility the guard authorized for this write.")
+  )]
+  EntryVisibilityMismatch {
+    /// Visibility found in the document.
+    found: String,
+    /// Visibility the caller's authorization covered.
+    expected: String,
+  },
 }
 
 impl Error {
@@ -489,35 +512,206 @@ pub fn save_entry(
   if content.len() > MAX_ENTRY_BYTES || content.contains('\0') {
     return Err(SaveError::Operation(Error::InvalidEntryBody));
   }
-  replace_file(&directory, name, &current, &content, mode).map_err(|error| match error {
-    SaveError::Conflict { current, .. } if current.is_empty() => {
-      // A race after the pre-exchange check: observe the stored entry
-      // so the structured 409 carries the real current content.
-      let observed = match read_file(&directory, name) {
-        Ok((content, _)) => content,
-        Err(_) => String::new(),
-      };
-      SaveError::Conflict {
-        current_revision: revision(&observed),
-        current: observed,
-        submitted: body.to_owned(),
-      }
-    }
-    SaveError::Conflict {
-      current,
-      current_revision,
-      ..
-    } => SaveError::Conflict {
-      current,
-      current_revision,
-      submitted: body.to_owned(),
-    },
-    operation @ SaveError::Operation(_) => operation,
-  })?;
+  replace_file(&directory, name, &current, &content, mode).map_err(|error| resubmit(error, &directory, name, body))?;
   Ok(SaveOutcome {
     entry: entry(path, content),
     merged: reconciled,
   })
+}
+
+/// Creates a new entry from complete Markdown, frontmatter included
+/// (§3.4 `POST /entries`).
+///
+/// The document must carry every contract field and a visibility equal
+/// to `expected_visibility` — the value the guard authorized for this
+/// write. An existing target is a revision conflict, never an overwrite.
+///
+/// # Errors
+/// Invalid paths, malformed or incomplete frontmatter, a visibility
+/// mismatch, an existing entry, or filesystem failures.
+pub fn create_entry(
+  loc: &VaultLocation,
+  path: &str,
+  content: &str,
+  expected_visibility: Visibility,
+) -> Result<SaveOutcome, SaveError> {
+  let (directory, name) = open_parent(loc, path).map_err(SaveError::Operation)?;
+  if content.len() > MAX_ENTRY_BYTES || content.contains('\0') {
+    return Err(SaveError::Operation(Error::InvalidEntryBody));
+  }
+  let parsed =
+    frontmatter::parse(content).map_err(|error| SaveError::Operation(Error::EntryFrontmatter(error.to_string())))?;
+  if parsed.visibility != expected_visibility {
+    return Err(SaveError::Operation(Error::EntryVisibilityMismatch {
+      found: parsed.visibility.as_str().to_owned(),
+      expected: expected_visibility.as_str().to_owned(),
+    }));
+  }
+  let (header, _) = split_markdown(content);
+  let missing: Vec<&str> = crate::validate::REQUIRED_FIELDS
+    .into_iter()
+    .filter(|field| !has_field(header, field))
+    .collect();
+  if !missing.is_empty() {
+    return Err(SaveError::Operation(Error::EntryMissingFields(missing.join(", "))));
+  }
+  match read_file(&directory, name) {
+    Ok((current, _)) => {
+      return Err(SaveError::Conflict {
+        current_revision: revision(&current),
+        current,
+        submitted: content.to_owned(),
+      });
+    }
+    Err(error @ Error::EntryFilesystem { .. }) if matches!(&error, Error::EntryFilesystem { source, .. } if *source == rustix::io::Errno::NOENT) =>
+      {}
+    Err(error) => return Err(SaveError::Operation(error)),
+  }
+  create_file(&directory, name, content)?;
+  Ok(SaveOutcome {
+    entry: entry(path, content.to_owned()),
+    merged: false,
+  })
+}
+
+/// Publishes a brand-new entry: a temporary file, then a no-replace
+/// rename so a racing creator wins the conflict instead of losing data.
+fn create_file(directory: &File, name: &str, content: &str) -> Result<(), SaveError> {
+  let mut random = [0; 16];
+  getrandom::getrandom(&mut random).map_err(|source| SaveError::Operation(Error::EntryRandom { source }))?;
+  let temporary = format!(".new-{:032x}.tmp", u128::from_ne_bytes(random));
+  let mut file = rustix::fs::openat(
+    directory,
+    temporary.as_str(),
+    rustix::fs::OFlags::RDWR | rustix::fs::OFlags::CREATE | rustix::fs::OFlags::EXCL | rustix::fs::OFlags::CLOEXEC,
+    rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
+  )
+  .map(File::from)
+  .map_err(|source| {
+    SaveError::Operation(Error::EntryFilesystem {
+      operation: "could not create the Markdown entry",
+      source,
+    })
+  })?;
+  let outcome = (|| {
+    file
+      .write_all(content.as_bytes())
+      .and_then(|()| file.set_permissions(Permissions::from_mode(0o644)))
+      .and_then(|()| file.sync_all())
+      .map_err(|source| {
+        SaveError::Operation(Error::EntryIo {
+          operation: "could not write the Markdown entry",
+          source,
+        })
+      })?;
+    drop(file);
+    match rustix::fs::renameat_with(
+      directory,
+      temporary.as_str(),
+      directory,
+      name,
+      rustix::fs::RenameFlags::NOREPLACE,
+    ) {
+      Ok(()) => Ok(()),
+      Err(source) if source == rustix::io::Errno::EXIST => {
+        let (current, _) = read_file(directory, name).map_err(SaveError::Operation)?;
+        Err(SaveError::Conflict {
+          current_revision: revision(&current),
+          current,
+          submitted: String::new(),
+        })
+      }
+      Err(source) => Err(SaveError::Operation(Error::EntryFilesystem {
+        operation: "could not publish the Markdown entry",
+        source,
+      })),
+    }
+  })();
+  if outcome.is_err() {
+    let _ = rustix::fs::unlinkat(directory, temporary.as_str(), rustix::fs::AtFlags::empty());
+  }
+  outcome
+}
+
+/// Rewrites the header's top-level `visibility:` line, inserting it
+/// after the opening fence when the field is absent.
+fn replace_visibility(header: &str, to: Visibility, newline: &str) -> String {
+  let lines: Vec<&str> = header.lines().collect();
+  if let Some(index) = lines
+    .iter()
+    .position(|line| line.split_once(':').is_some_and(|(key, _)| key == "visibility"))
+  {
+    return lines
+      .iter()
+      .enumerate()
+      .map(|(position, line)| {
+        if position == index {
+          format!("visibility: {}{newline}", to.as_str())
+        } else {
+          format!("{line}{newline}")
+        }
+      })
+      .collect();
+  }
+  let mut out = String::new();
+  for (position, line) in lines.iter().enumerate() {
+    out.push_str(line);
+    out.push_str(newline);
+    if position == 0 {
+      out.push_str("visibility: ");
+      out.push_str(to.as_str());
+      out.push_str(newline);
+    }
+  }
+  out
+}
+
+/// Promotes or demotes an entry's visibility (§3.4 `PATCH`): a strict
+/// compare-and-swap on the entry's revision, rewriting only the
+/// frontmatter flag.
+///
+/// # Errors
+/// A missing entry, an entry without frontmatter, a revision conflict,
+/// or filesystem failures.
+pub fn set_visibility(loc: &VaultLocation, path: &str, to: Visibility, expected: &str) -> Result<Entry, SaveError> {
+  let (directory, name) = open_parent(loc, path).map_err(SaveError::Operation)?;
+  let (current, mode) = read_file(&directory, name).map_err(|error| match error {
+    Error::EntryFilesystem { source, .. } if source == rustix::io::Errno::NOENT => {
+      SaveError::Operation(Error::EntryNotFound)
+    }
+    other => SaveError::Operation(other),
+  })?;
+  let current_revision = revision(&current);
+  if current_revision != expected {
+    return Err(SaveError::Conflict {
+      current_revision,
+      current,
+      submitted: String::new(),
+    });
+  }
+  let (header, body) = split_markdown(&current);
+  if header.is_empty() {
+    return Err(SaveError::Operation(Error::EntryFrontmatter(
+      "entry does not open with a frontmatter fence".into(),
+    )));
+  }
+  let newline = if current.split_once('\n').is_some_and(|(line, _)| line.ends_with('\r')) {
+    "\r\n"
+  } else {
+    "\n"
+  };
+  let header = replace_visibility(header, to, newline);
+  let separator = if !header.ends_with('\n') && !body.is_empty() {
+    newline
+  } else {
+    ""
+  };
+  let content = format!("{header}{separator}{body}");
+  if content.len() > MAX_ENTRY_BYTES || content.contains('\0') {
+    return Err(SaveError::Operation(Error::InvalidEntryBody));
+  }
+  replace_file(&directory, name, &current, &content, mode).map_err(|error| resubmit(error, &directory, name, ""))?;
+  Ok(entry(path, content))
 }
 
 /// Removes an entry (§3.7): the file is gone from the working tree,
@@ -542,6 +736,41 @@ pub fn delete_entry(loc: &VaultLocation, path: &str) -> Result<(), Error> {
       }
     }
   })
+}
+
+/// Fills a conflict's `submitted` payload, observing the stored entry
+/// when the racing writer left the conflict's `current` empty.
+fn resubmit(error: SaveError, directory: &File, name: &str, submitted: &str) -> SaveError {
+  match error {
+    SaveError::Conflict { current, .. } if current.is_empty() => {
+      let observed = match read_file(directory, name) {
+        Ok((content, _)) => content,
+        Err(_) => String::new(),
+      };
+      SaveError::Conflict {
+        current_revision: revision(&observed),
+        current: observed,
+        submitted: submitted.to_owned(),
+      }
+    }
+    SaveError::Conflict {
+      current,
+      current_revision,
+      ..
+    } => SaveError::Conflict {
+      current,
+      current_revision,
+      submitted: submitted.to_owned(),
+    },
+    operation @ SaveError::Operation(_) => operation,
+  }
+}
+
+/// True when the frontmatter header carries a top-level `field:` key.
+fn has_field(header: &str, field: &str) -> bool {
+  header
+    .lines()
+    .any(|line| line.split_once(':').is_some_and(|(key, _)| key == field))
 }
 
 fn conflict(current: &str, submitted: &str) -> SaveError {
@@ -889,7 +1118,13 @@ fn validate_vault_path(path: &str) -> Result<(), Error> {
   Ok(())
 }
 
-fn split_markdown(content: &str) -> (&str, &str) {
+/// Splits a frontmatter header from the Markdown body.
+///
+/// Returns `("", content)` when the document does not open with a
+/// frontmatter fence; the header includes both fences and the closing
+/// newline, so `header + body` reconstructs the document.
+#[must_use]
+pub fn split_markdown(content: &str) -> (&str, &str) {
   let mut lines = content.split_inclusive('\n');
   let Some(first) = lines.next().filter(|line| line.trim_end_matches(['\r', '\n']) == "---") else {
     return ("", content);
@@ -933,12 +1168,15 @@ fn revision(content: &str) -> String {
 mod tests {
   use {
     super::{
+      Error,
       VaultLocation,
+      create_entry,
       delete_entry,
       edit_entry,
       overlay_paths,
       read_entry,
       save_entry,
+      set_visibility,
     },
     crate::diff3,
     api::Revision,
@@ -1264,5 +1502,156 @@ mod tests {
     // integration point against drift.
     let merged = diff3::merge("a\nb\nc", "a\nb2\nc", "a\nb\nc3").expect("merge");
     assert_eq!(merged, "a\nb2\nc3");
+  }
+
+  fn contract_note(id: &str, visibility: &str) -> String {
+    format!(
+      "---\nid: {id}\ntype: fact\ntitle: Test Note\ncreated: 2026-12-15\nmodified: 2026-12-15\nauthor: manual\nsource_tool: manual\nvisibility: {visibility}\nlifecycle: active\ntags: []\n---\n\n# Test Note\n\nBody text.\n"
+    )
+  }
+
+  #[test]
+  fn create_entry_writes_a_contract_valid_note() {
+    let repo = TestDirectory::new();
+    make_repo(&repo.0);
+    let location = VaultLocation::resolve_at(&repo.0).unwrap();
+    let content = contract_note("fact-created-note", "private");
+
+    let outcome = create_entry(&location, "created-note.md", &content, api::Visibility::Private).expect("create");
+    assert!(!outcome.merged);
+    assert_ne!(outcome.entry.revision.as_str(), "");
+    assert_eq!(outcome.entry.visibility, api::Visibility::Private);
+    let stored = fs::read_to_string(repo.0.join("created-note.md")).expect("file should exist");
+    assert_eq!(stored, content);
+
+    // What the store writes is what the validator accepts.
+    let helpers = Path::new(env!("CARGO_MANIFEST_DIR")).join("../build");
+    let report = crate::validate::validate(&location.dir, &helpers).expect("validate should run");
+    assert!(
+      report.passed(),
+      "created entry should validate: {:?}",
+      report.violations
+    );
+  }
+
+  #[test]
+  fn create_entry_refuses_an_existing_target() {
+    let repo = TestDirectory::new();
+    make_repo(&repo.0);
+    let path = repo.0.join("existing.md");
+    fs::write(&path, contract_note("fact-existing-note", "private")).unwrap();
+    let location = VaultLocation::resolve_at(&repo.0).unwrap();
+    let content = contract_note("fact-existing-note", "private");
+
+    let error = create_entry(&location, "existing.md", &content, api::Visibility::Private).unwrap_err();
+    let super::SaveError::Conflict {
+      current,
+      current_revision,
+      submitted,
+    } = error
+    else {
+      panic!("expected a conflict");
+    };
+    assert!(current.contains("fact-existing-note"));
+    assert_ne!(current_revision, "");
+    assert_eq!(submitted, content);
+    assert_eq!(fs::read_to_string(&path).unwrap(), content);
+  }
+
+  #[test]
+  fn create_entry_requires_the_contract_fields() {
+    let repo = TestDirectory::new();
+    make_repo(&repo.0);
+    let location = VaultLocation::resolve_at(&repo.0).unwrap();
+    let content = contract_note("fact-missing-field", "private").replace("tags: []\n", "");
+
+    let error = create_entry(&location, "missing-field.md", &content, api::Visibility::Private).unwrap_err();
+    assert!(
+      matches!(&error, super::SaveError::Operation(Error::EntryMissingFields(missing)) if missing.contains("tags")),
+      "expected a missing-field error, got {error:?}"
+    );
+    assert!(!repo.0.join("missing-field.md").exists());
+  }
+
+  #[test]
+  fn create_entry_rejects_a_visibility_the_gate_did_not_authorize() {
+    let repo = TestDirectory::new();
+    make_repo(&repo.0);
+    let location = VaultLocation::resolve_at(&repo.0).unwrap();
+    let content = contract_note("fact-gated-note", "private");
+
+    let error = create_entry(&location, "gated-note.md", &content, api::Visibility::Public).unwrap_err();
+    assert!(
+      matches!(
+        &error,
+        super::SaveError::Operation(Error::EntryVisibilityMismatch {
+          found,
+          expected
+        }) if found == "private" && expected == "public"
+      ),
+      "expected a visibility mismatch, got {error:?}"
+    );
+    assert!(!repo.0.join("gated-note.md").exists());
+  }
+
+  #[test]
+  fn set_visibility_rewrites_the_flag_under_compare_and_swap() {
+    let repo = TestDirectory::new();
+    make_repo(&repo.0);
+    let location = VaultLocation::resolve_at(&repo.0).unwrap();
+    let content = contract_note("fact-vis-note", "private");
+    let outcome = create_entry(&location, "vis-note.md", &content, api::Visibility::Private).expect("create");
+
+    let entry = set_visibility(
+      &location,
+      "vis-note.md",
+      api::Visibility::Public,
+      outcome.entry.revision.as_str(),
+    )
+    .expect("promote");
+    assert_eq!(entry.visibility, api::Visibility::Public);
+    let stored = fs::read_to_string(repo.0.join("vis-note.md")).unwrap();
+    assert!(
+      stored.contains("visibility: public"),
+      "flag should be rewritten: {stored}"
+    );
+    assert!(
+      stored.contains("id: fact-vis-note"),
+      "the rest of the header stays untouched"
+    );
+    assert!(stored.contains("# Test Note"), "the body stays untouched");
+
+    let error = set_visibility(&location, "vis-note.md", api::Visibility::Private, "stale").unwrap_err();
+    assert!(
+      matches!(error, super::SaveError::Conflict { .. }),
+      "expected a revision conflict, got {error:?}"
+    );
+    assert!(
+      fs::read_to_string(repo.0.join("vis-note.md"))
+        .unwrap()
+        .contains("visibility: public"),
+      "a rejected change leaves the file alone"
+    );
+  }
+
+  #[test]
+  fn set_visibility_needs_an_entry_and_a_fence() {
+    let repo = TestDirectory::new();
+    make_repo(&repo.0);
+    let location = VaultLocation::resolve_at(&repo.0).unwrap();
+
+    let error = set_visibility(&location, "absent.md", api::Visibility::Public, "any").unwrap_err();
+    assert!(
+      matches!(&error, super::SaveError::Operation(Error::EntryNotFound)),
+      "expected not-found, got {error:?}"
+    );
+
+    let bare = "no frontmatter here\n";
+    fs::write(repo.0.join("bare.md"), bare).unwrap();
+    let error = set_visibility(&location, "bare.md", api::Visibility::Public, &super::revision(bare)).unwrap_err();
+    assert!(
+      matches!(&error, super::SaveError::Operation(Error::EntryFrontmatter(_))),
+      "expected a frontmatter error, got {error:?}"
+    );
   }
 }
