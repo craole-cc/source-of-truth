@@ -6,6 +6,37 @@
 //! are needed, `configuration`; neither depends back. Environment and config
 //! resolution stay in `configuration`; authorization stays in `api`;
 //! orchestration stays in `engine`.
+#![deny(missing_docs)]
 
+macros::export_tree! {
+  root = "src/lib.rs",
+  prefix = "content",
+  merge = true,
+  module_aliases = true,
+  overrides {}
+}
+
+/// Frontmatter contract: strict parsing down to the publication fields.
+#[allow(missing_docs)]
 pub mod frontmatter;
+/// Flag-based selection and staging of the public projection (§2.3).
+#[allow(missing_docs)]
 pub mod projection;
+
+/// Names used to implement the content crate.
+pub mod __internal {
+  /// Shared imports and generated contextual exports for implementation modules.
+  pub mod prelude {
+    macros::export_module!(crate, internal);
+  }
+}
+
+/// Public, context-qualified aliases for the content API.
+pub mod prelude {
+  crate::__export_module!(crate, public);
+}
+
+pub use {
+  crate::__internal::prelude as _prelude,
+  prelude::*,
+};

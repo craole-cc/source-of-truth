@@ -143,7 +143,7 @@ pub fn select(
 /// One selected file: its repository path and where it lands in the
 /// staged projection (`public/` + vault-relative, with the public area
 /// directory stripped so conformant layouts stay unchanged).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct Staged {
   /// Repository-relative path of the selected file at the pinned revision.
   pub repository_path: String,
@@ -438,3 +438,5 @@ fn blob(git: &Path, repository: &Path, revision: &str, path: &str) -> Result<Str
   let bytes = blob_bytes(git, repository, revision, path)?;
   String::from_utf8(bytes).map_err(|_| Error::Git("entry is not UTF-8".to_owned()))
 }
+
+macros::export_module!(projection);

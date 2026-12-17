@@ -12,6 +12,7 @@
 [dependencies]
   api.workspace = true
   clap.workspace = true
+  macros.workspace = true
   miette.workspace = true
   saphyr-parser.workspace = true
   thiserror.workspace = true
