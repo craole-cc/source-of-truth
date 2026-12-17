@@ -110,7 +110,7 @@ async fn setup_interactive(
   } else {
     let default = engine_vault_seed_default(config)?.unwrap_or(built_in_default);
     let answer = prompt(
-      "Seed with common starter rules and skills?",
+      "Seed with common starter rules, skills, and help docs?",
       Some(if default { "Y/n" } else { "y/N" }),
     )?;
     match answer.to_ascii_lowercase().as_str() {

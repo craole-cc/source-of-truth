@@ -258,7 +258,7 @@ fn setup_layout<'a>(message: Option<&'a str>, cx: &'a Cx) -> impl View + 'a {
                         </option>
                     </select>
                     <label for="vault-seed">
-                        "Seed with common starter rules and skills?"
+                        "Seed with common starter rules, skills, and help docs?"
                     </label>
                     <select id="vault-seed" name="seed">
                         <option value="auto">
@@ -374,7 +374,7 @@ fn adoption_preview_layout<'a>(
                     <input type="hidden" name="adopt-confirm" value="yes">
                     <input type="hidden" name="action" value="confirm">
                     <label for="adopt-seed">
-                        "Seed with common starter rules and skills?"
+                        "Seed with common starter rules, skills, and help docs?"
                     </label>
                     <select id="adopt-seed" name="seed">
                         <option value="auto">
@@ -470,7 +470,7 @@ fn adopt_layout<'a>(message: Option<&'a str>, cx: &'a Cx) -> impl View + 'a {
             <main class="vault-main vault-entry">
                 <h1>"Adopt an existing repository"</h1>
                 <p class="vault-description">
-                    (format!("Enter the folder of an existing local Git repository. Preview shows what adoption will move into a {} folder inside that repository; confirming switches the selected vault to it and adds public starter rules and skills. Nothing is committed or pushed. A name already used for a different folder cannot be repointed.", configuration::BACKUP_DIR_NAME))
+                    (format!("Enter the folder of an existing local Git repository. Preview shows what adoption will move into a {} folder inside that repository; confirming switches the selected vault to it and adds starter rules, skills, and internal help docs. Nothing is committed or pushed. A name already used for a different folder cannot be repointed.", configuration::BACKUP_DIR_NAME))
                 </p>
                 if let Some(message) = message {
                     <section class="vault-error" role="alert"><p>(message)</p></section>
@@ -661,10 +661,10 @@ async fn render_search(
                 </form>
                 <form method="post" action="/vault/starter">
                     <p>
-                        "Add the public starter rules and skills. Existing files are kept; nothing is committed or pushed."
+                        "Add the starter rules, skills, and internal help docs. Existing files are kept; nothing is committed or pushed."
                     </p>
                     <button class="vault-button" type="submit">
-                        "Add starter rules and skills"
+                        "Add starter rules, skills, and docs"
                     </button>
                 </form>
                 <form method="post" action="/vault/validate">
