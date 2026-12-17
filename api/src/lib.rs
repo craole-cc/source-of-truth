@@ -9,6 +9,8 @@ pub mod authz;
 pub mod entry;
 pub mod error;
 pub mod guarded;
+#[cfg(feature = "http")]
+pub mod http;
 pub mod principal;
 pub mod store;
 pub mod visibility;

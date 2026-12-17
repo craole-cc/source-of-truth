@@ -2260,6 +2260,23 @@ mod tests {
   }
 
   #[tokio::test]
+  async fn local_router_mounts_the_api_v1_surface() {
+    let vault = Arc::new(MockVault::new(VaultSetupStatus::NotConfigured));
+    let router = local_router(Arc::new(Mutex::new(None)), vault, Guarded::new(Arc::new(MockStore)));
+    let response = request(router, "GET", "/api/v1/status", "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = body_text(response).await;
+    assert!(html.contains("ready"), "{html}");
+
+    let vault = Arc::new(MockVault::new(VaultSetupStatus::NotConfigured));
+    let router = local_router(Arc::new(Mutex::new(None)), vault, Guarded::new(Arc::new(MockStore)));
+    let response = request(router, "GET", "/api/v1/whoami", "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = body_text(response).await;
+    assert!(body.contains("\"admin\":true"), "{body}");
+  }
+
+  #[tokio::test]
   async fn local_router_serves_developer_pages() {
     let vault = Arc::new(MockVault::new(VaultSetupStatus::NotConfigured));
     let router = local_router(Arc::new(Mutex::new(None)), vault.clone(), Guarded::new(Arc::new(MockStore)));

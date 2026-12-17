@@ -31,8 +31,10 @@ pub(crate) fn local_router(
     .merge(vault::routes())
     .layer(from_fn_with_state(notes_url, current_notes_url))
     .layer(Extension(vault))
-    .layer(Extension(store))
+    .layer(Extension(store.clone()))
     .layer(Extension(Principal::owner()))
+    // §3.4 JSON surface: same store, same owner principal.
+    .merge(api::http::router(store, Principal::owner()))
 }
 
 pub fn router(notes_url: Option<String>) -> Router {

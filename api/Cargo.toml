@@ -5,12 +5,21 @@
   license.workspace = true
   description = "Who may do it: visibility, principals, and authorization"
 
+[features]
+  # The §3.4 HTTP surface: axum Router over `Guarded<dyn Store>`.
+  http = ["dep:axum", "dep:serde_json"]
+
 [dependencies]
+  axum = { version = "0.8", optional = true }
   serde.workspace = true
+  serde_json = { workspace = true, optional = true }
   thiserror.workspace = true
 
 [dev-dependencies]
+  axum = "0.8"
   serde_json.workspace = true
+  tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }
+  tower = { version = "0.5", features = ["util"] }
 
 [lints]
   workspace = true
