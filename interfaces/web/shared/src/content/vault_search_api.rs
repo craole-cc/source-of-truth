@@ -77,6 +77,7 @@ pub enum ConnectClient {
   Pi,
   Hermes,
   Copilot,
+  Vscode,
 }
 
 impl ConnectClient {
@@ -88,6 +89,7 @@ impl ConnectClient {
       Self::Pi => "pi",
       Self::Hermes => "hermes",
       Self::Copilot => "copilot",
+      Self::Vscode => "vscode",
     }
   }
 
@@ -99,6 +101,7 @@ impl ConnectClient {
       "pi" => Some(Self::Pi),
       "hermes" => Some(Self::Hermes),
       "copilot" => Some(Self::Copilot),
+      "vscode" => Some(Self::Vscode),
       _ => None,
     }
   }
