@@ -972,15 +972,23 @@ impl VaultSearch for VaultService {
       }
       let root = self.root.clone();
       let launcher = self.broker_client.clone();
-      tokio::task::spawn_blocking(move || super::connect::client_action(&root, launcher.as_deref(), client, install))
-        .await
-        .map_err(|source| {
-          Error::TaskFailed {
-            task: "client configuration",
-            source,
-          }
-          .web_message()
-        })?
+      tokio::task::spawn_blocking(move || {
+        super::connect::client_action(
+          &root,
+          launcher.as_deref(),
+          client,
+          install,
+          super::connect::InstallCredential::None,
+        )
+      })
+      .await
+      .map_err(|source| {
+        Error::TaskFailed {
+          task: "client configuration",
+          source,
+        }
+        .web_message()
+      })?
     })
   }
 
@@ -1075,7 +1083,10 @@ fn start_broker(
   if !enabled {
     return (None, None, None);
   }
-  match Broker::start(state_dir, root, session) {
+  // §4.2: the owner socket authenticates every request against the same
+  // token store the HTTP API uses, so local and remote tools share one gate.
+  let tokens = configuration::tokens_path(None).map(api::tokens::TokenStore::at);
+  match Broker::start(state_dir, root, session, tokens) {
     Ok((broker, client)) => (Some(Arc::new(broker)), Some(client), None),
     Err(error) => {
       eprintln!("Could not start the read-only vault connection broker: {error}");

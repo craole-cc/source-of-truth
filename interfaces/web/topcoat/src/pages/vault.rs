@@ -1,9 +1,11 @@
 use {
   crate::__internal::prelude::*,
   web_shared::content::{
+    ClientSnippets,
     ConnectClient,
     ConnectClientPhase,
     LocalServicePhase,
+    client_snippets,
   },
 };
 export_module!(pages::vault);
@@ -754,7 +756,15 @@ async fn render_connect(
     Some(Err(error)) => (None, Some(error)),
     None => (None, None),
   };
-  let (codex, pi, hermes, hermes_home_manager, copilot) = client_configs(command.as_deref());
+  // §4.2: one snippet implementation shared with `cli mcp install --print`.
+  let ClientSnippets {
+    codex,
+    pi,
+    hermes,
+    hermes_home_manager,
+    copilot,
+    vscode,
+  } = client_snippets(command.as_deref());
   let action_message = action_result.as_ref().and_then(|result| result.as_ref().ok());
   let action_error = action_result.as_ref().and_then(|result| result.as_ref().err());
   let client_status = |client| clients.iter().find(|status| status.client == client);
@@ -763,6 +773,7 @@ async fn render_connect(
   let pi_status = client_status(ConnectClient::Pi);
   let hermes_status = client_status(ConnectClient::Hermes);
   let copilot_status = client_status(ConnectClient::Copilot);
+  let vscode_status = client_status(ConnectClient::Vscode);
   let context = Cx::default();
   let cx = &context;
   let document = layout(
@@ -1230,60 +1241,77 @@ async fn render_connect(
                         <pre class="vault-entry-content">(copilot)</pre>
                     }
                 </section>
+                <section class="vault-connect-client">
+                    <h2>"VS Code"</h2>
+                    <p>
+                        "This installs the portable MCP entry into this workspace’s .mcp.json (top-level mcpServers), the format VS Code and Copilot sessions read. Your account-wide connection stays in the Copilot config above."
+                    </p>
+                    if let Some(status) = vscode_status {
+                        <p class="vault-connect-state">(status.detail.as_str())</p>
+                        <p class="vault-entry-path">(status.config_path.as_str())</p>
+                        if matches!(status.phase, ConnectClientPhase::Ready) {
+                            <form
+                                class="vault-connect-install"
+                                method="post"
+                                action=(CONNECT_CLIENT_ACTION_ROUTE)
+                            >
+                                <input type="hidden" name="client" value="vscode">
+                                <input type="hidden" name="action" value="install">
+                                <label>
+                                    <input
+                                        type="checkbox"
+                                        name="grant"
+                                        value="yes"
+                                        required=(true)
+                                    >
+                                    <span>
+                                        "Allow VS Code to read all committed vault entries, including private entries."
+                                    </span>
+                                </label>
+                                <button
+                                    class="vault-button"
+                                    type="submit"
+                                    disabled=(command.is_none())
+                                >
+                                    "Connect VS Code"
+                                </button>
+                            </form>
+                        } else if matches!(status.phase, ConnectClientPhase::Installed)
+                            && status.removable {
+                            <form
+                                class="vault-connect-install"
+                                method="post"
+                                action=(CONNECT_CLIENT_ACTION_ROUTE)
+                            >
+                                <input type="hidden" name="client" value="vscode">
+                                <input type="hidden" name="action" value="remove">
+                                <button
+                                    class="vault-button vault-button-secondary"
+                                    type="submit"
+                                >
+                                    "Disconnect VS Code"
+                                </button>
+                            </form>
+                        }
+                    }
+                    if vscode_status.is_some_and(
+                        |status| matches!(status.phase, ConnectClientPhase::Conflict),
+                    ) {
+                        <p class="vault-connect-state">
+                            "The workspace .mcp.json server name is already used by another command. No setup snippet is shown so it cannot overwrite that entry. Rename or remove the existing entry yourself after reviewing its use."
+                        </p>
+                    } else {
+                        <p>
+                            "Manual setup: merge this entry under mcpServers in the workspace .mcp.json, preserving other MCP servers. Reload the workspace after saving."
+                        </p>
+                        <pre class="vault-entry-content">(vscode)</pre>
+                    }
+                </section>
             </main>
         </div>
     },
   );
   render_document(document, cx, "connect app").await
-}
-
-fn client_configs(command: Option<&str>) -> (String, String, String, String, String) {
-  let json_command = command
-    .map(serde_json::to_string)
-    .transpose()
-    .unwrap_or(None)
-    .unwrap_or_else(|| "\"<start Vault Search first>\"".into());
-  let toml_command = command.map_or_else(|| "\"<start Vault Search first>\"".into(), toml_string);
-  let codex = format!("[mcp_servers.{}]\ncommand = {toml_command}\nargs = []", configuration::MCP_SERVER_TOML_ID);
-  let pi = format!(
-    "{{\n  \"mcpServers\": {{\n    \"{}\": {{\n      \"command\": {json_command},\n      \"args\": []\n    }}\n  }}\n}}",
-  configuration::MCP_SERVER_JSON_ID
-  );
-  let hermes = format!("mcp_servers:\n  {}:\n    command: {json_command}\n    args: []", configuration::MCP_SERVER_JSON_ID);
-  let nix_command = command.map_or_else(|| nix_string("<start Vault Search first>"), nix_string);
-  let hermes_home_manager =
-    format!("settings.mcp_servers.\"{}\" = {{\n  command = {nix_command};\n  args = [];\n}};", configuration::MCP_SERVER_JSON_ID);
-  let copilot = format!(
-    "{{\n  \"mcpServers\": {{\n    \"{}\": {{\n      \"type\": \"stdio\",\n      \"command\": {json_command},\n      \"args\": []\n    }}\n  }}\n}}",
-  configuration::MCP_SERVER_JSON_ID
-  );
-  (codex, pi, hermes, hermes_home_manager, copilot)
-}
-
-fn toml_string(value: &str) -> String {
-  format!(
-    "\"{}\"",
-    value.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n")
-  )
-}
-
-fn nix_string(value: &str) -> String {
-  let mut escaped = String::with_capacity(value.len() + 2);
-  escaped.push('"');
-  let mut characters = value.chars().peekable();
-  while let Some(character) = characters.next() {
-    match character {
-      '\\' => escaped.push_str("\\\\"),
-      '"' => escaped.push_str("\\\""),
-      '\n' => escaped.push_str("\\n"),
-      '\r' => escaped.push_str("\\r"),
-      '\t' => escaped.push_str("\\t"),
-      '$' if characters.peek() == Some(&'{') => escaped.push_str("\\$"),
-      other => escaped.push(other),
-    }
-  }
-  escaped.push('"');
-  escaped
 }
 
 async fn load_draft(store: &Guarded<dyn Store>, principal: &Principal, path: &str) -> StdResult<Draft, String> {
