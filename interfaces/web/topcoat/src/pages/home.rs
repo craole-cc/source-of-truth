@@ -114,6 +114,7 @@ async fn render(notes_available: bool, private_session: bool) -> Response {
               <meta name="description" content=(home_content::HERO_COPY)>
               <title>(format!("{} - {TITLE}", configuration::ENV_PREFIX))</title>
               <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg">
+              <link rel="stylesheet" href=(crate::pages::shared::ROUTE_STYLESHEET)>
               <link rel="stylesheet" href=(ROUTE_HOME_STYLESHEET)>
               <script src=(crate::pages::shared::ROUTE_THEME_SCRIPT)></script>
           </head>
