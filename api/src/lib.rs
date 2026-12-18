@@ -13,6 +13,8 @@ pub mod guarded;
 pub mod http;
 pub mod principal;
 pub mod store;
+#[cfg(feature = "client")]
+pub mod tokens;
 pub mod visibility;
 
 pub use {

@@ -97,6 +97,34 @@ pub enum Command {
     #[arg(long)]
     tailscale: bool,
   },
+
+  /// Manage personal access tokens (§4.1).
+  Token {
+    #[command(subcommand)]
+    action: TokenAction,
+  },
+}
+
+/// The `token` subcommands: mint, list, and revoke.
+#[derive(Clone, Debug, PartialEq, Eq, Subcommand)]
+pub enum TokenAction {
+  /// Mint a new bearer token and print its opaque secret.
+  Create {
+    /// Label identifying the token in `token list`.
+    #[arg(long, value_name = "NAME")]
+    name: String,
+    /// Grant set, e.g. `read:public,write:internal,admin` (§4.1).
+    #[arg(long, value_name = "SCOPE")]
+    scope: Option<String>,
+  },
+  /// List the stored tokens.
+  List,
+  /// Revoke a token by its public id.
+  Revoke {
+    /// Public id shown by `token list`.
+    #[arg(value_name = "ID")]
+    id: String,
+  },
 }
 
 /// Flags shared by both materialization commands.
@@ -224,6 +252,74 @@ mod tests {
       kind(parse_args(&["--config", "a", "--openbot", "grant"])),
       ErrorKind::ArgumentConflict
     );
+  }
+
+  #[test]
+  fn parses_token_subcommands() {
+    assert!(matches!(
+      parse_args(&["token", "create", "--name", "notebook"]),
+      Ok((
+        Some(Command::Token {
+          action: TokenAction::Create { name, scope: None }
+        }),
+        None
+      )) if name == "notebook"
+    ));
+    assert!(matches!(
+      parse_args(&["token", "create", "--name", "ci", "--scope", "read:public,admin"]),
+      Ok((
+        Some(Command::Token {
+          action: TokenAction::Create {
+            name,
+            scope: Some(scope)
+          }
+        }),
+        None
+      )) if name == "ci" && scope == "read:public,admin"
+    ));
+    assert!(matches!(
+      parse_args(&["token", "list"]),
+      Ok((
+        Some(Command::Token {
+          action: TokenAction::List
+        }),
+        None
+      ))
+    ));
+    assert!(matches!(
+      parse_args(&["token", "revoke", "abc123"]),
+      Ok((
+        Some(Command::Token {
+          action: TokenAction::Revoke { id }
+        }),
+        None
+      )) if id == "abc123"
+    ));
+  }
+
+  #[test]
+  fn token_subcommands_validate_their_arguments() {
+    // A bare `token` shows the subcommand help (still a non-zero exit)
+    // because clap sets `arg_required_else_help` for a required subcommand.
+    assert_eq!(
+      kind(parse_args(&["token"])),
+      ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+    );
+    assert_eq!(
+      kind(parse_args(&["token", "create"])),
+      ErrorKind::MissingRequiredArgument
+    );
+    assert_eq!(
+      kind(parse_args(&["token", "revoke"])),
+      ErrorKind::MissingRequiredArgument
+    );
+  }
+
+  #[test]
+  fn token_subcommands_accept_config() {
+    let (command, config) = parse_args(&["--config", "a.toml", "token", "list"]).expect("parses");
+    assert!(matches!(command, Some(Command::Token { .. })));
+    assert_eq!(config, Some(PathBuf::from("a.toml")));
   }
 
   #[test]

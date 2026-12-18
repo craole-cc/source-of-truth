@@ -5,6 +5,7 @@
   license.workspace = true
 
 [dependencies]
+  api = { workspace = true, features = ["client"] }
   clap.workspace = true
   configuration.workspace = true
   dirs.workspace = true

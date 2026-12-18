@@ -202,7 +202,7 @@ async fn run_with_paths(
     let public = web_topcoat::server::serve_on_dynamic(listener, notes_url.clone());
     let local = async {
       match local_mode {
-        Some(mode) => serve_desktop(root, &run_dir, notes_url.clone(), mode, vault).await,
+        Some(mode) => serve_desktop(root, &run_dir, notes_url.clone(), mode, vault, config).await,
         None => pending().await,
       }
     };
@@ -421,6 +421,7 @@ async fn serve_desktop(
   notes_url: web_topcoat::server::NotesUrl,
   mode: OpenMode,
   vault: Arc<SetupService>,
+  config: Option<PathBuf>,
 ) -> Result<()> {
   let DesktopSession {
     listener,
@@ -431,7 +432,7 @@ async fn serve_desktop(
   println!("Local {} (Vault Search): http://{address}/", configuration::APP_NAME);
   let _ = vault.status().await;
   let store: Guarded<dyn Store> = Guarded::new(vault.clone());
-  let server = local_web::serve_on_dynamic(listener, notes_url, vault, store, credentials.clone());
+  let server = local_web::serve_on_dynamic(listener, notes_url, vault, store, credentials.clone(), config);
   let opened_credentials = credentials.clone();
   let opened_path = opened.clone();
   let mark_opened = async move {

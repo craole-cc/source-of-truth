@@ -2262,14 +2262,24 @@ mod tests {
   #[tokio::test]
   async fn local_router_mounts_the_api_v1_surface() {
     let vault = Arc::new(MockVault::new(VaultSetupStatus::NotConfigured));
-    let router = local_router(Arc::new(Mutex::new(None)), vault, Guarded::new(Arc::new(MockStore)));
+    let router = local_router(
+      Arc::new(Mutex::new(None)),
+      vault,
+      Guarded::new(Arc::new(MockStore)),
+      None,
+    );
     let response = request(router, "GET", "/api/v1/status", "").await;
     assert_eq!(response.status(), StatusCode::OK);
     let html = body_text(response).await;
     assert!(html.contains("ready"), "{html}");
 
     let vault = Arc::new(MockVault::new(VaultSetupStatus::NotConfigured));
-    let router = local_router(Arc::new(Mutex::new(None)), vault, Guarded::new(Arc::new(MockStore)));
+    let router = local_router(
+      Arc::new(Mutex::new(None)),
+      vault,
+      Guarded::new(Arc::new(MockStore)),
+      None,
+    );
     let response = request(router, "GET", "/api/v1/whoami", "").await;
     assert_eq!(response.status(), StatusCode::OK);
     let body = body_text(response).await;
@@ -2279,7 +2289,12 @@ mod tests {
   #[tokio::test]
   async fn local_router_serves_developer_pages() {
     let vault = Arc::new(MockVault::new(VaultSetupStatus::NotConfigured));
-    let router = local_router(Arc::new(Mutex::new(None)), vault.clone(), Guarded::new(Arc::new(MockStore)));
+    let router = local_router(
+      Arc::new(Mutex::new(None)),
+      vault.clone(),
+      Guarded::new(Arc::new(MockStore)),
+      None,
+    );
     let response = request(router, "GET", "/", "").await;
     assert_eq!(response.status(), StatusCode::OK);
     let html = body_text(response).await;
@@ -2293,6 +2308,7 @@ mod tests {
       Arc::new(Mutex::new(Some("https://notes.example.test".into()))),
       vault.clone(),
       Guarded::new(Arc::new(MockStore)),
+      None,
     );
     let response = request(router, "GET", "/", "").await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -2304,12 +2320,22 @@ mod tests {
     }
 
     for (path, marker) in [("/docs", "Developer guide"), ("/presentation", configuration::APP_NAME)] {
-      let router = local_router(Arc::new(Mutex::new(None)), vault.clone(), Guarded::new(Arc::new(MockStore)));
+      let router = local_router(
+        Arc::new(Mutex::new(None)),
+        vault.clone(),
+        Guarded::new(Arc::new(MockStore)),
+        None,
+      );
       let response = request(router, "GET", path, "").await;
       assert_eq!(response.status(), StatusCode::OK);
       assert!(body_text(response).await.contains(marker));
     }
-    let router = local_router(Arc::new(Mutex::new(None)), vault, Guarded::new(Arc::new(MockStore)));
+    let router = local_router(
+      Arc::new(Mutex::new(None)),
+      vault,
+      Guarded::new(Arc::new(MockStore)),
+      None,
+    );
     let response = request(router, "GET", "/presentation.pdf", "").await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()[header::CONTENT_TYPE], "application/pdf");

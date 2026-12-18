@@ -118,6 +118,7 @@ pub async fn main() -> Report<()> {
         engine_app_open(restart, tailscale).await?;
       }
     }
+    Some(Command::Token { action }) => super::token::run(action, config.as_deref())?,
   }
   Ok(())
 }
