@@ -829,7 +829,10 @@ impl VaultSearch for VaultService {
           .clone()
           .unwrap_or_else(|| "The app-managed MCP launcher is not available.".into())
       })?;
-      tokio::task::spawn_blocking(move || verify_client(&client))
+      // §4.2: the socket is no longer owner-equivalent, so the app's own
+      // check presents the same credential an installed client receives.
+      let token = connection_verification_token()?;
+      tokio::task::spawn_blocking(move || verify_client(&client, token.as_deref()))
         .await
         .map_err(|source| {
           Error::TaskFailed {
@@ -1095,9 +1098,39 @@ fn start_broker(
   }
 }
 
-pub(super) fn verify_client(client: &Path) -> StdResult<String, String> {
-  let mut process = Command::new(client)
-    .env(configuration::env_key("MCP_CONNECT_TIMEOUT"), "5")
+/// §4.1 default grant an installed tool receives; the connection check
+/// presents the same grant so it exercises the path a client will take.
+const VERIFY_SCOPES: &str = "read:public,read:internal,write:internal";
+
+/// Store name for the connection check — minting revokes the same name
+/// first, so repeated checks never accumulate tokens.
+const VERIFY_TOKEN_NAME: &str = "connect-verify";
+
+/// The credential `verify_client` presents (§4.2). `None` only when no
+/// token store is configured — and then the broker has no store either,
+/// so its gate is off and no credential is needed.
+fn connection_verification_token() -> StdResult<Option<String>, String> {
+  connection_verification_token_at(configuration::tokens_path(None).as_deref())
+}
+
+fn connection_verification_token_at(path: Option<&Path>) -> StdResult<Option<String>, String> {
+  let Some(path) = path else {
+    return Ok(None);
+  };
+  let scopes = VERIFY_SCOPES
+    .parse::<api::Scopes>()
+    .map_err(|error| error.to_string())?;
+  let minted = super::connect::mint_connection_token(Some(path), VERIFY_TOKEN_NAME, scopes)?;
+  Ok(Some(minted.opaque))
+}
+
+pub(super) fn verify_client(client: &Path, token: Option<&str>) -> StdResult<String, String> {
+  let mut command = Command::new(client);
+  command.env(configuration::env_key("MCP_CONNECT_TIMEOUT"), "5");
+  if let Some(opaque) = token {
+    command.env(configuration::env_key("TOKEN"), opaque);
+  }
+  let mut process = command
     .stdin(Stdio::piped())
     .stdout(Stdio::piped())
     .stderr(Stdio::null())
@@ -1220,6 +1253,30 @@ async fn connect_snapshot(launcher: PathBuf) -> StdResult<McpSession, String> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn verification_tokens_are_minted_only_when_a_store_exists_and_are_recycled() {
+    assert_eq!(
+      connection_verification_token_at(None).expect("no store is not an error"),
+      None,
+      "without a store the broker gate is off, so no credential is needed"
+    );
+    let base = temp_dir().join(format!("verify token {}", id()));
+    fs::create_dir_all(&base).expect("create verify token fixture");
+    let store = base.join("tokens.json");
+    let first = connection_verification_token_at(Some(&store))
+      .expect("mint")
+      .expect("token");
+    assert!(first.starts_with("v1."), "opaque shape: {first}");
+    connection_verification_token_at(Some(&store)).expect("second mint");
+    let records = api::tokens::TokenStore::at(store).list().expect("list minted tokens");
+    assert_eq!(
+      records.len(),
+      1,
+      "the check recycles its store name instead of accumulating tokens: {records:?}"
+    );
+    fs::remove_dir_all(base).expect("remove verify token fixture");
+  }
 
   #[tokio::test]
   async fn failed_vault_selection_never_reads_or_changes_the_sample() {

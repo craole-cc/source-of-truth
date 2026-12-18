@@ -547,7 +547,8 @@ fn install_hermes_client(config: &Path, launcher: &Path, token: Option<&str>) ->
     );
   }
   ensure_config_parent(config)?;
-  verify_hermes_launcher(launcher)?;
+  // Verify with the very credential the config is about to carry (§4.2).
+  verify_hermes_launcher(launcher, token)?;
   let path = launcher.to_string_lossy().to_string();
   let key = format!("mcp_servers.{}.command", server_name(ConnectClient::Hermes));
   run_client(
@@ -570,9 +571,13 @@ fn install_hermes_client(config: &Path, launcher: &Path, token: Option<&str>) ->
   Ok(())
 }
 
-fn verify_hermes_launcher(launcher: &Path) -> StdResult<(), String> {
-  let mut process = Command::new(launcher)
-    .env(configuration::env_key("MCP_CONNECT_TIMEOUT"), "4")
+fn verify_hermes_launcher(launcher: &Path, token: Option<&str>) -> StdResult<(), String> {
+  let mut command = Command::new(launcher);
+  command.env(configuration::env_key("MCP_CONNECT_TIMEOUT"), "4");
+  if let Some(opaque) = token {
+    command.env(configuration::env_key("TOKEN"), opaque);
+  }
+  let mut process = command
     .stdin(Stdio::piped())
     .stdout(Stdio::piped())
     .stderr(Stdio::null())
@@ -1302,12 +1307,26 @@ for line in sys.stdin:
     .expect("point the broker at the Basic Memory fixture");
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let session = Arc::new(Mutex::new(super::super::mcp::SessionSlot::empty()));
-    let (broker, client) = super::super::broker::Broker::start(&state_dir, &root, session, None).expect("start app broker");
+    // §4.2: the broker is gated, so the checks present the same credential
+    // an installed client receives — and a credential-less check must fail.
+    let store = api::tokens::TokenStore::at(state_dir.join("tokens.json"));
+    let minted = store
+      .mint(
+        "connection-check",
+        "read:public,read:internal,write:internal"
+          .parse::<api::Scopes>()
+          .expect("parse connection-check scopes"),
+      )
+      .expect("mint connection-check token");
+    let (broker, client) =
+      super::super::broker::Broker::start(&state_dir, &root, session, Some(store)).expect("start app broker");
 
-    let (hermes, app) = tokio::task::spawn_blocking(move || {
+    let credential = minted.opaque;
+    let (hermes, app, denied) = tokio::task::spawn_blocking(move || {
       (
-        verify_hermes_launcher(&client),
-        super::super::service::verify_client(&client),
+        verify_hermes_launcher(&client, Some(&credential)),
+        super::super::service::verify_client(&client, Some(&credential)),
+        super::super::service::verify_client(&client, None),
       )
     })
     .await
@@ -1315,11 +1334,15 @@ for line in sys.stdin:
     drop(broker);
     fs::remove_dir_all(state_dir).expect("remove isolated connection state");
 
-    hermes.expect("Hermes accepts the app-managed broker");
+    hermes.expect("Hermes accepts the credentialed app-managed broker");
     assert!(
       app
         .expect("app connection check succeeds")
         .contains("search and read both worked")
+    );
+    assert!(
+      denied.is_err(),
+      "a connection check without a credential is refused by the gate: {denied:?}"
     );
   }
 
