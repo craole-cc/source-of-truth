@@ -11,6 +11,8 @@ use serde::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
+  /// Missing, malformed, unknown, or revoked bearer credential (§4.1).
+  Unauthorized,
   /// Authenticated but not allowed (never used for anonymous callers).
   Forbidden,
   /// Missing, or hidden from an anonymous caller.
@@ -28,6 +30,7 @@ impl ErrorCode {
   #[must_use]
   pub const fn as_str(self) -> &'static str {
     match self {
+      Self::Unauthorized => "unauthorized",
       Self::Forbidden => "forbidden",
       Self::NotFound => "not_found",
       Self::RevisionConflict => "revision_conflict",
@@ -40,6 +43,7 @@ impl ErrorCode {
   #[must_use]
   pub const fn status_code(self) -> u16 {
     match self {
+      Self::Unauthorized => 401,
       Self::Forbidden => 403,
       Self::NotFound => 404,
       Self::RevisionConflict => 409,
@@ -67,6 +71,13 @@ impl ApiError {
       code,
       message: message.into(),
     }
+  }
+
+  /// `401 unauthorized` (§4.1): one message for every credential
+  /// failure so the response never confirms whether a token exists.
+  #[must_use]
+  pub fn unauthorized() -> Self {
+    Self::new(ErrorCode::Unauthorized, "invalid or expired token")
   }
 
   /// `403 forbidden`.
@@ -120,6 +131,8 @@ mod tests {
 
   #[test]
   fn codes_carry_their_wire_spelling_and_status() {
+    assert_eq!(ErrorCode::Unauthorized.as_str(), "unauthorized");
+    assert_eq!(ErrorCode::Unauthorized.status_code(), 401);
     assert_eq!(ErrorCode::Forbidden.as_str(), "forbidden");
     assert_eq!(ErrorCode::NotFound.status_code(), 404);
     assert_eq!(ErrorCode::RevisionConflict.status_code(), 409);

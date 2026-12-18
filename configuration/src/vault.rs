@@ -216,6 +216,22 @@ pub mod vault {
     selected_config_path(None).map(|(path, _)| path)
   }
 
+  /// Returns the bearer-token store of §4.1, when one is available.
+  ///
+  /// The token file sits beside the configuration file: an explicit
+  /// `--config` moves it along, and otherwise the same
+  /// `CONFIG`/`CONFIG_HOME`/platform precedence as [`config_path`]
+  /// decides where both live.
+  #[must_use]
+  pub fn tokens_path(explicit: Option<&Path>) -> Option<PathBuf> {
+    select_tokens_path(selected_config_path(explicit))
+  }
+
+  fn select_tokens_path(selection: Option<(PathBuf, bool)>) -> Option<PathBuf> {
+    let (path, _) = selection?;
+    Some(path.with_file_name("tokens.json"))
+  }
+
   fn read_config(selection: Option<(PathBuf, bool)>) -> Result<Option<String>> {
     match selection {
       Some((path, required)) => match read_to_string(&path) {
@@ -288,6 +304,41 @@ pub mod vault {
         Some((platform.join(crate::APP_SLUG).join("config.toml"), false))
       );
       assert_eq!(select_config_path(None, None, None, None), None);
+    }
+
+    #[test]
+    fn tokens_path_sits_beside_the_selected_config() {
+      let explicit = Path::new("/explicit/config.toml");
+      let env_file = Path::new("/env/config.toml");
+      let env_home = Path::new("/home-config");
+      let platform = Path::new("/platform");
+      assert_eq!(
+        select_tokens_path(select_config_path(
+          Some(explicit),
+          Some(env_file),
+          Some(env_home),
+          Some(platform)
+        )),
+        Some(PathBuf::from("/explicit/tokens.json"))
+      );
+      assert_eq!(
+        select_tokens_path(select_config_path(None, Some(env_file), Some(env_home), Some(platform))),
+        Some(PathBuf::from("/env/tokens.json"))
+      );
+      assert_eq!(
+        select_tokens_path(select_config_path(
+          None,
+          Some(Path::new("")),
+          Some(env_home),
+          Some(platform)
+        )),
+        Some(env_home.join("tokens.json"))
+      );
+      assert_eq!(
+        select_tokens_path(select_config_path(None, None, None, Some(platform))),
+        Some(platform.join(crate::APP_SLUG).join("tokens.json"))
+      );
+      assert_eq!(select_tokens_path(select_config_path(None, None, None, None)), None);
     }
 
     #[test]

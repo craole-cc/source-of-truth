@@ -74,6 +74,7 @@ pub use {
     locate_vault,
     resolve_vault,
     resolve_vault_with_config,
+    tokens_path,
   },
 };
 

@@ -19,6 +19,7 @@ use {
     Status,
     Store,
     Visibility,
+    tokens::TokenStore,
   },
   axum::{
     Extension,
@@ -27,12 +28,19 @@ use {
     extract::{
       Path,
       Query as AxumQuery,
+      Request,
+      State,
       rejection::JsonRejection,
     },
     http::{
       HeaderMap,
+      HeaderValue,
       StatusCode,
       header,
+    },
+    middleware::{
+      Next,
+      from_fn_with_state,
     },
     response::{
       IntoResponse,
@@ -261,10 +269,43 @@ async fn status(Extension(store): Extension<Guarded<dyn Store>>) -> Json<Status>
   Json(store.status().await)
 }
 
-/// The §3.4 router: all routes under `/api/v1`, JSON in and out,
-/// principal injected by the host (owner session today; the token
-/// middleware of §4.1 lands with the `client` feature).
-pub fn router(store: Guarded<dyn Store>, principal: Principal) -> Router {
+/// The credential of an `Authorization` header, if it is a bearer one.
+fn bearer_token(value: &HeaderValue) -> Option<&str> {
+  let text = value.to_str().ok()?;
+  let (scheme, token) = text.split_once(' ')?;
+  if !scheme.eq_ignore_ascii_case("Bearer") || token.is_empty() {
+    return None;
+  }
+  Some(token)
+}
+
+/// §4.1 bearer resolution: `Authorization: Bearer …` selects the token
+/// principal, an absent header keeps the host default, and every other
+/// credential failure answers `401`. This middleware is the only writer
+/// of `Extension<Principal>` on the API surface.
+async fn resolve_principal(
+  State((default, tokens)): State<(Principal, Option<TokenStore>)>,
+  mut request: Request,
+  next: Next,
+) -> Response {
+  let authorization = request.headers().get(header::AUTHORIZATION).cloned();
+  let Some(value) = authorization else {
+    request.extensions_mut().insert(default);
+    return next.run(request).await;
+  };
+  let Some(resolved) = bearer_token(&value).and_then(|token| tokens.as_ref()?.verify(token)) else {
+    return ApiError::unauthorized().into_response();
+  };
+  request.extensions_mut().insert(resolved);
+  next.run(request).await
+}
+
+/// The §3.4 router: all routes under `/api/v1`, JSON in and out.
+///
+/// The principal arrives per request from [`resolve_principal`]: a
+/// bearer credential resolves to its token (§4.1), an absent header
+/// keeps the host-injected default.
+pub fn router(store: Guarded<dyn Store>, principal: Principal, tokens: Option<TokenStore>) -> Router {
   Router::new()
     .route("/api/v1/whoami", get(whoami))
     .route("/api/v1/search", get(search))
@@ -277,7 +318,7 @@ pub fn router(store: Guarded<dyn Store>, principal: Principal) -> Router {
     .route("/api/v1/admin/refresh", post(refresh))
     .route("/api/v1/status", get(status))
     .layer(Extension(store))
-    .layer(Extension(principal))
+    .layer(from_fn_with_state((principal, tokens), resolve_principal))
 }
 
 #[cfg(test)]
@@ -288,6 +329,7 @@ mod tests {
       Entry,
       Phase,
       Role,
+      Scopes,
     },
     axum::{
       body::Body,
@@ -411,7 +453,7 @@ mod tests {
   fn owner_router() -> (Router, Arc<MockStore>) {
     let store = Arc::new(MockStore::new());
     let guarded: Guarded<dyn Store> = Guarded::new(store.clone());
-    (router(guarded, Principal::owner()), store)
+    (router(guarded, Principal::owner(), None), store)
   }
 
   async fn call(app: Router, request: Request<Body>) -> Response {
@@ -465,6 +507,20 @@ mod tests {
     serde_json::from_slice(&bytes).expect("JSON body")
   }
 
+  fn temp_token_store(tag: &str) -> TokenStore {
+    let directory = std::env::temp_dir().join(format!("sot-http-tokens-{}-{tag}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("temporary token directory");
+    TokenStore::at(directory.join("tokens.json"))
+  }
+
+  fn bearer(uri: &str, opaque: &str) -> Request<Body> {
+    let mut request = get(uri);
+    let value = HeaderValue::from_str(&format!("Bearer {opaque}")).expect("ascii credential");
+    request.headers_mut().insert(header::AUTHORIZATION, value);
+    request
+  }
+
   #[tokio::test]
   async fn whoami_echoes_the_owner_scopes() {
     let (app, _) = owner_router();
@@ -483,6 +539,84 @@ mod tests {
     let body = body_json(response).await;
     assert_eq!(body[0]["id"], "internal/note.md");
     assert_eq!(body[0]["visibility"], "internal");
+  }
+
+  #[tokio::test]
+  async fn a_bearer_token_replaces_the_default_principal() {
+    let store = temp_token_store("valid");
+    let minted = store.mint("tool", Scopes::anonymous()).expect("mint");
+    let guarded: Guarded<dyn Store> = Guarded::new(Arc::new(MockStore::new()));
+    let app = router(guarded, Principal::owner(), Some(store));
+    let response = call(app, bearer("/api/v1/whoami", &minted.opaque)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = body_json(response).await;
+    assert_eq!(body["actor"]["Token"], minted.id.as_str());
+    assert_eq!(body["scopes"]["read"][0], "public");
+    assert_eq!(body["scopes"]["admin"], false);
+  }
+
+  #[tokio::test]
+  async fn an_absent_header_keeps_the_host_default_principal() {
+    let store = temp_token_store("default");
+    store.mint("tool", Scopes::anonymous()).expect("mint");
+    let guarded: Guarded<dyn Store> = Guarded::new(Arc::new(MockStore::new()));
+    let app = router(guarded, Principal::owner(), Some(store));
+    let response = call(app, get("/api/v1/whoami")).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = body_json(response).await;
+    assert_eq!(body["actor"], "Owner");
+    assert_eq!(body["scopes"]["admin"], true);
+  }
+
+  #[tokio::test]
+  async fn credential_failures_answer_401_unauthorized() {
+    let store = temp_token_store("failures");
+    let minted = store.mint("tool", Scopes::anonymous()).expect("mint");
+    let guarded: Guarded<dyn Store> = Guarded::new(Arc::new(MockStore::new()));
+    let app = router(guarded, Principal::owner(), Some(store.clone()));
+
+    let unknown = format!("v1.{}.{}", "0".repeat(16), "0".repeat(64));
+    let response = call(app.clone(), bearer("/api/v1/whoami", &unknown)).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let body = body_json(response).await;
+    assert_eq!(body["error"]["code"], "unauthorized");
+
+    let mut request = get("/api/v1/whoami");
+    request
+      .headers_mut()
+      .insert(header::AUTHORIZATION, HeaderValue::from_static("Basic dXNlcjpwYXNz"));
+    let response = call(app.clone(), request).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+
+    store.revoke(&minted.id).expect("revoke");
+    let response = call(app.clone(), bearer("/api/v1/whoami", &minted.opaque)).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+
+    let unconfigured: Guarded<dyn Store> = Guarded::new(Arc::new(MockStore::new()));
+    let without_store = router(unconfigured, Principal::owner(), None);
+    let response = call(without_store, bearer("/api/v1/whoami", &minted.opaque)).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+  }
+
+  #[tokio::test]
+  async fn a_token_scoped_search_sees_only_what_its_grants_allow() {
+    let store = temp_token_store("search");
+    let minted = store.mint("reader", Scopes::anonymous()).expect("mint");
+    let guarded: Guarded<dyn Store> = Guarded::new(Arc::new(MockStore::new()));
+    let app = router(guarded, Principal::owner(), Some(store));
+
+    let response = call(app.clone(), bearer("/api/v1/search?q=Note", &minted.opaque)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let hits = body_json(response).await;
+    assert_eq!(
+      hits.as_array().expect("array").len(),
+      0,
+      "read:public must not see internal"
+    );
+
+    let response = call(app, get("/api/v1/search?q=Note")).await;
+    let hits = body_json(response).await;
+    assert_eq!(hits.as_array().expect("array").len(), 1, "owner sees the internal note");
   }
 
   #[tokio::test]
@@ -507,7 +641,7 @@ mod tests {
     let store = Arc::new(MockStore::new());
     store.missing.store(true, Ordering::SeqCst);
     let guarded: Guarded<dyn Store> = Guarded::new(store);
-    let app = router(guarded, Principal::owner());
+    let app = router(guarded, Principal::owner(), None);
     let response = call(app, get("/api/v1/entries/absent.md")).await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
     let body = body_json(response).await;
@@ -612,7 +746,7 @@ mod tests {
     // Anonymous callers are fail-hidden: the gate answers 404, not 403
     // (§3.3), so an outsider learns nothing about the route.
     let guarded: Guarded<dyn Store> = Guarded::new(Arc::new(MockStore::new()));
-    let anonymous = router(guarded, Principal::anonymous());
+    let anonymous = router(guarded, Principal::anonymous(), None);
     let response = call(anonymous, post("/api/v1/admin/refresh")).await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
     let body = body_json(response).await;
@@ -620,7 +754,7 @@ mod tests {
 
     // An authenticated non-admin gets the honest 403.
     let guarded: Guarded<dyn Store> = Guarded::new(Arc::new(MockStore::new()));
-    let viewer = router(guarded, Principal::session("s", Role::Viewer));
+    let viewer = router(guarded, Principal::session("s", Role::Viewer), None);
     let response = call(viewer, post("/api/v1/admin/refresh")).await;
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
     let body = body_json(response).await;

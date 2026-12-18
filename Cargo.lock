@@ -87,8 +87,10 @@ name = "api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "getrandom 0.2.17",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror",
  "tokio",
  "tower",
@@ -324,6 +326,7 @@ checksum = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486"
 name = "cli"
 version = "0.1.0"
 dependencies = [
+ "api",
  "clap",
  "configuration",
  "dirs",

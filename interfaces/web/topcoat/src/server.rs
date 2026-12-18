@@ -17,7 +17,12 @@ pub(crate) fn local_router(
   notes_url: NotesUrl,
   vault: Arc<dyn VaultSearch>,
   store: Guarded<dyn Store>,
+  config: Option<&Path>,
 ) -> Router {
+  // §4.1: tokens live beside the configuration file the server was
+  // started with; no config location means no store, and a presented
+  // bearer credential then fails closed with 401.
+  let tokens = configuration::tokens_path(config).map(api::tokens::TokenStore::at);
   Router::new()
     .route("/", get(home::local_view))
     .route("/docs", get(home::docs))
@@ -33,8 +38,9 @@ pub(crate) fn local_router(
     .layer(Extension(vault))
     .layer(Extension(store.clone()))
     .layer(Extension(Principal::owner()))
-    // §3.4 JSON surface: same store, same owner principal.
-    .merge(api::http::router(store, Principal::owner()))
+    // §3.4 JSON surface: same store; the principal arrives per request
+    // from the bearer middleware (§4.1), defaulting to the owner.
+    .merge(api::http::router(store, Principal::owner(), tokens))
 }
 
 pub fn router(notes_url: Option<String>) -> Router {

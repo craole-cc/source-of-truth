@@ -160,8 +160,17 @@ pub async fn serve_on(
   vault: Arc<dyn VaultSearch>,
   store: Guarded<dyn Store>,
   credentials: Credentials,
+  config: Option<PathBuf>,
 ) -> Result<()> {
-  serve_on_dynamic(listener, Arc::new(Mutex::new(notes_url)), vault, store, credentials).await
+  serve_on_dynamic(
+    listener,
+    Arc::new(Mutex::new(notes_url)),
+    vault,
+    store,
+    credentials,
+    config,
+  )
+  .await
 }
 
 /// Run the local application with a dynamically updated notes URL.
@@ -174,6 +183,7 @@ pub async fn serve_on_dynamic(
   vault: Arc<dyn VaultSearch>,
   store: Guarded<dyn Store>,
   credentials: Credentials,
+  config: Option<PathBuf>,
 ) -> Result<()> {
   let address = listener.local_addr().map_err(|source| Error::Serve { source })?;
   if address.ip() != credentials.address() {
@@ -190,7 +200,7 @@ pub async fn serve_on_dynamic(
     origin: format!("http://{address}"),
     credentials,
   };
-  let router = local_router(notes_url, vault, store)
+  let router = local_router(notes_url, vault, store, config.as_deref())
     .route(ISSUE_BOOTSTRAP, post(issue_open))
     .route("/_open/{token}", get(|| async { StatusCode::NOT_FOUND }))
     .layer(Extension(access.clone()))
@@ -219,6 +229,13 @@ async fn authorize_request(access: &Access, request: Request, next: Next) -> Res
   let headers = request.headers();
   if !header_matches(headers, header::HOST, &access.host) {
     return StatusCode::NOT_FOUND.into_response();
+  }
+  // §4.1: a bearer-carrying API request authenticates in the API layer
+  // (401 for anything it cannot verify), so it passes this page gate.
+  // The Origin check below exists to stop cookies being replayed by a
+  // browser; a header no browser attaches on its own is not CSRF-able.
+  if is_api_path(request.uri().path()) && headers.contains_key(header::AUTHORIZATION) {
+    return next.run(request).await;
   }
   if request.uri().path() == ISSUE_BOOTSTRAP {
     let authorized = headers
@@ -312,6 +329,14 @@ pub async fn request_open_url(address: SocketAddrV4, session: &str) -> StdResult
     return Err(IOError::other("private app returned an invalid browser launch token"));
   }
   Ok(url.to_owned())
+}
+
+/// Whether `path` is the §3.4 JSON surface: `/api/v1` itself or a
+/// route beneath it (never a lookalike such as `/api/v1beta`).
+fn is_api_path(path: &str) -> bool {
+  path
+    .strip_prefix("/api/v1")
+    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 fn has_session(headers: &HeaderMap, token: &str) -> bool {
@@ -436,5 +461,75 @@ mod tests {
 
     assert_eq!(error.to_string(), "private browser launch state is unavailable");
     assert!(!format!("{error:?}").contains(&bootstrap_token));
+  }
+
+  #[test]
+  fn api_paths_are_exact() {
+    assert!(is_api_path("/api/v1"));
+    assert!(is_api_path("/api/v1/search"));
+    assert!(!is_api_path("/api/v1beta"));
+    assert!(!is_api_path("/api"));
+    assert!(!is_api_path("/vault"));
+  }
+
+  #[tokio::test]
+  async fn bearer_carrying_api_requests_pass_the_page_gate() {
+    use {
+      axum::body::Body,
+      tower::ServiceExt,
+    };
+
+    fn gate_request(host: &str, uri: &str, bearer: bool) -> Request<Body> {
+      let mut builder = Request::builder().uri(uri).header(header::HOST, host);
+      if bearer {
+        builder = builder.header(header::AUTHORIZATION, "Bearer v1.a.b");
+      }
+      builder.body(Body::empty()).expect("request")
+    }
+
+    let credentials = Credentials::new().unwrap();
+    let address = SocketAddr::from((credentials.address(), 4261));
+    let host = address.to_string();
+    let access = Access {
+      address,
+      host: host.clone(),
+      origin: format!("http://{address}"),
+      credentials,
+    };
+    let router = Router::new()
+      .route("/api/v1/whoami", get(|| async { StatusCode::OK }))
+      .route("/vault", get(|| async { StatusCode::OK }))
+      .layer(from_fn_with_state(access, authorize));
+
+    // A bearer header reaches the API without a browser session.
+    let response = router
+      .clone()
+      .oneshot(gate_request(&host, "/api/v1/whoami", true))
+      .await
+      .expect("response");
+    assert_eq!(response.status(), StatusCode::OK);
+
+    // Without the header the session gate still hides the API.
+    let response = router
+      .clone()
+      .oneshot(gate_request(&host, "/api/v1/whoami", false))
+      .await
+      .expect("response");
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+    // A bearer header never opens the pages.
+    let response = router
+      .clone()
+      .oneshot(gate_request(&host, "/vault", true))
+      .await
+      .expect("response");
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+    // Lookalike paths do not bypass the gate either.
+    let response = router
+      .oneshot(gate_request(&host, "/api/v1beta", true))
+      .await
+      .expect("response");
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
   }
 }
