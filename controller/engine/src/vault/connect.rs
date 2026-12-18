@@ -47,20 +47,34 @@ pub(super) fn client_statuses(root: &Path, launcher: Option<&Path>) -> Vec<Conne
     .collect()
 }
 
-/// Connect or disconnect a client, optionally injecting `token` as
-/// `{ENV_PREFIX}_TOKEN` in the written config so the stdio launcher presents
-/// it on every broker request (§4.2). `None` writes no `env` block.
+/// Credential written into a client configuration on install (§4.2).
+#[derive(Clone, Debug)]
+pub enum InstallCredential {
+  /// Inject this opaque token unchanged.
+  Provided(String),
+  /// Mint a token named after the client into `tokens_path` first.
+  Mint { tokens_path: PathBuf, scopes: api::Scopes },
+  /// Write no `env` block.
+  None,
+}
+
+/// Connect or disconnect a client (§4.2).
+///
+/// Install writes the stable launcher into the client's own file (or
+/// home-manager settings) with `credential` as `{ENV_PREFIX}_TOKEN` on every
+/// broker request; remove deletes an entry this page owns.
 ///
 /// # Errors
 /// Returns an error when the client is unavailable, an entry with this server
 /// name already exists, the launcher is missing or relative, or the
-/// configuration file could not be written.
+/// configuration file could not be written, or a minted token could not be
+/// stored.
 pub fn client_action(
   root: &Path,
   launcher: Option<&Path>,
   client: ConnectClient,
   install: bool,
-  token: Option<&str>,
+  credential: InstallCredential,
 ) -> StdResult<String, String> {
   let lock = ACTION_LOCK.get_or_init(|| Mutex::new(()));
   let _guard = lock.lock().map_err(|poisoned| {
@@ -83,7 +97,19 @@ pub fn client_action(
     if !launcher.is_absolute() {
       return Err("The local MCP launcher path is not absolute.".into());
     }
-    install_client(root, client, launcher, token)?;
+    // The credential is minted only here — after the phase checks above — so
+    // a refused install never revokes a token a client is already using.
+    let (token, minted_id) = match credential {
+      InstallCredential::Provided(opaque) => (Some(opaque), None),
+      InstallCredential::Mint { tokens_path, scopes } => {
+        let label = scopes.to_string();
+        let minted = mint_connection_token(Some(&tokens_path), client.id(), scopes)?;
+        eprintln!("minted token {} ({}, {label})", minted.id, client.id());
+        (Some(minted.opaque), Some(minted.id))
+      }
+      InstallCredential::None => (None, None),
+    };
+    install_client(root, client, launcher, token.as_deref())?;
     let verified = client_status(root, Some(launcher), client);
     if verified.phase != ConnectClientPhase::Installed {
       return Err(format!(
@@ -92,10 +118,14 @@ pub fn client_action(
         verified.detail
       ));
     }
-    Ok(format!(
+    let message = format!(
       "{} is connected to the read-only vault. Restart or reload that client if it was already running.",
       client_label(client)
-    ))
+    );
+    Ok(match minted_id {
+      Some(id) => format!("{message} (minted token {id})"),
+      None => message,
+    })
   } else {
     match status.phase {
       ConnectClientPhase::Installed if status.removable => {
@@ -710,6 +740,34 @@ fn write_json_client(
   }
   servers.insert(server_name(client).into(), entry);
   atomic_write_json(path, &config, previous.as_deref())
+}
+
+/// Mint (or replace) the connection token a client config carries (§4.2).
+///
+/// Any stored token with the same `name` is revoked first, so reinstalling one
+/// client never accumulates credentials.
+///
+/// # Errors
+/// Returns an error when the token store path is unknown, the store cannot be
+/// read or written, or the mint fails.
+pub fn mint_connection_token(
+  tokens_path: Option<&Path>,
+  name: &str,
+  scopes: api::Scopes,
+) -> StdResult<api::tokens::Minted, String> {
+  let path = tokens_path.ok_or_else(|| "set APP_CONFIG or APP_CONFIG_HOME".to_owned())?;
+  let store = api::tokens::TokenStore::at(path.to_path_buf());
+  let previous: Vec<String> = store
+    .list()
+    .map_err(|error| error.to_string())?
+    .into_iter()
+    .filter(|record| record.name == name)
+    .map(|record| record.id)
+    .collect();
+  for id in previous {
+    store.revoke(&id).map_err(|error| error.to_string())?;
+  }
+  store.mint(name, scopes).map_err(|error| error.to_string())
 }
 
 /// The stable stdio launcher path §4.2 writes into client configs.

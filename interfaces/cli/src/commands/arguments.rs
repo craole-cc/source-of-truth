@@ -103,6 +103,12 @@ pub enum Command {
     #[command(subcommand)]
     action: TokenAction,
   },
+
+  /// Connect MCP clients (§4.2).
+  Mcp {
+    #[command(subcommand)]
+    action: McpAction,
+  },
 }
 
 /// The `token` subcommands: mint, list, and revoke.
@@ -124,6 +130,32 @@ pub enum TokenAction {
     /// Public id shown by `token list`.
     #[arg(value_name = "ID")]
     id: String,
+  },
+}
+
+/// The `mcp` subcommands: install and verify client connections (§4.2).
+#[derive(Clone, Debug, PartialEq, Eq, Subcommand)]
+pub enum McpAction {
+  /// Write a client's configuration; `--print` shows the snippet instead.
+  Install {
+    /// Client to configure; omit with `--print` to print every snippet.
+    #[arg(value_name = "CLIENT")]
+    client: Option<String>,
+    /// Inject this existing token instead of minting one.
+    #[arg(long, value_name = "TOKEN", conflicts_with = "scope")]
+    token: Option<String>,
+    /// Scopes for the minted token (§4.1 grammar).
+    #[arg(long, value_name = "SCOPE")]
+    scope: Option<String>,
+    /// Print the snippet instead of writing anything.
+    #[arg(long)]
+    print: bool,
+  },
+  /// Verify that a client's configuration points at the stable launcher.
+  Verify {
+    /// Client to check.
+    #[arg(value_name = "CLIENT")]
+    client: String,
   },
 }
 
@@ -320,6 +352,81 @@ mod tests {
     let (command, config) = parse_args(&["--config", "a.toml", "token", "list"]).expect("parses");
     assert!(matches!(command, Some(Command::Token { .. })));
     assert_eq!(config, Some(PathBuf::from("a.toml")));
+  }
+
+  #[test]
+  fn mcp_subcommands_validate_their_arguments() {
+    // A bare `mcp` shows the subcommand help (still a non-zero exit), like `token`.
+    assert_eq!(
+      kind(parse_args(&["mcp"])),
+      ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+    );
+    assert_eq!(kind(parse_args(&["mcp", "verify"])), ErrorKind::MissingRequiredArgument);
+    // `--token` and `--scope` describe the same credential differently.
+    assert_eq!(
+      kind(parse_args(&[
+        "mcp",
+        "install",
+        "codex",
+        "--token",
+        "v1.x.y",
+        "--scope",
+        "read:public"
+      ])),
+      ErrorKind::ArgumentConflict
+    );
+  }
+
+  #[test]
+  fn mcp_install_parses_client_flags_and_print_mode() {
+    assert!(matches!(
+      parse_args(&["mcp", "install", "codex"]),
+      Ok((
+        Some(Command::Mcp {
+          action: McpAction::Install {
+            client,
+            token: None,
+            scope: None,
+            print: false
+          }
+        }),
+        None
+      )) if client.as_deref() == Some("codex")
+    ));
+    assert!(matches!(
+      parse_args(&["mcp", "install", "--print"]),
+      Ok((
+        Some(Command::Mcp {
+          action: McpAction::Install {
+            client: None,
+            print: true,
+            ..
+          }
+        }),
+        None
+      ))
+    ));
+    assert!(matches!(
+      parse_args(&["mcp", "install", "vscode", "--scope", "read:public"]),
+      Ok((
+        Some(Command::Mcp {
+          action: McpAction::Install {
+            scope: Some(scope),
+            ..
+          }
+        }),
+        None
+      )) if scope == "read:public"
+    ));
+    assert!(matches!(
+      parse_args(&["mcp", "verify", "codex"]),
+      Ok((
+        Some(Command::Mcp {
+          action: McpAction::Verify { client }
+        }),
+        None
+      )) if client == "codex"
+    ));
   }
 
   #[test]

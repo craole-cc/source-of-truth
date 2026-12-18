@@ -119,6 +119,7 @@ pub async fn main() -> Report<()> {
       }
     }
     Some(Command::Token { action }) => super::token::run(action, config.as_deref())?,
+    Some(Command::Mcp { action }) => super::mcp::run(action, config.as_deref())?,
   }
   Ok(())
 }

@@ -76,8 +76,10 @@ export_module!(manual => pub use {
 
 export_module!(manual => pub use {
   connect::{
+    InstallCredential,
     client_action,
     client_status,
+    mint_connection_token,
     stable_mcp_launcher,
   },
   service::VaultService,

@@ -973,7 +973,13 @@ impl VaultSearch for VaultService {
       let root = self.root.clone();
       let launcher = self.broker_client.clone();
       tokio::task::spawn_blocking(move || {
-        super::connect::client_action(&root, launcher.as_deref(), client, install, None)
+        super::connect::client_action(
+          &root,
+          launcher.as_deref(),
+          client,
+          install,
+          super::connect::InstallCredential::None,
+        )
       })
       .await
       .map_err(|source| {

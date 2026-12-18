@@ -10,6 +10,8 @@ export_module!(manual => pub use crate::vault::{
   PublicVerifierRuntime,
   client_action,
   client_status,
+  InstallCredential,
+  mint_connection_token,
   stable_mcp_launcher,
 };);
 
