@@ -103,6 +103,81 @@ pub(crate) fn site_header(cx: &Cx, notes_available: bool, private_session: bool)
   })
 }
 
+fn topbar_private_links(cx: &Cx) -> Child<'_> {
+  Child::new(view! {
+      <a
+          class="nav-item"
+          href=(vault_search_content::ROUTE)
+          aria-label=(home_content::TOPBAR_SEARCH_LABEL)
+      >
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <circle
+                  cx="9"
+                  cy="9"
+                  r="5.5"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+              ></circle>
+              <path
+                  d="M13.2 13.2L17 17"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+              ></path>
+          </svg>
+          <span>(home_content::TOPBAR_SEARCH_LABEL)</span>
+      </a>
+      <a
+          class="nav-item"
+          href="/"
+          aria-label=(vault_search_content::HOME_LINK)
+      >
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path
+                  d="M4 9.5 10 4.5l6 5M5.5 8.5V16h9V8.5"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+              ></path>
+          </svg>
+          <span>(vault_search_content::HOME_LINK)</span>
+      </a>
+      <a
+          class="nav-item"
+          href=(vault_search_content::ADOPT_ROUTE)
+          aria-label=(vault_search_content::ADOPT_LABEL)
+      >
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path
+                  d="M10 3.5V11m0 0 3-3m-3 3-3-3M4.5 13v2.5a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V13"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+              ></path>
+          </svg>
+          <span>(vault_search_content::ADOPT_LABEL)</span>
+      </a>
+      <a
+          class="nav-item"
+          href=(vault_search_content::CONNECT_ROUTE)
+          aria-label=(vault_search_content::CONNECT_LABEL)
+      >
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path
+                  d="M7 3.5v3.5M13 3.5v3.5M5.5 7h9v2.5a4.5 4.5 0 0 1-9 0zM10 14v2.5"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+              ></path>
+          </svg>
+          <span>(vault_search_content::CONNECT_LABEL)</span>
+      </a>
+  })
+}
+
 fn topbar_nav(cx: &Cx, notes_available: bool, private_session: bool, mobile: bool) -> Child<'_> {
   let class = if mobile { "mobile-drawer" } else { "nav-cluster" };
   let id = if mobile { "mobileDrawer" } else { "desktopNav" };
@@ -115,28 +190,7 @@ fn topbar_nav(cx: &Cx, notes_available: bool, private_session: bool, mobile: boo
       <nav class=(class) id=(id) aria-label=(label)>
           <span class="drawer-links">
               if private_session {
-                  <a
-                      class="nav-item"
-                      href=(vault_search_content::ROUTE)
-                      aria-label=(home_content::TOPBAR_SEARCH_LABEL)
-                  >
-                      <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                          <circle
-                              cx="9"
-                              cy="9"
-                              r="5.5"
-                              stroke="currentColor"
-                              stroke-width="1.7"
-                          ></circle>
-                          <path
-                              d="M13.2 13.2L17 17"
-                              stroke="currentColor"
-                              stroke-width="1.7"
-                              stroke-linecap="round"
-                          ></path>
-                      </svg>
-                      <span>(home_content::TOPBAR_SEARCH_LABEL)</span>
-                  </a>
+                  (topbar_private_links(cx))
               }
               if notes_available {
                   <a
