@@ -26,14 +26,6 @@ body {
 a {
 	color: inherit;
 }
-.site-header {
-	height: 94px;
-	display: flex;
-	align-items: center;
-	gap: 42px;
-	padding: 0 7.5%;
-	border-bottom: 1px solid #dce4dd;
-}
 .brand,
 .footer-brand {
 	display: flex;
@@ -54,37 +46,13 @@ a {
 	:root:not([data-theme="light"]) {
 		color-scheme: dark;
 	}
-	html:not([data-theme="light"]) .notes-header {
-		background: #17201e;
-		border-color: #31403c;
-		color: #f7f5f0;
-	}
 }
 html[data-theme="dark"] {
 	color-scheme: dark;
 }
-html[data-theme="dark"] .notes-header {
-	background: #17201e;
-	border-color: #31403c;
-	color: #f7f5f0;
-}
-.header-link {
-	margin-left: auto;
-	text-decoration: none;
-	font-size: 0.86rem;
-	font-weight: 600;
-	border-bottom: 1px solid #78937f;
-	padding-bottom: 5px;
-}
 a:focus-visible {
 	outline: 3px solid #c18d3f;
 	outline-offset: 4px;
-}
-@media (max-width: 760px) {
-	.site-header {
-		height: 75px;
-		padding: 0 6%;
-	}
 }
 
 /* ==========================================================================
