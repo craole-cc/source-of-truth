@@ -75,6 +75,11 @@ export_module!(manual => pub use {
 };);
 
 export_module!(manual => pub use {
+  connect::{
+    client_action,
+    client_status,
+    stable_mcp_launcher,
+  },
   service::VaultService,
   setup_service::SetupService,
 };);

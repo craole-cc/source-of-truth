@@ -8,6 +8,9 @@ export_module!(manual => pub use crate::vault::{
   PublicMcpBrokerStartError,
   PublicServingRuntimePaths,
   PublicVerifierRuntime,
+  client_action,
+  client_status,
+  stable_mcp_launcher,
 };);
 
 /// How the local app presents itself when it starts.

@@ -972,15 +972,17 @@ impl VaultSearch for VaultService {
       }
       let root = self.root.clone();
       let launcher = self.broker_client.clone();
-      tokio::task::spawn_blocking(move || super::connect::client_action(&root, launcher.as_deref(), client, install))
-        .await
-        .map_err(|source| {
-          Error::TaskFailed {
-            task: "client configuration",
-            source,
-          }
-          .web_message()
-        })?
+      tokio::task::spawn_blocking(move || {
+        super::connect::client_action(&root, launcher.as_deref(), client, install, None)
+      })
+      .await
+      .map_err(|source| {
+        Error::TaskFailed {
+          task: "client configuration",
+          source,
+        }
+        .web_message()
+      })?
     })
   }
 

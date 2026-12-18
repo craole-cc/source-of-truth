@@ -47,11 +47,20 @@ pub(super) fn client_statuses(root: &Path, launcher: Option<&Path>) -> Vec<Conne
     .collect()
 }
 
-pub(super) fn client_action(
+/// Connect or disconnect a client, optionally injecting `token` as
+/// `{ENV_PREFIX}_TOKEN` in the written config so the stdio launcher presents
+/// it on every broker request (§4.2). `None` writes no `env` block.
+///
+/// # Errors
+/// Returns an error when the client is unavailable, an entry with this server
+/// name already exists, the launcher is missing or relative, or the
+/// configuration file could not be written.
+pub fn client_action(
   root: &Path,
   launcher: Option<&Path>,
   client: ConnectClient,
   install: bool,
+  token: Option<&str>,
 ) -> StdResult<String, String> {
   let lock = ACTION_LOCK.get_or_init(|| Mutex::new(()));
   let _guard = lock.lock().map_err(|poisoned| {
@@ -74,7 +83,7 @@ pub(super) fn client_action(
     if !launcher.is_absolute() {
       return Err("The local MCP launcher path is not absolute.".into());
     }
-    install_client(root, client, launcher)?;
+    install_client(root, client, launcher, token)?;
     let verified = client_status(root, Some(launcher), client);
     if verified.phase != ConnectClientPhase::Installed {
       return Err(format!(
@@ -198,7 +207,8 @@ pub(super) fn service_action(root: &Path, enable: bool) -> StdResult<String, Str
   ))
 }
 
-fn client_status(root: &Path, launcher: Option<&Path>, client: ConnectClient) -> ConnectClientStatus {
+#[must_use]
+pub fn client_status(root: &Path, launcher: Option<&Path>, client: ConnectClient) -> ConnectClientStatus {
   match client {
     ConnectClient::OpenBot => unavailable(client, "OpenBot is managed by the vault service.", ""),
     ConnectClient::Codex => status_toml(root, launcher, client, codex_config_path()),
@@ -484,23 +494,23 @@ fn hermes_config_json(root: &Path, key: &str) -> StdResult<Option<Value>, String
   ))
 }
 
-fn install_client(root: &Path, client: ConnectClient, launcher: &Path) -> StdResult<(), String> {
+fn install_client(root: &Path, client: ConnectClient, launcher: &Path, token: Option<&str>) -> StdResult<(), String> {
   match client {
     ConnectClient::OpenBot => Err("OpenBot is managed by the vault service.".into()),
-    ConnectClient::Copilot | ConnectClient::Pi => install_json_client(client, launcher),
-    ConnectClient::Vscode => write_json_client(&root.join(".mcp.json"), client, launcher),
+    ConnectClient::Copilot | ConnectClient::Pi => install_json_client(client, launcher, token),
+    ConnectClient::Vscode => write_json_client(&root.join(".mcp.json"), client, launcher, token),
     ConnectClient::Codex => {
       let config = codex_config_path().ok_or_else(|| "HOME is not set.".to_owned())?;
-      write_codex_config(&config, launcher)
+      write_codex_config(&config, launcher, token)
     }
     ConnectClient::Hermes => {
       let config = hermes_config_path()?;
-      install_hermes_client(&config, launcher)
+      install_hermes_client(&config, launcher, token)
     }
   }
 }
 
-fn install_hermes_client(config: &Path, launcher: &Path) -> StdResult<(), String> {
+fn install_hermes_client(config: &Path, launcher: &Path, token: Option<&str>) -> StdResult<(), String> {
   if hermes_home_manager_managed(config)? {
     return Err(
       format!("Home Manager owns this Hermes config. Add the {} entry to your declared Hermes MCP servers and activate Home Manager.", configuration::APP_NAME),
@@ -514,7 +524,20 @@ fn install_hermes_client(config: &Path, launcher: &Path) -> StdResult<(), String
     "hermes",
     ["config", "set", key.as_str(), path.as_str()].into_iter(),
     "Hermes",
-  )
+  )?;
+  if let Some(token) = token {
+    let environment = format!(
+      "mcp_servers.{}.env.{}",
+      server_name(ConnectClient::Hermes),
+      configuration::env_key("TOKEN")
+    );
+    run_client(
+      "hermes",
+      ["config", "set", environment.as_str(), token].into_iter(),
+      "Hermes",
+    )?;
+  }
+  Ok(())
 }
 
 fn verify_hermes_launcher(launcher: &Path) -> StdResult<(), String> {
@@ -649,12 +672,17 @@ fn remove_client(root: &Path, client: ConnectClient, name: &str, launcher: &Path
   }
 }
 
-fn install_json_client(client: ConnectClient, launcher: &Path) -> StdResult<(), String> {
+fn install_json_client(client: ConnectClient, launcher: &Path, token: Option<&str>) -> StdResult<(), String> {
   let path = json_config_path(client).ok_or_else(|| "HOME is not set.".to_owned())?;
-  write_json_client(&path, client, launcher)
+  write_json_client(&path, client, launcher, token)
 }
 
-fn write_json_client(path: &Path, client: ConnectClient, launcher: &Path) -> StdResult<(), String> {
+fn write_json_client(
+  path: &Path,
+  client: ConnectClient,
+  launcher: &Path,
+  token: Option<&str>,
+) -> StdResult<(), String> {
   let previous = read_json_bytes(path)?;
   let mut config = previous
     .as_deref()
@@ -676,11 +704,49 @@ fn write_json_client(path: &Path, client: ConnectClient, launcher: &Path) -> Std
       server_name(client)
     ));
   }
-  servers.insert(
-    server_name(client).into(),
-    json!({"type":"stdio","command":launcher.to_string_lossy(),"args":[]}),
-  );
+  let mut entry = json!({"type":"stdio","command":launcher.to_string_lossy(),"args":[]});
+  if let Some(token) = token {
+    entry["env"] = Value::Object(token_environment(token));
+  }
+  servers.insert(server_name(client).into(), entry);
   atomic_write_json(path, &config, previous.as_deref())
+}
+
+/// The stable stdio launcher path §4.2 writes into client configs.
+///
+/// Mirrors [`setup_paths`]' state-directory resolution so the Connect page and
+/// `cli mcp install` point at the same `<state_dir>/mcp-client` the broker keeps
+/// stable across restarts.
+///
+/// # Errors
+/// Returns an error when the project root or state directory cannot be resolved,
+/// or when the app has not produced the launcher yet.
+pub fn stable_mcp_launcher(root: &Path) -> StdResult<PathBuf, String> {
+  let root = root
+    .canonicalize()
+    .map_err(|error| format!("could not resolve the project root: {error}"))?;
+  let mut state_dir = super::snapshot::configured_state_dir(&root).map_err(|error| error.to_string())?;
+  if !state_dir.is_absolute() {
+    state_dir = env::current_dir()
+      .map_err(|error| format!("could not resolve the current directory: {error}"))?
+      .join(state_dir);
+  }
+  let state_dir = state_dir
+    .canonicalize()
+    .map_err(|error| format!("could not resolve the vault state directory: {error}"))?;
+  let launcher = state_dir.join("mcp-client");
+  if !launcher.is_file() {
+    return Err("The app-managed MCP launcher is not available yet. Start the app and wait for index setup.".into());
+  }
+  Ok(launcher)
+}
+
+/// The `{ENV_PREFIX}_TOKEN` environment block a stdio launcher reads to present
+/// the connection credential on every broker request (§4.2).
+fn token_environment(token: &str) -> Map<String, Value> {
+  let mut environment = Map::new();
+  environment.insert(configuration::env_key("TOKEN"), Value::String(token.to_owned()));
+  environment
 }
 
 fn remove_json_client(client: ConnectClient, name: &str, launcher: &Path) -> StdResult<(), String> {
@@ -709,7 +775,7 @@ fn remove_json_entry(path: &Path, client: ConnectClient, name: &str, launcher: &
   atomic_write_json(path, &config, Some(&previous))
 }
 
-fn write_codex_config(path: &Path, launcher: &Path) -> StdResult<(), String> {
+fn write_codex_config(path: &Path, launcher: &Path, token: Option<&str>) -> StdResult<(), String> {
   ensure_config_parent(path)?;
   let previous = read_json_bytes(path)?;
   let mut document = parse_toml_document(previous.as_deref())?;
@@ -728,6 +794,11 @@ fn write_codex_config(path: &Path, launcher: &Path) -> StdResult<(), String> {
   let mut entry = toml_edit::Table::new();
   entry.insert("command", toml_edit::value(launcher.to_string_lossy().to_string()));
   entry.insert("args", toml_edit::value(toml_edit::Array::new()));
+  if let Some(token) = token {
+    let mut environment = toml_edit::Table::new();
+    environment.insert(&configuration::env_key("TOKEN"), toml_edit::value(token));
+    entry.insert("env", toml_edit::Item::Table(environment));
+  }
   servers.insert(name, toml_edit::Item::Table(entry));
   atomic_write_bytes(path, document.to_string().as_bytes(), previous.as_deref())
 }
@@ -1253,7 +1324,7 @@ for line in sys.stdin:
     fs::create_dir(path.parent().unwrap()).unwrap();
     fs::write(&path, serde_json::to_vec_pretty(&existing).unwrap()).unwrap();
 
-    write_json_client(&path, ConnectClient::Copilot, launcher).unwrap();
+    write_json_client(&path, ConnectClient::Copilot, launcher, None).unwrap();
     let installed: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert_eq!(installed["mcpServers"]["notes"], existing["mcpServers"]["notes"]);
     assert_eq!(installed["other"], true);
@@ -1279,12 +1350,12 @@ for line in sys.stdin:
     let conflicting = json!({"mcpServers":{configuration::MCP_SERVER_JSON_ID:{"command":"another","args":[]}},"other":7});
     let original = serde_json::to_vec(&conflicting).unwrap();
     fs::write(&path, &original).unwrap();
-    assert!(write_json_client(&path, ConnectClient::Copilot, Path::new("/state/mcp-client")).is_err());
+    assert!(write_json_client(&path, ConnectClient::Copilot, Path::new("/state/mcp-client"), None).is_err());
     assert_eq!(fs::read(&path).unwrap(), original);
 
     let malformed = b"{not json";
     fs::write(&path, malformed).unwrap();
-    assert!(write_json_client(&path, ConnectClient::Copilot, Path::new("/state/mcp-client")).is_err());
+    assert!(write_json_client(&path, ConnectClient::Copilot, Path::new("/state/mcp-client"), None).is_err());
     assert_eq!(fs::read(&path).unwrap(), malformed);
     fs::remove_dir_all(root).unwrap();
   }
@@ -1296,7 +1367,7 @@ for line in sys.stdin:
     let target = root.join("mcp-config.json");
     fs::write(&victim, b"{}").unwrap();
     std::os::unix::fs::symlink(&victim, &target).unwrap();
-    assert!(write_json_client(&target, ConnectClient::Copilot, Path::new("/state/mcp-client")).is_err());
+    assert!(write_json_client(&target, ConnectClient::Copilot, Path::new("/state/mcp-client"), None).is_err());
     assert_eq!(fs::read(victim).unwrap(), b"{}");
     fs::remove_dir_all(root).unwrap();
   }
@@ -1346,7 +1417,7 @@ for line in sys.stdin:
     fs::write(&config, original).unwrap();
     fs::write(&marker, "home-manager").unwrap();
 
-    let error = install_hermes_client(&config, Path::new("/state/mcp-client")).unwrap_err();
+    let error = install_hermes_client(&config, Path::new("/state/mcp-client"), None).unwrap_err();
     assert!(error.contains("Home Manager owns this Hermes config"));
     assert_eq!(fs::read(config).unwrap(), original);
     fs::remove_dir_all(root).unwrap();
@@ -1389,7 +1460,7 @@ for line in sys.stdin:
     fs::write(&path, original).unwrap();
     let launcher = Path::new("/state with spaces/mcp-client");
 
-    write_codex_config(&path, launcher).unwrap();
+    write_codex_config(&path, launcher, None).unwrap();
     let content = fs::read_to_string(&path).unwrap();
     let parsed: toml::Table = toml::from_str(&content).unwrap();
     assert!(content.contains("# Keep this user setting."));
@@ -1415,7 +1486,7 @@ for line in sys.stdin:
     let path = root.join("config.toml");
     let original = format!("[mcp_servers.{}]\ncommand = 'another'\nargs = []\n", configuration::MCP_SERVER_TOML_ID);
     fs::write(&path, &original).unwrap();
-    assert!(write_codex_config(&path, Path::new("/state/mcp-client")).is_err());
+    assert!(write_codex_config(&path, Path::new("/state/mcp-client"), None).is_err());
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
     fs::remove_dir_all(root).unwrap();
   }
@@ -1430,18 +1501,26 @@ for line in sys.stdin:
     )
     .unwrap();
     let launcher = Path::new("/state/mcp-client");
-    install_client(&root, ConnectClient::Vscode, launcher).unwrap();
+    install_client(&root, ConnectClient::Vscode, launcher, Some("v1.example.opaque")).unwrap();
     let parsed: Value = serde_json::from_str(&fs::read_to_string(&config).unwrap()).unwrap();
     let entry = &parsed["mcpServers"][configuration::MCP_SERVER_JSON_ID];
     assert_eq!(entry["type"], "stdio");
     assert_eq!(entry["command"], "/state/mcp-client");
     assert_eq!(entry["args"], json!([]));
+    assert_eq!(entry["env"][configuration::env_key("TOKEN")], "v1.example.opaque");
     assert_eq!(parsed["mcpServers"]["notes"]["command"], "notes");
 
     let before = fs::read_to_string(&config).unwrap();
-    assert!(install_client(&root, ConnectClient::Vscode, launcher).is_err());
+    assert!(install_client(&root, ConnectClient::Vscode, launcher, None).is_err());
     assert_eq!(fs::read_to_string(&config).unwrap(), before);
     fs::remove_dir_all(root).unwrap();
+  }
+
+  #[test]
+  fn stable_launcher_refuses_an_unresolvable_project_root() {
+    let missing = Path::new("/definitely/not/a/real/project/root");
+    let error = stable_mcp_launcher(missing).unwrap_err();
+    assert!(error.contains("project root"), "{error}");
   }
 
   #[test]
