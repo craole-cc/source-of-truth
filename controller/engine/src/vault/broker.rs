@@ -68,6 +68,9 @@ struct BrokerRequestContext {
   selector: Option<PathBuf>,
   skills_selector: Option<PathBuf>,
   project_map: Option<PathBuf>,
+  /// §4.2 credential store: `Some` on the owner broker, whose socket is no
+  /// longer owner-equivalent — every request must present a token.
+  tokens: Option<api::tokens::TokenStore>,
   #[cfg(test)]
   public_binding: Option<Arc<tests::VerifiedPublicGeneration>>,
 }
@@ -1397,6 +1400,7 @@ impl Broker {
     state_dir: &Path,
     root: &Path,
     session: Arc<Mutex<SessionSlot>>,
+    tokens: Option<api::tokens::TokenStore>,
   ) -> StdResult<(Self, PathBuf), String> {
     let root = root
       .canonicalize()
@@ -1431,6 +1435,7 @@ impl Broker {
       selector,
       skills_selector,
       project_map,
+      tokens,
     ));
     Ok((
       Self {
@@ -1578,8 +1583,9 @@ fn start_openbot_listener(
       let selector = selector.clone();
       let skills_selector = skills_selector.clone();
       let project_map = project_map.clone();
+      // OpenBot authenticates by peer credential (uid), not by token.
       tokio::spawn(async move {
-        let _ = handle(stream, access, launcher, selector, skills_selector, project_map).await;
+        let _ = handle(stream, access, launcher, selector, skills_selector, project_map, None).await;
       });
     }
   });
@@ -1632,6 +1638,7 @@ async fn run(
   selector: Option<PathBuf>,
   skills_selector: Option<PathBuf>,
   project_map: Option<PathBuf>,
+  tokens: Option<api::tokens::TokenStore>,
 ) {
   loop {
     match listener.accept().await {
@@ -1641,8 +1648,9 @@ async fn run(
         let selector = selector.clone();
         let skills_selector = skills_selector.clone();
         let project_map = project_map.clone();
+        let tokens = tokens.clone();
         tokio::spawn(async move {
-          let _ = handle(stream, access, launcher, selector, skills_selector, project_map).await;
+          let _ = handle(stream, access, launcher, selector, skills_selector, project_map, tokens).await;
         });
       }
       Err(error) => eprintln!("MCP broker accept failed: {error}"),
@@ -1682,6 +1690,9 @@ async fn run_public(
                   selector,
                   skills_selector,
                   project_map,
+                  // The public broker authenticates through its verified
+                  // generation, not through the operator token store.
+                  tokens: None,
                   #[cfg(test)]
                   public_binding: None,
                 },
@@ -1728,6 +1739,7 @@ async fn handle(
   selector: Option<PathBuf>,
   skills_selector: Option<PathBuf>,
   project_map: Option<PathBuf>,
+  tokens: Option<api::tokens::TokenStore>,
 ) -> StdResult<(), String> {
   let (reader, writer) = split(stream);
   serve_mcp_stream(
@@ -1739,10 +1751,64 @@ async fn handle(
       selector,
       skills_selector,
       project_map,
+      tokens,
       #[cfg(test)]
       public_binding: None,
     },
     Some(1),
+  )
+  .await
+}
+
+/// §4.2: authenticate one owner-broker request and send it through the same
+/// [`api::gate`] the HTTP API uses (§3.3), so the Unix socket stops being
+/// owner-equivalent. `Err` carries the refusal message; the caller turns it
+/// into a JSON-RPC error, or drops a notification (which has no `id`).
+fn authorize_owner_request(request: &Value, tokens: &api::tokens::TokenStore) -> StdResult<(), &'static str> {
+  let Some(header) = request.get("authorization").and_then(Value::as_str) else {
+    return Err("MCP credential required");
+  };
+  let Some(opaque) = header.strip_prefix("Bearer ") else {
+    return Err("MCP credential required");
+  };
+  let Some(principal) = tokens.verify(opaque) else {
+    return Err("invalid or expired MCP credential");
+  };
+  // The owner session serves internal entries; anything less is refused
+  // before dispatch — the same decision function `Guarded` calls over HTTP.
+  api::gate(&principal, api::Action::Read, api::Visibility::Internal)
+    .map_err(|_| "credential does not grant access to this vault")
+}
+
+/// Run one already-authorized request against the bound session (or, in
+/// tests, the synthetic public binding).
+async fn dispatch_context_request(request: Value, context: &BrokerRequestContext) -> Option<Value> {
+  #[cfg(test)]
+  if let Some(public_binding) = &context.public_binding {
+    return match public_binding
+      .dispatch(
+        request.clone(),
+        context.selector.clone(),
+        context.skills_selector.clone(),
+        context.project_map.clone(),
+      )
+      .await
+    {
+      Ok(response) => response,
+      Err(error) => Some(json!({
+        "jsonrpc":"2.0",
+        "id":request.get("id").cloned().unwrap_or(Value::Null),
+        "error":{"code":-32001,"message":error}
+      })),
+    };
+  }
+  dispatch_with_snapshot_context(
+    request,
+    context.access.clone(),
+    context.snapshot.clone(),
+    context.selector.clone(),
+    context.skills_selector.clone(),
+    context.project_map.clone(),
   )
   .await
 }
@@ -1794,45 +1860,25 @@ where
     };
     let response = match serde_json::from_slice::<Value>(&request) {
       Ok(request) => {
-        #[cfg(test)]
-        if let Some(public_binding) = &context.public_binding {
-          match public_binding
-            .dispatch(
-              request.clone(),
-              context.selector.clone(),
-              context.skills_selector.clone(),
-              context.project_map.clone(),
-            )
-            .await
-          {
-            Ok(response) => response,
-            Err(error) => Some(json!({
-              "jsonrpc":"2.0",
-              "id":request.get("id").cloned().unwrap_or(Value::Null),
-              "error":{"code":-32001,"message":error}
-            })),
-          }
+        // §4.2: with a token store configured the socket is not
+        // owner-equivalent — authenticate first, dispatch only when the
+        // principal clears the same gate the HTTP API applies.
+        let refused = context
+          .tokens
+          .as_ref()
+          .and_then(|tokens| authorize_owner_request(&request, tokens).err());
+        if let Some(message) = refused {
+          // A notification carries no id: it is dropped, never dispatched.
+          request.get("id").map(|id| {
+            json!({
+              "jsonrpc": "2.0",
+              "id": id.clone(),
+              "error": {"code": -32001, "message": message}
+            })
+          })
         } else {
-          dispatch_with_snapshot_context(
-            request,
-            context.access.clone(),
-            context.snapshot.clone(),
-            context.selector.clone(),
-            context.skills_selector.clone(),
-            context.project_map.clone(),
-          )
-          .await
+          dispatch_context_request(request, &context).await
         }
-        #[cfg(not(test))]
-        dispatch_with_snapshot_context(
-          request,
-          context.access.clone(),
-          context.snapshot.clone(),
-          context.selector.clone(),
-          context.skills_selector.clone(),
-          context.project_map.clone(),
-        )
-        .await
       }
       Err(_) => Some(json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Invalid JSON"}})),
     };
@@ -3759,6 +3805,71 @@ mod tests {
   }
 
   #[test]
+  fn owner_socket_requests_are_token_gated_like_the_http_api() {
+    let base = temp_dir().join(format!("owner credential gate {}", id()));
+    create_dir_all(&base).expect("create gate fixture");
+    let tokens = api::tokens::TokenStore::at(base.join("tokens.json"));
+    let request = json!({"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}});
+
+    assert_eq!(
+      authorize_owner_request(&request, &tokens),
+      Err("MCP credential required"),
+      "an absent credential is refused"
+    );
+    let malformed = json!({
+      "jsonrpc":"2.0","id":1,"method":"tools/list","authorization":"Basic abc"
+    });
+    assert_eq!(
+      authorize_owner_request(&malformed, &tokens),
+      Err("MCP credential required"),
+      "only Bearer credentials are accepted"
+    );
+    let unknown = json!({
+      "jsonrpc":"2.0","id":1,"method":"tools/list","authorization":"Bearer v1.dead.beef"
+    });
+    assert_eq!(
+      authorize_owner_request(&unknown, &tokens),
+      Err("invalid or expired MCP credential"),
+      "an unverifiable credential is refused"
+    );
+
+    // The §4.2 default tool grant clears the gate — installed clients work.
+    let tool = tokens
+      .mint(
+        "gate-tool",
+        "read:public,read:internal,write:internal"
+          .parse::<api::Scopes>()
+          .expect("parse tool scopes"),
+      )
+      .expect("mint tool token");
+    let credentialed = json!({
+      "jsonrpc":"2.0","id":1,"method":"tools/list",
+      "authorization": format!("Bearer {}", tool.opaque)
+    });
+    assert_eq!(
+      authorize_owner_request(&credentialed, &tokens),
+      Ok(()),
+      "the installed tool credential is authorized"
+    );
+
+    // A public-only token authenticates but is gated: the owner session
+    // serves internal entries, so `authz::gate` refuses before dispatch.
+    let public = tokens
+      .mint("gate-public", api::Scopes::anonymous())
+      .expect("mint public token");
+    let restricted = json!({
+      "jsonrpc":"2.0","id":1,"method":"tools/list",
+      "authorization": format!("Bearer {}", public.opaque)
+    });
+    assert_eq!(
+      authorize_owner_request(&restricted, &tokens),
+      Err("credential does not grant access to this vault"),
+      "the same gate the HTTP API applies also applies here"
+    );
+    remove_dir_all(base).expect("remove gate fixture");
+  }
+
+  #[test]
   fn public_broker_path_separation_resolves_symlink_aliases_and_ancestors() {
     let base = temp_dir().join(format!("public broker path separation {}", id()));
     let input = base.join("runtime-input");
@@ -3912,6 +4023,7 @@ mod tests {
         selector,
         skills_selector,
         project_map,
+        tokens: None,
         public_binding: Some(Arc::new(self.clone())),
       }
     }
@@ -6937,6 +7049,7 @@ for line in sys.stdin:
           selector.clone(),
           skills_selector.clone(),
           project_map.clone(),
+          None,
         )
         .await
         .expect("broker handles request");
@@ -8272,7 +8385,8 @@ for line in sys.stdin:
     let (state_dir, _pointer) = bundle_skill_snapshot();
     let _state_cleanup = BrokerStateCleanup(state_dir.clone());
     let session = Arc::new(Mutex::new(SessionSlot::empty()));
-    let (broker, launcher) = Broker::start(&state_dir, &repository_root(), session).expect("synthetic broker starts");
+    let (broker, launcher) =
+      Broker::start(&state_dir, &repository_root(), session, None).expect("synthetic broker starts");
     let mut client = BrokerWireClient::start(&launcher);
 
     let initialized = client
@@ -8583,7 +8697,8 @@ for line in sys.stdin:
     set_permissions(&output_parent, Permissions::from_mode(0o700)).expect("secure synthetic client skills directory");
     let destination = output_parent.join("sample-bundle");
     let session = Arc::new(Mutex::new(SessionSlot::empty()));
-    let (broker, launcher) = Broker::start(&state_dir, &repository_root(), session).expect("synthetic broker starts");
+    let (broker, launcher) =
+      Broker::start(&state_dir, &repository_root(), session, None).expect("synthetic broker starts");
 
     let manifest_resources = bundle_manifest_resources(&launcher).await;
 
@@ -8673,7 +8788,7 @@ for line in sys.stdin:
     fs::write(bundle.join("references/guide.md"), b"Private synthetic sidecar.\n").expect("write private sidecar");
 
     let session = Arc::new(Mutex::new(SessionSlot::empty()));
-    let (broker, launcher) = Broker::start(&state_dir, &repository_root(), session).expect("owner broker starts");
+    let (broker, launcher) = Broker::start(&state_dir, &repository_root(), session, None).expect("owner broker starts");
     let parent = state_dir.join("owner-materialized");
     fs::create_dir_all(&parent).expect("create owner destination parent");
     set_permissions(&parent, Permissions::from_mode(0o700)).expect("secure owner destination parent");
@@ -9190,6 +9305,7 @@ for line in sys.stdin:
         selector,
         skills_selector,
         project_map,
+        tokens: None,
         public_binding: None,
       },
       None,
@@ -9337,6 +9453,7 @@ for line in sys.stdin:
         selector,
         skills_selector,
         project_map,
+        tokens: None,
         public_binding: None,
       },
       Some(5),
@@ -9489,7 +9606,7 @@ for line in sys.stdin:
     fs::create_dir(&root).expect("create isolated fake checkout");
     let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let (broker, _client) =
-      Broker::start(&state_dir, &root, session).expect("broker should start without selector resources");
+      Broker::start(&state_dir, &root, session, None).expect("broker should start without selector resources");
     assert!(fs::metadata(&broker.socket).is_ok());
     drop(broker);
     fs::remove_dir_all(state_dir).expect("remove isolated fake state");
@@ -9500,7 +9617,7 @@ for line in sys.stdin:
     let state_dir = temp_state_dir();
     let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let root = repository_root();
-    let (broker, client) = Broker::start(&state_dir, &root, Arc::clone(&session)).expect("initial broker starts");
+    let (broker, client) = Broker::start(&state_dir, &root, Arc::clone(&session), None).expect("initial broker starts");
     assert!(broker.socket.to_string_lossy().starts_with(&format!("/tmp/{}-mcp-", configuration::APP_SLUG)));
     assert_eq!(
       fs::metadata(&broker.socket)
@@ -9549,7 +9666,7 @@ for line in sys.stdin:
     drop(broker);
     tokio::task::yield_now().await;
     let (restarted, restarted_client) =
-      Broker::start(&state_dir, &root, session).expect("broker restarts in same state directory");
+      Broker::start(&state_dir, &root, session, None).expect("broker restarts in same state directory");
     assert_eq!(
       client, restarted_client,
       "client launcher path stays stable across app restarts"

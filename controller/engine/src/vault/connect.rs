@@ -1302,7 +1302,7 @@ for line in sys.stdin:
     .expect("point the broker at the Basic Memory fixture");
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let session = Arc::new(Mutex::new(super::super::mcp::SessionSlot::empty()));
-    let (broker, client) = super::super::broker::Broker::start(&state_dir, &root, session).expect("start app broker");
+    let (broker, client) = super::super::broker::Broker::start(&state_dir, &root, session, None).expect("start app broker");
 
     let (hermes, app) = tokio::task::spawn_blocking(move || {
       (
