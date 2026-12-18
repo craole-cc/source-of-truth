@@ -1,4 +1,5 @@
 include!("app.rs");
+include!("connect.rs");
 include!("home.rs");
 include!("notes.rs");
 include!("theme.rs");

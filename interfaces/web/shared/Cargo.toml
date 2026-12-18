@@ -8,6 +8,7 @@
   api.workspace = true
   miette.workspace = true
   macros.workspace = true
+  serde_json.workspace = true
   thiserror.workspace = true
   configuration.workspace = true
 
