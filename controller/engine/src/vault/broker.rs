@@ -1614,8 +1614,9 @@ fn write_client(client: &Path, socket: &Path) -> StdResult<(), String> {
     .map_err(|error| format!("could not encode MCP broker path: {error}"))?;
   // JSON encodes the path as bytes; fsdecode preserves arbitrary Unix path bytes through surrogateescape.
   let timeout_key = configuration::env_key("MCP_CONNECT_TIMEOUT");
+  let token_key = configuration::env_key("TOKEN");
   let source = format!(
-    "#!/usr/bin/env python3\nimport json, os, socket, sys, time\nMAX_REQUEST_BYTES = {MAX_REQUEST_BYTES}\npath = os.fsdecode(bytes({socket}))\nwhile True:\n    line = sys.stdin.buffer.readline(MAX_REQUEST_BYTES + 1)\n    if not line:\n        break\n    if len(line) > MAX_REQUEST_BYTES:\n        sys.stderr.write('MCP request exceeded the maximum size\\n')\n        sys.exit(1)\n    try:\n        request = json.loads(line)\n    except Exception:\n        continue\n    if not isinstance(request, dict) or 'id' not in request:\n        continue\n    deadline = time.monotonic() + float(os.environ.get(\"{timeout_key}\", \"600\"))\n    while True:\n        try:\n            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as channel:\n                channel.connect(path)\n                channel.sendall(line)\n                channel.shutdown(socket.SHUT_WR)\n                response = bytearray()\n                while not response.endswith(b'\\n'):\n                    part = channel.recv(65536)\n                    if not part:\n                        break\n                    response.extend(part)\n                if not response:\n                    raise ConnectionError(\"MCP broker closed before replying\")\n                sys.stdout.buffer.write(response)\n                sys.stdout.buffer.flush()\n                break\n        except OSError as error:\n            if time.monotonic() >= deadline:\n                sys.stderr.write(f'MCP broker unavailable: {{error}}\\n')\n                sys.exit(1)\n            time.sleep(0.2)\n"
+    "#!/usr/bin/env python3\nimport json, os, socket, sys, time\nMAX_REQUEST_BYTES = {MAX_REQUEST_BYTES}\npath = os.fsdecode(bytes({socket}))\nwhile True:\n    line = sys.stdin.buffer.readline(MAX_REQUEST_BYTES + 1)\n    if not line:\n        break\n    if len(line) > MAX_REQUEST_BYTES:\n        sys.stderr.write('MCP request exceeded the maximum size\\n')\n        sys.exit(1)\n    try:\n        request = json.loads(line)\n    except Exception:\n        continue\n    if not isinstance(request, dict) or 'id' not in request:\n        continue\n    token = os.environ.get(\"{token_key}\")\n    if token:\n        request[\"authorization\"] = \"Bearer \" + token\n        line = json.dumps(request).encode(\"utf-8\") + b\"\\n\"\n        if len(line) > MAX_REQUEST_BYTES:\n            sys.stderr.write('MCP request exceeded the maximum size\\n')\n            sys.exit(1)\n    deadline = time.monotonic() + float(os.environ.get(\"{timeout_key}\", \"600\"))\n    while True:\n        try:\n            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as channel:\n                channel.connect(path)\n                channel.sendall(line)\n                channel.shutdown(socket.SHUT_WR)\n                response = bytearray()\n                while not response.endswith(b'\\n'):\n                    part = channel.recv(65536)\n                    if not part:\n                        break\n                    response.extend(part)\n                if not response:\n                    raise ConnectionError(\"MCP broker closed before replying\")\n                sys.stdout.buffer.write(response)\n                sys.stdout.buffer.flush()\n                break\n        except OSError as error:\n            if time.monotonic() >= deadline:\n                sys.stderr.write(f'MCP broker unavailable: {{error}}\\n')\n                sys.exit(1)\n            time.sleep(0.2)\n"
   );
   file
     .write_all(source.as_bytes())
@@ -3671,6 +3672,89 @@ mod tests {
       !stderr.contains("UnicodeDecodeError"),
       "non-UTF-8 socket paths use filesystem decoding"
     );
+    remove_dir_all(base).expect("remove broker client fixture");
+  }
+
+  #[tokio::test]
+  async fn generated_stdio_client_presents_the_env_token_on_every_request() {
+    let base = temp_dir().join(format!("broker client token {}", id()));
+    create_dir_all(&base).expect("create broker client fixture");
+    let client = base.join("mcp-client");
+    let socket = base.join("broker.sock");
+    write_client(&client, &socket).expect("write generated stdio client");
+    let listener = UnixListener::bind(&socket).expect("bind fixture socket");
+
+    // With the installer-injected variable, the request carries the credential.
+    let mut child = Command::new(&client)
+      .env(configuration::env_key("TOKEN"), "v1.fixture.opaque")
+      .env(configuration::env_key("MCP_CONNECT_TIMEOUT"), "10")
+      .stdin(Stdio::piped())
+      .stdout(Stdio::piped())
+      .stderr(Stdio::piped())
+      .spawn()
+      .expect("start generated stdio client");
+    child
+      .stdin
+      .take()
+      .expect("client stdin")
+      .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}\n")
+      .expect("write request");
+    let (stream, _) = listener.accept().await.expect("accept client connection");
+    let (reader, mut writer) = split(stream);
+    let mut line = String::new();
+    tokio::io::BufReader::new(reader)
+      .read_line(&mut line)
+      .await
+      .expect("read forwarded request");
+    assert!(
+      line.contains("Bearer v1.fixture.opaque"),
+      "forwarded request carries the injected credential: {line}"
+    );
+    assert!(
+      line.contains("tools/list"),
+      "forwarded request keeps the method: {line}"
+    );
+    writer
+      .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n")
+      .await
+      .expect("write reply");
+    writer.flush().await.expect("flush reply");
+    let output = child.wait_with_output().expect("wait for client");
+    assert!(output.status.success(), "credentialed client exits cleanly");
+
+    // Without it, nothing is invented — the request goes out unchanged.
+    let mut plain = Command::new(&client)
+      .env_remove(configuration::env_key("TOKEN"))
+      .env(configuration::env_key("MCP_CONNECT_TIMEOUT"), "10")
+      .stdin(Stdio::piped())
+      .stdout(Stdio::piped())
+      .stderr(Stdio::piped())
+      .spawn()
+      .expect("start generated stdio client without a token");
+    plain
+      .stdin
+      .take()
+      .expect("client stdin")
+      .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n")
+      .expect("write request");
+    let (stream, _) = listener.accept().await.expect("accept uncredentialed connection");
+    let (reader, mut writer) = split(stream);
+    let mut line = String::new();
+    tokio::io::BufReader::new(reader)
+      .read_line(&mut line)
+      .await
+      .expect("read forwarded request");
+    assert!(
+      !line.contains("authorization"),
+      "no credential is invented without the variable: {line}"
+    );
+    writer
+      .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{}}\n")
+      .await
+      .expect("write reply");
+    writer.flush().await.expect("flush reply");
+    let output = plain.wait_with_output().expect("wait for client");
+    assert!(output.status.success(), "uncredentialed client exits cleanly");
     remove_dir_all(base).expect("remove broker client fixture");
   }
 
