@@ -1,3 +1,16 @@
+---
+id: project-p0-progress
+type: project
+title: P0 Brand-Neutral Migration — Progress & Handoff
+created: 2026-12-15
+modified: 2026-12-15
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [documentation]
+---
+
 # P0 Brand-Neutral Migration — Progress & Handoff
 
 Status as of 2026-12-15. Branch **`p0-brand-neutral`** in the workspace repo

@@ -1,3 +1,16 @@
+---
+id: project-p1-progress
+type: project
+title: P1 Progress — Visibility
+created: 2026-12-15
+modified: 2026-12-15
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [documentation]
+---
+
 # P1 Progress — Visibility
 
 Status legend: DONE (merged) / OPEN (PR pending) / WIP (local only)
@@ -234,9 +247,13 @@ verified manually in both dispatch branches (cargo + fixture binary).
   (format sweep: 114 rustfmt diffs across 44 tracked files) and to
   comment on #19. Repo has **no milestones** — issues labeled only.
   ROADMAP.md gains an implementation-status note; handoff + design
-  notes now live in-repo under `.docs/` (`.docs/agent/HANDOFF.md`,
-  `.docs/design/{p1-progress,p0-progress,architecture}.md`) so any
-  agent on any system can pick the work up from a clone.
+  notes now live **in the vault** per the M3 layout —
+  `notes/internal/docs/{shared-topnav-handoff,p1-progress,p0-progress,architecture}.md`
+  (typed entries with schema frontmatter: handoff→procedure, these
+  logs→project, design→decision) so any agent on any system picks the
+  work up from a clone through vault search, the web UI, or the
+  broker. The P0 patch archive stays at `.docs/design/patches/` —
+  patches are not Markdown entries.
 - **M3 done** (`p1/m3-docs` merged as #11): migration decisions —
   layout `notes/internal/docs/` flat; types mapped onto existing
   vocabulary (design→decision, handoffs/how-tos→procedure,

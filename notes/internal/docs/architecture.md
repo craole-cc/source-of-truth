@@ -1,3 +1,16 @@
+---
+id: decision-architecture
+type: decision
+title: "Architecture Design: Brand-Neutral Configuration, Visibility, and the API Plane"
+created: 2026-12-15
+modified: 2026-12-15
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [documentation]
+---
+
 # Architecture Design: Brand-Neutral Configuration, Visibility, and the API Plane
 
 **Status:** draft for review — 2026-12-15

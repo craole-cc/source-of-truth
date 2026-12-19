@@ -1,15 +1,31 @@
-# Handoff — 2026-12-15 wrap-up (issue #19 / PR #20)
+---
+id: procedure-shared-topnav-handoff
+type: procedure
+title: Shared Topnav Handoff
+created: 2026-12-15
+modified: 2026-12-15
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [documentation]
+---
 
-Session state for the next chat. Everything needed to continue is contained in this repo: companion notes
-(phase history, PR log, architecture plan) at `.docs/design/{p1-progress,p0-progress,architecture}.md`,
-this file at `.docs/agent/HANDOFF.md`. Paths are repo-relative; `PRJ_ROOT` is the checkout root the
-tooling honors (export it if your shell does not).
+# Shared Topnav Handoff
+
+Session state for the next chat — 2026-12-15 wrap-up (issue #19 / PR #20). Everything needed to continue
+lives in this vault area: companion notes (phase history, PR log, architecture plan) sit alongside this file
+in `notes/internal/docs/` (`p0-progress.md`, `p1-progress.md`, `architecture.md`); the P0 patch archive stays
+at `.docs/design/patches/` — patches are not entries, and Markdown with YAML frontmatter is the store.
+Paths are repo-relative; `PRJ_ROOT` is the checkout root the tooling honors (export it if your shell does
+not).
 
 ## Current state
 
 - Repo `craole-cc/source-of-truth`; **branch `ui/shared-topnav`** (never commit on `main`), commits over
-  `main` (`f4b5d4e`): `f1a7930` → `1dd9f49` → `de1bf13` → `71b3e94` → `7a99d72` → `16b7366` → `1e88633`.
-  All pushed; **PR #20 open** (mergeable), titled for issue #19. The owner squash-merges personally — never
+  `main` (`f4b5d4e`): `f1a7930` → `1dd9f49` → `de1bf13` → `71b3e94` → `7a99d72` → `16b7366` → `1e88633` →
+  `5a86db6` → (this vault-containment commit; run `git log origin/main..HEAD` for the live chain). All
+  pushed; **PR #20 open** (mergeable), titled for issue #19. The owner squash-merges personally — never
   merge or rebase through the API.
 - Issue **#19** open with a full status comment (commits, acceptance map, gates); issues **#21** (presentation
   chrome decision), **#22** (`check-rust-api` red), **#23** (format sweep) filed this session. **No milestones
@@ -17,8 +33,11 @@ tooling honors (export it if your shell does not).
 - New this session: `cargo run -p xtask --bin github -- …` (issue-list / issue-create / issue-comment /
   pr-create) replaces the banned Python/POSIX GitHub scripting; token comes from `GITHUB_TOKEN` or the PAT in
   `~/.git-credentials` and is never printed; `--dry-run` prints the request instead of sending it.
-- Containment (owner direction): handoff at `.docs/agent/HANDOFF.md`, design notes at `.docs/design/` — no
-  harness-absolute paths for anything an agent needs to read; `PRJ_ROOT` is the portable repo-root indirection.
+- Containment (owner direction, correcting an earlier `.docs/` detour): handoff and design notes are vault
+  entries under `notes/internal/docs/` — the M3 layout (handoffs→procedure, work logs→project,
+  design→decision) — typed with schema frontmatter so the validator enforces them and vault search, the web
+  UI, and the MCP broker all surface them. No harness-absolute paths anywhere an agent needs to read;
+  `PRJ_ROOT` is the portable repo-root indirection.
 
 ## What PR #20 delivers (issue #19 acceptance)
 
@@ -51,7 +70,7 @@ values these runs used on this machine, kept as evidence; any writable paths ser
 | `cargo check --workspace` | clean |
 | `cargo test --workspace --no-fail-fast` | green except the two documented host-env failures |
 | `cargo run -q -p xtask --bin check-brand` | **0 errors** — 245 files, 131 warnings (baseline; `github.rs` briefly caused 8, fixed in `1e88633`) |
-| `cargo run -q -p xtask --bin validate-vault` | 60 entries valid |
+| `cargo run -q -p xtask --bin validate-vault` | 64 entries valid (60 before the four docs moved into the vault) |
 | `rustfmt --check --edition 2024 <file>` | 0 new diffs on touched files (baselines below) |
 | `cargo run -q -p xtask --bin github -- issue-list` | `#19 #21 #22 #23` open; PRs excluded from the listing |
 | `cargo run --quiet -p xtask --bin check-rust-api --locked` | **exit 1** — api/cli/configuration/content/engine export violations (web-topcoat passes) → #22 |
@@ -68,8 +87,8 @@ values these runs used on this machine, kept as evidence; any writable paths ser
 
 1. **Owner squash-merges PR #20**, then run the visual pass over `/`, `/vault`, `/vault/connect`, `/docs`,
    `/presentation`, sync `main` (`git pull --ff-only`), and close #19 with the merge note.
-2. Start **P4** (`.docs/design/architecture.md` §6 Phase 1: public-router auth, sessions, invites, rate
-   limit, notes proxy, TLS proxy) the same way #19 ran: issue → branch → gates → PR → owner squash.
+2. Start **P4** (`notes/internal/docs/architecture.md` §6 Phase 1: public-router auth, sessions, invites,
+   rate limit, notes proxy, TLS proxy) the same way #19 ran: issue → branch → gates → PR → owner squash.
 3. Triage the new issues: **#22** first (it keeps `.check` red via `build/check.sh:12`), then #23 as a
    format-only PR (take `cargo fmt --check` to zero and add it to gates), then #21 (one decision: splice
    `/presentation` like `/docs`, adopt shared chrome in the export, or bless standalone).
@@ -80,13 +99,18 @@ values these runs used on this machine, kept as evidence; any writable paths ser
   `cargo xtask` subcommand. For GitHub: `cargo run -p xtask --bin github -- {issue-list [--state …] |
   issue-create --title T --body-file F [--label L]… | issue-comment N --body-file F | pr-create --title T
   --body-file F [--base main] [--head B]} [--dry-run]`.
+- New or edited files under `notes/` are vault entries: full schema frontmatter is required
+  (`notes/internal/docs/schema.md` — id `type-slug` unique vault-wide, `tags` required even if empty-ish,
+  dates `YYYY-MM-DD`); `validate-vault` enforces it. Mirror the existing `manual`/`manual` authorship for
+  process docs.
 - All paths in this file are repo-relative; `PRJ_ROOT` is the checkout-root env var the tooling honors
   (`validate-vault` falls back to the workspace root when unset).
 - Gate crate is **`web-topcoat`**, never `topcoat` (that is the CSS framework). Env prefix for tests:
   `APP_CONFIG_HOME=/home/user/.config-fresh TMPDIR=/var/tmp` (host values — see the evidence note above).
 - **`check-brand` and `validate-vault` are part of the standard per-commit gate set** — run both every time.
   `check-brand` scans `xtask` sources too: brand tokens (`source-of-truth`, `SOT`, …) are errors in scanned
-  surfaces, so fixtures and user-agent strings must be brand-free (lesson from `1e88633`).
+  surfaces, so fixtures and user-agent strings must be brand-free (lesson from `1e88633`). The vault
+  (`notes/`) is a deferred surface — prose there may keep historical brand names.
 - Any function containing a `view!` expansion needs `cx` in scope (codegen emits `let cx: &Cx = &cx;` —
   topcoat-view-grammar `view/hir/scope.rs:51`).
 - Process: always `-F` for commit messages (shell eats backticks); no `#[allow]` to silence clippy; no
@@ -100,5 +124,5 @@ values these runs used on this machine, kept as evidence; any writable paths ser
   `tokenizer_uses_pinned_nix_cache`.
 - `/docs` splice markers: `</head>`, `<body>`, first `</header>`, last `<footer>`, `</body>` — marker drift
   returns 500 + eprintln from `splice_docs_chrome`.
-- Older phase handoffs exist in the vault at `notes/internal/docs/phase5-handoff*.md`; this wrap-up uses
-  `.docs/agent/HANDOFF.md`.
+- Older phase handoffs live in the same directory (`phase5-handoff*.md`,
+  `rust-cross-platform-migration-handoff.md`); this wrap-up is `notes/internal/docs/shared-topnav-handoff.md`.
