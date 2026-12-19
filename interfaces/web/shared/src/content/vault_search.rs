@@ -10,6 +10,7 @@ pub mod vault_search {
   pub const CONNECT_ACTION_ROUTE: &str = "/vault/connect/action";
   pub const CONNECT_CLIENT_ACTION_ROUTE: &str = "/vault/connect/client";
   pub const SETUP_ROUTE: &str = "/vault/setup";
+  pub const ADOPT_ROUTE: &str = "/vault/adopt";
   pub const LABEL: &str = "Search the vault";
   pub const DESCRIPTION: &str = "Search your local knowledge base and open an entry.";
   pub const SEARCH_PLACEHOLDER: &str = "Search notes, decisions, projects…";
@@ -37,4 +38,5 @@ pub mod vault_search {
   pub const SOURCE_LABEL: &str = "SOURCE";
   pub const RESULT_COUNT: &str = "Search results";
   pub const CONNECT_LABEL: &str = "Connect an app";
+  pub const ADOPT_LABEL: &str = "Adopt a repository";
 }

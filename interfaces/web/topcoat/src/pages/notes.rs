@@ -1,4 +1,10 @@
-use crate::__internal::prelude::*;
+use crate::{
+  __internal::prelude::*,
+  pages::layout::{
+    site_footer,
+    site_header,
+  },
+};
 export_module!(pages::notes);
 
 pub(crate) fn routes() -> Router {
@@ -16,6 +22,7 @@ pub async fn notes_stylesheet() -> impl IntoResponse {
 }
 
 pub async fn view(Extension(notes_url): Extension<Option<String>>) -> Response {
+  let notes_available = notes_url.is_some();
   let Some(url) = notes_url else {
     return StatusCode::NOT_FOUND.into_response();
   };
@@ -28,26 +35,11 @@ pub async fn view(Extension(notes_url): Extension<Option<String>>) -> Response {
     ROUTE_NOTES_STYLESHEET,
     "notes-page",
     view! {
+        (site_header(cx, notes_available, true))
         <div class="notes-layout">
-            <header class="site-header notes-header">
-                <a class="brand" href="/" aria-label=(home_content::LABEL)>
-                    <picture>
-                        <source
-                            media="(prefers-color-scheme: dark)"
-                            srcset="/images/mark-on-dark.svg"
-                        >
-                        <img
-                            class="brand-mark"
-                            src="/images/mark-on-light.svg"
-                            alt=""
-                        >
-                    </picture>
-                    <span>(app_content::BRAND)</span>
-                </a>
-                <a class="header-link" href="/">(home_content::LABEL)</a>
-            </header>
             <iframe class="notes-frame" src=(url) title=(TITLE)></iframe>
         </div>
+        (site_footer(cx, notes_available, true))
     },
   );
   match document.single().await {

@@ -1,5 +1,11 @@
 use {
-  crate::__internal::prelude::*,
+  crate::{
+    __internal::prelude::*,
+    pages::layout::{
+      site_footer,
+      site_header,
+    },
+  },
   web_shared::content::{
     ClientSnippets,
     ConnectClient,
@@ -33,7 +39,6 @@ pub(crate) fn routes() -> Router {
 }
 
 pub const ROUTE_STYLESHEET: &str = "/styles/vault.css";
-const ADOPT_ROUTE: &str = "/vault/adopt";
 const STATUS_ROUTE: &str = "/vault/status";
 const STATUS_SCRIPT_ROUTE: &str = "/vault/status.js";
 
@@ -68,11 +73,12 @@ async fn view(
   Extension(principal): Extension<Principal>,
   axum::extract::Query(params): axum::extract::Query<HashMap<String, String>>,
 ) -> Response {
+  let notes_available = notes_url.is_some();
   match vault.setup_status().await {
-    VaultSetupStatus::NotConfigured => return render_setup(None).await,
+    VaultSetupStatus::NotConfigured => return render_setup(None, notes_available).await,
     VaultSetupStatus::Failed { detail } => {
       let status = store.status().await;
-      return render_search(None, status, String::new(), Some(Err(detail)), FAILED_TITLE).await;
+      return render_search(notes_url, status, String::new(), Some(Err(detail)), FAILED_TITLE).await;
     }
     VaultSetupStatus::Configured { .. } => {}
   }
@@ -99,24 +105,28 @@ async fn view(
 }
 
 async fn setup_view(
+  Extension(notes_url): Extension<Option<String>>,
   Extension(vault): Extension<Arc<dyn VaultSearch>>,
   Extension(store): Extension<Guarded<dyn Store>>,
 ) -> Response {
+  let notes_available = notes_url.is_some();
   match vault.setup_status().await {
-    VaultSetupStatus::NotConfigured => render_setup(None).await,
+    VaultSetupStatus::NotConfigured => render_setup(None, notes_available).await,
     VaultSetupStatus::Configured { .. } => (StatusCode::SEE_OTHER, [(header::LOCATION, ROUTE)]).into_response(),
     VaultSetupStatus::Failed { detail } => {
       let status = store.status().await;
-      render_search(None, status, String::new(), Some(Err(detail)), FAILED_TITLE).await
+      render_search(notes_url, status, String::new(), Some(Err(detail)), FAILED_TITLE).await
     }
   }
 }
 
 async fn setup_action(
+  Extension(notes_url): Extension<Option<String>>,
   Extension(vault): Extension<Arc<dyn VaultSearch>>,
   Extension(store): Extension<Guarded<dyn Store>>,
   axum::extract::Form(form): axum::extract::Form<HashMap<String, String>>,
 ) -> Response {
+  let notes_available = notes_url.is_some();
   match vault.setup_status().await {
     VaultSetupStatus::NotConfigured => {}
     VaultSetupStatus::Configured { .. } => {
@@ -124,27 +134,28 @@ async fn setup_action(
     }
     VaultSetupStatus::Failed { detail } => {
       let status = store.status().await;
-      return render_search(None, status, String::new(), Some(Err(detail)), FAILED_TITLE).await;
+      return render_search(notes_url, status, String::new(), Some(Err(detail)), FAILED_TITLE).await;
     }
   }
 
   let Some(name) = form.get("name").filter(|value| !value.trim().is_empty()) else {
-    return render_setup(Some("Enter a name for this vault.".into())).await;
+    return render_setup(Some("Enter a name for this vault.".into()), notes_available).await;
   };
   let Some(path) = form.get("path").filter(|value| !value.trim().is_empty()) else {
-    return render_setup(Some("Enter a local folder for this vault.".into())).await;
+    return render_setup(Some("Enter a local folder for this vault.".into()), notes_available).await;
   };
   if form.get("action").map(String::as_str) == Some("preview") {
     if form.get("source").map(String::as_str) != Some("existing") {
-      return render_setup(Some(
-        "Preview is available only for an existing local Git repository.".into(),
-      ))
+      return render_setup(
+        Some("Preview is available only for an existing local Git repository.".into()),
+        notes_available,
+      )
       .await;
     }
     let requested = PathBuf::from(path.trim());
     return match vault.adoption_preview(requested).await {
-      Ok(preview) => render_adoption_preview(name.trim().to_owned(), preview, SETUP_ROUTE).await,
-      Err(error) => render_setup(Some(error)).await,
+      Ok(preview) => render_adoption_preview(name.trim().to_owned(), preview, SETUP_ROUTE, notes_available).await,
+      Err(error) => render_setup(Some(error), notes_available).await,
     };
   }
   let source = match form.get("source").map(String::as_str) {
@@ -153,7 +164,7 @@ async fn setup_action(
       if form.get("adopt-confirm").map(String::as_str) != Some("yes") {
         return render_setup(Some(
           format!("Preview this repository first, then confirm that existing files will move into a {} folder before this folder becomes your vault.", configuration::BACKUP_DIR_NAME),
-        ))
+        ), notes_available)
         .await;
       }
       VaultSetupSource::ExistingRepository { confirmed: true }
@@ -162,14 +173,14 @@ async fn setup_action(
       Some(url) => VaultSetupSource::Clone {
         url: url.trim().to_owned(),
       },
-      None => return render_setup(Some("Enter the repository URL to clone.".into())).await,
+      None => return render_setup(Some("Enter the repository URL to clone.".into()), notes_available).await,
     },
     Some("github") => {
       let Some(owner) = form.get("owner").filter(|value| !value.trim().is_empty()) else {
-        return render_setup(Some("Enter the GitHub owner or organization.".into())).await;
+        return render_setup(Some("Enter the GitHub owner or organization.".into()), notes_available).await;
       };
       let Some(repository) = form.get("repository").filter(|value| !value.trim().is_empty()) else {
-        return render_setup(Some("Enter a repository name.".into())).await;
+        return render_setup(Some("Enter a repository name.".into()), notes_available).await;
       };
       VaultSetupSource::GitHub {
         owner: owner.trim().to_owned(),
@@ -178,17 +189,17 @@ async fn setup_action(
     }
     Some("gitlab") => {
       let Some(namespace) = form.get("namespace").filter(|value| !value.trim().is_empty()) else {
-        return render_setup(Some("Enter the GitLab namespace.".into())).await;
+        return render_setup(Some("Enter the GitLab namespace.".into()), notes_available).await;
       };
       let Some(repository) = form.get("repository").filter(|value| !value.trim().is_empty()) else {
-        return render_setup(Some("Enter a repository name.".into())).await;
+        return render_setup(Some("Enter a repository name.".into()), notes_available).await;
       };
       VaultSetupSource::GitLab {
         namespace: namespace.trim().to_owned(),
         repository: repository.trim().to_owned(),
       }
     }
-    _ => return render_setup(Some("Choose a vault source.".into())).await,
+    _ => return render_setup(Some("Choose a vault source.".into()), notes_available).await,
   };
 
   let request = VaultSetupRequest {
@@ -200,15 +211,15 @@ async fn setup_action(
     None | Some("auto") => None,
     Some("yes") => Some(true),
     Some("no") => Some(false),
-    _ => return render_setup(Some("Choose whether to add starter entries.".into())).await,
+    _ => return render_setup(Some("Choose whether to add starter entries.".into()), notes_available).await,
   };
   match vault.setup_with_seed(request, seed).await {
-    Ok(outcome) => setup_response(outcome).await,
-    Err(error) => render_setup(Some(error)).await,
+    Ok(outcome) => setup_response(outcome, notes_available).await,
+    Err(error) => render_setup(Some(error), notes_available).await,
   }
 }
 
-fn setup_layout<'a>(message: Option<&'a str>, cx: &'a Cx) -> impl View + 'a {
+fn setup_layout<'a>(message: Option<&'a str>, cx: &'a Cx, notes_available: bool) -> impl View + 'a {
   layout(
     cx,
     "Set up your vault",
@@ -216,16 +227,8 @@ fn setup_layout<'a>(message: Option<&'a str>, cx: &'a Cx) -> impl View + 'a {
     ROUTE_STYLESHEET,
     "vault-page",
     view! {
+        (site_header(cx, notes_available, true))
         <div class="vault-shell">
-            <header class="vault-header">
-                <a class="brand vault-brand" href="/" aria-label=(home_content::LABEL)>
-                    <span class="brand-mark" aria-hidden="true">"✳"</span>
-                    <span>(BRAND)</span>
-                </a>
-                <nav class="header-actions" aria-label="Local navigation">
-                    <a href="/">(HOME_LINK)</a>
-                </nav>
-            </header>
             <main class="vault-main vault-entry">
                 <h1>"Set up your vault"</h1>
                 <p class="vault-description">
@@ -307,14 +310,15 @@ fn setup_layout<'a>(message: Option<&'a str>, cx: &'a Cx) -> impl View + 'a {
                 </form>
             </main>
         </div>
+        (site_footer(cx, notes_available, true))
     },
   )
 }
 
-async fn render_setup(message: Option<String>) -> Response {
+async fn render_setup(message: Option<String>, notes_available: bool) -> Response {
   let context = Cx::default();
   let cx = &context;
-  render_document(setup_layout(message.as_deref(), cx), cx, "vault setup").await
+  render_document(setup_layout(message.as_deref(), cx, notes_available), cx, "vault setup").await
 }
 
 fn adoption_preview_layout<'a>(
@@ -322,6 +326,7 @@ fn adoption_preview_layout<'a>(
   preview: &'a VaultAdoptionPreview,
   action_route: &'a str,
   cx: &'a Cx,
+  notes_available: bool,
 ) -> impl View + 'a {
   let resolved_path = preview.path.display().to_string();
   let backup_path = preview.backup_path.as_ref().map_or_else(
@@ -344,16 +349,8 @@ fn adoption_preview_layout<'a>(
     ROUTE_STYLESHEET,
     "vault-page",
     view! {
+        (site_header(cx, notes_available, true))
         <div class="vault-shell">
-            <header class="vault-header">
-                <a class="brand vault-brand" href="/" aria-label=(home_content::LABEL)>
-                    <span class="brand-mark" aria-hidden="true">"✳"</span>
-                    <span>(BRAND)</span>
-                </a>
-                <nav class="header-actions" aria-label="Local navigation">
-                    <a href="/">(HOME_LINK)</a>
-                </nav>
-            </header>
             <main class="vault-main vault-entry">
                 <h1>"Preview adoption"</h1>
                 <p class="vault-description">
@@ -398,46 +395,55 @@ fn adoption_preview_layout<'a>(
                 <p class="vault-connect-state"><a href=(action_route)>"Back"</a></p>
             </main>
         </div>
+        (site_footer(cx, notes_available, true))
     },
   )
 }
 
-async fn render_adoption_preview(name: String, preview: VaultAdoptionPreview, action_route: &str) -> Response {
+async fn render_adoption_preview(
+  name: String,
+  preview: VaultAdoptionPreview,
+  action_route: &str,
+  notes_available: bool,
+) -> Response {
   let context = Cx::default();
   let cx = &context;
   render_document(
-    adoption_preview_layout(&name, &preview, action_route, cx),
+    adoption_preview_layout(&name, &preview, action_route, cx, notes_available),
     cx,
     "preview adoption",
   )
   .await
 }
 
-async fn adopt_view() -> Response {
-  render_adopt(None).await
+async fn adopt_view(Extension(notes_url): Extension<Option<String>>) -> Response {
+  let notes_available = notes_url.is_some();
+  render_adopt(None, notes_available).await
 }
 
 async fn adopt_action(
+  Extension(notes_url): Extension<Option<String>>,
   Extension(vault): Extension<Arc<dyn VaultSearch>>,
   axum::extract::Form(form): axum::extract::Form<HashMap<String, String>>,
 ) -> Response {
+  let notes_available = notes_url.is_some();
   let Some(name) = form.get("name").filter(|value| !value.trim().is_empty()) else {
-    return render_adopt(Some("Enter a name for this vault.".into())).await;
+    return render_adopt(Some("Enter a name for this vault.".into()), notes_available).await;
   };
   let Some(path) = form.get("path").filter(|value| !value.trim().is_empty()) else {
-    return render_adopt(Some("Enter the existing repository folder.".into())).await;
+    return render_adopt(Some("Enter the existing repository folder.".into()), notes_available).await;
   };
   if form.get("action").map(String::as_str) == Some("preview") {
     let requested = PathBuf::from(path.trim());
     return match vault.adoption_preview(requested).await {
-      Ok(preview) => render_adoption_preview(name.trim().to_owned(), preview, ADOPT_ROUTE).await,
-      Err(error) => render_adopt(Some(error)).await,
+      Ok(preview) => render_adoption_preview(name.trim().to_owned(), preview, ADOPT_ROUTE, notes_available).await,
+      Err(error) => render_adopt(Some(error), notes_available).await,
     };
   }
   if form.get("adopt-confirm").map(String::as_str) != Some("yes") {
     return render_adopt(Some(
       format!("Preview this repository first, then confirm that existing files will move into a {} folder before this folder becomes your vault.", configuration::BACKUP_DIR_NAME),
-    ))
+    ), notes_available)
     .await;
   }
   let request = VaultSetupRequest {
@@ -449,15 +455,15 @@ async fn adopt_action(
     None | Some("auto") => None,
     Some("yes") => Some(true),
     Some("no") => Some(false),
-    _ => return render_adopt(Some("Choose whether to add starter entries.".into())).await,
+    _ => return render_adopt(Some("Choose whether to add starter entries.".into()), notes_available).await,
   };
   match vault.setup_with_seed(request, seed).await {
-    Ok(outcome) => setup_response(outcome).await,
-    Err(error) => render_adopt(Some(error)).await,
+    Ok(outcome) => setup_response(outcome, notes_available).await,
+    Err(error) => render_adopt(Some(error), notes_available).await,
   }
 }
 
-fn adopt_layout<'a>(message: Option<&'a str>, cx: &'a Cx) -> impl View + 'a {
+fn adopt_layout<'a>(message: Option<&'a str>, cx: &'a Cx, notes_available: bool) -> impl View + 'a {
   layout(
     cx,
     "Adopt an existing repository",
@@ -465,16 +471,8 @@ fn adopt_layout<'a>(message: Option<&'a str>, cx: &'a Cx) -> impl View + 'a {
     ROUTE_STYLESHEET,
     "vault-page",
     view! {
+        (site_header(cx, notes_available, true))
         <div class="vault-shell">
-            <header class="vault-header">
-                <a class="brand vault-brand" href="/" aria-label=(home_content::LABEL)>
-                    <span class="brand-mark" aria-hidden="true">"✳"</span>
-                    <span>(BRAND)</span>
-                </a>
-                <nav class="header-actions" aria-label="Local navigation">
-                    <a href="/">(HOME_LINK)</a>
-                </nav>
-            </header>
             <main class="vault-main vault-entry">
                 <h1>"Adopt an existing repository"</h1>
                 <p class="vault-description">
@@ -514,17 +512,23 @@ fn adopt_layout<'a>(message: Option<&'a str>, cx: &'a Cx) -> impl View + 'a {
                 </p>
             </main>
         </div>
+        (site_footer(cx, notes_available, true))
     },
   )
 }
 
-async fn render_adopt(message: Option<String>) -> Response {
+async fn render_adopt(message: Option<String>, notes_available: bool) -> Response {
   let context = Cx::default();
   let cx = &context;
-  render_document(adopt_layout(message.as_deref(), cx), cx, "adopt a repository").await
+  render_document(
+    adopt_layout(message.as_deref(), cx, notes_available),
+    cx,
+    "adopt a repository",
+  )
+  .await
 }
 
-async fn setup_response(outcome: VaultSetupOutcome) -> Response {
+async fn setup_response(outcome: VaultSetupOutcome, notes_available: bool) -> Response {
   let Some((added, skipped)) = outcome.seed_summary else {
     return (StatusCode::SEE_OTHER, [(header::LOCATION, ROUTE)]).into_response();
   };
@@ -538,20 +542,27 @@ async fn setup_response(outcome: VaultSetupOutcome) -> Response {
     ROUTE_STYLESHEET,
     "vault-page",
     view! {
-        <main class="vault-main vault-entry">
-            <h1>"Vault ready"</h1>
-            <p>(message)</p>
-            <p>
-                "Vault validation has not run: the available validator requires Python."
-            </p>
-            <a href=(ROUTE)>"Open your vault"</a>
-        </main>
+        (site_header(cx, notes_available, true))
+        <div class="vault-shell">
+            <main class="vault-main vault-entry">
+                <h1>"Vault ready"</h1>
+                <p>(message)</p>
+                <p>
+                    "Vault validation has not run: the available validator requires Python."
+                </p>
+                <a href=(ROUTE)>"Open your vault"</a>
+            </main>
+        </div>
+        (site_footer(cx, notes_available, true))
     },
   );
   render_document(document, cx, "vault setup result").await
 }
 
-async fn seed_starter(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Response {
+async fn seed_starter(
+  Extension(notes_url): Extension<Option<String>>,
+  Extension(vault): Extension<Arc<dyn VaultSearch>>,
+) -> Response {
   let result = vault.seed_starter().await;
   let context = Cx::default();
   let cx = &context;
@@ -559,6 +570,7 @@ async fn seed_starter(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Resp
     Ok(message) => ("Starter entries installed", message),
     Err(error) => ("Could not install starter entries", error),
   };
+  let notes_available = notes_url.is_some();
   let document = layout(
     cx,
     title,
@@ -566,17 +578,24 @@ async fn seed_starter(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Resp
     ROUTE_STYLESHEET,
     "vault-page",
     view! {
-        <main class="vault-main vault-entry">
-            <h1>(title)</h1>
-            <p>(message)</p>
-            <a href=(ROUTE)>"Back to your vault"</a>
-        </main>
+        (site_header(cx, notes_available, true))
+        <div class="vault-shell">
+            <main class="vault-main vault-entry">
+                <h1>(title)</h1>
+                <p>(message)</p>
+                <a href=(ROUTE)>"Back to your vault"</a>
+            </main>
+        </div>
+        (site_footer(cx, notes_available, true))
     },
   );
   render_document(document, cx, "starter entries").await
 }
 
-async fn validate_vault(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Response {
+async fn validate_vault(
+  Extension(notes_url): Extension<Option<String>>,
+  Extension(vault): Extension<Arc<dyn VaultSearch>>,
+) -> Response {
   let result = vault.validate().await;
   let (title, message) = match result {
     Ok(message) => ("Vault validation passed", message),
@@ -584,6 +603,7 @@ async fn validate_vault(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Re
   };
   let context = Cx::default();
   let cx = &context;
+  let notes_available = notes_url.is_some();
   let document = layout(
     cx,
     title,
@@ -591,17 +611,22 @@ async fn validate_vault(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Re
     ROUTE_STYLESHEET,
     "vault-page",
     view! {
-        <main class="vault-main vault-entry">
-            <h1>(title)</h1>
-            <pre>(message)</pre>
-            <a href=(ROUTE)>"Back to your vault"</a>
-        </main>
+        (site_header(cx, notes_available, true))
+        <div class="vault-shell">
+            <main class="vault-main vault-entry">
+                <h1>(title)</h1>
+                <pre>(message)</pre>
+                <a href=(ROUTE)>"Back to your vault"</a>
+            </main>
+        </div>
+        (site_footer(cx, notes_available, true))
     },
   );
   render_document(document, cx, "vault validation").await
 }
 
 async fn refresh(
+  Extension(notes_url): Extension<Option<String>>,
   Extension(store): Extension<Guarded<dyn Store>>,
   Extension(principal): Extension<Principal>,
 ) -> Response {
@@ -609,7 +634,7 @@ async fn refresh(
     Ok(()) => (StatusCode::SEE_OTHER, [(header::LOCATION, ROUTE)]).into_response(),
     Err(error) => {
       let status = store.status().await;
-      render_search(None, status, String::new(), Some(Err(error.message)), REFRESH_ERROR_TITLE).await
+      render_search(notes_url, status, String::new(), Some(Err(error.message)), REFRESH_ERROR_TITLE).await
     }
   }
 }
@@ -633,21 +658,8 @@ async fn render_search(
     "vault-page",
     waiting.then_some(2),
     view! {
+        (site_header(cx, notes_url.is_some(), true))
         <div class="vault-shell">
-            <header class="vault-header">
-                <a class="brand vault-brand" href="/" aria-label=(home_content::LABEL)>
-                    <span class="brand-mark" aria-hidden="true">"✳"</span>
-                    <span>(BRAND)</span>
-                </a>
-                <nav class="header-actions" aria-label="Local navigation">
-                    <a href="/">(HOME_LINK)</a>
-                    <a href=(ADOPT_ROUTE)>"Adopt a repository"</a>
-                    <a href=(CONNECT_ROUTE)>(CONNECT_LABEL)</a>
-                    if notes_url.is_some() {
-                        <a href="/notes">(NOTES_LINK)</a>
-                    }
-                </nav>
-            </header>
             <main class="vault-main">
                 <h1>(TITLE)</h1>
                 <p class="vault-description">(DESCRIPTION)</p>
@@ -697,24 +709,35 @@ async fn render_search(
                 }
             </main>
         </div>
+        (site_footer(cx, notes_url.is_some(), true))
     },
   );
   render_document(document, cx, "vault search").await
 }
 
-async fn connect_view(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Response {
-  render_connect(vault, None, None).await
+async fn connect_view(
+  Extension(notes_url): Extension<Option<String>>,
+  Extension(vault): Extension<Arc<dyn VaultSearch>>,
+) -> Response {
+  let notes_available = notes_url.is_some();
+  render_connect(vault, None, None, notes_available).await
 }
 
-async fn verify_connection(Extension(vault): Extension<Arc<dyn VaultSearch>>) -> Response {
+async fn verify_connection(
+  Extension(notes_url): Extension<Option<String>>,
+  Extension(vault): Extension<Arc<dyn VaultSearch>>,
+) -> Response {
+  let notes_available = notes_url.is_some();
   let result = vault.verify_connection().await;
-  render_connect(vault, Some(result), None).await
+  render_connect(vault, Some(result), None, notes_available).await
 }
 
 async fn connect_client_action(
+  Extension(notes_url): Extension<Option<String>>,
   Extension(vault): Extension<Arc<dyn VaultSearch>>,
   axum::extract::Form(form): axum::extract::Form<HashMap<String, String>>,
 ) -> Response {
+  let notes_available = notes_url.is_some();
   let Some(client) = form.get("client").and_then(|value| ConnectClient::from_id(value)) else {
     return StatusCode::BAD_REQUEST.into_response();
   };
@@ -725,19 +748,21 @@ async fn connect_client_action(
     _ => return StatusCode::BAD_REQUEST.into_response(),
   };
   let outcome = vault.connect_client_action(client, install).await;
-  render_connect(vault, None, Some(outcome)).await
+  render_connect(vault, None, Some(outcome), notes_available).await
 }
 
 async fn connect_service_action(
+  Extension(notes_url): Extension<Option<String>>,
   Extension(vault): Extension<Arc<dyn VaultSearch>>,
   axum::extract::Form(form): axum::extract::Form<HashMap<String, String>>,
 ) -> Response {
+  let notes_available = notes_url.is_some();
   let outcome = match form.get("action").map(String::as_str) {
     Some("enable") => vault.local_service_action(true).await,
     Some("disable") => vault.local_service_action(false).await,
     _ => return StatusCode::BAD_REQUEST.into_response(),
   };
-  render_connect(vault, None, Some(outcome)).await
+  render_connect(vault, None, Some(outcome), notes_available).await
 }
 
 // Keep the complete connection page in one view template so per-client policy remains visible together.
@@ -746,6 +771,7 @@ async fn render_connect(
   vault: Arc<dyn VaultSearch>,
   verification: Option<StdResult<String, String>>,
   action_result: Option<StdResult<String, String>>,
+  notes_available: bool,
 ) -> Response {
   let command = vault.connection_command().await;
   let connection_error = vault.connection_error().await;
@@ -783,16 +809,8 @@ async fn render_connect(
     ROUTE_STYLESHEET,
     "vault-page",
     view! {
+        (site_header(cx, notes_available, true))
         <div class="vault-shell">
-            <header class="vault-header">
-                <a class="brand vault-brand" href="/" aria-label=(home_content::LABEL)>
-                    <span class="brand-mark" aria-hidden="true">"✳"</span>
-                    <span>(BRAND)</span>
-                </a>
-                <nav class="header-actions" aria-label="Local navigation">
-                    <a href=(ROUTE)>(TITLE)</a>
-                </nav>
-            </header>
             <main class="vault-main vault-entry">
                 <h1>"Connect an app"</h1>
                 <p class="vault-description">
@@ -1309,6 +1327,7 @@ async fn render_connect(
                 </section>
             </main>
         </div>
+        (site_footer(cx, notes_available, true))
     },
   );
   render_document(document, cx, "connect app").await
@@ -1444,20 +1463,8 @@ async fn render_entry(
     ROUTE_STYLESHEET,
     "vault-page",
     view! {
+        (site_header(cx, notes_url.is_some(), true))
         <div class="vault-shell">
-            <header class="vault-header">
-                <a class="brand vault-brand" href="/" aria-label=(home_content::LABEL)>
-                    <span class="brand-mark" aria-hidden="true">"✳"</span>
-                    <span>(BRAND)</span>
-                </a>
-                <nav class="header-actions" aria-label="Local navigation">
-                    <a href="/">(HOME_LINK)</a>
-                    <a href=(CONNECT_ROUTE)>(CONNECT_LABEL)</a>
-                    if notes_url.is_some() {
-                        <a href="/notes">(NOTES_LINK)</a>
-                    }
-                </nav>
-            </header>
             <main class="vault-main vault-entry">
                 <a class="vault-back" href=(back_link(&search_query))>
                     "← "
@@ -1487,6 +1494,7 @@ async fn render_entry(
                 }
             </main>
         </div>
+        (site_footer(cx, notes_url.is_some(), true))
     },
   );
   render_document(document, cx, "vault entry").await
@@ -1571,19 +1579,8 @@ fn editor_content<'a>(cx: &'a Cx, content: &EditorContent<'a>) -> impl View + 'a
     notes_available,
   } = *content;
   view! {
+    (site_header(cx, notes_available, true))
     <div class="vault-shell">
-        <header class="vault-header">
-            <a class="brand vault-brand" href="/" aria-label=(home_content::LABEL)>
-                <span class="brand-mark" aria-hidden="true">"✳"</span>
-                <span>(BRAND)</span>
-            </a>
-            <nav class="header-actions" aria-label="Local navigation">
-                <a href="/">(HOME_LINK)</a>
-                if notes_available {
-                    <a href="/notes">(NOTES_LINK)</a>
-                }
-            </nav>
-        </header>
         <main class="vault-main vault-entry">
             <a class="vault-back" href=(back_link(search_query))>
                 "← "
@@ -1637,6 +1634,7 @@ fn editor_content<'a>(cx: &'a Cx, content: &EditorContent<'a>) -> impl View + 'a
             }
         </main>
     </div>
+    (site_footer(cx, notes_available, true))
 }
 }
 
@@ -2358,6 +2356,24 @@ mod tests {
       assert_eq!(response.status(), StatusCode::OK);
       assert!(body_text(response).await.contains(marker));
     }
+
+    // /docs carries the shared topnav and footer, not the export's own header.
+    let router = local_router(
+      Arc::new(Mutex::new(None)),
+      vault.clone(),
+      Guarded::new(Arc::new(MockStore)),
+      None,
+    );
+    let response = request(router, "GET", "/docs", "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = body_text(response).await;
+    assert!(html.contains("class=\"topbar\""), "{html}");
+    assert!(html.contains("class=\"site-footer\""), "{html}");
+    assert!(html.contains("/styles/app.css"), "{html}");
+    assert!(
+      !html.contains("<header>"),
+      "the export's own header was not replaced: {html}"
+    );
     let router = local_router(
       Arc::new(Mutex::new(None)),
       vault,

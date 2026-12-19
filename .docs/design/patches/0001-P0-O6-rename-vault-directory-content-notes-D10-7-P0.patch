@@ -1,0 +1,2157 @@
+From 2d39da29e5a574ecf6f12731852c87b056b4483e Mon Sep 17 00:00:00 2001
+From: craole-cc <craole-cc@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 14:02:10 +0000
+Subject: [PATCH 1/8] =?UTF-8?q?P0=20O6:=20rename=20vault=20directory=20con?=
+ =?UTF-8?q?tent/=20->=20notes/=20(D10,=20=C2=A77=20P0)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- git mv content notes; vault.root = "notes" (DEFAULT_VAULT_ROOT regenerates via build.rs)
+- starter_manifest, service.rs fixtures, xtask contract test, web fixture+assertion
+- scripts (agent-mirror, vault-commit, prompt-cache-probe, dump, treefmt)
+- docs (README, AGENTS, CONTRIBUTING, notediscovery, vault-migration, kaggle), tests
+---
+ .treefmt.toml                                 |   2 +-
+ AGENTS.md                                     |   6 +-
+ CONTRIBUTING.md                               |   4 +-
+ Cargo.toml                                    |   2 +-
+ README.md                                     |   8 +-
+ build/agent-mirror.sh                         |   4 +-
+ build/dump.sh                                 |   2 +-
+ build/prompt-cache-probe.py                   |   2 +-
+ build/vault-commit.sh                         |   4 +-
+ compose.yaml                                  |   2 +-
+ controller/engine/src/vault/service.rs        |   4 +-
+ .../engine/src/vault/starter_manifest.rs      |  52 ++--
+ docker/Dockerfile                             |   2 +-
+ docker/entrypoint.sh                          |   8 +-
+ documentation/kaggle/README.md                |   2 +-
+ documentation/kaggle/handoff-plan.md          |   6 +-
+ documentation/kaggle/sot-worker.ipynb         |   8 +-
+ documentation/notediscovery.md                |  16 +-
+ documentation/python-to-rust-inventory.md     |   8 +-
+ documentation/rust-entry-points.md            |   2 +-
+ documentation/vault-migration.md              |   2 +-
+ interfaces/web/shared/src/content/home.rs     |   2 +-
+ .../web/topcoat/tests/server_exports.rs       |   2 +-
+ {content => notes}/internal/memory/.gitkeep   |   0
+ .../2026-11-28-use-markdown-for-the-vault.md  |   0
+ .../2026-11-28-markdown-is-plain-text.md      |   0
+ .../memory/people/example-collaborator.md     |   0
+ .../2026-11-28-terse-documentation.md         |   0
+ .../2026-11-28-restore-the-vault.md           |   0
+ .../projects/2026-11-28-source-of-truth.md    |   0
+ {content => notes}/internal/rules/.gitkeep    |   0
+ {content => notes}/internal/skills/.gitkeep   |   0
+ {content => notes}/private/.gitkeep           |   0
+ {content => notes}/private/memory/.gitkeep    |   0
+ {content => notes}/private/rules/.gitkeep     |   0
+ {content => notes}/private/skills/.gitkeep    |   0
+ {content => notes}/public/.gitkeep            |   0
+ .../public/_templates/decision.md             |   0
+ {content => notes}/public/_templates/fact.md  |   0
+ .../public/_templates/person.md               |   0
+ .../public/_templates/preference.md           |   0
+ .../public/_templates/procedure.md            |   0
+ .../public/_templates/project.md              |   0
+ {content => notes}/public/memory/.gitkeep     |   0
+ {content => notes}/public/rules/.gitkeep      |   0
+ {content => notes}/public/rules/nix/api.md    |   0
+ .../public/rules/nix/attrset-field-access.md  |   0
+ {content => notes}/public/rules/nix/index.md  |   0
+ .../public/rules/nix/libraries.md             |   0
+ .../public/rules/nix/modules.md               |   0
+ {content => notes}/public/rules/nix/shared.md |   0
+ .../public/rules/rust/code-organization.md    |   0
+ {content => notes}/public/rules/rust/core.md  |   0
+ .../public/rules/rust/diagnostics.md          |   0
+ .../public/rules/rust/documentation.md        |   0
+ .../public/rules/rust/entry-points.md         |   0
+ .../public/rules/rust/error-module.md         |   0
+ .../rules/rust/formatting-and-checks.md       |   0
+ .../public/rules/rust/imports.md              |   0
+ .../public/rules/rust/preludes.md             |   0
+ .../public/rules/rust/readable-code.md        |   0
+ .../public/rules/rust/record-integrity.md     |   0
+ .../public/rules/rust/secrets.md              |   0
+ .../public/rules/rust/testing.md              |   0
+ .../public/rules/shell/style.md               |   0
+ .../rules/source-of-truth/diagnostics.md      |   0
+ .../rules/source-of-truth/prelude-macros.md   |   0
+ .../public/rules/source-of-truth/scripting.md |   0
+ .../public/rules/source-of-truth/secrets.md   |   0
+ .../rules/source-of-truth/verification.md     |   0
+ .../rules/source-of-truth/version-control.md  |   0
+ {content => notes}/public/skills/.gitkeep     |   0
+ .../public/skills/commit-messages.md          |   0
+ {content => notes}/public/skills/sh-utils.md  |   0
+ tests/phase5-skill-behavior.py                |   2 +-
+ tests/public-mirror-content-contract.py       |   4 +-
+ tests/select_rules.py                         |  10 +-
+ tests/validate-vault.sh                       | 292 +++++++++---------
+ tests/vault-commit.sh                         | 168 +++++-----
+ xtask/src/bin/check_rules_budget/checker.rs   |   2 +-
+ xtask/tests/public_mirror_content_contract.rs |   2 +-
+ 81 files changed, 315 insertions(+), 315 deletions(-)
+ rename {content => notes}/internal/memory/.gitkeep (100%)
+ rename {content => notes}/internal/memory/decisions/2026-11-28-use-markdown-for-the-vault.md (100%)
+ rename {content => notes}/internal/memory/facts/2026-11-28-markdown-is-plain-text.md (100%)
+ rename {content => notes}/internal/memory/people/example-collaborator.md (100%)
+ rename {content => notes}/internal/memory/preferences/2026-11-28-terse-documentation.md (100%)
+ rename {content => notes}/internal/memory/procedures/2026-11-28-restore-the-vault.md (100%)
+ rename {content => notes}/internal/memory/projects/2026-11-28-source-of-truth.md (100%)
+ rename {content => notes}/internal/rules/.gitkeep (100%)
+ rename {content => notes}/internal/skills/.gitkeep (100%)
+ rename {content => notes}/private/.gitkeep (100%)
+ rename {content => notes}/private/memory/.gitkeep (100%)
+ rename {content => notes}/private/rules/.gitkeep (100%)
+ rename {content => notes}/private/skills/.gitkeep (100%)
+ rename {content => notes}/public/.gitkeep (100%)
+ rename {content => notes}/public/_templates/decision.md (100%)
+ rename {content => notes}/public/_templates/fact.md (100%)
+ rename {content => notes}/public/_templates/person.md (100%)
+ rename {content => notes}/public/_templates/preference.md (100%)
+ rename {content => notes}/public/_templates/procedure.md (100%)
+ rename {content => notes}/public/_templates/project.md (100%)
+ rename {content => notes}/public/memory/.gitkeep (100%)
+ rename {content => notes}/public/rules/.gitkeep (100%)
+ rename {content => notes}/public/rules/nix/api.md (100%)
+ rename {content => notes}/public/rules/nix/attrset-field-access.md (100%)
+ rename {content => notes}/public/rules/nix/index.md (100%)
+ rename {content => notes}/public/rules/nix/libraries.md (100%)
+ rename {content => notes}/public/rules/nix/modules.md (100%)
+ rename {content => notes}/public/rules/nix/shared.md (100%)
+ rename {content => notes}/public/rules/rust/code-organization.md (100%)
+ rename {content => notes}/public/rules/rust/core.md (100%)
+ rename {content => notes}/public/rules/rust/diagnostics.md (100%)
+ rename {content => notes}/public/rules/rust/documentation.md (100%)
+ rename {content => notes}/public/rules/rust/entry-points.md (100%)
+ rename {content => notes}/public/rules/rust/error-module.md (100%)
+ rename {content => notes}/public/rules/rust/formatting-and-checks.md (100%)
+ rename {content => notes}/public/rules/rust/imports.md (100%)
+ rename {content => notes}/public/rules/rust/preludes.md (100%)
+ rename {content => notes}/public/rules/rust/readable-code.md (100%)
+ rename {content => notes}/public/rules/rust/record-integrity.md (100%)
+ rename {content => notes}/public/rules/rust/secrets.md (100%)
+ rename {content => notes}/public/rules/rust/testing.md (100%)
+ rename {content => notes}/public/rules/shell/style.md (100%)
+ rename {content => notes}/public/rules/source-of-truth/diagnostics.md (100%)
+ rename {content => notes}/public/rules/source-of-truth/prelude-macros.md (100%)
+ rename {content => notes}/public/rules/source-of-truth/scripting.md (100%)
+ rename {content => notes}/public/rules/source-of-truth/secrets.md (100%)
+ rename {content => notes}/public/rules/source-of-truth/verification.md (100%)
+ rename {content => notes}/public/rules/source-of-truth/version-control.md (100%)
+ rename {content => notes}/public/skills/.gitkeep (100%)
+ rename {content => notes}/public/skills/commit-messages.md (100%)
+ rename {content => notes}/public/skills/sh-utils.md (100%)
+
+diff --git a/.treefmt.toml b/.treefmt.toml
+index 85d190d..626f7f1 100644
+--- a/.treefmt.toml
++++ b/.treefmt.toml
+@@ -1,5 +1,5 @@
+ [global]
+-  excludes = ["*.lock", "target/**", ".cache/**", "content/**", "LICENSE"]
++  excludes = ["*.lock", "target/**", ".cache/**", "notes/**", "LICENSE"]
+ 
+ [formatter.alejandra]
+   command = "alejandra"
+diff --git a/AGENTS.md b/AGENTS.md
+index d23ba0b..ffa81b3 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -10,11 +10,11 @@ published; do not rewrite it for delivery.
+    do not infer project identity from paths. For each selected rule, call `bm_read` with `exact_source: true` and the
+    returned `snapshot_commit` as `expected_snapshot_commit`. If the snapshot changed, select again. Selection fails
+    when more than 50 rules match.
+-3. For Rust, read [Rust Core Rules](content/public/rules/rust/core.md) first and follow its rule IDs.
+-4. If the broker is unavailable or its index lacks a needed rule, read the files under `content/public/rules/` in
++3. For Rust, read [Rust Core Rules](notes/public/rules/rust/core.md) first and follow its rule IDs.
++4. If the broker is unavailable or its index lacks a needed rule, read the files under `notes/public/rules/` in
+    this checkout, which is the sample vault for a fresh clone. Do not change the selected vault, connection settings,
+    or index to work around a missing rule without the owner's direction.
+ 
+-- Project rules live in [SOT Project Rules](content/public/rules/source-of-truth).
++- Project rules live in [SOT Project Rules](notes/public/rules/source-of-truth).
+ - Broker setup: [agent-access.md](documentation/agent-access.md).
+ - Entry semantics: [schema](documentation/schema.md).
+diff --git a/CONTRIBUTING.md b/CONTRIBUTING.md
+index 57093cf..079a891 100644
+--- a/CONTRIBUTING.md
++++ b/CONTRIBUTING.md
+@@ -114,7 +114,7 @@ available. Read script usage before passing options, especially for commands tha
+ - `clippy` with `-D warnings`.
+ - Edition 2021, MSRV pinned in `Cargo.toml`.
+ 
+-### Markdown (`documentation/`, `content/`)
++### Markdown (`documentation/`, `notes/`)
+ 
+ - `rumdl` for linting (via treefmt).
+ - Frontmatter must conform to the schema in `documentation/schema.md`.
+@@ -142,7 +142,7 @@ Examples:
+ 
+ ## Vault Entries
+ 
+-If you add or modify entries under `content/`:
++If you add or modify entries under `notes/`:
+ 
+ - Follow the schema in `documentation/schema.md`.
+ - Run `build/validate-vault.sh` to verify.
+diff --git a/Cargo.toml b/Cargo.toml
+index c61cba2..07adc7e 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -137,7 +137,7 @@
+     libraries = []
+ 
+   [workspace.metadata.vault]
+-    root = "content"
++    root = "notes"
+     public = "public"
+ 
+   [workspace.metadata.server]
+diff --git a/README.md b/README.md
+index 2b81da0..8f300b4 100644
+--- a/README.md
++++ b/README.md
+@@ -71,7 +71,7 @@ Current layout:
+ 
+ ```text
+ source-of-truth/          # repository root: tooling, docs, scripts
+-├── content/              # sample vault and default when no external vault is selected
++├── notes/              # sample vault and default when no external vault is selected
+ │   ├── public/           # shared interfaces (entries must be visibility: public)
+ │   ├── internal/         # repository users and agents (visibility: internal)
+ │   └── private/          # never exposed to shared interfaces (visibility: private)
+@@ -118,7 +118,7 @@ have passed; evidence is in [the baseline](documentation/baseline.md).
+ Run `build/validate-vault.sh` to validate the selected vault. It follows the app's configuration and
+ `SOT_VAULT_ROOT` precedence; use `--config FILE` for an explicit configuration or `--vault-root PATH` to validate
+ a specific directory directly. `build/vault-commit.sh` validates and commits changed public notes from that vault's own
+-Git repository; it never pushes. With no external selection, the checkout's `content/` is the default vault and the
++Git repository; it never pushes. With no external selection, the checkout's `notes/` is the default vault and the
+ fixture used by the repository's tests.
+ The validator requires Python 3 and the adjacent `build/check-skill-companion-bodies.py` and
+ `build/validate-skill-bundles.py`; keep all three files together when using the script outside this checkout.
+@@ -248,7 +248,7 @@ never changed automatically. On Linux, the shell uses the host Bubblewrap if the
+ and the host copy can; set `PRJ_BWRAP` to select a Bubblewrap executable explicitly. Rust and its components are pinned
+ in `Cargo.toml`; update that metadata and `flake.lock` together when changing the toolchain. Coding rules for
+ contributors and agents are in the vault at
+-[content/public/rules/rust/](content/public/rules/rust/) and were moved
++[notes/public/rules/rust/](notes/public/rules/rust/) and were moved
+ there from `documentation/rules/` in Phase 5.
+ 
+ ### Checks and tests
+@@ -296,7 +296,7 @@ Runtime and storage details are in
+ ### Configuration
+ 
+ - `SOT_VAULT_ROOT`: vault location override. Without it, configuration selects the configured vault or defaults to
+-  this checkout's `content/`.
++  this checkout's `notes/`.
+ - `PORT`: require a specific port.
+ - `SOT_NOTES_URL`: use another notes URL, or set it empty to hide the link.
+ - `NOTEDISCOVERY_SRC`, `NOTEDISCOVERY_PYTHON`: NoteDiscovery installation and Python environment. The Nix shell
+diff --git a/build/agent-mirror.sh b/build/agent-mirror.sh
+index 94ad498..aae744c 100755
+--- a/build/agent-mirror.sh
++++ b/build/agent-mirror.sh
+@@ -75,7 +75,7 @@ usage() {
+   printf 'Usage: %s [--public-only [--public-manifest]] [--config FILE | --vault-root PATH] EXISTING_PARENT BASIC_MEMORY_COMMAND [MODEL_CACHE_SEED_DIR]\n' "$0" >&2
+   printf '  EXISTING_PARENT must be separate from the working vault and repository metadata.\n' >&2
+   printf '  Vault selection follows the app: SOT_VAULT_ROOT, then the selected config (SOT_CONFIG,\n' >&2
+-  printf '  SOT_CONFIG_HOME, or the platform config), then <repo>/content. --config and --vault-root\n' >&2
++  printf '  SOT_CONFIG_HOME, or the platform config), then <repo>/notes. --config and --vault-root\n' >&2
+   printf '  select explicitly. The vault must be inside a git repository; a vault nested in a larger\n' >&2
+   printf '  repository is archived through its repository-relative path.\n' >&2
+   printf '  BASIC_MEMORY_COMMAND is an installed executable path or command name.\n' >&2
+@@ -126,7 +126,7 @@ elif [ -n "${config_file}" ]; then
+ elif [ -n "${SOT_VAULT_ROOT:-}" ]; then
+   vault_root_arg=${SOT_VAULT_ROOT}
+ else
+-  vault_root_arg=${repo}/content
++  vault_root_arg=${repo}/notes
+ fi
+ [ -d "${vault_root_arg}" ] || {
+   printf 'Error: vault directory does not exist: %s\n' "${vault_root_arg}" >&2
+diff --git a/build/dump.sh b/build/dump.sh
+index 160d663..21f0d02 100755
+--- a/build/dump.sh
++++ b/build/dump.sh
+@@ -3,7 +3,7 @@
+ set -eu
+ : "${PRJ_ROOT:?PRJ_ROOT is not set; source build/env.sh first}"
+ cd "${PRJ_ROOT}"
+-git -c core.quotepath=false ls-files -- '*.rs' '*.sh' '*.nix' '*.toml' '*.css' '*.js' '*.html' '*.md' '*.json' '*.yaml' '*.yml' ':!:content/**' |
++git -c core.quotepath=false ls-files -- '*.rs' '*.sh' '*.nix' '*.toml' '*.css' '*.js' '*.html' '*.md' '*.json' '*.yaml' '*.yml' ':!:notes/**' |
+   while IFS= read -r source_file; do
+     [ -f "${source_file}" ] || continue
+     printf '===== %s =====\n' "${source_file}"
+diff --git a/build/prompt-cache-probe.py b/build/prompt-cache-probe.py
+index f77d396..a980d49 100644
+--- a/build/prompt-cache-probe.py
++++ b/build/prompt-cache-probe.py
+@@ -21,7 +21,7 @@ from typing import Any
+ 
+ OLLAMA_URL = "http://127.0.0.1:11434"
+ DEFAULT_MODEL = "qwen3:0.6b"
+-CORE_RULE = Path(__file__).resolve().parent.parent / "content/public/rules/rust/core.md"
++CORE_RULE = Path(__file__).resolve().parent.parent / "notes/public/rules/rust/core.md"
+ MAX_RESPONSE_BYTES = 1_000_000
+ MAX_REQUEST_BYTES = 32_000
+ REQUEST_TIMEOUT_SECONDS = 60
+diff --git a/build/vault-commit.sh b/build/vault-commit.sh
+index 073d556..7ce4e34 100755
+--- a/build/vault-commit.sh
++++ b/build/vault-commit.sh
+@@ -48,7 +48,7 @@ PRJ_ROOT=$(CDPATH='' cd "${PRJ_ROOT}" && pwd -P)
+ export PRJ_ROOT
+ # Resolve the vault through the same precedence as the app where the
+ # toolchain is available (SOT_VAULT_ROOT, selected config, then
+-# <project>/content); otherwise fall back to SOT_VAULT_ROOT or the default.
++# <project>/notes); otherwise fall back to SOT_VAULT_ROOT or the default.
+ if [ -n "${explicit_root}" ]; then
+   VAULT_ROOT=${explicit_root}
+ elif [ -x "${script_dir}/toolchain.sh" ] && [ -f "$(dirname "${script_dir}")/configuration/Cargo.toml" ]; then
+@@ -65,7 +65,7 @@ elif [ -n "${config_file}" ]; then
+ elif [ -n "${SOT_VAULT_ROOT:-}" ]; then
+   VAULT_ROOT=${SOT_VAULT_ROOT}
+ else
+-  VAULT_ROOT=${PRJ_ROOT}/content
++  VAULT_ROOT=${PRJ_ROOT}/notes
+ fi
+ [ -d "${VAULT_ROOT}" ] || {
+   printf '%s\n' "vault-commit: vault directory does not exist: ${VAULT_ROOT}" >&2
+diff --git a/compose.yaml b/compose.yaml
+index 42ecf2b..f45f2b1 100644
+--- a/compose.yaml
++++ b/compose.yaml
+@@ -6,7 +6,7 @@ x-sot: &sot
+     - "127.0.0.1:4261:4261"
+     - "127.0.0.1:4262:4262"
+   volumes:
+-    - source-of-truth-vault:/content
++    - source-of-truth-vault:/notes
+     - source-of-truth-state:/state
+     - source-of-truth-models:/opt/sot/models
+ 
+diff --git a/controller/engine/src/vault/service.rs b/controller/engine/src/vault/service.rs
+index fd82ef7..b339943 100644
+--- a/controller/engine/src/vault/service.rs
++++ b/controller/engine/src/vault/service.rs
+@@ -1160,7 +1160,7 @@ mod tests {
+         .expect("clock is after epoch")
+         .as_nanos()
+     ));
+-    let sample = root.join("content/public/memory");
++    let sample = root.join("notes/public/memory");
+     fs::create_dir_all(&sample).expect("create sample fixture");
+     let entry = sample.join("example.md");
+     fs::write(&entry, "original").expect("write sample fixture");
+@@ -1182,7 +1182,7 @@ mod tests {
+     let root = Path::new("/tmp/sot-boundary-repository");
+     let vault = VaultLocation::fallback(root);
+     assert!(validate_state_path(&root.join(".local/state/sot/vault"), root, &vault).is_ok());
+-    assert!(validate_state_path(&root.join("content/state"), root, &vault).is_err());
++    assert!(validate_state_path(&root.join("notes/state"), root, &vault).is_err());
+     assert!(validate_state_path(&root.join("other"), root, &vault).is_ok());
+     assert!(validate_state_path(&root.join(".git/state"), root, &vault).is_err());
+     assert!(validate_state_path(root, root, &vault).is_err());
+diff --git a/controller/engine/src/vault/starter_manifest.rs b/controller/engine/src/vault/starter_manifest.rs
+index a0895d7..b896da7 100644
+--- a/controller/engine/src/vault/starter_manifest.rs
++++ b/controller/engine/src/vault/starter_manifest.rs
+@@ -5,182 +5,182 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
+     "public/rules/nix/attrset-field-access.md",
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../content/public/rules/nix/attrset-field-access.md"
++      "/../../notes/public/rules/nix/attrset-field-access.md"
+     )),
+   ),
+   (
+     "public/rules/nix/api.md",
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../content/public/rules/nix/api.md"
++      "/../../notes/public/rules/nix/api.md"
+     )),
+   ),
+   (
+     "public/rules/nix/index.md",
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../content/public/rules/nix/index.md"
++      "/../../notes/public/rules/nix/index.md"
+     )),
+   ),
+   (
+     "public/rules/nix/libraries.md",
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../content/public/rules/nix/libraries.md"
++      "/../../notes/public/rules/nix/libraries.md"
+     )),
+   ),
+   (
+     "public/rules/nix/modules.md",
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../content/public/rules/nix/modules.md"
++      "/../../notes/public/rules/nix/modules.md"
+     )),
+   ),
+   (
+     "public/rules/nix/shared.md",
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../content/public/rules/nix/shared.md"
++      "/../../notes/public/rules/nix/shared.md"
+     )),
+   ),
+   (
+     "public/rules/rust/code-organization.md",
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../content/public/rules/rust/code-organization.md"
++      "/../../notes/public/rules/rust/code-organization.md"
+     )),
+   ),
+   (
+     "public/rules/rust/core.md",
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../content/public/rules/rust/core.md"
++      "/../../notes/public/rules/rust/core.md"
+     )),
+   ),
+   (
+     "public/rules/rust/documentation.md",
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../content/public/rules/rust/documentation.md"
++      "/../../notes/public/rules/rust/documentation.md"
+     )),
+   ),
+   (
+     "public/rules/rust/entry-points.md",
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../content/public/rules/rust/entry-points.md"
++      "/../../notes/public/rules/rust/entry-points.md"
+     )),
+   ),
+   (
+     "public/rules/rust/error-module.md",
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../content/public/rules/rust/error-module.md"
++      "/../../notes/public/rules/rust/error-module.md"
+     )),
+   ),
+   (
+     "public/rules/rust/formatting-and-checks.md",
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../content/public/rules/rust/formatting-and-checks.md"
++      "/../../notes/public/rules/rust/formatting-and-checks.md"
+     )),
+   ),
+   (
+     "public/rules/rust/imports.md",
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../content/public/rules/rust/imports.md"
++      "/../../notes/public/rules/rust/imports.md"
+     )),
+   ),
+   (
+     "public/rules/source-of-truth/prelude-macros.md",
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../content/public/rules/source-of-truth/prelude-macros.md"
++      "/../../notes/public/rules/source-of-truth/prelude-macros.md"
+     )),
+   ),
+   (
+     "public/rules/source-of-truth/diagnostics.md",
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../content/public/rules/source-of-truth/diagnostics.md"
++      "/../../notes/public/rules/source-of-truth/diagnostics.md"
+     )),
+   ),
+   (
+     "public/rules/source-of-truth/scripting.md",
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../content/public/rules/source-of-truth/scripting.md"
++      "/../../notes/public/rules/source-of-truth/scripting.md"
+     )),
+   ),
+   (
+     "public/rules/source-of-truth/secrets.md",
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../content/public/rules/source-of-truth/secrets.md"
++      "/../../notes/public/rules/source-of-truth/secrets.md"
+     )),
+   ),
+   (
+     "public/rules/source-of-truth/verification.md",
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../content/public/rules/source-of-truth/verification.md"
++      "/../../notes/public/rules/source-of-truth/verification.md"
+     )),
+   ),
+   (
+     "public/rules/source-of-truth/version-control.md",
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../content/public/rules/source-of-truth/version-control.md"
++      "/../../notes/public/rules/source-of-truth/version-control.md"
+     )),
+   ),
+   (
+     "public/rules/rust/preludes.md",
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../content/public/rules/rust/preludes.md"
++      "/../../notes/public/rules/rust/preludes.md"
+     )),
+   ),
+   (
+     "public/rules/rust/readable-code.md",
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../content/public/rules/rust/readable-code.md"
++      "/../../notes/public/rules/rust/readable-code.md"
+     )),
+   ),
+   (
+     "public/rules/rust/record-integrity.md",
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../content/public/rules/rust/record-integrity.md"
++      "/../../notes/public/rules/rust/record-integrity.md"
+     )),
+   ),
+   (
+     "public/rules/rust/testing.md",
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../content/public/rules/rust/testing.md"
++      "/../../notes/public/rules/rust/testing.md"
+     )),
+   ),
+   (
+     "public/rules/shell/style.md",
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../content/public/rules/shell/style.md"
++      "/../../notes/public/rules/shell/style.md"
+     )),
+   ),
+   (
+     "public/skills/commit-messages.md",
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../content/public/skills/commit-messages.md"
++      "/../../notes/public/skills/commit-messages.md"
+     )),
+   ),
+   (
+     "public/skills/sh-utils.md",
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../content/public/skills/sh-utils.md"
++      "/../../notes/public/skills/sh-utils.md"
+     )),
+   ),
+ ];
+diff --git a/docker/Dockerfile b/docker/Dockerfile
+index c4b3735..0591af4 100644
+--- a/docker/Dockerfile
++++ b/docker/Dockerfile
+@@ -35,7 +35,7 @@ RUN python3 -m venv /opt/sot/venv \
+ WORKDIR /app
+ COPY --from=build /src/target/release/sot-cli /usr/local/bin/source-of-truth
+ COPY --from=build /src/build /app/build
+-COPY --from=build /src/content /seed/content
++COPY --from=build /src/notes /seed/notes
+ 
+ COPY docker/entrypoint.sh /usr/local/bin/docker-entrypoint
+ RUN chmod 0755 /usr/local/bin/docker-entrypoint
+diff --git a/docker/entrypoint.sh b/docker/entrypoint.sh
+index 228ad9a..0829aae 100644
+--- a/docker/entrypoint.sh
++++ b/docker/entrypoint.sh
+@@ -17,7 +17,7 @@ cleanup() {
+ }
+ 
+ set_defaults() {
+-  : "${SOT_VAULT_ROOT:=/content}"
++  : "${SOT_VAULT_ROOT:=/notes}"
+   : "${SOT_VAULT_STATE_DIR:=/state/vault-index}"
+   : "${PRJ_CACHE:=/state/cache}"
+   : "${NOTEDISCOVERY_PYTHON:=/opt/sot/venv/bin/python}"
+@@ -25,7 +25,7 @@ set_defaults() {
+ }
+ 
+ migrate_legacy_vault_layout() {
+-  [ "${SOT_VAULT_ROOT}" = /content ] || return 0
++  [ "${SOT_VAULT_ROOT}" = /notes ] || return 0
+   if [ -L "${SOT_VAULT_ROOT}" ]; then
+     printf 'Docker: cannot migrate legacy vault: default root %s is a symlink.\n' "${SOT_VAULT_ROOT}" >&2
+     return 1
+@@ -194,7 +194,7 @@ migrate_legacy_vault_layout() {
+   if [ "${head_tree}" != "${index_tree}" ]; then
+     git -C "${SOT_VAULT_ROOT}" -c user.name="${SOT_GIT_USER_NAME:-Docker Source of Truth}" \
+       -c user.email="${SOT_GIT_USER_EMAIL:-docker@source-of-truth.local}" \
+-      commit -m "Migrate Docker vault root to content"
++      commit -m "Migrate Docker vault root to notes"
+   fi
+   rm "${marker}"
+ }
+@@ -216,7 +216,7 @@ establish_environment() {
+ 
+   if [ "${vault_is_empty}" = true ] && [ "${git_initialized}" = false ]; then
+     mkdir -p "${SOT_VAULT_ROOT}"
+-    cp -a /seed/content/. "${SOT_VAULT_ROOT}/"
++    cp -a /seed/notes/. "${SOT_VAULT_ROOT}/"
+   fi
+ 
+   if [ "${git_initialized}" = false ]; then
+diff --git a/documentation/kaggle/README.md b/documentation/kaggle/README.md
+index f4323f4..8201a10 100644
+--- a/documentation/kaggle/README.md
++++ b/documentation/kaggle/README.md
+@@ -10,7 +10,7 @@ Use a Kaggle GPU notebook as a free, high-power coding worker for Source of Trut
+ - **Kaggle worker (GPU model):** clone/pull repo, read the task + SOT rules, draft code/docs changes, run lightweight self-review, produce a patch/diff.
+ - **Orchestrator (local, this agent):** pick the task, write the brief, review the result, run `cargo check --workspace`, `cargo test --workspace`, `nix develop -c ./build/check.sh`, commit, push, open PR.
+ 
+-> `content/` is public demo/seed content in this repo (renamed from `library/`). Do not put secrets or credentials anywhere in the repo or notebook output.
++> `notes/` is public demo/seed content in this repo (renamed from `library/`). Do not put secrets or credentials anywhere in the repo or notebook output.
+ 
+ ## One-time setup
+ 1. Kaggle account phone-verified; GPU/internet enabled.
+diff --git a/documentation/kaggle/handoff-plan.md b/documentation/kaggle/handoff-plan.md
+index 4719a1c..022f09c 100644
+--- a/documentation/kaggle/handoff-plan.md
++++ b/documentation/kaggle/handoff-plan.md
+@@ -3,7 +3,7 @@
+ ## Status (2026-12-15)
+ 
+ - Local SOT on branch `docs/kaggle-pr2-plan`, cut from `origin/main` at `2a0b971` (clean, after the Kaggle docs merge and
+-  the structural refactor: `library/` -> `content/`, `selectors/` -> `controller/selectors/`).
++  the structural refactor: `library/` -> `content/` (now `notes/`), `selectors/` -> `controller/selectors/`).
+ - Kaggle kernel: `https://www.kaggle.com/code/craole/source-of-truth` (`kernel-metadata.json` aligned to this id).
+ - PR 2 scope is expanded beyond Python: **all project-owned non-Rust scripting (Python + POSIX shell) -> Rust**.
+ 
+@@ -15,7 +15,7 @@
+ - **Selector architecture (Decision A):** one shared Rust selector library for rules + skills, used by controller and
+   xtask. No duplicated selector logic (no drift). The library is `controller/selectors/` (`sot-selectors`); the xtask
+   `select-skills` binary is the starting point to fold in, not a parallel implementation to keep.
+-- **Boundaries:** `content/` is public demo/seed content. Never put real secrets/tokens in repo, prompts, logs, or
++- **Boundaries:** `notes/` is public demo/seed content. Never put real secrets/tokens in repo, prompts, logs, or
+   commits. GitHub token only via Kaggle Secret when push-from-Kaggle is used.
+ 
+ ## PR 2 architecture rules (non-negotiable)
+@@ -74,7 +74,7 @@ Each Kaggle session stays small, atomic, and independently verifiable.
+ 
+ - No Python wrapper hidden behind a Rust command; no logic added to `.sh` launchers.
+ - No secrets in repo/prompts/logs/commits.
+-- `content/` is public demo/seed content.
++- `notes/` is public demo/seed content.
+ - Third-party Python not ported: NoteDiscovery, Basic Memory, `NOTEDISCOVERY_PYTHON`.
+ - A check with no Rust replacement is "unable to run" (do not run Python to fill the gap).
+ 
+diff --git a/documentation/kaggle/sot-worker.ipynb b/documentation/kaggle/sot-worker.ipynb
+index c6bae36..16a94f6 100644
+--- a/documentation/kaggle/sot-worker.ipynb
++++ b/documentation/kaggle/sot-worker.ipynb
+@@ -26,8 +26,8 @@
+     "ACCEPTANCE = \"Name the command/check that must pass (e.g. nix develop -c ./build/check.sh).\"\n",
+     "CONTEXT_FILES = [\n",
+     "    \"AGENTS.md\",\n",
+-    "    \"content/public/rules/rust/core.md\",\n",
+-    "    \"content/public/skills/commit-messages.md\",\n",
++    "    \"notes/public/rules/rust/core.md\",\n",
++    "    \"notes/public/skills/commit-messages.md\",\n",
+     "]\n",
+     "# GPU is only needed for the model cells (drafting + diff review).\n",
+     "# Inventory/audit tasks (P0) set this False so no GPU T4 x2 quota is burned.\n",
+@@ -81,9 +81,9 @@
+     "from pathlib import Path\n",
+     "ROOT = Path('/kaggle/working/source-of-truth')\n",
+     "\n",
+-    "# The seeded vault moved from library/ to content/; detect either so rules never silently load zero files.\n",
++    "# The seeded vault moved from library/ to notes/; detect either so rules never silently load zero files.\n",
+     "VAULT = next((ROOT / c for c in ['content', 'library'] if (ROOT / c / 'public').is_dir()), None)\n",
+-    "assert VAULT is not None, 'no seeded vault found under content/ or library/'\n",
++    "assert VAULT is not None, 'no seeded vault found under notes/ or library/'\n",
+     "print('vault root:', VAULT.relative_to(ROOT))\n",
+     "\n",
+     "def read(path):\n",
+diff --git a/documentation/notediscovery.md b/documentation/notediscovery.md
+index 0daf338..3515d3a 100644
+--- a/documentation/notediscovery.md
++++ b/documentation/notediscovery.md
+@@ -2,12 +2,12 @@
+ 
+ ## Purpose
+ 
+-NoteDiscovery is the human-facing web UI for the vault. It mounts `content/public/` and provides the browser entry
++NoteDiscovery is the human-facing web UI for the vault. It mounts `notes/public/` and provides the browser entry
+ point for non-technical collaborators. It is not the vault and does not own data.
+ 
+ ## Deployment boundary
+ 
+-- Mount `content/public/` only; never mount `content/` or the repository root.
++- Mount `notes/public/` only; never mount `notes/` or the repository root.
+ - Keep configuration outside the vault in a state directory, such as `~/.local/state/sot/notediscovery/` or the path
+   provided by `SOT_STATE_DIR`. This keeps runtime files out of the canonical store.
+ - Do not read `private/` or `internal/`, or write outside `public/`. The NoteDiscovery password gates the web UI only;
+@@ -70,7 +70,7 @@ export PRJ_ROOT=/path/to/sot
+ 
+ - `SOT_STATE_DIR`: defaults to `~/.local/state/sot/notediscovery/`; contains the generated `config.yaml`,
+   `plugins/`, and `notediscovery.env`.
+-- `notes_dir`: absolute path to `content/public/`, resolved from `PRJ_ROOT` and checked at startup.
++- `notes_dir`: absolute path to `notes/public/`, resolved from `PRJ_ROOT` and checked at startup.
+ - `plugins_dir`: `$SOT_STATE_DIR/plugins/`.
+ - `HOST`: `127.0.0.1` by default. A non-loopback bind forces authentication on.
+ - `PORT`: `8000` by default, overridable.
+@@ -97,16 +97,16 @@ When **New from Template** is opened without a selected folder, SOT creates the
+ destination, open the `+` menu on that folder's row, then choose **New from Template**. The global Files `+` menu has no
+ folder context, so its template action defaults to `memory/`. Notes saved at the public root do not meet the vault
+ layout and must be moved into `memory/` before validation.
+-The templates in `content/public/_templates/` supply public,
++The templates in `notes/public/_templates/` supply public,
+ draft frontmatter and use the note name as the title. Avoid quotes and colons in titles: upstream substitutes the name
+ without YAML escaping. The timestamp-based ID can collide when two notes of the same type are created in one second;
+ choose a distinct ID when necessary. Update `modified` when editing outside the commit helper.
+ 
+ The creation dialog has one name field: the name is both the title and filename. UI-created files in
+-`content/public/memory/` may therefore contain spaces and capitals; the slug convention applies to entries created by
++`notes/public/memory/` may therefore contain spaces and capitals; the slug convention applies to entries created by
+ agents and tools.
+ 
+-The validator skips `content/public/_templates/`; generated notes are validated normally. To review
++The validator skips `notes/public/_templates/`; generated notes are validated normally. To review
+ and commit changes, run `.vault-commit --dry-run`, then `.vault-commit`. The helper validates the
+ whole vault first, previews rumdl fixes on the changed notes, updates their `modified` dates, validates again, and
+ commits only those notes. The dry run lists notes rumdl would reformat. The helper stops if rumdl would change content
+@@ -123,8 +123,8 @@ public boundary require manual handling.
+ 
+ ## Verification
+ 
+-- Confirm the configuration's `notes_dir` is exactly `content/public/`.
+-- Confirm the state directory is writable and outside `content/`.
++- Confirm the configuration's `notes_dir` is exactly `notes/public/`.
++- Confirm the state directory is writable and outside `notes/`.
+ - Build with `nix build .#notediscovery`, then start with `nix run .#notediscovery` and confirm `/health` responds.
+ - Confirm `build/validate-vault.sh` passes, so no `internal` entry is misplaced in `public/`.
+ 
+diff --git a/documentation/python-to-rust-inventory.md b/documentation/python-to-rust-inventory.md
+index e4ead1b..d83ac51 100644
+--- a/documentation/python-to-rust-inventory.md
++++ b/documentation/python-to-rust-inventory.md
+@@ -54,11 +54,11 @@ Exclude,0,5
+ 
+ - `AGENTS.md`: Rust-first scripting, no Python in project code, thin shell launchers, secrets never in repo or logs,
+   stage explicit paths, never push.
+-- Rust rule chain from `content/public/rules/rust/core.md`: `rule-rust-entry-points`, `rule-rust-error-module`,
++- Rust rule chain from `notes/public/rules/rust/core.md`: `rule-rust-entry-points`, `rule-rust-error-module`,
+   `rule-rust-diagnostics`, `rule-rust-imports`, `rule-rust-preludes`, `rule-rust-readable-code`,
+   `rule-rust-code-organization`, `rule-rust-record-integrity`, `rule-rust-testing`, `rule-rust-documentation`,
+   `rule-rust-formatting-and-checks`.
+-- The checkout's sample vault (`content/public/rules/`) contains `nix`, `rust`, and `shell` rules only; no owner
++- The checkout's sample vault (`notes/public/rules/`) contains `nix`, `rust`, and `shell` rules only; no owner
+   documentation-writing rule exists there, so this document follows existing repository documentation conventions and
+   ordinary practice.
+ 
+@@ -68,7 +68,7 @@ Exclude,0,5
+ |---|---|---|---|---|---|---|---|
+ | `build/check-skill-companion-bodies.py` | Rejects exact full bodies and substantial excerpts copied from private companions | `build/validate-vault.sh:481`; `tests/vault-commit.sh:15,272` | Reads entries TSV and bundle files; writes violations to stdout | Byte bounds (80/160/65,536; 512 files; 16 MiB; depth 16); companion bodies must never reach public output | `xtask` `check-skill-companion-bodies` (in the green) | Companion matcher tests in `xtask/tests/companion_matcher.rs`; parity on each rejection case | Port, then retire Python after the vault validator cutover |
+ | `build/prepare-public-generation.py` | Stages and verifies a public Git generation without starting Basic Memory | No code caller; documented operator entry (`documentation/public-broker-operator.md:10`, `documentation/phase5-handoff-2026-12-07.md:35`) | Reads repo, commit, vault path; writes staged mirror and verification result | Bounded (2 GiB archive, 256 MiB file, 100,000 entries, 120 s); does not authenticate the repo or protect output from a same-user process | None yet (public-generation runtime family) | Tar staging, timeout, and rejection cases in Rust tests | Port (P2) with the public-generation family |
+-| `build/prompt-cache-probe.py` | Opt-in probe measuring a prompt-cache hit against a local Ollama model | Manual opt-in only (historical evidence: `documentation/phase5-work.md:238`) | Reads the published `content/public/rules/rust/core.md`; two loopback HTTP requests; prints evidence JSON | Loopback only, redirects rejected, no model pull, no credentials, no prompt or model output | None | Cache-hit assertions and HTTP boundary tests | Owner decision: port or retire with approval after equivalent Rust coverage |
++| `build/prompt-cache-probe.py` | Opt-in probe measuring a prompt-cache hit against a local Ollama model | Manual opt-in only (historical evidence: `documentation/phase5-work.md:238`) | Reads the published `notes/public/rules/rust/core.md`; two loopback HTTP requests; prints evidence JSON | Loopback only, redirects rejected, no model pull, no credentials, no prompt or model output | None | Cache-hit assertions and HTTP boundary tests | Owner decision: port or retire with approval after equivalent Rust coverage |
+ | `build/public-mirror-content-contract.py` | Strict parser and comparator for prepared public Markdown | Imported at runtime by `build/verify-public-archive.py:552` via `importlib` | Reads Markdown plus frontmatter; pass/fail per entry | Bounded (256 KiB frontmatter, 10,000 nodes, depth 32); typed YAML values; duplicate keys and unsupported forms fail closed | `xtask` `public-mirror-content-contract` (done; cases ported; `xtask/tests/public_mirror_content_contract.rs`) | Enumerated sample-vault invariant replaces the fixed count | Port; retire only after the verifier cutover |
+ | `build/public-session-helper.py` | Unrouted draft of a descriptor-backed Basic Memory launcher | `controller/engine/src/vault/public_session_config.rs:239,641`; loaded by `build/public-session-prepare.py:270` | Fixed-argv protocol; mount and user-namespace descriptors; generation and state digests | Linux-only (mount model, Bubblewrap, `unshare`); explicitly not an accepted process boundary or host-secret sandbox; not production | None | Guarded probe (`tests/public-session-helper-guarded-probe.py`) as the specification | Port (P2) with full security parity; highest-risk item |
+ | `build/public-session-prepare.py` | Prepares one disposable offline Basic Memory index for an explicit public archive | `controller/engine/src/vault/public_session_config.rs:111` | Reads prepared mirror and caller-selected Bubblewrap runtime; writes digests and state receipt | Linux-only; digests bind bytes, they do not authenticate origin or prevent same-user mutation | None | Preparation fixtures and rejection cases | Port (P2) with the public-session family |
+@@ -101,7 +101,7 @@ where cited.
+ | `tests/phase5-client-trials.py` | Run bounded, isolated Pi and Codex trials against a synthetic public broker | `controller/engine/src/vault/public_session_prepare_e2e.rs:235` (env-gated `SOT_PHASE5_CLIENT_TRIALS`); loaded by `tests/phase5-bundle-agent-trials.py:13`, `tests/phase5-pi-native-skill-refresh.py:25`, `tests/phase5-pi-native-skill-trial.py:19`, `tests/test_phase5_client_trials.py:15` | Launcher and commit argv; JSON trial records | Live agents plus broker; socket validation, bounded traces | None; the Rust counterpart is the gated e2e path | Correlated `sot_skills_select` and `bm_read` exchanges pinned to the commit | Retire (its gated invocation already lives in a Rust e2e test) |
+ | `tests/phase5-pi-native-skill-refresh.py` | Exercise native Pi skill refresh with a disposable live owner bundle | `controller/engine/src/vault/service.rs:1811-1837` (env-gated `SOT_PHASE5_PI`, `SOT_PHASE5_MODEL`); loads `tests/phase5-client-trials.py` and `tests/phase5-pi-native-skill-trial.py` | PTY session, refresh transcript, JSON result | Live Pi process; pty and timeout bounds | None; the ignored controller test at `service.rs:1843` is the Rust path | Discovery and sidecar read evidence | Retire (the Rust equivalent path already exists) |
+ | `tests/phase5-pi-native-skill-trial.py` | Verify Pi discovers a synthetic skill and reads its sidecar in isolation | Loaded by `tests/phase5-bundle-agent-trials.py:121-128` (env-gated), `tests/phase5-pi-native-skill-refresh.py:31`, `tests/test_phase5_pi_native_skill_trial.py:8`; documented evidence `documentation/phase5-work.md:55` | Optional bundle path; isolated Pi run; JSON result | Live third-party Pi agent with a local model; bwrap isolation | None (third-party agent evidence) | Trace-correlated discovery and sidecar read | Exclude: third-party agent evidence |
+-| `tests/phase5-skill-behavior.py` | Exercise the approved skill texts with synthetic tasks and a local Ollama model | No code caller; self-documented command; loaded by `tests/test_phase5_skill_behavior.py:8`; documented evidence `documentation/phase5-work.md:174` | Reads `content/public/skills`; loopback HTTP to Ollama; JSON per case | Opt-in; local model only; loopback with proxies disabled | None | The pure `validate_commit` and `validate_shell` checks are portable | Doc-only for the live-model driver |
++| `tests/phase5-skill-behavior.py` | Exercise the approved skill texts with synthetic tasks and a local Ollama model | No code caller; self-documented command; loaded by `tests/test_phase5_skill_behavior.py:8`; documented evidence `documentation/phase5-work.md:174` | Reads `notes/public/skills`; loopback HTTP to Ollama; JSON per case | Opt-in; local model only; loopback with proxies disabled | None | The pure `validate_commit` and `validate_shell` checks are portable | Doc-only for the live-model driver |
+ | `tests/prepare-public-session-client-fixture.py` | Prepare pinned runtime inputs for the ignored Rust public MCP host fixture | `controller/engine/src/vault/public_session_client_e2e.rs:205`; loads `tests/public-session-helper-guarded-probe.py:15` | Builds the Nix runtime and model cache; writes `fixture-inputs.json` | Linux-only; requires an unprivileged user, Nix shell, and namespace preflight; exit 77 is the Rust skip signal | None; consumed by the Rust e2e host fixture | Exact key set the Rust test consumes; fail-closed preparation | Port (the Rust e2e host should own fixture building) |
+ | `tests/prepare-public-session-preparation-fixture.py` | Create pinned runtime inputs and an empty-state synthetic archive for Rust preparation tests | `controller/engine/src/vault/public_session_prepare_e2e.rs:522`; run by `tests/public-broker-cli-guarded-probe.py:36-41`; loads `tests/public-session-helper-guarded-probe.py:16` | Builds runtime inputs; writes `fixture.json` with a refresh generation | Linux-only; dedicated process group and unprivileged guards; SystemExit(77) skip | None; consumed by the Rust preparation e2e test | Key set the Rust test consumes; refresh generation with new canaries | Port (the Rust preparation tests should own fixture building) |
+ | `tests/public-broker-cli-guarded-probe.py` | Exercise the opt-in CLI public broker with a disposable synthetic vault | No code caller; documented evidence `documentation/public-broker-operator.md:50`, `documentation/phase5-work.md:62`; runs `tests/prepare-public-session-preparation-fixture.py` | Starts `sot-cli --public-broker`; JSON-RPC exchange; retained fixture on failure | Live built CLI and broker; private companion denial checks; synthetic vault only | The product under test is the Rust `sot-cli` broker | Startup, pinned read, denial, materialization, and shutdown behavior | Retire (replace with a Rust integration test for the CLI broker) |
+diff --git a/documentation/rust-entry-points.md b/documentation/rust-entry-points.md
+index 252c5c5..3b180fa 100644
+--- a/documentation/rust-entry-points.md
++++ b/documentation/rust-entry-points.md
+@@ -1,6 +1,6 @@
+ # Rust Entry-Point Check
+ 
+-The [published Rust entry-point rule](../content/public/rules/rust/entry-points.md) keeps `lib.rs`, `main.rs`, and
++The [published Rust entry-point rule](../notes/public/rules/rust/entry-points.md) keeps `lib.rs`, `main.rs`, and
+ `mod.rs` focused on module wiring and orchestration. `check-rust-entry-points` checks item kinds and source
+ spans from rustdoc JSON. It rejects implementation items in those files, except for the binary crate root's direct
+ `main` function in `main.rs`. A binary may instead re-export `main` from an implementation module.
+diff --git a/documentation/vault-migration.md b/documentation/vault-migration.md
+index 5d335ad..6241a29 100644
+--- a/documentation/vault-migration.md
++++ b/documentation/vault-migration.md
+@@ -45,5 +45,5 @@ the current vault on 2026-12-13. Do not repeat adoption or use the steps below o
+    location and update it when necessary. The validator does not establish that links resolve.
+ 
+ The SOT `build/vault-commit.sh` helper validates and commits changed public notes in the selected vault
+-(`SOT_VAULT_ROOT`, the selected config, or the checkout's `content/` by default) using that vault's own Git
++(`SOT_VAULT_ROOT`, the selected config, or the checkout's `notes/` by default) using that vault's own Git
+ repository; it never pushes. Push only when you intend to publish its contents to that remote.
+diff --git a/interfaces/web/shared/src/content/home.rs b/interfaces/web/shared/src/content/home.rs
+index 3ea0b5b..2df404b 100644
+--- a/interfaces/web/shared/src/content/home.rs
++++ b/interfaces/web/shared/src/content/home.rs
+@@ -292,7 +292,7 @@ pub mod home {
+   pub const SPECIMEN_ROWS: [(&str, &str); 4] = [
+     ("Type", "decision"),
+     ("Written by", "manual (example metadata)"),
+-    ("Kept in", "content/internal/memory/decisions/"),
++    ("Kept in", "notes/internal/memory/decisions/"),
+     ("Status", "active"),
+   ];
+   pub const SPECIMEN_NOTE: &str = "Readable files, useful labels.";
+diff --git a/interfaces/web/topcoat/tests/server_exports.rs b/interfaces/web/topcoat/tests/server_exports.rs
+index 32a90b3..d531e9e 100644
+--- a/interfaces/web/topcoat/tests/server_exports.rs
++++ b/interfaces/web/topcoat/tests/server_exports.rs
+@@ -109,7 +109,7 @@ async fn public_homepage_links_to_public_resources_without_private_search() {
+   assert!(html.contains("Say it once."));
+   assert!(html.contains("Every conversation starts from zero."));
+   assert!(html.contains("NEXT · NOT SHIPPED"));
+-  assert!(html.contains("content/internal/memory/decisions/"));
++  assert!(html.contains("notes/internal/memory/decisions/"));
+   assert!(!html.contains("If it speaks MCP, it can join."));
+   let route = html.split("id=\"note-to-tool\"").nth(1).expect("route section");
+   let route = route.split("</section>").next().expect("route section end");
+diff --git a/content/internal/memory/.gitkeep b/notes/internal/memory/.gitkeep
+similarity index 100%
+rename from content/internal/memory/.gitkeep
+rename to notes/internal/memory/.gitkeep
+diff --git a/content/internal/memory/decisions/2026-11-28-use-markdown-for-the-vault.md b/notes/internal/memory/decisions/2026-11-28-use-markdown-for-the-vault.md
+similarity index 100%
+rename from content/internal/memory/decisions/2026-11-28-use-markdown-for-the-vault.md
+rename to notes/internal/memory/decisions/2026-11-28-use-markdown-for-the-vault.md
+diff --git a/content/internal/memory/facts/2026-11-28-markdown-is-plain-text.md b/notes/internal/memory/facts/2026-11-28-markdown-is-plain-text.md
+similarity index 100%
+rename from content/internal/memory/facts/2026-11-28-markdown-is-plain-text.md
+rename to notes/internal/memory/facts/2026-11-28-markdown-is-plain-text.md
+diff --git a/content/internal/memory/people/example-collaborator.md b/notes/internal/memory/people/example-collaborator.md
+similarity index 100%
+rename from content/internal/memory/people/example-collaborator.md
+rename to notes/internal/memory/people/example-collaborator.md
+diff --git a/content/internal/memory/preferences/2026-11-28-terse-documentation.md b/notes/internal/memory/preferences/2026-11-28-terse-documentation.md
+similarity index 100%
+rename from content/internal/memory/preferences/2026-11-28-terse-documentation.md
+rename to notes/internal/memory/preferences/2026-11-28-terse-documentation.md
+diff --git a/content/internal/memory/procedures/2026-11-28-restore-the-vault.md b/notes/internal/memory/procedures/2026-11-28-restore-the-vault.md
+similarity index 100%
+rename from content/internal/memory/procedures/2026-11-28-restore-the-vault.md
+rename to notes/internal/memory/procedures/2026-11-28-restore-the-vault.md
+diff --git a/content/internal/memory/projects/2026-11-28-source-of-truth.md b/notes/internal/memory/projects/2026-11-28-source-of-truth.md
+similarity index 100%
+rename from content/internal/memory/projects/2026-11-28-source-of-truth.md
+rename to notes/internal/memory/projects/2026-11-28-source-of-truth.md
+diff --git a/content/internal/rules/.gitkeep b/notes/internal/rules/.gitkeep
+similarity index 100%
+rename from content/internal/rules/.gitkeep
+rename to notes/internal/rules/.gitkeep
+diff --git a/content/internal/skills/.gitkeep b/notes/internal/skills/.gitkeep
+similarity index 100%
+rename from content/internal/skills/.gitkeep
+rename to notes/internal/skills/.gitkeep
+diff --git a/content/private/.gitkeep b/notes/private/.gitkeep
+similarity index 100%
+rename from content/private/.gitkeep
+rename to notes/private/.gitkeep
+diff --git a/content/private/memory/.gitkeep b/notes/private/memory/.gitkeep
+similarity index 100%
+rename from content/private/memory/.gitkeep
+rename to notes/private/memory/.gitkeep
+diff --git a/content/private/rules/.gitkeep b/notes/private/rules/.gitkeep
+similarity index 100%
+rename from content/private/rules/.gitkeep
+rename to notes/private/rules/.gitkeep
+diff --git a/content/private/skills/.gitkeep b/notes/private/skills/.gitkeep
+similarity index 100%
+rename from content/private/skills/.gitkeep
+rename to notes/private/skills/.gitkeep
+diff --git a/content/public/.gitkeep b/notes/public/.gitkeep
+similarity index 100%
+rename from content/public/.gitkeep
+rename to notes/public/.gitkeep
+diff --git a/content/public/_templates/decision.md b/notes/public/_templates/decision.md
+similarity index 100%
+rename from content/public/_templates/decision.md
+rename to notes/public/_templates/decision.md
+diff --git a/content/public/_templates/fact.md b/notes/public/_templates/fact.md
+similarity index 100%
+rename from content/public/_templates/fact.md
+rename to notes/public/_templates/fact.md
+diff --git a/content/public/_templates/person.md b/notes/public/_templates/person.md
+similarity index 100%
+rename from content/public/_templates/person.md
+rename to notes/public/_templates/person.md
+diff --git a/content/public/_templates/preference.md b/notes/public/_templates/preference.md
+similarity index 100%
+rename from content/public/_templates/preference.md
+rename to notes/public/_templates/preference.md
+diff --git a/content/public/_templates/procedure.md b/notes/public/_templates/procedure.md
+similarity index 100%
+rename from content/public/_templates/procedure.md
+rename to notes/public/_templates/procedure.md
+diff --git a/content/public/_templates/project.md b/notes/public/_templates/project.md
+similarity index 100%
+rename from content/public/_templates/project.md
+rename to notes/public/_templates/project.md
+diff --git a/content/public/memory/.gitkeep b/notes/public/memory/.gitkeep
+similarity index 100%
+rename from content/public/memory/.gitkeep
+rename to notes/public/memory/.gitkeep
+diff --git a/content/public/rules/.gitkeep b/notes/public/rules/.gitkeep
+similarity index 100%
+rename from content/public/rules/.gitkeep
+rename to notes/public/rules/.gitkeep
+diff --git a/content/public/rules/nix/api.md b/notes/public/rules/nix/api.md
+similarity index 100%
+rename from content/public/rules/nix/api.md
+rename to notes/public/rules/nix/api.md
+diff --git a/content/public/rules/nix/attrset-field-access.md b/notes/public/rules/nix/attrset-field-access.md
+similarity index 100%
+rename from content/public/rules/nix/attrset-field-access.md
+rename to notes/public/rules/nix/attrset-field-access.md
+diff --git a/content/public/rules/nix/index.md b/notes/public/rules/nix/index.md
+similarity index 100%
+rename from content/public/rules/nix/index.md
+rename to notes/public/rules/nix/index.md
+diff --git a/content/public/rules/nix/libraries.md b/notes/public/rules/nix/libraries.md
+similarity index 100%
+rename from content/public/rules/nix/libraries.md
+rename to notes/public/rules/nix/libraries.md
+diff --git a/content/public/rules/nix/modules.md b/notes/public/rules/nix/modules.md
+similarity index 100%
+rename from content/public/rules/nix/modules.md
+rename to notes/public/rules/nix/modules.md
+diff --git a/content/public/rules/nix/shared.md b/notes/public/rules/nix/shared.md
+similarity index 100%
+rename from content/public/rules/nix/shared.md
+rename to notes/public/rules/nix/shared.md
+diff --git a/content/public/rules/rust/code-organization.md b/notes/public/rules/rust/code-organization.md
+similarity index 100%
+rename from content/public/rules/rust/code-organization.md
+rename to notes/public/rules/rust/code-organization.md
+diff --git a/content/public/rules/rust/core.md b/notes/public/rules/rust/core.md
+similarity index 100%
+rename from content/public/rules/rust/core.md
+rename to notes/public/rules/rust/core.md
+diff --git a/content/public/rules/rust/diagnostics.md b/notes/public/rules/rust/diagnostics.md
+similarity index 100%
+rename from content/public/rules/rust/diagnostics.md
+rename to notes/public/rules/rust/diagnostics.md
+diff --git a/content/public/rules/rust/documentation.md b/notes/public/rules/rust/documentation.md
+similarity index 100%
+rename from content/public/rules/rust/documentation.md
+rename to notes/public/rules/rust/documentation.md
+diff --git a/content/public/rules/rust/entry-points.md b/notes/public/rules/rust/entry-points.md
+similarity index 100%
+rename from content/public/rules/rust/entry-points.md
+rename to notes/public/rules/rust/entry-points.md
+diff --git a/content/public/rules/rust/error-module.md b/notes/public/rules/rust/error-module.md
+similarity index 100%
+rename from content/public/rules/rust/error-module.md
+rename to notes/public/rules/rust/error-module.md
+diff --git a/content/public/rules/rust/formatting-and-checks.md b/notes/public/rules/rust/formatting-and-checks.md
+similarity index 100%
+rename from content/public/rules/rust/formatting-and-checks.md
+rename to notes/public/rules/rust/formatting-and-checks.md
+diff --git a/content/public/rules/rust/imports.md b/notes/public/rules/rust/imports.md
+similarity index 100%
+rename from content/public/rules/rust/imports.md
+rename to notes/public/rules/rust/imports.md
+diff --git a/content/public/rules/rust/preludes.md b/notes/public/rules/rust/preludes.md
+similarity index 100%
+rename from content/public/rules/rust/preludes.md
+rename to notes/public/rules/rust/preludes.md
+diff --git a/content/public/rules/rust/readable-code.md b/notes/public/rules/rust/readable-code.md
+similarity index 100%
+rename from content/public/rules/rust/readable-code.md
+rename to notes/public/rules/rust/readable-code.md
+diff --git a/content/public/rules/rust/record-integrity.md b/notes/public/rules/rust/record-integrity.md
+similarity index 100%
+rename from content/public/rules/rust/record-integrity.md
+rename to notes/public/rules/rust/record-integrity.md
+diff --git a/content/public/rules/rust/secrets.md b/notes/public/rules/rust/secrets.md
+similarity index 100%
+rename from content/public/rules/rust/secrets.md
+rename to notes/public/rules/rust/secrets.md
+diff --git a/content/public/rules/rust/testing.md b/notes/public/rules/rust/testing.md
+similarity index 100%
+rename from content/public/rules/rust/testing.md
+rename to notes/public/rules/rust/testing.md
+diff --git a/content/public/rules/shell/style.md b/notes/public/rules/shell/style.md
+similarity index 100%
+rename from content/public/rules/shell/style.md
+rename to notes/public/rules/shell/style.md
+diff --git a/content/public/rules/source-of-truth/diagnostics.md b/notes/public/rules/source-of-truth/diagnostics.md
+similarity index 100%
+rename from content/public/rules/source-of-truth/diagnostics.md
+rename to notes/public/rules/source-of-truth/diagnostics.md
+diff --git a/content/public/rules/source-of-truth/prelude-macros.md b/notes/public/rules/source-of-truth/prelude-macros.md
+similarity index 100%
+rename from content/public/rules/source-of-truth/prelude-macros.md
+rename to notes/public/rules/source-of-truth/prelude-macros.md
+diff --git a/content/public/rules/source-of-truth/scripting.md b/notes/public/rules/source-of-truth/scripting.md
+similarity index 100%
+rename from content/public/rules/source-of-truth/scripting.md
+rename to notes/public/rules/source-of-truth/scripting.md
+diff --git a/content/public/rules/source-of-truth/secrets.md b/notes/public/rules/source-of-truth/secrets.md
+similarity index 100%
+rename from content/public/rules/source-of-truth/secrets.md
+rename to notes/public/rules/source-of-truth/secrets.md
+diff --git a/content/public/rules/source-of-truth/verification.md b/notes/public/rules/source-of-truth/verification.md
+similarity index 100%
+rename from content/public/rules/source-of-truth/verification.md
+rename to notes/public/rules/source-of-truth/verification.md
+diff --git a/content/public/rules/source-of-truth/version-control.md b/notes/public/rules/source-of-truth/version-control.md
+similarity index 100%
+rename from content/public/rules/source-of-truth/version-control.md
+rename to notes/public/rules/source-of-truth/version-control.md
+diff --git a/content/public/skills/.gitkeep b/notes/public/skills/.gitkeep
+similarity index 100%
+rename from content/public/skills/.gitkeep
+rename to notes/public/skills/.gitkeep
+diff --git a/content/public/skills/commit-messages.md b/notes/public/skills/commit-messages.md
+similarity index 100%
+rename from content/public/skills/commit-messages.md
+rename to notes/public/skills/commit-messages.md
+diff --git a/content/public/skills/sh-utils.md b/notes/public/skills/sh-utils.md
+similarity index 100%
+rename from content/public/skills/sh-utils.md
+rename to notes/public/skills/sh-utils.md
+diff --git a/tests/phase5-skill-behavior.py b/tests/phase5-skill-behavior.py
+index 59df0cb..0b22e80 100644
+--- a/tests/phase5-skill-behavior.py
++++ b/tests/phase5-skill-behavior.py
+@@ -17,7 +17,7 @@ from pathlib import Path
+ 
+ 
+ ROOT = Path(__file__).resolve().parents[1]
+-SKILLS = ROOT / "content/public/skills"
++SKILLS = ROOT / "notes/public/skills"
+ MODEL = os.environ.get("SOT_PHASE5_BEHAVIOR_MODEL", "qwen3:4b-instruct")
+ PATTERN = "amber*token"
+ PROMPTS = {
+diff --git a/tests/public-mirror-content-contract.py b/tests/public-mirror-content-contract.py
+index 38baa42..d90f18f 100644
+--- a/tests/public-mirror-content-contract.py
++++ b/tests/public-mirror-content-contract.py
+@@ -222,7 +222,7 @@ class ComparisonTests(unittest.TestCase):
+ 
+ class SampleVaultTests(unittest.TestCase):
+     def test_sample_vault_frontmatter_and_path_compatibility(self) -> None:
+-        count, unsupported, parse_errors = CONTRACT.audit_sample_vault(ROOT / "content" / "public")
++        count, unsupported, parse_errors = CONTRACT.audit_sample_vault(ROOT / "notes" / "public")
+         self.assertEqual(count, 34)
+         self.assertEqual(unsupported, [])
+         self.assertEqual(
+@@ -237,7 +237,7 @@ class SampleVaultTests(unittest.TestCase):
+             ],
+         )
+         self.assertEqual(len(parse_errors), 6)
+-        public_root = ROOT / "content" / "public"
++        public_root = ROOT / "notes" / "public"
+         for path in unsupported + [
+             "public/_templates/decision.md",
+             "public/_templates/fact.md",
+diff --git a/tests/select_rules.py b/tests/select_rules.py
+index 19df258..037f293 100644
+--- a/tests/select_rules.py
++++ b/tests/select_rules.py
+@@ -61,7 +61,7 @@ class RuleSelectionTests(unittest.TestCase):
+             self.assertTrue(any(not item["active"] for item in catalog))
+ 
+     def test_public_guides_follow_their_published_scopes(self) -> None:
+-        vault = ROOT / "content"
++        vault = ROOT / "notes"
+         for path, scoped_rule in (
+             ("Libraries/nix/example.nix", "rule-nix-libraries"),
+             ("Modules/nix/default.nix", "rule-nix-modules"),
+@@ -217,19 +217,19 @@ class RuleSelectionTests(unittest.TestCase):
+ 
+     def test_current_macro_rule_is_not_selected_for_other_projects(self) -> None:
+         project_map = json.loads((ROOT / "build/rule-projects.json").read_text(encoding="utf-8"))
+-        selected = SELECT_RULES.select_rules(ROOT / "content", "other-project", "rust", "macros/tree.rs", None, project_map)
++        selected = SELECT_RULES.select_rules(ROOT / "notes", "other-project", "rust", "macros/tree.rs", None, project_map)
+ 
+         self.assertNotIn("rule-rust-prelude-macros", [rule["id"] for rule in selected])
+ 
+     def test_current_macro_rule_scope_is_self_contained(self) -> None:
+-        selected = SELECT_RULES.select_rules(ROOT / "content", "source-of-truth", "rust", "macros/procedural/src/lib.rs", None, {})
+-        other = SELECT_RULES.select_rules(ROOT / "content", "other-project", "rust", "macros/procedural/src/lib.rs", None, {})
++        selected = SELECT_RULES.select_rules(ROOT / "notes", "source-of-truth", "rust", "macros/procedural/src/lib.rs", None, {})
++        other = SELECT_RULES.select_rules(ROOT / "notes", "other-project", "rust", "macros/procedural/src/lib.rs", None, {})
+         self.assertIn("rule-rust-prelude-macros", [rule["id"] for rule in selected])
+         self.assertNotIn("rule-rust-prelude-macros", [rule["id"] for rule in other])
+ 
+     def test_macro_rule_is_selected_for_mapped_project(self) -> None:
+         project_map = json.loads((ROOT / "build/rule-projects.json").read_text(encoding="utf-8"))
+-        selected = SELECT_RULES.select_rules(ROOT / "content", "source-of-truth", "rust", "macros/procedural/src/lib.rs", None, project_map)
++        selected = SELECT_RULES.select_rules(ROOT / "notes", "source-of-truth", "rust", "macros/procedural/src/lib.rs", None, project_map)
+ 
+         self.assertIn("rule-rust-prelude-macros", [rule["id"] for rule in selected])
+ 
+diff --git a/tests/validate-vault.sh b/tests/validate-vault.sh
+index c975036..9356d22 100755
+--- a/tests/validate-vault.sh
++++ b/tests/validate-vault.sh
+@@ -67,7 +67,7 @@ write_bundle() {
+   visibility=$2
+   name=$3
+   companion=${4:-}
+-  bundle="${vault}/content/${visibility}/skills/${name}"
++  bundle="${vault}/notes/${visibility}/skills/${name}"
+   mkdir -p "${bundle}"
+   python3 - "${bundle}" "${visibility}" "${name}" "${companion}" <<'PY'
+ import json
+@@ -156,18 +156,18 @@ set_skill_list() {
+ 
+ # 1. validator template exemption: _templates under public/ skipped, _templates under internal/ NOT skipped
+ case1="${root}/case1"
+-mkdir -p "${case1}/content/public/_templates/nested" "${case1}/content/internal/_templates"
+-printf 'invalid template\n' >"${case1}/content/public/_templates/nested/template.md"
++mkdir -p "${case1}/notes/public/_templates/nested" "${case1}/notes/internal/_templates"
++printf 'invalid template\n' >"${case1}/notes/public/_templates/nested/template.md"
+ PRJ_ROOT="${case1}" "$(dirname "$0")/../build/validate-vault.sh"
+-printf 'invalid entry\n' >"${case1}/content/internal/_templates/entry.md"
++printf 'invalid entry\n' >"${case1}/notes/internal/_templates/entry.md"
+ if PRJ_ROOT="${case1}" "$(dirname "$0")/../build/validate-vault.sh" >"${case1}/result"; then
+   printf '%s\n' 'Expected a violation outside public templates' >&2
+   exit 1
+ fi
+ rg -F 'frontmatter: file must begin with --- on the first line' "${case1}/result"
+ rg -F 'entry.md' "${case1}/result"
+-mkdir -p "${case1}/content/public/memory/_templates"
+-printf 'invalid entry\n' >"${case1}/content/public/memory/_templates/entry.md"
++mkdir -p "${case1}/notes/public/memory/_templates"
++printf 'invalid entry\n' >"${case1}/notes/public/memory/_templates/entry.md"
+ if PRJ_ROOT="${case1}" "$(dirname "$0")/../build/validate-vault.sh" >"${case1}/nested-result"; then
+   printf '%s\n' 'Expected a violation for a nested templates directory' >&2
+   exit 1
+@@ -177,8 +177,8 @@ printf '%s\n' 'validator template exemption: passed'
+ 
+ # Hidden Markdown in public directories must still satisfy visibility checks.
+ hidden_case="${root}/hidden"
+-write_entry "${hidden_case}/content/public/memory/.private.md" "private" "fact"
+-write_entry "${hidden_case}/content/public/memory/.meta/entry.md" "internal" "fact"
++write_entry "${hidden_case}/notes/public/memory/.private.md" "private" "fact"
++write_entry "${hidden_case}/notes/public/memory/.meta/entry.md" "internal" "fact"
+ if PRJ_ROOT="${hidden_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${hidden_case}/result"; then
+   printf '%s\n' 'Expected visibility violations in hidden public paths' >&2
+   exit 1
+@@ -189,11 +189,11 @@ printf '%s\n' 'hidden public entries: passed'
+ 
+ # Public interfaces must not resolve symlinks into another visibility level.
+ link_case="${root}/links"
+-write_entry "${link_case}/content/private/memory/secret.md" "private" "fact"
+-mkdir -p "${link_case}/content/public/memory" "${link_case}/content/public/_templates"
+-ln -s "${link_case}/content/private/memory/secret.md" "${link_case}/content/public/memory/link.md"
+-ln -s "${link_case}/content/private/memory" "${link_case}/content/public/memory/linked-dir"
+-ln -s "${link_case}/content/private/memory/secret.md" "${link_case}/content/public/_templates/link.md"
++write_entry "${link_case}/notes/private/memory/secret.md" "private" "fact"
++mkdir -p "${link_case}/notes/public/memory" "${link_case}/notes/public/_templates"
++ln -s "${link_case}/notes/private/memory/secret.md" "${link_case}/notes/public/memory/link.md"
++ln -s "${link_case}/notes/private/memory" "${link_case}/notes/public/memory/linked-dir"
++ln -s "${link_case}/notes/private/memory/secret.md" "${link_case}/notes/public/_templates/link.md"
+ if PRJ_ROOT="${link_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${link_case}/result"; then
+   printf '%s\n' 'Expected public symlinks to be rejected' >&2
+   exit 1
+@@ -205,11 +205,11 @@ printf '%s\n' 'public symlinks: passed'
+ 
+ # 2. matching directory passes: internal/facts with visibility: internal
+ case2="${root}/case2"
+-mkdir -p "${case2}/content/internal/memory/facts"
+-write_entry "${case2}/content/internal/memory/facts/matching.md" "internal" "fact"
+-sed -i 's/id: fact-test-entry/id: fact-example--legacy/' "${case2}/content/internal/memory/facts/matching.md"
++mkdir -p "${case2}/notes/internal/memory/facts"
++write_entry "${case2}/notes/internal/memory/facts/matching.md" "internal" "fact"
++sed -i 's/id: fact-test-entry/id: fact-example--legacy/' "${case2}/notes/internal/memory/facts/matching.md"
+ PRJ_ROOT="${case2}" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
+-python3 - "${case2}/content/internal/memory/facts/matching.md" <<'PY'
++python3 - "${case2}/notes/internal/memory/facts/matching.md" <<'PY'
+ import sys
+ from pathlib import Path
+ 
+@@ -231,8 +231,8 @@ printf '%s\n' 'matching directory: passed'
+ 
+ # 3. public entry in internal/ fails
+ case3="${root}/case3"
+-mkdir -p "${case3}/content/internal/memory/facts"
+-write_entry "${case3}/content/internal/memory/facts/public-in-internal.md" "public" "fact"
++mkdir -p "${case3}/notes/internal/memory/facts"
++write_entry "${case3}/notes/internal/memory/facts/public-in-internal.md" "public" "fact"
+ if PRJ_ROOT="${case3}" "$(dirname "$0")/../build/validate-vault.sh" >"${case3}/result" 2>&1; then
+   printf '%s\n' 'Expected violation for public entry in internal/' >&2
+   exit 1
+@@ -243,8 +243,8 @@ printf '%s\n' 'public entry in internal: passed'
+ 
+ # 4. internal entry in public/ fails
+ case4="${root}/case4"
+-mkdir -p "${case4}/content/public/memory/facts"
+-write_entry "${case4}/content/public/memory/facts/internal-in-public.md" "internal" "fact"
++mkdir -p "${case4}/notes/public/memory/facts"
++write_entry "${case4}/notes/public/memory/facts/internal-in-public.md" "internal" "fact"
+ if PRJ_ROOT="${case4}" "$(dirname "$0")/../build/validate-vault.sh" >"${case4}/result" 2>&1; then
+   printf '%s\n' 'Expected violation for internal entry in public/' >&2
+   exit 1
+@@ -255,8 +255,8 @@ printf '%s\n' 'internal entry in public: passed'
+ 
+ # 5. private entry in internal/ fails
+ case5="${root}/case5"
+-mkdir -p "${case5}/content/internal/memory/facts"
+-write_entry "${case5}/content/internal/memory/facts/private-in-internal.md" "private" "fact"
++mkdir -p "${case5}/notes/internal/memory/facts"
++write_entry "${case5}/notes/internal/memory/facts/private-in-internal.md" "private" "fact"
+ if PRJ_ROOT="${case5}" "$(dirname "$0")/../build/validate-vault.sh" >"${case5}/result" 2>&1; then
+   printf '%s\n' 'Expected violation for private entry in internal/' >&2
+   exit 1
+@@ -265,10 +265,10 @@ rg -F 'private-in-internal.md' "${case5}/result"
+ rg -F 'file is in internal/ but visibility is private' "${case5}/result"
+ printf '%s\n' 'private entry in internal: passed'
+ 
+-# 6. stray .md file at content/ root fails
++# 6. stray .md file at notes/ root fails
+ case6="${root}/case6"
+ mkdir -p "${case6}/content"
+-cat >"${case6}/content/stray.md" <<EOF
++cat >"${case6}/notes/stray.md" <<EOF
+ ---
+ id: fact-stray
+ type: fact
+@@ -283,7 +283,7 @@ tags: [test]
+ ---
+ EOF
+ if PRJ_ROOT="${case6}" "$(dirname "$0")/../build/validate-vault.sh" >"${case6}/result" 2>&1; then
+-  printf '%s\n' 'Expected violation for stray file at content/ root' >&2
++  printf '%s\n' 'Expected violation for stray file at notes/ root' >&2
+   exit 1
+ fi
+ rg -F 'stray.md' "${case6}/result"
+@@ -291,17 +291,17 @@ rg -F 'file is not under public/, internal/, or private/' "${case6}/result"
+ printf '%s\n' 'stray file at content root: passed'
+ 
+ unknown_visibility="${root}/unknown-visibility-skill-path"
+-write_skill "${unknown_visibility}/content/other/skills/example/sidecar.md" public skill-unknown-visibility
++write_skill "${unknown_visibility}/notes/other/skills/example/sidecar.md" public skill-unknown-visibility
+ if PRJ_ROOT="${unknown_visibility}" "$(dirname "$0")/../build/validate-vault.sh" >"${unknown_visibility}/result"; then
+   printf '%s\n' 'Expected an unknown visibility skill path to fail validation' >&2
+   exit 1
+ fi
+-rg -F 'content/other/skills/example/sidecar.md' "${unknown_visibility}/result" >/dev/null
++rg -F 'notes/other/skills/example/sidecar.md' "${unknown_visibility}/result" >/dev/null
+ printf '%s\n' 'unknown visibility skills path remains in generic validation: passed'
+ 
+ dangling_skills="${root}/dangling-private-skills"
+-mkdir -p "${dangling_skills}/content/private"
+-ln -s missing-target "${dangling_skills}/content/private/skills"
++mkdir -p "${dangling_skills}/notes/private"
++ln -s missing-target "${dangling_skills}/notes/private/skills"
+ if PRJ_ROOT="${dangling_skills}" "$(dirname "$0")/../build/validate-vault.sh" >"${dangling_skills}/result"; then
+   printf '%s\n' 'Expected a dangling private skills symlink to fail' >&2
+   exit 1
+@@ -311,8 +311,8 @@ printf '%s\n' 'dangling private skills symlink rejection: passed'
+ 
+ # 7. entry directly under visibility is rejected
+ case7="${root}/case7"
+-mkdir -p "${case7}/content/internal"
+-write_entry "${case7}/content/internal/no-type-dir.md" "internal" "fact"
++mkdir -p "${case7}/notes/internal"
++write_entry "${case7}/notes/internal/no-type-dir.md" "internal" "fact"
+ if PRJ_ROOT="${case7}" "$(dirname "$0")/../build/validate-vault.sh" >"${case7}/result"; then
+   printf '%s\n' 'Expected a placement violation' >&2
+   exit 1
+@@ -321,7 +321,7 @@ rg -F 'placement: entry must be under internal/memory/' "${case7}/result"
+ 
+ # 8. an explicitly selected external vault is validated instead of the sample vault
+ case8="${root}/case8"
+-mkdir -p "${case8}/content/public" "${case8}/external.vault/public/memory"
++mkdir -p "${case8}/notes/public" "${case8}/external.vault/public/memory"
+ printf 'invalid external entry\n' >"${case8}/external.vault/public/memory/invalid.md"
+ if PRJ_ROOT="${case8}" SOT_VAULT_ROOT="${case8}/external.vault" "$(dirname "$0")/../build/validate-vault.sh" >"${case8}/result"; then
+   printf '%s\n' 'Expected a violation in the selected external vault' >&2
+@@ -357,9 +357,9 @@ rg -F 'could not read the vault config' "${case8}/env-missing-result"
+ printf '%s\n' 'configured external vault: passed'
+ 
+ case9="${root}/case9"
+-mkdir -p "${case9}/content/public/rules/rust"
+-write_entry "${case9}/content/public/rules/rust/example.md" "public" "rule"
+-python3 - "${case9}/content/public/rules/rust/example.md" <<'PY'
++mkdir -p "${case9}/notes/public/rules/rust"
++write_entry "${case9}/notes/public/rules/rust/example.md" "public" "rule"
++python3 - "${case9}/notes/public/rules/rust/example.md" <<'PY'
+ import sys
+ from pathlib import Path
+ path = Path(sys.argv[1])
+@@ -367,38 +367,38 @@ text = path.read_text().replace('tags: [test]', 'tags: [test]\nscope: {languages
+ path.write_text(text)
+ PY
+ PRJ_ROOT="${case9}" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
+-cp "${case9}/content/public/rules/rust/example.md" "${case9}/valid-rule"
++cp "${case9}/notes/public/rules/rust/example.md" "${case9}/valid-rule"
+ for invalid_scope in 'scope:' 'scope: {garbage}' 'scope: {languages: rust}' 'scope: {unknown: [rust]}' 'scope: {languages: [rust],}' 'scope: {projects: source-of-truth}' 'scope: {projects: [SourceOfTruth]}'; do
+-  awk -v replacement="${invalid_scope}" '/^scope:/ { print replacement; next } { print }' "${case9}/valid-rule" >"${case9}/content/public/rules/rust/example.md"
++  awk -v replacement="${invalid_scope}" '/^scope:/ { print replacement; next } { print }' "${case9}/valid-rule" >"${case9}/notes/public/rules/rust/example.md"
+   if PRJ_ROOT="${case9}" "$(dirname "$0")/../build/validate-vault.sh" >"${case9}/result"; then
+     printf 'Expected invalid scope to fail: %s\n' "${invalid_scope}" >&2
+     exit 1
+   fi
+   rg -F 'scope: rule requires a mapping' "${case9}/result"
+ done
+-awk '/^scope:/ { print "scope:"; print "  languages:"; print "    - rust"; print "    - nix"; print "  paths: [controller/engine/*]"; next } { print }' "${case9}/valid-rule" >"${case9}/content/public/rules/rust/example.md"
++awk '/^scope:/ { print "scope:"; print "  languages:"; print "    - rust"; print "    - nix"; print "  paths: [controller/engine/*]"; next } { print }' "${case9}/valid-rule" >"${case9}/notes/public/rules/rust/example.md"
+ PRJ_ROOT="${case9}" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
+-awk '/^scope:/ { print "scope:"; print "  languages: rust"; next } { print }' "${case9}/valid-rule" >"${case9}/content/public/rules/rust/example.md"
++awk '/^scope:/ { print "scope:"; print "  languages: rust"; next } { print }' "${case9}/valid-rule" >"${case9}/notes/public/rules/rust/example.md"
+ if PRJ_ROOT="${case9}" "$(dirname "$0")/../build/validate-vault.sh" >"${case9}/result"; then
+   printf '%s\n' 'Expected non-list nested scope to fail' >&2
+   exit 1
+ fi
+ rg -F 'scope: rule requires a mapping' "${case9}/result"
+-awk '/^scope:/ { print; print "enforced_by: clippy"; next } { print }' "${case9}/valid-rule" >"${case9}/content/public/rules/rust/example.md"
++awk '/^scope:/ { print; print "enforced_by: clippy"; next } { print }' "${case9}/valid-rule" >"${case9}/notes/public/rules/rust/example.md"
+ if PRJ_ROOT="${case9}" "$(dirname "$0")/../build/validate-vault.sh" >"${case9}/result"; then
+   printf '%s\n' 'Expected non-list enforced_by to fail' >&2
+   exit 1
+ fi
+ rg -F 'enforced_by: must be a list of tool names' "${case9}/result"
+-cp "${case9}/valid-rule" "${case9}/content/public/rules/rust/example.md"
+-sed -i '/^summary:/d' "${case9}/content/public/rules/rust/example.md"
++cp "${case9}/valid-rule" "${case9}/notes/public/rules/rust/example.md"
++sed -i '/^summary:/d' "${case9}/notes/public/rules/rust/example.md"
+ if PRJ_ROOT="${case9}" "$(dirname "$0")/../build/validate-vault.sh" >"${case9}/result"; then
+   printf '%s\n' 'Expected a missing rule summary violation' >&2
+   exit 1
+ fi
+ rg -F 'summary: rule requires a non-empty single-line summary' "${case9}/result"
+-mkdir -p "${case9}/content/public/memory"
+-mv "${case9}/content/public/rules/rust/example.md" "${case9}/content/public/memory/example.md"
++mkdir -p "${case9}/notes/public/memory"
++mv "${case9}/notes/public/rules/rust/example.md" "${case9}/notes/public/memory/example.md"
+ if PRJ_ROOT="${case9}" "$(dirname "$0")/../build/validate-vault.sh" >"${case9}/result"; then
+   printf '%s\n' 'Expected a rule placement violation' >&2
+   exit 1
+@@ -406,8 +406,8 @@ fi
+ rg -F 'placement: entry must be under public/rules/' "${case9}/result"
+ 
+ case10="${root}/case10"
+-write_entry "${case10}/content/internal/memory/secret.md" "internal" "fact"
+-printf '%s%s\n' 'ghp_' 'ABCDEFGHIJKLMNOPQRSTUVWX' >>"${case10}/content/internal/memory/secret.md"
++write_entry "${case10}/notes/internal/memory/secret.md" "internal" "fact"
++printf '%s%s\n' 'ghp_' 'ABCDEFGHIJKLMNOPQRSTUVWX' >>"${case10}/notes/internal/memory/secret.md"
+ if PRJ_ROOT="${case10}" "$(dirname "$0")/../build/validate-vault.sh" >"${case10}/result"; then
+   printf '%s\n' 'Expected a potential secret violation' >&2
+   exit 1
+@@ -416,15 +416,15 @@ rg -F 'secrets: possible private key or provider token' "${case10}/result"
+ 
+ # Skill metadata and private companion references are validated using a synthetic vault.
+ skill_case="${root}/skills"
+-write_skill "${skill_case}/content/private/skills/private-companion.md" private skill-private-companion
+-write_skill "${skill_case}/content/public/skills/public-skill.md" public skill-public-example skill-private-companion
++write_skill "${skill_case}/notes/private/skills/private-companion.md" private skill-private-companion
++write_skill "${skill_case}/notes/public/skills/public-skill.md" public skill-public-example skill-private-companion
+ PRJ_ROOT="${skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
+ printf '%s\n' 'valid private skill companion: passed'
+ 
+ private_body='This synthetic private companion body is deliberately substantial enough to exercise the exact full-body disclosure check.
+ It spans two lines so the validator tests internal newlines as well as line-ending normalization.'
+-write_skill "${skill_case}/content/private/skills/private-companion.md" private skill-private-companion "" "${private_body}"
+-write_skill "${skill_case}/content/public/skills/public-skill.md" public skill-public-example skill-private-companion "Public instructions. ${private_body} Additional public instructions."
++write_skill "${skill_case}/notes/private/skills/private-companion.md" private skill-private-companion "" "${private_body}"
++write_skill "${skill_case}/notes/public/skills/public-skill.md" public skill-public-example skill-private-companion "Public instructions. ${private_body} Additional public instructions."
+ if PRJ_ROOT="${skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${skill_case}/result"; then
+   printf '%s\n' 'Expected an exact private companion body in a public skill to fail' >&2
+   exit 1
+@@ -442,15 +442,15 @@ then
+ fi
+ printf '%s\n' 'exact private companion body disclosure: passed'
+ 
+-write_skill "${skill_case}/content/public/skills/public-skill.md" public skill-public-example skill-private-companion "Public instructions. This synthetic private companion body is deliberately substantial enough to exercise an exact full-body disclosure check. Additional public instructions."
++write_skill "${skill_case}/notes/public/skills/public-skill.md" public skill-public-example skill-private-companion "Public instructions. This synthetic private companion body is deliberately substantial enough to exercise an exact full-body disclosure check. Additional public instructions."
+ PRJ_ROOT="${skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
+ printf '%s\n' 'near-match companion body: passed'
+ 
+ excerpt_skill_case="${root}/private-companion-excerpt"
+ private_excerpt=$(python3 -c 'import sys; print(sys.argv[1].encode()[12:172].decode())' "${private_body}")
+ excerpt_prefix=$(python3 -c 'print("P" * 8188)')
+-write_skill "${excerpt_skill_case}/content/private/skills/private-companion.md" private skill-private-companion "" "${private_body}"
+-write_skill "${excerpt_skill_case}/content/public/skills/public-skill.md" public skill-public-example skill-private-companion "${excerpt_prefix}${private_excerpt}"
++write_skill "${excerpt_skill_case}/notes/private/skills/private-companion.md" private skill-private-companion "" "${private_body}"
++write_skill "${excerpt_skill_case}/notes/public/skills/public-skill.md" public skill-public-example skill-private-companion "${excerpt_prefix}${private_excerpt}"
+ if PRJ_ROOT="${excerpt_skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${excerpt_skill_case}/result"; then
+   printf '%s\n' 'Expected an exact private companion excerpt across a scan chunk to fail' >&2
+   exit 1
+@@ -471,15 +471,15 @@ printf '%s\n' 'private companion excerpt across scan chunk: passed'
+ 
+ short_excerpt_case="${root}/short-private-companion-excerpt"
+ short_excerpt=$(python3 -c 'import sys; print(sys.argv[1].encode()[:159].decode())' "${private_body}")
+-write_skill "${short_excerpt_case}/content/private/skills/private-companion.md" private skill-private-companion "" "${private_body}"
+-write_skill "${short_excerpt_case}/content/public/skills/public-skill.md" public skill-public-example skill-private-companion "${short_excerpt}"
++write_skill "${short_excerpt_case}/notes/private/skills/private-companion.md" private skill-private-companion "" "${private_body}"
++write_skill "${short_excerpt_case}/notes/public/skills/public-skill.md" public skill-public-example skill-private-companion "${short_excerpt}"
+ PRJ_ROOT="${short_excerpt_case}" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
+ printf '%s\n' 'short companion excerpt below threshold: passed'
+ 
+ chunk_skill_case="${root}/chunked-skill-body"
+ chunk_prefix=$(python3 -c 'import sys; print("P" * (8192 - len(sys.argv[1].encode()) // 2))' "${private_body}")
+-write_skill "${chunk_skill_case}/content/private/skills/private-companion.md" private skill-private-companion "" "${private_body}"
+-write_skill "${chunk_skill_case}/content/public/skills/public-skill.md" public skill-public-example skill-private-companion "${chunk_prefix}${private_body}"
++write_skill "${chunk_skill_case}/notes/private/skills/private-companion.md" private skill-private-companion "" "${private_body}"
++write_skill "${chunk_skill_case}/notes/public/skills/public-skill.md" public skill-public-example skill-private-companion "${chunk_prefix}${private_body}"
+ if PRJ_ROOT="${chunk_skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${chunk_skill_case}/result"; then
+   printf '%s\n' 'Expected a private body spanning a scan chunk to fail' >&2
+   exit 1
+@@ -498,15 +498,15 @@ fi
+ printf '%s\n' 'companion body across scan chunk: passed'
+ 
+ crlf_skill_case="${root}/crlf-skill-body"
+-write_skill "${crlf_skill_case}/content/private/skills/private-companion.md" private skill-private-companion "" "${private_body}"
+-python3 - "${crlf_skill_case}/content/private/skills/private-companion.md" <<'PY'
++write_skill "${crlf_skill_case}/notes/private/skills/private-companion.md" private skill-private-companion "" "${private_body}"
++python3 - "${crlf_skill_case}/notes/private/skills/private-companion.md" <<'PY'
+ from pathlib import Path
+ import sys
+ 
+ path = Path(sys.argv[1])
+ path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+ PY
+-write_skill "${crlf_skill_case}/content/public/skills/public-skill.md" public skill-public-example skill-private-companion "${private_body}"
++write_skill "${crlf_skill_case}/notes/public/skills/public-skill.md" public skill-public-example skill-private-companion "${private_body}"
+ if PRJ_ROOT="${crlf_skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${crlf_skill_case}/result"; then
+   printf '%s\n' 'Expected a line-ending-normalized private body match to fail' >&2
+   exit 1
+@@ -516,8 +516,8 @@ printf '%s\n' 'companion body line-ending normalization: passed'
+ 
+ oversized_skill_case="${root}/oversized-skill-body"
+ oversized_body=$(python3 -c 'print("x" * 65_530 + "OVERSIZE-CANARY")')
+-write_skill "${oversized_skill_case}/content/private/skills/private-companion.md" private skill-private-companion "" "${oversized_body}"
+-write_skill "${oversized_skill_case}/content/public/skills/public-skill.md" public skill-public-only skill-private-companion
++write_skill "${oversized_skill_case}/notes/private/skills/private-companion.md" private skill-private-companion "" "${oversized_body}"
++write_skill "${oversized_skill_case}/notes/public/skills/public-skill.md" public skill-public-only skill-private-companion
+ if PRJ_ROOT="${oversized_skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${oversized_skill_case}/result"; then
+   printf '%s\n' 'Expected an oversized resolved private body to fail closed' >&2
+   exit 1
+@@ -530,34 +530,34 @@ fi
+ printf '%s\n' 'oversized companion body fails closed: passed'
+ 
+ public_only_skill_case="${root}/public-only-skills"
+-write_skill "${public_only_skill_case}/content/public/skills/public-skill.md" public skill-public-only skill-private-companion
++write_skill "${public_only_skill_case}/notes/public/skills/public-skill.md" public skill-public-only skill-private-companion
+ PRJ_ROOT="${public_only_skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
+ printf '%s\n' 'unresolved companion in public-only vault: passed'
+ 
+ skill_scalar_case="${root}/skill-scalars"
+-write_skill "${skill_scalar_case}/content/public/skills/inline-null.md" public skill-inline-null
+-set_skill_list "${skill_scalar_case}/content/public/skills/inline-null.md" tools null inline
+-write_skill "${skill_scalar_case}/content/public/skills/inline-true.md" public skill-inline-true
+-set_skill_list "${skill_scalar_case}/content/public/skills/inline-true.md" agents true inline
+-write_skill "${skill_scalar_case}/content/public/skills/inline-number.md" public skill-inline-number
+-set_skill_list "${skill_scalar_case}/content/public/skills/inline-number.md" secrets 17 inline
+-write_skill "${skill_scalar_case}/content/public/skills/block-null.md" public skill-block-null
+-set_skill_list "${skill_scalar_case}/content/public/skills/block-null.md" tools null block
+-write_skill "${skill_scalar_case}/content/public/skills/block-true.md" public skill-block-true
+-set_skill_list "${skill_scalar_case}/content/public/skills/block-true.md" agents true block
+-write_skill "${skill_scalar_case}/content/public/skills/block-number.md" public skill-block-number
+-set_skill_list "${skill_scalar_case}/content/public/skills/block-number.md" secrets 17 block
+-write_skill "${skill_scalar_case}/content/public/skills/quoted-scalars.md" public skill-quoted-scalars
+-set_skill_list "${skill_scalar_case}/content/public/skills/quoted-scalars.md" tools '"null", '\''true'\'', "17"' inline
+-write_skill "${skill_scalar_case}/content/public/skills/quoted-comma-inline.md" public skill-quoted-comma-inline
+-set_skill_list "${skill_scalar_case}/content/public/skills/quoted-comma-inline.md" tools '"browser, shell", "another, tool"' inline
+-write_skill "${skill_scalar_case}/content/public/skills/quoted-block-scalars.md" public skill-quoted-block-scalars
+-set_skill_list "${skill_scalar_case}/content/public/skills/quoted-block-scalars.md" tools '"null"' block
+-set_skill_list "${skill_scalar_case}/content/public/skills/quoted-block-scalars.md" agents "'true'" block
+-set_skill_list "${skill_scalar_case}/content/public/skills/quoted-block-scalars.md" secrets '"17"' block
+-write_skill "${skill_scalar_case}/content/public/skills/quoted-comma-block.md" public skill-quoted-comma-block
+-set_skill_list "${skill_scalar_case}/content/public/skills/quoted-comma-block.md" tools '"browser, shell"' block
+-write_skill "${skill_scalar_case}/content/public/skills/invalid-double-hyphen.md" public skill-example--legacy
++write_skill "${skill_scalar_case}/notes/public/skills/inline-null.md" public skill-inline-null
++set_skill_list "${skill_scalar_case}/notes/public/skills/inline-null.md" tools null inline
++write_skill "${skill_scalar_case}/notes/public/skills/inline-true.md" public skill-inline-true
++set_skill_list "${skill_scalar_case}/notes/public/skills/inline-true.md" agents true inline
++write_skill "${skill_scalar_case}/notes/public/skills/inline-number.md" public skill-inline-number
++set_skill_list "${skill_scalar_case}/notes/public/skills/inline-number.md" secrets 17 inline
++write_skill "${skill_scalar_case}/notes/public/skills/block-null.md" public skill-block-null
++set_skill_list "${skill_scalar_case}/notes/public/skills/block-null.md" tools null block
++write_skill "${skill_scalar_case}/notes/public/skills/block-true.md" public skill-block-true
++set_skill_list "${skill_scalar_case}/notes/public/skills/block-true.md" agents true block
++write_skill "${skill_scalar_case}/notes/public/skills/block-number.md" public skill-block-number
++set_skill_list "${skill_scalar_case}/notes/public/skills/block-number.md" secrets 17 block
++write_skill "${skill_scalar_case}/notes/public/skills/quoted-scalars.md" public skill-quoted-scalars
++set_skill_list "${skill_scalar_case}/notes/public/skills/quoted-scalars.md" tools '"null", '\''true'\'', "17"' inline
++write_skill "${skill_scalar_case}/notes/public/skills/quoted-comma-inline.md" public skill-quoted-comma-inline
++set_skill_list "${skill_scalar_case}/notes/public/skills/quoted-comma-inline.md" tools '"browser, shell", "another, tool"' inline
++write_skill "${skill_scalar_case}/notes/public/skills/quoted-block-scalars.md" public skill-quoted-block-scalars
++set_skill_list "${skill_scalar_case}/notes/public/skills/quoted-block-scalars.md" tools '"null"' block
++set_skill_list "${skill_scalar_case}/notes/public/skills/quoted-block-scalars.md" agents "'true'" block
++set_skill_list "${skill_scalar_case}/notes/public/skills/quoted-block-scalars.md" secrets '"17"' block
++write_skill "${skill_scalar_case}/notes/public/skills/quoted-comma-block.md" public skill-quoted-comma-block
++set_skill_list "${skill_scalar_case}/notes/public/skills/quoted-comma-block.md" tools '"browser, shell"' block
++write_skill "${skill_scalar_case}/notes/public/skills/invalid-double-hyphen.md" public skill-example--legacy
+ if PRJ_ROOT="${skill_scalar_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${skill_scalar_case}/result"; then
+   printf '%s\n' 'Expected unquoted YAML scalars to fail string-list validation' >&2
+   exit 1
+@@ -579,24 +579,24 @@ rg -F 'block-number.md: secrets: skill requires a string list' "${skill_scalar_c
+ rg -F 'invalid-double-hyphen.md: id: skill IDs must use a lowercase hyphen-separated slug' "${skill_scalar_case}/result"
+ printf '%s\n' 'skill string-list scalar types: passed'
+ 
+-write_skill "${skill_case}/content/internal/skills/internal-companion.md" internal skill-internal-companion
+-write_skill "${skill_case}/content/public/skills/wrong-visibility.md" public skill-wrong-visibility skill-internal-companion
++write_skill "${skill_case}/notes/internal/skills/internal-companion.md" internal skill-internal-companion
++write_skill "${skill_case}/notes/public/skills/wrong-visibility.md" public skill-wrong-visibility skill-internal-companion
+ if PRJ_ROOT="${skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${skill_case}/result"; then
+   printf '%s\n' 'Expected a non-private companion to fail' >&2
+   exit 1
+ fi
+ rg -F 'companion: skill-internal-companion must identify a private skill' "${skill_case}/result"
+-rm "${skill_case}/content/public/skills/wrong-visibility.md"
++rm "${skill_case}/notes/public/skills/wrong-visibility.md"
+ 
+-write_skill "${skill_case}/content/public/skills/invalid-name.md" public skill-invalid-name 'person@example.com'
++write_skill "${skill_case}/notes/public/skills/invalid-name.md" public skill-invalid-name 'person@example.com'
+ if PRJ_ROOT="${skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${skill_case}/result"; then
+   printf '%s\n' 'Expected a sensitive companion value to fail its ID shape' >&2
+   exit 1
+ fi
+ rg -F 'companion: must be the ID of a private skill' "${skill_case}/result"
+-rm "${skill_case}/content/public/skills/invalid-name.md"
++rm "${skill_case}/notes/public/skills/invalid-name.md"
+ 
+-sed -i '/^description:/d; /^tools:/d; /^status:/d' "${skill_case}/content/public/skills/public-skill.md"
++sed -i '/^description:/d; /^tools:/d; /^status:/d' "${skill_case}/notes/public/skills/public-skill.md"
+ if PRJ_ROOT="${skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${skill_case}/result"; then
+   printf '%s\n' 'Expected missing skill fields to fail' >&2
+   exit 1
+@@ -605,8 +605,8 @@ rg -F 'description: skill requires a non-empty single-line description' "${skill
+ rg -F 'tools: skill requires a string list' "${skill_case}/result"
+ rg -F 'status: must be draft, active, or deprecated' "${skill_case}/result"
+ 
+-mkdir -p "${skill_case}/content/private/memory"
+-mv "${skill_case}/content/private/skills/private-companion.md" "${skill_case}/content/private/memory/private-companion.md"
++mkdir -p "${skill_case}/notes/private/memory"
++mv "${skill_case}/notes/private/skills/private-companion.md" "${skill_case}/notes/private/memory/private-companion.md"
+ if PRJ_ROOT="${skill_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${skill_case}/result"; then
+   printf '%s\n' 'Expected a skill entry under memory/ to fail placement' >&2
+   exit 1
+@@ -616,24 +616,24 @@ rg -F 'placement: entry must be under private/skills/' "${skill_case}/result"
+ printf '%s\n' 'all placement tests passed'
+ 
+ bundle_case="${root}/skill-bundles"
+-mkdir -p "${bundle_case}/content/public/skills"
+-: >"${bundle_case}/content/public/skills/.gitkeep"
+-write_skill "${bundle_case}/content/public/skills/legacy.md" public skill-legacy
++mkdir -p "${bundle_case}/notes/public/skills"
++: >"${bundle_case}/notes/public/skills/.gitkeep"
++write_skill "${bundle_case}/notes/public/skills/legacy.md" public skill-legacy
+ write_bundle "${bundle_case}" public review-workflow
+-mkdir -p "${bundle_case}/content/public/skills/review-workflow/references" \
+-  "${bundle_case}/content/public/skills/review-workflow/scripts" \
+-  "${bundle_case}/content/public/skills/review-workflow/assets"
++mkdir -p "${bundle_case}/notes/public/skills/review-workflow/references" \
++  "${bundle_case}/notes/public/skills/review-workflow/scripts" \
++  "${bundle_case}/notes/public/skills/review-workflow/assets"
+ printf '%s\n' 'This Markdown sidecar is documentation, not a separate vault entry.' \
+-  >"${bundle_case}/content/public/skills/review-workflow/references/guide.md"
+-printf '%s\n' '#!/bin/sh' 'exit 0' >"${bundle_case}/content/public/skills/review-workflow/scripts/check.sh"
+-printf '%s\n' 'synthetic asset' >"${bundle_case}/content/public/skills/review-workflow/assets/sample.txt"
++  >"${bundle_case}/notes/public/skills/review-workflow/references/guide.md"
++printf '%s\n' '#!/bin/sh' 'exit 0' >"${bundle_case}/notes/public/skills/review-workflow/scripts/check.sh"
++printf '%s\n' 'synthetic asset' >"${bundle_case}/notes/public/skills/review-workflow/assets/sample.txt"
+ PRJ_ROOT="${bundle_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${bundle_case}/valid-result"
+ rg -F 'vault: 2 entries valid' "${bundle_case}/valid-result" >/dev/null
+ printf '%s\n' 'legacy and sidecar skill bundle validation: passed'
+ 
+ gitkeep_invalid="${root}/nonempty-skills-gitkeep"
+-mkdir -p "${gitkeep_invalid}/content/internal/skills"
+-printf '%s\n' 'not a placeholder' >"${gitkeep_invalid}/content/internal/skills/.gitkeep"
++mkdir -p "${gitkeep_invalid}/notes/internal/skills"
++printf '%s\n' 'not a placeholder' >"${gitkeep_invalid}/notes/internal/skills/.gitkeep"
+ if PRJ_ROOT="${gitkeep_invalid}" "$(dirname "$0")/../build/validate-vault.sh" >"${gitkeep_invalid}/result"; then
+   printf '%s\n' 'Expected a nonempty skills .gitkeep to fail' >&2
+   exit 1
+@@ -643,7 +643,7 @@ printf '%s\n' 'nonempty skills .gitkeep rejection: passed'
+ 
+ bundle_optional="${root}/bundle-optional-metadata"
+ write_bundle "${bundle_optional}" public optional-fields
+-python3 - "${bundle_optional}/content/public/skills/optional-fields/SKILL.md" <<'PY'
++python3 - "${bundle_optional}/notes/public/skills/optional-fields/SKILL.md" <<'PY'
+ import json
+ from pathlib import Path
+ import sys
+@@ -684,7 +684,7 @@ for invalid_record in \
+   invalid_index=$((invalid_index + 1))
+   invalid_optional="${root}/invalid-optional-${invalid_index}"
+   write_bundle "${invalid_optional}" public optional-fields
+-  set_bundle_sot_fields "${invalid_optional}/content/public/skills/optional-fields/SKILL.md" "{${invalid_record}}"
++  set_bundle_sot_fields "${invalid_optional}/notes/public/skills/optional-fields/SKILL.md" "{${invalid_record}}"
+   if PRJ_ROOT="${invalid_optional}" "$(dirname "$0")/../build/validate-vault.sh" >"${invalid_optional}/result"; then
+     printf '%s\n' 'Expected an invalid optional SOT value to fail' >&2
+     exit 1
+@@ -700,10 +700,10 @@ done
+ printf '%s\n' 'invalid publication and supersession metadata rejection: passed'
+ 
+ bundle_companion="${root}/bundle-private-companion-sidecar"
+-write_skill "${bundle_companion}/content/private/skills/private-companion.md" private skill-private-companion "" "${private_body}"
++write_skill "${bundle_companion}/notes/private/skills/private-companion.md" private skill-private-companion "" "${private_body}"
+ write_bundle "${bundle_companion}" public public-bundle skill-private-companion
+-mkdir -p "${bundle_companion}/content/public/skills/public-bundle/references"
+-printf '%s\n' "${private_body}" >"${bundle_companion}/content/public/skills/public-bundle/references/guide.md"
++mkdir -p "${bundle_companion}/notes/public/skills/public-bundle/references"
++printf '%s\n' "${private_body}" >"${bundle_companion}/notes/public/skills/public-bundle/references/guide.md"
+ if PRJ_ROOT="${bundle_companion}" "$(dirname "$0")/../build/validate-vault.sh" >"${bundle_companion}/result"; then
+   printf '%s\n' 'Expected a private companion body in a public bundle sidecar to fail' >&2
+   exit 1
+@@ -723,11 +723,11 @@ fi
+ printf '%s\n' 'private companion body in bundle sidecar rejection: passed'
+ 
+ bundle_companion_excerpt="${root}/bundle-private-companion-sidecar-excerpt"
+-write_skill "${bundle_companion_excerpt}/content/private/skills/private-companion.md" private skill-private-companion "" "${private_body}"
++write_skill "${bundle_companion_excerpt}/notes/private/skills/private-companion.md" private skill-private-companion "" "${private_body}"
+ write_bundle "${bundle_companion_excerpt}" public public-bundle skill-private-companion
+-mkdir -p "${bundle_companion_excerpt}/content/public/skills/public-bundle/references"
++mkdir -p "${bundle_companion_excerpt}/notes/public/skills/public-bundle/references"
+ printf '%s\n' "Public guide begins. ${private_excerpt} Public guide ends." \
+-  >"${bundle_companion_excerpt}/content/public/skills/public-bundle/references/guide.md"
++  >"${bundle_companion_excerpt}/notes/public/skills/public-bundle/references/guide.md"
+ if PRJ_ROOT="${bundle_companion_excerpt}" "$(dirname "$0")/../build/validate-vault.sh" \
+   >"${bundle_companion_excerpt}/result"; then
+   printf '%s\n' 'Expected a private companion excerpt in a public bundle sidecar to require review' >&2
+@@ -750,20 +750,20 @@ printf '%s\n' 'private companion excerpt in bundle sidecar review: passed'
+ bundle_invalid="${root}/invalid-skill-bundles"
+ write_bundle "${bundle_invalid}" public review-workflow
+ sed -i 's/^name: review-workflow$/name: different-name/' \
+-  "${bundle_invalid}/content/public/skills/review-workflow/SKILL.md"
++  "${bundle_invalid}/notes/public/skills/review-workflow/SKILL.md"
+ if PRJ_ROOT="${bundle_invalid}" "$(dirname "$0")/../build/validate-vault.sh" >"${bundle_invalid}/name-result"; then
+   printf '%s\n' 'Expected mismatched bundle name to fail' >&2
+   exit 1
+ fi
+ rg -F 'SKILL.md name must match its directory' "${bundle_invalid}/name-result" >/dev/null
+-rm "${bundle_invalid}/content/public/skills/review-workflow/SKILL.md"
++rm "${bundle_invalid}/notes/public/skills/review-workflow/SKILL.md"
+ if PRJ_ROOT="${bundle_invalid}" "$(dirname "$0")/../build/validate-vault.sh" >"${bundle_invalid}/missing-result"; then
+   printf '%s\n' 'Expected missing SKILL.md to fail' >&2
+   exit 1
+ fi
+ rg -F 'bundle requires one root SKILL.md' "${bundle_invalid}/missing-result" >/dev/null
+ write_bundle "${bundle_invalid}" public review-workflow
+-sed -i 's/^  sot:/  other:/' "${bundle_invalid}/content/public/skills/review-workflow/SKILL.md"
++sed -i 's/^  sot:/  other:/' "${bundle_invalid}/notes/public/skills/review-workflow/SKILL.md"
+ if PRJ_ROOT="${bundle_invalid}" "$(dirname "$0")/../build/validate-vault.sh" >"${bundle_invalid}/metadata-result"; then
+   printf '%s\n' 'Expected invalid SOT metadata to fail' >&2
+   exit 1
+@@ -772,7 +772,7 @@ rg -F 'metadata must contain only the SOT string' "${bundle_invalid}/metadata-re
+ printf '%s\n' 'bundle frontmatter rejection cases: passed'
+ 
+ bundle_collision="${root}/bundle-name-collision"
+-write_skill "${bundle_collision}/content/public/skills/review-workflow.md" public skill-review-workflow
++write_skill "${bundle_collision}/notes/public/skills/review-workflow.md" public skill-review-workflow
+ write_bundle "${bundle_collision}" public review-workflow
+ if PRJ_ROOT="${bundle_collision}" "$(dirname "$0")/../build/validate-vault.sh" >"${bundle_collision}/result"; then
+   printf '%s\n' 'Expected a bundle and standalone name collision to fail' >&2
+@@ -783,7 +783,7 @@ printf '%s\n' 'bundle name collision: passed'
+ 
+ bundle_link="${root}/bundle-symlink"
+ write_bundle "${bundle_link}" public safe-bundle
+-ln -s /etc/passwd "${bundle_link}/content/public/skills/safe-bundle/references-link"
++ln -s /etc/passwd "${bundle_link}/notes/public/skills/safe-bundle/references-link"
+ if PRJ_ROOT="${bundle_link}" "$(dirname "$0")/../build/validate-vault.sh" >"${bundle_link}/result"; then
+   printf '%s\n' 'Expected a bundle symlink to fail' >&2
+   exit 1
+@@ -793,7 +793,7 @@ printf '%s\n' 'bundle symlink rejection: passed'
+ 
+ bundle_unsafe="${root}/bundle-unsafe-path"
+ write_bundle "${bundle_unsafe}" public safe-bundle
+-mkdir "${bundle_unsafe}/content/public/skills/safe-bundle/%2e%2e"
++mkdir "${bundle_unsafe}/notes/public/skills/safe-bundle/%2e%2e"
+ if PRJ_ROOT="${bundle_unsafe}" "$(dirname "$0")/../build/validate-vault.sh" >"${bundle_unsafe}/result"; then
+   printf '%s\n' 'Expected an encoded dot-segment path to fail' >&2
+   exit 1
+@@ -803,7 +803,7 @@ printf '%s\n' 'bundle encoded traversal rejection: passed'
+ 
+ bundle_control="${root}/bundle-control-path"
+ write_bundle "${bundle_control}" public safe-bundle
+-printf '%s' 'invalid path' >"${bundle_control}/content/public/skills/safe-bundle/$(printf 'bad\nname')"
++printf '%s' 'invalid path' >"${bundle_control}/notes/public/skills/safe-bundle/$(printf 'bad\nname')"
+ if PRJ_ROOT="${bundle_control}" "$(dirname "$0")/../build/validate-vault.sh" >"${bundle_control}/result"; then
+   printf '%s\n' 'Expected a control character in a bundle path to fail' >&2
+   exit 1
+@@ -813,7 +813,7 @@ printf '%s\n' 'bundle control path rejection: passed'
+ 
+ bundle_unicode_control="${root}/bundle-unicode-control"
+ write_bundle "${bundle_unicode_control}" public safe-bundle
+-python3 - "${bundle_unicode_control}/content/public/skills/safe-bundle" <<'PY'
++python3 - "${bundle_unicode_control}/notes/public/skills/safe-bundle" <<'PY'
+ from pathlib import Path
+ import sys
+ 
+@@ -828,8 +828,8 @@ printf '%s\n' 'bundle Unicode control path rejection: passed'
+ 
+ bundle_duplicate="${root}/bundle-duplicate-path"
+ write_bundle "${bundle_duplicate}" public safe-bundle
+-printf '%s\n' 'first' >"${bundle_duplicate}/content/public/skills/safe-bundle/asset"
+-printf '%s\n' 'second' >"${bundle_duplicate}/content/public/skills/safe-bundle/%61sset"
++printf '%s\n' 'first' >"${bundle_duplicate}/notes/public/skills/safe-bundle/asset"
++printf '%s\n' 'second' >"${bundle_duplicate}/notes/public/skills/safe-bundle/%61sset"
+ if PRJ_ROOT="${bundle_duplicate}" "$(dirname "$0")/../build/validate-vault.sh" >"${bundle_duplicate}/result"; then
+   printf '%s\n' 'Expected a noncanonical encoded bundle path to fail' >&2
+   exit 1
+@@ -839,10 +839,10 @@ printf '%s\n' 'bundle noncanonical encoded path rejection: passed'
+ 
+ bundle_nested_collision="${root}/bundle-nested-collision"
+ write_bundle "${bundle_nested_collision}" public safe-bundle
+-mkdir -p "${bundle_nested_collision}/content/public/skills/safe-bundle/references" \
+-  "${bundle_nested_collision}/content/public/skills/safe-bundle/%72eferences"
+-printf '%s\n' 'first' >"${bundle_nested_collision}/content/public/skills/safe-bundle/references/guide.md"
+-printf '%s\n' 'second' >"${bundle_nested_collision}/content/public/skills/safe-bundle/%72eferences/guide.md"
++mkdir -p "${bundle_nested_collision}/notes/public/skills/safe-bundle/references" \
++  "${bundle_nested_collision}/notes/public/skills/safe-bundle/%72eferences"
++printf '%s\n' 'first' >"${bundle_nested_collision}/notes/public/skills/safe-bundle/references/guide.md"
++printf '%s\n' 'second' >"${bundle_nested_collision}/notes/public/skills/safe-bundle/%72eferences/guide.md"
+ if PRJ_ROOT="${bundle_nested_collision}" "$(dirname "$0")/../build/validate-vault.sh" >"${bundle_nested_collision}/result"; then
+   printf '%s\n' 'Expected a nested encoded path collision to fail' >&2
+   exit 1
+@@ -852,7 +852,7 @@ printf '%s\n' 'nested normalized path collision rejection: passed'
+ 
+ bundle_unicode_collision="${root}/bundle-unicode-collision"
+ write_bundle "${bundle_unicode_collision}" public safe-bundle
+-python3 - "${bundle_unicode_collision}/content/public/skills/safe-bundle" <<'PY'
++python3 - "${bundle_unicode_collision}/notes/public/skills/safe-bundle" <<'PY'
+ from pathlib import Path
+ import sys
+ 
+@@ -871,9 +871,9 @@ printf '%s\n' 'nested Unicode normalization collision rejection: passed'
+ 
+ bundle_race="${root}/bundle-open-race"
+ write_bundle "${bundle_race}" public safe-bundle
+-printf '%s\n' 'regular before race' >"${bundle_race}/content/public/skills/safe-bundle/race"
++printf '%s\n' 'regular before race' >"${bundle_race}/notes/public/skills/safe-bundle/race"
+ if ! timeout 5 python3 - "$(dirname "$0")/../build/validate-skill-bundles.py" \
+-  "${bundle_race}/content/public/skills/safe-bundle" <<'PY'
++  "${bundle_race}/notes/public/skills/safe-bundle" <<'PY'
+ import importlib.util
+ import os
+ from pathlib import Path
+@@ -919,7 +919,7 @@ printf '%s\n' 'bundle nonblocking open race rejection: passed'
+ 
+ bundle_depth="${root}/bundle-path-depth"
+ write_bundle "${bundle_depth}" public safe-bundle
+-deep_path="${bundle_depth}/content/public/skills/safe-bundle"
++deep_path="${bundle_depth}/notes/public/skills/safe-bundle"
+ for index in $(seq 1 16); do
+   deep_path="${deep_path}/d${index}"
+   mkdir "${deep_path}"
+@@ -934,7 +934,7 @@ printf '%s\n' 'bundle path depth limit: passed'
+ 
+ bundle_special="${root}/bundle-special-file"
+ write_bundle "${bundle_special}" public safe-bundle
+-mkfifo "${bundle_special}/content/public/skills/safe-bundle/pipe"
++mkfifo "${bundle_special}/notes/public/skills/safe-bundle/pipe"
+ if PRJ_ROOT="${bundle_special}" "$(dirname "$0")/../build/validate-vault.sh" >"${bundle_special}/result"; then
+   printf '%s\n' 'Expected a non-regular bundle file to fail' >&2
+   exit 1
+@@ -944,9 +944,9 @@ printf '%s\n' 'bundle special file rejection: passed'
+ 
+ bundle_nested="${root}/bundle-nested-skill"
+ write_bundle "${bundle_nested}" public safe-bundle
+-mkdir -p "${bundle_nested}/content/public/skills/safe-bundle/nested"
+-cp "${bundle_nested}/content/public/skills/safe-bundle/SKILL.md" \
+-  "${bundle_nested}/content/public/skills/safe-bundle/nested/SKILL.md"
++mkdir -p "${bundle_nested}/notes/public/skills/safe-bundle/nested"
++cp "${bundle_nested}/notes/public/skills/safe-bundle/SKILL.md" \
++  "${bundle_nested}/notes/public/skills/safe-bundle/nested/SKILL.md"
+ if PRJ_ROOT="${bundle_nested}" "$(dirname "$0")/../build/validate-vault.sh" >"${bundle_nested}/result"; then
+   printf '%s\n' 'Expected a nested SKILL.md to fail' >&2
+   exit 1
+@@ -956,9 +956,9 @@ printf '%s\n' 'nested skill rejection: passed'
+ 
+ bundle_secret="${root}/bundle-secret-sidecar"
+ write_bundle "${bundle_secret}" public secret-check
+-mkdir -p "${bundle_secret}/content/public/skills/secret-check/references"
++mkdir -p "${bundle_secret}/notes/public/skills/secret-check/references"
+ printf '%s\n' 'synthetic credential: ghp_ABCDEFGHIJKLMNOPQRSTUVWX' \
+-  >"${bundle_secret}/content/public/skills/secret-check/references/guide.md"
++  >"${bundle_secret}/notes/public/skills/secret-check/references/guide.md"
+ if PRJ_ROOT="${bundle_secret}" "$(dirname "$0")/../build/validate-vault.sh" >"${bundle_secret}/result"; then
+   printf '%s\n' 'Expected a known credential pattern in a bundle sidecar to fail' >&2
+   exit 1
+@@ -973,7 +973,7 @@ printf '%s\n' 'bundle sidecar secret scan: passed'
+ bundle_limits="${root}/bundle-limits"
+ write_bundle "${bundle_limits}" public too-many
+ for index in $(seq 1 512); do
+-  : >"${bundle_limits}/content/public/skills/too-many/file-${index}"
++  : >"${bundle_limits}/notes/public/skills/too-many/file-${index}"
+ done
+ if PRJ_ROOT="${bundle_limits}" "$(dirname "$0")/../build/validate-vault.sh" >"${bundle_limits}/result"; then
+   printf '%s\n' 'Expected more than 512 bundle files to fail' >&2
+@@ -984,7 +984,7 @@ printf '%s\n' 'bundle file count limit: passed'
+ 
+ bundle_bytes="${root}/bundle-bytes"
+ write_bundle "${bundle_bytes}" public too-large
+-truncate -s 16777217 "${bundle_bytes}/content/public/skills/too-large/large.bin"
++truncate -s 16777217 "${bundle_bytes}/notes/public/skills/too-large/large.bin"
+ if PRJ_ROOT="${bundle_bytes}" "$(dirname "$0")/../build/validate-vault.sh" >"${bundle_bytes}/result"; then
+   printf '%s\n' 'Expected more than 16 MiB bundle bytes to fail' >&2
+   exit 1
+@@ -994,20 +994,20 @@ printf '%s\n' 'bundle size limit: passed'
+ 
+ # Adoption backup folders at the vault root are excluded from validation.
+ backup_case="${root}/backup-exclusion"
+-mkdir -p "${backup_case}/content/sot-backup" "${backup_case}/content/sot-backup-1"
+-printf 'invalid backup entry\n' >"${backup_case}/content/sot-backup/note.md"
+-printf 'invalid backup entry\n' >"${backup_case}/content/sot-backup-1/note.md"
++mkdir -p "${backup_case}/notes/sot-backup" "${backup_case}/notes/sot-backup-1"
++printf 'invalid backup entry\n' >"${backup_case}/notes/sot-backup/note.md"
++printf 'invalid backup entry\n' >"${backup_case}/notes/sot-backup-1/note.md"
+ PRJ_ROOT="${backup_case}" "$(dirname "$0")/../build/validate-vault.sh"
+ printf '%s\n' 'adoption backup exclusion: passed'
+-mkdir -p "${backup_case}/content/sot-backup-project"
+-printf 'invalid ordinary folder\n' >"${backup_case}/content/sot-backup-project/note.md"
++mkdir -p "${backup_case}/notes/sot-backup-project"
++printf 'invalid ordinary folder\n' >"${backup_case}/notes/sot-backup-project/note.md"
+ if PRJ_ROOT="${backup_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${backup_case}/ordinary-folder-result"; then
+   printf '%s\n' 'Expected ordinary sot-backup-project directory to be validated' >&2
+   exit 1
+ fi
+ rg -F 'sot-backup-project/note.md' "${backup_case}/ordinary-folder-result" >/dev/null
+ printf '%s\n' 'ordinary backup-like folder validation boundary: passed'
+-printf 'invalid entry\n' >"${backup_case}/content/outside-backup.md"
++printf 'invalid entry\n' >"${backup_case}/notes/outside-backup.md"
+ if PRJ_ROOT="${backup_case}" "$(dirname "$0")/../build/validate-vault.sh" >"${backup_case}/result"; then
+   printf '%s\n' 'Expected a violation outside the backup folders' >&2
+   exit 1
+diff --git a/tests/vault-commit.sh b/tests/vault-commit.sh
+index 2d82d93..a388884 100755
+--- a/tests/vault-commit.sh
++++ b/tests/vault-commit.sh
+@@ -10,7 +10,7 @@ assert_head_is() {
+   [ "${current_head}" = "$1" ]
+ }
+ source_dir=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
+-mkdir -p "${repo}/build" "${repo}/content/public/memory"
++mkdir -p "${repo}/build" "${repo}/notes/public/memory"
+ cp "${source_dir}/build/validate-vault.sh" "${source_dir}/build/vault-commit.sh" \
+   "${source_dir}/build/check-skill-companion-bodies.py" \
+   "${source_dir}/build/validate-skill-bundles.py" "${repo}/build/"
+@@ -19,7 +19,7 @@ cd "${repo}"
+ git init -q
+ git config user.name 'Vault test'
+ git config user.email 'vault-test@example.invalid'
+-cat >content/public/memory/note.md <<'NOTE'
++cat >notes/public/memory/note.md <<'NOTE'
+ ---
+ id: fact-vault-test
+ type: fact
+@@ -35,20 +35,20 @@ tags: []
+ 
+ Original.
+ NOTE
+-sed 's/fact-vault-test/fact-independent/' content/public/memory/note.md >content/public/memory/independent.md
++sed 's/fact-vault-test/fact-independent/' notes/public/memory/note.md >notes/public/memory/independent.md
+ printf 'before\n' >unrelated.txt
+ git add .
+ git commit -qm 'Initial test state'
+-printf 'changed   \n\n| Item | Value |\n| --- | --- |\n| A | B |\n' >>content/public/memory/note.md
+-sed 's/fact-vault-test/fact-vault-test-new/' content/public/memory/note.md >'content/public/memory/Decision Test.md'
++printf 'changed   \n\n| Item | Value |\n| --- | --- |\n| A | B |\n' >>notes/public/memory/note.md
++sed 's/fact-vault-test/fact-vault-test-new/' notes/public/memory/note.md >'notes/public/memory/Decision Test.md'
+ printf 'unrelated staged\n' >>unrelated.txt
+ git add unrelated.txt
+ before=$(git rev-parse HEAD)
+ PRJ_ROOT="${repo}" build/vault-commit.sh --dry-run >"${repo}/dry-run-output"
+-rg -F 'vault-commit: would reformat content/public/memory/Decision Test.md' "${repo}/dry-run-output"
+-rg -q 'changed   $' 'content/public/memory/Decision Test.md'
++rg -F 'vault-commit: would reformat notes/public/memory/Decision Test.md' "${repo}/dry-run-output"
++rg -q 'changed   $' 'notes/public/memory/Decision Test.md'
+ assert_head_is "${before}"
+-rg -q '^modified: 2020-01-01$' content/public/memory/note.md
++rg -q '^modified: 2020-01-01$' notes/public/memory/note.md
+ mkdir -p "${repo}/fake-bin"
+ cat >"${repo}/fake-bin/rumdl" <<'FAKE'
+ #!/bin/sh
+@@ -61,18 +61,18 @@ if PATH="${repo}/fake-bin:${PATH}" PRJ_ROOT="${repo}" build/vault-commit.sh >"${
+ fi
+ rg -F 'rumdl would change content beyond whitespace or table alignment' "${repo}/unsafe-output"
+ assert_head_is "${before}"
+-rg -q 'changed   $' 'content/public/memory/Decision Test.md'
++rg -q 'changed   $' 'notes/public/memory/Decision Test.md'
+ PRJ_ROOT="${repo}" build/vault-commit.sh
+-git show HEAD:content/public/memory/note.md | rg -F "modified: ${today}"
+-git cat-file -e 'HEAD:content/public/memory/Decision Test.md'
+-git show 'HEAD:content/public/memory/Decision Test.md' | rg -q '^changed$'
++git show HEAD:notes/public/memory/note.md | rg -F "modified: ${today}"
++git cat-file -e 'HEAD:notes/public/memory/Decision Test.md'
++git show 'HEAD:notes/public/memory/Decision Test.md' | rg -q '^changed$'
+ committed_unrelated=$(git show HEAD:unrelated.txt) || exit 1
+ [ "${committed_unrelated}" = 'before' ]
+ git diff --cached --quiet -- unrelated.txt && exit 1
+-git mv 'content/public/memory/Decision Test.md' 'content/public/memory/Renamed Note.md'
+-rm content/public/memory/note.md
+-sed 's/fact-vault-test-new/fact-vault-test-untracked/' 'content/public/memory/Renamed Note.md' >'content/public/memory/New Note.md'
+-git status --porcelain=v1 -z -- content/public >"${repo}/status-before"
++git mv 'notes/public/memory/Decision Test.md' 'notes/public/memory/Renamed Note.md'
++rm notes/public/memory/note.md
++sed 's/fact-vault-test-new/fact-vault-test-untracked/' 'notes/public/memory/Renamed Note.md' >'notes/public/memory/New Note.md'
++git status --porcelain=v1 -z -- notes/public >"${repo}/status-before"
+ before=$(git rev-parse HEAD)
+ for mode in --dry-run normal; do
+   if [ "${mode}" = normal ]; then
+@@ -82,51 +82,51 @@ for mode in --dry-run normal; do
+   fi
+   rg -F 'not committed: deleted/renamed, handle manually:' "${repo}/warning-output"
+   rg -Fx 're-run with --include-moves to commit these' "${repo}/warning-output"
+-  rg -F 'content/public/memory/Decision Test.md' "${repo}/warning-output"
+-  rg -F 'content/public/memory/Renamed Note.md' "${repo}/warning-output"
+-  rg -F 'content/public/memory/note.md' "${repo}/warning-output"
+-  rg -F 'skipping untracked note while deletions or renames exist: content/public/memory/New Note.md' "${repo}/warning-output"
+-  git status --porcelain=v1 -z -- content/public >"${repo}/status-after"
++  rg -F 'notes/public/memory/Decision Test.md' "${repo}/warning-output"
++  rg -F 'notes/public/memory/Renamed Note.md' "${repo}/warning-output"
++  rg -F 'notes/public/memory/note.md' "${repo}/warning-output"
++  rg -F 'skipping untracked note while deletions or renames exist: notes/public/memory/New Note.md' "${repo}/warning-output"
++  git status --porcelain=v1 -z -- notes/public >"${repo}/status-after"
+   cmp "${repo}/status-before" "${repo}/status-after"
+   assert_head_is "${before}"
+ done
+-printf '\nIndependent change.\n' >>content/public/memory/independent.md
++printf '\nIndependent change.\n' >>notes/public/memory/independent.md
+ PRJ_ROOT="${repo}" build/vault-commit.sh >"${repo}/independent-output"
+ rg -F 'not committed: deleted/renamed, handle manually:' "${repo}/independent-output"
+-git status --porcelain=v1 -z -- content/public >"${repo}/status-after"
++git status --porcelain=v1 -z -- notes/public >"${repo}/status-after"
+ cmp "${repo}/status-before" "${repo}/status-after"
+-git show HEAD:content/public/memory/independent.md | rg -F 'Independent change.'
++git show HEAD:notes/public/memory/independent.md | rg -F 'Independent change.'
+ git reset --hard -q HEAD
+-rm 'content/public/memory/New Note.md'
+-mv 'content/public/memory/Decision Test.md' 'content/public/memory/Unstaged Rename.md'
+-git status --porcelain=v1 -z -- content/public >"${repo}/status-before"
++rm 'notes/public/memory/New Note.md'
++mv 'notes/public/memory/Decision Test.md' 'notes/public/memory/Unstaged Rename.md'
++git status --porcelain=v1 -z -- notes/public >"${repo}/status-before"
+ before=$(git rev-parse HEAD)
+ PRJ_ROOT="${repo}" build/vault-commit.sh >"${repo}/unstaged-output"
+-rg -F 'content/public/memory/Decision Test.md' "${repo}/unstaged-output"
+-rg -F 'skipping untracked note while deletions or renames exist: content/public/memory/Unstaged Rename.md' "${repo}/unstaged-output"
+-git status --porcelain=v1 -z -- content/public >"${repo}/status-after"
++rg -F 'notes/public/memory/Decision Test.md' "${repo}/unstaged-output"
++rg -F 'skipping untracked note while deletions or renames exist: notes/public/memory/Unstaged Rename.md' "${repo}/unstaged-output"
++git status --porcelain=v1 -z -- notes/public >"${repo}/status-after"
+ cmp "${repo}/status-before" "${repo}/status-after"
+ assert_head_is "${before}"
+-mv 'content/public/memory/Unstaged Rename.md' 'content/public/memory/Decision Test.md'
+-sed 's/^modified: .*/modified: 2001-01-01/' 'content/public/memory/Decision Test.md' >"${repo}/old-note"
+-cp "${repo}/old-note" 'content/public/memory/Decision Test.md'
+-git add -- 'content/public/memory/Decision Test.md'
+-git commit --only -qm 'Prepare old modification date' -- 'content/public/memory/Decision Test.md'
+-cp 'content/public/memory/Decision Test.md' "${repo}/pure-rename-before"
+-mv 'content/public/memory/Decision Test.md' 'content/public/memory/UI Renamed.md'
+-rm content/public/memory/note.md
+-sed 's/fact-independent/fact-new-opt-in/' content/public/memory/independent.md >'content/public/memory/New Note.md'
++mv 'notes/public/memory/Unstaged Rename.md' 'notes/public/memory/Decision Test.md'
++sed 's/^modified: .*/modified: 2001-01-01/' 'notes/public/memory/Decision Test.md' >"${repo}/old-note"
++cp "${repo}/old-note" 'notes/public/memory/Decision Test.md'
++git add -- 'notes/public/memory/Decision Test.md'
++git commit --only -qm 'Prepare old modification date' -- 'notes/public/memory/Decision Test.md'
++cp 'notes/public/memory/Decision Test.md' "${repo}/pure-rename-before"
++mv 'notes/public/memory/Decision Test.md' 'notes/public/memory/UI Renamed.md'
++rm notes/public/memory/note.md
++sed 's/fact-independent/fact-new-opt-in/' notes/public/memory/independent.md >'notes/public/memory/New Note.md'
+ printf 'staged outside public\n' >>unrelated.txt
+ git add unrelated.txt
+-git status --porcelain=v1 -z -- content/public >"${repo}/include-before"
++git status --porcelain=v1 -z -- notes/public >"${repo}/include-before"
+ before=$(git rev-parse HEAD)
+ PRJ_ROOT="${repo}" build/vault-commit.sh --include-moves --dry-run >"${repo}/include-dry"
+-rg -F 'content/public/memory/Decision Test.md' "${repo}/include-dry"
+-rg -F 'content/public/memory/UI Renamed.md' "${repo}/include-dry"
+-rg -F 'content/public/memory/note.md' "${repo}/include-dry"
+-rg -F 'content/public/memory/New Note.md' "${repo}/include-dry"
+-printf '%s\n' '  content/public/memory/Decision Test.md' '  content/public/memory/UI Renamed.md' \
+-  '  content/public/memory/note.md' '  content/public/memory/New Note.md' | sort >"${repo}/expected-paths"
++rg -F 'notes/public/memory/Decision Test.md' "${repo}/include-dry"
++rg -F 'notes/public/memory/UI Renamed.md' "${repo}/include-dry"
++rg -F 'notes/public/memory/note.md' "${repo}/include-dry"
++rg -F 'notes/public/memory/New Note.md' "${repo}/include-dry"
++printf '%s\n' '  notes/public/memory/Decision Test.md' '  notes/public/memory/UI Renamed.md' \
++  '  notes/public/memory/note.md' '  notes/public/memory/New Note.md' | sort >"${repo}/expected-paths"
+ awk '/^vault-commit: paths to stage:$/ { section = 1; next }
+      /^vault-commit: paths to commit / { section = 0 }
+      section { print }' "${repo}/include-dry" | sort >"${repo}/stage-paths"
+@@ -135,50 +135,50 @@ awk '/^vault-commit: paths to commit / { section = 1; next }
+      section { print }' "${repo}/include-dry" | sort >"${repo}/commit-paths"
+ cmp "${repo}/expected-paths" "${repo}/stage-paths"
+ cmp "${repo}/expected-paths" "${repo}/commit-paths"
+-git status --porcelain=v1 -z -- content/public >"${repo}/include-after"
++git status --porcelain=v1 -z -- notes/public >"${repo}/include-after"
+ cmp "${repo}/include-before" "${repo}/include-after"
+-cmp "${repo}/pure-rename-before" 'content/public/memory/UI Renamed.md'
++cmp "${repo}/pure-rename-before" 'notes/public/memory/UI Renamed.md'
+ assert_head_is "${before}"
+ PRJ_ROOT="${repo}" build/vault-commit.sh --include-moves >"${repo}/include-output"
+ git show --format= --name-status --find-renames HEAD
+-git cat-file -e 'HEAD:content/public/memory/UI Renamed.md'
+-git cat-file -e 'HEAD:content/public/memory/New Note.md'
+-if git cat-file -e HEAD:content/public/memory/note.md 2>/dev/null; then exit 1; fi
+-cmp "${repo}/pure-rename-before" 'content/public/memory/UI Renamed.md'
+-git show 'HEAD:content/public/memory/New Note.md' | rg -F "modified: ${today}"
++git cat-file -e 'HEAD:notes/public/memory/UI Renamed.md'
++git cat-file -e 'HEAD:notes/public/memory/New Note.md'
++if git cat-file -e HEAD:notes/public/memory/note.md 2>/dev/null; then exit 1; fi
++cmp "${repo}/pure-rename-before" 'notes/public/memory/UI Renamed.md'
++git show 'HEAD:notes/public/memory/New Note.md' | rg -F "modified: ${today}"
+ git diff --cached --quiet -- unrelated.txt && exit 1
+-git mv 'content/public/memory/UI Renamed.md' 'content/public/memory/Staged Rename.md'
+-cp 'content/public/memory/Staged Rename.md' "${repo}/staged-rename-before"
++git mv 'notes/public/memory/UI Renamed.md' 'notes/public/memory/Staged Rename.md'
++cp 'notes/public/memory/Staged Rename.md' "${repo}/staged-rename-before"
+ PRJ_ROOT="${repo}" build/vault-commit.sh --dry-run --include-moves >"${repo}/staged-dry"
+-rg -F 'content/public/memory/Staged Rename.md' "${repo}/staged-dry"
++rg -F 'notes/public/memory/Staged Rename.md' "${repo}/staged-dry"
+ PRJ_ROOT="${repo}" build/vault-commit.sh --include-moves >"${repo}/staged-output"
+-cmp "${repo}/staged-rename-before" 'content/public/memory/Staged Rename.md'
+-git cat-file -e 'HEAD:content/public/memory/Staged Rename.md'
+-git mv 'content/public/memory/Staged Rename.md' 'content/public/memory/Changed Rename.md'
+-printf '\nChanged after rename.\n' >>'content/public/memory/Changed Rename.md'
++cmp "${repo}/staged-rename-before" 'notes/public/memory/Staged Rename.md'
++git cat-file -e 'HEAD:notes/public/memory/Staged Rename.md'
++git mv 'notes/public/memory/Staged Rename.md' 'notes/public/memory/Changed Rename.md'
++printf '\nChanged after rename.\n' >>'notes/public/memory/Changed Rename.md'
+ PRJ_ROOT="${repo}" build/vault-commit.sh --include-moves >"${repo}/changed-rename-output"
+-git show 'HEAD:content/public/memory/Changed Rename.md' | rg -F "modified: ${today}"
+-git show 'HEAD:content/public/memory/Changed Rename.md' | rg -F 'Changed after rename.'
+-git rm -q 'content/public/memory/New Note.md'
++git show 'HEAD:notes/public/memory/Changed Rename.md' | rg -F "modified: ${today}"
++git show 'HEAD:notes/public/memory/Changed Rename.md' | rg -F 'Changed after rename.'
++git rm -q 'notes/public/memory/New Note.md'
+ PRJ_ROOT="${repo}" build/vault-commit.sh --include-moves >"${repo}/deletion-output"
+-if git cat-file -e 'HEAD:content/public/memory/New Note.md' 2>/dev/null; then exit 1; fi
+-rg -F 'content/public/memory/New Note.md' "${repo}/deletion-output"
+-mv 'content/public/memory/Changed Rename.md' 'content/public/memory/Invalid Move.md'
+-printf 'invalid\n' >'content/public/memory/Invalid Note.md'
+-git status --porcelain=v1 -z -- content/public >"${repo}/invalid-move-before"
++if git cat-file -e 'HEAD:notes/public/memory/New Note.md' 2>/dev/null; then exit 1; fi
++rg -F 'notes/public/memory/New Note.md' "${repo}/deletion-output"
++mv 'notes/public/memory/Changed Rename.md' 'notes/public/memory/Invalid Move.md'
++printf 'invalid\n' >'notes/public/memory/Invalid Note.md'
++git status --porcelain=v1 -z -- notes/public >"${repo}/invalid-move-before"
+ before=$(git rev-parse HEAD)
+ if PRJ_ROOT="${repo}" build/vault-commit.sh --include-moves >"${repo}/invalid-move-output"; then
+   printf '%s\n' 'Expected invalid note to block move commit' >&2
+   exit 1
+ fi
+-rg -F 'content/public/memory/Invalid Note.md: frontmatter:' "${repo}/invalid-move-output"
+-git status --porcelain=v1 -z -- content/public >"${repo}/invalid-move-after"
++rg -F 'notes/public/memory/Invalid Note.md: frontmatter:' "${repo}/invalid-move-output"
++git status --porcelain=v1 -z -- notes/public >"${repo}/invalid-move-after"
+ cmp "${repo}/invalid-move-before" "${repo}/invalid-move-after"
+ assert_head_is "${before}"
+-rm 'content/public/memory/Invalid Note.md'
+-mv 'content/public/memory/Invalid Move.md' 'content/public/memory/Changed Rename.md'
+-mkdir -p content/private
+-git mv 'content/public/memory/Changed Rename.md' 'content/private/Outside Rename.md'
++rm 'notes/public/memory/Invalid Note.md'
++mv 'notes/public/memory/Invalid Move.md' 'notes/public/memory/Changed Rename.md'
++mkdir -p notes/private
++git mv 'notes/public/memory/Changed Rename.md' 'notes/private/Outside Rename.md'
+ git status --porcelain=v1 -z -- content >"${repo}/cross-boundary-before"
+ before=$(git rev-parse HEAD)
+ if PRJ_ROOT="${repo}" build/vault-commit.sh --include-moves >"${repo}/cross-boundary-output" 2>&1; then
+@@ -190,11 +190,11 @@ git status --porcelain=v1 -z -- content >"${repo}/cross-boundary-after"
+ cmp "${repo}/cross-boundary-before" "${repo}/cross-boundary-after"
+ assert_head_is "${before}"
+ git reset --hard -q HEAD
+-mkdir -p content/public/_templates
+-printf 'unexpanded template\n' >content/public/_templates/original.md
+-git add -- content/public/_templates/original.md
+-git commit --only -qm 'Prepare template' -- content/public/_templates/original.md
+-git mv content/public/_templates/original.md content/public/_templates/renamed.md
++mkdir -p notes/public/_templates
++printf 'unexpanded template\n' >notes/public/_templates/original.md
++git add -- notes/public/_templates/original.md
++git commit --only -qm 'Prepare template' -- notes/public/_templates/original.md
++git mv notes/public/_templates/original.md notes/public/_templates/renamed.md
+ before=$(git rev-parse HEAD)
+ if PRJ_ROOT="${repo}" build/vault-commit.sh --include-moves >"${repo}/template-move-output" 2>&1; then
+   printf '%s\n' 'Expected template move to require manual handling' >&2
+@@ -203,11 +203,11 @@ fi
+ rg -F 'vault-commit: handle template moves manually' "${repo}/template-move-output"
+ assert_head_is "${before}"
+ git reset --hard -q HEAD
+-printf 'invalid\n' >content/public/memory/invalid.md
++printf 'invalid\n' >notes/public/memory/invalid.md
+ mkdir -p "${repo}/external/public"
+ before=$(git rev-parse HEAD)
+ # SOT_VAULT_ROOT selects the external vault nested in this Git repository;
+-# the invalid note in the default content/ is outside the selected vault.
++# the invalid note in the default notes/ is outside the selected vault.
+ PRJ_ROOT="${repo}" SOT_VAULT_ROOT="${repo}/external" build/vault-commit.sh >"${repo}/external-output"
+ rg -F 'vault-commit: no changed public Markdown notes' "${repo}/external-output"
+ assert_head_is "${before}"
+@@ -220,14 +220,14 @@ fi
+ assert_head_is "${before}"
+ rg -F 'external/public/memory/invalid.md: frontmatter:' "${repo}/invalid-output"
+ rm "${repo}/external/public/memory/invalid.md"
+-sed 's/fact-independent/fact-external-vault/' content/public/memory/independent.md >"${repo}/external/public/memory/external.md"
++sed 's/fact-independent/fact-external-vault/' notes/public/memory/independent.md >"${repo}/external/public/memory/external.md"
+ printf '\nExternal change.\n' >>"${repo}/external/public/memory/external.md"
+ PRJ_ROOT="${repo}" build/vault-commit.sh --vault-root "${repo}/external" >"${repo}/external-commit-output"
+ git cat-file -e 'HEAD:external/public/memory/external.md'
+ git show 'HEAD:external/public/memory/external.md' | rg -F "modified: ${today}"
+ git show 'HEAD:external/public/memory/external.md' | rg -F 'External change.'
+-if git cat-file -e 'HEAD:content/public/memory/invalid.md' 2>/dev/null; then exit 1; fi
+-rm content/public/memory/invalid.md
++if git cat-file -e 'HEAD:notes/public/memory/invalid.md' 2>/dev/null; then exit 1; fi
++rm notes/public/memory/invalid.md
+ 
+ # Exercise the real checkout helper's config-resolution path. The fixture's
+ # copied helper above intentionally has no toolchain/configuration crate.
+diff --git a/xtask/src/bin/check_rules_budget/checker.rs b/xtask/src/bin/check_rules_budget/checker.rs
+index 0e02d32..308ec1f 100644
+--- a/xtask/src/bin/check_rules_budget/checker.rs
++++ b/xtask/src/bin/check_rules_budget/checker.rs
+@@ -21,7 +21,7 @@ fn default_library() -> PathBuf {
+   Path::new(env!("CARGO_MANIFEST_DIR"))
+     .parent()
+     .expect("xtask parent")
+-    .join("content")
++    .join("notes")
+ }
+ fn io_error(operation: &'static str, path: &Path, source: io::Error) -> Error {
+   Error::Io {
+diff --git a/xtask/tests/public_mirror_content_contract.rs b/xtask/tests/public_mirror_content_contract.rs
+index 505121d..25ce3d8 100644
+--- a/xtask/tests/public_mirror_content_contract.rs
++++ b/xtask/tests/public_mirror_content_contract.rs
+@@ -51,7 +51,7 @@ fn markdown_files(dir: &Path, root: &Path, found: &mut Vec<String>) {
+ #[test]
+ fn sample_vault_entries_are_fully_classified() {
+   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("repo root");
+-  let public = repo.join("content/public");
++  let public = repo.join("notes/public");
+   let value = stdout_json(&run(&public));
+ 
+   let mut enumerated = Vec::new();
+-- 
+2.47.3
+

@@ -25,7 +25,7 @@ pub(crate) fn local_router(
   let tokens = configuration::tokens_path(config).map(api::tokens::TokenStore::at);
   Router::new()
     .route("/", get(home::local_view))
-    .route("/docs", get(home::docs))
+    .route("/docs", get(home::local_docs))
     .route("/presentation", get(home::presentation))
     .route("/presentation.pdf", get(home::presentation_pdf))
     .route(home::ROUTE_HOME_STYLESHEET, get(home::home_stylesheet))

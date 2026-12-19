@@ -1,0 +1,1347 @@
+From cabfa3e0881df3bb0c774dfdee024fd3cc372b67 Mon Sep 17 00:00:00 2001
+From: craole-cc <craole-cc@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 14:42:51 +0000
+Subject: [PATCH 3/8] =?UTF-8?q?P0=20R2:=20configuration::env=20=E2=80=94?=
+ =?UTF-8?q?=20single=20env=20access=20point=20(=C2=A71.4)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- new API: env/env_os (prefixed {ENV_PREFIX}_key), external/external_os (third-party
+  contract vars), env_key (for subprocess setters) — byte-compatible with Result/Option
+  shapes of std::env::var/var_os
+- every SOT_* read across engine/web/xtask -> configuration::env (digit-key bug fixed:
+  PHASE5_*), every third-party read -> configuration::external; cargo contracts
+  (CARGO_MANIFEST_DIR/OUT_DIR/RUSTC) stay std::env (macros can't depend on configuration)
+- subprocess .env() setters + embedded MCP relay launcher -> env_key (no literal names)
+- user-facing messages/help strings -> env_key interpolation; EnvironmentVariable.name
+  now String; prelude var/var_os imports dropped (compiler-enforced completeness)
+- xtask gains configuration dependency (R6); brand-free xtask description
+---
+ Cargo.lock                                    |  1 +
+ configuration/src/__resolved.rs               | 10 ++---
+ configuration/src/lib.rs                      | 41 ++++++++++++++++++
+ configuration/src/vault.rs                    |  6 +--
+ controller/engine/src/app.rs                  | 12 +++---
+ controller/engine/src/desktop.rs              | 14 +++----
+ controller/engine/src/error.rs                | 28 ++++++-------
+ controller/engine/src/lib.rs                  |  2 -
+ controller/engine/src/notes/config.rs         |  2 +-
+ controller/engine/src/notes/server.rs         | 10 ++---
+ controller/engine/src/vault/broker.rs         | 11 ++---
+ controller/engine/src/vault/connect.rs        | 16 +++----
+ controller/engine/src/vault/mcp.rs            |  6 +--
+ .../engine/src/vault/openbot_management.rs    |  4 +-
+ .../engine/src/vault/public_generation.rs     |  2 +-
+ .../engine/src/vault/public_session_client.rs |  2 +-
+ .../src/vault/public_session_client_e2e.rs    |  4 +-
+ .../engine/src/vault/public_session_owner.rs  |  2 +-
+ .../src/vault/public_session_prepare.rs       |  4 +-
+ .../src/vault/public_session_prepare_e2e.rs   |  6 +--
+ .../src/vault/public_session_transport.rs     |  2 +-
+ controller/engine/src/vault/service.rs        | 42 +++++++++----------
+ controller/engine/src/vault/setup/config.rs   | 12 +++---
+ controller/engine/src/vault/setup/mod.rs      | 17 ++++----
+ controller/engine/src/vault/setup/provider.rs |  4 +-
+ controller/engine/src/vault/setup_service.rs  | 12 +++---
+ controller/engine/src/vault/snapshot.rs       |  8 ++--
+ interfaces/web/shared/build.rs                |  2 +-
+ interfaces/web/shared/src/content/app.rs      |  2 +-
+ interfaces/web/shared/src/content/home.rs     |  2 +-
+ interfaces/web/shared/src/content/notes.rs    |  2 +-
+ .../web/shared/src/content/vault_search.rs    |  2 +-
+ interfaces/web/topcoat/build.rs               |  4 +-
+ interfaces/web/topcoat/src/lib.rs             |  1 -
+ interfaces/web/topcoat/src/server.rs          |  2 +-
+ macros/procedural/src/lib.rs                  |  1 -
+ macros/procedural/src/tree/generate.rs        |  2 +-
+ tests/owner-broker-live-probe.py              |  2 +-
+ xtask/Cargo.toml                              |  3 +-
+ xtask/src/bin/check_rules_budget/checker.rs   |  2 +-
+ xtask/src/bin/validate_skill_bundles/json.rs  | 20 ++++-----
+ 41 files changed, 184 insertions(+), 143 deletions(-)
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 452518e..1b22df1 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -2444,6 +2444,7 @@ version = "0.1.0"
+ dependencies = [
+  "base64 0.22.1",
+  "clap",
++ "configuration",
+  "miette",
+  "regex",
+  "rustc-hash",
+diff --git a/configuration/src/__resolved.rs b/configuration/src/__resolved.rs
+index 740bc58..00ccfb3 100644
+--- a/configuration/src/__resolved.rs
++++ b/configuration/src/__resolved.rs
+@@ -14,7 +14,7 @@ pub mod __resolved {
+   /// # Errors
+   /// Returns an error if the workspace root cannot be resolved on disk.
+   pub fn workspace_root() -> Result<PathBuf> {
+-    var_os("PRJ_ROOT")
++    crate::external_os("PRJ_ROOT")
+       .map_or_else(
+         || PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/..")),
+         PathBuf::from,
+@@ -26,7 +26,7 @@ pub mod __resolved {
+   /// Locate the runtime directory using `PRJ_CACHE` or the workspace cache default.
+   #[must_use]
+   pub fn runtime_dir(root: &Path) -> PathBuf {
+-    var_os("PRJ_CACHE")
++    crate::external_os("PRJ_CACHE")
+       .map_or_else(|| root.join(DEFAULT_CACHE_DIR), PathBuf::from)
+       .join(RUN_DIR)
+   }
+@@ -34,7 +34,7 @@ pub mod __resolved {
+   /// Whether the web server port was pinned through the environment.
+   #[must_use]
+   pub fn server_port_pinned() -> bool {
+-    var_os("SOT_SERVER_PORT").is_some() || var_os("PORT").is_some()
++    crate::env_os("SERVER_PORT").is_some() || crate::external_os("PORT").is_some()
+   }
+ 
+   /// Ports the web server may bind: only the requested one when pinned,
+@@ -65,8 +65,8 @@ pub mod __resolved {
+   ///
+   /// Returns an error if the requested server port is invalid.
+   pub fn server_port() -> Result<u16> {
+-    var("SOT_SERVER_PORT")
+-      .or_else(|_| var("PORT"))
++    crate::env("SERVER_PORT")
++      .or_else(|_| crate::external("PORT"))
+       .map_or(Ok(DEFAULT_SERVER_PORT), |value| {
+         value.parse().map_err(Error::InvalidServerPort)
+       })
+diff --git a/configuration/src/lib.rs b/configuration/src/lib.rs
+index af37c78..53310a1 100644
+--- a/configuration/src/lib.rs
++++ b/configuration/src/lib.rs
+@@ -7,6 +7,47 @@ include!("toolchain.rs");
+ mod diagnostic_source;
+ include!(concat!(env!("OUT_DIR"), "/metadata.rs"));
+ 
++/// Read a brand-prefixed application environment variable (`{ENV_PREFIX}_{key}`).
++///
++/// The only sanctioned way for other crates to read application-scoped
++/// environment variables (R2): callers never spell the prefix themselves.
++///
++/// # Errors
++/// Returns [`std::env::VarError`] when the variable is absent or not unicode.
++pub fn env(key: &str) -> std::result::Result<String, std::env::VarError> {
++  std::env::var(format!("{ENV_PREFIX}_{key}"))
++}
++
++/// [`env`] as an [`std::ffi::OsString`]; `None` when absent.
++#[must_use]
++pub fn env_os(key: &str) -> Option<std::ffi::OsString> {
++  std::env::var_os(format!("{ENV_PREFIX}_{key}"))
++}
++
++/// The fully prefixed name of an application environment variable — for
++/// setters (subprocess `.env`, test fixtures) that must spell the real name.
++#[must_use]
++pub fn env_key(key: &str) -> String {
++  format!("{ENV_PREFIX}_{key}")
++}
++
++/// Read a third-party contract variable by literal name (HOST, PATH, PRJ_*…).
++///
++/// Keeps the inventory of every environment variable the system reads inside
++/// this crate, without applying the brand prefix to foreign contracts.
++///
++/// # Errors
++/// Returns [`std::env::VarError`] when the variable is absent or not unicode.
++pub fn external(key: &str) -> std::result::Result<String, std::env::VarError> {
++  std::env::var(key)
++}
++
++/// [`external`] as an [`std::ffi::OsString`]; `None` when absent.
++#[must_use]
++pub fn external_os(key: &str) -> Option<std::ffi::OsString> {
++  std::env::var_os(key)
++}
++
+ pub use {
+   __resolved::__internal::prelude::{
+     STYLES_DIR,
+diff --git a/configuration/src/vault.rs b/configuration/src/vault.rs
+index 4e4b0b1..ffba533 100644
+--- a/configuration/src/vault.rs
++++ b/configuration/src/vault.rs
+@@ -199,8 +199,8 @@ pub mod vault {
+   }
+ 
+   fn selected_config_path(explicit: Option<&Path>) -> Option<(PathBuf, bool)> {
+-    let env_file = var_os("SOT_CONFIG").map(PathBuf::from);
+-    let env_home = var_os("SOT_CONFIG_HOME").map(PathBuf::from);
++    let env_file = crate::env_os("CONFIG").map(PathBuf::from);
++    let env_home = crate::env_os("CONFIG_HOME").map(PathBuf::from);
+     let platform_dir = config_dir();
+     select_config_path(
+       explicit,
+@@ -251,7 +251,7 @@ pub mod vault {
+   ///
+   /// Returns an error if configuration cannot be read or the selected path is invalid.
+   pub fn select_vault_with_config(root: &Path, config_file: Option<&Path>) -> Result<VaultChoice> {
+-    let env_dir = var("SOT_VAULT_ROOT").ok();
++    let env_dir = crate::env("VAULT_ROOT").ok();
+     let selection = selected_config_path(config_file);
+     let text = read_config(selection.clone())?;
+     let home = home_dir();
+diff --git a/controller/engine/src/app.rs b/controller/engine/src/app.rs
+index 2e32061..9287978 100644
+--- a/controller/engine/src/app.rs
++++ b/controller/engine/src/app.rs
+@@ -198,7 +198,7 @@ async fn run_with_paths(
+     let deferred = wait_for_setup(deferred_root, deferred_registry, deferred_vault);
+     let mut deferred = Box::pin(deferred);
+     let mut waiting_for_notes =
+-      matches!(selected_vault, VaultSetupState::Missing { .. }) && var("SOT_NOTES_URL").is_err();
++      matches!(selected_vault, VaultSetupState::Missing { .. }) && configuration::env("NOTES_URL").is_err();
+     let public = web_topcoat::server::serve_on_dynamic(listener, notes_url.clone());
+     let local = async {
+       match local_mode {
+@@ -316,8 +316,8 @@ async fn run_tailscale(args: &[&str]) -> Result<bool> {
+ }
+ 
+ fn current_user() -> String {
+-  var("USER")
+-    .or_else(|_| var("LOGNAME"))
++  configuration::external("USER")
++    .or_else(|_| configuration::external("LOGNAME"))
+     .unwrap_or_else(|_| "$USER".to_owned())
+ }
+ 
+@@ -367,7 +367,7 @@ async fn start_notes(
+   shutdown: impl Future<Output = ()>,
+ ) -> Result<Option<(Option<String>, Option<Child>)>> {
+   let mut owned = None;
+-  let url = match var("SOT_NOTES_URL") {
++  let url = match configuration::env("NOTES_URL") {
+     Ok(url) => (!url.is_empty()).then_some(url),
+     Err(VarError::NotPresent) => {
+       if let VaultSetupState::Missing { .. } = selected_vault {
+@@ -392,7 +392,7 @@ async fn start_notes(
+     }
+     Err(source) => {
+       return Err(Error::EnvironmentVariable {
+-        name: "SOT_NOTES_URL",
++        name: configuration::env_key("NOTES_URL"),
+         source,
+       });
+     }
+@@ -441,7 +441,7 @@ async fn serve_desktop(
+     pending().await
+   };
+   if matches!(&mode, OpenMode::Headless) {
+-    if env::var("SOT_DOCKER").ok().as_deref() == Some("1")
++    if configuration::env("DOCKER").ok().as_deref() == Some("1")
+       && let Some(url) = credentials.open_url(address)
+     {
+       println!("Docker private Source of Truth: {url}");
+diff --git a/controller/engine/src/desktop.rs b/controller/engine/src/desktop.rs
+index d55e238..36fcdfb 100644
+--- a/controller/engine/src/desktop.rs
++++ b/controller/engine/src/desktop.rs
+@@ -164,26 +164,26 @@ async fn send_openbot_action(address: SocketAddrV4, session: &str, install: bool
+ }
+ 
+ fn container_local_session() -> Result<Option<(Ipv4Addr, u16)>> {
+-  if env::var("SOT_DOCKER").ok().as_deref() != Some("1") {
++  if configuration::env("DOCKER").ok().as_deref() != Some("1") {
+     return Ok(None);
+   }
+-  let address = env::var("SOT_LOCAL_ADDRESS")
++  let address = configuration::env("LOCAL_ADDRESS")
+     .ok()
+     .unwrap_or_else(|| Ipv4Addr::LOCALHOST.to_string())
+     .parse::<Ipv4Addr>()
+     .map_err(|error| {
+-      Error::InvalidVaultSetup(format!("SOT_LOCAL_ADDRESS must be 127.0.0.1 in Docker mode: {error}"))
++      Error::InvalidVaultSetup(format!("{} must be 127.0.0.1 in Docker mode: {error}", configuration::env_key("LOCAL_ADDRESS")))
+     })?;
+   if address != Ipv4Addr::LOCALHOST {
+     return Err(Error::InvalidDockerLocalAddress);
+   }
+-  let port = env::var("SOT_LOCAL_PORT")
++  let port = configuration::env("LOCAL_PORT")
+     .ok()
+     .unwrap_or_else(|| "4262".to_owned())
+     .parse::<u16>()
+     .map_err(|error| {
+       Error::InvalidVaultSetup(format!(
+-        "SOT_LOCAL_PORT must be a valid non-zero port in Docker mode: {error}"
++        "{} must be a valid non-zero port in Docker mode: {error}", configuration::env_key("LOCAL_PORT")
+       ))
+     })?;
+   if port == 0 {
+@@ -193,7 +193,7 @@ fn container_local_session() -> Result<Option<(Ipv4Addr, u16)>> {
+ }
+ 
+ fn session_directory(root: &Path, run_dir: &Path) -> Result<PathBuf> {
+-  let runtime = var_os("XDG_RUNTIME_DIR")
++  let runtime = configuration::external_os("XDG_RUNTIME_DIR")
+     .map(PathBuf::from)
+     .filter(|path| path.is_absolute())
+     .unwrap_or_else(temp_dir);
+@@ -243,7 +243,7 @@ impl Desktop {
+   }
+ 
+   pub(super) fn open(address: u16, url: &str) -> Result<Self> {
+-    let runtime = var_os("XDG_RUNTIME_DIR").map_or_else(temp_dir, PathBuf::from);
++    let runtime = configuration::external_os("XDG_RUNTIME_DIR").map_or_else(temp_dir, PathBuf::from);
+     let directory = runtime.join(format!("sot-browser-{}-{address}", id()));
+     DirBuilder::new().mode(0o700).create(&directory)?;
+     let page = directory.join("Source of Truth.html");
+diff --git a/controller/engine/src/error.rs b/controller/engine/src/error.rs
+index 9f76feb..3abedff 100644
+--- a/controller/engine/src/error.rs
++++ b/controller/engine/src/error.rs
+@@ -379,7 +379,7 @@ pub mod definitions {
+     #[error("OpenBot management is not configured")]
+     #[diagnostic(
+       code(engine::openbot_management_not_configured),
+-      help("Set SOT_OPENBOT_TEAM_ADDRESS and retry.")
++      help("Set {} and retry.", configuration::env_key("OPENBOT_TEAM_ADDRESS"))
+     )]
+     OpenbotManagementNotConfigured {
+       #[source]
+@@ -388,7 +388,7 @@ pub mod definitions {
+     #[error("the OpenBot management address is invalid")]
+     #[diagnostic(
+       code(engine::openbot_management_address),
+-      help("Set SOT_OPENBOT_TEAM_ADDRESS to a loopback IP address and port.")
++      help("Set {} to a loopback IP address and port.", configuration::env_key("OPENBOT_TEAM_ADDRESS"))
+     )]
+     OpenbotManagementAddress {
+       #[source]
+@@ -397,13 +397,13 @@ pub mod definitions {
+     #[error("OpenBot management must use a loopback address.")]
+     #[diagnostic(
+       code(engine::openbot_management_non_loopback),
+-      help("Set SOT_OPENBOT_TEAM_ADDRESS to a loopback address.")
++      help("Set {} to a loopback address.", configuration::env_key("OPENBOT_TEAM_ADDRESS"))
+     )]
+     OpenbotManagementNonLoopback,
+     #[error("OpenBot management authentication is not configured.")]
+     #[diagnostic(
+       code(engine::openbot_management_token_missing),
+-      help("Set SOT_OPENBOT_TEAM_TOKEN_FILE and retry.")
++      help("Set {} and retry.", configuration::env_key("OPENBOT_TEAM_TOKEN_FILE"))
+     )]
+     OpenbotManagementTokenMissing,
+     #[error("could not initialize the OpenBot management client")]
+@@ -886,16 +886,16 @@ pub mod definitions {
+       help("Check the application address and retry.")
+     )]
+     MissingBrowserLaunchUrl,
+-    #[error("SOT_LOCAL_ADDRESS must be 127.0.0.1 in Docker mode")]
++    #[error("{} must be 127.0.0.1 in Docker mode", configuration::env_key("LOCAL_ADDRESS"))]
+     #[diagnostic(
+       code(engine::invalid_docker_local_address),
+-      help("Set SOT_LOCAL_ADDRESS to 127.0.0.1.")
++      help("Set {} to 127.0.0.1.", configuration::env_key("LOCAL_ADDRESS"))
+     )]
+     InvalidDockerLocalAddress,
+-    #[error("SOT_LOCAL_PORT must be a valid non-zero port in Docker mode")]
++    #[error("{} must be a valid non-zero port in Docker mode", configuration::env_key("LOCAL_PORT"))]
+     #[diagnostic(
+       code(engine::invalid_docker_local_port),
+-      help("Set SOT_LOCAL_PORT to a non-zero port number.")
++      help("Set {} to a non-zero port number.", configuration::env_key("LOCAL_PORT"))
+     )]
+     InvalidDockerLocalPort,
+     #[error("invalid private browser session record at {}", .0.display())]
+@@ -1137,11 +1137,11 @@ pub mod definitions {
+     #[error("notes URL missing")]
+     #[diagnostic(
+       code(engine::missing_notes_url),
+-      help("Set SOT_NOTES_URL or enter the development shell.")
++      help("Set {} or enter the development shell.", configuration::env_key("NOTES_URL"))
+     )]
+     MissingNotesUrl,
+     #[error("invalid notes URL")]
+-    #[diagnostic(code(engine::invalid_notes_url), help("Set SOT_NOTES_URL to a valid URL."))]
++    #[diagnostic(code(engine::invalid_notes_url), help("Set {} to a valid URL.", configuration::env_key("NOTES_URL")))]
+     InvalidNotesUrl,
+     #[error("the running NoteDiscovery service cannot be verified for the selected vault; stop it before starting SOT")]
+     #[diagnostic(
+@@ -1191,16 +1191,16 @@ pub mod definitions {
+       help("Set the notes HOST to a loopback address.")
+     )]
+     NonLoopbackHost,
+-    #[error("NOTEDISCOVERY_SRC is required; enter the Nix development shell or set SOT_NOTES_URL")]
++    #[error("NOTEDISCOVERY_SRC is required; enter the Nix development shell or set {}", configuration::env_key("NOTES_URL"))]
+     #[diagnostic(
+       code(engine::missing_notes_source),
+-      help("Enter the Nix development shell or set SOT_NOTES_URL.")
++      help("Enter the Nix development shell or set {}.", configuration::env_key("NOTES_URL"))
+     )]
+     MissingNotesSource,
+     #[error("NoteDiscovery source is missing {0}/")]
+     #[diagnostic(
+       code(engine::notes_source_missing),
+-      help("Restore NoteDiscovery in the development shell or set SOT_NOTES_URL.")
++      help("Restore NoteDiscovery in the development shell or set {}.", configuration::env_key("NOTES_URL"))
+     )]
+     NotesSourceMissing(&'static str),
+     #[error("HOME is not set")]
+@@ -1239,7 +1239,7 @@ pub mod definitions {
+       help("Set the named environment variable and retry.")
+     )]
+     EnvironmentVariable {
+-      name: &'static str,
++      name: String,
+       #[source]
+       source: VarError,
+     },
+diff --git a/controller/engine/src/lib.rs b/controller/engine/src/lib.rs
+index 88bcf13..757f6a5 100644
+--- a/controller/engine/src/lib.rs
++++ b/controller/engine/src/lib.rs
+@@ -252,8 +252,6 @@ pub mod __internal {
+           self,
+           VarError,
+           temp_dir,
+-          var,
+-          var_os,
+         },
+         error::Error as StdError,
+         ffi::{
+diff --git a/controller/engine/src/notes/config.rs b/controller/engine/src/notes/config.rs
+index e0b7f27..f6500fa 100644
+--- a/controller/engine/src/notes/config.rs
++++ b/controller/engine/src/notes/config.rs
+@@ -35,7 +35,7 @@ fn read_settings(path: &Path) -> Result<HashMap<String, String>> {
+   Ok(result)
+ }
+ fn setting(settings: &HashMap<String, String>, key: &str) -> Option<String> {
+-  var(key).ok().or_else(|| settings.get(key).cloned())
++  configuration::external(key).ok().or_else(|| settings.get(key).cloned())
+ }
+ fn enabled(value: &str) -> bool {
+   matches!(value.to_ascii_lowercase().as_str(), "1" | "true" | "yes")
+diff --git a/controller/engine/src/notes/server.rs b/controller/engine/src/notes/server.rs
+index 6f6928a..dc3463b 100644
+--- a/controller/engine/src/notes/server.rs
++++ b/controller/engine/src/notes/server.rs
+@@ -6,22 +6,22 @@ pub async fn initialize(
+   registry: &Path,
+   shutdown: impl Future<Output = ()>,
+ ) -> Result<Option<(String, Child)>> {
+-  if let Ok(host) = var("HOST")
++  if let Ok(host) = configuration::external("HOST")
+     && host != "127.0.0.1"
+     && !host.eq_ignore_ascii_case("localhost")
+   {
+     return Err(Error::NonLoopbackHost);
+   }
+-  let src = PathBuf::from(var_os("NOTEDISCOVERY_SRC").ok_or(Error::MissingNotesSource)?);
++  let src = PathBuf::from(configuration::external_os("NOTEDISCOVERY_SRC").ok_or(Error::MissingNotesSource)?);
+   for dir in ["backend", "frontend", "themes", "locales"] {
+     if !src.join(dir).is_dir() {
+       return Err(Error::NotesSourceMissing(dir));
+     }
+   }
+-  let state = if let Some(state) = var_os("SOT_STATE_DIR") {
++  let state = if let Some(state) = configuration::env_os("STATE_DIR") {
+     PathBuf::from(state)
+   } else {
+-    let home = var_os("HOME").ok_or(Error::MissingHome)?;
++    let home = configuration::external_os("HOME").ok_or(Error::MissingHome)?;
+     PathBuf::from(home).join(DEFAULT_NOTES_STATE_DIR)
+   };
+   let last_port = DEFAULT_NOTES_PORT.saturating_add(DEFAULT_NOTES_PORT_SPAN);
+@@ -32,7 +32,7 @@ pub async fn initialize(
+       last: last_port,
+     })?;
+   let (_, environment) = configure_notes(root, vault, &state, port)?;
+-  let python = var_os("NOTEDISCOVERY_PYTHON").unwrap_or_else(|| "python3".into());
++  let python = configuration::external_os("NOTEDISCOVERY_PYTHON").unwrap_or_else(|| "python3".into());
+   let mut command = TokioCommand::new(python);
+   command
+     .current_dir(src)
+diff --git a/controller/engine/src/vault/broker.rs b/controller/engine/src/vault/broker.rs
+index 097db6a..1266929 100644
+--- a/controller/engine/src/vault/broker.rs
++++ b/controller/engine/src/vault/broker.rs
+@@ -1612,8 +1612,9 @@ fn write_client(client: &Path, socket: &Path) -> StdResult<(), String> {
+   let socket = serde_json::to_string(socket.as_os_str().as_encoded_bytes())
+     .map_err(|error| format!("could not encode MCP broker path: {error}"))?;
+   // JSON encodes the path as bytes; fsdecode preserves arbitrary Unix path bytes through surrogateescape.
++  let timeout_key = configuration::env_key("MCP_CONNECT_TIMEOUT");
+   let source = format!(
+-    "#!/usr/bin/env python3\nimport json, os, socket, sys, time\nMAX_REQUEST_BYTES = {MAX_REQUEST_BYTES}\npath = os.fsdecode(bytes({socket}))\nwhile True:\n    line = sys.stdin.buffer.readline(MAX_REQUEST_BYTES + 1)\n    if not line:\n        break\n    if len(line) > MAX_REQUEST_BYTES:\n        sys.stderr.write('MCP request exceeded the maximum size\\n')\n        sys.exit(1)\n    try:\n        request = json.loads(line)\n    except Exception:\n        continue\n    if not isinstance(request, dict) or 'id' not in request:\n        continue\n    deadline = time.monotonic() + float(os.environ.get(\"SOT_MCP_CONNECT_TIMEOUT\", \"600\"))\n    while True:\n        try:\n            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as channel:\n                channel.connect(path)\n                channel.sendall(line)\n                channel.shutdown(socket.SHUT_WR)\n                response = bytearray()\n                while not response.endswith(b'\\n'):\n                    part = channel.recv(65536)\n                    if not part:\n                        break\n                    response.extend(part)\n                if not response:\n                    raise ConnectionError(\"MCP broker closed before replying\")\n                sys.stdout.buffer.write(response)\n                sys.stdout.buffer.flush()\n                break\n        except OSError as error:\n            if time.monotonic() >= deadline:\n                sys.stderr.write(f'MCP broker unavailable: {{error}}\\n')\n                sys.exit(1)\n            time.sleep(0.2)\n"
++    "#!/usr/bin/env python3\nimport json, os, socket, sys, time\nMAX_REQUEST_BYTES = {MAX_REQUEST_BYTES}\npath = os.fsdecode(bytes({socket}))\nwhile True:\n    line = sys.stdin.buffer.readline(MAX_REQUEST_BYTES + 1)\n    if not line:\n        break\n    if len(line) > MAX_REQUEST_BYTES:\n        sys.stderr.write('MCP request exceeded the maximum size\\n')\n        sys.exit(1)\n    try:\n        request = json.loads(line)\n    except Exception:\n        continue\n    if not isinstance(request, dict) or 'id' not in request:\n        continue\n    deadline = time.monotonic() + float(os.environ.get(\"{timeout_key}\", \"600\"))\n    while True:\n        try:\n            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as channel:\n                channel.connect(path)\n                channel.sendall(line)\n                channel.shutdown(socket.SHUT_WR)\n                response = bytearray()\n                while not response.endswith(b'\\n'):\n                    part = channel.recv(65536)\n                    if not part:\n                        break\n                    response.extend(part)\n                if not response:\n                    raise ConnectionError(\"MCP broker closed before replying\")\n                sys.stdout.buffer.write(response)\n                sys.stdout.buffer.flush()\n                break\n        except OSError as error:\n            if time.monotonic() >= deadline:\n                sys.stderr.write(f'MCP broker unavailable: {{error}}\\n')\n                sys.exit(1)\n            time.sleep(0.2)\n"
+   );
+   file
+     .write_all(source.as_bytes())
+@@ -3646,7 +3647,7 @@ mod tests {
+     let socket = base.join(std::ffi::OsString::from_vec(b"socket-\xff".to_vec()));
+     write_client(&client, &socket).expect("write generated stdio client");
+     let mut child = Command::new(&client)
+-      .env("SOT_MCP_CONNECT_TIMEOUT", "0")
++      .env(configuration::env_key("MCP_CONNECT_TIMEOUT"), "0")
+       .stdin(Stdio::piped())
+       .stdout(Stdio::null())
+       .stderr(Stdio::piped())
+@@ -4304,7 +4305,7 @@ mod tests {
+   }
+ 
+   fn test_executable(name: &str) -> PathBuf {
+-    env::split_paths(&env::var_os("PATH").expect("test PATH is set"))
++    env::split_paths(&configuration::external_os("PATH").expect("test PATH is set"))
+       .map(|directory| directory.join(name))
+       .find(|candidate| candidate.is_file())
+       .and_then(|candidate| candidate.canonicalize().ok())
+@@ -7915,8 +7916,8 @@ for line in sys.stdin:
+     fn start(launcher: &Path) -> Self {
+       let mut child = TokioCommand::new(launcher)
+         .env_clear()
+-        .env("PATH", env::var_os("PATH").expect("test PATH is set"))
+-        .env("SOT_MCP_CONNECT_TIMEOUT", "5")
++        .env("PATH", configuration::external_os("PATH").expect("test PATH is set"))
++        .env(configuration::env_key("MCP_CONNECT_TIMEOUT"), "5")
+         .kill_on_drop(true)
+         .stdin(Stdio::piped())
+         .stdout(Stdio::piped())
+diff --git a/controller/engine/src/vault/connect.rs b/controller/engine/src/vault/connect.rs
+index a01c480..5624ade 100644
+--- a/controller/engine/src/vault/connect.rs
++++ b/controller/engine/src/vault/connect.rs
+@@ -515,7 +515,7 @@ fn install_hermes_client(config: &Path, launcher: &Path) -> StdResult<(), String
+ 
+ fn verify_hermes_launcher(launcher: &Path) -> StdResult<(), String> {
+   let mut process = Command::new(launcher)
+-    .env("SOT_MCP_CONNECT_TIMEOUT", "4")
++    .env(configuration::env_key("MCP_CONNECT_TIMEOUT"), "4")
+     .stdin(Stdio::piped())
+     .stdout(Stdio::piped())
+     .stderr(Stdio::null())
+@@ -941,12 +941,12 @@ fn atomic_write_bytes(path: &Path, bytes: &[u8], expected: Option<&[u8]>) -> Std
+ }
+ 
+ fn home_join(parts: &[&str]) -> Option<PathBuf> {
+-  let home = env::var_os("HOME").map(PathBuf::from)?;
++  let home = configuration::external_os("HOME").map(PathBuf::from)?;
+   Some(parts.iter().fold(home, |path, part| path.join(part)))
+ }
+ 
+ fn codex_config_path() -> Option<PathBuf> {
+-  env::var_os("CODEX_HOME")
++  configuration::external_os("CODEX_HOME")
+     .map(PathBuf::from)
+     .map(|home| home.join("config.toml"))
+     .or_else(|| home_join(&[".codex", "config.toml"]))
+@@ -965,9 +965,9 @@ fn json_config_path(client: ConnectClient) -> Option<PathBuf> {
+ }
+ 
+ fn copilot_config_path() -> Option<PathBuf> {
+-  let home = env::var_os("COPILOT_HOME")
++  let home = configuration::external_os("COPILOT_HOME")
+     .map(PathBuf::from)
+-    .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".copilot")))?;
++    .or_else(|| configuration::external_os("HOME").map(|home| PathBuf::from(home).join(".copilot")))?;
+   Some(home.join("mcp-config.json"))
+ }
+ 
+@@ -991,9 +991,9 @@ fn hermes_config_path() -> StdResult<PathBuf, String> {
+ }
+ 
+ fn hermes_config_fallback_path() -> Option<PathBuf> {
+-  env::var_os("HERMES_HOME")
++  configuration::external_os("HERMES_HOME")
+     .map(PathBuf::from)
+-    .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".hermes")))
++    .or_else(|| configuration::external_os("HOME").map(|home| PathBuf::from(home).join(".hermes")))
+     .map(|home| home.join("config.yaml"))
+ }
+ 
+@@ -1001,7 +1001,7 @@ fn available(command: &str) -> bool {
+   if Path::new(command).is_absolute() {
+     return is_executable(Path::new(command));
+   }
+-  env::var_os("PATH")
++  configuration::external_os("PATH")
+     .as_deref()
+     .into_iter()
+     .flat_map(env::split_paths)
+diff --git a/controller/engine/src/vault/mcp.rs b/controller/engine/src/vault/mcp.rs
+index 16ffd72..f908d7c 100644
+--- a/controller/engine/src/vault/mcp.rs
++++ b/controller/engine/src/vault/mcp.rs
+@@ -83,11 +83,11 @@ impl McpSession {
+     if isolate_environment {
+       command.env_clear().env(
+         "PATH",
+-        env::var_os("PATH").ok_or_else(|| Error::RuleSelectionInvalid {
++        configuration::external_os("PATH").ok_or_else(|| Error::RuleSelectionInvalid {
+           message: "PATH is required to start the skill broker".into(),
+         })?,
+       );
+-      command.env("SOT_MCP_CONNECT_TIMEOUT", "5");
++      command.env(configuration::env_key("MCP_CONNECT_TIMEOUT"), "5");
+     }
+     Self::connect_command(command, deadline)
+   }
+@@ -581,7 +581,7 @@ mod tests {
+         .as_nanos()
+     ));
+     create_dir(&base).expect("exclusively create supervisor fixture");
+-    let python = split_paths(&env::var_os("PATH").expect("PATH is set"))
++    let python = split_paths(&configuration::external_os("PATH").expect("PATH is set"))
+       .map(|directory| directory.join("python3"))
+       .find_map(|path| path.canonicalize().ok().filter(|resolved| resolved.is_file()))
+       .expect("find Python in the declared environment");
+diff --git a/controller/engine/src/vault/openbot_management.rs b/controller/engine/src/vault/openbot_management.rs
+index d101d5e..8293f6e 100644
+--- a/controller/engine/src/vault/openbot_management.rs
++++ b/controller/engine/src/vault/openbot_management.rs
+@@ -25,7 +25,7 @@ struct Management {
+ 
+ impl Management {
+   fn from_environment() -> Result<Self> {
+-    let address = std::env::var("SOT_OPENBOT_TEAM_ADDRESS")
++    let address = configuration::env("OPENBOT_TEAM_ADDRESS")
+       .map_err(|source| Error::OpenbotManagementNotConfigured { source })?
+       .parse::<SocketAddr>()
+       .map_err(|source| Error::OpenbotManagementAddress { source })?;
+@@ -34,7 +34,7 @@ impl Management {
+     {
+       return Err(Error::OpenbotManagementNonLoopback);
+     }
+-    let token_path = std::env::var_os("SOT_OPENBOT_TEAM_TOKEN_FILE").ok_or(Error::OpenbotManagementTokenMissing)?;
++    let token_path = configuration::env_os("OPENBOT_TEAM_TOKEN_FILE").ok_or(Error::OpenbotManagementTokenMissing)?;
+     let token = read_token(Path::new(&token_path))?;
+     let client = HttpClient::builder()
+       .no_proxy()
+diff --git a/controller/engine/src/vault/public_generation.rs b/controller/engine/src/vault/public_generation.rs
+index 2c3ce73..3f05e49 100644
+--- a/controller/engine/src/vault/public_generation.rs
++++ b/controller/engine/src/vault/public_generation.rs
+@@ -927,7 +927,7 @@ mod tests {
+   }
+ 
+   fn python_command(script: &str) -> TokioCommand {
+-    let python = env::split_paths(&env::var_os("PATH").expect("test PATH is set"))
++    let python = env::split_paths(&configuration::external_os("PATH").expect("test PATH is set"))
+       .map(|directory| directory.join("python3"))
+       .find(|candidate| candidate.is_file())
+       .expect("python3 is available");
+diff --git a/controller/engine/src/vault/public_session_client.rs b/controller/engine/src/vault/public_session_client.rs
+index b3b51d1..c1c6929 100644
+--- a/controller/engine/src/vault/public_session_client.rs
++++ b/controller/engine/src/vault/public_session_client.rs
+@@ -224,7 +224,7 @@ mod tests {
+       SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos()
+     ));
+     create_dir(&base).expect("create fixture directory");
+-    let python = split_paths(&env::var_os("PATH").expect("PATH"))
++    let python = split_paths(&configuration::external_os("PATH").expect("PATH"))
+       .map(|dir| dir.join("python3"))
+       .find_map(|path| path.canonicalize().ok().filter(|path| path.is_file()))
+       .expect("find Python");
+diff --git a/controller/engine/src/vault/public_session_client_e2e.rs b/controller/engine/src/vault/public_session_client_e2e.rs
+index 1615686..744edbf 100644
+--- a/controller/engine/src/vault/public_session_client_e2e.rs
++++ b/controller/engine/src/vault/public_session_client_e2e.rs
+@@ -39,7 +39,7 @@ pub fn fixture() -> (SupervisorInputs, PathBuf, PathBuf) {
+   .expect("write public skill canary");
+   write(private_dir.join("canary.md"), PRIVATE_BODY).expect("write private canary");
+ 
+-  let python = split_paths(&env::var_os("PATH").expect("PATH"))
++  let python = split_paths(&configuration::external_os("PATH").expect("PATH"))
+     .map(|directory| directory.join("python3"))
+     .find_map(|path| path.canonicalize().ok().filter(|path| path.is_file()))
+     .expect("find Python runtime");
+@@ -203,7 +203,7 @@ fn public_mcp_session_uses_pinned_basic_memory_fixture() {
+   create_dir_all(&base).expect("create fixture root");
+   let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+   let builder = root.join("tests/prepare-public-session-client-fixture.py");
+-  let python = split_paths(&env::var_os("PATH").expect("PATH"))
++  let python = split_paths(&configuration::external_os("PATH").expect("PATH"))
+     .map(|directory| directory.join("python3"))
+     .find_map(|path| path.canonicalize().ok().filter(|path| path.is_file()))
+     .expect("find Nix development Python");
+diff --git a/controller/engine/src/vault/public_session_owner.rs b/controller/engine/src/vault/public_session_owner.rs
+index 4b6e76e..50afe8b 100644
+--- a/controller/engine/src/vault/public_session_owner.rs
++++ b/controller/engine/src/vault/public_session_owner.rs
+@@ -882,7 +882,7 @@ mod tests {
+   }
+ 
+   fn find_python() -> PathBuf {
+-    split_paths(&env::var_os("PATH").expect("PATH is set"))
++    split_paths(&configuration::external_os("PATH").expect("PATH is set"))
+       .map(|directory| directory.join("python3"))
+       .find_map(|path| path.canonicalize().ok().filter(|resolved| resolved.is_file()))
+       .expect("find Python")
+diff --git a/controller/engine/src/vault/public_session_prepare.rs b/controller/engine/src/vault/public_session_prepare.rs
+index 05cb7d2..fa6a113 100644
+--- a/controller/engine/src/vault/public_session_prepare.rs
++++ b/controller/engine/src/vault/public_session_prepare.rs
+@@ -280,7 +280,7 @@ mod tests {
+ 
+   #[tokio::test]
+   async fn killed_owner_leaves_mirror_quarantined() {
+-    if let Some(root) = env::var_os("SOT_TEST_KILLED_LEASE_ROOT") {
++    if let Some(root) = configuration::env_os("TEST_KILLED_LEASE_ROOT") {
+       let root = PathBuf::from(root);
+       let _lease = PreparationLease::acquire(&root).expect("acquire child lease");
+       write(root.join("ready"), b"ready").expect("signal child readiness");
+@@ -294,7 +294,7 @@ mod tests {
+         "--exact",
+         "vault::public_session_prepare::tests::killed_owner_leaves_mirror_quarantined",
+       ])
+-      .env("SOT_TEST_KILLED_LEASE_ROOT", &root)
++      .env(configuration::env_key("TEST_KILLED_LEASE_ROOT"), &root)
+       .spawn()
+       .expect("start lease owner fixture");
+     let deadline = Instant::now() + Duration::from_secs(10);
+diff --git a/controller/engine/src/vault/public_session_prepare_e2e.rs b/controller/engine/src/vault/public_session_prepare_e2e.rs
+index dea0d72..cb3b583 100644
+--- a/controller/engine/src/vault/public_session_prepare_e2e.rs
++++ b/controller/engine/src/vault/public_session_prepare_e2e.rs
+@@ -229,7 +229,7 @@ async fn exercise_broker_fixture(root: &Path) {
+     let tampered_resource = fixture_tampered_resource_exchange(&client_path, &fixture).await?;
+     let initial = fixture_exchange(&client_path, &fixture).await?;
+ 
+-    if env::var_os("SOT_PHASE5_CLIENT_TRIALS").is_some() {
++    if configuration::env_os("PHASE5_CLIENT_TRIALS").is_some() {
+       let mut trial = TokioCommand::new("python3");
+       trial
+         .arg(root.join("tests/phase5-client-trials.py"))
+@@ -511,7 +511,7 @@ fn fixture_base(label: &str) -> PathBuf {
+ 
+ async fn build_fixture(base: &Path, root: &Path, include_refresh: bool) -> Option<Value> {
+   create_dir_all(base).expect("create test-owned fixture root");
+-  let python = split_paths(&env::var_os("PATH").expect("PATH"))
++  let python = split_paths(&configuration::external_os("PATH").expect("PATH"))
+     .map(|directory| directory.join("python3"))
+     .find_map(|path| path.canonicalize().ok().filter(|path| path.is_file()))
+     .expect("find Python");
+@@ -604,7 +604,7 @@ fn invoke_stdio_client(client: &Path, requests: &[Value]) -> StdResult<Vec<Value
+   let mut child = Command::new("timeout")
+     .args(["--kill-after=5s", "90s"])
+     .arg(client)
+-    .env("SOT_MCP_CONNECT_TIMEOUT", "10")
++    .env(configuration::env_key("MCP_CONNECT_TIMEOUT"), "10")
+     .stdin(Stdio::piped())
+     .stdout(Stdio::piped())
+     .stderr(Stdio::piped())
+diff --git a/controller/engine/src/vault/public_session_transport.rs b/controller/engine/src/vault/public_session_transport.rs
+index 40b590e..612c96c 100644
+--- a/controller/engine/src/vault/public_session_transport.rs
++++ b/controller/engine/src/vault/public_session_transport.rs
+@@ -304,7 +304,7 @@ mod tests {
+       SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos()
+     ));
+     create_dir(&base).expect("create transport fixture");
+-    let python = split_paths(&env::var_os("PATH").expect("PATH"))
++    let python = split_paths(&configuration::external_os("PATH").expect("PATH"))
+       .map(|dir| dir.join("python3"))
+       .find_map(|path| path.canonicalize().ok().filter(|path| path.is_file()))
+       .expect("find Python");
+diff --git a/controller/engine/src/vault/service.rs b/controller/engine/src/vault/service.rs
+index 5e5fbe3..77b6fc5 100644
+--- a/controller/engine/src/vault/service.rs
++++ b/controller/engine/src/vault/service.rs
+@@ -170,7 +170,7 @@ fn setup_paths(root: &Path, vault: &VaultLocation) -> Result<(PathBuf, PathBuf,
+   check_state_owner(&state_dir, &root)?;
+   set_private_permissions(&state_dir)?;
+   let state_lock = Arc::new(acquire_state_lock(&state_dir)?);
+-  let helper = env::var_os("SOT_AGENT_MIRROR_SCRIPT").map_or_else(|| root.join("build/agent-mirror.sh"), PathBuf::from);
++  let helper = configuration::env_os("AGENT_MIRROR_SCRIPT").map_or_else(|| root.join("build/agent-mirror.sh"), PathBuf::from);
+   if !helper.is_file() {
+     return Err(Error::VaultHelperMissing { path: helper });
+   }
+@@ -198,17 +198,17 @@ impl VaultService {
+       Ok((root, state_dir, helper, lock)) => (root, state_dir, helper, Some(lock), None),
+       Err(error) => (root, PathBuf::new(), PathBuf::new(), None, Some(error)),
+     };
+-    let basic_memory = env::var_os("SOT_BASIC_MEMORY").unwrap_or_else(|| {
++    let basic_memory = configuration::env_os("BASIC_MEMORY").unwrap_or_else(|| {
+       if command_exists("basic-memory") {
+         OsString::from("basic-memory")
+       } else {
+-        env::var_os("HOME").map_or_else(
++        configuration::external_os("HOME").map_or_else(
+           || OsString::from("basic-memory"),
+           |home| PathBuf::from(home).join(".local/bin/basic-memory").into_os_string(),
+         )
+       }
+     });
+-    let model_cache_seed = env::var_os("PRJ_MODEL_CACHE_SEED").map(PathBuf::from);
++    let model_cache_seed = configuration::external_os("PRJ_MODEL_CACHE_SEED").map(PathBuf::from);
+     let session = Arc::new(Mutex::new(SessionSlot::empty()));
+     let (broker, broker_client, broker_error) =
+       start_broker(&root, &state_dir, startup_error.is_none(), Arc::clone(&session));
+@@ -496,7 +496,7 @@ impl VaultService {
+       .arg(&self.state_dir)
+       .arg(&self.basic_memory)
+       .current_dir(&self.root)
+-      .env("SOT_VAULT_ROOT", &self.vault.dir);
++      .env(configuration::env_key("VAULT_ROOT"), &self.vault.dir);
+     let reused_seed = self.model_cache_seed.clone().or_else(|| self.previous_model_cache());
+     if let Some(seed) = reused_seed.as_ref() {
+       command.arg(seed);
+@@ -840,8 +840,8 @@ impl VaultSearch for VaultService {
+             phase,
+             entry_name: None,
+             removable: matches!(phase, ConnectClientPhase::Installed | ConnectClientPhase::Conflict),
+-            managed: std::env::var_os("SOT_OPENBOT_TEAM_ADDRESS").is_some()
+-              && std::env::var_os("SOT_OPENBOT_TEAM_TOKEN_FILE").is_some(),
++            managed: configuration::env_os("OPENBOT_TEAM_ADDRESS").is_some()
++              && configuration::env_os("OPENBOT_TEAM_TOKEN_FILE").is_some(),
+             detail: detail.into(),
+             config_path: openbot_client.map_or_else(String::new, |path| path.display().to_string()),
+           });
+@@ -874,7 +874,7 @@ impl VaultSearch for VaultService {
+             if super::openbot_grant::granted_uid(&state_dir) != Some(uid) {
+               super::openbot_grant::grant(&state_dir, uid).map_err(|error| error.web_message())?;
+             }
+-            if std::env::var_os("SOT_OPENBOT_TEAM_ADDRESS").is_some() {
++            if configuration::env_os("OPENBOT_TEAM_ADDRESS").is_some() {
+               super::openbot_management::change(launcher, true)
+                 .map(|message| format!("OpenBot account access granted. {message}"))
+                 .map_err(|source| Error::OpenbotManagementSetupFailed {
+@@ -886,7 +886,7 @@ impl VaultSearch for VaultService {
+             }
+           } else {
+             super::openbot_grant::revoke(&state_dir).map_err(|error| error.web_message())?;
+-            if std::env::var_os("SOT_OPENBOT_TEAM_ADDRESS").is_some() {
++            if configuration::env_os("OPENBOT_TEAM_ADDRESS").is_some() {
+               let launcher = launcher
+                 .as_deref()
+                 .ok_or("OpenBot access was revoked, but the server could not be identified for removal.")?;
+@@ -1026,7 +1026,7 @@ fn start_broker(
+ 
+ pub(super) fn verify_client(client: &Path) -> StdResult<String, String> {
+   let mut process = Command::new(client)
+-    .env("SOT_MCP_CONNECT_TIMEOUT", "5")
++    .env(configuration::env_key("MCP_CONNECT_TIMEOUT"), "5")
+     .stdin(Stdio::piped())
+     .stdout(Stdio::piped())
+     .stderr(Stdio::null())
+@@ -1795,7 +1795,7 @@ for line in sys.stdin:
+         .arg("--destination")
+         .arg(destination)
+         .env_clear()
+-        .env("PATH", env::var_os("PATH").expect("test PATH"))
++        .env("PATH", configuration::external_os("PATH").expect("test PATH"))
+         .env("LANG", "C.UTF-8")
+         .output()
+         .expect("run owner materializer CLI against the live synthetic broker")
+@@ -1818,8 +1818,8 @@ for line in sys.stdin:
+       .parent()
+       .expect("engine package is inside the repository")
+       .join("tests/phase5-pi-native-skill-refresh.py");
+-    let pi = env::var_os("SOT_PHASE5_PI").expect("raw Pi executable env");
+-    let model = env::var_os("SOT_PHASE5_MODEL");
++    let pi = configuration::env_os("PHASE5_PI").expect("raw Pi executable env");
++    let model = configuration::env_os("PHASE5_MODEL");
+     tokio::task::spawn_blocking(move || {
+       let mut command = Command::new("timeout");
+       command
+@@ -1834,11 +1834,11 @@ for line in sys.stdin:
+         .arg("--skill")
+         .arg(name)
+         .env_clear()
+-        .env("PATH", env::var_os("PATH").expect("test PATH"))
++        .env("PATH", configuration::external_os("PATH").expect("test PATH"))
+         .env("LANG", "C.UTF-8")
+-        .env("SOT_PHASE5_PI", pi);
++        .env(configuration::env_key("PHASE5_PI"), pi);
+       if let Some(model) = model {
+-        command.env("SOT_PHASE5_MODEL", model);
++        command.env(configuration::env_key("PHASE5_MODEL"), model);
+       }
+       command.output().expect("run isolated Pi owner-skill refresh trial")
+     })
+@@ -1847,16 +1847,16 @@ for line in sys.stdin:
+   }
+ 
+   #[tokio::test]
+-  #[ignore = "requires an isolated SOT_VAULT_STATE_DIR; run with tests/owner-broker-live-probe.py"]
++  #[ignore = "requires an isolated vault state dir; run with tests/owner-broker-live-probe.py"]
+   async fn live_owner_broker_selects_and_reads_synthetic_internal_and_private_skills() {
+-    let state_dir = PathBuf::from(env::var_os("SOT_VAULT_STATE_DIR").expect("isolated state directory env"))
++    let state_dir = PathBuf::from(configuration::env_os("VAULT_STATE_DIR").expect("isolated state directory env"))
+       .canonicalize()
+       .expect("resolve isolated state directory");
+-    let cli = PathBuf::from(env::var_os("SOT_PHASE5_SOT_CLI").expect("built CLI binary path env"))
++    let cli = PathBuf::from(configuration::env_os("PHASE5_CLI").expect("built CLI binary path env"))
+       .canonicalize()
+       .expect("resolve CLI binary path");
+     assert!(
+-      env::var_os("SOT_VAULT_ROOT").is_none(),
++      configuration::env_os("VAULT_ROOT").is_none(),
+       "the live probe must not inherit a vault override"
+     );
+     assert!(
+@@ -1904,7 +1904,7 @@ for line in sys.stdin:
+         );
+       }
+     }
+-    if env::var_os("SOT_PHASE5_PI_NATIVE_REFRESH").is_some() {
++    if configuration::env_os("PHASE5_PI_NATIVE_REFRESH").is_some() {
+       let refresh = run_live_pi_owner_skill_refresh(&cli, &client, "internal", "staff-bundle").await;
+       assert!(
+         refresh.status.success(),
+diff --git a/controller/engine/src/vault/setup/config.rs b/controller/engine/src/vault/setup/config.rs
+index 310ecee..56281e6 100644
+--- a/controller/engine/src/vault/setup/config.rs
++++ b/controller/engine/src/vault/setup/config.rs
+@@ -8,7 +8,7 @@ use {
+ /// # Errors
+ /// Returns an error when configuration cannot be read or the selected path is invalid.
+ pub fn selected_vault_path(root: &Path, config_file: Option<&Path>) -> Result<PathBuf> {
+-  let env_dir = var("SOT_VAULT_ROOT").ok();
++  let env_dir = configuration::env("VAULT_ROOT").ok();
+   let config_path = config_file.map(Path::to_path_buf).or_else(config_path);
+   let text = match config_path {
+     Some(path) => match read_to_string(&path) {
+@@ -16,7 +16,7 @@ pub fn selected_vault_path(root: &Path, config_file: Option<&Path>) -> Result<Pa
+       Err(error)
+         if error.kind() == ErrorKind::NotFound
+           && config_file.is_none()
+-          && var_os("SOT_CONFIG").is_none_or(|value| value.is_empty()) =>
++          && configuration::env_os("CONFIG").is_none_or(|value| value.is_empty()) =>
+       {
+         None
+       }
+@@ -49,7 +49,7 @@ pub fn probe_vault_setup(root: &Path, config_file: Option<&Path>) -> Result<Vaul
+ 
+ /// Merges a vault entry into the selected configuration file and makes it the default.
+ ///
+-/// An explicit config path takes precedence. Otherwise the same `SOT_CONFIG`, `SOT_CONFIG_HOME`,
++/// An explicit config path takes precedence. Otherwise the same `{ENV_PREFIX}_CONFIG`, `{ENV_PREFIX}_CONFIG_HOME`,
+ /// and platform config path selection used by vault resolution applies.
+ ///
+ /// # Errors
+@@ -81,7 +81,7 @@ pub fn save_vault_config_with_seed(
+     Err(error)
+       if error.kind() == ErrorKind::NotFound
+         && config_file.is_none()
+-        && var_os("SOT_CONFIG").is_none_or(|value| value.is_empty()) =>
++        && configuration::env_os("CONFIG").is_none_or(|value| value.is_empty()) =>
+     {
+       None
+     }
+@@ -145,7 +145,7 @@ pub fn vault_seed_default(config_file: Option<&Path>) -> Result<Option<bool>> {
+     Err(error)
+       if error.kind() == ErrorKind::NotFound
+         && config_file.is_none()
+-        && var_os("SOT_CONFIG").is_none_or(|value| value.is_empty()) =>
++        && configuration::env_os("CONFIG").is_none_or(|value| value.is_empty()) =>
+     {
+       return Ok(None);
+     }
+@@ -177,7 +177,7 @@ pub fn validate_vault_config_name(config_file: Option<&Path>, name: &str, path:
+     Err(error)
+       if error.kind() == ErrorKind::NotFound
+         && config_file.is_none()
+-        && var_os("SOT_CONFIG").is_none_or(|value| value.is_empty()) =>
++        && configuration::env_os("CONFIG").is_none_or(|value| value.is_empty()) =>
+     {
+       None
+     }
+diff --git a/controller/engine/src/vault/setup/mod.rs b/controller/engine/src/vault/setup/mod.rs
+index 1d1ddf5..8b095b4 100644
+--- a/controller/engine/src/vault/setup/mod.rs
++++ b/controller/engine/src/vault/setup/mod.rs
+@@ -118,8 +118,8 @@ pub fn validate_vault_config_outside(path: &Path, explicit_config: Option<&Path>
+ pub fn preview_vault_adoption_with_snapshot(root: &Path, path: &Path) -> Result<(VaultAdoptionPreview, [u8; 32])> {
+   let path = normalize_vault_setup_path(root, path)?;
+   // Preview must resolve the selected vault exactly as confirmation will: a path that
+-  // SOT_VAULT_ROOT overrides cannot be adopted, so it cannot be previewed for adoption either.
+-  let selected = var("SOT_VAULT_ROOT").ok();
++  // Vault-root env overrides cannot be adopted, so it cannot be previewed for adoption either.
++  let selected = configuration::env("VAULT_ROOT").ok();
+   ensure_selected_path_matches(root, selected.as_deref(), &path)?;
+   let inventory = git::adoption_inventory(&path)?;
+   let digest = git::adoption_content_digest(&inventory.top_level, &path)?;
+@@ -175,7 +175,7 @@ pub fn normalize_vault_setup_path(root: &Path, path: &Path) -> Result<PathBuf> {
+ }
+ 
+ fn setup_vault_blocking(root: &Path, request: VaultSetupRequest) -> Result<VaultSetupOutcome> {
+-  let selected = var("SOT_VAULT_ROOT").ok();
++  let selected = configuration::env("VAULT_ROOT").ok();
+   setup_vault_blocking_with_override(root, request, selected.as_deref())
+ }
+ 
+@@ -238,7 +238,7 @@ fn setup_vault_blocking_with_override(
+     }
+     VaultSetupSource::GitHub { owner, repository } => {
+       validate_provider_path(&owner, &repository)?;
+-      let token = var("GITHUB_TOKEN").map_err(|source| Error::VaultSetupMissingCredential {
++      let token = configuration::external("GITHUB_TOKEN").map_err(|source| Error::VaultSetupMissingCredential {
+         name: "GITHUB_TOKEN",
+         source,
+       })?;
+@@ -292,9 +292,10 @@ fn ensure_selected_path_matches(root: &Path, selected_override: Option<&str>, pa
+   };
+   let selected = selected.trim();
+   if !selected.is_empty() && normalize_vault_setup_path(root, Path::new(selected))? != path {
+-    return Err(Error::InvalidVaultSetup(
+-      "the SOT_VAULT_ROOT environment variable selects a different vault path".into(),
+-    ));
++    return Err(Error::InvalidVaultSetup(format!(
++      "the {} environment variable selects a different vault path",
++      configuration::env_key("VAULT_ROOT")
++    )));
+   }
+   Ok(())
+ }
+@@ -465,7 +466,7 @@ mod tests {
+     assert!(ensure_selected_path_matches(&root, None, &selected_path).is_ok());
+     let error = ensure_selected_path_matches(&root, Some("sot-other-vault"), &selected_path)
+       .expect_err("a conflicting override should be refused");
+-    assert!(error.to_string().contains("SOT_VAULT_ROOT"), "{error}");
++    assert!(error.to_string().contains(&configuration::env_key("VAULT_ROOT")), "{error}");
+   }
+ 
+   #[test]
+diff --git a/controller/engine/src/vault/setup/provider.rs b/controller/engine/src/vault/setup/provider.rs
+index 35f0eb1..cd977f2 100644
+--- a/controller/engine/src/vault/setup/provider.rs
++++ b/controller/engine/src/vault/setup/provider.rs
+@@ -96,8 +96,8 @@ fn create_github_repository_at(base_url: &str, owner: &str, repository: &str, to
+ }
+ 
+ pub(super) fn gitlab_token() -> Result<String> {
+-  var("GITLAB_TOKEN")
+-    .or_else(|_| var("GITLAB_PRIVATE_TOKEN"))
++  configuration::external("GITLAB_TOKEN")
++    .or_else(|_| configuration::external("GITLAB_PRIVATE_TOKEN"))
+     .map_err(|source| Error::VaultSetupMissingCredential {
+       name: "GITLAB_TOKEN",
+       source,
+diff --git a/controller/engine/src/vault/setup_service.rs b/controller/engine/src/vault/setup_service.rs
+index 92bacf3..e59a994 100644
+--- a/controller/engine/src/vault/setup_service.rs
++++ b/controller/engine/src/vault/setup_service.rs
+@@ -536,7 +536,7 @@ mod tests {
+ 
+   #[tokio::test]
+   async fn adoption_without_a_preview_is_refused_without_changes() {
+-    if std::env::var_os("SOT_VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
++    if configuration::env_os("VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
+       return; // Binding tests assume no vault is preselected through the environment.
+     }
+     let root = TestRoot::new();
+@@ -563,7 +563,7 @@ mod tests {
+ 
+   #[tokio::test]
+   async fn adoption_refuses_an_explicit_config_inside_the_repository() {
+-    if std::env::var_os("SOT_VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
++    if configuration::env_os("VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
+       return;
+     }
+     let root = TestRoot::new();
+@@ -592,7 +592,7 @@ mod tests {
+ 
+   #[tokio::test]
+   async fn adoption_with_a_matching_preview_succeeds() {
+-    if std::env::var_os("SOT_VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
++    if configuration::env_os("VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
+       return; // Binding tests assume no vault is preselected through the environment.
+     }
+     let root = TestRoot::new();
+@@ -630,7 +630,7 @@ mod tests {
+ 
+   #[tokio::test]
+   async fn adoption_after_same_length_rewrite_with_restored_mtime_is_refused() {
+-    if std::env::var_os("SOT_VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
++    if configuration::env_os("VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
+       return;
+     }
+     let root = TestRoot::new();
+@@ -671,7 +671,7 @@ mod tests {
+ 
+   #[tokio::test]
+   async fn adoption_after_repository_changes_since_preview_is_refused() {
+-    if std::env::var_os("SOT_VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
++    if configuration::env_os("VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
+       return; // Binding tests assume no vault is preselected through the environment.
+     }
+     let root = TestRoot::new();
+@@ -702,7 +702,7 @@ mod tests {
+ 
+   #[tokio::test]
+   async fn adoption_after_backup_path_is_taken_is_refused() {
+-    if std::env::var_os("SOT_VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
++    if configuration::env_os("VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
+       return; // Binding tests assume no vault is preselected through the environment.
+     }
+     let root = TestRoot::new();
+diff --git a/controller/engine/src/vault/snapshot.rs b/controller/engine/src/vault/snapshot.rs
+index c8c7472..047dea3 100644
+--- a/controller/engine/src/vault/snapshot.rs
++++ b/controller/engine/src/vault/snapshot.rs
+@@ -6,9 +6,9 @@ use {
+ pub(super) fn configured_state_dir(root: &Path) -> Result<PathBuf> {
+   select_state_dir(
+     root,
+-    env::var_os("SOT_VAULT_STATE_DIR"),
+-    env::var_os("XDG_STATE_HOME"),
+-    env::var_os("HOME"),
++    configuration::env_os("VAULT_STATE_DIR"),
++    configuration::external_os("XDG_STATE_HOME"),
++    configuration::external_os("HOME"),
+   )
+ }
+ 
+@@ -286,7 +286,7 @@ fn make_removable(path: &Path) -> Result<()> {
+ }
+ 
+ pub(super) fn command_exists(command: &str) -> bool {
+-  env::var_os("PATH").is_some_and(|path| env::split_paths(&path).any(|directory| directory.join(command).is_file()))
++  configuration::external_os("PATH").is_some_and(|path| env::split_paths(&path).any(|directory| directory.join(command).is_file()))
+ }
+ 
+ pub(super) fn concise_error(stderr: &str, stdout: &str) -> String {
+diff --git a/interfaces/web/shared/build.rs b/interfaces/web/shared/build.rs
+index 98b2f6b..5bd10e1 100644
+--- a/interfaces/web/shared/build.rs
++++ b/interfaces/web/shared/build.rs
+@@ -1,3 +1,3 @@
+ fn main() {
+-  println!("cargo:rustc-env=SOT_STYLES_DIR={}", configuration::STYLES_DIR);
++  println!("cargo:rustc-env=APP_STYLES_DIR={}", configuration::STYLES_DIR);
+ }
+diff --git a/interfaces/web/shared/src/content/app.rs b/interfaces/web/shared/src/content/app.rs
+index 2997a70..e0c6069 100644
+--- a/interfaces/web/shared/src/content/app.rs
++++ b/interfaces/web/shared/src/content/app.rs
+@@ -2,7 +2,7 @@
+ pub mod app {
+   pub const BRAND: &str = "source of truth";
+   pub const TITLE: &str = "Source of Truth";
+-  pub const STYLESHEET: &str = include_str!(concat!(env!("SOT_STYLES_DIR"), "app.css"));
++  pub const STYLESHEET: &str = include_str!(concat!(env!("APP_STYLES_DIR"), "app.css"));
+   pub const BACK_TO_HOME: &str = "Home";
+   pub const HOME_LABEL: &str = "Source of Truth home";
+ }
+diff --git a/interfaces/web/shared/src/content/home.rs b/interfaces/web/shared/src/content/home.rs
+index 1b1650a..fd64d24 100644
+--- a/interfaces/web/shared/src/content/home.rs
++++ b/interfaces/web/shared/src/content/home.rs
+@@ -377,7 +377,7 @@ pub mod home {
+   pub const COPY_BUTTON_LABEL: &str = "Copy";
+ 
+   pub const ROUTE: &str = "/";
+-  pub const STYLESHEET: &str = include_str!(concat!(env!("SOT_STYLES_DIR"), "home.css"));
++  pub const STYLESHEET: &str = include_str!(concat!(env!("APP_STYLES_DIR"), "home.css"));
+   pub const NAV_SCRIPT: &str = include_str!(concat!(
+     env!("CARGO_MANIFEST_DIR"),
+     "/../../../assets/scripts/home-nav.js"
+diff --git a/interfaces/web/shared/src/content/notes.rs b/interfaces/web/shared/src/content/notes.rs
+index 3a10197..dd0b0e0 100644
+--- a/interfaces/web/shared/src/content/notes.rs
++++ b/interfaces/web/shared/src/content/notes.rs
+@@ -1,6 +1,6 @@
+ #[macros::prelude(prefix = "notes")]
+ pub mod notes {
+   pub const TITLE: &str = "Public Notes";
+-  pub const STYLESHEET: &str = include_str!(concat!(env!("SOT_STYLES_DIR"), "notes.css"));
++  pub const STYLESHEET: &str = include_str!(concat!(env!("APP_STYLES_DIR"), "notes.css"));
+   pub const ROUTE: &str = "/notes";
+ }
+diff --git a/interfaces/web/shared/src/content/vault_search.rs b/interfaces/web/shared/src/content/vault_search.rs
+index 27b7c48..701878e 100644
+--- a/interfaces/web/shared/src/content/vault_search.rs
++++ b/interfaces/web/shared/src/content/vault_search.rs
+@@ -1,7 +1,7 @@
+ #[macros::prelude(prefix = "vault_search")]
+ pub mod vault_search {
+   pub const TITLE: &str = "Vault Search";
+-  pub const STYLESHEET: &str = include_str!(concat!(env!("SOT_STYLES_DIR"), "vault.css"));
++  pub const STYLESHEET: &str = include_str!(concat!(env!("APP_STYLES_DIR"), "vault.css"));
+   pub const STATUS_SCRIPT: &str = include_str!("vault_status.js");
+   pub const ROUTE: &str = "/vault";
+   pub const ENTRY_ROUTE: &str = "/vault/entry";
+diff --git a/interfaces/web/topcoat/build.rs b/interfaces/web/topcoat/build.rs
+index 2f9d8e0..f04b007 100644
+--- a/interfaces/web/topcoat/build.rs
++++ b/interfaces/web/topcoat/build.rs
+@@ -13,8 +13,8 @@ fn main() {
+   println!("cargo:rerun-if-env-changed=TAILWIND_CLI");
+   println!("cargo:rerun-if-env-changed=PATH");
+ 
+-  let cli = env::var_os("TAILWIND_CLI").map(PathBuf::from).or_else(|| {
+-    env::var_os("PATH").and_then(|path| {
++  let cli = configuration::external_os("TAILWIND_CLI").map(PathBuf::from).or_else(|| {
++    configuration::external_os("PATH").and_then(|path| {
+       env::split_paths(&path)
+         .map(|directory| {
+           directory.join(if cfg!(windows) {
+diff --git a/interfaces/web/topcoat/src/lib.rs b/interfaces/web/topcoat/src/lib.rs
+index 0acdeac..67b95b0 100644
+--- a/interfaces/web/topcoat/src/lib.rs
++++ b/interfaces/web/topcoat/src/lib.rs
+@@ -100,7 +100,6 @@ pub mod __internal {
+       },
+       std::{
+         collections::HashMap,
+-        env::var,
+         io::Error as IOError,
+         net::Ipv4Addr,
+         num::ParseIntError,
+diff --git a/interfaces/web/topcoat/src/server.rs b/interfaces/web/topcoat/src/server.rs
+index 7d6da06..b3d8b03 100644
+--- a/interfaces/web/topcoat/src/server.rs
++++ b/interfaces/web/topcoat/src/server.rs
+@@ -51,7 +51,7 @@ pub async fn serve() -> Result<()> {
+   let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+     .await
+     .map_err(|source| Error::Bind { port, source })?;
+-  let notes_url = var("SOT_NOTES_URL").ok().filter(|url| !url.is_empty());
++  let notes_url = configuration::env("NOTES_URL").ok().filter(|url| !url.is_empty());
+   serve_on(listener, notes_url).await
+ }
+ 
+diff --git a/macros/procedural/src/lib.rs b/macros/procedural/src/lib.rs
+index c545310..6fd9794 100644
+--- a/macros/procedural/src/lib.rs
++++ b/macros/procedural/src/lib.rs
+@@ -41,7 +41,6 @@ mod __internal {
+         quote,
+       },
+       std::{
+-        env::var_os,
+         fmt::Display,
+         fs::{
+           canonicalize,
+diff --git a/macros/procedural/src/tree/generate.rs b/macros/procedural/src/tree/generate.rs
+index e33579a..a45ebfd 100644
+--- a/macros/procedural/src/tree/generate.rs
++++ b/macros/procedural/src/tree/generate.rs
+@@ -21,7 +21,7 @@ struct NodeExport {
+ 
+ pub fn expand(config: Config) -> Result<TokenStream2> {
+   let root = PathBuf::from(
+-    var_os("CARGO_MANIFEST_DIR").ok_or_else(|| Error::new(Span2::call_site(), "CARGO_MANIFEST_DIR is unavailable"))?,
++    std::env::var_os("CARGO_MANIFEST_DIR").ok_or_else(|| Error::new(Span2::call_site(), "CARGO_MANIFEST_DIR is unavailable"))?,
+   )
+   .join(&config.root);
+   let call_file = Span::call_site().local_file();
+diff --git a/tests/owner-broker-live-probe.py b/tests/owner-broker-live-probe.py
+index a46f0f4..1eb7c81 100644
+--- a/tests/owner-broker-live-probe.py
++++ b/tests/owner-broker-live-probe.py
+@@ -75,7 +75,7 @@ def main() -> int:
+             "-c",
+             "env",
+             f"SOT_VAULT_STATE_DIR={state_dir}",
+-            f"SOT_PHASE5_SOT_CLI={cli}",
++            f"SOT_PHASE5_CLI={cli}",
+             "cargo",
+             "test",
+             "--locked",
+diff --git a/xtask/Cargo.toml b/xtask/Cargo.toml
+index 784643e..14ee162 100644
+--- a/xtask/Cargo.toml
++++ b/xtask/Cargo.toml
+@@ -2,7 +2,7 @@
+   name = "xtask"
+   version = "0.1.0"
+   edition = "2024"
+-  description = "Rust-driven automation for Source of Truth"
++  description = "Rust-driven workspace automation"
+ 
+ [[bin]]
+   name = "select-skills"
+@@ -58,6 +58,7 @@
+   saphyr-parser.workspace = true
+   serde_json = { workspace = true }
+   sha2 = "0.11"
++  configuration.workspace = true
+   selectors.workspace = true
+   tiktoken-rs = "=0.12.1"
+   thiserror.workspace = true
+diff --git a/xtask/src/bin/check_rules_budget/checker.rs b/xtask/src/bin/check_rules_budget/checker.rs
+index 308ec1f..814fc61 100644
+--- a/xtask/src/bin/check_rules_budget/checker.rs
++++ b/xtask/src/bin/check_rules_budget/checker.rs
+@@ -31,7 +31,7 @@ fn io_error(operation: &'static str, path: &Path, source: io::Error) -> Error {
+   }
+ }
+ fn tokenizer() -> Result<CoreBPE> {
+-  let cache = env::var_os("TIKTOKEN_CACHE_DIR")
++  let cache = configuration::external_os("TIKTOKEN_CACHE_DIR")
+     .filter(|v| !v.is_empty())
+     .ok_or(Error::Invalid {
+       message: "TIKTOKEN_CACHE_DIR is unset; use the pinned Source of Truth development environment",
+diff --git a/xtask/src/bin/validate_skill_bundles/json.rs b/xtask/src/bin/validate_skill_bundles/json.rs
+index 2683ab7..5cd2cf1 100644
+--- a/xtask/src/bin/validate_skill_bundles/json.rs
++++ b/xtask/src/bin/validate_skill_bundles/json.rs
+@@ -8,7 +8,7 @@ use crate::__internal::prelude::*;
+ use super::patterns::{full_match, DATE, ENTRY_ID, SKILL_ID, SOURCE_VERSION};
+ use super::url;
+ 
+-const SOT_REQUIRED: &[&str] = &[
++const BUNDLE_REQUIRED: &[&str] = &[
+   "id",
+   "type",
+   "title",
+@@ -25,8 +25,8 @@ const SOT_REQUIRED: &[&str] = &[
+   "agents",
+   "secrets",
+ ];
+-const SOT_OPTIONAL: &[&str] = &["supersedes", "superseded_by", "expires", "confidence", "published"];
+-const SOT_STRINGS: &[&str] = &[
++const BUNDLE_OPTIONAL: &[&str] = &["supersedes", "superseded_by", "expires", "confidence", "published"];
++const BUNDLE_STRINGS: &[&str] = &[
+   "id",
+   "type",
+   "title",
+@@ -38,8 +38,8 @@ const SOT_STRINGS: &[&str] = &[
+   "lifecycle",
+   "status",
+ ];
+-const SOT_LIFECYCLES: &[&str] = &["draft", "active", "superseded", "expired"];
+-const SOT_STATUSES: &[&str] = &["draft", "active", "deprecated"];
++const BUNDLE_LIFECYCLES: &[&str] = &["draft", "active", "superseded", "expired"];
++const BUNDLE_STATUSES: &[&str] = &["draft", "active", "deprecated"];
+ const IDENTIFIERS: &[&str] = &["cursor", "claude-code", "codex", "hermes", "pi", "manual"];
+ const PUBLISHED_FIELDS: &[&str] = &["target", "url", "published_at", "source_version"];
+ 
+@@ -367,14 +367,14 @@ pub fn validate(raw: &str, name: &str, visibility: &str) -> Result<Json> {
+   let object = metadata
+     .as_object()
+     .ok_or_else(|| Error::invalid("metadata.sot must contain a JSON object"))?;
+-  if !SOT_REQUIRED.iter().all(|key| object.iter().any(|(pair, _)| pair == key))
++  if !BUNDLE_REQUIRED.iter().all(|key| object.iter().any(|(pair, _)| pair == key))
+     || object.iter().any(|(key, _)| {
+-      !SOT_REQUIRED.contains(&key.as_str()) && !SOT_OPTIONAL.contains(&key.as_str()) && key != "companion"
++      !BUNDLE_REQUIRED.contains(&key.as_str()) && !BUNDLE_OPTIONAL.contains(&key.as_str()) && key != "companion"
+     })
+   {
+     return Err(Error::invalid("metadata.sot does not match the skill schema fields"));
+   }
+-  if SOT_STRINGS
++  if BUNDLE_STRINGS
+     .iter()
+     .any(|key| metadata.get(key).is_none_or(|value| Json::as_str(value).is_none()))
+   {
+@@ -403,10 +403,10 @@ pub fn validate(raw: &str, name: &str, visibility: &str) -> Result<Json> {
+   {
+     return Err(Error::invalid("metadata.sot author and source_tool must be recognized identifiers"));
+   }
+-  if !SOT_LIFECYCLES.contains(&metadata.get("lifecycle").and_then(Json::as_str).unwrap_or_default()) {
++  if !BUNDLE_LIFECYCLES.contains(&metadata.get("lifecycle").and_then(Json::as_str).unwrap_or_default()) {
+     return Err(Error::invalid("metadata.sot lifecycle is invalid"));
+   }
+-  if !SOT_STATUSES.contains(&metadata.get("status").and_then(Json::as_str).unwrap_or_default()) {
++  if !BUNDLE_STATUSES.contains(&metadata.get("status").and_then(Json::as_str).unwrap_or_default()) {
+     return Err(Error::invalid("metadata.sot status is invalid"));
+   }
+   if !metadata.get("version").is_some_and(Json::is_integer)
+-- 
+2.47.3
+

@@ -4,11 +4,8 @@
 }
 .notes-layout {
 	display: flex;
-	height: 100vh;
+	height: calc(100vh - 66px);
 	flex-direction: column;
-}
-.notes-header {
-	flex-shrink: 0;
 }
 .notes-frame {
 	min-height: 0;

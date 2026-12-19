@@ -2490,6 +2490,7 @@ dependencies = [
  "content",
  "miette",
  "regex",
+ "reqwest",
  "rustc-hash",
  "rustix",
  "saphyr-parser",

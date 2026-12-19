@@ -11,6 +11,15 @@ vault-root decoupling is prioritized before the remaining Phase 5 work. Phase 5 
 Later phases are planned; vault provisioning has some implementation already. Items marked `[?]` are believed done but
 unverified.
 
+**Implementation status (2026-12-15).** The architecture plan's implementation track (configuration/env + renames +
+xtask, Visibility + content crate, the `api` store/HTTP surface, tokens + MCP launcher with broker credential
+gating) is merged to `main` through PR #18. Cross-cutting UI chrome — shared topnav/footer on every local route,
+issue #19 — is open in PR #20 (four commits, gates green) and includes `/docs`; `/presentation` is deferred to
+issue #21. The next implementation milestone is public-router auth, sessions, invites, rate limiting, notes proxy,
+and TLS proxy. Other open issues from this track: #22 (`check-rust-api` red on a clean checkout) and #23 (format
+sweep: 114 rustfmt diffs across 44 files). Current state and verified commands live in `notes/internal/docs/shared-topnav-handoff.md` on
+branch `ui/shared-topnav`.
+
 ## Known-Good State
 
 *Unknown until the verified evidence is summarized here.* Record exactly what works and its limits from
