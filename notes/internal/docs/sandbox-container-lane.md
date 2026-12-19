@@ -78,13 +78,17 @@ committed, or written into vault entries; roll it after the lane is retired or i
    values make netmon accept the sandbox's link-local eth0 as a usable address. Keep the tested
    1.84.0 binaries.
 
-5. **Login**: `"$HOME/.local/bin/tailscale" --socket="$HOME/.tailscale/tailscaled.sock" up --accept-dns=false`
-   (rc=0 when `tailscaled.state` still holds the session). First time only, append
-   `--auth-key=file:"$HOME/.tailscale/authkey" --hostname=arena-sandbox`. Judge health by
-   `tailscale status` (BackendState Running) and the daemon log — never by `up` timing alone.
-   The client's `~/.config` may be a root-owned regular file; `tailscale ssh` breaks on it, which
-   does not matter: **the lane uses plain ssh**. Do not revisit tailnet ACLs — ssh access was
-   resolved by registering the sandbox as an untagged device (Plan C).
+5. **Login**: `"$HOME/.local/bin/tailscale" --socket="$HOME/.tailscale/tailscaled.sock" up
+   --accept-dns=false --hostname=arena-sandbox --authkey="$(cat "$HOME/.tailscale/authkey")"`.
+   **Always pass the stored auth key** — never "first time only". The key file (mode 600, reusable +
+   ephemeral + 90-day, untagged) survives in `~/.tailscale/`, but the session does not: an ephemeral
+   purge (sandbox pause, network blip, daemon restart) invalidates `tailscaled.state`, and a plain
+   `up` then falls back to an interactive approval URL (lesson 2026-12-15: the recovery `up` without
+   the key cost exactly that). Proven zero-click: `tailscale logout`, then the command above rejoins
+   with rc=0 and no URL. Judge health by `tailscale status` (BackendState Running) and the daemon log
+   — never by `up` timing alone. The client's `~/.config` may be a root-owned regular file;
+   `tailscale ssh` breaks on it, which does not matter: **the lane uses plain ssh**. Do not revisit
+   tailnet ACLs — ssh access was resolved by registering the sandbox as an untagged device (Plan C).
 
 6. **Socket forward** (background/long-lived process):
 
