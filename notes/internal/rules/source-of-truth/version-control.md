@@ -6,7 +6,7 @@ created: 2026-12-15
 modified: 2026-12-15
 author: manual
 source_tool: manual
-visibility: public
+visibility: internal
 lifecycle: active
 tags: [git, rules]
 scope: {projects: [source-of-truth]}

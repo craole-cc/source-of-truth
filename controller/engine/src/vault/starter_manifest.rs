@@ -177,45 +177,45 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     )),
   ),
   (
-    "public/rules/source-of-truth/prelude-macros.md",
+    "internal/rules/source-of-truth/prelude-macros.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../../notes/public/rules/source-of-truth/prelude-macros.md"
+      "/../../notes/internal/rules/source-of-truth/prelude-macros.md"
     )),
   ),
   (
-    "public/rules/source-of-truth/diagnostics.md",
+    "internal/rules/source-of-truth/diagnostics.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../../notes/public/rules/source-of-truth/diagnostics.md"
+      "/../../notes/internal/rules/source-of-truth/diagnostics.md"
     )),
   ),
   (
-    "public/rules/source-of-truth/scripting.md",
+    "internal/rules/source-of-truth/scripting.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../../notes/public/rules/source-of-truth/scripting.md"
+      "/../../notes/internal/rules/source-of-truth/scripting.md"
     )),
   ),
   (
-    "public/rules/source-of-truth/secrets.md",
+    "internal/rules/source-of-truth/secrets.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../../notes/public/rules/source-of-truth/secrets.md"
+      "/../../notes/internal/rules/source-of-truth/secrets.md"
     )),
   ),
   (
-    "public/rules/source-of-truth/verification.md",
+    "internal/rules/source-of-truth/verification.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../../notes/public/rules/source-of-truth/verification.md"
+      "/../../notes/internal/rules/source-of-truth/verification.md"
     )),
   ),
   (
-    "public/rules/source-of-truth/version-control.md",
+    "internal/rules/source-of-truth/version-control.md",
     include_str!(concat!(
       env!("CARGO_MANIFEST_DIR"),
-      "/../../notes/public/rules/source-of-truth/version-control.md"
+      "/../../notes/internal/rules/source-of-truth/version-control.md"
     )),
   ),
   (

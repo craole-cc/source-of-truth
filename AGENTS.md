@@ -15,6 +15,6 @@ published; do not rewrite it for delivery.
    this checkout, which is the sample vault for a fresh clone. Do not change the selected vault, connection settings,
    or index to work around a missing rule without the owner's direction.
 
-- Project rules live in [SOT Project Rules](notes/public/rules/source-of-truth).
+- Project rules live in [SOT Project Rules](notes/internal/rules/source-of-truth).
 - Broker setup: [agent-access.md](notes/internal/docs/agent-access.md).
 - Entry semantics: [schema](notes/internal/docs/schema.md).

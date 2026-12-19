@@ -6,7 +6,7 @@ created: 2026-12-01
 modified: 2026-12-15
 author: manual
 source_tool: codex
-visibility: public
+visibility: internal
 lifecycle: active
 tags: [rust, rules]
 scope: {projects: [source-of-truth], languages: [rust]}

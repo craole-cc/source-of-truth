@@ -33,6 +33,7 @@ const LEGACY: &[&str] = &[
   "sot-fixtures",
   "sot-public",
   "public/rules/source-of-truth",
+  "internal/rules/source-of-truth",
 ];
 
 /// Surfaces scanned for forbidden tokens. Everything else (content prose,

@@ -6969,7 +6969,7 @@ for line in sys.stdin:
         "---\nid: rule-rust-core\ntype: rule\nlifecycle: active\nvisibility: public\nscope: {languages: [rust]}\nsummary: Rust core\nalways: true\n---\n\nCore body.\n",
       ),
       (
-        "public/rules/source-of-truth/prelude-macros.md",
+        "internal/rules/source-of-truth/prelude-macros.md",
         String::leak(format!("---\nid: rule-rust-prelude-macros\ntype: rule\nlifecycle: active\nvisibility: public\nscope: {{projects: [{}], languages: [rust]}}\nsummary: Macro exports\n---\n\nMacro body.\n", configuration::APP_SLUG)) as &str,
       ),
     ];
