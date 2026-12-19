@@ -9,6 +9,7 @@
   version ? null,
   ...
 }: let
+  inherit (pkgs.stdenv.hostPlatform) isLinux;
   inherit (lib.strings) fromJSON readFile resolveVersion toJSON;
   inherit (lib.filesystem) mkPath;
 
@@ -140,7 +141,7 @@
     name = "notediscovery";
     runtimeInputs =
       [rust python pkgs.stdenv.cc pkgs.bash pkgs.coreutils pkgs.gawk pkgs.git]
-      ++ pkgs.lib.optionals pkgs.stdenv.isLinux [pkgs.procps pkgs.util-linux];
+      ++ pkgs.lib.optionals isLinux [pkgs.procps pkgs.util-linux];
     text = ''
       export NOTEDISCOVERY_PYTHON="${python}/bin/python"
       export NOTEDISCOVERY_SRC="${package}/${base.sitePackages}"

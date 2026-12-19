@@ -176,7 +176,7 @@ async fn render(notes_available: bool, private_session: bool) -> Response {
               <meta charset="utf-8">
               <meta name="viewport" content="width=device-width, initial-scale=1">
               <meta name="description" content=(home_content::HERO_COPY)>
-              <title>(format!("{} - {TITLE}", configuration::ENV_PREFIX))</title>
+              <title>(format!("{} - {TITLE}", configuration::APP_SHORT))</title>
               <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg">
               <link rel="stylesheet" href=(crate::pages::shared::ROUTE_STYLESHEET)>
               <link rel="stylesheet" href=(ROUTE_HOME_STYLESHEET)>

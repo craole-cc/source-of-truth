@@ -1,6 +1,6 @@
 {pkgs}: let
   inherit (pkgs) lib;
-  inherit (pkgs.stdenv) isLinux;
+  inherit (pkgs.stdenv.hostPlatform) isLinux;
   inherit (lib.attrsets) foldlAttrs recursiveUpdate;
   inherit (lib.strings) concatStringsSep readFile trim;
   inherit (lib.lists) optionals toList;

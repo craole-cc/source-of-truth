@@ -59,6 +59,7 @@ fn main() {
   let port = number(metadata, "server", "port");
   let slug = text(metadata, "application", "slug");
   let name = text(metadata, "application", "name");
+  let short = text(metadata, "application", "short");
   let repository = text(metadata, "application", "repository");
   // Metadata strings may embed {slug}/{name} placeholders so a rebrand stays a
   // single Cargo.toml edit (R3); expansion happens once, here.
@@ -69,6 +70,7 @@ fn main() {
   // re-exported through `__generated::prelude`.
   let constants = [
     string("APP_NAME", name),
+    string("APP_SHORT", short),
     string("ENV_PREFIX", text(metadata, "application", "env_prefix")),
     string("DEFAULT_VAULT_ROOT", text(metadata, "vault", "root")),
     string("DEFAULT_VAULT_PUBLIC", text(metadata, "vault", "public")),

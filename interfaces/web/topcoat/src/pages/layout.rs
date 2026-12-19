@@ -48,7 +48,7 @@ pub fn layout_with_refresh<'a>(
 }
 
 pub(crate) fn browser_title(title: &str) -> String {
-  format!("{} - {title}", configuration::ENV_PREFIX)
+  format!("{} - {title}", configuration::APP_SHORT)
 }
 
 pub(crate) fn site_header(cx: &Cx, notes_available: bool, private_session: bool) -> Child<'_> {
@@ -464,8 +464,8 @@ mod tests {
 
   #[test]
   fn browser_title_prefixes_each_page_title() {
-    assert_eq!(browser_title(configuration::APP_NAME), format!("{} - {}", configuration::ENV_PREFIX, configuration::APP_NAME));
-    assert_eq!(browser_title("Public Notes"), format!("{} - Public Notes", configuration::ENV_PREFIX));
-    assert_eq!(browser_title("Vault Search"), format!("{} - Vault Search", configuration::ENV_PREFIX));
+    assert_eq!(browser_title(configuration::APP_NAME), format!("{} - {}", configuration::APP_SHORT, configuration::APP_NAME));
+    assert_eq!(browser_title("Public Notes"), format!("{} - Public Notes", configuration::APP_SHORT));
+    assert_eq!(browser_title("Vault Search"), format!("{} - Vault Search", configuration::APP_SHORT));
   }
 }

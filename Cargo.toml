@@ -132,6 +132,7 @@
 
   [workspace.metadata.application]
     name = "Source of Truth"
+    short = "SOT"
     slug = "source-of-truth"
     env_prefix = "APP"
     repository = "https://github.com/craole-cc/source-of-truth"
