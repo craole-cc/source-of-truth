@@ -93,6 +93,25 @@ enum Command {
     #[arg(long)]
     dry_run: bool,
   },
+  /// Show a pull request: number, state, branches, title, and body
+  PrView {
+    /// The pull request number
+    number: u64,
+  },
+  /// Squash-merge a pull request and print the merge commit sha
+  PrMerge {
+    /// The pull request number
+    number: u64,
+    /// Squash commit title
+    #[arg(long)]
+    title: String,
+    /// Squash commit body read from this file
+    #[arg(long)]
+    message_file: PathBuf,
+    /// Print the request instead of sending it
+    #[arg(long)]
+    dry_run: bool,
+  },
 }
 
 /// Failures surfaced to the operator. The token is never part of any variant.
@@ -154,6 +173,13 @@ fn run(command: Command) -> Result<()> {
       head,
       dry_run,
     } => pr_create(&context, &title, &body_file, &base, head.as_deref(), dry_run),
+    Command::PrView { number } => pr_view(&context, number),
+    Command::PrMerge {
+      number,
+      title,
+      message_file,
+      dry_run,
+    } => pr_merge(&context, number, &title, &message_file, dry_run),
   }
 }
 
@@ -242,6 +268,41 @@ fn pr_create(
   print_url(&created, "pull request")
 }
 
+fn pr_view(context: &Context, number: u64) -> Result<()> {
+  let Context { client, token, repo } = context;
+  let url = format!("{API}/repos/{repo}/pulls/{number}");
+  let text = get_text(client, token, &url)?;
+  let value: Value =
+    serde_json::from_str(&text).map_err(|error| Error::Setup(format!("decode pull request: {error}")))?;
+  let state = value.get("state").and_then(Value::as_str).unwrap_or("?");
+  let merged = value.get("merged").and_then(Value::as_bool).unwrap_or(false);
+  let title = value.get("title").and_then(Value::as_str).unwrap_or("");
+  let base = value.pointer("/base/ref").and_then(Value::as_str).unwrap_or("?");
+  let head = value.pointer("/head/ref").and_then(Value::as_str).unwrap_or("?");
+  let body = value.get("body").and_then(Value::as_str).unwrap_or("");
+  let merged_mark = if merged { ", merged" } else { "" };
+  println!("#{number} [{state}{merged_mark}] {title}");
+  println!("base {base} <- head {head}");
+  println!("body:\n{body}");
+  Ok(())
+}
+
+fn pr_merge(context: &Context, number: u64, title: &str, message_file: &Path, dry_run: bool) -> Result<()> {
+  let Context { client, token, repo } = context;
+  let payload = merge_payload(title, &read_body(message_file)?);
+  let url = format!("{API}/repos/{repo}/pulls/{number}/merge");
+  if dry_run {
+    show("PUT", &url, Some(&payload));
+    return Ok(());
+  }
+  let merged = put_json(client, token, &url, &payload)?;
+  let value: Value =
+    serde_json::from_str(&merged).map_err(|error| Error::Setup(format!("decode merge result: {error}")))?;
+  let sha = value.get("sha").and_then(Value::as_str).unwrap_or("?");
+  println!("merged #{number} as {sha}");
+  Ok(())
+}
+
 /// The API token: `GITHUB_TOKEN` first, then the PAT in `~/.git-credentials`.
 fn token() -> Result<String> {
   if let Some(token) = env::var("GITHUB_TOKEN").ok().filter(|value| !value.is_empty()) {
@@ -319,6 +380,15 @@ fn issue_payload(title: &str, body: &str, labels: &[String]) -> Value {
   json!({ "title": title, "body": body, "labels": labels })
 }
 
+/// The merge request. Squash is this repository's only merge method.
+fn merge_payload(title: &str, message: &str) -> Value {
+  json!({
+    "merge_method": "squash",
+    "commit_title": title,
+    "commit_message": message,
+  })
+}
+
 fn show(method: &str, url: &str, payload: Option<&Value>) {
   println!("{method} {url}");
   if let Some(payload) = payload {
@@ -343,6 +413,18 @@ fn get_text(client: &reqwest::blocking::Client, token: &str, url: &str) -> Resul
 fn post_json(client: &reqwest::blocking::Client, token: &str, url: &str, payload: &Value) -> Result<String> {
   let response = client
     .post(url)
+    .bearer_auth(token)
+    .header("Accept", "application/vnd.github+json")
+    .header("X-GitHub-Api-Version", API_VERSION)
+    .json(payload)
+    .send()
+    .map_err(Error::Http)?;
+  Ok(expect_success(response)?.text()?)
+}
+
+fn put_json(client: &reqwest::blocking::Client, token: &str, url: &str, payload: &Value) -> Result<String> {
+  let response = client
+    .put(url)
     .bearer_auth(token)
     .header("Accept", "application/vnd.github+json")
     .header("X-GitHub-Api-Version", API_VERSION)
@@ -454,6 +536,14 @@ mod tests {
     assert_eq!(payload["title"], "Title");
     assert_eq!(payload["body"], "Body");
     assert_eq!(payload["labels"][0], "bug");
+  }
+
+  #[test]
+  fn merge_payload_is_squash() {
+    let payload = merge_payload("Title", "Body");
+    assert_eq!(payload["merge_method"], "squash");
+    assert_eq!(payload["commit_title"], "Title");
+    assert_eq!(payload["commit_message"], "Body");
   }
 
   #[test]
