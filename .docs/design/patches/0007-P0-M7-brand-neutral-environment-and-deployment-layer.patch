@@ -1,0 +1,1701 @@
+From ddd02853c791b27dc0eff12181ba3375e1a729d3 Mon Sep 17 00:00:00 2001
+From: craole-cc <craole-cc@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 19:45:07 +0000
+Subject: [PATCH 7/8] =?UTF-8?q?P0=20M7:=20brand-neutral=20environment=20an?=
+ =?UTF-8?q?d=20deployment=20layer=20(=C2=A71.4)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- env_prefix SOT -> APP (root Cargo.toml metadata; drives every env_key
+  contract incl. CONFIG_HOME and DOCKER)
+- build/tests/docker env references swept SOT_* -> APP_* (23 files);
+  canaries and phase5 keys are script-internal and follow the rename
+- docker: package -p cli, binary /usr/local/bin/app, /opt/app, APP_* env;
+  migration marker renamed app-docker-content-migration-v1 with legacy
+  marker name and id accepted; git user defaults and docker@app.local
+- compose: x-app anchor, app{,-bubblewrap} services, app-{vault,state,
+  models} volumes mounted at /opt/app/models; README service reference
+- flake description neutral; app.desktop rename (display brand kept,
+  allowlisted under check-brand); nix identifiers app-fastembed-model-
+  seed, +app1, rule-tokenizer-cache; notediscovery state default matches
+  metadata slug; validate-skill-bundles variable names neutralized
+- configuration: default config path {config_dir}/{slug}/config.toml
+  (was hardcoded sot); broker test temp dirs neutralized
+---
+ Cargo.toml                                    |   2 +-
+ README.md                                     |   2 +-
+ Source of Truth.desktop => app.desktop        |   2 +-
+ build/agent-mirror.sh                         |  12 +-
+ build/fastembed-model-cache.nix               |   2 +-
+ build/notediscovery.nix                       |   4 +-
+ build/notediscovery.sh                        |  10 +-
+ build/python.nix                              |   2 +-
+ build/test.sh                                 |   2 +-
+ build/validate-skill-bundles.py               |   8 +-
+ build/vault-commit.sh                         |  10 +-
+ compose.yaml                                  |  22 ++--
+ configuration/src/vault.rs                    |   4 +-
+ controller/engine/src/vault/broker.rs         |   4 +-
+ docker/Dockerfile                             |  36 +++---
+ docker/entrypoint.sh                          | 101 ++++++++--------
+ documentation/notediscovery.md                |   2 +-
+ documentation/presentation/index.html         |   2 +-
+ flake.nix                                     |   2 +-
+ tests/agent-mirror.sh                         |  72 ++++++------
+ tests/check-rules-budget.sh                   |   6 +-
+ tests/owner-broker-live-probe.py              |  14 +--
+ tests/phase5-bundle-agent-trials.py           |   4 +-
+ tests/phase5-client-trials.py                 |  12 +-
+ tests/phase5-pi-native-skill-refresh.py       |   2 +-
+ tests/phase5-pi-native-skill-trial.py         |   2 +-
+ tests/phase5-skill-behavior.py                |   2 +-
+ ...pare-public-session-preparation-fixture.py |   2 +-
+ tests/public-broker-cli-guarded-probe.py      |   6 +-
+ tests/serve.sh                                | 108 +++++++++---------
+ tests/serving-runtime-probe.py                |  10 +-
+ tests/validate-vault.sh                       |  16 +--
+ tests/vault-commit.sh                         |  16 +--
+ tests/vault-migration.sh                      |   2 +-
+ tests/watch.sh                                |   4 +-
+ 35 files changed, 257 insertions(+), 250 deletions(-)
+ rename Source of Truth.desktop => app.desktop (74%)
+
+diff --git a/Cargo.toml b/Cargo.toml
+index a76b57c..9f389bb 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -125,7 +125,7 @@
+   [workspace.metadata.application]
+     name = "Source of Truth"
+     slug = "source-of-truth"
+-    env_prefix = "SOT"
++    env_prefix = "APP"
+     repository = "https://github.com/craole-cc/source-of-truth"
+ 
+   [workspace.metadata.toolchain]
+diff --git a/README.md b/README.md
+index 8f300b4..8818ee7 100644
+--- a/README.md
++++ b/README.md
+@@ -285,7 +285,7 @@ For the Rust item-placement check and its limits around binary `main` orchestrat
+ 
+ The app serves at `http://127.0.0.1:4261`. If that port is busy, the launcher chooses the next available port and prints
+ its URL; set `PORT` to require a specific one. After a rebuild, an existing tab can reload at the printed Local address.
+-You can also open `Source of Truth.desktop` from your Linux file manager.
++You can also open `app.desktop` from your Linux file manager.
+ 
+ - Choose **Vault Search** in the browser,
+ - use **Refresh index** after committing changes.
+diff --git a/Source of Truth.desktop b/app.desktop
+similarity index 74%
+rename from Source of Truth.desktop
+rename to app.desktop
+index 47e59b0..507c2cf 100755
+--- a/Source of Truth.desktop	
++++ b/app.desktop
+@@ -3,7 +3,7 @@ Type=Application
+ Name=Source of Truth
+ Comment=Open the local Source of Truth app
+ Icon=text-x-generic
+-Exec=sh -c "cd -- \\"\\$(dirname -- \\"\\$1\\")\\" && export PRJ_ROOT=\\$PWD && exec nix develop --command build/web.sh" source-of-truth %k
++Exec=sh -c "cd -- \\"\\$(dirname -- \\"\\$1\\")\\" && export PRJ_ROOT=\\$PWD && exec nix develop --command build/web.sh" app %k
+ TryExec=nix
+ Terminal=false
+ Categories=Office;
+diff --git a/build/agent-mirror.sh b/build/agent-mirror.sh
+index aae744c..c9f771e 100755
+--- a/build/agent-mirror.sh
++++ b/build/agent-mirror.sh
+@@ -74,8 +74,8 @@ git_vault() {
+ usage() {
+   printf 'Usage: %s [--public-only [--public-manifest]] [--config FILE | --vault-root PATH] EXISTING_PARENT BASIC_MEMORY_COMMAND [MODEL_CACHE_SEED_DIR]\n' "$0" >&2
+   printf '  EXISTING_PARENT must be separate from the working vault and repository metadata.\n' >&2
+-  printf '  Vault selection follows the app: SOT_VAULT_ROOT, then the selected config (SOT_CONFIG,\n' >&2
+-  printf '  SOT_CONFIG_HOME, or the platform config), then <repo>/notes. --config and --vault-root\n' >&2
++  printf '  Vault selection follows the app: APP_VAULT_ROOT, then the selected config (APP_CONFIG,\n' >&2
++  printf '  APP_CONFIG_HOME, or the platform config), then <repo>/notes. --config and --vault-root\n' >&2
+   printf '  select explicitly. The vault must be inside a git repository; a vault nested in a larger\n' >&2
+   printf '  repository is archived through its repository-relative path.\n' >&2
+   printf '  BASIC_MEMORY_COMMAND is an installed executable path or command name.\n' >&2
+@@ -121,10 +121,10 @@ elif [ -x "${script_dir}/toolchain.sh" ] && [ -f "${repo}/configuration/Cargo.to
+     vault_root_arg=$(PRJ_ROOT="${repo}" "${script_dir}/toolchain.sh" vault-root "${repo}") || exit 1
+   fi
+ elif [ -n "${config_file}" ]; then
+-  printf '%s\n' 'Error: --config requires build/toolchain.sh from a source-of-truth checkout.' >&2
++  printf '%s\n' 'Error: --config requires build/toolchain.sh from the project checkout.' >&2
+   exit 2
+-elif [ -n "${SOT_VAULT_ROOT:-}" ]; then
+-  vault_root_arg=${SOT_VAULT_ROOT}
++elif [ -n "${APP_VAULT_ROOT:-}" ]; then
++  vault_root_arg=${APP_VAULT_ROOT}
+ else
+   vault_root_arg=${repo}/notes
+ fi
+@@ -365,7 +365,7 @@ PY
+ fi
+ 
+ umask 077
+-run_root=$(mktemp -d "${parent}/source-of-truth-memory.XXXXXXXX")
++run_root=$(mktemp -d "${parent}/app-memory.XXXXXXXX")
+ mirror=${run_root}/mirror
+ source_library=${run_root}/source/library
+ prep_home=${run_root}/prep-home
+diff --git a/build/fastembed-model-cache.nix b/build/fastembed-model-cache.nix
+index e8530d8..d529b65 100644
+--- a/build/fastembed-model-cache.nix
++++ b/build/fastembed-model-cache.nix
+@@ -85,7 +85,7 @@
+   '';
+ in {
+   inherit package;
+-  seed = pkgs.runCommand "sot-fastembed-model-seed" {env.model_cache = package;} ''
++  seed = pkgs.runCommand "app-fastembed-model-seed" {env.model_cache = package;} ''
+     mkdir -p "$out"
+     cp -RL "$model_cache/." "$out/"
+   '';
+diff --git a/build/notediscovery.nix b/build/notediscovery.nix
+index a6b2db9..5664a46 100644
+--- a/build/notediscovery.nix
++++ b/build/notediscovery.nix
+@@ -120,7 +120,7 @@
+       cp -R ${vendor} "$out/${sitePackages}/frontend/vendor"
+       install -m 0444 config.yaml VERSION "$out/${sitePackages}/"
+       chmod u+w "$out/${sitePackages}/VERSION"
+-      printf '%s\n' '${versions.notediscovery}+sot1' >"$out/${sitePackages}/VERSION"
++      printf '%s\n' '${versions.notediscovery}+app1' >"$out/${sitePackages}/VERSION"
+     '';
+ 
+     pythonImportsCheck = ["backend"];
+@@ -157,7 +157,7 @@
+ 
+       const source = readFileSync(process.argv[2], "utf8");
+       const version = readFileSync(process.argv[3], "utf8").trim();
+-      assert.equal(version, "${versions.notediscovery}+sot1", "SOT patch must invalidate browser and service-worker caches");
++      assert.equal(version, "${versions.notediscovery}+app1", "app patch must invalidate browser and service-worker caches");
+ 
+       const methodStart = source.indexOf("async createNoteFromTemplate() {");
+       const methodEnd = source.indexOf("// Clear all tag filters", methodStart);
+diff --git a/build/notediscovery.sh b/build/notediscovery.sh
+index 6dde2ef..5f4475f 100755
+--- a/build/notediscovery.sh
++++ b/build/notediscovery.sh
+@@ -68,12 +68,12 @@ done
+ command -v "${NOTEDISCOVERY_PYTHON}" >/dev/null 2>&1 || fail "NOTEDISCOVERY_PYTHON (${NOTEDISCOVERY_PYTHON}) not found in PATH"
+ 
+ umask 077
+-state_dir="${SOT_STATE_DIR:-${HOME}/.local/state/sot/notediscovery}"
++state_dir="${APP_STATE_DIR:-${HOME}/.local/state/source-of-truth/notediscovery}"  # must match workspace.metadata.notes.state_dir (sunset script, D8)
+ mkdir -p -- "${state_dir}"
+-state_dir=$(CDPATH='' cd "${state_dir}" && pwd -P) || fail "cannot resolve SOT_STATE_DIR"
++state_dir=$(CDPATH='' cd "${state_dir}" && pwd -P) || fail "cannot resolve APP_STATE_DIR"
+ case "${state_dir}/" in
+-"${repo_root}/"*) fail "SOT_STATE_DIR must be outside the repository" ;;
+-"${vault_root}/"*) fail "SOT_STATE_DIR must be outside the vault" ;;
++"${repo_root}/"*) fail "APP_STATE_DIR must be outside the repository" ;;
++"${vault_root}/"*) fail "APP_STATE_DIR must be outside the vault" ;;
+ *) ;;
+ esac
+ chmod 700 "${state_dir}"
+@@ -190,7 +190,7 @@ YAML
+ chmod 600 "${config_file}"
+ 
+ export PRJ_ROOT="${repo_root}"
+-export SOT_STATE_DIR="${state_dir}"
++export APP_STATE_DIR="${state_dir}"
+ export NOTEDISCOVERY_CONFIG="${config_file}"
+ export NOTES_DIR="${notes_dir}"
+ export PLUGINS_DIR="${plugins_dir}"
+diff --git a/build/python.nix b/build/python.nix
+index b39a1b8..22256cc 100644
+--- a/build/python.nix
++++ b/build/python.nix
+@@ -19,7 +19,7 @@ in {
+       tiktoken
+     ]);
+ 
+-  ruleTokenizerCache = runCommand "sot-rule-tokenizer-cache" {} ''
++  ruleTokenizerCache = runCommand "rule-tokenizer-cache" {} ''
+     mkdir -p "$out"
+     ln -s ${inputs.rule-tokenizer} "$out/${
+       hashString "sha1" ruleTokenizer.url
+diff --git a/build/test.sh b/build/test.sh
+index 2e5919d..97335de 100755
+--- a/build/test.sh
++++ b/build/test.sh
+@@ -34,7 +34,7 @@ fi
+ if [ "${test_mode}" = --rust ]; then
+   exec cargo test --workspace --locked
+ fi
+-TMPDIR=${SOT_TEST_TMPDIR:-/var/tmp}
++TMPDIR=${APP_TEST_TMPDIR:-/var/tmp}
+ export TMPDIR
+ test_tmp=$(mktemp -d) || exit 1
+ trap 'rm -rf "$test_tmp"' EXIT
+diff --git a/build/validate-skill-bundles.py b/build/validate-skill-bundles.py
+index 0b01ba8..f1042c7 100644
+--- a/build/validate-skill-bundles.py
++++ b/build/validate-skill-bundles.py
+@@ -40,7 +40,7 @@ AGENT_FIELDS = {
+     "context",
+     "metadata",
+ }
+-SOT_REQUIRED = {
++REQUIRED_KEYS = {
+     "id",
+     "type",
+     "title",
+@@ -57,7 +57,7 @@ SOT_REQUIRED = {
+     "agents",
+     "secrets",
+ }
+-SOT_OPTIONAL = {
++OPTIONAL_KEYS = {
+     "supersedes",
+     "superseded_by",
+     "expires",
+@@ -231,9 +231,9 @@ def validate_sot(raw: str, name: str, visibility: str) -> dict[str, object]:
+     if not isinstance(metadata, dict):
+         raise BundleError("metadata.sot must contain a JSON object")
+     keys = set(metadata)
+-    if not SOT_REQUIRED <= keys or keys - (SOT_REQUIRED | SOT_OPTIONAL | {"companion"}):
++    if not REQUIRED_KEYS <= keys or keys - (REQUIRED_KEYS | OPTIONAL_KEYS | {"companion"}):
+         raise BundleError("metadata.sot does not match the skill schema fields")
+-    if any(not isinstance(metadata[key], str) for key in (SOT_REQUIRED - {"version", "tags", "tools", "agents", "secrets"})):
++    if any(not isinstance(metadata[key], str) for key in (REQUIRED_KEYS - {"version", "tags", "tools", "agents", "secrets"})):
+         raise BundleError("metadata.sot string fields must be strings")
+     if metadata["type"] != "skill" or metadata["visibility"] != visibility:
+         raise BundleError("metadata.sot type or visibility does not match bundle placement")
+diff --git a/build/vault-commit.sh b/build/vault-commit.sh
+index 7ce4e34..14c2659 100755
+--- a/build/vault-commit.sh
++++ b/build/vault-commit.sh
+@@ -47,8 +47,8 @@ PRJ_ROOT=${PRJ_ROOT:-$(dirname "${script_dir}")}
+ PRJ_ROOT=$(CDPATH='' cd "${PRJ_ROOT}" && pwd -P)
+ export PRJ_ROOT
+ # Resolve the vault through the same precedence as the app where the
+-# toolchain is available (SOT_VAULT_ROOT, selected config, then
+-# <project>/notes); otherwise fall back to SOT_VAULT_ROOT or the default.
++# toolchain is available (APP_VAULT_ROOT, selected config, then
++# <project>/notes); otherwise fall back to APP_VAULT_ROOT or the default.
+ if [ -n "${explicit_root}" ]; then
+   VAULT_ROOT=${explicit_root}
+ elif [ -x "${script_dir}/toolchain.sh" ] && [ -f "$(dirname "${script_dir}")/configuration/Cargo.toml" ]; then
+@@ -60,10 +60,10 @@ elif [ -x "${script_dir}/toolchain.sh" ] && [ -f "$(dirname "${script_dir}")/con
+     VAULT_ROOT=$(PRJ_ROOT="${toolchain_root}" "${script_dir}/toolchain.sh" vault-root "${vault_project_root}") || exit 1
+   fi
+ elif [ -n "${config_file}" ]; then
+-  printf '%s\n' 'vault-commit: --config requires toolchain.sh from a source-of-truth checkout' >&2
++  printf '%s\n' 'vault-commit: --config requires toolchain.sh from the project checkout' >&2
+   exit 2
+-elif [ -n "${SOT_VAULT_ROOT:-}" ]; then
+-  VAULT_ROOT=${SOT_VAULT_ROOT}
++elif [ -n "${APP_VAULT_ROOT:-}" ]; then
++  VAULT_ROOT=${APP_VAULT_ROOT}
+ else
+   VAULT_ROOT=${PRJ_ROOT}/notes
+ fi
+diff --git a/compose.yaml b/compose.yaml
+index f45f2b1..5e9deb8 100644
+--- a/compose.yaml
++++ b/compose.yaml
+@@ -1,4 +1,4 @@
+-x-sot: &sot
++x-app: &app
+   build:
+     context: .
+     dockerfile: docker/Dockerfile
+@@ -6,23 +6,23 @@ x-sot: &sot
+     - "127.0.0.1:4261:4261"
+     - "127.0.0.1:4262:4262"
+   volumes:
+-    - source-of-truth-vault:/notes
+-    - source-of-truth-state:/state
+-    - source-of-truth-models:/opt/sot/models
++    - app-vault:/notes
++    - app-state:/state
++    - app-models:/opt/app/models
+ 
+ services:
+-  source-of-truth:
+-    <<: *sot
++  app:
++    <<: *app
+ 
+   #? Opt-in: broader isolation tradeoff, see README. Not for shared hosts.
+-  source-of-truth-bubblewrap:
+-    <<: *sot
++  app-bubblewrap:
++    <<: *app
+     profiles: [bubblewrap]
+     cap_add: [SYS_ADMIN, DAC_OVERRIDE, SYS_RESOURCE]
+     security_opt: ["seccomp:unconfined"]
+     devices: ["/dev/fuse:/dev/fuse"]
+ 
+ volumes:
+-  source-of-truth-vault:
+-  source-of-truth-state:
+-  source-of-truth-models:
++  app-vault:
++  app-state:
++  app-models:
+diff --git a/configuration/src/vault.rs b/configuration/src/vault.rs
+index 6579373..6e442ee 100644
+--- a/configuration/src/vault.rs
++++ b/configuration/src/vault.rs
+@@ -195,7 +195,7 @@ pub mod vault {
+     if let Some(path) = env_home.filter(|path| !path.as_os_str().is_empty()) {
+       return Some((path.join("config.toml"), false));
+     }
+-    platform_dir.map(|path| (path.join("sot").join("config.toml"), false))
++    platform_dir.map(|path| (path.join(crate::APP_SLUG).join("config.toml"), false))
+   }
+ 
+   fn selected_config_path(explicit: Option<&Path>) -> Option<(PathBuf, bool)> {
+@@ -285,7 +285,7 @@ pub mod vault {
+       );
+       assert_eq!(
+         select_config_path(None, None, None, Some(platform)),
+-        Some((platform.join("sot/config.toml"), false))
++        Some((platform.join(crate::APP_SLUG).join("config.toml"), false))
+       );
+       assert_eq!(select_config_path(None, None, None, None), None);
+     }
+diff --git a/controller/engine/src/vault/broker.rs b/controller/engine/src/vault/broker.rs
+index 523592e..89c26f2 100644
+--- a/controller/engine/src/vault/broker.rs
++++ b/controller/engine/src/vault/broker.rs
+@@ -3642,7 +3642,7 @@ mod tests {
+ 
+   #[test]
+   fn generated_stdio_client_bounds_lines_and_decodes_non_utf8_socket_paths() {
+-    let base = temp_dir().join(format!("sot broker client bounds {}", id()));
++    let base = temp_dir().join(format!("broker client bounds {}", id()));
+     create_dir_all(&base).expect("create broker client fixture");
+     let client = base.join("mcp-client");
+     let socket = base.join(std::ffi::OsString::from_vec(b"socket-\xff".to_vec()));
+@@ -3676,7 +3676,7 @@ mod tests {
+ 
+   #[test]
+   fn public_broker_path_separation_resolves_symlink_aliases_and_ancestors() {
+-    let base = temp_dir().join(format!("sot public broker path separation {}", id()));
++    let base = temp_dir().join(format!("public broker path separation {}", id()));
+     let input = base.join("runtime-input");
+     create_dir_all(&input).expect("create runtime input");
+     let alias = base.join("runtime-alias");
+diff --git a/docker/Dockerfile b/docker/Dockerfile
+index 0591af4..6763a0b 100644
+--- a/docker/Dockerfile
++++ b/docker/Dockerfile
+@@ -9,7 +9,7 @@ RUN rustup toolchain install nightly-2026-11-25 --profile minimal --component ru
+ 
+ WORKDIR /src
+ COPY . /src
+-RUN cargo build --release --locked -p sot-cli
++RUN cargo build --release --locked -p cli
+ 
+ FROM docker.io/library/python:3.13-slim-bookworm AS runtime
+ 
+@@ -17,40 +17,40 @@ RUN apt-get update \
+   && apt-get install -y --no-install-recommends bubblewrap ca-certificates git procps util-linux xdg-utils \
+   && rm -rf /var/lib/apt/lists/*
+ 
+-RUN python3 -m venv /opt/sot/venv \
+-  && /opt/sot/venv/bin/pip install --no-cache-dir \
++RUN python3 -m venv /opt/app/venv \
++  && /opt/app/venv/bin/pip install --no-cache-dir \
+     basic-memory==1.0.0 \
+     git+https://github.com/gamosoft/NoteDiscovery@v0.36.0 \
+     ruamel.yaml==0.19.1 \
+     tiktoken==0.12.0 \
+   && cd /tmp && git clone --depth 1 --branch v0.36.0 https://github.com/gamosoft/NoteDiscovery.git \
+-  && cp -r /tmp/NoteDiscovery/frontend /opt/sot/venv/lib/python3.13/site-packages/frontend \
+-  && cp -r /tmp/NoteDiscovery/themes /opt/sot/venv/lib/python3.13/site-packages/themes \
+-  && cp -r /tmp/NoteDiscovery/locales /opt/sot/venv/lib/python3.13/site-packages/locales \
+-  && cp /tmp/NoteDiscovery/config.yaml /opt/sot/venv/lib/python3.13/site-packages/config.yaml \
+-  && cp /tmp/NoteDiscovery/VERSION /opt/sot/venv/lib/python3.13/site-packages/VERSION \
+-  && /opt/sot/venv/bin/python /tmp/NoteDiscovery/scripts/vendor_assets.py --dest /opt/sot/venv/lib/python3.13/site-packages/frontend/vendor \
++  && cp -r /tmp/NoteDiscovery/frontend /opt/app/venv/lib/python3.13/site-packages/frontend \
++  && cp -r /tmp/NoteDiscovery/themes /opt/app/venv/lib/python3.13/site-packages/themes \
++  && cp -r /tmp/NoteDiscovery/locales /opt/app/venv/lib/python3.13/site-packages/locales \
++  && cp /tmp/NoteDiscovery/config.yaml /opt/app/venv/lib/python3.13/site-packages/config.yaml \
++  && cp /tmp/NoteDiscovery/VERSION /opt/app/venv/lib/python3.13/site-packages/VERSION \
++  && /opt/app/venv/bin/python /tmp/NoteDiscovery/scripts/vendor_assets.py --dest /opt/app/venv/lib/python3.13/site-packages/frontend/vendor \
+   && rm -rf /tmp/NoteDiscovery
+ 
+ WORKDIR /app
+-COPY --from=build /src/target/release/sot-cli /usr/local/bin/source-of-truth
++COPY --from=build /src/target/release/cli /usr/local/bin/app
+ COPY --from=build /src/build /app/build
+ COPY --from=build /src/notes /seed/notes
+ 
+ COPY docker/entrypoint.sh /usr/local/bin/docker-entrypoint
+ RUN chmod 0755 /usr/local/bin/docker-entrypoint
+ 
+-ENV SOT_DOCKER=1 \
+-  SOT_SERVER_PORT=4261 \
+-  SOT_LOCAL_ADDRESS=127.0.0.1 \
+-  SOT_LOCAL_PORT=4262 \
+-  SOT_VAULT_STATE_DIR=/state/vault-index \
++ENV APP_DOCKER=1 \
++  APP_SERVER_PORT=4261 \
++  APP_LOCAL_ADDRESS=127.0.0.1 \
++  APP_LOCAL_PORT=4262 \
++  APP_VAULT_STATE_DIR=/state/vault-index \
+   PRJ_CACHE=/state/cache \
+   PRJ_ROOT=/app \
+   PRJ_SCRIPTS=/app/build \
+-  SOT_BASIC_MEMORY=/opt/sot/venv/bin/basic-memory \
+-  HF_HOME=/opt/sot/models \
+-  PATH=/opt/sot/venv/bin:/usr/local/bin:/usr/bin:/bin
++  APP_BASIC_MEMORY=/opt/app/venv/bin/basic-memory \
++  HF_HOME=/opt/app/models \
++  PATH=/opt/app/venv/bin:/usr/local/bin:/usr/bin:/bin
+ 
+ EXPOSE 4261 4262
+ 
+diff --git a/docker/entrypoint.sh b/docker/entrypoint.sh
+index 0829aae..e68516c 100644
+--- a/docker/entrypoint.sh
++++ b/docker/entrypoint.sh
+@@ -17,30 +17,34 @@ cleanup() {
+ }
+ 
+ set_defaults() {
+-  : "${SOT_VAULT_ROOT:=/notes}"
+-  : "${SOT_VAULT_STATE_DIR:=/state/vault-index}"
++  : "${APP_VAULT_ROOT:=/notes}"
++  : "${APP_VAULT_STATE_DIR:=/state/vault-index}"
+   : "${PRJ_CACHE:=/state/cache}"
+-  : "${NOTEDISCOVERY_PYTHON:=/opt/sot/venv/bin/python}"
++  : "${NOTEDISCOVERY_PYTHON:=/opt/app/venv/bin/python}"
+   vault_is_empty=false
+ }
+ 
+ migrate_legacy_vault_layout() {
+-  [ "${SOT_VAULT_ROOT}" = /notes ] || return 0
+-  if [ -L "${SOT_VAULT_ROOT}" ]; then
+-    printf 'Docker: cannot migrate legacy vault: default root %s is a symlink.\n' "${SOT_VAULT_ROOT}" >&2
++  [ "${APP_VAULT_ROOT}" = /notes ] || return 0
++  if [ -L "${APP_VAULT_ROOT}" ]; then
++    printf 'Docker: cannot migrate legacy vault: default root %s is a symlink.\n' "${APP_VAULT_ROOT}" >&2
+     return 1
+   fi
+ 
+-  legacy_vault=${SOT_VAULT_ROOT}/library
+-  marker=${SOT_VAULT_ROOT}/.git/sot-docker-content-migration
+-  if [ -L "${SOT_VAULT_ROOT}/.git" ]; then
++  legacy_vault=${APP_VAULT_ROOT}/library
++  marker=${APP_VAULT_ROOT}/.git/app-docker-content-migration
++  # Recognize the pre-rebrand migration marker on existing repositories.
++  if [ ! -e "${marker}" ] && [ ! -L "${marker}" ] && [ -e "${APP_VAULT_ROOT}/.git/sot-docker-content-migration" ]; then
++    marker=${APP_VAULT_ROOT}/.git/sot-docker-content-migration
++  fi
++  if [ -L "${APP_VAULT_ROOT}/.git" ]; then
+     if [ -e "${legacy_vault}" ] || [ -L "${legacy_vault}" ]; then
+-      printf 'Docker: cannot migrate legacy vault: %s/.git is a symlink.\n' "${SOT_VAULT_ROOT}" >&2
++      printf 'Docker: cannot migrate legacy vault: %s/.git is a symlink.\n' "${APP_VAULT_ROOT}" >&2
+       return 1
+     fi
+     return 0
+   fi
+-  [ -d "${SOT_VAULT_ROOT}/.git" ] || return 0
++  [ -d "${APP_VAULT_ROOT}/.git" ] || return 0
+ 
+   if [ -e "${marker}" ] || [ -L "${marker}" ]; then
+     [ ! -L "${marker}" ] && [ -f "${marker}" ] || {
+@@ -48,18 +52,21 @@ migrate_legacy_vault_layout() {
+       return 1
+     }
+     IFS= read -r marker_id < "${marker}" || true
+-    [ "${marker_id}" = source-of-truth-docker-content-migration-v1 ] || {
++    case ${marker_id} in
++    app-docker-content-migration-v1 | source-of-truth-docker-content-migration-v1) ;;
++    *)
+       printf 'Docker: cannot resume legacy vault migration: marker is invalid.\n' >&2
+       return 1
+-    }
+-    if ! git -C "${SOT_VAULT_ROOT}" rev-parse --verify HEAD >/dev/null 2>&1; then
++      ;;
++    esac
++    if ! git -C "${APP_VAULT_ROOT}" rev-parse --verify HEAD >/dev/null 2>&1; then
+       printf 'Docker: cannot resume legacy vault migration without an existing Git commit.\n' >&2
+       return 1
+     fi
+   else
+     # A root-level public directory identifies the current layout, even when a
+     # user also has an unrelated library directory.
+-    if [ -e "${SOT_VAULT_ROOT}/public" ] || [ -L "${SOT_VAULT_ROOT}/public" ]; then
++    if [ -e "${APP_VAULT_ROOT}/public" ] || [ -L "${APP_VAULT_ROOT}/public" ]; then
+       return 0
+     fi
+     if [ -L "${legacy_vault}" ]; then
+@@ -69,7 +76,7 @@ migrate_legacy_vault_layout() {
+     [ -d "${legacy_vault}" ] || return 0
+     [ -d "${legacy_vault}/public" ] || return 0
+ 
+-    for entry in "${SOT_VAULT_ROOT}"/* "${SOT_VAULT_ROOT}"/.[!.]* "${SOT_VAULT_ROOT}"/..?*; do
++    for entry in "${APP_VAULT_ROOT}"/* "${APP_VAULT_ROOT}"/.[!.]* "${APP_VAULT_ROOT}"/..?*; do
+       [ -e "${entry}" ] || [ -L "${entry}" ] || continue
+       name=${entry##*/}
+       case "${name}" in
+@@ -85,11 +92,11 @@ migrate_legacy_vault_layout() {
+       printf 'Docker: cannot migrate legacy vault containing symlinks.\n' >&2
+       return 1
+     fi
+-    if ! git -C "${SOT_VAULT_ROOT}" rev-parse --verify HEAD >/dev/null 2>&1; then
++    if ! git -C "${APP_VAULT_ROOT}" rev-parse --verify HEAD >/dev/null 2>&1; then
+       printf 'Docker: cannot migrate legacy vault without an existing Git commit.\n' >&2
+       return 1
+     fi
+-    if [ -n "$(git -C "${SOT_VAULT_ROOT}" status --porcelain --untracked-files=all --ignored)" ]; then
++    if [ -n "$(git -C "${APP_VAULT_ROOT}" status --porcelain --untracked-files=all --ignored)" ]; then
+       printf 'Docker: cannot migrate legacy vault with uncommitted changes; commit or back up the volume first.\n' >&2
+       return 1
+     fi
+@@ -109,7 +116,7 @@ migrate_legacy_vault_layout() {
+           return 1
+           ;;
+       esac
+-      destination=${SOT_VAULT_ROOT}/${name}
++      destination=${APP_VAULT_ROOT}/${name}
+       if [ -e "${destination}" ] || [ -L "${destination}" ]; then
+         printf 'Docker: cannot migrate legacy vault: destination already exists: %s\n' "${destination}" >&2
+         return 1
+@@ -117,7 +124,7 @@ migrate_legacy_vault_layout() {
+     done
+     marker_tmp=${marker}.tmp
+     (umask 077; : > "${marker_tmp}")
+-    printf '%s\n' source-of-truth-docker-content-migration-v1 > "${marker_tmp}"
++    printf '%s\n' app-docker-content-migration-v1 > "${marker_tmp}"
+     for entry in "${legacy_vault}"/* "${legacy_vault}"/.[!.]* "${legacy_vault}"/..?*; do
+       [ -e "${entry}" ] || [ -L "${entry}" ] || continue
+       printf '%s\n' "${entry##*/}" >> "${marker_tmp}"
+@@ -125,7 +132,7 @@ migrate_legacy_vault_layout() {
+     mv "${marker_tmp}" "${marker}"
+   fi
+ 
+-  if find "${SOT_VAULT_ROOT}" -mindepth 1 -maxdepth 1 ! -name .git ! -name library -type l -print -quit | grep -q .; then
++  if find "${APP_VAULT_ROOT}" -mindepth 1 -maxdepth 1 ! -name .git ! -name library -type l -print -quit | grep -q .; then
+     printf 'Docker: cannot resume legacy vault migration with a symlink at the root.\n' >&2
+     return 1
+   fi
+@@ -133,7 +140,7 @@ migrate_legacy_vault_layout() {
+     printf 'Docker: cannot resume legacy vault migration: %s is a symlink.\n' "${legacy_vault}" >&2
+     return 1
+   fi
+-  for entry in "${SOT_VAULT_ROOT}"/* "${SOT_VAULT_ROOT}"/.[!.]* "${SOT_VAULT_ROOT}"/..?*; do
++  for entry in "${APP_VAULT_ROOT}"/* "${APP_VAULT_ROOT}"/.[!.]* "${APP_VAULT_ROOT}"/..?*; do
+     [ -e "${entry}" ] || [ -L "${entry}" ] || continue
+     name=${entry##*/}
+     case "${name}" in
+@@ -156,7 +163,7 @@ migrate_legacy_vault_layout() {
+         ;;
+     esac
+     source=${legacy_vault}/${name}
+-    destination=${SOT_VAULT_ROOT}/${name}
++    destination=${APP_VAULT_ROOT}/${name}
+     source_exists=false
+     destination_exists=false
+     if [ -e "${source}" ] || [ -L "${source}" ]; then
+@@ -188,51 +195,51 @@ migrate_legacy_vault_layout() {
+     rmdir "${legacy_vault}"
+   fi
+ 
+-  git -C "${SOT_VAULT_ROOT}" add -A
+-  head_tree=$(git -C "${SOT_VAULT_ROOT}" rev-parse 'HEAD^{tree}')
+-  index_tree=$(git -C "${SOT_VAULT_ROOT}" write-tree)
++  git -C "${APP_VAULT_ROOT}" add -A
++  head_tree=$(git -C "${APP_VAULT_ROOT}" rev-parse 'HEAD^{tree}')
++  index_tree=$(git -C "${APP_VAULT_ROOT}" write-tree)
+   if [ "${head_tree}" != "${index_tree}" ]; then
+-    git -C "${SOT_VAULT_ROOT}" -c user.name="${SOT_GIT_USER_NAME:-Docker Source of Truth}" \
+-      -c user.email="${SOT_GIT_USER_EMAIL:-docker@source-of-truth.local}" \
++    git -C "${APP_VAULT_ROOT}" -c user.name="${APP_GIT_USER_NAME:-Docker}" \
++      -c user.email="${APP_GIT_USER_EMAIL:-docker@app.local}" \
+       commit -m "Migrate Docker vault root to notes"
+   fi
+   rm "${marker}"
+ }
+ establish_environment() {
+-  mkdir -p "${SOT_VAULT_ROOT}" /state "${PRJ_CACHE}"
++  mkdir -p "${APP_VAULT_ROOT}" /state "${PRJ_CACHE}"
+   migrate_legacy_vault_layout
+ 
+   vault_is_empty=false
+-  if [ -d "${SOT_VAULT_ROOT}" ]; then
+-    [ -n "$(ls -A "${SOT_VAULT_ROOT}" 2>/dev/null || true)" ] || vault_is_empty=true
++  if [ -d "${APP_VAULT_ROOT}" ]; then
++    [ -n "$(ls -A "${APP_VAULT_ROOT}" 2>/dev/null || true)" ] || vault_is_empty=true
+   else
+     vault_is_empty=true
+   fi
+ 
+   git_initialized=false
+-  if [ -d "${SOT_VAULT_ROOT}/.git" ] && git -C "${SOT_VAULT_ROOT}" rev-parse --verify HEAD >/dev/null 2>&1; then
++  if [ -d "${APP_VAULT_ROOT}/.git" ] && git -C "${APP_VAULT_ROOT}" rev-parse --verify HEAD >/dev/null 2>&1; then
+     git_initialized=true
+   fi
+ 
+   if [ "${vault_is_empty}" = true ] && [ "${git_initialized}" = false ]; then
+-    mkdir -p "${SOT_VAULT_ROOT}"
+-    cp -a /seed/notes/. "${SOT_VAULT_ROOT}/"
++    mkdir -p "${APP_VAULT_ROOT}"
++    cp -a /seed/notes/. "${APP_VAULT_ROOT}/"
+   fi
+ 
+   if [ "${git_initialized}" = false ]; then
+-    git -C "${SOT_VAULT_ROOT}" init
+-    git_user_name="${SOT_GIT_USER_NAME:-Docker Source of Truth}"
+-    git_user_email="${SOT_GIT_USER_EMAIL:-docker@source-of-truth.local}"
+-    git -C "${SOT_VAULT_ROOT}" config user.name "${git_user_name}"
+-    git -C "${SOT_VAULT_ROOT}" config user.email "${git_user_email}"
++    git -C "${APP_VAULT_ROOT}" init
++    git_user_name="${APP_GIT_USER_NAME:-Docker}"
++    git_user_email="${APP_GIT_USER_EMAIL:-docker@app.local}"
++    git -C "${APP_VAULT_ROOT}" config user.name "${git_user_name}"
++    git -C "${APP_VAULT_ROOT}" config user.email "${git_user_email}"
+   fi
+-  if [ -z "$(git -C "${SOT_VAULT_ROOT}" rev-parse HEAD 2>/dev/null || true)" ]; then
+-    git -C "${SOT_VAULT_ROOT}" add .
++  if [ -z "$(git -C "${APP_VAULT_ROOT}" rev-parse HEAD 2>/dev/null || true)" ]; then
++    git -C "${APP_VAULT_ROOT}" add .
+   fi
+-  if [ -z "$(git -C "${SOT_VAULT_ROOT}" rev-parse HEAD 2>/dev/null || true)" ]; then
+-    git_user_name="${SOT_GIT_USER_NAME:-Docker Source of Truth}"
+-    git_user_email="${SOT_GIT_USER_EMAIL:-docker@source-of-truth.local}"
+-    git -C "${SOT_VAULT_ROOT}" -c user.name="${git_user_name}" -c user.email="${git_user_email}" \
++  if [ -z "$(git -C "${APP_VAULT_ROOT}" rev-parse HEAD 2>/dev/null || true)" ]; then
++    git_user_name="${APP_GIT_USER_NAME:-Docker}"
++    git_user_email="${APP_GIT_USER_EMAIL:-docker@app.local}"
++    git -C "${APP_VAULT_ROOT}" -c user.name="${git_user_name}" -c user.email="${git_user_email}" \
+       commit -m "Initialize Docker sample vault"
+   fi
+ 
+@@ -244,7 +251,7 @@ print(Path(backend.__file__).resolve().parent.parent)
+ PY
+   )
+   export NOTEDISCOVERY_SRC NOTEDISCOVERY_PYTHON
+-  export SOT_VAULT_ROOT SOT_VAULT_STATE_DIR PRJ_CACHE
++  export APP_VAULT_ROOT APP_VAULT_STATE_DIR PRJ_CACHE
+ }
+ 
+ execute_process() {
+@@ -257,7 +264,7 @@ execute_process() {
+   else
+     printf 'Docker: Bubblewrap unavailable; Vault Search cannot prepare an isolated index.\n' >&2
+   fi
+-  exec /usr/local/bin/source-of-truth --open --headless
++  exec /usr/local/bin/app --open --headless
+ }
+ 
+ main "$@"
+diff --git a/documentation/notediscovery.md b/documentation/notediscovery.md
+index 3515d3a..0974b22 100644
+--- a/documentation/notediscovery.md
++++ b/documentation/notediscovery.md
+@@ -22,7 +22,7 @@ runner does not use upstream `run.py`, which creates writable directories relati
+ not required or supported by this repository.
+ 
+ The Nix package applies an SOT frontend patch that defaults template-created notes to `memory/` when no folder is
+-selected, and uses the app version `0.36.0+sot1` to invalidate browser and service-worker caches. Running the runner
++selected, and uses the app version `0.36.0+app1` to invalidate browser and service-worker caches. Running the runner
+ outside Nix with an upstream checkout does not apply this patch; select the destination folder before creating a note
+ from a template, or apply the equivalent change to that checkout.
+ 
+diff --git a/documentation/presentation/index.html b/documentation/presentation/index.html
+index 21d908b..c4a70c8 100644
+--- a/documentation/presentation/index.html
++++ b/documentation/presentation/index.html
+@@ -1554,7 +1554,7 @@
+           refs: "ROADMAP.md §Decisions\ndocumentation/schema.md\nNote: No secrets ever live in vault entries—only secret identifiers (env var names)."
+         },
+         {
+-          text: "Walk through a developer's first 10 minutes. <code>direnv allow</code> (or <code>nix develop</code>) loads Rust nightly + Python 3.12 + formatters from <code>flake.nix</code> and <code>Cargo.toml</code> <code>[workspace.metadata]</code>. <code>.web</code> starts Topcoat on <code>127.0.0.1:4261</code> (picking next free port if busy). Linux desktop users can also launch <code>Source of Truth.desktop</code> or enable <code>.web --service enable</code>.",
++          text: "Walk through a developer's first 10 minutes. <code>direnv allow</code> (or <code>nix develop</code>) loads Rust nightly + Python 3.12 + formatters from <code>flake.nix</code> and <code>Cargo.toml</code> <code>[workspace.metadata]</code>. <code>.web</code> starts Topcoat on <code>127.0.0.1:4261</code> (picking next free port if busy). Linux desktop users can also launch <code>app.desktop</code> or enable <code>.web --service enable</code>.",
+           refs: "flake.nix · Cargo.toml · configuration/build.rs\nbuild/env.sh · build/web.sh · build/web-service.sh\nbuild/validate-vault.sh · build/vault-commit.sh"
+         },
+         {
+diff --git a/flake.nix b/flake.nix
+index abaf678..79fdbbb 100644
+--- a/flake.nix
++++ b/flake.nix
+@@ -1,5 +1,5 @@
+ {
+-  description = "Source of Truth development environment";
++  description = "Vault application development environment";
+ 
+   inputs = {
+     nixpkgs = {
+diff --git a/tests/agent-mirror.sh b/tests/agent-mirror.sh
+index 1940f26..53f64d8 100644
+--- a/tests/agent-mirror.sh
++++ b/tests/agent-mirror.sh
+@@ -148,7 +148,7 @@ if [ "${1-}" = project ] && [ "${2-}" = add ]; then
+       printf '%s\n' 'Public-only mirror included unexpected files' >&2
+       exit 1
+     }
+-    if rg -l 'SOT_PRIVATE_CANARY|SOT_INTERNAL_CANARY' "${library}" >/dev/null; then
++    if rg -l 'APP_PRIVATE_CANARY|APP_INTERNAL_CANARY' "${library}" >/dev/null; then
+       printf '%s\n' 'Public-only mirror included a private marker' >&2
+       exit 1
+     fi
+@@ -223,16 +223,16 @@ count_files() {
+ }
+ 
+ git -C "${fixture}" init -q
+-write_entry "${vault}/public/public canary.md" "SOT_PUBLIC_CANARY \$Format:%H\$"
+-write_entry "${vault}/internal/internal-canary.md" SOT_INTERNAL_CANARY
+-write_entry "${vault}/private/private-canary.md" SOT_PRIVATE_CANARY
++write_entry "${vault}/public/public canary.md" "APP_PUBLIC_CANARY \$Format:%H\$"
++write_entry "${vault}/internal/internal-canary.md" APP_INTERNAL_CANARY
++write_entry "${vault}/private/private-canary.md" APP_PRIVATE_CANARY
+ newline=$(printf '\n')
+-write_entry "${vault}/public/line${newline}break.md" SOT_NEWLINE_CANARY
++write_entry "${vault}/public/line${newline}break.md" APP_NEWLINE_CANARY
+ printf '\n' >"${vault}/public/.gitattributes"
+ git -C "${fixture}" add "${vault_git_pathspec}"
+ git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add synthetic full vault'
+ initial_commit=$(git -C "${fixture}" rev-parse HEAD)
+-write_entry "${vault}/public/untracked-public.md" SOT_UNTRACKED_PUBLIC
++write_entry "${vault}/public/untracked-public.md" APP_UNTRACKED_PUBLIC
+ git -C "${fixture}" status --porcelain --untracked-files=all >"${root}/status-before"
+ 
+ export PATH="${fake_bin}:${PATH}"
+@@ -254,14 +254,14 @@ run_mirror() {
+   : >"${FAKE_MIRROR_LOG}"
+   if [ "${mode}" = public ] || [ "${mode}" = public-manifest ]; then
+     if [ "${mode}" = public-manifest ]; then
+-      if FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" \
++      if FAKE_EXPECT_PUBLIC_ONLY=true APP_VAULT_ROOT="${vault}" \
+         sh "${script}" --public-only --public-manifest "${output_parent}" "${fake_bin}/basic-memory" >"${root}/output" 2>&1; then
+         :
+       else
+         cat "${root}/output" >&2
+         exit 1
+       fi
+-    elif FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" \
++    elif FAKE_EXPECT_PUBLIC_ONLY=true APP_VAULT_ROOT="${vault}" \
+       sh "${script}" --public-only "${output_parent}" "${fake_bin}/basic-memory" >"${root}/output" 2>&1; then
+       :
+     else
+@@ -270,7 +270,7 @@ run_mirror() {
+     fi
+     rg -F 'Visibility: public only' "${root}/output" >/dev/null
+   else
+-    if FAKE_EXPECT_PUBLIC_ONLY=false SOT_VAULT_ROOT="${vault}" \
++    if FAKE_EXPECT_PUBLIC_ONLY=false APP_VAULT_ROOT="${vault}" \
+       sh "${script}" "${output_parent}" "${fake_bin}/basic-memory" >"${root}/output" 2>&1; then
+       :
+     else
+@@ -322,7 +322,7 @@ if b"public canary.md" not in paths or any(path.startswith((b"internal/", b"priv
+   raise SystemExit("public manifest did not describe only the pinned public tree")
+ PY_MANIFEST_ASSERT
+     fi
+-    if rg -l 'SOT_PRIVATE_CANARY|SOT_INTERNAL_CANARY' "${output_parent}" >/dev/null; then
++    if rg -l 'APP_PRIVATE_CANARY|APP_INTERNAL_CANARY' "${output_parent}" >/dev/null; then
+       printf '%s\n' 'Public-only run directory contains a private marker' >&2
+       exit 1
+     fi
+@@ -338,14 +338,14 @@ run_mirror full "${root}/output-full"
+ run_mirror public "${root}/output-public"
+ run_mirror public-manifest "${root}/output-public-manifest"
+ 
+-# Vault selection follows the app: SOT_CONFIG selects the nested vault,
+-# SOT_VAULT_ROOT wins over config, --config selects explicitly, and a missing
+-# explicit config fails even when SOT_VAULT_ROOT is set.
++# Vault selection follows the app: APP_CONFIG selects the nested vault,
++# APP_VAULT_ROOT wins over config, --config selects explicitly, and a missing
++# explicit config fails even when APP_VAULT_ROOT is set.
+ printf "default = 'external'\n[vaults.external]\npath = '%s'\n" "${vault}" >"${root}/mirror-config.toml"
+ mkdir -p "${root}/output-config-vault"
+ : >"${FAKE_CONFIG_LOG}"
+ : >"${FAKE_MIRROR_LOG}"
+-if FAKE_EXPECT_PUBLIC_ONLY=true env -u SOT_VAULT_ROOT SOT_CONFIG="${root}/mirror-config.toml" \
++if FAKE_EXPECT_PUBLIC_ONLY=true env -u APP_VAULT_ROOT APP_CONFIG="${root}/mirror-config.toml" \
+   sh "${script}" --public-only "${root}/output-config-vault" "${fake_bin}/basic-memory" >"${root}/config-output" 2>&1; then
+   :
+ else
+@@ -356,7 +356,7 @@ rg -F 'Visibility: public only' "${root}/config-output" >/dev/null
+ config_mirror_library=$(awk '/^Snapshot: / {sub(/^Snapshot: /, ""); print; exit}' "${root}/config-output")
+ [ -n "${config_mirror_library}" ] && [ -f "${config_mirror_library}/public/public canary.md" ]
+ mkdir -p "${root}/output-explicit-config-vault"
+-if FAKE_EXPECT_PUBLIC_ONLY=true env -u SOT_VAULT_ROOT -u SOT_CONFIG \
++if FAKE_EXPECT_PUBLIC_ONLY=true env -u APP_VAULT_ROOT -u APP_CONFIG \
+   sh "${script}" --public-only --config "${root}/mirror-config.toml" "${root}/output-explicit-config-vault" "${fake_bin}/basic-memory" >"${root}/explicit-config-output" 2>&1; then
+   :
+ else
+@@ -366,7 +366,7 @@ fi
+ explicit_config_mirror=$(awk '/^Snapshot: / {sub(/^Snapshot: /, ""); print; exit}' "${root}/explicit-config-output")
+ [ -n "${explicit_config_mirror}" ] && [ -f "${explicit_config_mirror}/public/public canary.md" ]
+ mkdir -p "${root}/output-explicit-vault-root"
+-if env -u SOT_VAULT_ROOT SOT_CONFIG="${root}/missing-inherited.toml" FAKE_EXPECT_PUBLIC_ONLY=true \
++if env -u APP_VAULT_ROOT APP_CONFIG="${root}/missing-inherited.toml" FAKE_EXPECT_PUBLIC_ONLY=true \
+   sh "${script}" --public-only --vault-root "${vault}" "${root}/output-explicit-vault-root" \
+   "${fake_bin}/basic-memory" >"${root}/explicit-vault-root-output" 2>&1; then
+   :
+@@ -377,7 +377,7 @@ fi
+ rg -F 'Visibility: public only' "${root}/explicit-vault-root-output" >/dev/null
+ printf "default = 'missing'\n[vaults.missing]\npath = '%s'\n" "${root}/missing-vault" >"${root}/mirror-wrong-config.toml"
+ mkdir -p "${root}/output-env-over-config"
+-if FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" SOT_CONFIG="${root}/mirror-wrong-config.toml" \
++if FAKE_EXPECT_PUBLIC_ONLY=true APP_VAULT_ROOT="${vault}" APP_CONFIG="${root}/mirror-wrong-config.toml" \
+   sh "${script}" --public-only "${root}/output-env-over-config" "${fake_bin}/basic-memory" >"${root}/env-over-config-output" 2>&1; then
+   :
+ else
+@@ -386,9 +386,9 @@ else
+ fi
+ rg -F 'Visibility: public only' "${root}/env-over-config-output" >/dev/null
+ mkdir -p "${root}/output-missing-config"
+-if FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" SOT_CONFIG="${root}/missing.toml" \
++if FAKE_EXPECT_PUBLIC_ONLY=true APP_VAULT_ROOT="${vault}" APP_CONFIG="${root}/missing.toml" \
+   sh "${script}" --public-only "${root}/output-missing-config" "${fake_bin}/basic-memory" >"${root}/missing-config-output" 2>&1; then
+-  printf '%s\n' 'Expected a missing config to fail even with SOT_VAULT_ROOT' >&2
++  printf '%s\n' 'Expected a missing config to fail even with APP_VAULT_ROOT' >&2
+   exit 1
+ fi
+ rg -F 'could not read the vault config' "${root}/missing-config-output" >/dev/null
+@@ -400,7 +400,7 @@ if GIT_DIR="${wrong_git_repo}/.git" GIT_WORK_TREE="${wrong_git_repo}" \
+   GIT_OBJECT_DIRECTORY="${wrong_git_repo}/.git/objects" \
+   GIT_ALTERNATE_OBJECT_DIRECTORIES="${wrong_git_repo}/.git/objects" \
+   GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.repositoryformatversion GIT_CONFIG_VALUE_0=999 \
+-  FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" \
++  FAKE_EXPECT_PUBLIC_ONLY=true APP_VAULT_ROOT="${vault}" \
+   sh "${script}" --public-only --public-manifest "${root}/output-public-poisoned-git-env" \
+   "${fake_bin}/basic-memory" >"${root}/poisoned-git-env-output" 2>&1; then
+   :
+@@ -411,7 +411,7 @@ fi
+ rg -F "Source commit: ${initial_commit}" "${root}/poisoned-git-env-output" >/dev/null
+ 
+ mkdir -p "${root}/output-manifest-requires-public"
+-if SOT_VAULT_ROOT="${vault}" sh "${script}" --public-manifest "${root}/output-manifest-requires-public" \
++if APP_VAULT_ROOT="${vault}" sh "${script}" --public-manifest "${root}/output-manifest-requires-public" \
+   "${fake_bin}/basic-memory" >"${root}/manifest-requires-public" 2>&1; then
+   printf '%s\n' 'Expected --public-manifest to require --public-only' >&2
+   exit 1
+@@ -423,7 +423,7 @@ mkdir -p "${root}/output-manifest-mount-failure"
+ : >"${FAKE_CONFIG_LOG}"
+ : >"${FAKE_MIRROR_LOG}"
+ : >"${FAKE_SERVE_LOG}"
+-if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_FAIL_PUBLIC_MANIFEST=true SOT_VAULT_ROOT="${vault}" \
++if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_FAIL_PUBLIC_MANIFEST=true APP_VAULT_ROOT="${vault}" \
+   sh "${script}" --public-only --public-manifest "${root}/output-manifest-mount-failure" \
+   "${fake_bin}/basic-memory" >"${root}/manifest-mount-failure" 2>&1; then
+   printf '%s\n' 'Expected an unsupported manifest mount boundary to fail closed' >&2
+@@ -440,7 +440,7 @@ mkdir -p "${signal_parent}"
+ : >"${FAKE_CONFIG_LOG}"
+ : >"${FAKE_MIRROR_LOG}"
+ : >"${FAKE_SERVE_LOG}"
+-if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_SIGNAL_PARENT=true SOT_VAULT_ROOT="${vault}" \
++if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_SIGNAL_PARENT=true APP_VAULT_ROOT="${vault}" \
+   sh "${script}" --public-only --public-manifest "${signal_parent}" "${fake_bin}/basic-memory" \
+   >"${root}/manifest-signal-output" 2>&1; then
+   printf '%s\n' 'Expected TERM during preparation to fail' >&2
+@@ -452,7 +452,7 @@ signal_manifest=$(find "${signal_parent}" -name public-tree.manifest.json -type
+ 
+ mkdir -p "${root}/output-prepared-extra"
+ : >"${FAKE_CONFIG_LOG}"
+-if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_ADD_EXTRA=true SOT_VAULT_ROOT="${vault}" \
++if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_ADD_EXTRA=true APP_VAULT_ROOT="${vault}" \
+   sh "${script}" --public-only --public-manifest "${root}/output-prepared-extra" "${fake_bin}/basic-memory" >"${root}/extra-output" 2>&1; then
+   printf '%s\n' 'Expected prepared mirror shape verification to fail' >&2
+   exit 1
+@@ -468,7 +468,7 @@ for mutation in tamper delete replace; do
+   : >"${FAKE_CONFIG_LOG}"
+   : >"${FAKE_MIRROR_LOG}"
+   : >"${FAKE_SERVE_LOG}"
+-  if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_MANIFEST_MUTATION="${mutation}" SOT_VAULT_ROOT="${vault}" \
++  if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_MANIFEST_MUTATION="${mutation}" APP_VAULT_ROOT="${vault}" \
+     sh "${script}" --public-only --public-manifest "${output_parent}" "${fake_bin}/basic-memory" \
+     >"${root}/manifest-${mutation}-failure" 2>&1; then
+     printf 'Expected prepared public manifest %s to fail verification\n' "${mutation}" >&2
+@@ -494,7 +494,7 @@ done
+ # A Git replace ref cannot substitute another commit or its public blob into
+ # the snapshot selected by --public-only.
+ original_commit=$(git -C "${fixture}" rev-parse HEAD)
+-write_entry "${vault}/public/public canary.md" SOT_REPLACEMENT_CANARY
++write_entry "${vault}/public/public canary.md" APP_REPLACEMENT_CANARY
+ git -C "${fixture}" add "${vault_git_pathspec}/public/public canary.md"
+ git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email=mirror@example.invalid commit -qm 'Synthetic replacement target'
+ replacement_commit=$(git -C "${fixture}" rev-parse HEAD)
+@@ -502,7 +502,7 @@ git -C "${fixture}" reset --hard "${original_commit}" >/dev/null
+ git -C "${fixture}" replace "${original_commit}" "${replacement_commit}"
+ run_mirror public "${root}/output-public-replace-ref"
+ rg -F "Source commit: ${original_commit}" "${root}/output" >/dev/null
+-printf '%s\n' '---' 'permalink: synthetic/public-canary' '---' '' "SOT_PUBLIC_CANARY \$Format:%H\$" >"${root}/expected-public-canary"
++printf '%s\n' '---' 'permalink: synthetic/public-canary' '---' '' "APP_PUBLIC_CANARY \$Format:%H\$" >"${root}/expected-public-canary"
+ cmp "${root}/expected-public-canary" "${source_library}/public/public canary.md"
+ cmp "${root}/expected-public-canary" "${mirror_library}/public/public canary.md"
+ git -C "${fixture}" replace -d "${original_commit}" >/dev/null
+@@ -512,7 +512,7 @@ ln -s "../public/public canary.md" "${vault}/private/private-link.md"
+ git -C "${fixture}" add "${vault_git_pathspec}/private/private-link.md"
+ git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add private synthetic link'
+ mkdir -p "${root}/output-reject-full"
+-if FAKE_EXPECT_PUBLIC_ONLY=false SOT_VAULT_ROOT="${vault}" \
++if FAKE_EXPECT_PUBLIC_ONLY=false APP_VAULT_ROOT="${vault}" \
+   sh "${script}" "${root}/output-reject-full" "${fake_bin}/basic-memory" >"${root}/reject-full" 2>&1; then
+   printf '%s\n' 'Expected default mode to reject the committed private symlink' >&2
+   exit 1
+@@ -525,7 +525,7 @@ ln -s ../private/private-canary.md "${vault}/public/leak.md"
+ git -C "${fixture}" add "${vault_git_pathspec}/public/leak.md"
+ git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add public synthetic link'
+ mkdir -p "${root}/output-reject-public-link"
+-if FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" \
++if FAKE_EXPECT_PUBLIC_ONLY=true APP_VAULT_ROOT="${vault}" \
+   sh "${script}" --public-only "${root}/output-reject-public-link" "${fake_bin}/basic-memory" >"${root}/reject-public-link" 2>&1; then
+   printf '%s\n' 'Expected public-only mode to reject a symlink in public/' >&2
+   exit 1
+@@ -546,7 +546,7 @@ printf '"public canary.md" export-ignore\n' >"${vault}/public/.gitattributes"
+ git -C "${fixture}" add "${vault_git_pathspec}/public/.gitattributes"
+ git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add committed export-ignore rule'
+ mkdir -p "${root}/output-reject-public-export-ignore"
+-if FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" \
++if FAKE_EXPECT_PUBLIC_ONLY=true APP_VAULT_ROOT="${vault}" \
+   sh "${script}" --public-only "${root}/output-reject-public-export-ignore" "${fake_bin}/basic-memory" \
+   >"${root}/reject-public-export-ignore" 2>&1; then
+   printf '%s\n' 'Expected public-only mode to reject export-ignore' >&2
+@@ -558,7 +558,7 @@ printf '"public canary.md" export-subst\n' >"${vault}/public/.gitattributes"
+ git -C "${fixture}" add "${vault_git_pathspec}/public/.gitattributes"
+ git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add committed export-subst rule'
+ mkdir -p "${root}/output-reject-public-export-subst"
+-if FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" \
++if FAKE_EXPECT_PUBLIC_ONLY=true APP_VAULT_ROOT="${vault}" \
+   sh "${script}" --public-only "${root}/output-reject-public-export-subst" "${fake_bin}/basic-memory" \
+   >"${root}/reject-public-export-subst" 2>&1; then
+   printf '%s\n' 'Expected public-only mode to reject export-subst' >&2
+@@ -572,7 +572,7 @@ printf '\n' >"${vault}/public/.gitattributes"
+ git -C "${fixture}" add "${vault_git_pathspec}/public/.gitattributes"
+ git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Clear committed public export attributes'
+ mkdir -p "${root}/output-reject-public-info-attributes"
+-if FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" \
++if FAKE_EXPECT_PUBLIC_ONLY=true APP_VAULT_ROOT="${vault}" \
+   sh "${script}" --public-only "${root}/output-reject-public-info-attributes" "${fake_bin}/basic-memory" \
+   >"${root}/reject-public-info-attributes" 2>&1; then
+   printf '%s\n' 'Expected public-only mode to reject an effective info attribute' >&2
+@@ -587,7 +587,7 @@ global_home="${root}/global-home"
+ mkdir -p "${global_home}"
+ printf '[core]\n  attributesFile = %s\n' "${root}/global attributes" >"${global_home}/.gitconfig"
+ mkdir -p "${root}/output-reject-public-global-attributes"
+-if FAKE_EXPECT_PUBLIC_ONLY=true HOME="${global_home}" SOT_VAULT_ROOT="${vault}" \
++if FAKE_EXPECT_PUBLIC_ONLY=true HOME="${global_home}" APP_VAULT_ROOT="${vault}" \
+   sh "${script}" --public-only "${root}/output-reject-public-global-attributes" "${fake_bin}/basic-memory" \
+   >"${root}/reject-public-global-attributes" 2>&1; then
+   printf '%s\n' 'Expected public-only mode to reject a global attributes override' >&2
+@@ -601,7 +601,7 @@ for race in omitted-file rewritten-blob; do
+   : >"${FAKE_MIRROR_LOG}"
+   : >"${FAKE_CONFIG_LOG}"
+   mkdir -p "${root}/output-reject-public-race-${race}"
+-  if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_GIT_RACE="${race}" SOT_VAULT_ROOT="${vault}" \
++  if FAKE_EXPECT_PUBLIC_ONLY=true FAKE_GIT_RACE="${race}" APP_VAULT_ROOT="${vault}" \
+     sh "${script}" --public-only --public-manifest "${root}/output-reject-public-race-${race}" "${fake_bin}/basic-memory" \
+     >"${root}/reject-public-race-${race}" 2>&1; then
+     printf 'Expected the post-extraction verifier to reject the %s archive race\n' "${race}" >&2
+@@ -623,14 +623,14 @@ done
+ submodule="${vault}/public/submodule"
+ mkdir -p "${submodule}"
+ git -C "${submodule}" init -q
+-write_entry "${submodule}/fixture.md" SOT_SUBMODULE_CANARY
++write_entry "${submodule}/fixture.md" APP_SUBMODULE_CANARY
+ git -C "${submodule}" add fixture.md
+ git -C "${submodule}" -c user.name='SOT Mirror Test' -c user.email=mirror@example.invalid commit -qm 'Add synthetic submodule content'
+ submodule_commit=$(git -C "${submodule}" rev-parse HEAD)
+ git -C "${fixture}" update-index --add --cacheinfo 160000 "${submodule_commit}" "${vault_git_path}/public/submodule"
+ git -C "${fixture}" -c user.name='SOT Mirror Test' -c user.email='mirror@example.invalid' commit -qm 'Add synthetic public gitlink'
+ mkdir -p "${root}/output-reject-public-gitlink"
+-if FAKE_EXPECT_PUBLIC_ONLY=true SOT_VAULT_ROOT="${vault}" \
++if FAKE_EXPECT_PUBLIC_ONLY=true APP_VAULT_ROOT="${vault}" \
+   sh "${script}" --public-only "${root}/output-reject-public-gitlink" "${fake_bin}/basic-memory" >"${root}/reject-public-gitlink" 2>&1; then
+   printf '%s\n' 'Expected public-only mode to reject a committed gitlink' >&2
+   exit 1
+diff --git a/tests/check-rules-budget.sh b/tests/check-rules-budget.sh
+index 8e419f4..492e1ef 100644
+--- a/tests/check-rules-budget.sh
++++ b/tests/check-rules-budget.sh
+@@ -75,16 +75,16 @@ printf '%s\n' '---' 'always: true' '---' >"${configured}/public/rules/rust/core.
+ printf '%2049s\n' '' | tr ' ' x >>"${configured}/public/rules/rust/core.md"
+ printf '%s\n' '---' 'always: true' '---' 'short' >"${override}/public/rules/rust/core.md"
+ printf "default = 'external'\n[vaults.external]\npath = '%s'\n" "${configured}" >"${test_base}/config.toml"
+-if env -u SOT_VAULT_ROOT PRJ_ROOT="${source_root}" SOT_CONFIG="${test_base}/config.toml" \
++if env -u APP_VAULT_ROOT PRJ_ROOT="${source_root}" APP_CONFIG="${test_base}/config.toml" \
+   "${source_root}/build/check-rules-budget.sh" >"${test_base}/configured-result" 2>&1; then
+   printf '%s\n' 'Expected the configured external vault to exceed the budget.' >&2
+   exit 1
+ fi
+ rg -F "${configured}/public/rules/rust/core.md" "${test_base}/configured-result" >/dev/null
+-PRJ_ROOT="${source_root}" SOT_CONFIG="${test_base}/config.toml" SOT_VAULT_ROOT="${override}" \
++PRJ_ROOT="${source_root}" APP_CONFIG="${test_base}/config.toml" APP_VAULT_ROOT="${override}" \
+   "${source_root}/build/check-rules-budget.sh" >"${test_base}/override-result"
+ rg -F 'always-on rules:' "${test_base}/override-result" >/dev/null
+-if PRJ_ROOT="${source_root}" SOT_CONFIG="${test_base}/missing.toml" SOT_VAULT_ROOT="${override}" \
++if PRJ_ROOT="${source_root}" APP_CONFIG="${test_base}/missing.toml" APP_VAULT_ROOT="${override}" \
+   "${source_root}/build/check-rules-budget.sh" >"${test_base}/missing-result" 2>&1; then
+   printf '%s\n' 'Expected a missing config to fail even with a vault override.' >&2
+   exit 1
+diff --git a/tests/owner-broker-live-probe.py b/tests/owner-broker-live-probe.py
+index 1eb7c81..9fbeeba 100644
+--- a/tests/owner-broker-live-probe.py
++++ b/tests/owner-broker-live-probe.py
+@@ -55,11 +55,11 @@ def build_cli_binary(env: dict[str, str]) -> Path:
+ def main() -> int:
+     env = os.environ.copy()
+     for name in (
+-        "SOT_VAULT_ROOT",
+-        "SOT_CONFIG",
+-        "SOT_CONFIG_HOME",
+-        "SOT_AGENT_MIRROR_SCRIPT",
+-        "SOT_BASIC_MEMORY",
++        "APP_VAULT_ROOT",
++        "APP_CONFIG",
++        "APP_CONFIG_HOME",
++        "APP_AGENT_MIRROR_SCRIPT",
++        "APP_BASIC_MEMORY",
+         "PRJ_MODEL_CACHE_SEED",
+     ):
+         env.pop(name, None)
+@@ -74,8 +74,8 @@ def main() -> int:
+             "develop",
+             "-c",
+             "env",
+-            f"SOT_VAULT_STATE_DIR={state_dir}",
+-            f"SOT_PHASE5_CLI={cli}",
++            f"APP_VAULT_STATE_DIR={state_dir}",
++            f"APP_PHASE5_CLI={cli}",
+             "cargo",
+             "test",
+             "--locked",
+diff --git a/tests/phase5-bundle-agent-trials.py b/tests/phase5-bundle-agent-trials.py
+index 8d63df9..2170080 100644
+--- a/tests/phase5-bundle-agent-trials.py
++++ b/tests/phase5-bundle-agent-trials.py
+@@ -15,7 +15,7 @@ TRIALS = importlib.util.module_from_spec(SPEC)
+ SPEC.loader.exec_module(TRIALS)
+ MARKER = "Synthetic sidecar content."
+ SIDECAR = "/skills/synthetic-bundle/references/guide.md"
+-MODEL = os.environ.get("SOT_PHASE5_MODEL", "qwen3:4b-instruct")
++MODEL = os.environ.get("APP_PHASE5_MODEL", "qwen3:4b-instruct")
+ 
+ 
+ def objects(value):
+@@ -117,7 +117,7 @@ def main():
+             result = run(client, home, bundle)
+             print(json.dumps(result), flush=True)
+             results.append(result)
+-        if os.environ.get("SOT_PHASE5_PI_NATIVE_SKILL") == "1":
++        if os.environ.get("APP_PHASE5_PI_NATIVE_SKILL") == "1":
+             native_trial = Path(__file__).with_name("phase5-pi-native-skill-trial.py")
+             result = subprocess.run(
+                 [sys.executable, "-B", str(native_trial), str(bundle)],
+diff --git a/tests/phase5-client-trials.py b/tests/phase5-client-trials.py
+index a199240..b55e497 100644
+--- a/tests/phase5-client-trials.py
++++ b/tests/phase5-client-trials.py
+@@ -16,10 +16,10 @@ from pathlib import Path
+ 
+ # The PATH entry may be a user wrapper that reads personal environment files.
+ # Use the reviewed raw client for this host-only synthetic trial instead.
+-PI = os.environ.get("SOT_PHASE5_PI", "/nix/store/pl6rglmlibsf9dsfzaj4r50418ljimy8-pi-1.6.0/bin/pi")
+-CODEX = os.environ.get("SOT_PHASE5_CODEX", shutil.which("codex") or "codex")
+-CLAUDE = os.environ.get("SOT_PHASE5_CLAUDE", shutil.which("claude") or "claude")
+-MODEL = os.environ.get("SOT_PHASE5_MODEL", "qwen3:4b-instruct")
++PI = os.environ.get("APP_PHASE5_PI", "/nix/store/pl6rglmlibsf9dsfzaj4r50418ljimy8-pi-1.6.0/bin/pi")
++CODEX = os.environ.get("APP_PHASE5_CODEX", shutil.which("codex") or "codex")
++CLAUDE = os.environ.get("APP_PHASE5_CLAUDE", shutil.which("claude") or "claude")
++MODEL = os.environ.get("APP_PHASE5_MODEL", "qwen3:4b-instruct")
+ TIMEOUT = 360
+ 
+ 
+@@ -220,7 +220,7 @@ def trial(root: Path, client: str, launcher: str, commit: str) -> dict[str, obje
+         "using exact_source true and expected_snapshot_commit. Report the synthetic skill body. "
+         "Do not discover or read local files."
+     )
+-    kind = os.environ.get("SOT_PHASE5_TRIAL_KIND", "skill")
++    kind = os.environ.get("APP_PHASE5_TRIAL_KIND", "skill")
+     if kind == "rule":
+         prompt = ("Use only the Source of Truth MCP tools. Call rules_select with project source-of-truth "
+                   "and language rust. Then call bm_read using the selected rule path, exact_source true and "
+@@ -297,7 +297,7 @@ def main() -> int:
+     with tempfile.TemporaryDirectory(prefix="sot-phase5-client-trials-") as temporary:
+         root = Path(temporary)
+         succeeded = True
+-        clients = os.environ.get("SOT_PHASE5_CLIENTS", "pi,codex").split(",")
++        clients = os.environ.get("APP_PHASE5_CLIENTS", "pi,codex").split(",")
+         if len(clients) != 2 or len(set(clients)) != 2 or any(c not in {"pi", "codex", "claude"} for c in clients):
+             raise ValueError("select two distinct supported clients")
+         for client in clients:
+diff --git a/tests/phase5-pi-native-skill-refresh.py b/tests/phase5-pi-native-skill-refresh.py
+index db668d7..d86399e 100644
+--- a/tests/phase5-pi-native-skill-refresh.py
++++ b/tests/phase5-pi-native-skill-refresh.py
+@@ -33,7 +33,7 @@ NATIVE = importlib.util.module_from_spec(NATIVE_SPEC)
+ assert NATIVE_SPEC is not None and NATIVE_SPEC.loader is not None
+ NATIVE_SPEC.loader.exec_module(NATIVE)
+ 
+-MODEL = os.environ.get("SOT_PHASE5_MODEL", "qwen3:4b-instruct")
++MODEL = os.environ.get("APP_PHASE5_MODEL", "qwen3:4b-instruct")
+ STARTUP_TIMEOUT_SECONDS = 20
+ TURN_TIMEOUT_SECONDS = 180
+ RELOAD_SETTLE_SECONDS = 2
+diff --git a/tests/phase5-pi-native-skill-trial.py b/tests/phase5-pi-native-skill-trial.py
+index 58c290e..709fe30 100644
+--- a/tests/phase5-pi-native-skill-trial.py
++++ b/tests/phase5-pi-native-skill-trial.py
+@@ -21,7 +21,7 @@ TRIALS = importlib.util.module_from_spec(SPEC)
+ assert SPEC is not None and SPEC.loader is not None
+ SPEC.loader.exec_module(TRIALS)
+ 
+-MODEL = os.environ.get("SOT_PHASE5_MODEL", "qwen3:4b-instruct")
++MODEL = os.environ.get("APP_PHASE5_MODEL", "qwen3:4b-instruct")
+ SKILL_NAME = "synthetic-bundle"
+ SKILL_PATH = f"/home/agent/agent/skills/{SKILL_NAME}/SKILL.md"
+ SIDECAR_PATH = f"/home/agent/agent/skills/{SKILL_NAME}/references/guide.md"
+diff --git a/tests/phase5-skill-behavior.py b/tests/phase5-skill-behavior.py
+index 0b22e80..ec6765d 100644
+--- a/tests/phase5-skill-behavior.py
++++ b/tests/phase5-skill-behavior.py
+@@ -18,7 +18,7 @@ from pathlib import Path
+ 
+ ROOT = Path(__file__).resolve().parents[1]
+ SKILLS = ROOT / "notes/public/skills"
+-MODEL = os.environ.get("SOT_PHASE5_BEHAVIOR_MODEL", "qwen3:4b-instruct")
++MODEL = os.environ.get("APP_PHASE5_BEHAVIOR_MODEL", "qwen3:4b-instruct")
+ PATTERN = "amber*token"
+ PROMPTS = {
+     "commit-messages": (
+diff --git a/tests/prepare-public-session-preparation-fixture.py b/tests/prepare-public-session-preparation-fixture.py
+index d8e94f2..48c1615 100755
+--- a/tests/prepare-public-session-preparation-fixture.py
++++ b/tests/prepare-public-session-preparation-fixture.py
+@@ -169,7 +169,7 @@ def prepare(base: Path, output: Path, *, include_refresh: bool) -> None:
+     commit = PROBE.create_public_snapshot(
+         git, repository, source_staging, mirror, public_marker, private_marker, include_skill=True
+     )
+-    if os.environ.get("SOT_PHASE5_ARCHIVE_STAGER") == "1":
++    if os.environ.get("APP_PHASE5_ARCHIVE_STAGER") == "1":
+         status, stdout, stderr = PROBE.run_bounded(
+             [str(Path(sys.executable).resolve(strict=True)), str(ROOT / "build/prepare-public-generation.py"),
+              "--repository", str(repository), "--commit", commit, "--vault", "library",
+diff --git a/tests/public-broker-cli-guarded-probe.py b/tests/public-broker-cli-guarded-probe.py
+index aa27f50..919e9ea 100644
+--- a/tests/public-broker-cli-guarded-probe.py
++++ b/tests/public-broker-cli-guarded-probe.py
+@@ -26,8 +26,8 @@ def main() -> int:
+     fixture_dir.mkdir()
+     fixture_path = root / "fixture.json"
+     env = {"HOME": str(root), "PATH": os.environ["PATH"], "LANG": "C.UTF-8",
+-           "IN_NIX_SHELL": os.environ.get("IN_NIX_SHELL", "pure"), "SOT_PHASE5_ARCHIVE_STAGER": "1"}
+-    for name in ("SOT_PHASE5_PI_NATIVE_SKILL", "SOT_PHASE5_PI", "SOT_PHASE5_MODEL"):
++           "IN_NIX_SHELL": os.environ.get("IN_NIX_SHELL", "pure"), "APP_PHASE5_ARCHIVE_STAGER": "1"}
++    for name in ("APP_PHASE5_PI_NATIVE_SKILL", "APP_PHASE5_PI", "APP_PHASE5_MODEL"):
+         if name in os.environ:
+             env[name] = os.environ[name]
+     owned = None
+@@ -98,7 +98,7 @@ def main() -> int:
+                 raise RuntimeError(f"bundle materialization failed: {materialized.stderr[-1000:]}")
+             if "Synthetic sidecar content." not in (destination / "references/guide.md").read_text():
+                 raise RuntimeError("materialized sidecar content is missing")
+-            if os.environ.get("SOT_PHASE5_BUNDLE_AGENTS") == "1":
++            if os.environ.get("APP_PHASE5_BUNDLE_AGENTS") == "1":
+                 trials = subprocess.run([sys.executable, "-B", str(ROOT / "tests/phase5-bundle-agent-trials.py"), str(destination)],
+                                         capture_output=True, text=True, timeout=540, env=env)
+                 print(trials.stdout, end="", flush=True)
+diff --git a/tests/serve.sh b/tests/serve.sh
+index f5e0ead..de2dfa0 100755
+--- a/tests/serve.sh
++++ b/tests/serve.sh
+@@ -9,10 +9,10 @@ mkdir -p "${test_root}/library/public" "${test_root}/custom-vault/public" "${tes
+ cp "${source_root}/build/serve.sh" "${source_root}/build/notediscovery.sh" "${test_root}/build/"
+ cat >"${test_root}/build/toolchain.sh" <<'SH'
+ #!/bin/sh
+-PRJ_ROOT="${SOT_TEST_SOURCE_ROOT}" exec "${SOT_TEST_SOURCE_ROOT}/build/toolchain.sh" "$@"
++PRJ_ROOT="${APP_TEST_SOURCE_ROOT}" exec "${APP_TEST_SOURCE_ROOT}/build/toolchain.sh" "$@"
+ SH
+ chmod +x "${test_root}/build/toolchain.sh"
+-export SOT_TEST_SOURCE_ROOT="${source_root}"
++export APP_TEST_SOURCE_ROOT="${source_root}"
+ git -C "${test_root}" init -q
+ git -C "${test_root}" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+ mkdir -p "${test_base}/runtime"
+@@ -20,17 +20,17 @@ cargo build --locked -p cli >/dev/null
+ app="${CARGO_TARGET_DIR:-${source_root}/target}/debug/cli"
+ cat >"${test_base}/bin/notes-python" <<'SH'
+ #!/bin/sh
+-printf '%s\n' "${NOTES_DIR}" >>"${SOT_TEST_NOTES_MARKER}"
+-if [ -n "${SOT_TEST_FAIL_NOTES:-}" ]; then
+-  printf '%s\n' attempt >>"${SOT_TEST_FAIL_NOTES}"
+-  attempts=$(wc -l <"${SOT_TEST_FAIL_NOTES}")
++printf '%s\n' "${NOTES_DIR}" >>"${APP_TEST_NOTES_MARKER}"
++if [ -n "${APP_TEST_FAIL_NOTES:-}" ]; then
++  printf '%s\n' attempt >>"${APP_TEST_FAIL_NOTES}"
++  attempts=$(wc -l <"${APP_TEST_FAIL_NOTES}")
+   [ "${attempts}" -ge 3 ] || exit 1
+ fi
+ while [ "$#" -gt 0 ]; do
+   if [ "$1" = --port ]; then shift; port=$1; break; fi
+   shift
+ done
+-if [ "${SOT_TEST_DELAY:-}" = 1 ]; then
++if [ "${APP_TEST_DELAY:-}" = 1 ]; then
+   exec python3 -c 'import http.server,sys,time; time.sleep(30); http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), http.server.SimpleHTTPRequestHandler).serve_forever()' "$port"
+ fi
+ exec python3 -m http.server "$port" --bind 127.0.0.1
+@@ -54,39 +54,39 @@ PY
+ else
+   launch_url=${target}
+ fi
+-printf '%s\n' "${launch_url}" >>"${SOT_TEST_BROWSER_LOG}"
+-curl -fsS -c "${SOT_TEST_COOKIE_JAR}" "${launch_url}" >/dev/null
++printf '%s\n' "${launch_url}" >>"${APP_TEST_BROWSER_LOG}"
++curl -fsS -c "${APP_TEST_COOKIE_JAR}" "${launch_url}" >/dev/null
+ base_url=${launch_url%%/_open/*}
+-curl -fsS -b "${SOT_TEST_COOKIE_JAR}" "${base_url}/" >/dev/null
++curl -fsS -b "${APP_TEST_COOKIE_JAR}" "${base_url}/" >/dev/null
+ SH
+ chmod +x "${test_base}/bin/xdg-open"
+ cat >"${test_base}/mirror-helper.sh" <<'SH'
+ #!/bin/sh
+-if [ "${1-}" != '--vault-root' ] || [ "${2-}" != "${SOT_VAULT_ROOT}" ]; then
++if [ "${1-}" != '--vault-root' ] || [ "${2-}" != "${APP_VAULT_ROOT}" ]; then
+   printf '%s\n' 'app did not pass the resolved vault root explicitly to the mirror helper' >&2
+   exit 2
+ fi
+-if [ "${SOT_TEST_EXPECT_EXPLICIT_ROOT:-0}" = 1 ]; then
+-  if [ -z "${SOT_CONFIG:-}" ] || [ -f "${SOT_CONFIG}" ]; then
++if [ "${APP_TEST_EXPECT_EXPLICIT_ROOT:-0}" = 1 ]; then
++  if [ -z "${APP_CONFIG:-}" ] || [ -f "${APP_CONFIG}" ]; then
+     printf '%s\n' 'test did not pass an unrelated missing config to the mirror helper' >&2
+     exit 2
+   fi
+ fi
+-printf '%s\n' "${SOT_VAULT_ROOT}" >>"${SOT_TEST_MIRROR_MARKER}"
++printf '%s\n' "${APP_VAULT_ROOT}" >>"${APP_TEST_MIRROR_MARKER}"
+ exit 1
+ SH
+ chmod +x "${test_base}/mirror-helper.sh"
+ web_port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
+-export PRJ_ROOT="${test_root}" PRJ_CACHE="${test_base}/cache" SOT_STATE_DIR="${test_base}/state" NOTEDISCOVERY_SRC="${test_base}/source" NOTEDISCOVERY_PYTHON="${test_base}/bin/notes-python" PORT="${web_port}"
+-unset SOT_VAULT_ROOT
++export PRJ_ROOT="${test_root}" PRJ_CACHE="${test_base}/cache" APP_STATE_DIR="${test_base}/state" NOTEDISCOVERY_SRC="${test_base}/source" NOTEDISCOVERY_PYTHON="${test_base}/bin/notes-python" PORT="${web_port}"
++unset APP_VAULT_ROOT
+ config_file="${test_base}/vault.toml"
+ printf "default = 'test'\n[vaults.test]\npath = '%s'\n" "${test_root}/custom-vault" >"${config_file}"
+-export XDG_RUNTIME_DIR="${test_base}/runtime" SOT_VAULT_STATE_DIR="${test_base}/vault-state"
+-export SOT_AGENT_MIRROR_SCRIPT="${test_base}/mirror-helper.sh" SOT_TEST_MIRROR_MARKER="${test_base}/mirror-started"
+-export SOT_TEST_BROWSER_LOG="${test_base}/browser.log" SOT_TEST_COOKIE_JAR="${test_base}/browser-cookies"
+-export SOT_TEST_NOTES_MARKER="${test_base}/notes-paths"
++export XDG_RUNTIME_DIR="${test_base}/runtime" APP_VAULT_STATE_DIR="${test_base}/vault-state"
++export APP_AGENT_MIRROR_SCRIPT="${test_base}/mirror-helper.sh" APP_TEST_MIRROR_MARKER="${test_base}/mirror-started"
++export APP_TEST_BROWSER_LOG="${test_base}/browser.log" APP_TEST_COOKIE_JAR="${test_base}/browser-cookies"
++export APP_TEST_NOTES_MARKER="${test_base}/notes-paths"
+ export PATH="${test_base}/bin:${PATH}"
+-unset SOT_NOTES_URL
++unset APP_NOTES_URL
+ cleanup() {
+   "${app}" --stop >/dev/null 2>&1 || :
+   if [ -f "${PRJ_CACHE}/run/notediscovery.env" ]; then
+@@ -111,13 +111,13 @@ wait_url() {
+ 
+ # A desktop-login launch starts VaultService, its MCP broker, and index
+ # preparation without launching a browser or creating an opened marker.
+-SOT_TEST_EXPECT_EXPLICIT_ROOT=1 SOT_CONFIG="${test_base}/missing-inherited.toml" \
++APP_TEST_EXPECT_EXPLICIT_ROOT=1 APP_CONFIG="${test_base}/missing-inherited.toml" \
+   "${app}" --config "${config_file}" --open --headless >"${test_base}/headless.log" 2>&1 &
+ headless=$!
+ count=0
+ until fd -t f '^session\.env$' "${XDG_RUNTIME_DIR}" >/dev/null 2>&1 &&
+-  [ -f "${SOT_TEST_MIRROR_MARKER}" ] &&
+-  [ -f "${SOT_VAULT_STATE_DIR}/mcp-client" ]; do
++  [ -f "${APP_TEST_MIRROR_MARKER}" ] &&
++  [ -f "${APP_VAULT_STATE_DIR}/mcp-client" ]; do
+   count=$((count + 1))
+   [ "${count}" -lt 150 ] || {
+     cat "${test_base}/headless.log" >&2
+@@ -125,9 +125,9 @@ until fd -t f '^session\.env$' "${XDG_RUNTIME_DIR}" >/dev/null 2>&1 &&
+   }
+   sleep 0.1
+ done
+-selected_vault=$(head -n 1 "${SOT_TEST_MIRROR_MARKER}")
++selected_vault=$(head -n 1 "${APP_TEST_MIRROR_MARKER}")
+ [ "${selected_vault}" = "${test_root}/custom-vault" ]
+-selected_notes=$(head -n 1 "${SOT_TEST_NOTES_MARKER}")
++selected_notes=$(head -n 1 "${APP_TEST_NOTES_MARKER}")
+ [ "${selected_notes}" = "${test_root}/custom-vault/public" ]
+ if "${app}" --open --config "${config_file}" >"${test_base}/existing-config.log" 2>&1; then
+   printf '%s\n' 'explicit config unexpectedly reused a running app' >&2
+@@ -146,7 +146,7 @@ private_url="http://${private_address}/"
+   printf '%s\n' 'headless launch incorrectly marked the browser as opened' >&2
+   exit 1
+ }
+-[ ! -e "${SOT_TEST_BROWSER_LOG}" ] || {
++[ ! -e "${APP_TEST_BROWSER_LOG}" ] || {
+   printf '%s\n' 'headless launch unexpectedly opened a browser' >&2
+   exit 1
+ }
+@@ -182,7 +182,7 @@ if ! "${app}" --open >"${test_base}/first-open.log" 2>&1; then
+   exit 1
+ fi
+ count=0
+-until [ -f "${SOT_TEST_COOKIE_JAR}" ] && [ -f "${session_file%/*}/browser-opened" ]; do
++until [ -f "${APP_TEST_COOKIE_JAR}" ] && [ -f "${session_file%/*}/browser-opened" ]; do
+   count=$((count + 1))
+   [ "${count}" -lt 150 ] || {
+     cat "${test_base}/first-open.log" >&2
+@@ -190,7 +190,7 @@ until [ -f "${SOT_TEST_COOKIE_JAR}" ] && [ -f "${session_file%/*}/browser-opened
+   }
+   sleep 0.1
+ done
+-first_open_url=$(head -n 1 "${SOT_TEST_BROWSER_LOG}")
++first_open_url=$(head -n 1 "${APP_TEST_BROWSER_LOG}")
+ case ${first_open_url} in
+ "${private_url}"_open/*) ;;
+ *)
+@@ -198,9 +198,9 @@ case ${first_open_url} in
+   exit 1
+   ;;
+ esac
+-private_home=$(curl -fsS -b "${SOT_TEST_COOKIE_JAR}" "${private_url}")
++private_home=$(curl -fsS -b "${APP_TEST_COOKIE_JAR}" "${private_url}")
+ printf '%s\n' "${private_home}" | rg -F 'Vault Search' >/dev/null
+-private_vault=$(curl -fsS -b "${SOT_TEST_COOKIE_JAR}" "${private_url}vault")
++private_vault=$(curl -fsS -b "${APP_TEST_COOKIE_JAR}" "${private_url}vault")
+ printf '%s\n' "${private_vault}" | rg -F 'Vault search needs attention' >/dev/null
+ printf '%s\n' 'headless app starts private services and bootstraps its first browser: passed'
+ 
+@@ -208,15 +208,15 @@ printf '%s\n' 'headless app starts private services and bootstraps its first bro
+ # after cookie loss by requesting a new one-use token without restarting.
+ "${app}" --open >"${test_base}/reuse-open.log" 2>&1
+ kill -0 "${headless}"
+-opener_count=$(wc -l <"${SOT_TEST_BROWSER_LOG}")
++opener_count=$(wc -l <"${APP_TEST_BROWSER_LOG}")
+ [ "${opener_count}" -eq 1 ] || {
+   printf '%s\n' 'repeated default open created another browser tab' >&2
+   exit 1
+ }
+-rm -f "${SOT_TEST_COOKIE_JAR}"
++rm -f "${APP_TEST_COOKIE_JAR}"
+ "${app}" --open --browser >"${test_base}/extra-browser.log" 2>&1
+ kill -0 "${headless}"
+-opened_url=$(tail -n 1 "${SOT_TEST_BROWSER_LOG}")
++opened_url=$(tail -n 1 "${APP_TEST_BROWSER_LOG}")
+ case ${opened_url} in
+ "${private_url}"_open/*) ;;
+ *)
+@@ -228,7 +228,7 @@ if [ "${opened_url}" = "${first_open_url}" ]; then
+   printf '%s\n' 'explicit browser open reused the consumed bootstrap token' >&2
+   exit 1
+ fi
+-curl -fsS -b "${SOT_TEST_COOKIE_JAR}" "${private_url}" | rg -F 'Vault Search' >/dev/null
++curl -fsS -b "${APP_TEST_COOKIE_JAR}" "${private_url}" | rg -F 'Vault Search' >/dev/null
+ session_address_after=$(awk -F= '$1 == "ADDRESS" {print $2; exit}' "${session_file}")
+ [ "${session_address_after}" = "${private_address}" ] || {
+   printf '%s\n' 'opening the browser changed the authenticated session address' >&2
+@@ -287,7 +287,7 @@ until [ -f "${PRJ_CACHE}/run/notediscovery.env" ]; do
+ done
+ notes_url=$(awk -F= '$1 == "URL" {print substr($0,5)}' "${PRJ_CACHE}/run/notediscovery.env")
+ wait_url "${notes_url}"
+-if SOT_CONFIG="${config_file}" PRJ_SCRIPTS="${test_root}/build" sh "${test_root}/build/notediscovery.sh" >"${test_base}/wrong-standalone.log" 2>&1; then
++if APP_CONFIG="${config_file}" PRJ_SCRIPTS="${test_root}/build" sh "${test_root}/build/notediscovery.sh" >"${test_base}/wrong-standalone.log" 2>&1; then
+   printf '%s\n' 'standalone notes unexpectedly reused a different vault' >&2
+   exit 1
+ fi
+@@ -309,7 +309,7 @@ curl -fsS "http://127.0.0.1:${web_port}/notes" | rg -F "src=\"${notes_url}\"" >/
+ wait "${first}" 2>/dev/null || :
+ wait_url "${notes_url}"
+ printf '%s\n' 'existing notes instance remains running: passed'
+-SOT_NOTES_URL='https://example.org/notes' "${app}" >"${test_base}/app.log" 2>&1 &
++APP_NOTES_URL='https://example.org/notes' "${app}" >"${test_base}/app.log" 2>&1 &
+ first=$!
+ wait_url "http://127.0.0.1:${web_port}/"
+ curl -fsS "http://127.0.0.1:${web_port}/notes" | rg -F 'src="https://example.org/notes"' >/dev/null
+@@ -320,19 +320,19 @@ printf '%s\n' 'explicit notes URL wins: passed'
+ wait_url "${notes_url}"
+ PRJ_SCRIPTS="${test_root}/build" sh "${test_root}/build/notediscovery.sh" --stop
+ wait "${notes}" 2>/dev/null || :
+-rm -f "${SOT_TEST_NOTES_MARKER}"
++rm -f "${APP_TEST_NOTES_MARKER}"
+ external_scripts="${test_base}/scripts with spaces"
+ mkdir "${external_scripts}"
+ cp "${source_root}/build/serve.sh" "${source_root}/build/toolchain.sh" "${external_scripts}/"
+ (
+   unset PORT
+   cd "${test_base}"
+-  SOT_CONFIG="${config_file}" PRJ_ROOT="${source_root}" PRJ_SCRIPTS='scripts with spaces' \
++  APP_CONFIG="${config_file}" PRJ_ROOT="${source_root}" PRJ_SCRIPTS='scripts with spaces' \
+     sh "${test_root}/build/notediscovery.sh"
+ ) >"${test_base}/notes-config.log" 2>&1 &
+ notes=$!
+ count=0
+-until [ -f "${SOT_TEST_NOTES_MARKER}" ]; do
++until [ -f "${APP_TEST_NOTES_MARKER}" ]; do
+   count=$((count + 1))
+   [ "${count}" -lt 150 ] || {
+     cat "${test_base}/notes-config.log" >&2
+@@ -340,12 +340,12 @@ until [ -f "${SOT_TEST_NOTES_MARKER}" ]; do
+   }
+   sleep 0.1
+ done
+-selected_notes=$(head -n 1 "${SOT_TEST_NOTES_MARKER}")
++selected_notes=$(head -n 1 "${APP_TEST_NOTES_MARKER}")
+ [ "${selected_notes}" = "${test_root}/custom-vault/public" ]
+ PRJ_ROOT="${source_root}" PRJ_SCRIPTS="${external_scripts}" sh "${test_root}/build/notediscovery.sh" --stop
+ wait "${notes}" 2>/dev/null || :
+ printf '%s\n' 'standalone notes selects the configured vault with external scripts: passed'
+-SOT_NOTES_URL='' "${app}" >"${test_base}/app.log" 2>&1 &
++APP_NOTES_URL='' "${app}" >"${test_base}/app.log" 2>&1 &
+ first=$!
+ wait_url "http://127.0.0.1:${web_port}/"
+ notes_status=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${web_port}/notes") || exit 1
+@@ -390,7 +390,7 @@ if AUTHENTICATION_ENABLED=true AUTHENTICATION_PASSWORD='' "${app}" >"${test_base
+ fi
+ rg -F 'set AUTHENTICATION_PASSWORD' "${test_base}/auth.log" >/dev/null
+ printf '%s\n' 'authentication requires a password: passed'
+-SOT_TEST_DELAY=1 "${app}" >"${test_base}/slow.log" 2>&1 &
++APP_TEST_DELAY=1 "${app}" >"${test_base}/slow.log" 2>&1 &
+ slow=$!
+ count=0
+ until [ -f "${PRJ_CACHE}/run/app.env" ] && rg -q '^NOTES_PID=' "${PRJ_CACHE}/run/app.env"; do
+@@ -414,10 +414,10 @@ printf '%s\n' 'stop during notes startup: passed'
+ setup_path="${test_base}/new-vault"
+ setup_config="${test_base}/setup.toml"
+ printf "default = 'new'\n[vaults.new]\npath = '%s'\n" "${setup_path}" >"${setup_config}"
+-rm -f "${SOT_TEST_MIRROR_MARKER}" "${SOT_TEST_COOKIE_JAR}" "${SOT_TEST_NOTES_MARKER}"
++rm -f "${APP_TEST_MIRROR_MARKER}" "${APP_TEST_COOKIE_JAR}" "${APP_TEST_NOTES_MARKER}"
+ rm -rf "${XDG_RUNTIME_DIR}"
+ mkdir -p "${XDG_RUNTIME_DIR}"
+-SOT_TEST_FAIL_NOTES="${test_base}/notes-attempts" "${app}" --config "${setup_config}" --open --headless >"${test_base}/setup.log" 2>&1 &
++APP_TEST_FAIL_NOTES="${test_base}/notes-attempts" "${app}" --config "${setup_config}" --open --headless >"${test_base}/setup.log" 2>&1 &
+ setup_app=$!
+ count=0
+ while :; do
+@@ -434,10 +434,10 @@ private_address=$(awk -F= '$1 == "ADDRESS" {print $2; exit}' "${session_file}")
+ private_token=$(awk -F= '$1 == "SESSION" {print $2; exit}' "${session_file}")
+ private_url="http://${private_address}"
+ bootstrap=$(curl -fsS -X POST -H "Authorization: Bearer ${private_token}" "${private_url}/_open/issue")
+-curl -fsS -c "${SOT_TEST_COOKIE_JAR}" "${bootstrap}" >/dev/null
+-curl -fsS -b "${SOT_TEST_COOKIE_JAR}" "${private_url}/vault" | rg -F 'Set up your vault' >/dev/null
+-[ ! -e "${SOT_TEST_NOTES_MARKER}" ]
+-setup_response=$(curl -s -o "${test_base}/setup-response" -w '%{http_code}' -b "${SOT_TEST_COOKIE_JAR}" \
++curl -fsS -c "${APP_TEST_COOKIE_JAR}" "${bootstrap}" >/dev/null
++curl -fsS -b "${APP_TEST_COOKIE_JAR}" "${private_url}/vault" | rg -F 'Set up your vault' >/dev/null
++[ ! -e "${APP_TEST_NOTES_MARKER}" ]
++setup_response=$(curl -s -o "${test_base}/setup-response" -w '%{http_code}' -b "${APP_TEST_COOKIE_JAR}" \
+   -H "Origin: ${private_url}" --data-urlencode 'name=new' --data-urlencode "path=${setup_path}" \
+   --data-urlencode 'source=local' "${private_url}/vault/setup")
+ if [ "${setup_response}" != 200 ] || ! rg -F 'Starter entries:' "${test_base}/setup-response" >/dev/null; then
+@@ -447,19 +447,19 @@ fi
+ git -C "${setup_path}" rev-parse --verify HEAD >/dev/null
+ [ -d "${setup_path}/public" ] && [ -d "${setup_path}/internal" ] && [ -d "${setup_path}/private" ]
+ count=0
+-until [ -f "${SOT_TEST_MIRROR_MARKER}" ]; do
++until [ -f "${APP_TEST_MIRROR_MARKER}" ]; do
+   count=$((count + 1))
+   [ "${count}" -lt 150 ] || {
+     cat "${test_base}/setup.log" >&2
+     exit 1
+   }
+-  curl -fsS -b "${SOT_TEST_COOKIE_JAR}" "${private_url}/vault" >/dev/null
++  curl -fsS -b "${APP_TEST_COOKIE_JAR}" "${private_url}/vault" >/dev/null
+   sleep 0.1
+ done
+-selected_vault=$(head -n 1 "${SOT_TEST_MIRROR_MARKER}")
++selected_vault=$(head -n 1 "${APP_TEST_MIRROR_MARKER}")
+ [ "${selected_vault}" = "${setup_path}" ]
+ count=0
+-until [ -f "${SOT_TEST_NOTES_MARKER}" ] && curl -fsS -b "${SOT_TEST_COOKIE_JAR}" "${private_url}/notes" >/dev/null; do
++until [ -f "${APP_TEST_NOTES_MARKER}" ] && curl -fsS -b "${APP_TEST_COOKIE_JAR}" "${private_url}/notes" >/dev/null; do
+   count=$((count + 1))
+   [ "${count}" -lt 150 ] || {
+     cat "${test_base}/setup.log" >&2
+@@ -467,7 +467,7 @@ until [ -f "${SOT_TEST_NOTES_MARKER}" ] && curl -fsS -b "${SOT_TEST_COOKIE_JAR}"
+   }
+   sleep 0.1
+ done
+-selected_notes=$(head -n 1 "${SOT_TEST_NOTES_MARKER}")
++selected_notes=$(head -n 1 "${APP_TEST_NOTES_MARKER}")
+ [ "${selected_notes}" = "${setup_path}/public" ]
+ attempts=$(wc -l <"${test_base}/notes-attempts")
+ [ "${attempts}" -eq 3 ]
+diff --git a/tests/serving-runtime-probe.py b/tests/serving-runtime-probe.py
+index 17e7414..c197967 100644
+--- a/tests/serving-runtime-probe.py
++++ b/tests/serving-runtime-probe.py
+@@ -50,7 +50,7 @@ def runtime_closure(executable: Path) -> list[Path]:
+ 
+ def sandbox_args(bwrap: str, closure: list[Path], state: Path, public_fd: int) -> list[str]:
+     args = [bwrap, "--unshare-all", "--die-with-parent", "--new-session", "--clearenv"]
+-    args.extend(("--setenv", "SOT_SYNTHETIC_EXPECTED", "visible"))
++    args.extend(("--setenv", "APP_SYNTHETIC_EXPECTED", "visible"))
+     args.extend(("--dir", "/nix", "--dir", "/nix/store"))
+     for path in closure:
+         args.extend(("--ro-bind", str(path), str(path)))
+@@ -119,11 +119,11 @@ def check_runtime(bwrap: str, closure: list[Path], root: Path) -> int:
+         script = "\n".join(
+             (
+                 "import errno, os, pathlib, socket, sys",
+-                "allowed = {'SOT_SYNTHETIC_EXPECTED', 'PWD', 'PYTHONNOUSERSITE', 'LC_CTYPE'}",
++                "allowed = {'APP_SYNTHETIC_EXPECTED', 'PWD', 'PYTHONNOUSERSITE', 'LC_CTYPE'}",
+                 "assert set(os.environ) <= allowed, list(os.environ)",
+-                "assert 'SOT_HOST_ENV_CANARY' not in os.environ",
++                "assert 'APP_HOST_ENV_CANARY' not in os.environ",
+                 "assert os.environ['PWD'] == '/state'",
+-                "assert os.environ['SOT_SYNTHETIC_EXPECTED'] == 'visible'",
++                "assert os.environ['APP_SYNTHETIC_EXPECTED'] == 'visible'",
+                 "assert pathlib.Path('/public/public-canary.txt').read_text() == 'synthetic-public-canary\\n'",
+                 "try:",
+                 "    pathlib.Path('/public/write-check').write_text('must fail')",
+@@ -165,7 +165,7 @@ def check_runtime(bwrap: str, closure: list[Path], root: Path) -> int:
+             str(port),
+         ]
+         child_env = dict(os.environ)
+-        child_env["SOT_HOST_ENV_CANARY"] = "must-not-pass"
++        child_env["APP_HOST_ENV_CANARY"] = "must-not-pass"
+         result = run(argv, pass_fds=(public_fd,), env=child_env)
+         if result.returncode:
+             raise RuntimeError(f"synthetic serving runtime failed ({result.returncode}): {result.stderr.strip()}")
+diff --git a/tests/validate-vault.sh b/tests/validate-vault.sh
+index 9356d22..51891d0 100755
+--- a/tests/validate-vault.sh
++++ b/tests/validate-vault.sh
+@@ -1,12 +1,12 @@
+ #!/bin/sh
+ #DOC Verify template directories are skipped only inside the public vault and placement rule.
+ set -eu
+-unset SOT_VAULT_ROOT SOT_CONFIG
++unset APP_VAULT_ROOT APP_CONFIG
+ 
+ root=$(mktemp -d)
+ trap 'rm -rf "$root"' EXIT HUP INT TERM
+-SOT_CONFIG_HOME="${root}/config"
+-export SOT_CONFIG_HOME
++APP_CONFIG_HOME="${root}/config"
++export APP_CONFIG_HOME
+ 
+ # Helper to create a valid entry
+ write_entry() {
+@@ -323,18 +323,18 @@ rg -F 'placement: entry must be under internal/memory/' "${case7}/result"
+ case8="${root}/case8"
+ mkdir -p "${case8}/notes/public" "${case8}/external.vault/public/memory"
+ printf 'invalid external entry\n' >"${case8}/external.vault/public/memory/invalid.md"
+-if PRJ_ROOT="${case8}" SOT_VAULT_ROOT="${case8}/external.vault" "$(dirname "$0")/../build/validate-vault.sh" >"${case8}/result"; then
++if PRJ_ROOT="${case8}" APP_VAULT_ROOT="${case8}/external.vault" "$(dirname "$0")/../build/validate-vault.sh" >"${case8}/result"; then
+   printf '%s\n' 'Expected a violation in the selected external vault' >&2
+   exit 1
+ fi
+ rg -F 'external.vault/public/memory/invalid.md' "${case8}/result"
+ write_entry "${case8}/external.vault/public/memory/invalid.md" "public" "fact"
+-PRJ_ROOT="${case8}" SOT_VAULT_ROOT="${case8}/external.vault" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
++PRJ_ROOT="${case8}" APP_VAULT_ROOT="${case8}/external.vault" "$(dirname "$0")/../build/validate-vault.sh" >/dev/null
+ printf '%s\n' 'selected external vault: passed'
+ 
+ printf "default = 'external'\n[vaults.external]\npath = '%s'\n" "${case8}/external.vault" >"${root}/config.toml"
+ printf 'invalid external entry\n' >"${case8}/external.vault/public/memory/invalid.md"
+-if PRJ_ROOT="${case8}" SOT_CONFIG="${root}/config.toml" "$(dirname "$0")/../build/validate-vault.sh" >"${case8}/config-result"; then
++if PRJ_ROOT="${case8}" APP_CONFIG="${root}/config.toml" "$(dirname "$0")/../build/validate-vault.sh" >"${case8}/config-result"; then
+   printf '%s\n' 'Expected a violation in the configured external vault' >&2
+   exit 1
+ fi
+@@ -349,8 +349,8 @@ if PRJ_ROOT="${case8}" "$(dirname "$0")/../build/validate-vault.sh" --config "${
+   exit 1
+ fi
+ rg -F 'could not read the vault config' "${case8}/missing-result"
+-if PRJ_ROOT="${case8}" SOT_VAULT_ROOT="${case8}/external.vault" SOT_CONFIG="${root}/missing.toml" "$(dirname "$0")/../build/validate-vault.sh" >"${case8}/env-missing-result" 2>&1; then
+-  printf '%s\n' 'Expected a missing config to fail even with SOT_VAULT_ROOT' >&2
++if PRJ_ROOT="${case8}" APP_VAULT_ROOT="${case8}/external.vault" APP_CONFIG="${root}/missing.toml" "$(dirname "$0")/../build/validate-vault.sh" >"${case8}/env-missing-result" 2>&1; then
++  printf '%s\n' 'Expected a missing config to fail even with APP_VAULT_ROOT' >&2
+   exit 1
+ fi
+ rg -F 'could not read the vault config' "${case8}/env-missing-result"
+diff --git a/tests/vault-commit.sh b/tests/vault-commit.sh
+index a388884..eda1bec 100755
+--- a/tests/vault-commit.sh
++++ b/tests/vault-commit.sh
+@@ -206,14 +206,14 @@ git reset --hard -q HEAD
+ printf 'invalid\n' >notes/public/memory/invalid.md
+ mkdir -p "${repo}/external/public"
+ before=$(git rev-parse HEAD)
+-# SOT_VAULT_ROOT selects the external vault nested in this Git repository;
++# APP_VAULT_ROOT selects the external vault nested in this Git repository;
+ # the invalid note in the default notes/ is outside the selected vault.
+-PRJ_ROOT="${repo}" SOT_VAULT_ROOT="${repo}/external" build/vault-commit.sh >"${repo}/external-output"
++PRJ_ROOT="${repo}" APP_VAULT_ROOT="${repo}/external" build/vault-commit.sh >"${repo}/external-output"
+ rg -F 'vault-commit: no changed public Markdown notes' "${repo}/external-output"
+ assert_head_is "${before}"
+ mkdir -p "${repo}/external/public/memory"
+ printf 'invalid\n' >"${repo}/external/public/memory/invalid.md"
+-if PRJ_ROOT="${repo}" SOT_VAULT_ROOT="${repo}/external" build/vault-commit.sh >"${repo}/invalid-output"; then
++if PRJ_ROOT="${repo}" APP_VAULT_ROOT="${repo}/external" build/vault-commit.sh >"${repo}/invalid-output"; then
+   printf '%s\n' 'Expected invalid note in selected vault to block commit' >&2
+   exit 1
+ fi
+@@ -234,19 +234,19 @@ rm notes/public/memory/invalid.md
+ config_file="${repo}/selected-vault.toml"
+ printf "default = 'external'\n[vaults.external]\npath = '%s'\n" "${repo}/external" >"${config_file}"
+ printf 'invalid\n' >"${repo}/external/public/memory/config-selected-invalid.md"
+-if env -u SOT_VAULT_ROOT PRJ_ROOT="${repo}" SOT_CONFIG="${config_file}" \
++if env -u APP_VAULT_ROOT PRJ_ROOT="${repo}" APP_CONFIG="${config_file}" \
+   "${source_dir}/build/vault-commit.sh" --dry-run >"${repo}/config-output" 2>&1; then
+   printf '%s\n' 'Expected config-selected invalid note to block commit' >&2
+   exit 1
+ fi
+ rg -F 'external/public/memory/config-selected-invalid.md: frontmatter:' "${repo}/config-output"
+-if env -u SOT_VAULT_ROOT -u SOT_CONFIG PRJ_ROOT="${repo}" \
++if env -u APP_VAULT_ROOT -u APP_CONFIG PRJ_ROOT="${repo}" \
+   "${source_dir}/build/vault-commit.sh" --dry-run --config "${config_file}" >"${repo}/explicit-config-output" 2>&1; then
+   printf '%s\n' 'Expected explicit-config invalid note to block commit' >&2
+   exit 1
+ fi
+ rg -F 'external/public/memory/config-selected-invalid.md: frontmatter:' "${repo}/explicit-config-output"
+-if env -u SOT_VAULT_ROOT -u SOT_CONFIG PRJ_ROOT="${repo}" \
++if env -u APP_VAULT_ROOT -u APP_CONFIG PRJ_ROOT="${repo}" \
+   "${source_dir}/build/vault-commit.sh" --config "${repo}/missing.toml" >"${repo}/missing-config-output" 2>&1; then
+   printf '%s\n' 'Expected missing explicit config to fail' >&2
+   exit 1
+@@ -257,7 +257,7 @@ printf '\nConfig selected change.\n' >>"${repo}/external/public/memory/external.
+ printf 'still staged\n' >>unrelated.txt
+ git add unrelated.txt
+ before=$(git rev-parse HEAD)
+-env -u SOT_VAULT_ROOT PRJ_ROOT="${repo}" SOT_CONFIG="${config_file}" \
++env -u APP_VAULT_ROOT PRJ_ROOT="${repo}" APP_CONFIG="${config_file}" \
+   "${source_dir}/build/vault-commit.sh" >"${repo}/config-commit-output"
+ git cat-file -e 'HEAD:external/public/memory/external.md'
+ git show 'HEAD:external/public/memory/external.md' | rg -F 'Config selected change.'
+@@ -295,7 +295,7 @@ NOTE
+ git add .
+ git commit -qm 'Initial root vault'
+ printf '\nRoot change.\n' >>public/memory/root.md
+-PRJ_ROOT="${repo2}" SOT_VAULT_ROOT="${repo2}" build/vault-commit.sh >"${repo2}/output"
++PRJ_ROOT="${repo2}" APP_VAULT_ROOT="${repo2}" build/vault-commit.sh >"${repo2}/output"
+ git show 'HEAD:public/memory/root.md' | rg -F "modified: ${today}"
+ git show 'HEAD:public/memory/root.md' | rg -F 'Root change.'
+ printf '%s\n' 'vault commit helper: passed'
+diff --git a/tests/vault-migration.sh b/tests/vault-migration.sh
+index 0e32c24..e74ad75 100644
+--- a/tests/vault-migration.sh
++++ b/tests/vault-migration.sh
+@@ -1,7 +1,7 @@
+ #!/bin/sh
+ #DOC Verify the documented external-vault migration contract
+ set -eu
+-unset SOT_VAULT_ROOT SOT_CONFIG
++unset APP_VAULT_ROOT APP_CONFIG
+ 
+ root=$(mktemp -d)
+ trap 'rm -rf "${root}"' EXIT HUP INT TERM
+diff --git a/tests/watch.sh b/tests/watch.sh
+index 8f60101..aaedb63 100644
+--- a/tests/watch.sh
++++ b/tests/watch.sh
+@@ -68,9 +68,9 @@ PRJ_ROOT="${test_root}"
+ PRJ_SCRIPTS="${test_root}/build scripts"
+ PRJ_CACHE="${test_base}/cache"
+ PORT=42471
+-SOT_NOTES_URL=''
++APP_NOTES_URL=''
+ PATH="${test_base}/bin:${PATH}"
+-export PATH PRJ_ROOT PRJ_SCRIPTS PRJ_CACHE PORT SOT_NOTES_URL
++export PATH PRJ_ROOT PRJ_SCRIPTS PRJ_CACHE PORT APP_NOTES_URL
+ 
+ cleanup() {
+ 	[ -z "${watcher:-}" ] || kill "${watcher}" 2>/dev/null || :
+-- 
+2.47.3
+

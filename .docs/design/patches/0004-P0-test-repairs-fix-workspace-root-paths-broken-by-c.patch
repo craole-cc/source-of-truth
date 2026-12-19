@@ -1,0 +1,163 @@
+From c135811c59c32b02f09a44b3da9905ec1539406c Mon Sep 17 00:00:00 2001
+From: craole-cc <craole-cc@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 16:07:35 +0000
+Subject: [PATCH 4/8] P0 test repairs: fix workspace-root paths broken by
+ controller/ restructure
+
+- repository_root() test helper: .. -> ../.. (was resolving to controller/)
+- supervisor fixture paths: ../build -> ../../build (5 sites)
+- connect/client_e2e/prepare_e2e roots: .. -> ../..
+- validation test: chain parent() to workspace root; brand-free temp name
+
+Pre-existing at af565c5 (all failures had explicit path mechanisms).
+Suite: 265 passed / 1 failed (bwrap host dependency, uninstallable) / 3 ignored
+with SOT_CONFIG_HOME=/home/user/.config-fresh TMPDIR=/var/tmp (sandbox FS limits:
+user xattrs and mount-identity checks need the root mount).
+---
+ controller/engine/src/vault/broker.rs                     | 2 +-
+ controller/engine/src/vault/connect.rs                    | 2 +-
+ controller/engine/src/vault/mcp.rs                        | 2 +-
+ controller/engine/src/vault/public_session_client.rs      | 2 +-
+ controller/engine/src/vault/public_session_client_e2e.rs  | 4 ++--
+ controller/engine/src/vault/public_session_owner.rs       | 2 +-
+ controller/engine/src/vault/public_session_prepare_e2e.rs | 2 +-
+ controller/engine/src/vault/public_session_transport.rs   | 2 +-
+ controller/engine/src/vault/validation.rs                 | 8 ++++++--
+ 9 files changed, 15 insertions(+), 11 deletions(-)
+
+diff --git a/controller/engine/src/vault/broker.rs b/controller/engine/src/vault/broker.rs
+index 1266929..34a3afb 100644
+--- a/controller/engine/src/vault/broker.rs
++++ b/controller/engine/src/vault/broker.rs
+@@ -9585,7 +9585,7 @@ for line in sys.stdin:
+ 
+   fn repository_root() -> PathBuf {
+     Path::new(env!("CARGO_MANIFEST_DIR"))
+-      .join("..")
++      .join("../..")
+       .canonicalize()
+       .expect("resolve repository root")
+   }
+diff --git a/controller/engine/src/vault/connect.rs b/controller/engine/src/vault/connect.rs
+index 5624ade..1c5f459 100644
+--- a/controller/engine/src/vault/connect.rs
++++ b/controller/engine/src/vault/connect.rs
+@@ -1163,7 +1163,7 @@ for line in sys.stdin:
+       upstream.as_os_str().as_encoded_bytes(),
+     )
+     .expect("point the broker at the Basic Memory fixture");
+-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
++    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+     let session = Arc::new(Mutex::new(super::super::mcp::SessionSlot::empty()));
+     let (broker, client) = super::super::broker::Broker::start(&state_dir, &root, session).expect("start app broker");
+ 
+diff --git a/controller/engine/src/vault/mcp.rs b/controller/engine/src/vault/mcp.rs
+index f908d7c..d802866 100644
+--- a/controller/engine/src/vault/mcp.rs
++++ b/controller/engine/src/vault/mcp.rs
+@@ -605,7 +605,7 @@ mod tests {
+     for executable in [&unshare, &helper] {
+       set_permissions(executable, Permissions::from_mode(0o700)).expect("make fixture executable");
+     }
+-    let supervisor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../build/public-session-supervisor.py");
++    let supervisor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/public-session-supervisor.py");
+     let (child_sender, child_receiver) = sync_channel(1);
+     let (release_sender, release_receiver) = sync_channel::<()>(1);
+     let spawning_thread = thread::spawn(move || {
+diff --git a/controller/engine/src/vault/public_session_client.rs b/controller/engine/src/vault/public_session_client.rs
+index c1c6929..c10ea95 100644
+--- a/controller/engine/src/vault/public_session_client.rs
++++ b/controller/engine/src/vault/public_session_client.rs
+@@ -229,7 +229,7 @@ mod tests {
+       .find_map(|path| path.canonicalize().ok().filter(|path| path.is_file()))
+       .expect("find Python");
+     let helper = base.join("helper.py");
+-    let supervisor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../build/public-session-supervisor.py");
++    let supervisor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/public-session-supervisor.py");
+     let unshare = base.join("unshare.py");
+     let config = base.join("config.json");
+     write(&helper, helper_body).expect("write helper");
+diff --git a/controller/engine/src/vault/public_session_client_e2e.rs b/controller/engine/src/vault/public_session_client_e2e.rs
+index 744edbf..0557c28 100644
+--- a/controller/engine/src/vault/public_session_client_e2e.rs
++++ b/controller/engine/src/vault/public_session_client_e2e.rs
+@@ -107,7 +107,7 @@ for line in sys.stdin:
+   }
+ 
+   let inputs = SupervisorInputs {
+-    supervisor: Path::new(env!("CARGO_MANIFEST_DIR")).join("../build/public-session-supervisor.py"),
++    supervisor: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/public-session-supervisor.py"),
+     unshare,
+     runtime_python: python,
+     helper,
+@@ -201,7 +201,7 @@ fn public_mcp_session_uses_pinned_basic_memory_fixture() {
+     SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos()
+   ));
+   create_dir_all(&base).expect("create fixture root");
+-  let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
++  let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+   let builder = root.join("tests/prepare-public-session-client-fixture.py");
+   let python = split_paths(&configuration::external_os("PATH").expect("PATH"))
+     .map(|directory| directory.join("python3"))
+diff --git a/controller/engine/src/vault/public_session_owner.rs b/controller/engine/src/vault/public_session_owner.rs
+index 50afe8b..98e77a2 100644
+--- a/controller/engine/src/vault/public_session_owner.rs
++++ b/controller/engine/src/vault/public_session_owner.rs
+@@ -782,7 +782,7 @@ mod tests {
+     ));
+     create_dir(&base).expect("exclusively create fixture directory");
+     let python = find_python();
+-    let supervisor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../build/public-session-supervisor.py");
++    let supervisor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/public-session-supervisor.py");
+     let helper = base.join("helper.py");
+     let unshare = base.join("unshare.py");
+     let config = base.join("config.json");
+diff --git a/controller/engine/src/vault/public_session_prepare_e2e.rs b/controller/engine/src/vault/public_session_prepare_e2e.rs
+index cb3b583..e7f4ba5 100644
+--- a/controller/engine/src/vault/public_session_prepare_e2e.rs
++++ b/controller/engine/src/vault/public_session_prepare_e2e.rs
+@@ -31,7 +31,7 @@ use {
+ #[ignore = "host integration: pinned Basic Memory/model and unprivileged user namespaces required"]
+ #[allow(clippy::too_many_lines)]
+ async fn fresh_public_preparation_binds_verified_archive_and_serves_only_public_fixture() {
+-  let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
++  let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+   let base = fixture_base("preparation");
+   let Some(fixture) = build_fixture(&base, &root, false).await else {
+     return;
+diff --git a/controller/engine/src/vault/public_session_transport.rs b/controller/engine/src/vault/public_session_transport.rs
+index 612c96c..83a121f 100644
+--- a/controller/engine/src/vault/public_session_transport.rs
++++ b/controller/engine/src/vault/public_session_transport.rs
+@@ -326,7 +326,7 @@ mod tests {
+     }
+     let transport = PublicTransport::start(
+       SupervisorInputs {
+-        supervisor: Path::new(env!("CARGO_MANIFEST_DIR")).join("../build/public-session-supervisor.py"),
++        supervisor: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/public-session-supervisor.py"),
+         unshare,
+         runtime_python: python,
+         helper,
+diff --git a/controller/engine/src/vault/validation.rs b/controller/engine/src/vault/validation.rs
+index d6dc0dd..e930bd7 100644
+--- a/controller/engine/src/vault/validation.rs
++++ b/controller/engine/src/vault/validation.rs
+@@ -34,9 +34,13 @@ mod tests {
+ 
+   #[tokio::test]
+   async fn validates_an_isolated_vault_and_reports_invalid_entries() {
+-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("workspace root");
++    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
++      .parent()
++      .expect("controller directory")
++      .parent()
++      .expect("workspace root");
+     let vault = temp_dir().join(format!(
+-      "sot-validation-{}-{}",
++      "validation-{}-{}",
+       id(),
+       SystemTime::now()
+         .duration_since(UNIX_EPOCH)
+-- 
+2.47.3
+

@@ -1,0 +1,1167 @@
+From 0f9e02c7a22668101a6d6c4b7d56719662248cbe Mon Sep 17 00:00:00 2001
+From: craole-cc <craole-cc@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 17:27:16 +0000
+Subject: [PATCH 5/8] =?UTF-8?q?P0=20R3/R4:=20derive=20brand=20values=20fro?=
+ =?UTF-8?q?m=20workspace=20metadata=20(=C2=A71.4)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+configuration/build.rs gains {slug}/{name} placeholder expansion and derived
+constants: APP_SLUG, SESSION_COOKIE, MCP_SERVER_{JSON,TOML}_ID, MEMORY_PREFIX,
+REPOSITORY_URL/LICENSE/FOOTER URLs, CLONE_COMMAND/CLONE_DIR, MCP_CLIENT_ID.
+Metadata adds application.repository; notes.state_dir uses {slug}.
+
+Consumers now derive instead of hardcode:
+- session cookie (topcoat local.rs, desktop.rs) incl. test headers
+- MCP server ids (connect.rs server_name + configs, topcoat install snippets)
+- generation marker prefix (service/snapshot/broker/skills_api)
+- broker socket dir + identity salt, all test temp names
+- GitHub URLs + clone commands (web home + server_exports tests)
+- presentation PDF renamed source-of-truth.pdf -> presentation.pdf
+- rules/skill project values, synthetic git identity, User-Agent, client names
+- skill registration file sot-skill-registration.json -> skill-registration.json
+
+source-of-truth/source_of_truth in non-content Rust: 0 remaining.
+Tests: 265/266 engine (bwrap host dep), all other crates green; xtask
+tokenizer test needs the pinned nix env (TIKTOKEN_CACHE_DIR) — both
+pre-existing host dependencies, unaffected by this change.
+---
+ Cargo.toml                                    |   3 +-
+ ROADMAP.md                                    |   2 +-
+ configuration/build.rs                        |  22 +++++-
+ configuration/src/vault.rs                    |   2 +-
+ controller/engine/src/desktop.rs              |  10 +--
+ controller/engine/src/vault/broker.rs         |  69 +++++++++---------
+ controller/engine/src/vault/connect.rs        |  38 +++++-----
+ controller/engine/src/vault/mcp.rs            |   4 +-
+ .../engine/src/vault/public_session_client.rs |   2 +-
+ .../src/vault/public_session_prepare_e2e.rs   |   2 +-
+ .../src/vault/public_session_transport.rs     |   4 +-
+ controller/engine/src/vault/rules.rs          |  16 ++--
+ controller/engine/src/vault/service.rs        |  10 +--
+ controller/engine/src/vault/setup/config.rs   |   2 +-
+ controller/engine/src/vault/setup/git.rs      |   8 +-
+ controller/engine/src/vault/setup/provider.rs |   6 +-
+ controller/engine/src/vault/skills.rs         |   4 +-
+ controller/engine/src/vault/skills_api.rs     |  10 +--
+ controller/engine/src/vault/snapshot.rs       |   2 +-
+ controller/engine/src/vault/working.rs        |   2 +-
+ .../{source-of-truth.pdf => presentation.pdf} | Bin
+ interfaces/web/shared/Cargo.toml              |   1 +
+ interfaces/web/shared/src/content/home.rs     |  14 ++--
+ interfaces/web/topcoat/src/local.rs           |  12 ++-
+ interfaces/web/topcoat/src/pages/home.rs      |   2 +-
+ interfaces/web/topcoat/src/pages/vault.rs     |  14 ++--
+ .../web/topcoat/tests/server_exports.rs       |   6 +-
+ 27 files changed, 149 insertions(+), 118 deletions(-)
+ rename documentation/presentation/{source-of-truth.pdf => presentation.pdf} (100%)
+
+diff --git a/Cargo.toml b/Cargo.toml
+index 5891560..a76b57c 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -126,6 +126,7 @@
+     name = "Source of Truth"
+     slug = "source-of-truth"
+     env_prefix = "SOT"
++    repository = "https://github.com/craole-cc/source-of-truth"
+ 
+   [workspace.metadata.toolchain]
+     channel = "nightly-2026-11-25"
+@@ -150,7 +151,7 @@
+     port_span = 20
+     startup_timeout_ms = 30000
+     poll_interval_ms = 100
+-    state_dir = ".local/state/sot/notediscovery"
++    state_dir = ".local/state/{slug}/notediscovery"
+ 
+   [workspace.metadata.runtime]
+     cache_dir = ".cache"
+diff --git a/ROADMAP.md b/ROADMAP.md
+index 55610fa..c05aa08 100644
+--- a/ROADMAP.md
++++ b/ROADMAP.md
+@@ -299,7 +299,7 @@ The latest continuation point is in the [2026-12-10 Phase 5 handoff](documentati
+ - [x] **Skill bundles:** the proposed layout, snapshot-pinned broker API, and local one-bundle CLI materializer are in
+       [Skill Bundle Delivery Proposal](documentation/skill-bundles.md). Synthetic validator, broker, and filesystem
+       tests exist. Pi and Claude read a broker-materialized synthetic sidecar through correlated read-tool calls in
+-      isolated client fixtures. Native activation writes a `sot-skill-registration.json` alongside materialized bundles
++      isolated client fixtures. Native activation writes a `skill-registration.json` alongside materialized bundles
+       for client runtime discovery; `--refresh` detects snapshot commit changes and re-materializes automatically.
+       Evidence: `cargo test -p sot-engine --lib skills_api::tests` — 3 refresh tests pass;
+       `cargo test -p sot-engine --lib broker::tests::public_skill_materialization_publishes_verified_bundle_without_overwrite`
+diff --git a/configuration/build.rs b/configuration/build.rs
+index 8609581..b2e4f5c 100644
+--- a/configuration/build.rs
++++ b/configuration/build.rs
+@@ -57,11 +57,17 @@ fn main() {
+ 
+   let host = text(metadata, "server", "host");
+   let port = number(metadata, "server", "port");
++  let slug = text(metadata, "application", "slug");
++  let name = text(metadata, "application", "name");
++  let repository = text(metadata, "application", "repository");
++  // Metadata strings may embed {slug}/{name} placeholders so a rebrand stays a
++  // single Cargo.toml edit (R3); expansion happens once, here.
++  let expand = |value: &str| value.replace("{slug}", slug).replace("{name}", name);
+ 
+   // Single source of truth: add a constant here and it is both defined and
+   // re-exported through `__generated::prelude`.
+   let constants = [
+-    string("APP_NAME", text(metadata, "application", "name")),
++    string("APP_NAME", name),
+     string("ENV_PREFIX", text(metadata, "application", "env_prefix")),
+     string("DEFAULT_VAULT_ROOT", text(metadata, "vault", "root")),
+     string("DEFAULT_VAULT_PUBLIC", text(metadata, "vault", "public")),
+@@ -86,12 +92,24 @@ fn main() {
+       "u64",
+       number(metadata, "notes", "poll_interval_ms"),
+     ),
+-    string("DEFAULT_NOTES_STATE_DIR", text(metadata, "notes", "state_dir")),
++    string("DEFAULT_NOTES_STATE_DIR", &expand(text(metadata, "notes", "state_dir"))),
+     string("DEFAULT_CACHE_DIR", text(metadata, "runtime", "cache_dir")),
+     string("RUN_DIR", text(metadata, "runtime", "run_dir")),
+     string("APP_REGISTRY_FILE", text(metadata, "runtime", "app_registry")),
+     string("APP_LOCK_FILE", text(metadata, "runtime", "lock_file")),
+     string("NOTES_REGISTRY_FILE", text(metadata, "runtime", "notes_registry")),
++    string("APP_SLUG", slug),
++    string("SESSION_COOKIE", &format!("{slug}-local")),
++    string("MCP_SERVER_JSON_ID", slug),
++    string("MCP_SERVER_TOML_ID", &slug.replace('-', "_")),
++    string("MEMORY_PREFIX", &format!("{slug}-memory.")),
++    string("REPOSITORY_URL", repository),
++    string("LICENSE_URL", &format!("{repository}/blob/main/LICENSE")),
++    string("FOOTER_DISCUSSIONS_URL", &format!("{repository}/discussions")),
++    string("FOOTER_ISSUES_URL", &format!("{repository}/issues")),
++    string("CLONE_COMMAND", &format!("git clone {repository}.git")),
++    string("CLONE_DIR", slug),
++    string("MCP_CLIENT_ID", &format!("{slug}-public")),
+   ];
+ 
+   let mut output = String::new();
+diff --git a/configuration/src/vault.rs b/configuration/src/vault.rs
+index ffba533..6579373 100644
+--- a/configuration/src/vault.rs
++++ b/configuration/src/vault.rs
+@@ -380,7 +380,7 @@ pub mod vault {
+         .duration_since(std::time::UNIX_EPOCH)
+         .unwrap()
+         .as_nanos();
+-      let path = std::env::temp_dir().join(format!("sot-vault-{}-{nanos}", std::process::id()));
++      let path = std::env::temp_dir().join(format!("vault-{}-{nanos}", std::process::id()));
+       std::fs::create_dir(&path).unwrap();
+       path
+     }
+diff --git a/controller/engine/src/desktop.rs b/controller/engine/src/desktop.rs
+index 36fcdfb..5bbd2aa 100644
+--- a/controller/engine/src/desktop.rs
++++ b/controller/engine/src/desktop.rs
+@@ -133,7 +133,7 @@ async fn send_openbot_action(address: SocketAddrV4, session: &str, install: bool
+   let response = client
+     .post(format!("{origin}/vault/connect/client"))
+     .header("Origin", &origin)
+-    .header("Cookie", format!("sot_local={session}"))
++    .header("Cookie", format!("{}={session}", configuration::SESSION_COOKIE))
+     .header("Content-Type", "application/x-www-form-urlencoded")
+     .body(body)
+     .send()
+@@ -201,7 +201,7 @@ fn session_directory(root: &Path, run_dir: &Path) -> Result<PathBuf> {
+   let mut identity = DefaultHasher::new();
+   root.canonicalize()?.hash(&mut identity);
+   run_dir.canonicalize()?.hash(&mut identity);
+-  let directory = runtime.join(format!("sot-session-{uid}-{:016x}", identity.finish()));
++  let directory = runtime.join(format!("{}-session-{uid}-{:016x}", configuration::APP_SLUG, identity.finish()));
+   match DirBuilder::new().mode(0o700).create(&directory) {
+     Ok(()) => (),
+     Err(error) if error.kind() == ErrorKind::AlreadyExists => (),
+@@ -244,9 +244,9 @@ impl Desktop {
+ 
+   pub(super) fn open(address: u16, url: &str) -> Result<Self> {
+     let runtime = configuration::external_os("XDG_RUNTIME_DIR").map_or_else(temp_dir, PathBuf::from);
+-    let directory = runtime.join(format!("sot-browser-{}-{address}", id()));
++    let directory = runtime.join(format!("{}-browser-{}-{address}", configuration::APP_SLUG, id()));
+     DirBuilder::new().mode(0o700).create(&directory)?;
+-    let page = directory.join("Source of Truth.html");
++    let page = directory.join(format!("{}.html", configuration::APP_NAME));
+     let mut launch = Self {
+       directory,
+       page,
+@@ -346,7 +346,7 @@ mod tests {
+         }
+         let request = String::from_utf8(request).expect("request text").to_ascii_lowercase();
+         assert!(request.contains("post /vault/connect/client "));
+-        assert!(request.contains("cookie: sot_local=fixture-session"));
++        assert!(request.contains(&format!("cookie: {}=fixture-session", configuration::SESSION_COOKIE)));
+         assert!(request.contains(&format!("origin: http://{address}")));
+         let response = format!(
+           "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+diff --git a/controller/engine/src/vault/broker.rs b/controller/engine/src/vault/broker.rs
+index 34a3afb..a357602 100644
+--- a/controller/engine/src/vault/broker.rs
++++ b/controller/engine/src/vault/broker.rs
+@@ -1464,7 +1464,8 @@ fn socket_path(state_dir: &Path) -> StdResult<PathBuf, String> {
+ fn broker_socket_path(state_dir: &Path, public: bool) -> StdResult<PathBuf, String> {
+   let mut hasher = Sha256::new();
+   if public {
+-    hasher.update(b"sot-public-broker\0");
++    hasher.update(configuration::APP_SLUG.as_bytes());
++    hasher.update(b"-public-broker\0");
+   }
+   hasher.update(state_dir.as_os_str().as_encoded_bytes());
+   let digest = hasher.finalize();
+@@ -1475,7 +1476,7 @@ fn broker_socket_path(state_dir: &Path, public: bool) -> StdResult<PathBuf, Stri
+   // Keep this outside the app's per-process runtime directory. Existing stdio
+   // clients retain this path after the app exits and use it to find the next
+   // broker instance on restart.
+-  let directory = Path::new("/tmp").join(format!("sot-mcp-{}-{identity}", geteuid().as_raw()));
++  let directory = Path::new("/tmp").join(format!("{}-mcp-{}-{identity}", configuration::APP_SLUG, geteuid().as_raw()));
+   match fs::symlink_metadata(&directory) {
+     Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() && metadata.uid() == geteuid().as_raw() => {
+       set_permissions(&directory, Permissions::from_mode(0o700))
+@@ -2209,7 +2210,7 @@ async fn dispatch_with_authorized_scope(
+     "initialize" if access.policy == BrokerPolicy::PublicOnly => Ok(json!({
+       "protocolVersion":"2024-11-05",
+       "capabilities":{"tools":{"listChanged":false},"resources":{"listChanged":false},"extensions":{"io.modelcontextprotocol/skills":{}}},
+-      "serverInfo":{"name":"source-of-truth-vault","version":"0.1.0"}
++      "serverInfo":{"name":format!("{}-vault", configuration::APP_SLUG),"version":"0.1.0"}
+     })),
+     "initialize" => Ok(json!({
+       "protocolVersion":"2024-11-05",
+@@ -2218,7 +2219,7 @@ async fn dispatch_with_authorized_scope(
+         "resources":{"listChanged":false},
+         "extensions":{"io.modelcontextprotocol/skills":{}}
+       },
+-      "serverInfo":{"name":"source-of-truth-vault","version":"0.1.0"}
++      "serverInfo":{"name":format!("{}-vault", configuration::APP_SLUG),"version":"0.1.0"}
+     })),
+     "skills/list" | "skills/get" | "resources/list" | "resources/read" => {
+       dispatch_skill_protocol_request(
+@@ -4040,7 +4041,7 @@ mod tests {
+         .generation
+         .file_name()
+         .and_then(OsStr::to_str)
+-        .is_none_or(|name| !name.starts_with("source-of-truth-memory."))
++        .is_none_or(|name| !name.starts_with(configuration::MEMORY_PREFIX))
+       || inputs.launcher != inputs.generation.join("serve-mcp.sh")
+       || inputs.source_root != inputs.generation.join("source/library")
+       || inputs.mirror_root != inputs.generation.join("mirror/library")
+@@ -4263,7 +4264,7 @@ mod tests {
+       .to_owned();
+ 
+     let state_dir = root.join("state");
+-    let generation = state_dir.join("source-of-truth-memory.verified");
++    let generation = state_dir.join(format!("{}verified", configuration::MEMORY_PREFIX));
+     let source_root = generation.join("source/library");
+     let mirror_root = generation.join("mirror/library");
+     let fixture_skill = source_root.join("public/skills/check-email.md");
+@@ -4384,7 +4385,7 @@ mod tests {
+       .trim()
+       .to_owned();
+ 
+-    let generation = fixture.inputs.state_dir.join("source-of-truth-memory.refreshed");
++    let generation = fixture.inputs.state_dir.join(format!("{}refreshed", configuration::MEMORY_PREFIX));
+     let source_root = generation.join("source/library");
+     let mirror_root = generation.join("mirror/library");
+     let source_skill = source_root.join("public/skills/check-email.md");
+@@ -4790,7 +4791,7 @@ for line in sys.stdin:
+         "jsonrpc":"2.0",
+         "id":40,
+         "method":"tools/call",
+-        "params":{"name":"rules_select","arguments":{"project":"source-of-truth"}}
++        "params":{"name":"rules_select","arguments":{"project":configuration::APP_SLUG}}
+       }),
+       access.clone(),
+       verified.snapshot.clone(),
+@@ -5041,7 +5042,7 @@ for line in sys.stdin:
+ 
+   #[test]
+   fn public_and_owner_socket_names_are_distinct() {
+-    let state = temp_dir().join(format!("sot-socket-scope-{}", id()));
++    let state = temp_dir().join(format!("socket-scope-{}", id()));
+     let owner = socket_path(&state).expect("owner socket path");
+     let public = public_socket_path(&state).expect("public socket path");
+     assert_ne!(owner, public);
+@@ -5790,7 +5791,7 @@ for line in sys.stdin:
+       json!({"jsonrpc":"2.0","id":4,"method":"resources/list","params":{}}),
+       json!({"jsonrpc":"2.0","id":5,"method":"resources/read","params":{"uri":skill_uri}}),
+       json!({"jsonrpc":"2.0","id":6,"method":"tools/list","params":{}}),
+-      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"rules_select","arguments":{"project":"source-of-truth"}}}),
++      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"rules_select","arguments":{"project":configuration::APP_SLUG}}}),
+       json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"bm_search","arguments":{"query":"private","scope":"owner"},"scope":"owner"}}),
+       json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"private/hidden.md"}}}),
+       json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/skills/check-email.md","exact_source":true,"expected_snapshot_commit":fixture.inputs.commit}}}),
+@@ -6406,7 +6407,7 @@ for line in sys.stdin:
+ 
+   fn temp_snapshot() -> (PathBuf, PathBuf, PathBuf) {
+     let state_dir = temp_state_dir();
+-    let generation = state_dir.join("source-of-truth-memory.fixture");
++    let generation = state_dir.join(format!("{}fixture", configuration::MEMORY_PREFIX));
+     let source_path = generation.join("source/library/public/rules/example.md");
+     fs::create_dir_all(source_path.parent().expect("source parent")).expect("create mirror fixture");
+     let launcher = generation.join("serve-mcp.sh");
+@@ -6628,7 +6629,7 @@ for line in sys.stdin:
+     let launcher_b = synthetic_session_generation(&state_dir, "generation-b", 'b', "generation-b", None);
+     let pointer = state_dir.join("current-launcher");
+     let switched_marker = state_dir.join("generation-a-invalidated-pointer");
+-    let commit_marker = state_dir.join("source-of-truth-memory.generation-a/snapshot.commit");
++    let commit_marker = state_dir.join(format!("{}generation-a/snapshot.commit", configuration::MEMORY_PREFIX));
+     let launcher_a = synthetic_session_generation(
+       &state_dir,
+       "generation-a",
+@@ -6673,7 +6674,7 @@ for line in sys.stdin:
+     marker: &str,
+     switch_on_first_tool_call: Option<(&Path, &Path, &Path, Option<&Path>)>,
+   ) -> PathBuf {
+-    let directory = state_dir.join(format!("source-of-truth-memory.{generation}"));
++    let directory = state_dir.join(format!("{}{generation}", configuration::MEMORY_PREFIX));
+     fs::create_dir_all(directory.join("source/library")).expect("create synthetic generation");
+     fs::write(
+       directory.join("snapshot.commit"),
+@@ -6759,7 +6760,7 @@ for line in sys.stdin:
+       ),
+       (
+         "public/rules/source-of-truth/prelude-macros.md",
+-        "---\nid: rule-rust-prelude-macros\ntype: rule\nlifecycle: active\nvisibility: public\nscope: {projects: [source-of-truth], languages: [rust]}\nsummary: Macro exports\n---\n\nMacro body.\n",
++        String::leak(format!("---\nid: rule-rust-prelude-macros\ntype: rule\nlifecycle: active\nvisibility: public\nscope: {{projects: [{}], languages: [rust]}}\nsummary: Macro exports\n---\n\nMacro body.\n", configuration::APP_SLUG)) as &str,
+       ),
+     ];
+     for (relative, source) in entries {
+@@ -6773,7 +6774,7 @@ for line in sys.stdin:
+     let selected = dispatch_tool_call(
+       json!(1),
+       "rules_select",
+-      json!({"project":"source-of-truth","language":"rust","path":"macros/declarative/src/lib.rs"}),
++      json!({"project":configuration::APP_SLUG,"language":"rust","path":"macros/declarative/src/lib.rs"}),
+       Arc::clone(&session),
+       pointer.clone(),
+     )
+@@ -6788,7 +6789,7 @@ for line in sys.stdin:
+     let application = dispatch_tool_call(
+       json!(5),
+       "rules_select",
+-      json!({"project":"source-of-truth","language":"rust","path":"interfaces/cli/src/main.rs"}),
++      json!({"project":configuration::APP_SLUG,"language":"rust","path":"interfaces/cli/src/main.rs"}),
+       Arc::clone(&session),
+       pointer.clone(),
+     )
+@@ -6848,7 +6849,7 @@ for line in sys.stdin:
+     let mut reader = TokioBufReader::new(reader);
+     let mut line = String::new();
+     let request = json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{
+-      "name":"rules_select","arguments":{"project":"source-of-truth","language":"rust","path":"macros/declarative/src/lib.rs"}
++      "name":"rules_select","arguments":{"project":configuration::APP_SLUG,"language":"rust","path":"macros/declarative/src/lib.rs"}
+     }});
+     let mut encoded = serde_json::to_vec(&request).expect("encode selection request");
+     encoded.push(b'\n');
+@@ -6884,7 +6885,7 @@ for line in sys.stdin:
+     for (id, arguments, expected_rule_count, expected_special_rule) in [
+       (
+         7,
+-        json!({"project":"source-of-truth","language":"rust","path":"interfaces/cli/src/main.rs"}),
++        json!({"project":configuration::APP_SLUG,"language":"rust","path":"interfaces/cli/src/main.rs"}),
+         2,
+         true,
+       ),
+@@ -6968,8 +6969,8 @@ for line in sys.stdin:
+   #[allow(clippy::too_many_lines)]
+   async fn rule_selection_returns_summary_then_snapshot_pinned_source() {
+     let (state_dir, launcher, source_path) = temp_snapshot();
+-    let source = "---\nid: rule-example\ntype: rule\nlifecycle: active\nscope: {languages: [rust], projects: [source-of-truth]}\nsummary: Summary only é\n---\n\nFull rule body.\n".as_bytes();
+-    fs::write(&source_path, source).expect("write archived rule");
++    let source = format!("---\nid: rule-example\ntype: rule\nlifecycle: active\nscope: {{languages: [rust], projects: [{}]}}\nsummary: Summary only é\n---\n\nFull rule body.\n", configuration::APP_SLUG).into_bytes();
++    fs::write(&source_path, &source).expect("write archived rule");
+     let source_root = launcher.parent().expect("snapshot generation").join("source/library");
+     let malformed_memory = source_root.join("public/memory/facts/malformed.md");
+     fs::create_dir_all(malformed_memory.parent().expect("memory parent")).expect("create memory fixture");
+@@ -6985,7 +6986,7 @@ for line in sys.stdin:
+         "jsonrpc":"2.0",
+         "id":request_id.clone(),
+         "method":"tools/call",
+-        "params":{"name":"rules_select","arguments":{"project":"source-of-truth","language":"rust"}}
++        "params":{"name":"rules_select","arguments":{"project":configuration::APP_SLUG,"language":"rust"}}
+       }),
+       Arc::clone(&session),
+       pointer.clone(),
+@@ -7032,7 +7033,7 @@ for line in sys.stdin:
+     .expect("pinned exact read returns a response");
+     assert_eq!(
+       exact.pointer("/result/content/0/text").and_then(Value::as_str),
+-      Some(std::str::from_utf8(source).expect("source is UTF-8"))
++      Some(std::str::from_utf8(&source).expect("source is UTF-8"))
+     );
+ 
+     let mismatch = dispatch(
+@@ -7280,7 +7281,7 @@ for line in sys.stdin:
+   #[allow(clippy::too_many_lines)]
+   async fn owner_skill_bundle_route_is_visibility_and_snapshot_bound() {
+     let (state_dir, launcher, _) = temp_snapshot();
+-    let next_generation = state_dir.join("source-of-truth-memory.next");
++    let next_generation = state_dir.join(format!("{}next", configuration::MEMORY_PREFIX));
+     fs::create_dir_all(next_generation.join("source/library")).expect("create next synthetic source");
+     let next_launcher = next_generation.join("serve-mcp.sh");
+     fs::write(&next_launcher, "#!/bin/sh\n").expect("write next synthetic launcher");
+@@ -7990,7 +7991,7 @@ for line in sys.stdin:
+ 
+   fn bundle_skill_snapshot() -> (PathBuf, PathBuf) {
+     let (state_dir, pointer, _) = public_skill_snapshot();
+-    let source_root = state_dir.join("source-of-truth-memory.fixture/source/library");
++    let source_root = state_dir.join(format!("{}fixture/source/library", configuration::MEMORY_PREFIX));
+     let bundle = source_root.join("public/skills/sample-bundle");
+     fs::create_dir_all(bundle.join("references")).expect("create bundle references");
+     fs::create_dir_all(bundle.join("assets")).expect("create bundle assets");
+@@ -8183,7 +8184,7 @@ for line in sys.stdin:
+         json!({
+           "protocolVersion":"2024-11-05",
+           "capabilities":{"extensions":{"io.modelcontextprotocol/skills":{}}},
+-          "clientInfo":{"name":"sot-wire-test","version":"0.1.0"}
++          "clientInfo":{"name":"wire-test","version":"0.1.0"}
+         }),
+       )
+       .await;
+@@ -8218,7 +8219,7 @@ for line in sys.stdin:
+     let skill_uri = TEST_BUNDLE_URI;
+     let skill = client.request(4, "resources/read", json!({"uri":skill_uri})).await;
+     let skill_path =
+-      state_dir.join("source-of-truth-memory.fixture/source/library/public/skills/sample-bundle/SKILL.md");
++      state_dir.join(format!("{}fixture/source/library/public/skills/sample-bundle/SKILL.md", configuration::MEMORY_PREFIX));
+     let skill_bytes = fs::read(skill_path).expect("read synthetic SKILL.md fixture");
+     assert_eq!(
+       skill.pointer("/result/contents/0/text").and_then(Value::as_str),
+@@ -8322,7 +8323,7 @@ for line in sys.stdin:
+     assert!(!private.to_string().contains("Private body must not appear"));
+ 
+     fs::write(
+-      state_dir.join("source-of-truth-memory.fixture/snapshot.commit"),
++      state_dir.join(format!("{}fixture/snapshot.commit", configuration::MEMORY_PREFIX)),
+       format!("{}\n", "b".repeat(40)),
+     )
+     .expect("advance the synthetic active snapshot commit");
+@@ -8499,7 +8500,7 @@ for line in sys.stdin:
+       .iter()
+       .map(|(relative, _, _)| relative.clone())
+       .collect::<Vec<_>>();
+-    manifest_paths.push("sot-skill-registration.json".to_owned());
++    manifest_paths.push("skill-registration.json".to_owned());
+     manifest_paths.sort();
+     assert_eq!(
+       actual_paths, manifest_paths,
+@@ -8556,7 +8557,7 @@ for line in sys.stdin:
+   async fn owner_skill_materialization_requires_explicit_visibility_and_keeps_public_default_unchanged() {
+     let (state_dir, _pointer) = bundle_skill_snapshot();
+     let _cleanup = BrokerStateCleanup(state_dir.clone());
+-    let source_root = state_dir.join("source-of-truth-memory.fixture/source/library");
++    let source_root = state_dir.join(format!("{}fixture/source/library", configuration::MEMORY_PREFIX));
+     let bundle = source_root.join("private/skills/private-bundle");
+     fs::create_dir_all(bundle.join("references")).expect("create owner bundle references");
+     let metadata = json!({
+@@ -8875,7 +8876,7 @@ for line in sys.stdin:
+       Some(selected_commit)
+     );
+ 
+-    let new_generation = state_dir.join("source-of-truth-memory.next");
++    let new_generation = state_dir.join(format!("{}next", configuration::MEMORY_PREFIX));
+     fs::create_dir_all(new_generation.join("source/library")).expect("create next source");
+     let new_launcher = new_generation.join("serve-mcp.sh");
+     fs::write(&new_launcher, "#!/bin/sh\n").expect("write next launcher");
+@@ -9106,7 +9107,7 @@ for line in sys.stdin:
+       json!({"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":skill_uri}}),
+       json!({"jsonrpc":"2.0","id":5,"method":"skills/get","params":{"uri":format!("skill://{commit}/hidden/SKILL.md")}}),
+       json!({"jsonrpc":"2.0","id":6,"method":"tools/list","params":{}}),
+-      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"rules_select","arguments":{"project":"source-of-truth"}}}),
++      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"rules_select","arguments":{"project":configuration::APP_SLUG}}}),
+       json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"bm_search","arguments":{"query":"private","scope":"owner"}},"scope":"owner"}),
+       json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"private/rules/hidden.md"}}}),
+       json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"private/rules/hidden.md","exact_source":true,"expected_snapshot_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}),
+@@ -9357,7 +9358,7 @@ for line in sys.stdin:
+         "jsonrpc":"2.0",
+         "id":1,
+         "method":"tools/call",
+-        "params":{"name":"rules_select","arguments":{"project":"source-of-truth","language":"rust"}}
++        "params":{"name":"rules_select","arguments":{"project":configuration::APP_SLUG,"language":"rust"}}
+       }),
+       Arc::clone(&session),
+       pointer,
+@@ -9402,7 +9403,7 @@ for line in sys.stdin:
+     let session = Arc::new(Mutex::new(SessionSlot::empty()));
+     let root = repository_root();
+     let (broker, client) = Broker::start(&state_dir, &root, Arc::clone(&session)).expect("initial broker starts");
+-    assert!(broker.socket.to_string_lossy().starts_with("/tmp/sot-mcp-"));
++    assert!(broker.socket.to_string_lossy().starts_with(&format!("/tmp/{}-mcp-", configuration::APP_SLUG)));
+     assert_eq!(
+       fs::metadata(&broker.socket)
+         .expect("broker socket exists")
+@@ -9444,7 +9445,7 @@ for line in sys.stdin:
+     let response: Value = serde_json::from_str(&line).expect("initialize response is JSON");
+     assert_eq!(
+       response.pointer("/result/serverInfo/name").and_then(Value::as_str),
+-      Some("source-of-truth-vault")
++      Some(format!("{}-vault", configuration::APP_SLUG).as_str())
+     );
+ 
+     drop(broker);
+diff --git a/controller/engine/src/vault/connect.rs b/controller/engine/src/vault/connect.rs
+index 1c5f459..e645a5e 100644
+--- a/controller/engine/src/vault/connect.rs
++++ b/controller/engine/src/vault/connect.rs
+@@ -383,7 +383,7 @@ fn status_hermes(root: &Path, launcher: Option<&Path>) -> ConnectClientStatus {
+       conflict(
+         ConnectClient::Hermes,
+         &path,
+-        "A Hermes server already uses the `source-of-truth` name. Nothing was changed.",
++        &format!("A Hermes server already uses the `{}` name. Nothing was changed.", configuration::MCP_SERVER_JSON_ID),
+       ),
+       managed,
+     );
+@@ -393,7 +393,7 @@ fn status_hermes(root: &Path, launcher: Option<&Path>) -> ConnectClientStatus {
+       conflict(
+         ConnectClient::Hermes,
+         &path,
+-        "A different server already uses the `source-of-truth` name. Nothing was changed.",
++        &format!("A different server already uses the `{}` name. Nothing was changed.", configuration::MCP_SERVER_JSON_ID),
+       ),
+       managed,
+     );
+@@ -552,7 +552,7 @@ fn verify_hermes_launcher(launcher: &Path) -> StdResult<(), String> {
+         "params":{
+           "protocolVersion":"2024-11-05",
+           "capabilities":{},
+-          "clientInfo":{"name":"source-of-truth-connect-check","version":"0.1.0"}
++          "clientInfo":{"name":"connect-check","version":"0.1.0"}
+         }
+       }),
+     )?;
+@@ -799,9 +799,9 @@ fn matching_json_entry<'a>(
+ 
+ fn server_name(client: ConnectClient) -> &'static str {
+   if client == ConnectClient::Codex {
+-    "source_of_truth"
++    configuration::MCP_SERVER_TOML_ID
+   } else {
+-    "source-of-truth"
++    configuration::MCP_SERVER_JSON_ID
+   }
+ }
+ 
+@@ -1118,7 +1118,7 @@ mod tests {
+ 
+   fn temp_dir() -> PathBuf {
+     let path = env::temp_dir().join(format!(
+-      "sot-connect-{}-{}",
++      "connect-{}-{}",
+       std::process::id(),
+       NEXT.fetch_add(1, Ordering::Relaxed)
+     ));
+@@ -1129,7 +1129,7 @@ mod tests {
+   #[tokio::test]
+   async fn connection_checks_accept_the_app_broker() {
+     let state_dir = temp_dir();
+-    let generation = state_dir.join("source-of-truth-memory.connection-fixture");
++    let generation = state_dir.join(format!("{}connection-fixture", configuration::MEMORY_PREFIX));
+     fs::create_dir_all(generation.join("source/library")).expect("create synthetic archived source tree");
+     fs::write(generation.join("snapshot.commit"), format!("{}\n", "a".repeat(40)))
+       .expect("write synthetic snapshot commit");
+@@ -1251,14 +1251,14 @@ for line in sys.stdin:
+     assert_eq!(installed["other"], true);
+     assert!(json_entry_matches(
+       ConnectClient::Copilot,
+-      &installed["mcpServers"]["source-of-truth"],
++      &installed["mcpServers"][configuration::MCP_SERVER_JSON_ID],
+       Some(launcher)
+     ));
+     assert_eq!(fs::symlink_metadata(&path).unwrap().mode() & 0o777, 0o600);
+ 
+-    remove_json_entry(&path, ConnectClient::Copilot, "source-of-truth", launcher).unwrap();
++    remove_json_entry(&path, ConnectClient::Copilot, configuration::MCP_SERVER_JSON_ID, launcher).unwrap();
+     let removed: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+-    assert!(removed["mcpServers"].get("source-of-truth").is_none());
++    assert!(removed["mcpServers"].get(configuration::MCP_SERVER_JSON_ID).is_none());
+     assert_eq!(removed["mcpServers"]["notes"], existing["mcpServers"]["notes"]);
+     assert_eq!(removed["other"], true);
+     fs::remove_dir_all(root).unwrap();
+@@ -1268,7 +1268,7 @@ for line in sys.stdin:
+   fn json_client_conflict_and_malformed_file_are_left_untouched() {
+     let root = temp_dir();
+     let path = root.join("mcp-config.json");
+-    let conflicting = json!({"mcpServers":{"source-of-truth":{"command":"another","args":[]}},"other":7});
++    let conflicting = json!({"mcpServers":{configuration::MCP_SERVER_JSON_ID:{"command":"another","args":[]}},"other":7});
+     let original = serde_json::to_vec(&conflicting).unwrap();
+     fs::write(&path, &original).unwrap();
+     assert!(write_json_client(&path, ConnectClient::Copilot, Path::new("/state/mcp-client")).is_err());
+@@ -1297,13 +1297,13 @@ for line in sys.stdin:
+   fn status_finds_an_existing_copilot_connection_under_a_custom_name() {
+     let launcher = Path::new("/state/mcp-client");
+     let servers: Map<String, Value> = serde_json::from_value(json!({
+-      "source-of-truth-test":{"type":"stdio","command":"/state/mcp-client","args":[]},
++      "existing-server-test":{"type":"stdio","command":"/state/mcp-client","args":[]},
+       "other":{"type":"stdio","command":"another","args":[]}
+     }))
+     .unwrap();
+     assert_eq!(
+       matching_json_entry(&servers, ConnectClient::Copilot, Some(launcher)),
+-      Some("source-of-truth-test")
++      Some("existing-server-test")
+     );
+     assert_eq!(matching_json_entry(&servers, ConnectClient::Copilot, None), None);
+   }
+@@ -1366,7 +1366,7 @@ for line in sys.stdin:
+     fs::write(&path, original).unwrap();
+     let changed = br#"{"mcpServers":{"another":{"command":"elsewhere"}}}"#;
+     fs::write(&path, changed).unwrap();
+-    let result = atomic_write_json(&path, &json!({"mcpServers":{"source-of-truth":{}}}), Some(original));
++    let result = atomic_write_json(&path, &json!({"mcpServers":{configuration::MCP_SERVER_JSON_ID:{}}}), Some(original));
+     assert!(result.unwrap_err().contains("configuration changed"));
+     assert_eq!(fs::read(&path).unwrap(), changed);
+     fs::remove_dir_all(root).unwrap();
+@@ -1388,15 +1388,15 @@ for line in sys.stdin:
+     assert_eq!(parsed["model"].as_str(), Some("example"));
+     assert_eq!(parsed["mcp_servers"]["notes"]["command"].as_str(), Some("notes"));
+     assert!(toml_entry_matches(
+-      &parsed["mcp_servers"]["source_of_truth"],
++      &parsed["mcp_servers"][configuration::MCP_SERVER_TOML_ID],
+       Some(launcher)
+     ));
+ 
+-    remove_codex_entry(&path, "source_of_truth", launcher).unwrap();
++    remove_codex_entry(&path, configuration::MCP_SERVER_TOML_ID, launcher).unwrap();
+     let removed = fs::read_to_string(&path).unwrap();
+     let parsed: toml::Table = toml::from_str(&removed).unwrap();
+     assert!(removed.contains("# Keep this user setting."));
+-    assert!(parsed["mcp_servers"].get("source_of_truth").is_none());
++    assert!(parsed["mcp_servers"].get(configuration::MCP_SERVER_TOML_ID).is_none());
+     assert_eq!(parsed["mcp_servers"]["notes"]["command"].as_str(), Some("notes"));
+     fs::remove_dir_all(root).unwrap();
+   }
+@@ -1405,8 +1405,8 @@ for line in sys.stdin:
+   fn codex_conflict_is_not_overwritten() {
+     let root = temp_dir();
+     let path = root.join("config.toml");
+-    let original = "[mcp_servers.source_of_truth]\ncommand = 'another'\nargs = []\n";
+-    fs::write(&path, original).unwrap();
++    let original = format!("[mcp_servers.{}]\ncommand = 'another'\nargs = []\n", configuration::MCP_SERVER_TOML_ID);
++    fs::write(&path, &original).unwrap();
+     assert!(write_codex_config(&path, Path::new("/state/mcp-client")).is_err());
+     assert_eq!(fs::read_to_string(&path).unwrap(), original);
+     fs::remove_dir_all(root).unwrap();
+diff --git a/controller/engine/src/vault/mcp.rs b/controller/engine/src/vault/mcp.rs
+index d802866..d43cf3d 100644
+--- a/controller/engine/src/vault/mcp.rs
++++ b/controller/engine/src/vault/mcp.rs
+@@ -115,7 +115,7 @@ impl McpSession {
+       }),
+     };
+     let initialized = session.exchange_with_deadline(
+-      &json!({"jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"source-of-truth","version":"0.1.0"}}}),
++      &json!({"jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":configuration::APP_SLUG,"version":"0.1.0"}}}),
+       MCP_TIMEOUT,
+       deadline,
+     )?;
+@@ -675,7 +675,7 @@ mod tests {
+   #[test]
+   fn mcp_request_write_deadline_handles_a_stalled_stdin_reader() {
+     let base = temp_dir().join(format!(
+-      "sot-mcp-stalled-reader-{}-{}",
++      "mcp-stalled-reader-{}-{}",
+       id(),
+       SystemTime::now()
+         .duration_since(UNIX_EPOCH)
+diff --git a/controller/engine/src/vault/public_session_client.rs b/controller/engine/src/vault/public_session_client.rs
+index c10ea95..66a86df 100644
+--- a/controller/engine/src/vault/public_session_client.rs
++++ b/controller/engine/src/vault/public_session_client.rs
+@@ -18,7 +18,7 @@ use {
+ };
+ 
+ const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
+-const CLIENT_NAME: &str = "source-of-truth-public";
++const CLIENT_NAME: &str = configuration::MCP_CLIENT_ID;
+ const CLIENT_VERSION: &str = "0.1.0";
+ const ALLOWED_TOOLS: [&str; 2] = ["bm_search", "bm_read"];
+ 
+diff --git a/controller/engine/src/vault/public_session_prepare_e2e.rs b/controller/engine/src/vault/public_session_prepare_e2e.rs
+index e7f4ba5..d3c4364 100644
+--- a/controller/engine/src/vault/public_session_prepare_e2e.rs
++++ b/controller/engine/src/vault/public_session_prepare_e2e.rs
+@@ -396,7 +396,7 @@ async fn fixture_exchange(client_path: &Path, fixture: &Value) -> StdResult<Vec<
+       json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"bm_search","arguments":{"query":private_marker}}}),
+       json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/synthetic-public-note.md"}}}),
+       json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"private/skills/private-companion.md"}}}),
+-      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"rules_select","arguments":{"project":"source-of-truth","language":"rust"}}}),
++      json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"rules_select","arguments":{"project":configuration::APP_SLUG,"language":"rust"}}}),
+       json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"skills_select","arguments":{"id":"skill-synthetic"}}}),
+       json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/skills/synthetic.md","exact_source":true,"expected_snapshot_commit":fixture_string(fixture,"commit")}}}),
+       json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"bm_read","arguments":{"identifier":"public/skills/synthetic.md","exact_source":true,"expected_snapshot_commit":"stale"}}}),
+diff --git a/controller/engine/src/vault/public_session_transport.rs b/controller/engine/src/vault/public_session_transport.rs
+index 83a121f..c58cd61 100644
+--- a/controller/engine/src/vault/public_session_transport.rs
++++ b/controller/engine/src/vault/public_session_transport.rs
+@@ -299,7 +299,7 @@ mod tests {
+ 
+   fn fixture(source: &str) -> (PublicTransport, PathBuf) {
+     let base = temp_dir().join(format!(
+-      "sot-transport-{}-{}",
++      "transport-{}-{}",
+       id(),
+       SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos()
+     ));
+@@ -340,7 +340,7 @@ mod tests {
+ 
+   #[test]
+   fn startup_error_retains_owner_for_cleanup_wait() {
+-    let base = temp_dir().join(format!("sot-transport-start-{}", id()));
++    let base = temp_dir().join(format!("transport-start-{}", id()));
+     create_dir(&base).expect("create transport fixture");
+     let missing = base.join("missing-supervisor.py");
+     let start = PublicTransport::start(
+diff --git a/controller/engine/src/vault/rules.rs b/controller/engine/src/vault/rules.rs
+index 614f8eb..9cbf6cd 100644
+--- a/controller/engine/src/vault/rules.rs
++++ b/controller/engine/src/vault/rules.rs
+@@ -408,7 +408,7 @@ mod tests {
+     let selected = select_summaries(
+       &vault,
+       &project_map,
+-      &json!({"project":"source-of-truth","language":"rust"}),
++      &json!({"project":configuration::APP_SLUG,"language":"rust"}),
+       &"a".repeat(40),
+     )
+     .expect("select through non-UTF-8 filesystem paths");
+@@ -460,7 +460,7 @@ mod tests {
+           &scope,
+           None,
+           SelectorContext {
+-            project: "source-of-truth",
++            project: configuration::APP_SLUG,
+             language: None,
+             path: Some(path),
+             task: None
+@@ -474,14 +474,14 @@ mod tests {
+     }
+     let catalog = vec![
+       json!({"id":"rule-one","path":"public/rules/one.md","summary":"One", "source":"", "active":true,
+-        "scope":{"projects":["source-of-truth"],"languages":["rust"],"paths":["src/**/*.rs"]},"mapped_project":null}),
++        "scope":{"projects":[configuration::APP_SLUG],"languages":["rust"],"paths":["src/**/*.rs"]},"mapped_project":null}),
+       json!({"id":"rule-one","path":"public/rules/two.md","summary":"Two", "source":"", "active":true,
+         "scope":{"languages":["rust"]},"mapped_project":"other"}),
+       json!({"path":"public/rules/inactive.md","source":"", "active":false}),
+     ];
+     let (selected, sources) = select_catalog(
+       &catalog,
+-      &json!({"project":"source-of-truth","language":"rust","path":"src/main.rs"}),
++      &json!({"project":configuration::APP_SLUG,"language":"rust","path":"src/main.rs"}),
+       "abc",
+     )
+     .expect("select");
+@@ -490,7 +490,7 @@ mod tests {
+       1
+     );
+     assert_eq!(sources.len(), 3);
+-    let (missing, _) = select_catalog(&catalog, &json!({"project":"source-of-truth"}), "abc").expect("select");
++    let (missing, _) = select_catalog(&catalog, &json!({"project":configuration::APP_SLUG}), "abc").expect("select");
+     assert_eq!(
+       missing["structuredContent"]["rules"]
+         .as_array()
+@@ -501,7 +501,7 @@ mod tests {
+     assert!(
+       select_catalog(
+         &catalog,
+-        &json!({"project":"source-of-truth","visibility":"private"}),
++        &json!({"project":configuration::APP_SLUG,"visibility":"private"}),
+         "abc"
+       )
+       .is_err()
+@@ -522,10 +522,10 @@ mod tests {
+ 
+   #[test]
+   fn project_identity_must_be_an_explicit_slug() {
+-    for invalid in ["", "../source-of-truth", "SourceOfTruth", "source--of-truth"] {
++    for invalid in ["", "../neutral-project", "NeutralProject", "neutral--project"] {
+       assert!(!is_project_slug(invalid));
+     }
+-    assert!(is_project_slug("source-of-truth"));
++    assert!(is_project_slug(configuration::APP_SLUG));
+   }
+ 
+   #[test]
+diff --git a/controller/engine/src/vault/service.rs b/controller/engine/src/vault/service.rs
+index 77b6fc5..bd2e5ee 100644
+--- a/controller/engine/src/vault/service.rs
++++ b/controller/engine/src/vault/service.rs
+@@ -1045,7 +1045,7 @@ pub(super) fn verify_client(client: &Path) -> StdResult<String, String> {
+     let initialize = broker_exchange(
+       &mut stdin,
+       &mut stdout,
+-      &json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"source-of-truth-connect-check","version":"0.1.0"}}}),
++      &json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"connect-check","version":"0.1.0"}}}),
+     )
+     .map_err(|error| error.web_message())?;
+     if initialize
+@@ -1371,7 +1371,7 @@ mod tests {
+   }
+ 
+   fn service_with_active_snapshot(state_dir: &Path, active: Prepared) -> VaultService {
+-    let root = temp_dir().join("synthetic-source-of-truth");
++    let root = temp_dir().join("synthetic-vault");
+     let launcher = active.launcher.clone();
+     let commit = active.commit.clone();
+     VaultService {
+@@ -1406,7 +1406,7 @@ mod tests {
+   }
+ 
+   fn synthetic_prepared(state_dir: &Path, generation: &str, commit_char: char, marker: &str) -> Prepared {
+-    let generation_dir = state_dir.join(format!("source-of-truth-memory.{generation}"));
++    let generation_dir = state_dir.join(format!("{}{generation}", configuration::MEMORY_PREFIX));
+     fs::create_dir_all(generation_dir.join("source/library")).expect("create synthetic generation");
+     let commit = commit_char.to_string().repeat(40);
+     fs::write(generation_dir.join("snapshot.commit"), format!("{commit}\n")).expect("write snapshot commit");
+@@ -1579,7 +1579,7 @@ for line in sys.stdin:
+     )
+     .expect("write synthetic vault config");
+ 
+-    let generation = state_dir.join("source-of-truth-memory.synthetic");
++    let generation = state_dir.join(format!("{}synthetic", configuration::MEMORY_PREFIX));
+     let source_root = generation.join("source/library");
+     fs::create_dir_all(source_root.join("internal/skills")).expect("create internal skill fixture");
+     fs::create_dir_all(source_root.join("private/skills")).expect("create private skill fixture");
+@@ -1882,7 +1882,7 @@ for line in sys.stdin:
+     let output_root = state_dir.join("materialized-owner-bundles");
+     fs::create_dir(&output_root).expect("create synthetic CLI output parent");
+     fs::set_permissions(&output_root, Permissions::from_mode(0o700)).expect("secure synthetic CLI output parent");
+-    let source_root = state_dir.join("source-of-truth-memory.synthetic/source/library");
++    let source_root = state_dir.join(format!("{}synthetic/source/library", configuration::MEMORY_PREFIX));
+     for (visibility, name) in [("internal", "staff-bundle"), ("private", "account-bundle")] {
+       let destination = output_root.join(name);
+       let output = run_live_owner_cli_materialization(&cli, &client, visibility, name, &destination).await;
+diff --git a/controller/engine/src/vault/setup/config.rs b/controller/engine/src/vault/setup/config.rs
+index 56281e6..038b737 100644
+--- a/controller/engine/src/vault/setup/config.rs
++++ b/controller/engine/src/vault/setup/config.rs
+@@ -364,7 +364,7 @@ mod tests {
+           .expect("clock should be after epoch")
+           .as_nanos();
+         let sequence = TEST_DIRECTORY_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+-        let path = temp_dir().join(format!("sot-vault-config-{}-{nonce}-{sequence}", id()));
++        let path = temp_dir().join(format!("vault-config-{}-{nonce}-{sequence}", id()));
+         match create_dir(&path) {
+           Ok(()) => return Self(path),
+           Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+diff --git a/controller/engine/src/vault/setup/git.rs b/controller/engine/src/vault/setup/git.rs
+index a565963..1a50f00 100644
+--- a/controller/engine/src/vault/setup/git.rs
++++ b/controller/engine/src/vault/setup/git.rs
+@@ -160,12 +160,14 @@ fn ensure_initial_commit(path: &Path) -> Result<()> {
+     }
+   }
+   let mut commit = Command::new("git");
++  let user_name = format!("user.name={}", configuration::APP_NAME);
++  let user_email = format!("user.email={}@localhost", configuration::APP_SLUG);
+   commit
+     .args([
+       "-c",
+-      "user.name=Source of Truth",
++      user_name.as_str(),
+       "-c",
+-      "user.email=source-of-truth@localhost",
++      user_email.as_str(),
+       "commit",
+       "--quiet",
+       "-m",
+@@ -1609,7 +1611,7 @@ mod tests {
+           .expect("clock should be after epoch")
+           .as_nanos();
+         let sequence = TEST_DIRECTORY_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+-        let path = temp_dir().join(format!("sot-vault-setup-{}-{nonce}-{sequence}", id()));
++        let path = temp_dir().join(format!("vault-setup-{}-{nonce}-{sequence}", id()));
+         match create_dir(&path) {
+           Ok(()) => return Self(path),
+           Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+diff --git a/controller/engine/src/vault/setup/provider.rs b/controller/engine/src/vault/setup/provider.rs
+index cd977f2..a15c8e5 100644
+--- a/controller/engine/src/vault/setup/provider.rs
++++ b/controller/engine/src/vault/setup/provider.rs
+@@ -11,7 +11,7 @@ fn create_github_repository_at(base_url: &str, owner: &str, repository: &str, to
+   let client = http_client()?;
+   let owner_response = client
+     .get(format!("{base_url}/users/{owner}"))
+-    .header("User-Agent", "source-of-truth")
++    .header("User-Agent", configuration::APP_SLUG)
+     .bearer_auth(token)
+     .send()
+     .map_err(|error| {
+@@ -35,7 +35,7 @@ fn create_github_repository_at(base_url: &str, owner: &str, repository: &str, to
+   } else {
+     let authenticated = client
+       .get(format!("{base_url}/user"))
+-      .header("User-Agent", "source-of-truth")
++      .header("User-Agent", configuration::APP_SLUG)
+       .bearer_auth(token)
+       .send()
+       .map_err(|error| {
+@@ -67,7 +67,7 @@ fn create_github_repository_at(base_url: &str, owner: &str, repository: &str, to
+   };
+   let response = client
+     .post(endpoint)
+-    .header("User-Agent", "source-of-truth")
++    .header("User-Agent", configuration::APP_SLUG)
+     .bearer_auth(token)
+     .json(&json!({ "name": repository, "private": true }))
+     .send()
+diff --git a/controller/engine/src/vault/skills.rs b/controller/engine/src/vault/skills.rs
+index ff7b0b8..ea86d0a 100644
+--- a/controller/engine/src/vault/skills.rs
++++ b/controller/engine/src/vault/skills.rs
+@@ -29,7 +29,7 @@ const MAX_MATERIALIZER_MANIFEST_BYTES: usize = 4_000_000;
+ const MAX_SKILL_MATERIALIZATION_TIME: Duration = Duration::from_secs(60);
+ 
+ /// Registration file written alongside materialized bundles for client runtime discovery.
+-pub(super) const SKILL_REGISTRATION_FILE: &str = "sot-skill-registration.json";
++pub(super) const SKILL_REGISTRATION_FILE: &str = "skill-registration.json";
+ 
+ struct SkillResourceInfo {
+   uri: String,
+@@ -789,7 +789,7 @@ fn remove_materialization_directory(directory: &File) -> StdResult<(), String> {
+   Ok(())
+ }
+ 
+-/// Writes a `sot-skill-registration.json` file into the published skill directory for native client runtime discovery.
++/// Writes a `skill-registration.json` file into the published skill directory for native client runtime discovery.
+ fn write_skill_registration(
+   parent: &File,
+   requested_name: &str,
+diff --git a/controller/engine/src/vault/skills_api.rs b/controller/engine/src/vault/skills_api.rs
+index 8a1d3d2..bd13ebf 100644
+--- a/controller/engine/src/vault/skills_api.rs
++++ b/controller/engine/src/vault/skills_api.rs
+@@ -28,7 +28,7 @@ pub async fn materialize_skill_bundle(launcher: &Path, name: &str, destination:
+ 
+ /// Materialize one active public skill with optional refresh support.
+ ///
+-/// When `refresh` is true, the existing `sot-skill-registration.json` is checked for a
++/// When `refresh` is true, the existing `skill-registration.json` is checked for a
+ /// `snapshot_commit`; if it differs from the current snapshot, the destination is removed
+ /// and the bundle is re-materialized.
+ ///
+@@ -102,7 +102,7 @@ pub async fn materialize_owner_skill_bundle(
+ 
+ /// Materialize one explicitly selected active owner skill with optional refresh support.
+ ///
+-/// When `refresh` is true, the existing `sot-skill-registration.json` is checked for a
++/// When `refresh` is true, the existing `skill-registration.json` is checked for a
+ /// `snapshot_commit`; if it differs from the current snapshot, the destination is removed
+ /// and the bundle is re-materialized.
+ ///
+@@ -199,7 +199,7 @@ mod tests {
+   #[test]
+   fn refresh_keeps_destination_when_commit_matches() {
+     let base = temp_dir().join(format!("sot-refresh-match-{}", std::process::id()));
+-    let generation = base.join("source-of-truth-memory.gen");
++    let generation = base.join(format!("{}gen", configuration::MEMORY_PREFIX));
+     create_dir_all(generation.join("source/library")).expect("create generation dirs");
+     write(generation.join("snapshot.commit"), "a".repeat(40)).expect("write commit");
+     let launcher = generation.join("serve-mcp.sh");
+@@ -219,7 +219,7 @@ mod tests {
+   #[test]
+   fn refresh_removes_destination_when_commit_changes() {
+     let base = temp_dir().join(format!("sot-refresh-change-{}", std::process::id()));
+-    let generation = base.join("source-of-truth-memory.gen");
++    let generation = base.join(format!("{}gen", configuration::MEMORY_PREFIX));
+     create_dir_all(generation.join("source/library")).expect("create generation dirs");
+     write(generation.join("snapshot.commit"), "b".repeat(40)).expect("write new commit");
+     let launcher = generation.join("serve-mcp.sh");
+@@ -240,7 +240,7 @@ mod tests {
+   #[test]
+   fn refresh_without_existing_registration_removes_destination() {
+     let base = temp_dir().join(format!("sot-refresh-no-reg-{}", std::process::id()));
+-    let generation = base.join("source-of-truth-memory.gen");
++    let generation = base.join(format!("{}gen", configuration::MEMORY_PREFIX));
+     create_dir_all(generation.join("source/library")).expect("create generation dirs");
+     write(generation.join("snapshot.commit"), "a".repeat(40)).expect("write commit");
+     let launcher = generation.join("serve-mcp.sh");
+diff --git a/controller/engine/src/vault/snapshot.rs b/controller/engine/src/vault/snapshot.rs
+index 047dea3..da1fc51 100644
+--- a/controller/engine/src/vault/snapshot.rs
++++ b/controller/engine/src/vault/snapshot.rs
+@@ -225,7 +225,7 @@ fn is_generation(path: &Path) -> bool {
+   path
+     .file_name()
+     .and_then(|name| name.to_str())
+-    .is_some_and(|name| name.starts_with("source-of-truth-memory."))
++    .is_some_and(|name| name.starts_with(configuration::MEMORY_PREFIX))
+     && fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
+ }
+ 
+diff --git a/controller/engine/src/vault/working.rs b/controller/engine/src/vault/working.rs
+index a289cf6..a298479 100644
+--- a/controller/engine/src/vault/working.rs
++++ b/controller/engine/src/vault/working.rs
+@@ -468,7 +468,7 @@ mod tests {
+         .duration_since(UNIX_EPOCH)
+         .expect("system time should be after the Unix epoch")
+         .as_nanos();
+-      let path = env::temp_dir().join(format!("sot-vault-test-{}-{timestamp}", std::process::id()));
++      let path = env::temp_dir().join(format!("vault-test-{}-{timestamp}", std::process::id()));
+       fs::create_dir(&path).expect("temporary test directory should be created");
+       Self(path)
+     }
+diff --git a/documentation/presentation/source-of-truth.pdf b/documentation/presentation/presentation.pdf
+similarity index 100%
+rename from documentation/presentation/source-of-truth.pdf
+rename to documentation/presentation/presentation.pdf
+diff --git a/interfaces/web/shared/Cargo.toml b/interfaces/web/shared/Cargo.toml
+index acc9202..f5f040f 100644
+--- a/interfaces/web/shared/Cargo.toml
++++ b/interfaces/web/shared/Cargo.toml
+@@ -8,6 +8,7 @@
+   miette.workspace = true
+   macros.workspace = true
+   thiserror.workspace = true
++  configuration.workspace = true
+ 
+ [build-dependencies]
+   configuration.workspace = true
+diff --git a/interfaces/web/shared/src/content/home.rs b/interfaces/web/shared/src/content/home.rs
+index fd64d24..b963731 100644
+--- a/interfaces/web/shared/src/content/home.rs
++++ b/interfaces/web/shared/src/content/home.rs
+@@ -15,10 +15,10 @@ pub mod home {
+   ));
+   pub const PRESENTATION_PDF: &[u8] = include_bytes!(concat!(
+     env!("CARGO_MANIFEST_DIR"),
+-    "/../../../documentation/presentation/source-of-truth.pdf"
++    "/../../../documentation/presentation/presentation.pdf"
+   ));
+-  pub const REPOSITORY_URL: &str = "https://github.com/craole-cc/source-of-truth";
+-  pub const LICENSE_URL: &str = "https://github.com/craole-cc/source-of-truth/blob/main/LICENSE";
++  pub const REPOSITORY_URL: &str = configuration::REPOSITORY_URL;
++  pub const LICENSE_URL: &str = configuration::LICENSE_URL;
+   pub const LICENSE_NAME: &str = "MIT License";
+ 
+   pub const SKIP_LINK_LABEL: &str = "Skip to content";
+@@ -56,8 +56,8 @@ pub mod home {
+   pub const FOOTER_DISCUSSIONS_ICON_LABEL: &str = "Discussions";
+   pub const FOOTER_ISSUES_ICON_LABEL: &str = "Report an issue";
+   pub const FOOTER_SOCIAL_LABEL: &str = "Social links";
+-  pub const FOOTER_DISCUSSIONS_URL: &str = "https://github.com/craole-cc/source-of-truth/discussions";
+-  pub const FOOTER_ISSUES_URL: &str = "https://github.com/craole-cc/source-of-truth/issues";
++  pub const FOOTER_DISCUSSIONS_URL: &str = configuration::FOOTER_DISCUSSIONS_URL;
++  pub const FOOTER_ISSUES_URL: &str = configuration::FOOTER_ISSUES_URL;
+   pub const FOOTER_DESKTOP_LEGAL: &str = "© 2026 Source of Truth";
+   pub const FOOTER_MOBILE_LEGAL: &str = "© 2026 Source of Truth · MIT · Rust-driven";
+   pub const HERO_TAGLINE: &str = "Say it once.";
+@@ -217,10 +217,10 @@ pub mod home {
+ 
+   pub const HOME_COPY_COMMANDS: [(&str, &str); 4] = [
+     (
+-      "git clone https://github.com/craole-cc/source-of-truth.git",
++      configuration::CLONE_COMMAND,
+       "Copy clone command",
+     ),
+-    ("cd source-of-truth", "Copy directory command"),
++    (configuration::CLONE_DIR, "Copy directory command"),
+     ("direnv allow", "Copy direnv command"),
+     (".web", "Copy app command"),
+   ];
+diff --git a/interfaces/web/topcoat/src/local.rs b/interfaces/web/topcoat/src/local.rs
+index 32f8c42..d6fb13e 100644
+--- a/interfaces/web/topcoat/src/local.rs
++++ b/interfaces/web/topcoat/src/local.rs
+@@ -12,7 +12,7 @@ use {
+   },
+ };
+ 
+-const COOKIE: &str = "sot_local";
++const COOKIE: &str = configuration::SESSION_COOKIE;
+ const BOOTSTRAP: &str = "/_open/";
+ const ISSUE_BOOTSTRAP: &str = "/_open/issue";
+ 
+@@ -381,9 +381,15 @@ mod tests {
+   #[test]
+   fn session_cookie_requires_the_exact_name_and_value() {
+     let mut headers = HeaderMap::new();
+-    headers.insert(header::COOKIE, HeaderValue::from_static("other=token; sot_local=wrong"));
++    headers.insert(
++      header::COOKIE,
++      HeaderValue::try_from(format!("other=token; {COOKIE}=wrong")).expect("cookie header"),
++    );
+     assert!(!has_session(&headers, "token"));
+-    headers.append(header::COOKIE, HeaderValue::from_static("sot_local=token; other=wrong"));
++    headers.append(
++      header::COOKIE,
++      HeaderValue::try_from(format!("{COOKIE}=token; other=wrong")).expect("cookie header"),
++    );
+     assert!(has_session(&headers, "token"));
+     assert!(!has_session(&headers, "token-suffix"));
+   }
+diff --git a/interfaces/web/topcoat/src/pages/home.rs b/interfaces/web/topcoat/src/pages/home.rs
+index 6eab3f4..4a3f938 100644
+--- a/interfaces/web/topcoat/src/pages/home.rs
++++ b/interfaces/web/topcoat/src/pages/home.rs
+@@ -626,7 +626,7 @@ fn home_closing_section(cx: &Cx) -> Child<'_> {
+                   <a
+                       class="btn btn-secondary"
+                       href="/presentation.pdf"
+-                      download="source-of-truth.pdf"
++                      download="presentation.pdf"
+                   >
+                       (home_content::CLOSING_ACTIONS[1].1)
+                   </a>
+diff --git a/interfaces/web/topcoat/src/pages/vault.rs b/interfaces/web/topcoat/src/pages/vault.rs
+index 0b7eb16..54c1687 100644
+--- a/interfaces/web/topcoat/src/pages/vault.rs
++++ b/interfaces/web/topcoat/src/pages/vault.rs
+@@ -1121,7 +1121,7 @@ async fn render_connect(
+                         },
+                     ) {
+                         <p class="vault-connect-state">
+-                            "Home Manager owns this Hermes profile, and its source-of-truth name is already in use. Review the declared MCP settings, update or remove that entry, activate Home Manager, then run /reload mcp."
++                            "Home Manager owns this Hermes profile, and its configured MCP server name is already in use. Review the declared MCP settings, update or remove that entry, activate Home Manager, then run /reload mcp."
+                         </p>
+                     } else if hermes_status.is_some_and(
+                         |status| matches!(status.phase, ConnectClientPhase::Conflict),
+@@ -1237,16 +1237,18 @@ fn client_configs(command: Option<&str>) -> (String, String, String, String, Str
+     .unwrap_or(None)
+     .unwrap_or_else(|| "\"<start Vault Search first>\"".into());
+   let toml_command = command.map_or_else(|| "\"<start Vault Search first>\"".into(), toml_string);
+-  let codex = format!("[mcp_servers.source_of_truth]\ncommand = {toml_command}\nargs = []");
++  let codex = format!("[mcp_servers.{}]\ncommand = {toml_command}\nargs = []", configuration::MCP_SERVER_TOML_ID);
+   let pi = format!(
+-    "{{\n  \"mcpServers\": {{\n    \"source-of-truth\": {{\n      \"command\": {json_command},\n      \"args\": []\n    }}\n  }}\n}}"
++    "{{\n  \"mcpServers\": {{\n    \"{}\": {{\n      \"command\": {json_command},\n      \"args\": []\n    }}\n  }}\n}}",
++  configuration::MCP_SERVER_JSON_ID
+   );
+-  let hermes = format!("mcp_servers:\n  source-of-truth:\n    command: {json_command}\n    args: []");
++  let hermes = format!("mcp_servers:\n  {}:\n    command: {json_command}\n    args: []", configuration::MCP_SERVER_JSON_ID);
+   let nix_command = command.map_or_else(|| nix_string("<start Vault Search first>"), nix_string);
+   let hermes_home_manager =
+-    format!("settings.mcp_servers.\"source-of-truth\" = {{\n  command = {nix_command};\n  args = [];\n}};");
++    format!("settings.mcp_servers.\"{}\" = {{\n  command = {nix_command};\n  args = [];\n}};", configuration::MCP_SERVER_JSON_ID);
+   let copilot = format!(
+-    "{{\n  \"mcpServers\": {{\n    \"source-of-truth\": {{\n      \"type\": \"stdio\",\n      \"command\": {json_command},\n      \"args\": []\n    }}\n  }}\n}}"
++    "{{\n  \"mcpServers\": {{\n    \"{}\": {{\n      \"type\": \"stdio\",\n      \"command\": {json_command},\n      \"args\": []\n    }}\n  }}\n}}",
++  configuration::MCP_SERVER_JSON_ID
+   );
+   (codex, pi, hermes, hermes_home_manager, copilot)
+ }
+diff --git a/interfaces/web/topcoat/tests/server_exports.rs b/interfaces/web/topcoat/tests/server_exports.rs
+index 8cd4873..4d98879 100644
+--- a/interfaces/web/topcoat/tests/server_exports.rs
++++ b/interfaces/web/topcoat/tests/server_exports.rs
+@@ -186,12 +186,12 @@ async fn footer_links_follow_available_routes() {
+   assert_eq!(contact_links.matches("class=\"footer-social-btn\"").count(), 3);
+   let mut previous = 0;
+   for (href, label) in [
+-    ("https://github.com/craole-cc/source-of-truth", "GitHub"),
++    (configuration::REPOSITORY_URL, "GitHub"),
+     (
+-      "https://github.com/craole-cc/source-of-truth/discussions",
++      configuration::FOOTER_DISCUSSIONS_URL,
+       "Discussions",
+     ),
+-    ("https://github.com/craole-cc/source-of-truth/issues", "Report an issue"),
++    (configuration::FOOTER_ISSUES_URL, "Report an issue"),
+   ] {
+     let item = contact_links[previous..].find(&format!("href=\"{href}\"")).unwrap() + previous;
+     assert!(contact_links[item..].starts_with(&format!("href=\"{href}\" aria-label=\"{label}\"")));
+-- 
+2.47.3
+

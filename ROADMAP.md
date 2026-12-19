@@ -17,7 +17,7 @@ gating) is merged to `main` through PR #18. Cross-cutting UI chrome — shared t
 issue #19 — is open in PR #20 (four commits, gates green) and includes `/docs`; `/presentation` is deferred to
 issue #21. The next implementation milestone is public-router auth, sessions, invites, rate limiting, notes proxy,
 and TLS proxy. Other open issues from this track: #22 (`check-rust-api` red on a clean checkout) and #23 (format
-sweep: 114 rustfmt diffs across 44 files). Current state and verified commands live in `.agent/HANDOFF.md` on
+sweep: 114 rustfmt diffs across 44 files). Current state and verified commands live in `.docs/agent/HANDOFF.md` on
 branch `ui/shared-topnav`.
 
 ## Known-Good State

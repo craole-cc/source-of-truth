@@ -1,0 +1,2275 @@
+From 4055cddae73764d3a4654e7f3b1f5f95b287d1fc Mon Sep 17 00:00:00 2001
+From: craole-cc <craole-cc@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 18:29:28 +0000
+Subject: [PATCH 6/8] =?UTF-8?q?P0=20M5:=20brand=20display=20strings=20deri?=
+ =?UTF-8?q?ve=20from=20configuration=20(=C2=A71.4)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+All 68 'Source of Truth' literals + display brand tokens in Rust now derive:
+- build.rs compound strings: APP_NAME_LOWER, HOME_LABEL, FOOTER_LEGAL(_TAGLINE),
+  NOTES_BACK_LABEL, BACKUP_DIR_NAME, LEGACY_BACKUP_DIR_NAME
+- error.rs thiserror/miette format args; BrowserLaunchFailed holds a
+  preformatted message (positional {0} cannot mix with extra format args)
+- browser_title prefix SOT- -> ENV_PREFIX; home/title/tagline consts re-export
+  configuration consts; clap about via format!; macros fixtures -> 'Example Vault'
+- backup dirs: BACKUP_DIR_NAME derived + LEGACY_BACKUP_DIR_NAME recognized in
+  seed/git adoption logic; validate-vault.sh reads BACKUP_DIRS (engine-set env,
+  toolchain bin fallback); user-facing adoption copy derives
+- brand SVG assets renamed sot-* -> * (files + routes + include paths)
+- 61 test-temp tokens de-prefixed (sot-X -> X)
+
+Kept for P0b cross-language rename: sot-fixtures, sot-public, schema ids,
+quarantine xattr. Kept as legacy: sot-backup (allowlist legacy section, M6).
+
+Sweeps in .rs: Source of Truth=0 source-of-truth=0 source_of_truth=0 SOT_=0 sot_=0.
+Tests: engine 265/266 (bwrap host dep), all other crates green, xtask
+tokenizer needs pinned nix env (both pre-existing host dependencies).
+---
+ Cargo.lock                                    |  1 +
+ assets/images/README.md                       |  4 +-
+ ...al-mono.svg => lockup-horizontal-mono.svg} |  0
+ ...dark.svg => lockup-horizontal-on-dark.svg} |  0
+ ...ght.svg => lockup-horizontal-on-light.svg} |  0
+ ...p-horizontal.svg => lockup-horizontal.svg} |  0
+ ...acked-mono.svg => lockup-stacked-mono.svg} |  0
+ ...on-dark.svg => lockup-stacked-on-dark.svg} |  0
+ ...-light.svg => lockup-stacked-on-light.svg} |  0
+ ...-lockup-stacked.svg => lockup-stacked.svg} |  0
+ ...{sot-mark-loading.svg => mark-loading.svg} |  0
+ .../logo/{sot-mark-mono.svg => mark-mono.svg} |  0
+ ...{sot-mark-on-dark.svg => mark-on-dark.svg} |  0
+ ...ot-mark-on-light.svg => mark-on-light.svg} |  0
+ assets/images/logo/{sot-mark.svg => mark.svg} |  0
+ ...ot-wordmark-mono.svg => wordmark-mono.svg} |  0
+ ...dmark-on-dark.svg => wordmark-on-dark.svg} |  0
+ ...ark-on-light.svg => wordmark-on-light.svg} |  0
+ .../logo/{sot-wordmark.svg => wordmark.svg}   |  0
+ build/toolchain.rs                            |  4 ++
+ build/validate-vault.sh                       |  7 +-
+ configuration/build.rs                        |  9 +++
+ configuration/src/lib.rs                      | 10 ++-
+ controller/engine/src/app.rs                  |  6 +-
+ controller/engine/src/desktop.rs              | 14 ++--
+ controller/engine/src/error.rs                | 24 +++----
+ controller/engine/src/lib.rs                  |  2 +-
+ controller/engine/src/vault/broker.rs         |  4 +-
+ controller/engine/src/vault/connect.rs        |  4 +-
+ controller/engine/src/vault/mcp.rs            |  2 +-
+ controller/engine/src/vault/openbot_grant.rs  |  6 +-
+ .../engine/src/vault/openbot_management.rs    |  6 +-
+ .../engine/src/vault/public_generation.rs     |  2 +-
+ .../engine/src/vault/public_session_client.rs |  2 +-
+ .../engine/src/vault/public_session_config.rs |  8 +--
+ .../engine/src/vault/public_session_owner.rs  |  4 +-
+ .../src/vault/public_session_prepare.rs       | 10 +--
+ controller/engine/src/vault/rules.rs          |  4 +-
+ controller/engine/src/vault/seed.rs           | 27 +++++---
+ controller/engine/src/vault/service.rs        | 10 +--
+ controller/engine/src/vault/setup/git.rs      | 65 ++++++++++---------
+ controller/engine/src/vault/setup/mod.rs      |  6 +-
+ controller/engine/src/vault/setup_service.rs  | 20 +++---
+ controller/engine/src/vault/skills.rs         | 20 +++---
+ controller/engine/src/vault/skills_api.rs     |  6 +-
+ controller/engine/src/vault/snapshot.rs       |  2 +-
+ controller/engine/src/vault/validation.rs     |  6 +-
+ controller/engine/src/vault/working.rs        |  2 +-
+ documentation/branding.md                     | 14 ++--
+ interfaces/cli/Cargo.toml                     |  1 +
+ interfaces/cli/src/commands/arguments.rs      | 10 ++-
+ interfaces/cli/src/commands/core.rs           |  2 +-
+ interfaces/cli/src/setup.rs                   | 11 ++--
+ interfaces/web/shared/src/content/app.rs      |  6 +-
+ interfaces/web/shared/src/content/home.rs     |  8 +--
+ interfaces/web/shared/src/lib.rs              |  8 +--
+ interfaces/web/topcoat/src/local.rs           |  4 +-
+ interfaces/web/topcoat/src/pages/home.rs      |  2 +-
+ interfaces/web/topcoat/src/pages/layout.rs    | 20 +++---
+ interfaces/web/topcoat/src/pages/notes.rs     |  4 +-
+ interfaces/web/topcoat/src/pages/shared.rs    | 32 ++++-----
+ interfaces/web/topcoat/src/pages/vault.rs     | 18 ++---
+ interfaces/web/topcoat/src/server.rs          |  6 +-
+ .../web/topcoat/tests/server_exports.rs       | 24 +++----
+ .../native_consumer/src/content/app.rs        |  2 +-
+ .../fixtures/native_consumer/tests/paths.rs   |  4 +-
+ .../tests/native_hierarchy/content/app.rs     |  2 +-
+ .../tests/native_hierarchy/main.rs            |  4 +-
+ macros/declarative/tests/prelude.rs           | 10 +--
+ macros/procedural/tests/attributes.rs         | 10 +--
+ xtask/src/bin/check_error_exports/checker.rs  |  2 +-
+ xtask/src/bin/check_rules_budget/checker.rs   |  5 +-
+ xtask/src/bin/check_rust_api/driver.rs        |  2 +-
+ .../bin/check_rust_entry_points/checker.rs    |  4 +-
+ .../bin/check_rust_public_prelude/checker.rs  |  4 +-
+ .../check_skill_companion_bodies/checker.rs   | 12 ++--
+ xtask/tests/select_rules.rs                   |  2 +-
+ 77 files changed, 295 insertions(+), 235 deletions(-)
+ rename assets/images/logo/{sot-lockup-horizontal-mono.svg => lockup-horizontal-mono.svg} (100%)
+ rename assets/images/logo/{sot-lockup-horizontal-on-dark.svg => lockup-horizontal-on-dark.svg} (100%)
+ rename assets/images/logo/{sot-lockup-horizontal-on-light.svg => lockup-horizontal-on-light.svg} (100%)
+ rename assets/images/logo/{sot-lockup-horizontal.svg => lockup-horizontal.svg} (100%)
+ rename assets/images/logo/{sot-lockup-stacked-mono.svg => lockup-stacked-mono.svg} (100%)
+ rename assets/images/logo/{sot-lockup-stacked-on-dark.svg => lockup-stacked-on-dark.svg} (100%)
+ rename assets/images/logo/{sot-lockup-stacked-on-light.svg => lockup-stacked-on-light.svg} (100%)
+ rename assets/images/logo/{sot-lockup-stacked.svg => lockup-stacked.svg} (100%)
+ rename assets/images/logo/{sot-mark-loading.svg => mark-loading.svg} (100%)
+ rename assets/images/logo/{sot-mark-mono.svg => mark-mono.svg} (100%)
+ rename assets/images/logo/{sot-mark-on-dark.svg => mark-on-dark.svg} (100%)
+ rename assets/images/logo/{sot-mark-on-light.svg => mark-on-light.svg} (100%)
+ rename assets/images/logo/{sot-mark.svg => mark.svg} (100%)
+ rename assets/images/logo/{sot-wordmark-mono.svg => wordmark-mono.svg} (100%)
+ rename assets/images/logo/{sot-wordmark-on-dark.svg => wordmark-on-dark.svg} (100%)
+ rename assets/images/logo/{sot-wordmark-on-light.svg => wordmark-on-light.svg} (100%)
+ rename assets/images/logo/{sot-wordmark.svg => wordmark.svg} (100%)
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 1b22df1..f0ba845 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -313,6 +313,7 @@ name = "cli"
+ version = "0.1.0"
+ dependencies = [
+  "clap",
++ "configuration",
+  "dirs",
+  "engine",
+  "macros",
+diff --git a/assets/images/README.md b/assets/images/README.md
+index 68e718a..11d0d16 100644
+--- a/assets/images/README.md
++++ b/assets/images/README.md
+@@ -75,7 +75,7 @@ Logo text is already converted to shapes.
+ 
+ ```html
+ <picture>
+-  <source media="(prefers-color-scheme: dark)" srcset="assets/images/logo/sot-lockup-horizontal-on-dark.svg">
+-  <img src="assets/images/logo/sot-lockup-horizontal-on-light.svg" alt="Source of Truth" height="64">
++  <source media="(prefers-color-scheme: dark)" srcset="assets/images/logo/lockup-horizontal-on-dark.svg">
++  <img src="assets/images/logo/lockup-horizontal-on-light.svg" alt="Source of Truth" height="64">
+ </picture>
+ ```
+diff --git a/assets/images/logo/sot-lockup-horizontal-mono.svg b/assets/images/logo/lockup-horizontal-mono.svg
+similarity index 100%
+rename from assets/images/logo/sot-lockup-horizontal-mono.svg
+rename to assets/images/logo/lockup-horizontal-mono.svg
+diff --git a/assets/images/logo/sot-lockup-horizontal-on-dark.svg b/assets/images/logo/lockup-horizontal-on-dark.svg
+similarity index 100%
+rename from assets/images/logo/sot-lockup-horizontal-on-dark.svg
+rename to assets/images/logo/lockup-horizontal-on-dark.svg
+diff --git a/assets/images/logo/sot-lockup-horizontal-on-light.svg b/assets/images/logo/lockup-horizontal-on-light.svg
+similarity index 100%
+rename from assets/images/logo/sot-lockup-horizontal-on-light.svg
+rename to assets/images/logo/lockup-horizontal-on-light.svg
+diff --git a/assets/images/logo/sot-lockup-horizontal.svg b/assets/images/logo/lockup-horizontal.svg
+similarity index 100%
+rename from assets/images/logo/sot-lockup-horizontal.svg
+rename to assets/images/logo/lockup-horizontal.svg
+diff --git a/assets/images/logo/sot-lockup-stacked-mono.svg b/assets/images/logo/lockup-stacked-mono.svg
+similarity index 100%
+rename from assets/images/logo/sot-lockup-stacked-mono.svg
+rename to assets/images/logo/lockup-stacked-mono.svg
+diff --git a/assets/images/logo/sot-lockup-stacked-on-dark.svg b/assets/images/logo/lockup-stacked-on-dark.svg
+similarity index 100%
+rename from assets/images/logo/sot-lockup-stacked-on-dark.svg
+rename to assets/images/logo/lockup-stacked-on-dark.svg
+diff --git a/assets/images/logo/sot-lockup-stacked-on-light.svg b/assets/images/logo/lockup-stacked-on-light.svg
+similarity index 100%
+rename from assets/images/logo/sot-lockup-stacked-on-light.svg
+rename to assets/images/logo/lockup-stacked-on-light.svg
+diff --git a/assets/images/logo/sot-lockup-stacked.svg b/assets/images/logo/lockup-stacked.svg
+similarity index 100%
+rename from assets/images/logo/sot-lockup-stacked.svg
+rename to assets/images/logo/lockup-stacked.svg
+diff --git a/assets/images/logo/sot-mark-loading.svg b/assets/images/logo/mark-loading.svg
+similarity index 100%
+rename from assets/images/logo/sot-mark-loading.svg
+rename to assets/images/logo/mark-loading.svg
+diff --git a/assets/images/logo/sot-mark-mono.svg b/assets/images/logo/mark-mono.svg
+similarity index 100%
+rename from assets/images/logo/sot-mark-mono.svg
+rename to assets/images/logo/mark-mono.svg
+diff --git a/assets/images/logo/sot-mark-on-dark.svg b/assets/images/logo/mark-on-dark.svg
+similarity index 100%
+rename from assets/images/logo/sot-mark-on-dark.svg
+rename to assets/images/logo/mark-on-dark.svg
+diff --git a/assets/images/logo/sot-mark-on-light.svg b/assets/images/logo/mark-on-light.svg
+similarity index 100%
+rename from assets/images/logo/sot-mark-on-light.svg
+rename to assets/images/logo/mark-on-light.svg
+diff --git a/assets/images/logo/sot-mark.svg b/assets/images/logo/mark.svg
+similarity index 100%
+rename from assets/images/logo/sot-mark.svg
+rename to assets/images/logo/mark.svg
+diff --git a/assets/images/logo/sot-wordmark-mono.svg b/assets/images/logo/wordmark-mono.svg
+similarity index 100%
+rename from assets/images/logo/sot-wordmark-mono.svg
+rename to assets/images/logo/wordmark-mono.svg
+diff --git a/assets/images/logo/sot-wordmark-on-dark.svg b/assets/images/logo/wordmark-on-dark.svg
+similarity index 100%
+rename from assets/images/logo/sot-wordmark-on-dark.svg
+rename to assets/images/logo/wordmark-on-dark.svg
+diff --git a/assets/images/logo/sot-wordmark-on-light.svg b/assets/images/logo/wordmark-on-light.svg
+similarity index 100%
+rename from assets/images/logo/sot-wordmark-on-light.svg
+rename to assets/images/logo/wordmark-on-light.svg
+diff --git a/assets/images/logo/sot-wordmark.svg b/assets/images/logo/wordmark.svg
+similarity index 100%
+rename from assets/images/logo/sot-wordmark.svg
+rename to assets/images/logo/wordmark.svg
+diff --git a/build/toolchain.rs b/build/toolchain.rs
+index efbb32c..adea6c3 100644
+--- a/build/toolchain.rs
++++ b/build/toolchain.rs
+@@ -19,6 +19,10 @@ fn run() -> Result<()> {
+       let choice = select_vault_with_config(&root, config.as_deref())?;
+       println!("{}", choice.path.display());
+     }
++    Some("backup-dirs") => {
++      println!("{}", BACKUP_DIR_NAME);
++      println!("{}", LEGACY_BACKUP_DIR_NAME);
++    }
+     Some("check") => {
+       toolchain.check()?;
+       println!("Rust toolchain matches {}", toolchain.channel());
+diff --git a/build/validate-vault.sh b/build/validate-vault.sh
+index 333c3b5..87ee314 100755
+--- a/build/validate-vault.sh
++++ b/build/validate-vault.sh
+@@ -68,8 +68,13 @@ if [ -d "${VAULT_ROOT}/public" ]; then
+   [ "${_rc}" -eq 0 ] || exit "${_rc}"
+ fi
+ 
++backup_dirs=${BACKUP_DIRS:-$(PRJ_ROOT="${PRJ_ROOT}" "${SCRIPT_DIR}/toolchain.sh" backup-dirs)}
++backup_main=$(printf '%s\n' "${backup_dirs}" | sed -n '1p')
++backup_legacy=$(printf '%s\n' "${backup_dirs}" | sed -n '2p')
+ find "${VAULT_ROOT}" \
+-  -type d \( -path "${VAULT_ROOT}/.meta" -o -path "${VAULT_ROOT}/sot-backup" -o -regex "^${VAULT_ROOT}/sot-backup-[0-9]+$" \
++  -type d \( -path "${VAULT_ROOT}/.meta" \
++    -o -path "${VAULT_ROOT}/${backup_main}" -o -regex "^${VAULT_ROOT}/${backup_main}-[0-9]+$" \
++    -o -path "${VAULT_ROOT}/${backup_legacy}" -o -regex "^${VAULT_ROOT}/${backup_legacy}-[0-9]+$" \
+   -o -path "${VAULT_ROOT}/public/_templates" \
+   -o -path "${VAULT_ROOT}/public/skills/*" -o -path "${VAULT_ROOT}/internal/skills/*" \
+   -o -path "${VAULT_ROOT}/private/skills/*" \) -prune -o \
+diff --git a/configuration/build.rs b/configuration/build.rs
+index b2e4f5c..9973ac0 100644
+--- a/configuration/build.rs
++++ b/configuration/build.rs
+@@ -110,6 +110,15 @@ fn main() {
+     string("CLONE_COMMAND", &format!("git clone {repository}.git")),
+     string("CLONE_DIR", slug),
+     string("MCP_CLIENT_ID", &format!("{slug}-public")),
++    string("APP_NAME_LOWER", &name.to_lowercase()),
++    string("HOME_LABEL", &format!("{name} home")),
++    string("FOOTER_LEGAL", &format!("© 2026 {name}")),
++    string("FOOTER_LEGAL_TAGLINE", &format!("© 2026 {name} · MIT · Rust-driven")),
++    string("NOTES_BACK_LABEL", &format!("Back to {name}")),
++    string("BACKUP_DIR_NAME", &format!("{slug}-backup")),
++    // Pre-rebrand identifier still recognized on existing repositories; the
++    // check-brand allowlist carries a legacy section for entries like this.
++    string("LEGACY_BACKUP_DIR_NAME", "sot-backup"),
+   ];
+ 
+   let mut output = String::new();
+diff --git a/configuration/src/lib.rs b/configuration/src/lib.rs
+index 53310a1..4750d03 100644
+--- a/configuration/src/lib.rs
++++ b/configuration/src/lib.rs
+@@ -183,8 +183,14 @@ mod tests {
+   fn preserves_configuration_exports_and_generated_metadata() {
+     let _: fn() -> Result<u16, Error> = server_port;
+     let _: Option<prelude::ConfigurationError> = None;
+-    assert_eq!(__generated::prelude::APP_NAME, "Source of Truth");
+-    assert_eq!(prelude::APP_NAME, "Source of Truth");
++    let manifest =
++      std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../Cargo.toml")).expect("read workspace manifest");
++    let manifest: toml::Value = toml::from_str(&manifest).expect("parse workspace manifest");
++    let expected = manifest["workspace"]["metadata"]["application"]["name"]
++      .as_str()
++      .expect("application name");
++    assert_eq!(__generated::prelude::APP_NAME, expected);
++    assert_eq!(prelude::APP_NAME, expected);
+     let _: fn() -> Result<u16, Error> = __internal::prelude::resolved_server_port;
+   }
+ 
+diff --git a/controller/engine/src/app.rs b/controller/engine/src/app.rs
+index 9287978..f5014e5 100644
+--- a/controller/engine/src/app.rs
++++ b/controller/engine/src/app.rs
+@@ -117,7 +117,7 @@ async fn open_local(restart: bool, mode: OpenMode, config: Option<PathBuf>, tail
+     }
+     let (address, browser_opened, session) = DesktopSession::existing(&paths.root, &paths.run_dir)?;
+     let stable_url = format!("http://{address}/");
+-    println!("Local Source of Truth (Vault Search): {stable_url}");
++    println!("Local {} (Vault Search): {stable_url}", configuration::APP_NAME);
+     if tailscale
+       && let Some(public) = public_address(&paths.registry)
+       && let Err(error) = publish_tailnet(public).await
+@@ -428,7 +428,7 @@ async fn serve_desktop(
+     opened,
+   } = DesktopSession::bind(&root, run_dir).await?;
+   let address = listener.local_addr()?;
+-  println!("Local Source of Truth (Vault Search): http://{address}/");
++  println!("Local {} (Vault Search): http://{address}/", configuration::APP_NAME);
+   let _ = vault.status().await;
+   let server = local_web::serve_on_dynamic(listener, notes_url, vault, credentials.clone());
+   let opened_credentials = credentials.clone();
+@@ -444,7 +444,7 @@ async fn serve_desktop(
+     if configuration::env("DOCKER").ok().as_deref() == Some("1")
+       && let Some(url) = credentials.open_url(address)
+     {
+-      println!("Docker private Source of Truth: {url}");
++      println!("Docker private {}: {url}", configuration::APP_NAME);
+       println!("Open this URL once, then use the private browser session.");
+     }
+     tokio::spawn(mark_opened);
+diff --git a/controller/engine/src/desktop.rs b/controller/engine/src/desktop.rs
+index 5bbd2aa..1cc52ff 100644
+--- a/controller/engine/src/desktop.rs
++++ b/controller/engine/src/desktop.rs
+@@ -237,7 +237,10 @@ impl Desktop {
+       .await
+       .map_err(Error::BrowserOpener)?;
+     if !status.success() {
+-      return Err(Error::BrowserLaunchFailed(status));
++      return Err(Error::BrowserLaunchFailed(format!(
++        "could not open {} in the browser ({status})",
++        configuration::APP_NAME
++      )));
+     }
+     Ok(())
+   }
+@@ -260,8 +263,8 @@ impl Desktop {
+     write!(
+       file,
+       "<!doctype html><meta charset=utf-8><meta name=referrer content=no-referrer>\
+-       <meta http-equiv=refresh content='0;url={url}'><title>Source of Truth</title>\
+-       <a href='{url}' rel=noreferrer>Open Source of Truth</a>"
++       <meta http-equiv=refresh content='0;url={url}'><title>{name}</title>\
++       <a href='{url}' rel=noreferrer>Open {name}</a>", name = configuration::APP_NAME
+     )?;
+     drop(file);
+     launch.opener = Some(
+@@ -286,7 +289,10 @@ impl Desktop {
+     if let Some(opener) = self.opener.as_mut() {
+       let status = opener.wait().await?;
+       if !status.success() {
+-        return Err(Error::BrowserLaunchFailed(status));
++        return Err(Error::BrowserLaunchFailed(format!(
++        "could not open {} in the browser ({status})",
++        configuration::APP_NAME
++      )));
+       }
+     }
+     pending().await
+diff --git a/controller/engine/src/error.rs b/controller/engine/src/error.rs
+index 3abedff..9d59307 100644
+--- a/controller/engine/src/error.rs
++++ b/controller/engine/src/error.rs
+@@ -326,7 +326,7 @@ pub mod definitions {
+     #[error("vault state is already in use")]
+     #[diagnostic(
+       code(engine::vault_state_locked),
+-      help("Stop the other Source of Truth process and retry.")
++      help("Stop the other {} process and retry.", configuration::APP_NAME)
+     )]
+     VaultStateLocked {
+       #[source]
+@@ -540,13 +540,13 @@ pub mod definitions {
+       help("Configure a launcher path that is valid UTF-8.")
+     )]
+     OpenbotManagementLauncherEncoding,
+-    #[error("Multiple Source of Truth servers exist in OpenBot; no configuration was changed.")]
++    #[error("Multiple {} servers exist in OpenBot; no configuration was changed.", configuration::APP_NAME)]
+     #[diagnostic(
+       code(engine::openbot_management_ambiguous),
+       help("Remove the duplicate OpenBot servers and retry.")
+     )]
+     OpenbotManagementAmbiguous,
+-    #[error("OpenBot already has a different Source of Truth server; no configuration was changed.")]
++    #[error("OpenBot already has a different {} server; no configuration was changed.", configuration::APP_NAME)]
+     #[diagnostic(
+       code(engine::openbot_management_foreign),
+       help("Inspect the existing OpenBot server before retrying.")
+@@ -850,19 +850,19 @@ pub mod definitions {
+     #[error(transparent)]
+     #[diagnostic(transparent)]
+     Web(#[from] WebError),
+-    #[error("Source of Truth is already running; use --restart")]
++    #[error("{} is already running; use --restart", configuration::APP_NAME)]
+     #[diagnostic(
+       code(engine::already_running),
+       help("Use --restart or stop the running application first.")
+     )]
+     AlreadyRunning,
+-    #[error("Source of Truth is already starting or running")]
++    #[error("{} is already starting or running", configuration::APP_NAME)]
+     #[diagnostic(
+       code(engine::already_starting),
+       help("Wait for startup to finish or stop the application first.")
+     )]
+     AlreadyStarting,
+-    #[error("could not acquire the Source of Truth application lock")]
++    #[error("could not acquire the {} application lock", configuration::APP_NAME)]
+     #[diagnostic(
+       code(engine::application_lock),
+       help("Check the application state directory and its permissions.")
+@@ -1110,18 +1110,18 @@ pub mod definitions {
+       #[source]
+       source: TomlError,
+     },
+-    #[error("could not start xdg-open for Source of Truth")]
++    #[error("could not start xdg-open for {}", configuration::APP_NAME)]
+     #[diagnostic(
+       code(engine::browser_opener),
+       help("Install xdg-open or open the printed address in a browser.")
+     )]
+     BrowserOpener(#[source] IOError),
+-    #[error("could not open Source of Truth in the browser ({0})")]
++    #[error("{0}")]
+     #[diagnostic(
+       code(engine::browser_launch_failed),
+       help("Open the printed address in a browser.")
+     )]
+-    BrowserLaunchFailed(ExitStatus),
++    BrowserLaunchFailed(String),
+     #[error("cannot identify {process} process")]
+     #[diagnostic(
+       code(engine::cannot_identify_process),
+@@ -1146,13 +1146,13 @@ pub mod definitions {
+     #[error("the running NoteDiscovery service cannot be verified for the selected vault; stop it before starting SOT")]
+     #[diagnostic(
+       code(engine::existing_notes_vault_mismatch),
+-      help("Stop the running NoteDiscovery service before starting Source of Truth.")
++      help("Stop the running NoteDiscovery service before starting {}.", configuration::APP_NAME)
+     )]
+     ExistingNotesVaultMismatch,
+     #[error("refusing symlinked notes environment file")]
+     #[diagnostic(
+       code(engine::symlinked_notes_environment),
+-      help("Remove the symlink and let Source of Truth write the environment file.")
++      help("Remove the symlink and let {} write the environment file.", configuration::APP_NAME)
+     )]
+     SymlinkedNotesEnvironment,
+     #[error("public notes directory must not be a symlink")]
+@@ -1182,7 +1182,7 @@ pub mod definitions {
+     #[error("refusing symlinked notes config")]
+     #[diagnostic(
+       code(engine::symlinked_notes_config),
+-      help("Remove the symlink and let Source of Truth write the notes config.")
++      help("Remove the symlink and let {} write the notes config.", configuration::APP_NAME)
+     )]
+     SymlinkedNotesConfig,
+     #[error("the unified notes service currently supports only a loopback HOST")]
+diff --git a/controller/engine/src/lib.rs b/controller/engine/src/lib.rs
+index 757f6a5..df965f1 100644
+--- a/controller/engine/src/lib.rs
++++ b/controller/engine/src/lib.rs
+@@ -1,4 +1,4 @@
+-//! Owns the Source of Truth application and `NoteDiscovery` process lifecycle.
++//! Owns the application and `NoteDiscovery` process lifecycle.
+ 
+ macros::export_tree! {
+   root = "src/lib.rs",
+diff --git a/controller/engine/src/vault/broker.rs b/controller/engine/src/vault/broker.rs
+index a357602..523592e 100644
+--- a/controller/engine/src/vault/broker.rs
++++ b/controller/engine/src/vault/broker.rs
+@@ -715,8 +715,8 @@ fn public_only_route_denial(method: &str, request: &Value) -> Option<&'static st
+ 
+ fn owner_tool_list() -> Value {
+   json!([
+-    {"name":"bm_search","description":"Search the read-only Source of Truth vault.","inputSchema":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
+-    {"name":"bm_read","description":"Read an entry from the read-only Source of Truth vault. Set exact_source=true to return original Markdown bytes from the active archive snapshot, with its commit and SHA-256.","inputSchema":{"type":"object","properties":{"identifier":{"type":"string"},"exact_source":{"type":"boolean","description":"Return exact UTF-8 source from the active archived snapshot for supported rule and selected skill paths."},"expected_snapshot_commit":{"type":"string","description":"Reject the read if the active snapshot differs from the commit returned by a selection tool."}},"required":["identifier"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
++    {"name":"bm_search","description":format!("Search the read-only {} vault.", configuration::APP_NAME),"inputSchema":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
++    {"name":"bm_read","description":format!("Read an entry from the read-only {} vault. Set exact_source=true to return original Markdown bytes from the active archive snapshot, with its commit and SHA-256.", configuration::APP_NAME),"inputSchema":{"type":"object","properties":{"identifier":{"type":"string"},"exact_source":{"type":"boolean","description":"Return exact UTF-8 source from the active archived snapshot for supported rule and selected skill paths."},"expected_snapshot_commit":{"type":"string","description":"Reject the read if the active snapshot differs from the commit returned by a selection tool."}},"required":["identifier"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
+     {"name":"rules_select","description":"Select scoped rule summaries from the active read-only vault snapshot. Full rule text is read separately with bm_read exact_source=true and expected_snapshot_commit.","inputSchema":{"type":"object","properties":{"project":{"type":"string","description":"Explicit stable project slug from trusted task/workspace context; never inferred from paths."},"language":{"type":"string"},"path":{"type":"string","description":"Project-relative POSIX source path."},"task":{"type":"string"}},"required":["project"]},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
+     {"name":"skills_select","description":"List active public standalone skill summaries, optionally matching an exact skill ID and version, from the active read-only vault snapshot. Read a returned path with bm_read exact_source=true and expected_snapshot_commit.","inputSchema":{"type":"object","properties":{"id":{"type":"string","maxLength":256,"pattern":"^skill-[a-z0-9]+(-[a-z0-9]+)*$"},"version":{"type":"string","maxLength":256,"pattern":"^[1-9][0-9]*$","description":"Exact skill version to select (requires id)"},"area":{"type":"string","enum":["skills","rules","memory"],"description":"Vault area subdirectory to select from (skills, rules, or memory)"}},"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
+     {"name":"owner_skills_select","description":"List active internal or private standalone skill summaries from the owner vault snapshot. Choose one visibility level and read a returned path with bm_read exact_source=true and expected_snapshot_commit.","inputSchema":{"type":"object","properties":{"visibility":{"type":"string","enum":["internal","private"]},"id":{"type":"string","maxLength":256,"pattern":"^skill-[a-z0-9]+(-[a-z0-9]+)*$"},"version":{"type":"string","maxLength":256,"pattern":"^[1-9][0-9]*$","description":"Exact skill version to select (requires id)"},"area":{"type":"string","enum":["skills","rules","memory"],"description":"Vault area subdirectory to select from (skills, rules, or memory)"}},"required":["visibility"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
+diff --git a/controller/engine/src/vault/connect.rs b/controller/engine/src/vault/connect.rs
+index e645a5e..51d6155 100644
+--- a/controller/engine/src/vault/connect.rs
++++ b/controller/engine/src/vault/connect.rs
+@@ -366,7 +366,7 @@ fn status_hermes(root: &Path, launcher: Option<&Path>) -> ConnectClientStatus {
+     if managed {
+       let mut status = unavailable(
+         ConnectClient::Hermes,
+-        "Home Manager owns this Hermes config, and no Source of Truth MCP entry is configured in the active profile.",
++        &format!("Home Manager owns this Hermes config, and no {} MCP entry is configured in the active profile.", configuration::APP_NAME),
+         &path,
+       );
+       status.managed = true;
+@@ -499,7 +499,7 @@ fn install_client(client: ConnectClient, launcher: &Path) -> StdResult<(), Strin
+ fn install_hermes_client(config: &Path, launcher: &Path) -> StdResult<(), String> {
+   if hermes_home_manager_managed(config)? {
+     return Err(
+-      "Home Manager owns this Hermes config. Add the Source of Truth entry to your declared Hermes MCP servers and activate Home Manager.".into(),
++      format!("Home Manager owns this Hermes config. Add the {} entry to your declared Hermes MCP servers and activate Home Manager.", configuration::APP_NAME).into(),
+     );
+   }
+   ensure_config_parent(config)?;
+diff --git a/controller/engine/src/vault/mcp.rs b/controller/engine/src/vault/mcp.rs
+index d43cf3d..d7589d7 100644
+--- a/controller/engine/src/vault/mcp.rs
++++ b/controller/engine/src/vault/mcp.rs
+@@ -573,7 +573,7 @@ mod tests {
+   #[test]
+   fn public_supervisor_stops_when_its_rust_spawning_thread_exits() {
+     let base = temp_dir().join(format!(
+-      "sot-supervisor-thread-{}-{}",
++      "supervisor-thread-{}-{}",
+       id(),
+       SystemTime::now()
+         .duration_since(UNIX_EPOCH)
+diff --git a/controller/engine/src/vault/openbot_grant.rs b/controller/engine/src/vault/openbot_grant.rs
+index e981962..bd6b174 100644
+--- a/controller/engine/src/vault/openbot_grant.rs
++++ b/controller/engine/src/vault/openbot_grant.rs
+@@ -115,7 +115,7 @@ mod tests {
+ 
+   #[test]
+   fn grant_is_persistent_and_revocable() {
+-    let path = temp_dir().join(format!("sot-openbot-grant-{}-{}", id(), rand_suffix()));
++    let path = temp_dir().join(format!("openbot-grant-{}-{}", id(), rand_suffix()));
+     fs::create_dir(&path).expect("create isolated state");
+     assert_eq!(granted_uid(&path), None);
+     grant(&path, 1234).expect("grant access");
+@@ -134,7 +134,7 @@ mod tests {
+ 
+   #[test]
+   fn malformed_or_public_grants_are_not_authorized() {
+-    let path = temp_dir().join(format!("sot-openbot-grant-{}-{}", id(), rand_suffix()));
++    let path = temp_dir().join(format!("openbot-grant-{}-{}", id(), rand_suffix()));
+     fs::create_dir(&path).expect("create isolated state");
+     let grant_path = path.join(GRANT_FILE);
+     fs::write(&grant_path, "not a uid\n").expect("write malformed grant");
+@@ -149,7 +149,7 @@ mod tests {
+ 
+   #[test]
+   fn symlink_grant_is_neither_read_nor_removed() {
+-    let path = temp_dir().join(format!("sot-openbot-grant-{}-{}", id(), rand_suffix()));
++    let path = temp_dir().join(format!("openbot-grant-{}-{}", id(), rand_suffix()));
+     fs::create_dir(&path).expect("create isolated state");
+     let target = path.join("target");
+     fs::write(&target, "1234\n").expect("write target");
+diff --git a/controller/engine/src/vault/openbot_management.rs b/controller/engine/src/vault/openbot_management.rs
+index 8293f6e..f1314e6 100644
+--- a/controller/engine/src/vault/openbot_management.rs
++++ b/controller/engine/src/vault/openbot_management.rs
+@@ -1,4 +1,4 @@
+-//! Prepare and identify the Source of Truth entry in `OpenBot`'s MCP configuration.
++//! Prepare and identify the application entry in `OpenBot`'s MCP configuration.
+ 
+ use {
+   crate::__internal::prelude::*,
+@@ -15,7 +15,7 @@ use {
+   },
+ };
+ 
+-const NAME: &str = "Source of Truth";
++const NAME: &str = configuration::APP_NAME;
+ 
+ struct Management {
+   address: SocketAddr,
+@@ -255,7 +255,7 @@ mod tests {
+   #[test]
+   fn authentication_file_must_be_private_and_not_a_symlink() {
+     let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+-    let directory = temp_dir().join(format!("sot-openbot-auth-{}-{nonce}", id()));
++    let directory = temp_dir().join(format!("openbot-auth-{}-{nonce}", id()));
+     fs::create_dir(&directory).unwrap();
+     let path = directory.join("token");
+     let link = directory.join("link");
+diff --git a/controller/engine/src/vault/public_generation.rs b/controller/engine/src/vault/public_generation.rs
+index 3f05e49..b7d4adf 100644
+--- a/controller/engine/src/vault/public_generation.rs
++++ b/controller/engine/src/vault/public_generation.rs
+@@ -938,7 +938,7 @@ mod tests {
+ 
+   fn test_root() -> PathBuf {
+     let id = NEXT_TEST_ID.fetch_add(1, Ordering::Relaxed);
+-    let root = env::temp_dir().join(format!("sot-public-verifier-{}-{id}", std::process::id()));
++    let root = env::temp_dir().join(format!("public-verifier-{}-{id}", std::process::id()));
+     fs::create_dir(&root).expect("create unique verifier runner test directory");
+     root
+   }
+diff --git a/controller/engine/src/vault/public_session_client.rs b/controller/engine/src/vault/public_session_client.rs
+index 66a86df..8594def 100644
+--- a/controller/engine/src/vault/public_session_client.rs
++++ b/controller/engine/src/vault/public_session_client.rs
+@@ -219,7 +219,7 @@ mod tests {
+ 
+   fn fixture(helper_body: &str) -> (SupervisorInputs, PathBuf) {
+     let base = temp_dir().join(format!(
+-      "sot-public-client-{}-{}",
++      "public-client-{}-{}",
+       id(),
+       SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos()
+     ));
+diff --git a/controller/engine/src/vault/public_session_config.rs b/controller/engine/src/vault/public_session_config.rs
+index 11d0b63..b76809f 100644
+--- a/controller/engine/src/vault/public_session_config.rs
++++ b/controller/engine/src/vault/public_session_config.rs
+@@ -562,7 +562,7 @@ mod tests {
+ 
+   #[test]
+   fn prepared_catalog_rejects_tampering_and_symlinks() {
+-    let root = temp_dir().join(format!("sot-catalog-{}-{:?}", id(), Instant::now()));
++    let root = temp_dir().join(format!("catalog-{}-{:?}", id(), Instant::now()));
+     create_dir_all(&root).expect("create catalog fixture");
+     let catalog = root.join("skill-catalog.json");
+     write(&catalog, b"[]\n").expect("write catalog");
+@@ -595,7 +595,7 @@ mod tests {
+ 
+   #[test]
+   fn private_config_is_exclusive_and_owner_only() {
+-    let parent = temp_dir().join(format!("sot-public-config-{}", id()));
++    let parent = temp_dir().join(format!("public-config-{}", id()));
+     create_dir(&parent).expect("create config directory");
+     set_permissions(&parent, Permissions::from_mode(0o700)).expect("make config directory private");
+     let path = parent.join("runtime.json");
+@@ -612,7 +612,7 @@ mod tests {
+ 
+   #[test]
+   fn config_parent_rejects_symlink_aliases() {
+-    let root = temp_dir().join(format!("sot-public-config-alias-{}", id()));
++    let root = temp_dir().join(format!("public-config-alias-{}", id()));
+     let real = root.join("real");
+     create_dir_all(real.join("nested")).expect("create real config directory");
+     set_permissions(&real, Permissions::from_mode(0o700)).expect("make target private");
+@@ -636,7 +636,7 @@ mod tests {
+ 
+   #[test]
+   fn fixed_helper_path_rejects_symlinks() {
+-    let root = temp_dir().join(format!("sot-public-resource-{}", id()));
++    let root = temp_dir().join(format!("public-resource-{}", id()));
+     create_dir_all(root.join("build")).expect("create resource fixture");
+     let helper = root.join("build/public-session-helper.py");
+     write(&helper, "# fixed helper\n").expect("write helper");
+diff --git a/controller/engine/src/vault/public_session_owner.rs b/controller/engine/src/vault/public_session_owner.rs
+index 98e77a2..6c377c6 100644
+--- a/controller/engine/src/vault/public_session_owner.rs
++++ b/controller/engine/src/vault/public_session_owner.rs
+@@ -719,7 +719,7 @@ mod tests {
+   #[test]
+   fn cancellation_stops_supervisor_flooding_stderr() {
+     let base = temp_dir().join(format!(
+-      "sot-owner-flood-{}-{}",
++      "owner-flood-{}-{}",
+       id(),
+       SystemTime::now()
+         .duration_since(UNIX_EPOCH)
+@@ -773,7 +773,7 @@ mod tests {
+   #[test]
+   fn real_supervisor_relays_fixture_mcp_and_stops() {
+     let base = temp_dir().join(format!(
+-      "sot-rust-owner-{}-{}",
++      "rust-owner-{}-{}",
+       id(),
+       SystemTime::now()
+         .duration_since(UNIX_EPOCH)
+diff --git a/controller/engine/src/vault/public_session_prepare.rs b/controller/engine/src/vault/public_session_prepare.rs
+index fa6a113..ee8ff1a 100644
+--- a/controller/engine/src/vault/public_session_prepare.rs
++++ b/controller/engine/src/vault/public_session_prepare.rs
+@@ -270,7 +270,7 @@ mod tests {
+ 
+   #[test]
+   fn unsupported_quarantine_attribute_fails_closed() {
+-    let root = temp_dir().join(format!("sot-preparation-xattr-{}-{:?}", id(), Instant::now()));
++    let root = temp_dir().join(format!("preparation-xattr-{}-{:?}", id(), Instant::now()));
+     create_dir_all(&root).expect("create mirror fixture");
+     assert!(PreparationLease::acquire_with_attribute(&root, "invalid-namespace.attribute").is_err());
+     let mut lease = PreparationLease::acquire(&root).expect("valid attribute remains available");
+@@ -287,7 +287,7 @@ mod tests {
+       pending::<()>().await;
+       return;
+     }
+-    let root = temp_dir().join(format!("sot-preparation-killed-{}-{:?}", id(), Instant::now()));
++    let root = temp_dir().join(format!("preparation-killed-{}-{:?}", id(), Instant::now()));
+     create_dir_all(&root).expect("create mirror fixture");
+     let mut child = TokioCommand::new(env::current_exe().expect("test executable"))
+       .args([
+@@ -313,7 +313,7 @@ mod tests {
+ 
+   #[tokio::test]
+   async fn cancelled_caller_keeps_mirror_locked_until_owner_finishes() {
+-    let root = temp_dir().join(format!("sot-preparation-lease-{}-{:?}", id(), Instant::now()));
++    let root = temp_dir().join(format!("preparation-lease-{}-{:?}", id(), Instant::now()));
+     create_dir_all(&root).expect("create mirror fixture");
+     let lease = PreparationLease::acquire(&root).expect("acquire mirror lease");
+     let mut command = TokioCommand::new("sh");
+@@ -338,7 +338,7 @@ mod tests {
+ 
+   #[tokio::test]
+   async fn unconfirmed_preparation_quarantines_mirror_inode() {
+-    let root = temp_dir().join(format!("sot-preparation-failure-{}-{:?}", id(), Instant::now()));
++    let root = temp_dir().join(format!("preparation-failure-{}-{:?}", id(), Instant::now()));
+     create_dir_all(&root).expect("create mirror fixture");
+     let lease = PreparationLease::acquire(&root).expect("acquire mirror lease");
+     let mut command = TokioCommand::new("sh");
+@@ -357,7 +357,7 @@ mod tests {
+ 
+   #[tokio::test]
+   async fn attested_failed_preparation_releases_mirror_without_hiding_failure() {
+-    let root = temp_dir().join(format!("sot-preparation-attested-{}-{:?}", id(), Instant::now()));
++    let root = temp_dir().join(format!("preparation-attested-{}-{:?}", id(), Instant::now()));
+     create_dir_all(&root).expect("create mirror fixture");
+     let lease = PreparationLease::acquire(&root).expect("acquire mirror lease");
+     let mut command = TokioCommand::new("sh");
+diff --git a/controller/engine/src/vault/rules.rs b/controller/engine/src/vault/rules.rs
+index 9cbf6cd..36dda14 100644
+--- a/controller/engine/src/vault/rules.rs
++++ b/controller/engine/src/vault/rules.rs
+@@ -52,7 +52,7 @@ where
+   }
+   let worker_gate = Arc::clone(&gate);
+   let (sender, receiver) = sync_channel(1);
+-  let spawn = thread::Builder::new().name("sot-rule-selector".into()).spawn(move || {
++  let spawn = thread::Builder::new().name("rule-selector".into()).spawn(move || {
+     let _guard = WorkerGuard {
+       gate: worker_gate,
+       release_notifier,
+@@ -391,7 +391,7 @@ mod tests {
+     use std::os::unix::ffi::OsStringExt;
+ 
+     let root = temp_dir().join(format!(
+-      "sot-rules-non-utf8-{}",
++      "rules-non-utf8-{}",
+       SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+     ));
+     let vault = root.join(OsString::from_vec(b"vault-\xff".to_vec()));
+diff --git a/controller/engine/src/vault/seed.rs b/controller/engine/src/vault/seed.rs
+index 5bb3093..b1f9392 100644
+--- a/controller/engine/src/vault/seed.rs
++++ b/controller/engine/src/vault/seed.rs
+@@ -58,7 +58,7 @@ pub(super) fn install(root: &Path) -> Result<(usize, usize)> {
+     }
+     let mut random = [0; 16];
+     getrandom(&mut random).map_err(|source| Error::SeedRandom { added, source })?;
+-    let temp = format!(".sot-seed-{:032x}.tmp", u128::from_ne_bytes(random));
++    let temp = format!(".seed-{:032x}.tmp", u128::from_ne_bytes(random));
+     let mut file = openat(
+       &directory,
+       temp.as_str(),
+@@ -165,10 +165,19 @@ fn inspect_ids(root: &Path, directory: &Path, missing: &HashMap<String, &str>) -
+     if metadata.is_dir() {
+       let name = entry.file_name();
+       let name = name.to_string_lossy();
++      let legacy_prefix = format!("{}-", configuration::LEGACY_BACKUP_DIR_NAME);
++      let current_prefix = format!("{}-", configuration::BACKUP_DIR_NAME);
+       let numbered_backup = name
+-        .strip_prefix("sot-backup-")
++        .strip_prefix(current_prefix.as_str())
++        .or_else(|| name.strip_prefix(legacy_prefix.as_str()))
+         .is_some_and(|suffix| !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit()));
+-      if directory == root && (name == ".git" || name == ".meta" || name == "sot-backup" || numbered_backup) {
++      if directory == root
++        && (name == ".git"
++          || name == ".meta"
++          || name == configuration::LEGACY_BACKUP_DIR_NAME
++          || name == configuration::BACKUP_DIR_NAME
++          || numbered_backup)
++      {
+         continue;
+       }
+       if relative == Path::new("public/_templates")
+@@ -225,7 +234,7 @@ mod tests {
+   fn inaccessible_vault_preserves_the_filesystem_cause() {
+     let mut random = [0; 16];
+     getrandom(&mut random).unwrap();
+-    let missing = temp_dir().join(format!("sot-seed-missing-{:032x}", u128::from_ne_bytes(random)));
++    let missing = temp_dir().join(format!("seed-missing-{:032x}", u128::from_ne_bytes(random)));
+     let error = install(&missing).unwrap_err();
+     assert!(matches!(&error, Error::SeedIo { added: 0, .. }));
+     assert!(std::error::Error::source(&error).is_some());
+@@ -235,13 +244,13 @@ mod tests {
+   fn cleanup_failure_preserves_the_original_failure_and_progress() {
+     let mut random = [0; 16];
+     getrandom(&mut random).unwrap();
+-    let root = temp_dir().join(format!("sot-seed-cleanup-test-{:032x}", u128::from_ne_bytes(random)));
++    let root = temp_dir().join(format!("seed-cleanup-test-{:032x}", u128::from_ne_bytes(random)));
+     create_dir_all(&root).unwrap();
+     let directory = File::open(&root).unwrap();
+     let original = Error::SeedInvalidPath {
+       path: "synthetic".into(),
+     };
+-    let error = cleanup_failure(&directory, "sot-no-such-owned-temp-file", "public/rules", 3, original);
++    let error = cleanup_failure(&directory, "no-such-owned-temp-file", "public/rules", 3, original);
+     assert!(
+       matches!(&error, Error::SeedCleanupAfterError { added: 3, source, .. } if (source.as_ref() as &dyn StdError).downcast_ref::<Error>().is_some_and(|cause| matches!(cause, Error::SeedInvalidPath { .. })))
+     );
+@@ -253,7 +262,7 @@ mod tests {
+   fn seeds_idempotently_without_overwriting_existing_entries() {
+     let mut random = [0; 16];
+     getrandom(&mut random).unwrap();
+-    let root = temp_dir().join(format!("sot-seed-test-{:032x}", u128::from_ne_bytes(random)));
++    let root = temp_dir().join(format!("seed-test-{:032x}", u128::from_ne_bytes(random)));
+     create_dir_all(root.join("public/skills")).unwrap();
+     std::fs::write(root.join("public/skills/commit-messages.md"), "my content").unwrap();
+     let (added, existing) = install(&root).unwrap();
+@@ -271,7 +280,7 @@ mod tests {
+   fn refuses_duplicate_ids_before_adding_files() {
+     let mut random = [0; 16];
+     getrandom(&mut random).unwrap();
+-    let root = temp_dir().join(format!("sot-seed-conflict-{:032x}", u128::from_ne_bytes(random)));
++    let root = temp_dir().join(format!("seed-conflict-{:032x}", u128::from_ne_bytes(random)));
+     create_dir_all(root.join("private/memory")).unwrap();
+     std::fs::write(
+       root.join("private/memory/existing.md"),
+@@ -315,7 +324,7 @@ mod tests {
+   fn refuses_a_symlinked_starter_directory() {
+     let mut random = [0; 16];
+     getrandom(&mut random).unwrap();
+-    let root = temp_dir().join(format!("sot-seed-test-{:032x}", u128::from_ne_bytes(random)));
++    let root = temp_dir().join(format!("seed-test-{:032x}", u128::from_ne_bytes(random)));
+     let outside = root.join("outside");
+     create_dir_all(root.join("vault/public")).unwrap();
+     create_dir_all(&outside).unwrap();
+diff --git a/controller/engine/src/vault/service.rs b/controller/engine/src/vault/service.rs
+index bd2e5ee..94196a7 100644
+--- a/controller/engine/src/vault/service.rs
++++ b/controller/engine/src/vault/service.rs
+@@ -1153,7 +1153,7 @@ mod tests {
+   #[tokio::test]
+   async fn failed_vault_selection_never_reads_or_changes_the_sample() {
+     let root = temp_dir().join(format!(
+-      "sot-unresolved-vault-{}-{}",
++      "unresolved-vault-{}-{}",
+       id(),
+       SystemTime::now()
+         .duration_since(UNIX_EPOCH)
+@@ -1179,14 +1179,14 @@ mod tests {
+ 
+   #[test]
+   fn state_boundary_keeps_working_vault_separate() {
+-    let root = Path::new("/tmp/sot-boundary-repository");
++    let root = Path::new("/tmp/boundary-repository");
+     let vault = VaultLocation::fallback(root);
+     assert!(validate_state_path(&root.join(".local/state/sot/vault"), root, &vault).is_ok());
+     assert!(validate_state_path(&root.join("notes/state"), root, &vault).is_err());
+     assert!(validate_state_path(&root.join("other"), root, &vault).is_ok());
+     assert!(validate_state_path(&root.join(".git/state"), root, &vault).is_err());
+     assert!(validate_state_path(root, root, &vault).is_err());
+-    assert!(validate_state_path(Path::new("/tmp/sot-boundary-state"), root, &vault).is_ok());
++    assert!(validate_state_path(Path::new("/tmp/boundary-state"), root, &vault).is_ok());
+   }
+ 
+   #[test]
+@@ -1449,7 +1449,7 @@ for line in sys.stdin:
+       .duration_since(UNIX_EPOCH)
+       .expect("clock is after UNIX epoch")
+       .as_nanos();
+-    let path = temp_dir().join(format!("sot-service-refresh-{}-{timestamp}", id()));
++    let path = temp_dir().join(format!("service-refresh-{}-{timestamp}", id()));
+     fs::create_dir(&path).expect("create isolated refresh state");
+     set_permissions(&path, Permissions::from_mode(0o700)).expect("secure isolated refresh state");
+     path
+@@ -1457,7 +1457,7 @@ for line in sys.stdin:
+ 
+   #[test]
+   fn explicit_refresh_during_preparation_runs_again_after_the_current_attempt() {
+-    let root = PathBuf::from("/nonexistent-sot-refresh-test");
++    let root = PathBuf::from("/nonexistent-refresh-test");
+     let state = State {
+       status: VaultStatus {
+         phase: VaultPhase::SettingUp,
+diff --git a/controller/engine/src/vault/setup/git.rs b/controller/engine/src/vault/setup/git.rs
+index 1a50f00..2826c66 100644
+--- a/controller/engine/src/vault/setup/git.rs
++++ b/controller/engine/src/vault/setup/git.rs
+@@ -250,7 +250,7 @@ pub(super) fn add_origin(path: &Path, url: &str) -> Result<()> {
+   run_git(path, &["remote", "add", "origin", url])
+ }
+ 
+-const BACKUP_DIRECTORY: &str = "sot-backup";
++const BACKUP_DIRECTORY: &str = configuration::BACKUP_DIR_NAME;
+ const VISIBILITY_DIRECTORIES: [&str; 3] = ["public", "internal", "private"];
+ 
+ /// What adoption would move out of a repository, counted without changing anything.
+@@ -322,7 +322,7 @@ pub(super) fn adoption_inventory(path: &Path) -> Result<AdoptionInventory> {
+ /// Adopts the existing Git repository at `path` as a vault.
+ ///
+ /// Every top-level entry except `.git` and earlier numbered backup folders is moved into the first free
+-/// `sot-backup` folder inside the repository using same-filesystem renames, including hidden
++/// backup folder inside the repository using same-filesystem renames, including hidden
+ /// and runtime entries and incomplete legacy
+ /// `public`/`internal`/`private` directories. A repository that already has the complete vault
+ /// layout is refused instead (see `validate_adoption_target`). Renames preserve bytes, modes,
+@@ -413,7 +413,7 @@ fn quarantine_entries_into_backup(
+     })?;
+     // Quarantine first: the entry lands at a reservation-only name inside the private backup
+     // before it earns its final backup name, so a mismatch can still be undone by one rename.
+-    let quarantine_name = format!(".sot-quarantine-{index}");
++    let quarantine_name = format!(".quarantine-{index}");
+     renameat_with(
+       root_directory,
+       &name,
+@@ -556,8 +556,9 @@ fn validate_adoption_target(path: &Path) -> Result<(Vec<DirEntry>, File)> {
+   }
+   if has_complete_vault_layout(&root_view) {
+     return Err(Error::InvalidVaultSetup(format!(
+-      "{} already contains a complete Source of Truth vault layout (public/, internal/, and private/ with memory, rules, and skills); open the existing vault instead of adopting it",
+-      path.display()
++      "{} already contains a complete {} vault layout (public/, internal/, and private/ with memory, rules, and skills); open the existing vault instead of adopting it",
++      path.display(),
++      configuration::APP_NAME
+     )));
+   }
+   movable_entries(&root_view).map(|entries| (entries, root_directory))
+@@ -587,7 +588,8 @@ pub(super) fn validate_config_outside(path: &Path, explicit_config: Option<&Path
+           }
+           if resolved.starts_with(path) {
+             return Err(Error::InvalidVaultSetup(format!(
+-              "the selected Source of Truth config file {} is inside the repository; move it outside before adoption",
++              "the selected {} config file {} is inside the repository; move it outside before adoption",
++              configuration::APP_NAME,
+               resolved.display()
+             )));
+           }
+@@ -595,7 +597,7 @@ pub(super) fn validate_config_outside(path: &Path, explicit_config: Option<&Path
+         }
+         Err(error) if error.kind() == ErrorKind::NotFound => {
+           let part = candidate.file_name().ok_or_else(|| {
+-            Error::InvalidVaultSetup("could not resolve the selected Source of Truth config path".into())
++            Error::InvalidVaultSetup(format!("could not resolve the selected {} config path", configuration::APP_NAME))
+           })?;
+           suffix.push(part.to_os_string());
+           candidate.pop();
+@@ -640,8 +642,9 @@ fn inventory_entry(path: &Path, _top_level: bool, counts: &mut AdoptionCounts) -
+   let file_type = metadata.file_type();
+   if path.file_name() == Some(std::ffi::OsStr::new("config.toml")) {
+     return Err(Error::InvalidVaultSetup(format!(
+-      "{} looks like a Source of Truth config file inside the repository; move config files outside the adopted repository before adoption",
+-      path.display()
++      "{} looks like a {} config file inside the repository; move config files outside the adopted repository before adoption",
++      path.display(),
++      configuration::APP_NAME
+     )));
+   }
+   if file_type.is_symlink() {
+@@ -948,9 +951,11 @@ fn is_backup_entry_name(name: &std::ffi::OsStr) -> bool {
+   if name == BACKUP_DIRECTORY {
+     return true;
+   }
++  let legacy_prefix = format!("{}-", configuration::LEGACY_BACKUP_DIR_NAME);
++  let current_prefix = format!("{BACKUP_DIRECTORY}-");
+   name
+     .to_str()
+-    .and_then(|name| name.strip_prefix("sot-backup-"))
++    .and_then(|name| name.strip_prefix(current_prefix.as_str()).or_else(|| name.strip_prefix(legacy_prefix.as_str())))
+     .is_some_and(|suffix| !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit()))
+ }
+ 
+@@ -1100,7 +1105,7 @@ mod tests {
+       .expect("existing repository should be adopted")
+       .expect("existing material should be backed up");
+ 
+-    assert_eq!(backup, vault.join("sot-backup"));
++    assert_eq!(backup, vault.join(configuration::BACKUP_DIR_NAME));
+     assert_eq!(read_to_string(backup.join("notes.txt")).unwrap(), "tracked notes\n");
+     assert_eq!(read_to_string(backup.join("old/draft.md")).unwrap(), "draft\n");
+     assert!(!vault.join("notes.txt").exists());
+@@ -1114,12 +1119,12 @@ mod tests {
+     );
+     let status = String::from_utf8_lossy(&git_output(&vault, &["status", "--porcelain"]).stdout).into_owned();
+     assert!(status.contains("D notes.txt"), "{status}");
+-    assert!(status.contains("?? sot-backup/"), "{status}");
++    assert!(status.contains(&format!("?? {}/", configuration::BACKUP_DIR_NAME)), "{status}");
+     assert!(status.contains("?? public/.gitkeep"), "{status}");
+     for entry in read_dir(&backup).expect("backup should be listed") {
+       let entry = entry.expect("backup entry should be readable");
+       assert!(
+-        !entry.file_name().to_string_lossy().starts_with(".sot-quarantine-"),
++        !entry.file_name().to_string_lossy().starts_with(".quarantine-"),
+         "quarantine name should be finalized: {}",
+         entry.file_name().to_string_lossy()
+       );
+@@ -1130,16 +1135,16 @@ mod tests {
+   fn adoption_uses_the_next_backup_name_when_one_exists() {
+     let directory = TestDirectory::new();
+     let vault = existing_repository(&directory.0);
+-    create_dir_all(vault.join("sot-backup")).expect("first backup should be created");
+-    write(vault.join("sot-backup/previous.txt"), "previous\n").expect("previous backup should be written");
++    create_dir_all(vault.join(configuration::BACKUP_DIR_NAME)).expect("first backup should be created");
++    write(vault.join(format!("{}/previous.txt", configuration::BACKUP_DIR_NAME)), "previous\n").expect("previous backup should be written");
+ 
+     let backup = adopt_with_preview(&vault)
+       .expect("existing repository should be adopted")
+       .expect("existing material should be backed up");
+ 
+-    assert_eq!(backup, vault.join("sot-backup-1"));
++    assert_eq!(backup, vault.join(format!("{}-1", configuration::BACKUP_DIR_NAME)));
+     assert_eq!(
+-      read_to_string(vault.join("sot-backup/previous.txt")).unwrap(),
++      read_to_string(vault.join(format!("{}/previous.txt", configuration::BACKUP_DIR_NAME))).unwrap(),
+       "previous\n"
+     );
+     assert_eq!(read_to_string(backup.join("notes.txt")).unwrap(), "tracked notes\n");
+@@ -1157,7 +1162,7 @@ mod tests {
+     assert!(adopt_with_preview(&vault).is_err());
+ 
+     assert_eq!(read_to_string(vault.join("notes.txt")).unwrap(), "staged\n");
+-    assert!(!vault.join("sot-backup").exists());
++    assert!(!vault.join(configuration::BACKUP_DIR_NAME).exists());
+     assert!(!vault.join("public/.gitkeep").exists());
+   }
+ 
+@@ -1172,7 +1177,7 @@ mod tests {
+ 
+     assert_eq!(read_to_string(vault.join("keep.txt")).unwrap(), "keep\n");
+     assert!(!vault.join(".git").exists());
+-    assert!(!vault.join("sot-backup").exists());
++    assert!(!vault.join(configuration::BACKUP_DIR_NAME).exists());
+     assert!(!vault.join("public/.gitkeep").exists());
+   }
+ 
+@@ -1185,7 +1190,7 @@ mod tests {
+     assert!(adopt_with_preview(&subfolder).is_err());
+ 
+     assert_eq!(read_to_string(subfolder.join("draft.md")).unwrap(), "draft\n");
+-    assert!(!vault.join("sot-backup").exists());
++    assert!(!vault.join(configuration::BACKUP_DIR_NAME).exists());
+   }
+ 
+   #[test]
+@@ -1208,7 +1213,7 @@ mod tests {
+ 
+     assert!(result.is_err());
+     assert_eq!(read_to_string(vault.join("notes.txt")).unwrap(), "tracked notes\n");
+-    assert!(!vault.join("sot-backup").exists());
++    assert!(!vault.join(configuration::BACKUP_DIR_NAME).exists());
+     assert!(!vault.join("public/.gitkeep").exists());
+   }
+ 
+@@ -1235,7 +1240,7 @@ mod tests {
+     .expect("confirmed adoption should succeed");
+ 
+     assert_eq!(outcome.path, vault);
+-    assert_eq!(outcome.backup_path, Some(vault.join("sot-backup")));
++    assert_eq!(outcome.backup_path, Some(vault.join(configuration::BACKUP_DIR_NAME)));
+     assert_eq!(outcome.remote_url, None);
+   }
+ 
+@@ -1248,13 +1253,13 @@ mod tests {
+       super::super::preview_vault_adoption(&directory.0, &vault).expect("existing repository should be previewable");
+ 
+     assert_eq!(preview.path, vault);
+-    assert_eq!(preview.backup_path, Some(vault.join("sot-backup")));
++    assert_eq!(preview.backup_path, Some(vault.join(configuration::BACKUP_DIR_NAME)));
+     assert_eq!(preview.top_level_entries, ["notes.txt", "old", "public"]);
+     assert_eq!(preview.files, 1);
+     assert_eq!(preview.directories, 2);
+     assert_eq!(preview.symlinks, 0);
+     assert_eq!(preview.bytes, "tracked notes\n".len() as u64);
+-    assert!(!vault.join("sot-backup").exists());
++    assert!(!vault.join(configuration::BACKUP_DIR_NAME).exists());
+     assert!(!vault.join("public/.gitkeep").exists());
+     assert_eq!(read_to_string(vault.join("notes.txt")).unwrap(), "tracked notes\n");
+   }
+@@ -1302,7 +1307,7 @@ mod tests {
+     assert!(super::super::preview_vault_adoption(&directory.0, &vault).is_err());
+     assert!(symlink_metadata(vault.join("pipe")).unwrap().file_type().is_fifo());
+     assert_eq!(read_to_string(vault.join("notes.txt")).unwrap(), "tracked notes\n");
+-    assert!(!vault.join("sot-backup").exists());
++    assert!(!vault.join(configuration::BACKUP_DIR_NAME).exists());
+     assert!(!vault.join("public/.gitkeep").exists());
+   }
+ 
+@@ -1317,7 +1322,7 @@ mod tests {
+     assert!(error.to_string().contains("multiple hard links"), "{error}");
+     assert_eq!(read_to_string(vault.join("notes.txt")).unwrap(), "tracked notes\n");
+     assert_eq!(read_to_string(vault.join("notes-copy.txt")).unwrap(), "tracked notes\n");
+-    assert!(!vault.join("sot-backup").exists());
++    assert!(!vault.join(configuration::BACKUP_DIR_NAME).exists());
+     assert!(!vault.join("public/.gitkeep").exists());
+   }
+ 
+@@ -1364,7 +1369,7 @@ mod tests {
+       read_to_string(vault.join("private/memory/preference.md")).unwrap(),
+       "preference\n"
+     );
+-    assert!(!vault.join("sot-backup").exists());
++    assert!(!vault.join(configuration::BACKUP_DIR_NAME).exists());
+     assert!(!vault.join("public/.gitkeep").exists());
+   }
+ 
+@@ -1446,7 +1451,7 @@ mod tests {
+       "default = 'adopted'\n"
+     );
+     assert_eq!(read_to_string(vault.join("notes.txt")).unwrap(), "tracked notes\n");
+-    assert!(!vault.join("sot-backup").exists());
++    assert!(!vault.join(configuration::BACKUP_DIR_NAME).exists());
+     assert!(!vault.join("public/.gitkeep").exists());
+   }
+ 
+@@ -1475,7 +1480,7 @@ mod tests {
+     let backup = adopt_with_preview(&vault)
+       .expect("whole-directory rename should not need to read children")
+       .expect("existing material should be backed up");
+-    assert_eq!(mode_of(&vault.join("sot-backup")), 0o700);
++    assert_eq!(mode_of(&vault.join(configuration::BACKUP_DIR_NAME)), 0o700);
+     assert_eq!(mode_of(&backup.join("locked/secret.txt")), 0o000);
+     set_permissions(backup.join("locked/secret.txt"), Permissions::from_mode(0o600))
+       .expect("test should restore access to the backed-up file");
+@@ -1514,7 +1519,7 @@ mod tests {
+       "{error}"
+     );
+     assert_eq!(read_to_string(vault.join("notes.txt")).unwrap(), "changed notes\n");
+-    assert!(!vault.join("sot-backup").exists());
++    assert!(!vault.join(configuration::BACKUP_DIR_NAME).exists());
+   }
+ 
+   fn adopt_with_preview(path: &Path) -> Result<Option<PathBuf>> {
+diff --git a/controller/engine/src/vault/setup/mod.rs b/controller/engine/src/vault/setup/mod.rs
+index 8b095b4..d48d7d3 100644
+--- a/controller/engine/src/vault/setup/mod.rs
++++ b/controller/engine/src/vault/setup/mod.rs
+@@ -460,11 +460,11 @@ mod tests {
+   #[test]
+   fn selected_path_override_must_match_preview_and_setup_path() {
+     let root = std::env::temp_dir();
+-    let selected_path = root.join("sot-selected-vault");
+-    assert!(ensure_selected_path_matches(&root, Some("sot-selected-vault"), &selected_path).is_ok());
++    let selected_path = root.join("selected-vault");
++    assert!(ensure_selected_path_matches(&root, Some("selected-vault"), &selected_path).is_ok());
+     assert!(ensure_selected_path_matches(&root, Some(""), &selected_path).is_ok());
+     assert!(ensure_selected_path_matches(&root, None, &selected_path).is_ok());
+-    let error = ensure_selected_path_matches(&root, Some("sot-other-vault"), &selected_path)
++    let error = ensure_selected_path_matches(&root, Some("other-vault"), &selected_path)
+       .expect_err("a conflicting override should be refused");
+     assert!(error.to_string().contains(&configuration::env_key("VAULT_ROOT")), "{error}");
+   }
+diff --git a/controller/engine/src/vault/setup_service.rs b/controller/engine/src/vault/setup_service.rs
+index e59a994..fcd8ccc 100644
+--- a/controller/engine/src/vault/setup_service.rs
++++ b/controller/engine/src/vault/setup_service.rs
+@@ -484,7 +484,7 @@ mod tests {
+           .expect("clock should be after epoch")
+           .as_nanos();
+         let sequence = TEST_ROOT_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+-        let path = std::env::temp_dir().join(format!("sot-setup-service-{}-{nonce}-{sequence}", std::process::id()));
++        let path = std::env::temp_dir().join(format!("setup-service-{}-{nonce}-{sequence}", std::process::id()));
+         match std::fs::create_dir(&path) {
+           Ok(()) => return Self(path),
+           Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+@@ -558,7 +558,7 @@ mod tests {
+       std::fs::read_to_string(repository.join("notes.txt")).unwrap(),
+       "notes\n"
+     );
+-    assert!(!repository.join("sot-backup").exists());
++    assert!(!repository.join(configuration::BACKUP_DIR_NAME).exists());
+   }
+ 
+   #[tokio::test]
+@@ -587,7 +587,7 @@ mod tests {
+       std::fs::read_to_string(repository.join("notes.txt")).unwrap(),
+       "notes\n"
+     );
+-    assert!(!repository.join("sot-backup").exists());
++    assert!(!repository.join(configuration::BACKUP_DIR_NAME).exists());
+   }
+ 
+   #[tokio::test]
+@@ -602,7 +602,7 @@ mod tests {
+       .adoption_preview(repository.clone())
+       .await
+       .expect("repository should be previewable");
+-    assert_eq!(preview.backup_path, Some(repository.join("sot-backup")));
++    assert_eq!(preview.backup_path, Some(repository.join(configuration::BACKUP_DIR_NAME)));
+ 
+     let outcome = service
+       .setup(adoption_request(&repository))
+@@ -610,9 +610,9 @@ mod tests {
+       .expect("adoption with a matching preview should succeed");
+ 
+     assert_eq!(outcome.path, repository);
+-    assert_eq!(outcome.backup_path, Some(repository.join("sot-backup")));
++    assert_eq!(outcome.backup_path, Some(repository.join(configuration::BACKUP_DIR_NAME)));
+     assert_eq!(
+-      std::fs::read_to_string(repository.join("sot-backup/notes.txt")).unwrap(),
++      std::fs::read_to_string(repository.join(format!("{}/notes.txt", configuration::BACKUP_DIR_NAME))).unwrap(),
+       "notes\n"
+     );
+     assert!(!repository.join("notes.txt").exists());
+@@ -666,7 +666,7 @@ mod tests {
+ 
+     assert!(error.contains("changed since it was previewed"), "{error}");
+     assert_eq!(std::fs::read_to_string(&notes).unwrap(), "n0tes\n");
+-    assert!(!repository.join("sot-backup").exists());
++    assert!(!repository.join(configuration::BACKUP_DIR_NAME).exists());
+   }
+ 
+   #[tokio::test]
+@@ -697,7 +697,7 @@ mod tests {
+       std::fs::read_to_string(repository.join("extra.txt")).unwrap(),
+       "extra\n"
+     );
+-    assert!(!repository.join("sot-backup").exists());
++    assert!(!repository.join(configuration::BACKUP_DIR_NAME).exists());
+   }
+ 
+   #[tokio::test]
+@@ -712,7 +712,7 @@ mod tests {
+       .adoption_preview(repository.clone())
+       .await
+       .expect("repository should be previewable");
+-    std::fs::create_dir(repository.join("sot-backup")).expect("backup folder should be created");
++    std::fs::create_dir(repository.join(configuration::BACKUP_DIR_NAME)).expect("backup folder should be created");
+ 
+     let error = service
+       .setup(adoption_request(&repository))
+@@ -724,6 +724,6 @@ mod tests {
+       std::fs::read_to_string(repository.join("notes.txt")).unwrap(),
+       "notes\n"
+     );
+-    assert!(!repository.join("sot-backup-1").exists());
++    assert!(!repository.join(format!("{}-1", configuration::BACKUP_DIR_NAME)).exists());
+   }
+ }
+diff --git a/controller/engine/src/vault/skills.rs b/controller/engine/src/vault/skills.rs
+index ea86d0a..afd8886 100644
+--- a/controller/engine/src/vault/skills.rs
++++ b/controller/engine/src/vault/skills.rs
+@@ -665,7 +665,7 @@ fn publish_materialized_resources_with_cleanup(
+   let mut random = [0_u8; 16];
+   getrandom(&mut random).map_err(|error| format!("could not allocate a private staging directory: {error}"))?;
+   let mut stage_name = String::with_capacity(48);
+-  write!(stage_name, ".sot-skill-{:032x}.tmp", u128::from_ne_bytes(random)).expect("writing to a string cannot fail");
++  write!(stage_name, ".skill-{:032x}.tmp", u128::from_ne_bytes(random)).expect("writing to a string cannot fail");
+   let stage_parent = parent
+     .try_clone()
+     .map_err(|error| format!("could not retain the skill staging parent: {error}"))?;
+@@ -2278,7 +2278,7 @@ mod tests {
+ 
+   #[test]
+   fn public_protocol_combines_standalone_and_bundle_sources() {
+-    let root = temp_dir().join(format!("sot-public-skills-{}-{:?}", id(), Instant::now()));
++    let root = temp_dir().join(format!("public-skills-{}-{:?}", id(), Instant::now()));
+     let bundle = root.join("public/skills/synthetic-bundle");
+     create_dir_all(bundle.join("references")).expect("create bundle fixture");
+     write(
+@@ -2312,7 +2312,7 @@ mod tests {
+ 
+   #[test]
+   fn inactive_bundle_root_is_captured_for_verification() {
+-    let root = temp_dir().join(format!("sot-inactive-bundle-{}-{:?}", id(), Instant::now()));
++    let root = temp_dir().join(format!("inactive-bundle-{}-{:?}", id(), Instant::now()));
+     let bundle = root.join("public/skills/example");
+     create_dir_all(&bundle).expect("create bundle fixture");
+     let source = b"---\nname: example\ndescription: Example\nmetadata:\n  sot: '{\"visibility\":\"public\",\"lifecycle\":\"active\",\"status\":\"draft\"}'\n---\n\nBody\n";
+@@ -2381,7 +2381,7 @@ mod tests {
+ 
+   #[test]
+   fn bundle_resource_scan_bounds_empty_directories() {
+-    let root = temp_dir().join(format!("sot-bundle-tree-{}-{:?}", id(), Instant::now()));
++    let root = temp_dir().join(format!("bundle-tree-{}-{:?}", id(), Instant::now()));
+     let bundle = root.join("public/skills/example");
+     create_dir_all(&bundle).expect("create bundle fixture");
+     for index in 0..=MAX_BUNDLE_TREE_ENTRIES {
+@@ -2620,7 +2620,7 @@ for line in sys.stdin:
+       "sidecar-size",
+       "response-uri",
+     ] {
+-      let base = temp_dir().join(format!("sot-owner-materializer-{fault}-{}", id()));
++      let base = temp_dir().join(format!("owner-materializer-{fault}-{}", id()));
+       let parent = base.join("output");
+       create_dir_all(&parent).expect("create controlled destination parent");
+       let launcher = owner_materializer_fixture_launcher(&base, "private", Some(fault));
+@@ -2639,7 +2639,7 @@ for line in sys.stdin:
+ 
+   #[test]
+   fn owner_materializer_accepts_internal_visibility_through_the_broker_protocol() {
+-    let base = temp_dir().join(format!("sot-owner-materializer-internal-{}", id()));
++    let base = temp_dir().join(format!("owner-materializer-internal-{}", id()));
+     let parent = base.join("output");
+     create_dir_all(&parent).expect("create controlled destination parent");
+     set_permissions(&parent, Permissions::from_mode(0o700)).expect("secure controlled destination parent");
+@@ -2704,7 +2704,7 @@ for line in sys.stdin:
+   #[test]
+   fn materializer_overall_deadline_stops_sequential_mcp_requests_and_kills_launcher() {
+     let base = temp_dir().join(format!(
+-      "sot-skill-deadline-{}-{}",
++      "skill-deadline-{}-{}",
+       id(),
+       SystemTime::now()
+         .duration_since(UNIX_EPOCH)
+@@ -2804,7 +2804,7 @@ for line in sys.stdin:
+ 
+   #[test]
+   fn materialization_cleanup_uses_the_open_parent_after_path_replacement() {
+-    let base = temp_dir().join(format!("sot-skill-cleanup-{}", std::process::id()));
++    let base = temp_dir().join(format!("skill-cleanup-{}", std::process::id()));
+     let parent_path = base.join("output");
+     let moved_parent_path = base.join("moved-output");
+     create_dir_all(parent_path.join(".skill-stage").join("nested")).expect("create original stage");
+@@ -2839,7 +2839,7 @@ for line in sys.stdin:
+ 
+   #[test]
+   fn materialization_reports_cleanup_failure_without_replacing_primary_error_or_leaving_staged_data() {
+-    let base = temp_dir().join(format!("sot-skill-cleanup-failure-{}", id()));
++    let base = temp_dir().join(format!("skill-cleanup-failure-{}", id()));
+     let parent_path = base.join("output");
+     create_dir_all(&parent_path).expect("create controlled output parent");
+     let parent = File::open(&parent_path).expect("open controlled output parent");
+@@ -2865,7 +2865,7 @@ for line in sys.stdin:
+ 
+   #[test]
+   fn snapshot_root_symlink_replacement_is_rejected() {
+-    let base = temp_dir().join(format!("sot-skill-root-{}", std::process::id()));
++    let base = temp_dir().join(format!("skill-root-{}", std::process::id()));
+     let vault = base.join("library");
+     let outside = base.join("outside");
+     let resource = Path::new("public/skills/sample/SKILL.md");
+diff --git a/controller/engine/src/vault/skills_api.rs b/controller/engine/src/vault/skills_api.rs
+index bd13ebf..e55973e 100644
+--- a/controller/engine/src/vault/skills_api.rs
++++ b/controller/engine/src/vault/skills_api.rs
+@@ -198,7 +198,7 @@ mod tests {
+ 
+   #[test]
+   fn refresh_keeps_destination_when_commit_matches() {
+-    let base = temp_dir().join(format!("sot-refresh-match-{}", std::process::id()));
++    let base = temp_dir().join(format!("refresh-match-{}", std::process::id()));
+     let generation = base.join(format!("{}gen", configuration::MEMORY_PREFIX));
+     create_dir_all(generation.join("source/library")).expect("create generation dirs");
+     write(generation.join("snapshot.commit"), "a".repeat(40)).expect("write commit");
+@@ -218,7 +218,7 @@ mod tests {
+ 
+   #[test]
+   fn refresh_removes_destination_when_commit_changes() {
+-    let base = temp_dir().join(format!("sot-refresh-change-{}", std::process::id()));
++    let base = temp_dir().join(format!("refresh-change-{}", std::process::id()));
+     let generation = base.join(format!("{}gen", configuration::MEMORY_PREFIX));
+     create_dir_all(generation.join("source/library")).expect("create generation dirs");
+     write(generation.join("snapshot.commit"), "b".repeat(40)).expect("write new commit");
+@@ -239,7 +239,7 @@ mod tests {
+ 
+   #[test]
+   fn refresh_without_existing_registration_removes_destination() {
+-    let base = temp_dir().join(format!("sot-refresh-no-reg-{}", std::process::id()));
++    let base = temp_dir().join(format!("refresh-no-reg-{}", std::process::id()));
+     let generation = base.join(format!("{}gen", configuration::MEMORY_PREFIX));
+     create_dir_all(generation.join("source/library")).expect("create generation dirs");
+     write(generation.join("snapshot.commit"), "a".repeat(40)).expect("write commit");
+diff --git a/controller/engine/src/vault/snapshot.rs b/controller/engine/src/vault/snapshot.rs
+index da1fc51..48966af 100644
+--- a/controller/engine/src/vault/snapshot.rs
++++ b/controller/engine/src/vault/snapshot.rs
+@@ -362,7 +362,7 @@ mod tests {
+ 
+   #[test]
+   fn existing_legacy_state_is_reused() {
+-    let home = env::temp_dir().join(format!("sot-state-choice-{}", std::process::id()));
++    let home = env::temp_dir().join(format!("state-choice-{}", std::process::id()));
+     fs::create_dir(&home).expect("create isolated home");
+     let root = home.join("repository");
+     let mut hasher = DefaultHasher::new();
+diff --git a/controller/engine/src/vault/validation.rs b/controller/engine/src/vault/validation.rs
+index e930bd7..5171271 100644
+--- a/controller/engine/src/vault/validation.rs
++++ b/controller/engine/src/vault/validation.rs
+@@ -9,7 +9,11 @@ pub(super) async fn validate(root: &Path, vault: &Path) -> Result<String> {
+     .arg("--vault-root")
+     .arg(vault)
+     .current_dir(root)
+-    .env("PRJ_ROOT", root);
++    .env("PRJ_ROOT", root)
++    .env(
++      "BACKUP_DIRS",
++      format!("{},{}", configuration::BACKUP_DIR_NAME, configuration::LEGACY_BACKUP_DIR_NAME),
++    );
+   let output =
+     super::public_generation::run_bounded_public_process(command, Instant::now() + Duration::from_secs(60), &[])
+       .await?;
+diff --git a/controller/engine/src/vault/working.rs b/controller/engine/src/vault/working.rs
+index a298479..d50c264 100644
+--- a/controller/engine/src/vault/working.rs
++++ b/controller/engine/src/vault/working.rs
+@@ -201,7 +201,7 @@ fn replace_file(
+ ) -> StdResult<(), VaultSaveError> {
+   let mut random = [0; 16];
+   getrandom(&mut random).map_err(|source| save_error(Error::EntryRandom { source }))?;
+-  let temporary = format!(".sot-edit-{:032x}.tmp", u128::from_ne_bytes(random));
++  let temporary = format!(".edit-{:032x}.tmp", u128::from_ne_bytes(random));
+   let mut file = openat(
+     directory,
+     temporary.as_str(),
+diff --git a/documentation/branding.md b/documentation/branding.md
+index 49468f8..216575f 100644
+--- a/documentation/branding.md
++++ b/documentation/branding.md
+@@ -28,11 +28,11 @@ A compass needle inside a lobed ring. The lobes are the memory, and the needle i
+ 
+ | Form | File stem | Use |
+ |------|-----------|-----|
+-| Mark | `sot-mark` | Favicon, avatar, tight spaces |
+-| Wordmark (S, compass, T) | `sot-wordmark` | Headers, where people already know SOT |
+-| Horizontal lockup | `sot-lockup-horizontal` | First impressions, README, landing page |
+-| Stacked lockup | `sot-lockup-stacked` | Square or centred layouts |
+-| Loading mark | `sot-mark-loading` | Progress indicator |
++| Mark | `mark` | Favicon, avatar, tight spaces |
++| Wordmark (S, compass, T) | `wordmark` | Headers, where people already know SOT |
++| Horizontal lockup | `lockup-horizontal` | First impressions, README, landing page |
++| Stacked lockup | `lockup-stacked` | Square or centred layouts |
++| Loading mark | `mark-loading` | Progress indicator |
+ 
+ Files are named `sot-<form>[-<layout>][-<colour>].svg`, in `assets/images/logo/`.
+ 
+@@ -101,7 +101,7 @@ For the root `README.md`; the paths are relative to the repo root.
+ 
+ ```html
+ <picture>
+-  <source media="(prefers-color-scheme: dark)" srcset="assets/images/logo/sot-lockup-horizontal-on-dark.svg">
+-  <img src="assets/images/logo/sot-lockup-horizontal-on-light.svg" alt="Source of Truth" height="64">
++  <source media="(prefers-color-scheme: dark)" srcset="assets/images/logo/lockup-horizontal-on-dark.svg">
++  <img src="assets/images/logo/lockup-horizontal-on-light.svg" alt="Source of Truth" height="64">
+ </picture>
+ ```
+diff --git a/interfaces/cli/Cargo.toml b/interfaces/cli/Cargo.toml
+index f1d5e76..83c383f 100644
+--- a/interfaces/cli/Cargo.toml
++++ b/interfaces/cli/Cargo.toml
+@@ -6,6 +6,7 @@
+ 
+ [dependencies]
+   clap.workspace = true
++  configuration.workspace = true
+   dirs.workspace = true
+   miette = { workspace = true, features = ["fancy"] }
+   rustix = { version = "1", features = ["fs"] }
+diff --git a/interfaces/cli/src/commands/arguments.rs b/interfaces/cli/src/commands/arguments.rs
+index c019410..555f2bb 100644
+--- a/interfaces/cli/src/commands/arguments.rs
++++ b/interfaces/cli/src/commands/arguments.rs
+@@ -2,11 +2,17 @@
+ 
+ use crate::__internal::prelude::*;
+ 
+-/// Source of Truth: a Git-backed source of truth for human and agent knowledge.
++/// Command-line interface for the vault application.
+ ///
+ /// With no command, the application runs.
+ #[derive(Debug, Parser)]
+-#[command(disable_help_subcommand = true)]
++#[command(
++  disable_help_subcommand = true,
++  about = format!(
++    "{}: a Git-backed source of truth for human and agent knowledge.\n\nWith no command, the application runs.",
++    configuration::APP_NAME
++  )
++)]
+ struct Cli {
+   /// Path to the configuration file.
+   #[arg(short = 'c', long, global = true, value_name = "FILE")]
+diff --git a/interfaces/cli/src/commands/core.rs b/interfaces/cli/src/commands/core.rs
+index 9af8980..9b53089 100644
+--- a/interfaces/cli/src/commands/core.rs
++++ b/interfaces/cli/src/commands/core.rs
+@@ -41,7 +41,7 @@ pub async fn main() -> Report<()> {
+     }
+     Some(Command::Stop) => {
+       engine_app_stop().await?;
+-      info!("Stopped Source of Truth");
++      info!("Stopped {}", configuration::APP_NAME);
+     }
+     Some(Command::Restart) => {
+       setup::setup_missing_vault(config.as_deref(), true).await?;
+diff --git a/interfaces/cli/src/setup.rs b/interfaces/cli/src/setup.rs
+index 383587b..70aca3f 100644
+--- a/interfaces/cli/src/setup.rs
++++ b/interfaces/cli/src/setup.rs
+@@ -31,7 +31,7 @@ async fn setup_interactive(
+ ) -> Report<()> {
+   require_terminal_interactive(stdin().is_terminal(), stdout().is_terminal())?;
+ 
+-  println!("Set up a Source of Truth vault.");
++  println!("Set up a {} vault.", configuration::APP_NAME);
+   println!("1) Create a local Git repository");
+   println!("2) Clone an existing Git remote");
+   println!("3) Create a private GitHub repository");
+@@ -163,12 +163,13 @@ fn adoption_preview_message(preview: &EngineVaultAdoptionPreview) -> String {
+     },
+   );
+   format!(
+-    "Adoption preview for {}: {} root files, {} root directories, and {} root symlinks ({} root-file bytes). Each listed entry, including its full contents and filesystem metadata, moves into the backup folder; .git and earlier numbered sot-backup folders stay in place. A folder that already has the complete vault layout is refused instead. Nothing is committed or pushed. ({backup})",
++    "Adoption preview for {}: {} root files, {} root directories, and {} root symlinks ({} root-file bytes). Each listed entry, including its full contents and filesystem metadata, moves into the backup folder; .git and earlier numbered {backup_dirs} folders stay in place. A folder that already has the complete vault layout is refused instead. Nothing is committed or pushed. ({backup})",
+     preview.path.display(),
+     preview.files,
+     preview.directories,
+     preview.symlinks,
+     preview.bytes,
++    backup_dirs = configuration::BACKUP_DIR_NAME,
+   )
+ }
+ 
+@@ -293,7 +294,7 @@ fn default_setup_path() -> Report<PathBuf> {
+   Ok(
+     home_dir()
+       .ok_or_else(|| miette!("could not determine the home directory"))?
+-      .join("Source of Truth Vault"),
++      .join(format!("{} Vault", configuration::APP_NAME)),
+   )
+ }
+ 
+@@ -348,7 +349,7 @@ mod tests {
+   fn adoption_preview_message_states_root_counts_and_backup() {
+     let preview = EngineVaultAdoptionPreview {
+       path: PathBuf::from("/tmp/existing-repository"),
+-      backup_path: Some(PathBuf::from("/tmp/existing-repository/sot-backup")),
++      backup_path: Some(PathBuf::from(format!("/tmp/existing-repository/{}", configuration::BACKUP_DIR_NAME))),
+       top_level_entries: vec!["notes.txt".into(), "old".into()],
+       files: 3,
+       directories: 1,
+@@ -357,7 +358,7 @@ mod tests {
+     };
+     let message = adoption_preview_message(&preview);
+ 
+-    assert!(message.contains("/tmp/existing-repository/sot-backup"), "{message}");
++    assert!(message.contains(&format!("/tmp/existing-repository/{}", configuration::BACKUP_DIR_NAME)), "{message}");
+     assert!(message.contains("notes.txt, old"), "{message}");
+     assert!(
+       message.contains("3 root files, 1 root directories, and 1 root symlinks (42 root-file bytes)"),
+diff --git a/interfaces/web/shared/src/content/app.rs b/interfaces/web/shared/src/content/app.rs
+index e0c6069..cbbd0c1 100644
+--- a/interfaces/web/shared/src/content/app.rs
++++ b/interfaces/web/shared/src/content/app.rs
+@@ -1,8 +1,8 @@
+ #[macros::prelude(prefix = "app")]
+ pub mod app {
+-  pub const BRAND: &str = "source of truth";
+-  pub const TITLE: &str = "Source of Truth";
++  pub const BRAND: &str = configuration::APP_NAME_LOWER;
++  pub const TITLE: &str = configuration::APP_NAME;
+   pub const STYLESHEET: &str = include_str!(concat!(env!("APP_STYLES_DIR"), "app.css"));
+   pub const BACK_TO_HOME: &str = "Home";
+-  pub const HOME_LABEL: &str = "Source of Truth home";
++  pub const HOME_LABEL: &str = configuration::HOME_LABEL;
+ }
+diff --git a/interfaces/web/shared/src/content/home.rs b/interfaces/web/shared/src/content/home.rs
+index b963731..0e411f4 100644
+--- a/interfaces/web/shared/src/content/home.rs
++++ b/interfaces/web/shared/src/content/home.rs
+@@ -4,7 +4,7 @@ pub mod home {
+ 
+   pub const TITLE: &str = app_content::TITLE;
+   pub const LABEL: &str = "Home";
+-  pub const BRAND: &str = "Source of Truth";
++  pub const BRAND: &str = configuration::APP_NAME;
+   pub const DOCS_PAGE: &str = include_str!(concat!(
+     env!("CARGO_MANIFEST_DIR"),
+     "/../../../documentation/presentation/docs.html"
+@@ -58,8 +58,8 @@ pub mod home {
+   pub const FOOTER_SOCIAL_LABEL: &str = "Social links";
+   pub const FOOTER_DISCUSSIONS_URL: &str = configuration::FOOTER_DISCUSSIONS_URL;
+   pub const FOOTER_ISSUES_URL: &str = configuration::FOOTER_ISSUES_URL;
+-  pub const FOOTER_DESKTOP_LEGAL: &str = "© 2026 Source of Truth";
+-  pub const FOOTER_MOBILE_LEGAL: &str = "© 2026 Source of Truth · MIT · Rust-driven";
++  pub const FOOTER_DESKTOP_LEGAL: &str = configuration::FOOTER_LEGAL;
++  pub const FOOTER_MOBILE_LEGAL: &str = configuration::FOOTER_LEGAL_TAGLINE;
+   pub const HERO_TAGLINE: &str = "Say it once.";
+   pub const HERO_COPY: &str = "The memory layer for tools and teams.";
+   pub const HERO_PRIMARY_LINK: &str = "#status";
+@@ -385,5 +385,5 @@ pub mod home {
+ 
+   pub const NOTES_LINK: &str = "Public notes";
+   pub const NOTES_TITLE: &str = "Public notes";
+-  pub const NOTES_BACK: &str = "Back to Source of Truth";
++  pub const NOTES_BACK: &str = configuration::NOTES_BACK_LABEL;
+ }
+diff --git a/interfaces/web/shared/src/lib.rs b/interfaces/web/shared/src/lib.rs
+index 8657365..2fec269 100644
+--- a/interfaces/web/shared/src/lib.rs
++++ b/interfaces/web/shared/src/lib.rs
+@@ -55,10 +55,10 @@ mod tests {
+   use crate::prelude::*;
+   #[test]
+   fn names_resolve() {
+-    assert_eq!(web_app_content::prelude::APP_TITLE, "Source of Truth");
+-    assert_eq!(crate::content::app::TITLE, "Source of Truth");
+-    assert_eq!(crate::content::app::__internal::prelude::TITLE, "Source of Truth");
+-    assert_eq!(web_home_content::prelude::HOME_TITLE, "Source of Truth");
++    assert_eq!(web_app_content::prelude::APP_TITLE, configuration::APP_NAME);
++    assert_eq!(crate::content::app::TITLE, configuration::APP_NAME);
++    assert_eq!(crate::content::app::__internal::prelude::TITLE, configuration::APP_NAME);
++    assert_eq!(web_home_content::prelude::HOME_TITLE, configuration::APP_NAME);
+     assert_eq!(web_home_content::prelude::HOME_HOME_LEDGER_ROWS.len(), 9);
+     assert_eq!(web_home_content::prelude::HOME_HOME_ROUTE_STATIONS.len(), 5);
+     assert_eq!(web_notes_content::prelude::NOTES_ROUTE, "/notes");
+diff --git a/interfaces/web/topcoat/src/local.rs b/interfaces/web/topcoat/src/local.rs
+index d6fb13e..c5eefca 100644
+--- a/interfaces/web/topcoat/src/local.rs
++++ b/interfaces/web/topcoat/src/local.rs
+@@ -233,10 +233,10 @@ async fn authorize_request(access: &Access, request: Request, next: Next) -> Res
+     if request.method() != Method::GET || !access.credentials.redeem(token) {
+       return StatusCode::NOT_FOUND.into_response();
+     }
+-    let title = crate::pages::layout::browser_title("Source of Truth");
++    let title = crate::pages::layout::browser_title(configuration::APP_NAME);
+     let page = format!(
+       "<!doctype html><meta charset=utf-8><meta http-equiv=refresh content='0;url=/'>\
+-       <title>{title}</title><a href=/>Open Source of Truth</a>"
++       <title>{title}</title><a href=/>Open {name}</a>", name = configuration::APP_NAME
+     );
+     let mut response = Html(page).into_response();
+     let cookie = format!(
+diff --git a/interfaces/web/topcoat/src/pages/home.rs b/interfaces/web/topcoat/src/pages/home.rs
+index 4a3f938..8941b96 100644
+--- a/interfaces/web/topcoat/src/pages/home.rs
++++ b/interfaces/web/topcoat/src/pages/home.rs
+@@ -112,7 +112,7 @@ async fn render(notes_available: bool, private_session: bool) -> Response {
+               <meta charset="utf-8">
+               <meta name="viewport" content="width=device-width, initial-scale=1">
+               <meta name="description" content=(home_content::HERO_COPY)>
+-              <title>(format!("SOT - {TITLE}"))</title>
++              <title>(format!("{} - {TITLE}", configuration::ENV_PREFIX))</title>
+               <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg">
+               <link rel="stylesheet" href=(ROUTE_HOME_STYLESHEET)>
+               <script src=(crate::pages::shared::ROUTE_THEME_SCRIPT)></script>
+diff --git a/interfaces/web/topcoat/src/pages/layout.rs b/interfaces/web/topcoat/src/pages/layout.rs
+index 777892a..45473fa 100644
+--- a/interfaces/web/topcoat/src/pages/layout.rs
++++ b/interfaces/web/topcoat/src/pages/layout.rs
+@@ -48,7 +48,7 @@ pub fn layout_with_refresh<'a>(
+ }
+ 
+ pub(crate) fn browser_title(title: &str) -> String {
+-  format!("SOT - {title}")
++  format!("{} - {title}", configuration::ENV_PREFIX)
+ }
+ 
+ pub(crate) fn site_header(cx: &Cx, notes_available: bool, private_session: bool) -> Child<'_> {
+@@ -60,10 +60,10 @@ pub(crate) fn site_header(cx: &Cx, notes_available: bool, private_session: bool)
+                       <source
+                           data-theme-logo="dark"
+                           media="(prefers-color-scheme: dark)"
+-                          srcset="/images/sot-lockup-horizontal-on-dark.svg"
++                          srcset="/images/lockup-horizontal-on-dark.svg"
+                       >
+                       <img
+-                          src="/images/sot-lockup-horizontal-on-light.svg"
++                          src="/images/lockup-horizontal-on-light.svg"
+                           alt=(home_content::BRAND)
+                       >
+                   </picture>
+@@ -71,10 +71,10 @@ pub(crate) fn site_header(cx: &Cx, notes_available: bool, private_session: bool)
+                       <source
+                           data-theme-logo="dark"
+                           media="(prefers-color-scheme: dark)"
+-                          srcset="/images/sot-wordmark-on-dark.svg"
++                          srcset="/images/wordmark-on-dark.svg"
+                       >
+                       <img
+-                          src="/images/sot-wordmark-on-light.svg"
++                          src="/images/wordmark-on-light.svg"
+                           alt=(home_content::BRAND)
+                       >
+                   </picture>
+@@ -291,10 +291,10 @@ pub(crate) fn site_footer(cx: &Cx, notes_available: bool, private_session: bool)
+                               <source
+                                   data-theme-logo="dark"
+                                   media="(prefers-color-scheme: dark)"
+-                                  srcset="/images/sot-lockup-stacked-on-dark.svg"
++                                  srcset="/images/lockup-stacked-on-dark.svg"
+                               >
+                               <img
+-                                  src="/images/sot-lockup-stacked-on-light.svg"
++                                  src="/images/lockup-stacked-on-light.svg"
+                                   alt=(home_content::BRAND)
+                               >
+                           </picture>
+@@ -409,8 +409,8 @@ mod tests {
+ 
+   #[test]
+   fn browser_title_prefixes_each_page_title() {
+-    assert_eq!(browser_title("Source of Truth"), "SOT - Source of Truth");
+-    assert_eq!(browser_title("Public Notes"), "SOT - Public Notes");
+-    assert_eq!(browser_title("Vault Search"), "SOT - Vault Search");
++    assert_eq!(browser_title(configuration::APP_NAME), format!("{} - {}", configuration::ENV_PREFIX, configuration::APP_NAME));
++    assert_eq!(browser_title("Public Notes"), format!("{} - Public Notes", configuration::ENV_PREFIX));
++    assert_eq!(browser_title("Vault Search"), format!("{} - Vault Search", configuration::ENV_PREFIX));
+   }
+ }
+diff --git a/interfaces/web/topcoat/src/pages/notes.rs b/interfaces/web/topcoat/src/pages/notes.rs
+index 79eab4b..c7c1f3e 100644
+--- a/interfaces/web/topcoat/src/pages/notes.rs
++++ b/interfaces/web/topcoat/src/pages/notes.rs
+@@ -34,11 +34,11 @@ pub async fn view(Extension(notes_url): Extension<Option<String>>) -> Response {
+                     <picture>
+                         <source
+                             media="(prefers-color-scheme: dark)"
+-                            srcset="/images/sot-mark-on-dark.svg"
++                            srcset="/images/mark-on-dark.svg"
+                         >
+                         <img
+                             class="brand-mark"
+-                            src="/images/sot-mark-on-light.svg"
++                            src="/images/mark-on-light.svg"
+                             alt=""
+                         >
+                     </picture>
+diff --git a/interfaces/web/topcoat/src/pages/shared.rs b/interfaces/web/topcoat/src/pages/shared.rs
+index 4ab0bc2..4bcb036 100644
+--- a/interfaces/web/topcoat/src/pages/shared.rs
++++ b/interfaces/web/topcoat/src/pages/shared.rs
+@@ -7,14 +7,14 @@ pub(crate) fn routes() -> Router {
+     .route(ROUTE_TAILWIND, get(tailwind))
+     .route(ROUTE_THEME_SCRIPT, get(theme_script))
+     .route("/icons/favicon.svg", get(favicon))
+-    .route("/images/sot-mark-on-light.svg", get(brand_mark))
+-    .route("/images/sot-mark-on-dark.svg", get(brand_mark_on_dark))
+-    .route("/images/sot-lockup-horizontal-on-light.svg", get(brand_lockup_on_light))
+-    .route("/images/sot-lockup-horizontal-on-dark.svg", get(brand_lockup_on_dark))
+-    .route("/images/sot-lockup-stacked-on-light.svg", get(brand_stacked_light))
+-    .route("/images/sot-lockup-stacked-on-dark.svg", get(brand_stacked_dark))
+-    .route("/images/sot-wordmark-on-light.svg", get(brand_wordmark_light))
+-    .route("/images/sot-wordmark-on-dark.svg", get(brand_wordmark_dark))
++    .route("/images/mark-on-light.svg", get(brand_mark))
++    .route("/images/mark-on-dark.svg", get(brand_mark_on_dark))
++    .route("/images/lockup-horizontal-on-light.svg", get(brand_lockup_on_light))
++    .route("/images/lockup-horizontal-on-dark.svg", get(brand_lockup_on_dark))
++    .route("/images/lockup-stacked-on-light.svg", get(brand_stacked_light))
++    .route("/images/lockup-stacked-on-dark.svg", get(brand_stacked_dark))
++    .route("/images/wordmark-on-light.svg", get(brand_wordmark_light))
++    .route("/images/wordmark-on-dark.svg", get(brand_wordmark_dark))
+ }
+ 
+ async fn brand_stacked_light() -> impl IntoResponse {
+@@ -22,7 +22,7 @@ async fn brand_stacked_light() -> impl IntoResponse {
+     [(header::CONTENT_TYPE, "image/svg+xml")],
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../../assets/images/logo/sot-lockup-stacked-on-light.svg"
++      "/../../../assets/images/logo/lockup-stacked-on-light.svg"
+     )),
+   )
+ }
+@@ -32,7 +32,7 @@ async fn brand_stacked_dark() -> impl IntoResponse {
+     [(header::CONTENT_TYPE, "image/svg+xml")],
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../../assets/images/logo/sot-lockup-stacked-on-dark.svg"
++      "/../../../assets/images/logo/lockup-stacked-on-dark.svg"
+     )),
+   )
+ }
+@@ -42,7 +42,7 @@ async fn brand_wordmark_light() -> impl IntoResponse {
+     [(header::CONTENT_TYPE, "image/svg+xml")],
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../../assets/images/logo/sot-wordmark-on-light.svg"
++      "/../../../assets/images/logo/wordmark-on-light.svg"
+     )),
+   )
+ }
+@@ -52,7 +52,7 @@ async fn brand_wordmark_dark() -> impl IntoResponse {
+     [(header::CONTENT_TYPE, "image/svg+xml")],
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../../assets/images/logo/sot-wordmark-on-dark.svg"
++      "/../../../assets/images/logo/wordmark-on-dark.svg"
+     )),
+   )
+ }
+@@ -72,7 +72,7 @@ async fn brand_mark() -> impl IntoResponse {
+     [(header::CONTENT_TYPE, "image/svg+xml")],
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../../assets/images/logo/sot-mark-on-light.svg"
++      "/../../../assets/images/logo/mark-on-light.svg"
+     )),
+   )
+ }
+@@ -82,7 +82,7 @@ async fn brand_mark_on_dark() -> impl IntoResponse {
+     [(header::CONTENT_TYPE, "image/svg+xml")],
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../../assets/images/logo/sot-mark-on-dark.svg"
++      "/../../../assets/images/logo/mark-on-dark.svg"
+     )),
+   )
+ }
+@@ -92,7 +92,7 @@ async fn brand_lockup_on_light() -> impl IntoResponse {
+     [(header::CONTENT_TYPE, "image/svg+xml")],
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../../assets/images/logo/sot-lockup-horizontal-on-light.svg"
++      "/../../../assets/images/logo/lockup-horizontal-on-light.svg"
+     )),
+   )
+ }
+@@ -102,7 +102,7 @@ async fn brand_lockup_on_dark() -> impl IntoResponse {
+     [(header::CONTENT_TYPE, "image/svg+xml")],
+     include_str!(concat!(
+       env!("CARGO_MANIFEST_DIR"),
+-      "/../../../assets/images/logo/sot-lockup-horizontal-on-dark.svg"
++      "/../../../assets/images/logo/lockup-horizontal-on-dark.svg"
+     )),
+   )
+ }
+diff --git a/interfaces/web/topcoat/src/pages/vault.rs b/interfaces/web/topcoat/src/pages/vault.rs
+index 54c1687..22d0b6f 100644
+--- a/interfaces/web/topcoat/src/pages/vault.rs
++++ b/interfaces/web/topcoat/src/pages/vault.rs
+@@ -144,7 +144,7 @@ async fn setup_action(
+     Some("existing") => {
+       if form.get("adopt-confirm").map(String::as_str) != Some("yes") {
+         return render_setup(Some(
+-          "Preview this repository first, then confirm that existing files will move into a sot-backup folder before this folder becomes your vault."
++          format!("Preview this repository first, then confirm that existing files will move into a {} folder before this folder becomes your vault.", configuration::BACKUP_DIR_NAME)
+             .into(),
+         ))
+         .await;
+@@ -283,7 +283,7 @@ fn setup_layout<'a>(message: Option<&'a str>, cx: &'a Cx) -> impl View + 'a {
+                     <label for="vault-repository">"Repository name"</label>
+                     <input id="vault-repository" name="repository" autocomplete="off">
+                     <p class="vault-connect-state">
+-                        "Adoption keeps .git and earlier numbered sot-backup folders in place and moves everything else, including hidden entries and incomplete legacy public, internal, or private folders, into a new sot-backup folder. Same-filesystem moves preserve contents and filesystem metadata. A folder that already has the complete vault layout is refused instead. Nothing is committed or pushed. Choose Preview adoption first to review what will move, then confirm on the preview page."
++                        (format!("Adoption keeps .git and earlier numbered {} folders in place and moves everything else, including hidden entries and incomplete legacy public, internal, or private folders, into a new {} folder. Same-filesystem moves preserve contents and filesystem metadata. A folder that already has the complete vault layout is refused instead. Nothing is committed or pushed. Choose Preview adoption first to review what will move, then confirm on the preview page.", configuration::BACKUP_DIR_NAME, configuration::BACKUP_DIR_NAME))
+                     </p>
+                     <p class="vault-connect-state">
+                         "New GitHub and GitLab repositories are private. Remote creation uses GITHUB_TOKEN or GITLAB_TOKEN from the server environment and does not push your local vault content."
+@@ -429,7 +429,7 @@ async fn adopt_action(
+   }
+   if form.get("adopt-confirm").map(String::as_str) != Some("yes") {
+     return render_adopt(Some(
+-      "Preview this repository first, then confirm that existing files will move into a sot-backup folder before this folder becomes your vault."
++      format!("Preview this repository first, then confirm that existing files will move into a {} folder before this folder becomes your vault.", configuration::BACKUP_DIR_NAME)
+         .into(),
+     ))
+     .await;
+@@ -472,7 +472,7 @@ fn adopt_layout<'a>(message: Option<&'a str>, cx: &'a Cx) -> impl View + 'a {
+             <main class="vault-main vault-entry">
+                 <h1>"Adopt an existing repository"</h1>
+                 <p class="vault-description">
+-                    "Enter the folder of an existing local Git repository. Preview shows what adoption will move into a sot-backup folder inside that repository; confirming switches the selected vault to it and adds public starter rules and skills. Nothing is committed or pushed. A name already used for a different folder cannot be repointed."
++                    (format!("Enter the folder of an existing local Git repository. Preview shows what adoption will move into a {} folder inside that repository; confirming switches the selected vault to it and adds public starter rules and skills. Nothing is committed or pushed. A name already used for a different folder cannot be repointed.", configuration::BACKUP_DIR_NAME))
+                 </p>
+                 if let Some(message) = message {
+                     <section class="vault-error" role="alert"><p>(message)</p></section>
+@@ -1777,7 +1777,7 @@ mod tests {
+         .push(path.clone());
+       Box::pin(async move {
+         Ok(VaultAdoptionPreview {
+-          backup_path: Some(path.join("sot-backup")),
++          backup_path: Some(path.join(configuration::BACKUP_DIR_NAME)),
+           path,
+           top_level_entries: vec!["notes.txt".into(), "old".into()],
+           files: 3,
+@@ -2066,7 +2066,7 @@ mod tests {
+     assert!(
+       body_text(response)
+         .await
+-        .contains("Preview this repository first, then confirm that existing files will move into a sot-backup folder")
++        .contains(&format!("Preview this repository first, then confirm that existing files will move into a {} folder", configuration::BACKUP_DIR_NAME))
+     );
+     assert!(mock.setup_requests.lock().expect("setup request lock").is_empty());
+   }
+@@ -2085,7 +2085,7 @@ mod tests {
+     assert_eq!(response.status(), StatusCode::OK);
+     let body = body_text(response).await;
+     assert!(body.contains("/tmp/notes"), "{body}");
+-    assert!(body.contains("/tmp/notes/sot-backup"), "{body}");
++    assert!(body.contains(&format!("/tmp/notes/{}", configuration::BACKUP_DIR_NAME)), "{body}");
+     assert!(body.contains("notes.txt, old"), "{body}");
+     assert!(body.contains("Confirm adoption"), "{body}");
+     assert_eq!(
+@@ -2147,7 +2147,7 @@ mod tests {
+ 
+     assert_eq!(preview_response.status(), StatusCode::OK);
+     let body = body_text(preview_response).await;
+-    assert!(body.contains("/tmp/notes/sot-backup"), "{body}");
++    assert!(body.contains(&format!("/tmp/notes/{}", configuration::BACKUP_DIR_NAME)), "{body}");
+     assert!(body.contains("Confirm adoption"), "{body}");
+     assert!(mock.setup_requests.lock().expect("setup request lock").is_empty());
+ 
+@@ -2220,7 +2220,7 @@ mod tests {
+       assert!(nav.contains("href=\"/notes\""), "{class}");
+     }
+ 
+-    for (path, marker) in [("/docs", "Developer guide"), ("/presentation", "Source of Truth")] {
++    for (path, marker) in [("/docs", "Developer guide"), ("/presentation", configuration::APP_NAME)] {
+       let router = local_router(Arc::new(Mutex::new(None)), vault.clone());
+       let response = request(router, "GET", path, "").await;
+       assert_eq!(response.status(), StatusCode::OK);
+diff --git a/interfaces/web/topcoat/src/server.rs b/interfaces/web/topcoat/src/server.rs
+index b3d8b03..3cf6cf5 100644
+--- a/interfaces/web/topcoat/src/server.rs
++++ b/interfaces/web/topcoat/src/server.rs
+@@ -41,7 +41,7 @@ fn dynamic_router(notes_url: NotesUrl) -> Router {
+     .layer(from_fn_with_state(notes_url, current_notes_url))
+ }
+ 
+-/// Starts the Source of Truth web server on the configured port.
++/// Starts the web server on the configured port.
+ ///
+ /// # Errors
+ ///
+@@ -55,7 +55,7 @@ pub async fn serve() -> Result<()> {
+   serve_on(listener, notes_url).await
+ }
+ 
+-/// Starts the Source of Truth web server on the provided listener.
++/// Starts the web server on the provided listener.
+ ///
+ /// # Errors
+ ///
+@@ -70,7 +70,7 @@ pub async fn serve_on(listener: TcpListener, notes_url: Option<String>) -> Resul
+ /// Returns an error if the listener address cannot be read or serving fails.
+ pub async fn serve_on_dynamic(listener: TcpListener, notes_url: NotesUrl) -> Result<()> {
+   println!(
+-    "Public Source of Truth (Notes): http://{}/",
++    "Public {} (Notes): http://{}/", configuration::APP_NAME,
+     listener.local_addr().map_err(|source| Error::Serve { source })?
+   );
+   axum::serve(listener, dynamic_router(notes_url))
+diff --git a/interfaces/web/topcoat/tests/server_exports.rs b/interfaces/web/topcoat/tests/server_exports.rs
+index 4d98879..434e4c7 100644
+--- a/interfaces/web/topcoat/tests/server_exports.rs
++++ b/interfaces/web/topcoat/tests/server_exports.rs
+@@ -30,7 +30,7 @@ async fn public_site_serves_developer_pages_and_pdf() {
+   };
+   for (path, content_type, marker) in [
+     ("/docs", "text/html", "Developer guide"),
+-    ("/presentation", "text/html", "Source of Truth"),
++    ("/presentation", "text/html", configuration::APP_NAME),
+     ("/presentation.pdf", "application/pdf", "%PDF-"),
+     ("/scripts/home-nav.js", "text/javascript", "aria-expanded"),
+     ("/scripts/theme-toggle.js", "text/javascript", "data-theme"),
+@@ -40,14 +40,14 @@ async fn public_site_serves_developer_pages_and_pdf() {
+     ("/fonts/space-grotesk-normal.woff2", "font/woff2", "wOF2"),
+     ("/fonts/instrument-serif-italic.woff2", "font/woff2", "wOF2"),
+     ("/icons/favicon.svg", "image/svg+xml", "<svg"),
+-    ("/images/sot-mark-on-light.svg", "image/svg+xml", "<svg"),
+-    ("/images/sot-mark-on-dark.svg", "image/svg+xml", "<svg"),
+-    ("/images/sot-lockup-horizontal-on-light.svg", "image/svg+xml", "<svg"),
+-    ("/images/sot-lockup-horizontal-on-dark.svg", "image/svg+xml", "<svg"),
+-    ("/images/sot-lockup-stacked-on-light.svg", "image/svg+xml", "<svg"),
+-    ("/images/sot-lockup-stacked-on-dark.svg", "image/svg+xml", "<svg"),
+-    ("/images/sot-wordmark-on-light.svg", "image/svg+xml", "<svg"),
+-    ("/images/sot-wordmark-on-dark.svg", "image/svg+xml", "<svg"),
++    ("/images/mark-on-light.svg", "image/svg+xml", "<svg"),
++    ("/images/mark-on-dark.svg", "image/svg+xml", "<svg"),
++    ("/images/lockup-horizontal-on-light.svg", "image/svg+xml", "<svg"),
++    ("/images/lockup-horizontal-on-dark.svg", "image/svg+xml", "<svg"),
++    ("/images/lockup-stacked-on-light.svg", "image/svg+xml", "<svg"),
++    ("/images/lockup-stacked-on-dark.svg", "image/svg+xml", "<svg"),
++    ("/images/wordmark-on-light.svg", "image/svg+xml", "<svg"),
++    ("/images/wordmark-on-dark.svg", "image/svg+xml", "<svg"),
+   ] {
+     let response = web::server::router(None)
+       .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+@@ -100,9 +100,9 @@ async fn public_homepage_links_to_public_resources_without_private_search() {
+   assert!(html.contains("id=\"themeToggleBtn\""));
+   assert!(html.contains("data-label-light=\"Switch to light theme\""));
+   assert!(html.contains("prefers-color-scheme: dark"));
+-  assert!(html.contains("srcset=\"/images/sot-lockup-horizontal-on-dark.svg\""));
+-  assert!(html.contains("srcset=\"/images/sot-wordmark-on-dark.svg\""));
+-  assert!(html.contains("srcset=\"/images/sot-lockup-stacked-on-dark.svg\""));
++  assert!(html.contains("srcset=\"/images/lockup-horizontal-on-dark.svg\""));
++  assert!(html.contains("srcset=\"/images/wordmark-on-dark.svg\""));
++  assert!(html.contains("srcset=\"/images/lockup-stacked-on-dark.svg\""));
+   assert!(html.contains("The memory layer for tools and teams."));
+   assert!(!html.contains("href=\"/docs/connectors\""));
+   assert!(html.contains("id=\"example\""));
+diff --git a/macros/declarative/tests/fixtures/native_consumer/src/content/app.rs b/macros/declarative/tests/fixtures/native_consumer/src/content/app.rs
+index fd07782..41752f1 100644
+--- a/macros/declarative/tests/fixtures/native_consumer/src/content/app.rs
++++ b/macros/declarative/tests/fixtures/native_consumer/src/content/app.rs
+@@ -1,6 +1,6 @@
+ use crate::__internal::prelude::*;
+ 
+-pub const TITLE: &str = "Source of Truth";
++pub const TITLE: &str = "Example Vault";
+ pub const FROM_FILE: &str = include_str!("asset.txt");
+ pub fn title() -> SharedString {
+   TITLE.into()
+diff --git a/macros/declarative/tests/fixtures/native_consumer/tests/paths.rs b/macros/declarative/tests/fixtures/native_consumer/tests/paths.rs
+index f5dad91..d41d778 100644
+--- a/macros/declarative/tests/fixtures/native_consumer/tests/paths.rs
++++ b/macros/declarative/tests/fixtures/native_consumer/tests/paths.rs
+@@ -2,7 +2,7 @@ use native_consumer_fixture as web;
+ 
+ #[test]
+ fn consumer_sees_all_scopes() {
+-  assert_eq!(web::content::app::TITLE, "Source of Truth");
++  assert_eq!(web::content::app::TITLE, "Example Vault");
+   assert_eq!(web::content::app::__internal::prelude::TITLE, web::content::app::TITLE);
+   assert_eq!(web::content::app::prelude::APP_TITLE_COPY, web::content::app::TITLE);
+   assert_eq!(
+@@ -20,5 +20,5 @@ fn consumer_sees_all_scopes() {
+   assert_eq!(web::WEB_CONTENT_APP_TITLE_COPY, web::content::app::TITLE);
+   assert_eq!(web::WEB_CONTENT_LABEL, "parent");
+   assert_eq!(web::WEB_CONTENT_APP_FROM_FILE_COPY, "native asset\n");
+-  assert_eq!(web::web_content_app_title_copy(), "Source of Truth");
++  assert_eq!(web::web_content_app_title_copy(), "Example Vault");
+ }
+diff --git a/macros/declarative/tests/native_hierarchy/content/app.rs b/macros/declarative/tests/native_hierarchy/content/app.rs
+index 8cbc1e1..505dac5 100644
+--- a/macros/declarative/tests/native_hierarchy/content/app.rs
++++ b/macros/declarative/tests/native_hierarchy/content/app.rs
+@@ -8,7 +8,7 @@ pub const WINDOWS_ONLY: &str = "windows";
+ pub const LINUX_ONLY: &str = "linux";
+ #[cfg(test)]
+ pub const TEST_ONLY: &str = "enabled";
+-pub const TITLE: &str = "Source of Truth";
++pub const TITLE: &str = "Example Vault";
+ pub const FROM_FILE: &str = include_str!("asset.txt");
+ #[must_use]
+ pub fn title() -> SharedString {
+diff --git a/macros/declarative/tests/native_hierarchy/main.rs b/macros/declarative/tests/native_hierarchy/main.rs
+index 94c76b2..0f59979 100644
+--- a/macros/declarative/tests/native_hierarchy/main.rs
++++ b/macros/declarative/tests/native_hierarchy/main.rs
+@@ -21,7 +21,7 @@ pub mod __internal {
+ 
+ #[test]
+ fn native_module_hierarchy() {
+-  assert_eq!(content::app::TITLE, "Source of Truth");
++  assert_eq!(content::app::TITLE, "Example Vault");
+   assert_eq!(WEB_CONTENT_LABEL, "parent");
+   assert_eq!(WEB_CONTENT_APP_TEST_ONLY_COPY, "enabled");
+   #[cfg(target_os = "linux")]
+@@ -38,7 +38,7 @@ fn native_module_hierarchy() {
+   assert_eq!(prelude::WEB_CONTENT_APP_TITLE_COPY, content::app::TITLE);
+   assert_eq!(WEB_CONTENT_APP_TITLE_COPY, content::app::TITLE);
+   assert_eq!(WEB_CONTENT_APP_FROM_FILE_COPY, "native asset\n");
+-  assert_eq!(web_content_app_title_copy(), "Source of Truth");
++  assert_eq!(web_content_app_title_copy(), "Example Vault");
+ }
+ 
+ #[test]
+diff --git a/macros/declarative/tests/prelude.rs b/macros/declarative/tests/prelude.rs
+index 6adf7c0..9d21081 100644
+--- a/macros/declarative/tests/prelude.rs
++++ b/macros/declarative/tests/prelude.rs
+@@ -1,6 +1,6 @@
+ #[macros::prelude(prefix = "app")]
+ mod values {
+-  pub const TITLE: &str = "Source of Truth";
++  pub const TITLE: &str = "Example Vault";
+ 
+   pub const fn title() -> &'static str {
+     TITLE
+@@ -9,14 +9,14 @@ mod values {
+ 
+ #[test]
+ fn exposes_the_procedural_attribute() {
+-  assert_eq!(values::prelude::APP_TITLE, "Source of Truth");
+-  assert_eq!(values::prelude::app_title(), "Source of Truth");
++  assert_eq!(values::prelude::APP_TITLE, "Example Vault");
++  assert_eq!(values::prelude::app_title(), "Example Vault");
+ }
+ 
+ mod content {
+   #[macros::prelude(prefix = "app")]
+   pub mod app {
+-    pub const TITLE: &str = "Source of Truth";
++    pub const TITLE: &str = "Example Vault";
+   }
+ 
+   pub mod __internal {
+@@ -46,7 +46,7 @@ pub use prelude::*;
+ 
+ #[test]
+ fn names_follow_the_module_hierarchy() {
+-  assert_eq!(content::app::TITLE, "Source of Truth");
++  assert_eq!(content::app::TITLE, "Example Vault");
+   assert_eq!(content::app::__internal::prelude::TITLE, content::app::TITLE);
+   assert_eq!(content::app::prelude::APP_TITLE, content::app::TITLE);
+   assert_eq!(content::APP_TITLE, content::app::TITLE);
+diff --git a/macros/procedural/tests/attributes.rs b/macros/procedural/tests/attributes.rs
+index 86a3300..a664cf3 100644
+--- a/macros/procedural/tests/attributes.rs
++++ b/macros/procedural/tests/attributes.rs
+@@ -11,7 +11,7 @@ use macros_proc::prelude;
+ mod values {
+   use std::string::String;
+ 
+-  pub const TITLE: &str = "Source of Truth";
++  pub const TITLE: &str = "Example Vault";
+ 
+   #[derive(Debug, Clone)]
+   pub struct Example {
+@@ -99,8 +99,8 @@ mod raw_keyword {
+ fn aliases_cover_item_kinds_and_affixes() {
+   use values::prelude::*;
+ 
+-  assert_eq!(APP_TITLE_CONTENT, "Source of Truth");
+-  assert_eq!(app_example_content(), "Source of Truth");
++  assert_eq!(APP_TITLE_CONTENT, "Example Vault");
++  assert_eq!(app_example_content(), "Example Vault");
+   assert_eq!(app_make_name_content("name"), "name");
+   let example = AppExampleContent {
+     name: String::from("visible"),
+@@ -111,8 +111,8 @@ fn aliases_cover_item_kinds_and_affixes() {
+   assert!(matches!(AppStateContent::Ready, AppStateContent::Ready));
+   assert!(matches!(AppStateContent::Done, AppStateContent::Done));
+   let _: ExplicitGenerated;
+-  assert_eq!(values::TITLE, "Source of Truth");
+-  assert_eq!(values::__internal::prelude::TITLE, "Source of Truth");
++  assert_eq!(values::TITLE, "Example Vault");
++  assert_eq!(values::__internal::prelude::TITLE, "Example Vault");
+   assert!(!values::lint_fixture(false));
+ }
+ 
+diff --git a/xtask/src/bin/check_error_exports/checker.rs b/xtask/src/bin/check_error_exports/checker.rs
+index ad27b3e..3593265 100644
+--- a/xtask/src/bin/check_error_exports/checker.rs
++++ b/xtask/src/bin/check_error_exports/checker.rs
+@@ -260,7 +260,7 @@ mod tests {
+   #[test]
+   fn cli_status_and_stderr() {
+     // An exclusively-created directory is owned by this test alone.
+-    let root = env::temp_dir().join(format!("sot-error-exports-test-{}", process_id()));
++    let root = env::temp_dir().join(format!("error-exports-test-{}", process_id()));
+     fs::create_dir(&root).expect("create isolated test directory");
+     let path = root.join("rustdoc.json");
+     let invoke = |args: Vec<OsString>| {
+diff --git a/xtask/src/bin/check_rules_budget/checker.rs b/xtask/src/bin/check_rules_budget/checker.rs
+index 814fc61..9e4378b 100644
+--- a/xtask/src/bin/check_rules_budget/checker.rs
++++ b/xtask/src/bin/check_rules_budget/checker.rs
+@@ -34,7 +34,10 @@ fn tokenizer() -> Result<CoreBPE> {
+   let cache = configuration::external_os("TIKTOKEN_CACHE_DIR")
+     .filter(|v| !v.is_empty())
+     .ok_or(Error::Invalid {
+-      message: "TIKTOKEN_CACHE_DIR is unset; use the pinned Source of Truth development environment",
++      message: Box::leak(
++        format!("TIKTOKEN_CACHE_DIR is unset; use the pinned {} development environment", configuration::APP_NAME)
++          .into_boxed_str(),
++      ),
+     })?;
+   let cache = PathBuf::from(cache);
+   let root = fs::canonicalize(&cache)
+diff --git a/xtask/src/bin/check_rust_api/driver.rs b/xtask/src/bin/check_rust_api/driver.rs
+index 648a3a4..586112a 100644
+--- a/xtask/src/bin/check_rust_api/driver.rs
++++ b/xtask/src/bin/check_rust_api/driver.rs
+@@ -280,7 +280,7 @@ mod tests {
+   }
+   #[test]
+   fn failures_continue_without_reusing_stale_json() {
+-    let dir = std::env::temp_dir().join(format!("sot-api-test-{}", std::process::id()));
++    let dir = std::env::temp_dir().join(format!("api-test-{}", std::process::id()));
+     fs::create_dir_all(dir.join("doc")).unwrap();
+     let data = sample(&dir);
+     let target = libraries(&data).unwrap().remove(0);
+diff --git a/xtask/src/bin/check_rust_entry_points/checker.rs b/xtask/src/bin/check_rust_entry_points/checker.rs
+index 2b478a0..873daab 100644
+--- a/xtask/src/bin/check_rust_entry_points/checker.rs
++++ b/xtask/src/bin/check_rust_entry_points/checker.rs
+@@ -290,7 +290,7 @@ mod tests {
+     }})
+   }
+   fn fixture() -> PathBuf {
+-    let dir = env::temp_dir().join(format!("sot-entry-points-test-{}", process_id()));
++    let dir = env::temp_dir().join(format!("entry-points-test-{}", process_id()));
+     if dir.exists() {
+       fs::remove_dir_all(&dir).unwrap();
+     }
+@@ -363,7 +363,7 @@ mod tests {
+   }
+   #[test]
+   fn cli_reports_all_statuses() {
+-    let dir = env::temp_dir().join(format!("sot-entry-cli-test-{}", process_id()));
++    let dir = env::temp_dir().join(format!("entry-cli-test-{}", process_id()));
+     if dir.exists() {
+       fs::remove_dir_all(&dir).unwrap();
+     }
+diff --git a/xtask/src/bin/check_rust_public_prelude/checker.rs b/xtask/src/bin/check_rust_public_prelude/checker.rs
+index 6482c65..2e90f39 100644
+--- a/xtask/src/bin/check_rust_public_prelude/checker.rs
++++ b/xtask/src/bin/check_rust_public_prelude/checker.rs
+@@ -503,7 +503,7 @@ mod tests {
+   }
+   #[test]
+   fn grouped_import_and_order() {
+-    let dir = env::temp_dir().join(format!("sot-prelude-test-{}", std::process::id()));
++    let dir = env::temp_dir().join(format!("prelude-test-{}", std::process::id()));
+     fs::create_dir_all(&dir).unwrap();
+     let file = dir.join("ports.rs");
+     fs::write(&file, "use {\n  super::Item,\n  crate::__internal::prelude::*,\n};\n").unwrap();
+@@ -553,7 +553,7 @@ mod tests {
+   }
+   #[test]
+   fn cli_contract() {
+-    let dir = env::temp_dir().join(format!("sot-prelude-cli-{}", std::process::id()));
++    let dir = env::temp_dir().join(format!("prelude-cli-{}", std::process::id()));
+     fs::create_dir_all(&dir).unwrap();
+     let file = dir.join("doc.json");
+     let mut output = Vec::new();
+diff --git a/xtask/src/bin/check_skill_companion_bodies/checker.rs b/xtask/src/bin/check_skill_companion_bodies/checker.rs
+index 0b9a110..36630ce 100644
+--- a/xtask/src/bin/check_skill_companion_bodies/checker.rs
++++ b/xtask/src/bin/check_skill_companion_bodies/checker.rs
+@@ -269,7 +269,7 @@ mod tests {
+   use super::*;
+   #[test]
+   fn checks_full_excerpt_short_and_redaction() {
+-    let dir = env::temp_dir().join(format!("sot-companion-{}", std::process::id()));
++    let dir = env::temp_dir().join(format!("companion-{}", std::process::id()));
+     fs::create_dir_all(&dir).unwrap();
+     let private = dir.join("private.md");
+     let public = dir.join("public.md");
+@@ -316,7 +316,7 @@ mod tests {
+   }
+   #[test]
+   fn bundle_sidecars_are_bounded_and_do_not_follow_symlinks() {
+-    let root = env::temp_dir().join(format!("sot-sidecars-{}", std::process::id()));
++    let root = env::temp_dir().join(format!("sidecars-{}", std::process::id()));
+     let dir = root.join("skills").join("public");
+     fs::create_dir_all(&dir).unwrap();
+     let path = dir.join("SKILL.md");
+@@ -338,7 +338,7 @@ mod tests {
+       ExitCode::from(2)
+     );
+     assert!(String::from_utf8_lossy(&err).contains("Usage:"));
+-    let root = env::temp_dir().join(format!("sot-sidecar-limits-{}", std::process::id()));
++    let root = env::temp_dir().join(format!("sidecar-limits-{}", std::process::id()));
+     let dir = root.join("skills").join("public");
+     fs::create_dir_all(&dir).unwrap();
+     let path = dir.join("SKILL.md");
+@@ -352,7 +352,7 @@ mod tests {
+ 
+   #[test]
+   fn sidecar_depth_and_byte_limits_fail_closed() {
+-    let root = env::temp_dir().join(format!("sot-sidecar-depth-bytes-{}", std::process::id()));
++    let root = env::temp_dir().join(format!("sidecar-depth-bytes-{}", std::process::id()));
+     let dir = root.join("skills").join("public");
+     fs::create_dir_all(&dir).unwrap();
+     let path = dir.join("SKILL.md");
+@@ -379,7 +379,7 @@ mod tests {
+ 
+   #[test]
+   fn unreadable_or_unresolved_companions_do_not_disclose_content() {
+-    let root = env::temp_dir().join(format!("sot-companion-errors-{}", std::process::id()));
++    let root = env::temp_dir().join(format!("companion-errors-{}", std::process::id()));
+     fs::create_dir_all(&root).unwrap();
+     let entries = root.join("entries");
+     let public = root.join("public.md");
+@@ -404,7 +404,7 @@ mod tests {
+ 
+   #[test]
+   fn closing_delimiter_may_end_one_byte_past_header_limit() {
+-    let root = env::temp_dir().join(format!("sot-companion-header-{}", std::process::id()));
++    let root = env::temp_dir().join(format!("companion-header-{}", std::process::id()));
+     fs::create_dir_all(&root).unwrap();
+     let path = root.join("skill.md");
+     fs::write(&path, format!("---\n{}\n---\nbody", "x".repeat(HEADER_LIMIT - 8))).unwrap();
+diff --git a/xtask/tests/select_rules.rs b/xtask/tests/select_rules.rs
+index 6a3749b..562a3b2 100644
+--- a/xtask/tests/select_rules.rs
++++ b/xtask/tests/select_rules.rs
+@@ -26,7 +26,7 @@ impl Vault {
+   fn new() -> Self {
+     static NEXT: AtomicUsize = AtomicUsize::new(0);
+     let path = std::env::temp_dir().join(format!(
+-      "sot-select-rules-{}-{}",
++      "select-rules-{}-{}",
+       std::process::id(),
+       NEXT.fetch_add(1, Ordering::Relaxed)
+     ));
+-- 
+2.47.3
+

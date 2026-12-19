@@ -1,13 +1,16 @@
 # Handoff — 2026-12-15 wrap-up (issue #19 / PR #20)
 
-Session state for the next chat. Companion notes (phase history, PR log) live outside the repo in the workspace
-at `design/p1-progress.md`; this file is the in-branch summary the standing rules ask for.
+Session state for the next chat. Everything needed to continue is contained in this repo: companion notes
+(phase history, PR log, architecture plan) at `.docs/design/{p1-progress,p0-progress,architecture}.md`,
+this file at `.docs/agent/HANDOFF.md`. Paths are repo-relative; `PRJ_ROOT` is the checkout root the
+tooling honors (export it if your shell does not).
 
 ## Current state
 
-- Repo `craole-cc/source-of-truth`; **branch `ui/shared-topnav`** (never commit on `main`), 4 commits over
-  `main` (`f4b5d4e`): `f1a7930` → `1dd9f49` → `de1bf13` → `71b3e94`. All pushed; **PR #20 open** (mergeable),
-  titled for issue #19. The owner squash-merges personally — never merge or rebase through the API.
+- Repo `craole-cc/source-of-truth`; **branch `ui/shared-topnav`** (never commit on `main`), commits over
+  `main` (`f4b5d4e`): `f1a7930` → `1dd9f49` → `de1bf13` → `71b3e94` → `7a99d72`. All pushed; **PR #20 open**
+  (mergeable), titled for issue #19. The owner squash-merges personally — never merge or rebase through the
+  API.
 - Issue **#19** open with a full status comment (commits, acceptance map, gates); issues **#21** (presentation
   chrome decision), **#22** (`check-rust-api` red), **#23** (format sweep) filed this session. **No milestones
   exist in the repo** — issues use labels only (`enhancement`/`bug`/`good first issue`).
@@ -32,6 +35,9 @@ at `design/p1-progress.md`; this file is the in-branch summary the standing rule
    right after the squash.
 
 ## Verified commands and results (2026-12-15)
+
+Host paths inside commands (`APP_CONFIG_HOME=/home/user/.config-fresh`, `TMPDIR=/var/tmp`) are the exact
+values these runs used on this machine, kept as evidence; any writable paths serve on other hosts.
 
 | Command | Result |
 |---|---|
@@ -58,8 +64,8 @@ at `design/p1-progress.md`; this file is the in-branch summary the standing rule
 
 1. **Owner squash-merges PR #20**, then run the visual pass over `/`, `/vault`, `/vault/connect`, `/docs`,
    `/presentation`, sync `main` (`git pull --ff-only`), and close #19 with the merge note.
-2. Start **P4** (architecture plan §6 Phase 1: public-router auth, sessions, invites, rate limit, notes
-   proxy, TLS proxy) the same way #19 ran: issue → branch → gates → PR → owner squash.
+2. Start **P4** (`.docs/design/architecture.md` §6 Phase 1: public-router auth, sessions, invites, rate
+   limit, notes proxy, TLS proxy) the same way #19 ran: issue → branch → gates → PR → owner squash.
 3. Triage the new issues: **#22** first (it keeps `.check` red via `build/check.sh:12`), then #23 as a
    format-only PR (take `cargo fmt --check` to zero and add it to gates), then #21 (one decision: splice
    `/presentation` like `/docs`, adopt shared chrome in the export, or bless standalone).
@@ -70,8 +76,10 @@ at `design/p1-progress.md`; this file is the in-branch summary the standing rule
   `cargo xtask` subcommand. For GitHub: `cargo run -p xtask --bin github -- {issue-list [--state …] |
   issue-create --title T --body-file F [--label L]… | issue-comment N --body-file F | pr-create --title T
   --body-file F [--base main] [--head B]} [--dry-run]`.
+- All paths in this file are repo-relative; `PRJ_ROOT` is the checkout-root env var the tooling honors
+  (`validate-vault` falls back to the workspace root when unset).
 - Gate crate is **`web-topcoat`**, never `topcoat` (that is the CSS framework). Env prefix for tests:
-  `APP_CONFIG_HOME=/home/user/.config-fresh TMPDIR=/var/tmp`.
+  `APP_CONFIG_HOME=/home/user/.config-fresh TMPDIR=/var/tmp` (host values — see the evidence note above).
 - Any function containing a `view!` expansion needs `cx` in scope (codegen emits `let cx: &Cx = &cx;` —
   topcoat-view-grammar `view/hir/scope.rs:51`).
 - Process: always `-F` for commit messages (shell eats backticks); no `#[allow]` to silence clippy; no
@@ -86,4 +94,4 @@ at `design/p1-progress.md`; this file is the in-branch summary the standing rule
 - `/docs` splice markers: `</head>`, `<body>`, first `</header>`, last `<footer>`, `</body>` — marker drift
   returns 500 + eprintln from `splice_docs_chrome`.
 - Older phase handoffs exist in the vault at `notes/internal/docs/phase5-handoff*.md`; this wrap-up uses
-  `.agent/HANDOFF.md` as instructed.
+  `.docs/agent/HANDOFF.md`.
