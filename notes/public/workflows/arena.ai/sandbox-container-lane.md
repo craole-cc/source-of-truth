@@ -157,7 +157,9 @@ Gotchas learned the hard way:
 - **What updates when.** A container seeds its copy of the vault/content once,
   at image build. `git pull` on the host does not flow into a running
   container — use `up --build` for any content or code change. A native run,
-  by contrast, reads the checkout live; only the binary needs a rebuild.
+  by contrast, picks up new and changed vault files within seconds of
+  `git pull` (the notes listing refreshes live), while full-text search may
+  lag until the service re-indexes; only compiled code needs a binary rebuild.
 
 ### 7. Reach the app (entry mechanics)
 
