@@ -22,26 +22,29 @@ not).
 
 ## Current state
 
-- Repo `craole-cc/source-of-truth`; **branch `ui/shared-topnav`** (never commit on `main`), commits over
-  `main` (`f4b5d4e`): `f1a7930` → `1dd9f49` → `de1bf13` → `71b3e94` → `7a99d72` → `16b7366` → `1e88633` →
-  `5a86db6` → (this vault-containment commit; run `git log origin/main..HEAD` for the live chain). All
-  pushed; **PR #20 open** (mergeable), titled for issue #19. The owner squash-merges personally — never
-  merge or rebase through the API.
+- Repo `craole-cc/source-of-truth`; never commit on `main`. **PR #20 merged 2026-12-15** as `cb83139`
+  (squash of `ui/shared-topnav`: `f1a7930` → `1dd9f49` → `de1bf13` → `71b3e94` → `7a99d72` → `16b7366` →
+  `1e88633` → `5a86db6` → `cdad08b`) and **PR #25 merged** as `6e621f9` (xtask `pr-view`/`pr-merge`).
+  **Squash-merges are delegated to the agent** (owner direction 2026-12-15) and run through
+  `cargo run -p xtask --bin github -- pr-merge` — squash only, explicit title + message file; rebase and
+  merge-commit API merges stay forbidden.
 - Issue **#19** open with a full status comment (commits, acceptance map, gates); issues **#21** (presentation
   chrome decision), **#22** (`check-rust-api` red), **#23** (format sweep), **#24** (sandbox container lane)
   filed this session. **No milestones exist in the repo** — issues use labels only
   (`enhancement`/`bug`/`good first issue`). #24's lane is verified end-to-end (Dockerfile.nix gate green on
-  the server) — procedure in `notes/internal/docs/sandbox-container-lane.md`; its PR waits for the #20 squash.
+  the server) — procedure in `notes/internal/docs/sandbox-container-lane.md`; its PR (#26, this branch)
+  closes #24 when merged.
 - New this session: `cargo run -p xtask --bin github -- …` (issue-list / issue-create / issue-comment /
-  pr-create) replaces the banned Python/POSIX GitHub scripting; token comes from `GITHUB_TOKEN` or the PAT in
-  `~/.git-credentials` and is never printed; `--dry-run` prints the request instead of sending it.
+  pr-create / pr-view / pr-merge) replaces the banned Python/POSIX GitHub scripting; token comes from
+  `GITHUB_TOKEN` or the PAT in `~/.git-credentials` and is never printed; `--dry-run` prints the request
+  instead of sending it. `pr-merge` is squash-only and requires an explicit `--title` and `--message-file`.
 - Containment (owner direction, correcting an earlier `.docs/` detour): handoff and design notes are vault
   entries under `notes/internal/docs/` — the M3 layout (handoffs→procedure, work logs→project,
   design→decision) — typed with schema frontmatter so the validator enforces them and vault search, the web
   UI, and the MCP broker all surface them. No harness-absolute paths anywhere an agent needs to read;
   `PRJ_ROOT` is the portable repo-root indirection.
 
-## What PR #20 delivers (issue #19 acceptance)
+## What PR #20 delivered (issue #19 acceptance)
 
 1. `header-actions`/chrome markup defined in exactly one place: all chrome CSS (topbar, nav, drawer, brand,
    skip-link, footer, chrome tokens) lives in `assets/styles/app.css` only; `home.css`/`vault.css`/`notes.css`
@@ -54,8 +57,8 @@ not).
    content; `/vault/status` deliberately stays a fragment.
 3. `/presentation` is intentionally standalone — the owner extended the header/footer requirement to `/docs`
    only — tracked in **#21**.
-4. Visual pass over `/`, `/vault`, `/vault/connect`, `/docs`, `/presentation` — **remaining**, done with or
-   right after the squash.
+4. Visual pass over `/`, `/vault`, `/vault/connect`, `/docs`, `/presentation` — **remaining** (the only
+   #19 item left; PR #20 merged 2026-12-15).
 
 ## Verified commands and results (2026-12-15)
 
@@ -80,12 +83,11 @@ values these runs used on this machine, kept as evidence; any writable paths ser
 
 ## Open PRs / branches
 
-- **PR #20** ← `ui/shared-topnav` (this branch) — issue #19 chrome unification + `/docs` splice. Ready for
-  the owner's squash; acceptance item 3 (visual pass) remains.
-- **Branch `docs/sandbox-lane`** (stacked on `ui/shared-topnav`, no PR yet): `docker/Dockerfile.nix`,
-  the lane procedure, and the Plan-A bootstrap section below. Open its PR only after #20 squashes.
-- Recent merges on `main`: #17 → `54d54a8` (P3b broker credential
-  gating), #18 → `f4b5d4e` (verify-connection fix).
+- **PR #26** ← `docs/sandbox-lane` (this branch) — issue #24: `docker/Dockerfile.nix`, the lane procedure,
+  the Plan-A bootstrap section below, and these close-out edits. `Closes #24` on merge.
+- Recent merges on `main`: #17 → `54d54a8` (P3b broker credential gating), #18 → `f4b5d4e`
+  (verify-connection fix), #20 → `cb83139` (issue #19 chrome unification + `/docs` splice + vault
+  containment + the github bin), #25 → `6e621f9` (xtask `pr-view`/`pr-merge`).
 
 ## Fresh-chat toolchain bootstrap (Plan A)
 
@@ -115,9 +117,9 @@ container-lane alternative (gates on the server instead of here) is
 
 ## Three prioritized next steps
 
-1. **Owner squash-merges PR #20**, then run the visual pass over `/`, `/vault`, `/vault/connect`, `/docs`,
-   `/presentation`, sync `main` (`git pull --ff-only`), and close #19 with the merge note. After the squash,
-   open the stacked `docs/sandbox-lane` PR (issue #24: Dockerfile.nix + lane procedure + bootstrap below).
+1. **Run the visual pass** over `/`, `/vault`, `/vault/connect`, `/docs`, `/presentation`, then close #19
+   with the merge note. (#20 merged as `cb83139` and the lane rides in PR #26 — nothing of #19 but this
+   pass remains.)
 2. Start **P4** (`notes/internal/docs/architecture.md` §6 Phase 1: public-router auth, sessions, invites,
    rate limit, notes proxy, TLS proxy) the same way #19 ran: issue → branch → gates → PR → owner squash.
 3. Triage the new issues: **#22** first (it keeps `.check` red via `build/check.sh:12`), then #23 as a
@@ -129,7 +131,7 @@ container-lane alternative (gates on the server instead of here) is
 - **No Python, no POSIX scripts** — ever, in this project. Repeated automation becomes app code or a
   `cargo xtask` subcommand. For GitHub: `cargo run -p xtask --bin github -- {issue-list [--state …] |
   issue-create --title T --body-file F [--label L]… | issue-comment N --body-file F | pr-create --title T
-  --body-file F [--base main] [--head B]} [--dry-run]`.
+  --body-file F [--base main] [--head B] | pr-view N | pr-merge N --title T --message-file F} [--dry-run]`.
 - New or edited files under `notes/` are vault entries: full schema frontmatter is required
   (`notes/internal/docs/schema.md` — id `type-slug` unique vault-wide, `tags` required even if empty-ish,
   dates `YYYY-MM-DD`); `validate-vault` enforces it. Mirror the existing `manual`/`manual` authorship for
@@ -146,7 +148,8 @@ container-lane alternative (gates on the server instead of here) is
   topcoat-view-grammar `view/hir/scope.rs:51`).
 - Process: always `-F` for commit messages (shell eats backticks); no `#[allow]` to silence clippy; no
   `cargo fmt --all` (format only files owned end-to-end); never commit on `main`; never delete
-  `~/.git-credentials`; the user performs every squash-merge.
+  `~/.git-credentials`; squash-merges run through `github pr-merge` (agent-delegated 2026-12-15) — never
+  rebase-merge or merge-commit.
 - Known fmt baselines (do not chase, do not reformat outside owned files): `engine/src/lib.rs` 77,
   `vault/mod.rs` 37, `error.rs` 30, `xtask/.../validate_skill_bundles/json.rs` 24, `web-topcoat lib.rs` 15,
   `connect.rs` 10, `broker.rs` 10, `pages/mod.rs` 8, `pages/vault.rs` 7, cli `lib.rs` 6 — repo-wide 114/44
