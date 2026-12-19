@@ -57,8 +57,10 @@ not).
    content; `/vault/status` deliberately stays a fragment.
 3. `/presentation` is intentionally standalone — the owner extended the header/footer requirement to `/docs`
    only — tracked in **#21**.
-4. Visual pass over `/`, `/vault`, `/vault/connect`, `/docs`, `/presentation` — **remaining** (the only
-   #19 item left; PR #20 merged 2026-12-15).
+4. Visual pass over `/`, `/vault`, `/vault/connect`, `/docs`, `/presentation` — **waived by the owner
+   2026-12-15** ("i'm going to trust it's working") after server-side verification of all five routes on
+   the merged main (each 200 with exactly one shared topnav + footer + `/styles/app.css`; `/presentation`
+   standalone as designed). The owner tests main informally and closes #19 in the UI.
 
 ## Verified commands and results (2026-12-15)
 
@@ -117,9 +119,8 @@ container-lane alternative (gates on the server instead of here) is
 
 ## Three prioritized next steps
 
-1. **Run the visual pass** over `/`, `/vault`, `/vault/connect`, `/docs`, `/presentation`, then close #19
-   with the merge note. (#20 merged as `cb83139` and the lane rides in PR #26 — nothing of #19 but this
-   pass remains.)
+1. **Close #19 in the GitHub UI** once the owner's look at main is done — the formal visual pass is waived
+   (item 4 above); the merge note is on the issue. Everything else of #19 landed with #20 (`cb83139`).
 2. Start **P4** (`notes/internal/docs/architecture.md` §6 Phase 1: public-router auth, sessions, invites,
    rate limit, notes proxy, TLS proxy) the same way #19 ran: issue → branch → gates → PR → owner squash.
 3. Triage the new issues: **#22** first (it keeps `.check` red via `build/check.sh:12`), then #23 as a
@@ -158,5 +159,10 @@ container-lane alternative (gates on the server instead of here) is
   `tokenizer_uses_pinned_nix_cache`.
 - `/docs` splice markers: `</head>`, `<body>`, first `</header>`, last `<footer>`, `</body>` — marker drift
   returns 500 + eprintln from `splice_docs_chrome`.
+- The Arena live preview cannot reach the local app: the e2b gateway 502s on hand-built `{port}-{sandbox}`
+  hosts, and the private-session gate (exact `Host: 127.0.0.1:4262`, one-use `/_open/` cookie,
+  `frame-ancestors 'none'`) assumes direct loopback access anyway. Test the UI via `docker compose up` or
+  a local `app --open --headless`; the container-mode entry link prints in the logs as
+  "Docker private Source of Truth: http://127.0.0.1:4262/_open/<token>".
 - Older phase handoffs live in the same directory (`phase5-handoff*.md`,
   `rust-cross-platform-migration-handoff.md`); this wrap-up is `notes/internal/docs/shared-topnav-handoff.md`.
