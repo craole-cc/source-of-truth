@@ -65,8 +65,72 @@ async fn font_instrument_serif() -> Response {
   font_response(home_content::HOME_FONTS[6].1)
 }
 
-pub(crate) async fn docs() -> impl IntoResponse {
-  Html(home_content::DOCS_PAGE)
+pub(crate) async fn docs(Extension(notes_url): Extension<Option<String>>) -> Response {
+  document_docs(notes_url.is_some(), false).await
+}
+
+pub(crate) async fn local_docs(Extension(notes_url): Extension<Option<String>>) -> Response {
+  document_docs(notes_url.is_some(), true).await
+}
+
+/// Serves the static docs export with the shared topnav and footer spliced
+/// in, plus the shared stylesheet and theme script so the chrome is styled.
+/// The export keeps its own header/footer for standalone use; the served
+/// route replaces them so `/docs` matches every other local page.
+async fn document_docs(notes_available: bool, private_session: bool) -> Response {
+  let context = Cx::default();
+  let cx = &context;
+  let header = match crate::pages::layout::site_header(cx, notes_available, private_session)
+    .single()
+    .await
+  {
+    Ok(handle) => handle.render(cx),
+    Err(error) => {
+      eprintln!("docs page header rendering failed: {error}");
+      return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+  };
+  let footer = match crate::pages::layout::site_footer(cx, notes_available, private_session)
+    .single()
+    .await
+  {
+    Ok(handle) => handle.render(cx),
+    Err(error) => {
+      eprintln!("docs page footer rendering failed: {error}");
+      return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+  };
+  splice_docs_chrome(home_content::DOCS_PAGE, &header, &footer).map_or_else(
+    || {
+      eprintln!("docs export is missing its header or footer markers");
+      StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    },
+    |page| Html(page).into_response(),
+  )
+}
+
+/// Replaces the export's own header/footer inside `<body>` with the shared
+/// chrome and injects the shared stylesheet and theme script before
+/// `</head>`. Returns `None` when the export's shape has drifted.
+fn splice_docs_chrome(page: &str, header: &str, footer: &str) -> Option<String> {
+  let head_end = page.find("</head>")?;
+  let body_start = page.find("<body>")? + "<body>".len();
+  let body_end = page.find("</body>")?;
+  let body = &page[body_start..body_end];
+  let export_header_end = body.find("</header>")? + "</header>".len();
+  let export_footer_start = body.rfind("<footer>")?;
+  if export_footer_start < export_header_end {
+    return None;
+  }
+  let main = &body[export_header_end..export_footer_start];
+  Some(format!(
+    "{head}<link rel=\"stylesheet\" href=\"{styles}\"><script src=\"{theme}\"></script></head>\
+     <body>{header}{main}{footer}{tail}",
+    head = &page[..head_end],
+    styles = crate::pages::shared::ROUTE_STYLESHEET,
+    theme = crate::pages::shared::ROUTE_THEME_SCRIPT,
+    tail = &page[body_end..],
+  ))
 }
 
 pub(crate) async fn presentation() -> impl IntoResponse {

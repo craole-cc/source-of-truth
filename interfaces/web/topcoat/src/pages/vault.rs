@@ -2356,6 +2356,24 @@ mod tests {
       assert_eq!(response.status(), StatusCode::OK);
       assert!(body_text(response).await.contains(marker));
     }
+
+    // /docs carries the shared topnav and footer, not the export's own header.
+    let router = local_router(
+      Arc::new(Mutex::new(None)),
+      vault.clone(),
+      Guarded::new(Arc::new(MockStore)),
+      None,
+    );
+    let response = request(router, "GET", "/docs", "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = body_text(response).await;
+    assert!(html.contains("class=\"topbar\""), "{html}");
+    assert!(html.contains("class=\"site-footer\""), "{html}");
+    assert!(html.contains("/styles/app.css"), "{html}");
+    assert!(
+      !html.contains("<header>"),
+      "the export's own header was not replaced: {html}"
+    );
     let router = local_router(
       Arc::new(Mutex::new(None)),
       vault,
