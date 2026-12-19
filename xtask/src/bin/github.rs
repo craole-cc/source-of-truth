@@ -31,7 +31,7 @@ use {
 
 const API: &str = "https://api.github.com";
 const API_VERSION: &str = "2022-11-28";
-const USER_AGENT: &str = "source-of-truth-xtask";
+const USER_AGENT: &str = "xtask-github";
 
 #[derive(Parser)]
 #[command(about = "Issue and pull-request operations over the GitHub REST API")]
@@ -406,30 +406,30 @@ mod tests {
   #[test]
   fn parses_ssh_origin() {
     assert_eq!(
-      parse_origin("git@github.com:craole-cc/source-of-truth.git").as_deref(),
-      Some("craole-cc/source-of-truth")
+      parse_origin("git@github.com:craole-cc/example-repo.git").as_deref(),
+      Some("craole-cc/example-repo")
     );
   }
 
   #[test]
   fn parses_https_origin() {
     assert_eq!(
-      parse_origin("https://github.com/craole-cc/source-of-truth.git").as_deref(),
-      Some("craole-cc/source-of-truth")
+      parse_origin("https://github.com/craole-cc/example-repo.git").as_deref(),
+      Some("craole-cc/example-repo")
     );
   }
 
   #[test]
   fn parses_ssh_scheme_origin() {
     assert_eq!(
-      parse_origin("ssh://git@github.com/craole-cc/source-of-truth").as_deref(),
-      Some("craole-cc/source-of-truth")
+      parse_origin("ssh://git@github.com/craole-cc/example-repo").as_deref(),
+      Some("craole-cc/example-repo")
     );
   }
 
   #[test]
   fn rejects_non_github_origin() {
-    assert!(parse_origin("https://gitlab.com/craole/source-of-truth.git").is_none());
+    assert!(parse_origin("https://gitlab.com/craole/example-repo.git").is_none());
   }
 
   #[test]
