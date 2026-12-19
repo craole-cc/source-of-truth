@@ -28,8 +28,10 @@ not).
   pushed; **PR #20 open** (mergeable), titled for issue #19. The owner squash-merges personally — never
   merge or rebase through the API.
 - Issue **#19** open with a full status comment (commits, acceptance map, gates); issues **#21** (presentation
-  chrome decision), **#22** (`check-rust-api` red), **#23** (format sweep) filed this session. **No milestones
-  exist in the repo** — issues use labels only (`enhancement`/`bug`/`good first issue`).
+  chrome decision), **#22** (`check-rust-api` red), **#23** (format sweep), **#24** (sandbox container lane)
+  filed this session. **No milestones exist in the repo** — issues use labels only
+  (`enhancement`/`bug`/`good first issue`). #24's lane is verified end-to-end (Dockerfile.nix gate green on
+  the server) — procedure in `notes/internal/docs/sandbox-container-lane.md`; its PR waits for the #20 squash.
 - New this session: `cargo run -p xtask --bin github -- …` (issue-list / issue-create / issue-comment /
   pr-create) replaces the banned Python/POSIX GitHub scripting; token comes from `GITHUB_TOKEN` or the PAT in
   `~/.git-credentials` and is never printed; `--dry-run` prints the request instead of sending it.
@@ -80,13 +82,42 @@ values these runs used on this machine, kept as evidence; any writable paths ser
 
 - **PR #20** ← `ui/shared-topnav` (this branch) — issue #19 chrome unification + `/docs` splice. Ready for
   the owner's squash; acceptance item 3 (visual pass) remains.
-- No other open PRs or work branches. Recent merges on `main`: #17 → `54d54a8` (P3b broker credential
+- **Branch `docs/sandbox-lane`** (stacked on `ui/shared-topnav`, no PR yet): `docker/Dockerfile.nix`,
+  the lane procedure, and the Plan-A bootstrap section below. Open its PR only after #20 squashes.
+- Recent merges on `main`: #17 → `54d54a8` (P3b broker credential
   gating), #18 → `f4b5d4e` (verify-connection fix).
+
+## Fresh-chat toolchain bootstrap (Plan A)
+
+Fresh sessions ship without `cargo`: `~/.cargo` and `~/.rustup` are snapshot-excluded, so the toolchain
+must be rebuilt from this section alone. Probe first — `command -v cargo` — and bootstrap only when missing:
+
+```sh
+export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
+curl -sL -o /tmp/rustup-init https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init
+chmod +x /tmp/rustup-init
+/tmp/rustup-init -y --default-toolchain nightly-2026-11-25
+. "$HOME/.cargo/env"
+cargo --version   # cargo 1.102.0-nightly (ae8f06eb4 2026-11-21)
+rustc --version   # rustc 1.102.0-nightly (739adecd4 2026-11-24)
+```
+
+Notes: the default rustup profile is required — the gate set runs `cargo clippy … -D warnings` and
+`rustfmt --check`, which minimal skips. The pin is rustup's **default toolchain**; the repo has no
+`rust-toolchain.toml` — the flake pins the same `nightly-2026-11-25` channel independently via
+rust-overlay, and both must stay equal. rustup-init appends `. "$HOME/.cargo/env"` to `~/.profile`, but
+the agent's non-login shells still need the explicit `PATH` export above (same trap as `~/.local/bin`).
+On an aarch64 host swap the URL's `x86_64-unknown-linux-gnu` for `aarch64-unknown-linux-gnu`.
+With the toolchain up, the standard gates run unchanged
+(`APP_CONFIG_HOME=… TMPDIR=/var/tmp cargo test -p web-topcoat`, check-brand, validate-vault). The
+container-lane alternative (gates on the server instead of here) is
+`notes/internal/docs/sandbox-container-lane.md`.
 
 ## Three prioritized next steps
 
 1. **Owner squash-merges PR #20**, then run the visual pass over `/`, `/vault`, `/vault/connect`, `/docs`,
-   `/presentation`, sync `main` (`git pull --ff-only`), and close #19 with the merge note.
+   `/presentation`, sync `main` (`git pull --ff-only`), and close #19 with the merge note. After the squash,
+   open the stacked `docs/sandbox-lane` PR (issue #24: Dockerfile.nix + lane procedure + bootstrap below).
 2. Start **P4** (`notes/internal/docs/architecture.md` §6 Phase 1: public-router auth, sessions, invites,
    rate limit, notes proxy, TLS proxy) the same way #19 ran: issue → branch → gates → PR → owner squash.
 3. Triage the new issues: **#22** first (it keeps `.check` red via `build/check.sh:12`), then #23 as a
