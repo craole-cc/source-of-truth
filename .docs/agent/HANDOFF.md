@@ -8,15 +8,17 @@ tooling honors (export it if your shell does not).
 ## Current state
 
 - Repo `craole-cc/source-of-truth`; **branch `ui/shared-topnav`** (never commit on `main`), commits over
-  `main` (`f4b5d4e`): `f1a7930` → `1dd9f49` → `de1bf13` → `71b3e94` → `7a99d72`. All pushed; **PR #20 open**
-  (mergeable), titled for issue #19. The owner squash-merges personally — never merge or rebase through the
-  API.
+  `main` (`f4b5d4e`): `f1a7930` → `1dd9f49` → `de1bf13` → `71b3e94` → `7a99d72` → `16b7366` → `1e88633`.
+  All pushed; **PR #20 open** (mergeable), titled for issue #19. The owner squash-merges personally — never
+  merge or rebase through the API.
 - Issue **#19** open with a full status comment (commits, acceptance map, gates); issues **#21** (presentation
   chrome decision), **#22** (`check-rust-api` red), **#23** (format sweep) filed this session. **No milestones
   exist in the repo** — issues use labels only (`enhancement`/`bug`/`good first issue`).
 - New this session: `cargo run -p xtask --bin github -- …` (issue-list / issue-create / issue-comment /
   pr-create) replaces the banned Python/POSIX GitHub scripting; token comes from `GITHUB_TOKEN` or the PAT in
   `~/.git-credentials` and is never printed; `--dry-run` prints the request instead of sending it.
+- Containment (owner direction): handoff at `.docs/agent/HANDOFF.md`, design notes at `.docs/design/` — no
+  harness-absolute paths for anything an agent needs to read; `PRJ_ROOT` is the portable repo-root indirection.
 
 ## What PR #20 delivers (issue #19 acceptance)
 
@@ -48,6 +50,8 @@ values these runs used on this machine, kept as evidence; any writable paths ser
 | `cargo test -p xtask` | only the documented `tokenizer_uses_pinned_nix_cache` host-env failure |
 | `cargo check --workspace` | clean |
 | `cargo test --workspace --no-fail-fast` | green except the two documented host-env failures |
+| `cargo run -q -p xtask --bin check-brand` | **0 errors** — 245 files, 131 warnings (baseline; `github.rs` briefly caused 8, fixed in `1e88633`) |
+| `cargo run -q -p xtask --bin validate-vault` | 60 entries valid |
 | `rustfmt --check --edition 2024 <file>` | 0 new diffs on touched files (baselines below) |
 | `cargo run -q -p xtask --bin github -- issue-list` | `#19 #21 #22 #23` open; PRs excluded from the listing |
 | `cargo run --quiet -p xtask --bin check-rust-api --locked` | **exit 1** — api/cli/configuration/content/engine export violations (web-topcoat passes) → #22 |
@@ -80,6 +84,9 @@ values these runs used on this machine, kept as evidence; any writable paths ser
   (`validate-vault` falls back to the workspace root when unset).
 - Gate crate is **`web-topcoat`**, never `topcoat` (that is the CSS framework). Env prefix for tests:
   `APP_CONFIG_HOME=/home/user/.config-fresh TMPDIR=/var/tmp` (host values — see the evidence note above).
+- **`check-brand` and `validate-vault` are part of the standard per-commit gate set** — run both every time.
+  `check-brand` scans `xtask` sources too: brand tokens (`source-of-truth`, `SOT`, …) are errors in scanned
+  surfaces, so fixtures and user-agent strings must be brand-free (lesson from `1e88633`).
 - Any function containing a `view!` expansion needs `cx` in scope (codegen emits `let cx: &Cx = &cx;` —
   topcoat-view-grammar `view/hir/scope.rs:51`).
 - Process: always `-F` for commit messages (shell eats backticks); no `#[allow]` to silence clippy; no
