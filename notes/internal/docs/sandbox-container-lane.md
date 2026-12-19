@@ -131,6 +131,26 @@ Timing expectations: after each RUN step the build goes **silent while podman co
 The shellHook prints `fatal: not a git repository` and `/build/print.sh: No such file` because the
 context excludes `.git` (git-derived `PRJ_ROOT` collapses) — cosmetic, gates run regardless.
 
+## Second portability target (verified 2026-12-15)
+
+The same lane builds the repo's runtime image through compose — issue #24's second portability test:
+
+```sh
+# one-time per session: the static docker CLI ships without compose
+mkdir -p "$HOME/.docker/cli-plugins"
+curl -sL -o "$HOME/.docker/cli-plugins/docker-compose" https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-x86_64
+chmod +x "$HOME/.docker/cli-plugins/docker-compose"
+
+DOCKER_HOST="unix://$HOME/.podman.sock" docker compose -f compose.yaml build
+```
+
+Green 2026-12-15: context 2.2 MB (`.dockerignore` keeps `target/` out), `rust:1-slim-bookworm`
+pulls arm64, rustup installs `nightly-2026-11-25-aarch64` (same rustc `739adecd4` as the gate),
+`cargo build --release` 5m14s, then `python:3.13-slim` with pip + NoteDiscovery v0.36.0 and its
+vendor assets fetched server-side — image `source-of-truth-app:latest` (`d70a4fb4ce67`). Compose
+v5.8.1 falls back to the classic builder (no buildx plugin); the Dockerfile needs no BuildKit
+features. Runtime (`up`) stays out of v1 scope.
+
 ## Teardown
 
 - Stop the socket forward (kill the ssh process) and `pkill -x tailscaled`. Both restart next session.
