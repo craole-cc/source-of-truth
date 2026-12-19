@@ -56,11 +56,16 @@
   name = "validate-vault"
   path = "src/bin/validate_vault.rs"
 
+[[bin]]
+  name = "github"
+  path = "src/bin/github.rs"
+
 [dependencies]
   base64 = { workspace = true }
   clap = { version = "4", features = ["derive"] }
   miette.workspace = true
   regex = { workspace = true }
+  reqwest.workspace = true
   rustc-hash = "2"
   rustix = { version = "1", features = ["fs"] }
   saphyr-parser.workspace = true

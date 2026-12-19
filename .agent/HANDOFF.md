@@ -1,0 +1,89 @@
+# Handoff — 2026-12-15 wrap-up (issue #19 / PR #20)
+
+Session state for the next chat. Companion notes (phase history, PR log) live outside the repo in the workspace
+at `design/p1-progress.md`; this file is the in-branch summary the standing rules ask for.
+
+## Current state
+
+- Repo `craole-cc/source-of-truth`; **branch `ui/shared-topnav`** (never commit on `main`), 4 commits over
+  `main` (`f4b5d4e`): `f1a7930` → `1dd9f49` → `de1bf13` → `71b3e94`. All pushed; **PR #20 open** (mergeable),
+  titled for issue #19. The owner squash-merges personally — never merge or rebase through the API.
+- Issue **#19** open with a full status comment (commits, acceptance map, gates); issues **#21** (presentation
+  chrome decision), **#22** (`check-rust-api` red), **#23** (format sweep) filed this session. **No milestones
+  exist in the repo** — issues use labels only (`enhancement`/`bug`/`good first issue`).
+- New this session: `cargo run -p xtask --bin github -- …` (issue-list / issue-create / issue-comment /
+  pr-create) replaces the banned Python/POSIX GitHub scripting; token comes from `GITHUB_TOKEN` or the PAT in
+  `~/.git-credentials` and is never printed; `--dry-run` prints the request instead of sending it.
+
+## What PR #20 delivers (issue #19 acceptance)
+
+1. `header-actions`/chrome markup defined in exactly one place: all chrome CSS (topbar, nav, drawer, brand,
+   skip-link, footer, chrome tokens) lives in `assets/styles/app.css` only; `home.css`/`vault.css`/`notes.css`
+   carry zero chrome selectors; dead `.site-header`/`.header-*`/`.vault-header*`/`.notes-header` rules removed.
+2. Every local route renders the identical `site_header` + `site_footer`: home, all vault routes (chrome
+   hoisted outside `.vault-shell`), notes routes, `/vault/connect` (adopts vault.css classes), and `/docs`
+   (serve-time splice over the static export in `71b3e94`; the export file itself stays self-contained;
+   local router serves `home::local_docs` so the private-session topbar appears). Shared topbar gains
+   Private home / Adopt / Connect under `private_session`; `ADOPT_ROUTE`/`ADOPT_LABEL` live in web-shared
+   content; `/vault/status` deliberately stays a fragment.
+3. `/presentation` is intentionally standalone — the owner extended the header/footer requirement to `/docs`
+   only — tracked in **#21**.
+4. Visual pass over `/`, `/vault`, `/vault/connect`, `/docs`, `/presentation` — **remaining**, done with or
+   right after the squash.
+
+## Verified commands and results (2026-12-15)
+
+| Command | Result |
+|---|---|
+| `APP_CONFIG_HOME=/home/user/.config-fresh TMPDIR=/var/tmp cargo test -p web-topcoat` | **31 pass / 0 fail** (includes the `/docs` chrome assertions: `class="topbar"`, `site-footer`, `/styles/app.css`, export `<header>` replaced) |
+| `cargo clippy -p web-topcoat -p web-shared --all-targets -- -D warnings` | clean (check `${PIPESTATUS[0]}`, not `$?`, after pipes) |
+| `cargo clippy -p xtask --all-targets -- -D warnings` | clean |
+| `cargo test -p xtask --bin github` | 9 pass / 0 fail |
+| `cargo test -p xtask` | only the documented `tokenizer_uses_pinned_nix_cache` host-env failure |
+| `cargo check --workspace` | clean |
+| `cargo test --workspace --no-fail-fast` | green except the two documented host-env failures |
+| `rustfmt --check --edition 2024 <file>` | 0 new diffs on touched files (baselines below) |
+| `cargo run -q -p xtask --bin github -- issue-list` | `#19 #21 #22 #23` open; PRs excluded from the listing |
+| `cargo run --quiet -p xtask --bin check-rust-api --locked` | **exit 1** — api/cli/configuration/content/engine export violations (web-topcoat passes) → #22 |
+| `cargo fmt --check` (read-only) | 114 diffs across 44 tracked `.rs` files → #23 |
+
+## Open PRs / branches
+
+- **PR #20** ← `ui/shared-topnav` (this branch) — issue #19 chrome unification + `/docs` splice. Ready for
+  the owner's squash; acceptance item 3 (visual pass) remains.
+- No other open PRs or work branches. Recent merges on `main`: #17 → `54d54a8` (P3b broker credential
+  gating), #18 → `f4b5d4e` (verify-connection fix).
+
+## Three prioritized next steps
+
+1. **Owner squash-merges PR #20**, then run the visual pass over `/`, `/vault`, `/vault/connect`, `/docs`,
+   `/presentation`, sync `main` (`git pull --ff-only`), and close #19 with the merge note.
+2. Start **P4** (architecture plan §6 Phase 1: public-router auth, sessions, invites, rate limit, notes
+   proxy, TLS proxy) the same way #19 ran: issue → branch → gates → PR → owner squash.
+3. Triage the new issues: **#22** first (it keeps `.check` red via `build/check.sh:12`), then #23 as a
+   format-only PR (take `cargo fmt --check` to zero and add it to gates), then #21 (one decision: splice
+   `/presentation` like `/docs`, adopt shared chrome in the export, or bless standalone).
+
+## Gotchas and standing decisions
+
+- **No Python, no POSIX scripts** — ever, in this project. Repeated automation becomes app code or a
+  `cargo xtask` subcommand. For GitHub: `cargo run -p xtask --bin github -- {issue-list [--state …] |
+  issue-create --title T --body-file F [--label L]… | issue-comment N --body-file F | pr-create --title T
+  --body-file F [--base main] [--head B]} [--dry-run]`.
+- Gate crate is **`web-topcoat`**, never `topcoat` (that is the CSS framework). Env prefix for tests:
+  `APP_CONFIG_HOME=/home/user/.config-fresh TMPDIR=/var/tmp`.
+- Any function containing a `view!` expansion needs `cx` in scope (codegen emits `let cx: &Cx = &cx;` —
+  topcoat-view-grammar `view/hir/scope.rs:51`).
+- Process: always `-F` for commit messages (shell eats backticks); no `#[allow]` to silence clippy; no
+  `cargo fmt --all` (format only files owned end-to-end); never commit on `main`; never delete
+  `~/.git-credentials`; the user performs every squash-merge.
+- Known fmt baselines (do not chase, do not reformat outside owned files): `engine/src/lib.rs` 77,
+  `vault/mod.rs` 37, `error.rs` 30, `xtask/.../validate_skill_bundles/json.rs` 24, `web-topcoat lib.rs` 15,
+  `connect.rs` 10, `broker.rs` 10, `pages/mod.rs` 8, `pages/vault.rs` 7, cli `lib.rs` 6 — repo-wide 114/44
+  (issue #23 owns the sweep).
+- Documented host-env test failures are noise, not regressions: engine bwrap flake (+3 ignored) and xtask
+  `tokenizer_uses_pinned_nix_cache`.
+- `/docs` splice markers: `</head>`, `<body>`, first `</header>`, last `<footer>`, `</body>` — marker drift
+  returns 500 + eprintln from `splice_docs_chrome`.
+- Older phase handoffs exist in the vault at `notes/internal/docs/phase5-handoff*.md`; this wrap-up uses
+  `.agent/HANDOFF.md` as instructed.
