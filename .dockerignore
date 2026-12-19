@@ -12,6 +12,9 @@ result
 .DS_Store
 Thumbs.db
 local/
+.local/
+.cache/
+data/.cache/
 *.local.toml
 secrets/
 *.key
