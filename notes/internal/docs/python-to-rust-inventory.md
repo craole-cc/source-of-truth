@@ -66,7 +66,7 @@ Exclude,0,5
 ## Rules applied
 
 - `AGENTS.md`: Rust-first scripting, no Python in project code, thin shell launchers, secrets never in repo or logs,
-  stage explicit paths, never push.
+  stage explicit paths, agent-owned git management including pushes.
 - Rust rule chain from `notes/public/rules/rust/core.md`: `rule-rust-entry-points`, `rule-rust-error-module`,
   `rule-rust-diagnostics`, `rule-rust-imports`, `rule-rust-preludes`, `rule-rust-readable-code`,
   `rule-rust-code-organization`, `rule-rust-record-integrity`, `rule-rust-testing`, `rule-rust-documentation`,

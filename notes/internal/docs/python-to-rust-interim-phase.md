@@ -124,7 +124,8 @@ In brief:
    build pass.
 
 The linked handoff is historical: its branch, checkpoint, and push instructions may be stale. Current user
-instructions and `AGENTS.md` take precedence. In particular, do not push unless the current user authorizes it.
+instructions and `AGENTS.md` take precedence. Pushing is authorized as part of the agent's git management (owner's
+standing instruction, 2026-12-19).
 
 ## Baseline and parity evidence
 
@@ -173,7 +174,8 @@ Start with this bounded slice, not the whole Python migration:
    that file and explicitly report that public archive runtime migration is unfinished until its caller is
    ported and verified. Do not wrap the legacy Python in Rust or claim the full `.test` suite passes.
 
-Commit only your own changes in a reviewable migration step. Do not push. If a required behavior cannot be
+Commit only your own changes in a reviewable migration step. Push per the version-control rule; the agent owns git
+management. If a required behavior cannot be
 established from the specification and recorded evidence, preserve the old path and report the specific gap;
 do not weaken validation or invent an owner decision.
 
