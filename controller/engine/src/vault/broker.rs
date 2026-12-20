@@ -15,6 +15,7 @@ use {
       ReapStatus,
       SupervisorCleanupOutcome,
     },
+    relay::{launcher_bytes, relay_interpreter},
     rules::select_summaries,
     skills::{
       protocol_result as skill_protocol_result,
@@ -26,7 +27,7 @@ use {
 
 const MAX_OWNER_BUNDLE_SELECTION_RESPONSE_BYTES: usize = 4_000_000;
 
-const MAX_REQUEST_BYTES: usize = 3 * 1024 * 1024;
+pub(crate) const MAX_REQUEST_BYTES: usize = 3 * 1024 * 1024;
 const PUBLIC_SESSION_STOP_TIMEOUT: Duration = Duration::from_secs(12);
 const MAX_PUBLIC_SEARCH_RESULTS: usize = 10;
 const MAX_PUBLIC_SEARCH_RESPONSE_BYTES: usize = 1024 * 1024;
@@ -1610,22 +1611,18 @@ fn write_client(client: &Path, socket: &Path) -> StdResult<(), String> {
     }
     fs::remove_file(&temporary).map_err(|error| format!("could not remove stale MCP client launcher: {error}"))?;
   }
+  let interpreter =
+    relay_interpreter().map_err(|error| format!("could not resolve the MCP relay interpreter: {error}"))?;
+  let source =
+    launcher_bytes(&interpreter, socket).map_err(|error| format!("could not encode MCP client launcher: {error}"))?;
   let mut file = OpenOptions::new()
     .write(true)
     .create_new(true)
     .mode(0o700)
     .open(&temporary)
     .map_err(|error| format!("could not create MCP client launcher: {error}"))?;
-  let socket = serde_json::to_string(socket.as_os_str().as_encoded_bytes())
-    .map_err(|error| format!("could not encode MCP broker path: {error}"))?;
-  // JSON encodes the path as bytes; fsdecode preserves arbitrary Unix path bytes through surrogateescape.
-  let timeout_key = configuration::env_key("MCP_CONNECT_TIMEOUT");
-  let token_key = configuration::env_key("TOKEN");
-  let source = format!(
-    "#!/usr/bin/env python3\nimport json, os, socket, sys, time\nMAX_REQUEST_BYTES = {MAX_REQUEST_BYTES}\npath = os.fsdecode(bytes({socket}))\nwhile True:\n    line = sys.stdin.buffer.readline(MAX_REQUEST_BYTES + 1)\n    if not line:\n        break\n    if len(line) > MAX_REQUEST_BYTES:\n        sys.stderr.write('MCP request exceeded the maximum size\\n')\n        sys.exit(1)\n    try:\n        request = json.loads(line)\n    except Exception:\n        continue\n    if not isinstance(request, dict) or 'id' not in request:\n        continue\n    token = os.environ.get(\"{token_key}\")\n    if token:\n        request[\"authorization\"] = \"Bearer \" + token\n        line = json.dumps(request).encode(\"utf-8\") + b\"\\n\"\n        if len(line) > MAX_REQUEST_BYTES:\n            sys.stderr.write('MCP request exceeded the maximum size\\n')\n            sys.exit(1)\n    deadline = time.monotonic() + float(os.environ.get(\"{timeout_key}\", \"600\"))\n    while True:\n        try:\n            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as channel:\n                channel.connect(path)\n                channel.sendall(line)\n                channel.shutdown(socket.SHUT_WR)\n                response = bytearray()\n                while not response.endswith(b'\\n'):\n                    part = channel.recv(65536)\n                    if not part:\n                        break\n                    response.extend(part)\n                if not response:\n                    raise ConnectionError(\"MCP broker closed before replying\")\n                sys.stdout.buffer.write(response)\n                sys.stdout.buffer.flush()\n                break\n        except OSError as error:\n            if time.monotonic() >= deadline:\n                sys.stderr.write(f'MCP broker unavailable: {{error}}\\n')\n                sys.exit(1)\n            time.sleep(0.2)\n"
-  );
   file
-    .write_all(source.as_bytes())
+    .write_all(&source)
     .map_err(|error| format!("could not write MCP client launcher: {error}"))?;
   drop(file);
   fs::rename(&temporary, client).map_err(|error| format!("could not activate MCP client launcher: {error}"))

@@ -68,6 +68,10 @@ pub async fn main() -> Report<()> {
     }
     #[cfg(target_os = "linux")]
     Some(Command::PublicBroker { path }) => crate::public_broker::serve(&path).await?,
+    #[cfg(target_os = "linux")]
+    Some(Command::McpRelay { path }) => {
+      std::process::exit(engine::app::mcp_relay_main(&path));
+    }
     Some(Command::MaterializeSkill { name, target }) => {
       let path =
         engine_materialize_skill_bundle_with_refresh(&target.launcher, &name, &target.destination, target.refresh)

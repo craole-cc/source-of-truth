@@ -12,6 +12,7 @@ export_module!(manual => pub use crate::vault::{
   client_status,
   InstallCredential,
   mint_connection_token,
+  mcp_relay_main,
   stable_mcp_launcher,
 };);
 

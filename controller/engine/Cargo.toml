@@ -25,6 +25,10 @@
   toml.workspace = true
   toml_edit.workspace = true
 
+[[bin]]
+  name = "mcp-relay"
+  path = "src/bin/mcp-relay.rs"
+
 [dev-dependencies]
   serde_yaml.workspace = true
 

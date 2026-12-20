@@ -63,6 +63,15 @@ pub enum Command {
     path: PathBuf,
   },
 
+  /// Run the generated MCP launcher relay for one installed launcher (internal).
+  #[cfg(target_os = "linux")]
+  #[command(long_flag = "mcp-relay", hide = true)]
+  McpRelay {
+    /// Installed launcher file.
+    #[arg(value_name = "LAUNCHER")]
+    path: PathBuf,
+  },
+
   /// Materialize a public skill bundle.
   #[command(long_flag = "materialize-skill")]
   MaterializeSkill {

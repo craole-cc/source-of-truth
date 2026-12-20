@@ -33,6 +33,7 @@ mod public_session_prepare_e2e;
 #[cfg(target_os = "linux")]
 #[allow(dead_code)]
 mod public_session_transport;
+mod relay;
 mod rules;
 mod seed;
 mod service;
@@ -82,6 +83,7 @@ export_module!(manual => pub use {
     mint_connection_token,
     stable_mcp_launcher,
   },
+  relay::mcp_relay_main,
   service::VaultService,
   setup_service::SetupService,
 };);

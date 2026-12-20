@@ -157,6 +157,13 @@ where cited.
 
 These are not part of the 50-file scope but violate the Rust-first and thin-launcher rules:
 
+- `controller/engine/src/vault/broker.rs` (`write_client`) generated a Python stdio-to-socket relay
+  ("mcp-client") that every installed client executed; **resolved** by the in-binary Rust relay
+  `controller/engine/src/vault/relay.rs` behind the `mcp-relay` bin (`controller/engine/src/bin/mcp-relay.rs`),
+  reached through the launcher's `#!<app-binary> --mcp-relay` shebang. Client configs stay unchanged
+  (`command=<state>/mcp-client`, `args=[]`, token via env). Parity: 3 MiB frame bound, skip invalid
+  or `id`-less frames, bearer `authorization` injection, per-frame 600 s reply deadline with retries,
+  replies streamed until `\n`, partial replies forwarded as read.
 - `build/serve.sh:23-33` runs an inline `python3` port check; belongs in Rust (`xtask`).
 - `build/agent-mirror.sh:301` runs an inline `python3` heredoc for snapshot handling; belongs in Rust.
 - `build/env.sh:46` prints a Python version; `build/notediscovery.sh` is the third-party NoteDiscovery launcher and
