@@ -62,10 +62,13 @@ pub(crate) fn validate_active_skill(
       rel(path, vault)
     )));
   }
+  if !["draft", "active", "deprecated"].contains(&get("status")) {
+    return Err(err(format!("skill has an invalid status: {}", rel(path, vault))));
+  }
   if !["draft", "active", "superseded", "expired"].contains(&get("lifecycle")) {
     return Err(err(format!("skill has an invalid lifecycle: {}", rel(path, vault))));
   }
-  if get("lifecycle") != "active" {
+  if get("status") != "active" || get("lifecycle") != "active" {
     return Ok(None);
   }
   check_skill_lists(fields)?;
