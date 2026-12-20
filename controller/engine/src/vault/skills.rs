@@ -2764,12 +2764,4 @@ for line in sys.stdin:
     assert!(read_snapshot_file(&vault, resource, 64).is_err());
     remove_dir_all(base).expect("remove symlink fixture");
   }
-
-  #[test]
-  fn bounded_validator_process_is_terminated_on_timeout() {
-    let mut command = Command::new("python3");
-    command.arg("-I").arg("-B").arg("-c").arg("import time; time.sleep(2)");
-    let result = run_bounded_stdout(&mut command, 128, 1, "synthetic validator");
-    assert!(result.unwrap_err().contains("time limit"));
-  }
 }

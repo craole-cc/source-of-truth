@@ -7,7 +7,7 @@ use std::{
   ffi::OsString,
   fs,
   io::Write,
-  os::unix::{ffi::OsStrExt, fs::PermissionsExt, net::UnixListener},
+  os::unix::{fs::PermissionsExt, net::UnixListener},
   process::{Command, Stdio},
 };
 
