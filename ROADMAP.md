@@ -20,6 +20,10 @@ and TLS proxy. Other open issues from this track: #22 (`check-rust-api` red on a
 sweep: 114 rustfmt diffs across 44 files). Current state and verified commands live in `notes/internal/docs/shared-topnav-handoff.md` on
 branch `ui/shared-topnav`.
 
+**GitHub tracking (2026-12-20).** Each `##` phase in this document is mirrored as a GitHub milestone (Foundations is
+closed; Phases 4-16 are open), with issues and pull requests attached retroactively. The interim Python-to-Rust
+migration (#30, #31) is tracked under the Phase 4 milestone.
+
 ## Known-Good State
 
 *Unknown until the verified evidence is summarized here.* Record exactly what works and its limits from
