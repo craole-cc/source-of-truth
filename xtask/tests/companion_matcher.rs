@@ -1,12 +1,9 @@
 //! Test bounded matching without reading any real private companion data.
 
-use {
-  content::companions::{
-    Match,
-    Matcher,
-    normalize_private,
-  },
-  std::collections::HashMap,
+use content::companions::{
+  Match,
+  Matcher,
+  normalize_private,
 };
 
 #[test]

@@ -22,8 +22,6 @@ use {
   },
   std::{
     collections::HashMap,
-    env,
-    ffi::OsStr,
     fs::{
       self,
       File,
@@ -310,7 +308,10 @@ pub fn run(
 
 #[cfg(test)]
 mod tests {
-  use super::*;
+  use {
+    super::*,
+    std::env,
+  };
   #[test]
   fn checks_full_excerpt_short_and_redaction() {
     let dir = env::temp_dir().join(format!("companion-{}", std::process::id()));
