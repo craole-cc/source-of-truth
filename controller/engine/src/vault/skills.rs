@@ -9,6 +9,12 @@ use {
       snapshot::validate_vault_path,
     },
   },
+  selectors::skills::select::{
+    Area,
+    SelectionRequest,
+    Visibility,
+    select_skills,
+  },
   std::os::{
     fd::AsRawFd,
     unix::fs::MetadataExt,
@@ -52,7 +58,6 @@ type PublicProtocolResult = (Value, Vec<(String, Vec<u8>)>, Vec<String>);
 
 pub(super) fn select_summaries(
   vault_root: &Path,
-  selector: &Path,
   snapshot_commit: &str,
   skill_id: Option<&str>,
   skill_path: Option<&str>,
@@ -61,7 +66,6 @@ pub(super) fn select_summaries(
 ) -> StdResult<Value, String> {
   select_summaries_for_visibility(
     vault_root,
-    selector,
     snapshot_commit,
     "public",
     skill_id,
@@ -73,11 +77,10 @@ pub(super) fn select_summaries(
 
 #[expect(
   clippy::too_many_arguments,
-  reason = "Owner skill selection needs vault, selector, snapshot, visibility, id, path, area, and version bounds"
+  reason = "Owner skill selection needs vault, snapshot, visibility, id, path, area, and version bounds"
 )]
 pub(super) fn select_owner_summaries(
   vault_root: &Path,
-  selector: &Path,
   snapshot_commit: &str,
   visibility: &str,
   skill_id: Option<&str>,
@@ -90,7 +93,6 @@ pub(super) fn select_owner_summaries(
   }
   select_summaries_for_visibility(
     vault_root,
-    selector,
     snapshot_commit,
     visibility,
     skill_id,
@@ -102,11 +104,10 @@ pub(super) fn select_owner_summaries(
 
 #[expect(
   clippy::too_many_arguments,
-  reason = "Skill selection needs vault, selector, snapshot, visibility, id, path, area, and version bounds"
+  reason = "Skill selection needs vault, snapshot, visibility, id, path, area, and version bounds"
 )]
 fn select_summaries_for_visibility(
   vault_root: &Path,
-  selector: &Path,
   snapshot_commit: &str,
   visibility: &str,
   skill_id: Option<&str>,
@@ -114,81 +115,34 @@ fn select_summaries_for_visibility(
   area: Option<&str>,
   version: Option<&str>,
 ) -> StdResult<Value, String> {
-  let mut command = Command::new("python3");
-  command
-    .arg("-I")
-    .arg("-B")
-    .arg(selector.as_os_str())
-    .arg("--vault-root")
-    .arg(vault_root.as_os_str())
-    .arg("--visibility")
-    .arg(visibility)
-    .stdout(Stdio::piped())
-    .stderr(Stdio::null());
-
-  if let Some(area) = area {
-    command.arg("--area").arg(area);
-  }
-  if let Some(version) = version {
-    command.arg("--version").arg(version);
-  }
-  if let Some(skill_id) = skill_id {
-    command.arg("--id").arg(skill_id);
-  }
-  if let Some(skill_path) = skill_path {
-    command.arg("--path").arg(skill_path);
-  }
-
-  let mut child = command
-    .spawn()
-    .map_err(|error| format!("skill selector is unavailable: {error}"))?;
-  let mut stdout = child
-    .stdout
-    .take()
-    .ok_or_else(|| "skill selector output is unavailable".to_owned())?;
-  let stdout_reader = thread::spawn(move || {
-    let mut captured = Vec::with_capacity(MAX_SELECTOR_OUTPUT_BYTES + 1);
-    let mut buffer = [0_u8; 8_192];
-    loop {
-      let count = stdout
-        .read(&mut buffer)
-        .map_err(|error| format!("could not read skill selector output: {error}"))?;
-      if count == 0 {
-        break;
-      }
-      let remaining = (MAX_SELECTOR_OUTPUT_BYTES + 1).saturating_sub(captured.len());
-      captured.extend_from_slice(&buffer[..count.min(remaining)]);
-    }
-    Ok::<_, String>(captured)
-  });
-  let mut exited = false;
-  for _ in 0..SELECTOR_TIMEOUT_POLLS {
-    match child.try_wait() {
-      Ok(Some(_)) => {
-        exited = true;
-        break;
-      }
-      Ok(None) => thread::sleep(Duration::from_millis(25)),
-      Err(_) => break,
-    }
-  }
-  if !exited {
-    let _ = child.kill();
-    let _ = child.wait();
-    let _ = stdout_reader.join();
-    return Err("skill selection exceeded its time limit".into());
-  }
-
-  let output = child
-    .wait_with_output()
-    .map_err(|error| format!("skill selection could not collect its result: {error}"))?;
-  let selector_stdout = stdout_reader
-    .join()
-    .map_err(|_foo| "skill selection output reader failed".to_owned())??;
-  if !output.status.success() || selector_stdout.len() > MAX_SELECTOR_OUTPUT_BYTES {
-    return Err(format!(
-      "skill selection failed; check the active {visibility} skills metadata"
-    ));
+  let failure = || format!("skill selection failed; check the active {visibility} skills metadata");
+  let visibility_filter = match visibility {
+    "public" => Visibility::Public,
+    "internal" => Visibility::Internal,
+    "private" => Visibility::Private,
+    _ => return Err(failure()),
+  };
+  let area_filter = match area.unwrap_or("skills") {
+    "skills" => Area::Skills,
+    "rules" => Area::Rules,
+    "memory" => Area::Memory,
+    _ => return Err(failure()),
+  };
+  let records = select_skills(&SelectionRequest {
+    vault_root,
+    include_record: false,
+    skill_id,
+    skill_path,
+    catalog: false,
+    visibility: visibility_filter,
+    area: area_filter,
+    version,
+  })
+  .map_err(|_| failure())?;
+  let selector_stdout = serde_json::to_vec(&records)
+    .map_err(|error| format!("skill selection returned an invalid result: {error}"))?;
+  if selector_stdout.len() > MAX_SELECTOR_OUTPUT_BYTES {
+    return Err(failure());
   }
   format_summaries_for_visibility(&selector_stdout, snapshot_commit, visibility)
 }

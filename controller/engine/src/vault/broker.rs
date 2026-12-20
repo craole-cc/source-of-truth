@@ -3079,7 +3079,7 @@ fn call_exact_skill_source(
   session: &Mutex<SessionSlot>,
   context: &SnapshotContext,
   arguments: &Value,
-  selector: Option<&Path>,
+  _selector: Option<&Path>,
 ) -> StdResult<Value, String> {
   let mut active = session
     .lock()
@@ -3101,11 +3101,8 @@ fn call_exact_skill_source(
     .and_then(Value::as_str)
     .ok_or_else(|| "exact_source requires an entry path from bm_search".to_owned())?;
   super::snapshot::validate_vault_path(identifier).map_err(|error| error.web_message())?;
-  let selector =
-    selector.ok_or_else(|| "Skill selection resources are unavailable in this app installation.".to_owned())?;
   let selection = select_skill_summaries(
     &snapshot.source_root,
-    selector,
     &snapshot.commit,
     None,
     Some(identifier),
@@ -3242,7 +3239,7 @@ fn call_rules_select(
 fn call_skills_select(
   session: &Mutex<SessionSlot>,
   context: &SnapshotContext,
-  selector: Option<&Path>,
+  _selector: Option<&Path>,
   arguments: Option<&Value>,
 ) -> StdResult<Value, String> {
   let selection = parse_skill_selection_id(arguments)?;
@@ -3254,11 +3251,8 @@ fn call_skills_select(
     context,
     "The active snapshot has no pristine source tree for skill selection.",
   )?;
-  let selector =
-    selector.ok_or_else(|| "Skill selection resources are unavailable in this app installation.".to_owned())?;
   let result = select_skill_summaries(
     &snapshot.source_root,
-    selector,
     &snapshot.commit,
     selection.skill_id.as_deref(),
     None,
@@ -3272,7 +3266,7 @@ fn call_skills_select(
 fn call_owner_skills_select(
   session: &Mutex<SessionSlot>,
   context: &SnapshotContext,
-  selector: Option<&Path>,
+  _selector: Option<&Path>,
   selection: &OwnerSkillSelection,
 ) -> StdResult<Value, String> {
   let mut active = session
@@ -3283,11 +3277,8 @@ fn call_owner_skills_select(
     context,
     "The active snapshot has no pristine source tree for owner skill selection.",
   )?;
-  let selector =
-    selector.ok_or_else(|| "Skill selection resources are unavailable in this app installation.".to_owned())?;
   let result = super::skills::select_owner_summaries(
     &snapshot.source_root,
-    selector,
     &snapshot.commit,
     &selection.visibility,
     selection.skill_id.as_deref(),
@@ -3406,7 +3397,7 @@ fn call_exact_owner_skill_source(
   session: &Mutex<SessionSlot>,
   context: &SnapshotContext,
   arguments: &Value,
-  selector: Option<&Path>,
+  _selector: Option<&Path>,
 ) -> StdResult<Value, String> {
   let mut active = session
     .lock()
@@ -3432,11 +3423,8 @@ fn call_exact_owner_skill_source(
   let visibility = owner_skill_visibility(identifier)
     .ok_or_else(|| "requested path is not an internal or private skill".to_owned())?;
   super::snapshot::validate_vault_path(identifier).map_err(|error| error.web_message())?;
-  let selector =
-    selector.ok_or_else(|| "Skill selection resources are unavailable in this app installation.".to_owned())?;
   let selection = super::skills::select_owner_summaries(
     &snapshot.source_root,
-    selector,
     &snapshot.commit,
     visibility,
     None,
