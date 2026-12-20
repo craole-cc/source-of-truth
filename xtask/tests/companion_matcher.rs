@@ -1,20 +1,13 @@
 //! Test bounded matching without reading any real private companion data.
-#[path = "../src/bin/check_skill_companion_bodies/matcher.rs"]
-mod matcher;
 
-mod __internal {
-  pub mod prelude {
-    pub use {
-      crate::matcher::{
-        Match,
-        Matcher,
-        normalize_private,
-      },
-      std::collections::HashMap,
-    };
-  }
-}
-use crate::__internal::prelude::*;
+use {
+  content::companions::{
+    Match,
+    Matcher,
+    normalize_private,
+  },
+  std::collections::HashMap,
+};
 
 #[test]
 fn private_newline_normalization() {

@@ -120,8 +120,9 @@ Run `cargo run -p xtask --bin validate-vault` to validate the selected vault. It
 a specific directory directly. `build/vault-commit.sh` validates and commits changed public notes from that vault's own
 Git repository; it never pushes. With no external selection, the checkout's `notes/` is the default vault and the
 fixture used by the repository's tests.
-The validator requires Python 3 and the adjacent `build/check-skill-companion-bodies.py` and
-`build/validate-skill-bundles.py`; keep all three files together when using the script outside this checkout.
+The validator requires Python 3 and the adjacent `build/validate-skill-bundles.py` while that helper's Rust port is
+pending; the companion-body check runs in-process. Keep the helper alongside the script when using the script outside
+this checkout.
 
 ### Docker
 

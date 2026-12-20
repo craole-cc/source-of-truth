@@ -16,6 +16,9 @@ macros::export_tree! {
   overrides {}
 }
 
+/// Companion-disclosure checks against private skill bodies (§2.7).
+#[allow(missing_docs)]
+pub mod companions;
 /// Three-way (diff3) merge for save reconciliation (§3.6).
 #[allow(missing_docs)]
 pub mod diff3;

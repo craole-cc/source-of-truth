@@ -1,5 +1,49 @@
 //! Read skill records and safely compare public content with private companions.
-use crate::__internal::prelude::*;
+use {
+  super::{
+    error::{
+      Error,
+      Result,
+    },
+    matcher::{
+      Match,
+      Matcher,
+      normalize_private,
+    },
+  },
+  rustix::fs::{
+    AtFlags,
+    Dir,
+    FileType,
+    Mode,
+    OFlags,
+    openat,
+    statat,
+  },
+  std::{
+    collections::HashMap,
+    env,
+    ffi::OsStr,
+    fs::{
+      self,
+      File,
+      OpenOptions,
+    },
+    io::{
+      self,
+      BufRead,
+      BufReader,
+      Read,
+      Write,
+    },
+    os::unix::{
+      ffi::OsStrExt,
+      fs::OpenOptionsExt,
+    },
+    path::Path,
+    process::ExitCode,
+  },
+};
 
 const BODY_LIMIT: u64 = 65_536;
 const HEADER_LIMIT: usize = 65_536;
@@ -167,7 +211,7 @@ fn walk(dir: &File, needle: &[u8], depth: usize, root: bool, files: &mut usize, 
   }
   Ok(Match::None)
 }
-fn check(entries: &Path, stdout: &mut impl Write) -> Result<()> {
+pub(crate) fn check(entries: &Path, stdout: &mut impl Write) -> Result<()> {
   let text = fs::read_to_string(entries).map_err(|source| read_error(entries, source))?;
   let mut records = HashMap::new();
   let mut public = Vec::new();

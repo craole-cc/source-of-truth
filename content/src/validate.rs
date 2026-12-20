@@ -1,10 +1,10 @@
 //! Vault-wide validation: the entry contract, walk rules, and helper orchestration.
 //!
 //! This is the Rust port of the former `build/validate-vault.sh`: it walks the
-//! vault's Markdown entries, enforces the frontmatter contract, and invokes the
-//! Python skill helpers (`validate-skill-bundles.py`,
-//! `check-skill-companion-bodies.py`) as subprocesses. The helpers keep their
-//! own port tracks; this module owns everything the shell script owned.
+//! vault's Markdown entries, enforces the frontmatter contract, and runs the
+//! companion-body check in-process (`crate::companions`). The bundle validator
+//! (`validate-skill-bundles.py`) still runs as a subprocess until its Rust port
+//! cuts over; this module owns everything the shell script owned.
 
 use {
   regex::Regex,
@@ -80,7 +80,7 @@ pub enum ValidateError {
   #[error("could not read the vault: {0}")]
   Read(#[from] std::io::Error),
   /// The companion-body helper could not run to completion.
-  #[error("skill companion validation failed: helper could not complete")]
+  #[error("skill companion validation failed: the companion check could not complete")]
   CompanionHelper,
 }
 
@@ -108,12 +108,12 @@ pub fn select_vault_root(
 
 /// Validates every entry in `vault_root`, mirroring `build/validate-vault.sh`.
 ///
-/// `helpers_dir` holds the Python helper scripts, invoked as subprocesses; a
-/// failing bundle helper appends a violation and continues, a failing
-/// companion helper aborts.
+/// `helpers_dir` holds the bundle validator script, invoked as a subprocess
+/// until its Rust port cuts over; a failing bundle helper appends a violation
+/// and continues, while a failing in-process companion check aborts.
 ///
 /// # Errors
-/// Returns an error when the vault cannot be walked or the companion helper
+/// Returns an error when the vault cannot be walked or the companion check
 /// fails; bundle-helper failures are violations, not errors.
 pub fn validate(vault_root: &Path, helpers_dir: &Path) -> Result<Report, ValidateError> {
   let mut violations: Vec<String> = Vec::new();
@@ -156,7 +156,7 @@ pub fn validate(vault_root: &Path, helpers_dir: &Path) -> Result<Report, Validat
   companion_visibility(&entry_lines, &mut violations);
 
   let entries_path = temp.write_entries(&entry_lines)?;
-  run_companion_helper(&entries_path, helpers_dir, &mut violations)?;
+  run_companion_check(&entries_path, &mut violations)?;
 
   duplicate_ids(&ids, &mut violations);
 
@@ -732,25 +732,15 @@ fn run_bundle_helper(
   (records, completed)
 }
 
-/// Runs the companion-body helper: its stdout is violations, and a non-zero
-/// exit aborts validation the way `set -e` did.
-fn run_companion_helper(
-  entries_path: &Path,
-  helpers_dir: &Path,
-  violations: &mut Vec<String>,
-) -> Result<(), ValidateError> {
-  let helper = helpers_dir.join("check-skill-companion-bodies.py");
-  let output = Command::new("python3")
-    .arg(&helper)
-    .arg(entries_path)
-    .output()
-    .map_err(|_| ValidateError::CompanionHelper)?;
-  if !output.stdout.is_empty() {
-    violations.extend(String::from_utf8_lossy(&output.stdout).lines().map(str::to_string));
+/// Runs the companion-body check in-process: its output is violations, and an
+/// inspection failure aborts validation the way `set -e` did.
+fn run_companion_check(entries_path: &Path, violations: &mut Vec<String>) -> Result<(), ValidateError> {
+  let mut output = Vec::new();
+  let outcome = crate::companions::check(entries_path, &mut output);
+  if !output.is_empty() {
+    violations.extend(String::from_utf8_lossy(&output).lines().map(str::to_string));
   }
-  if !output.status.success() {
-    return Err(ValidateError::CompanionHelper);
-  }
+  outcome.map_err(|_| ValidateError::CompanionHelper)?;
   Ok(())
 }
 

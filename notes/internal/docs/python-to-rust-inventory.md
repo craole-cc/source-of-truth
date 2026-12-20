@@ -43,7 +43,8 @@ tags: [documentation]
 
 ## Existing Rust code
 
-Four `build/` files already have Rust code: `check-skill-companion-bodies` and `public-mirror-content-contract` are
+Four `build/` files already have Rust code: `check-skill-companion-bodies` (now cut over — companion checks run
+in-process via `content::companions`, Python retired) and `public-mirror-content-contract` are
 complete, while `validate-skill-bundles` is started (not cut over) and `select-skills` is ported as a binary but not
 folded into the Decision A library. The controller already carries the public-session family (`public_session_config`,
 `public_session_prepare`, `public_session_transport`, `public_session_owner`, `public_session_client`, and their e2e
@@ -79,7 +80,7 @@ Exclude,0,5
 
 | File | Role | Callers (verified) | Inputs / outputs | Platform / security notes | Rust replacement | Tests / parity needed | Disposition |
 |---|---|---|---|---|---|---|---|
-| `build/check-skill-companion-bodies.py` | Rejects exact full bodies and substantial excerpts copied from private companions | `content/src/validate.rs`; `tests/vault-commit.sh` | Reads entries TSV and bundle files; writes violations to stdout | Byte bounds (80/160/65,536; 512 files; 16 MiB; depth 16); companion bodies must never reach public output | `xtask` `check-skill-companion-bodies` (in the green) | Companion matcher tests in `xtask/tests/companion_matcher.rs`; parity on each rejection case | Port, then retire Python after the vault validator cutover |
+| `build/check-skill-companion-bodies.py` | Rejects exact full bodies and substantial excerpts copied from private companions | `content/src/validate.rs`; `tests/vault-commit.sh` | Reads entries TSV and bundle files; writes violations to stdout | Byte bounds (80/160/65,536; 512 files; 16 MiB; depth 16); companion bodies must never reach public output | `content::companions` + xtask `check-skill-companion-bodies` bin (done) | Companion matcher tests in `xtask/tests/companion_matcher.rs`; parity on each rejection case | DONE — cut over in `content::companions`; Python retired |
 | `build/prepare-public-generation.py` | Stages and verifies a public Git generation without starting Basic Memory | No code caller; documented operator entry (`documentation/public-broker-operator.md:10`, `documentation/phase5-handoff-2026-12-07.md:35`) | Reads repo, commit, vault path; writes staged mirror and verification result | Bounded (2 GiB archive, 256 MiB file, 100,000 entries, 120 s); does not authenticate the repo or protect output from a same-user process | None yet (public-generation runtime family) | Tar staging, timeout, and rejection cases in Rust tests | Port (P2) with the public-generation family |
 | `build/prompt-cache-probe.py` | Opt-in probe measuring a prompt-cache hit against a local Ollama model | Manual opt-in only (historical evidence: `documentation/phase5-work.md:238`) | Reads the published `notes/public/rules/rust/core.md`; two loopback HTTP requests; prints evidence JSON | Loopback only, redirects rejected, no model pull, no credentials, no prompt or model output | None | Cache-hit assertions and HTTP boundary tests | Owner decision: port or retire with approval after equivalent Rust coverage |
 | `build/public-mirror-content-contract.py` | Strict parser and comparator for prepared public Markdown | Imported at runtime by `build/verify-public-archive.py:552` via `importlib` | Reads Markdown plus frontmatter; pass/fail per entry | Bounded (256 KiB frontmatter, 10,000 nodes, depth 32); typed YAML values; duplicate keys and unsupported forms fail closed | `xtask` `public-mirror-content-contract` (done; cases ported; `xtask/tests/public_mirror_content_contract.rs`) | Enumerated sample-vault invariant replaces the fixed count | Port; retire only after the verifier cutover |
@@ -139,10 +140,11 @@ where cited.
 | `tests/topology-owned-launch-namespace-probe.py` | Probe synthetic source, state, and closure mounts against the live topology model | No code caller; documented evidence `documentation/phase5-work.md:270`; loads `tests/owned_launch_topology.py:22` | Disposable user and mount namespace; bind roots | Linux-only; outer namespace descriptor passed through `pass_fds` | None | First-bind skip versus later failure; alias, nested, and overlap rejection | Port (kernel evidence for the Rust topology adapter) |
 | `tests/topology-real-runtime-namespace-probe.py` | Exercise actual checkout and Nix closure roots with the live topology model | No code caller; loads `tests/test_topology_model.py:27` and `tests/owned_launch_topology.py:28` | Real checkout and closure roots; JSON plan; re-exec under `unshare` | Linux-only; does not inventory hard links or aliases inside roots | None | Closure link resolution, destination validation, real-root bind cases | Port (or doc-only until a Rust topology adapter exists) |
 
-## Retired record (9 files, evidence in git history)
+## Retired record (10 files, evidence in git history)
 
 | File | Former role | Replaced by | Retired in |
 |---|---|---|---|
+| `build/check-skill-companion-bodies.py` | private-companion disclosure check | `content::companions` (in-process) + xtask bin | companion-body cutover (2b) |
 | `build/check-error-exports.py` | rustdoc JSON error-export checker | `xtask` `check-error-exports` | `9edcaab` |
 | `build/check-rules-budget.py` | token and byte budget for always-on rules | `xtask` `check-rules-budget` | `2504cff` |
 | `build/check-rust-api.py` | public API shape checker | `xtask` `check-rust-api` | `9edcaab` |
