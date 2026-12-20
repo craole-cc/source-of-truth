@@ -164,10 +164,15 @@ These are not part of the 50-file scope but violate the Rust-first and thin-laun
   (`command=<state>/mcp-client`, `args=[]`, token via env). Parity: 3 MiB frame bound, skip invalid
   or `id`-less frames, bearer `authorization` injection, per-frame 600 s reply deadline with retries,
   replies streamed until `\n`, partial replies forwarded as read.
-- `build/serve.sh:23-33` runs an inline `python3` port check; belongs in Rust (`xtask`).
-- `build/agent-mirror.sh:301` runs an inline `python3` heredoc for snapshot handling; belongs in Rust.
-- `build/env.sh:46` prints a Python version; `build/notediscovery.sh` is the third-party NoteDiscovery launcher and
-  stays as-is (`NOTEDISCOVERY_PYTHON` is not ours to port).
+- `build/serve.sh:23-33` ran an inline `python3` port probe; **resolved** by the `xtask` `port-check` bin
+  (`cargo run -p xtask --bin port-check -- <port>`), keeping the `ss` → `nc` → probe fallback order and the
+  "assuming ports are free" degradation.
+- `build/env.sh:46` reported an unqualified `python` toolchain row; **resolved** by relabeling it
+  `notediscovery-python`: it queries the pinned third-party NoteDiscovery interpreter only, the same carve-out as
+  `build/notediscovery.sh` (`NOTEDISCOVERY_PYTHON` is not ours to port).
+- `build/agent-mirror.sh` keeps `python3` for the public-archive verifier surface only: the `ruamel.yaml` version
+  gate (`:235`) and the `verify-public-archive.py` call sites (`:364,375,425,433`). All clear when the verifier
+  ports with the public-generation family; the earlier `:301` snapshot-handling heredoc is no longer in the tree.
 
 ## Verification of this document
 

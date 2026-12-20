@@ -43,7 +43,8 @@ toolchain() {
     printf 'tailwindcss,%s\n' "${_tailwind:--}"
     toolchain --version uv uv --version
     toolchain --version topcoat-cli topcoat --version
-    toolchain --version python "${NOTEDISCOVERY_PYTHON:-python3}" --version
+    # The pinned NoteDiscovery interpreter is third-party runtime, not project tooling.
+    toolchain --version notediscovery-python "${NOTEDISCOVERY_PYTHON:-python3}" --version
     ;;
   *)
     print --error 'toolchain /> Expected --version or --rows' >&2

@@ -20,17 +20,11 @@ port_busy() {
   fi
   if command -v nc >/dev/null 2>&1; then
     nc -z 127.0.0.1 "$1" >/dev/null 2>&1
-  elif command -v python3 >/dev/null 2>&1; then
-    python3 - "$1" <<'PYCODE'
-import socket
-import sys
-with socket.socket() as sock:
-    sock.settimeout(1)
-    sys.exit(0 if sock.connect_ex(("127.0.0.1", int(sys.argv[1]))) == 0 else 1)
-PYCODE
+  elif [ -n "${PRJ_ROOT:-}" ] && command -v cargo >/dev/null 2>&1; then
+    cargo run --quiet --manifest-path "${PRJ_ROOT}/Cargo.toml" -p xtask --bin port-check -- "$1" 2>/dev/null
   else
     if [ "${_port_warning:-0}" != 1 ]; then
-      printf '%s\n' 'warning: ss, nc, and python3 are unavailable; assuming ports are free' >&2
+      printf '%s\n' 'warning: ss, nc, and the cargo port-check fallback are unavailable; assuming ports are free' >&2
       _port_warning=1
     fi
     return 1
