@@ -40,13 +40,13 @@ pub mod __internal {
         Engine,
         engine::general_purpose::STANDARD,
       },
+      macros::export_module,
       regex::Regex,
       serde_json::{
         Map,
         Value,
         json,
       },
-      macros::export_module,
       std::{
         collections::{
           BTreeMap,
@@ -182,7 +182,7 @@ mod tests {
   fn skill_catalog_preserves_source_bytes() {
     let vault = Vault::new();
     let source =
-      b"---\r\nid: skill-draft\r\ntype: skill\r\nvisibility: public\r\nlifecycle: draft\r\n---\r\nbody\xff\r\n";
+      b"---\r\nid: skill-draft\r\ntype: skill\r\nvisibility: public\r\nlifecycle: active\r\nstatus: draft\r\n---\r\nbody\xff\r\n";
     let entry = vault.write("public/skills/draft.md", source);
     let catalog = skills::catalog_bytes(&vault.0).expect("capture skill catalog");
     let records: Value = serde_json::from_slice(&catalog).expect("catalog JSON");

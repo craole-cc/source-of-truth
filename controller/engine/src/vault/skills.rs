@@ -23,7 +23,6 @@ use {
 
 const MAX_SKILL_RESULTS: usize = 50;
 const MAX_SELECTOR_OUTPUT_BYTES: usize = 128_000;
-const SELECTOR_TIMEOUT_POLLS: usize = 200;
 const MAX_MANIFEST_OUTPUT_BYTES: usize = 4_000_000;
 const MAX_MANIFEST_RESULT_BYTES: usize = 4_000_000;
 pub(super) const MAX_RESOURCE_RESULT_BYTES: usize = 24 * 1024 * 1024;
@@ -139,8 +138,8 @@ fn select_summaries_for_visibility(
     version,
   })
   .map_err(|_| failure())?;
-  let selector_stdout = serde_json::to_vec(&records)
-    .map_err(|error| format!("skill selection returned an invalid result: {error}"))?;
+  let selector_stdout =
+    serde_json::to_vec(&records).map_err(|error| format!("skill selection returned an invalid result: {error}"))?;
   if selector_stdout.len() > MAX_SELECTOR_OUTPUT_BYTES {
     return Err(failure());
   }
@@ -844,8 +843,7 @@ fn validate_active_metadata(entry: &Value, name: &str, visibility: &str) -> StdR
     .pointer("/frontmatter/metadata/sot")
     .and_then(Value::as_str)
     .ok_or_else(|| "skill manifest has no metadata".to_owned())?;
-  let record: Value =
-    serde_json::from_str(metadata).map_err(|error| format!("skill metadata is invalid: {error}"))?;
+  let record: Value = serde_json::from_str(metadata).map_err(|error| format!("skill metadata is invalid: {error}"))?;
   if record.get("id").and_then(Value::as_str) != Some(format!("skill-{name}").as_str())
     || record.get("visibility").and_then(Value::as_str) != Some(visibility)
     || record.get("lifecycle").and_then(Value::as_str) != Some("active")
@@ -1306,7 +1304,7 @@ fn manifest_entries(
   selector: &Path,
   snapshot_commit: &str,
 ) -> StdResult<Vec<ManifestEntry>, String> {
-  let summaries = select_manifest_summaries(vault_root, selector)?;
+  let summaries = select_manifest_summaries(vault_root)?;
   let mut names = HashSet::new();
   let mut entries = legacy_manifest_entries(vault_root, snapshot_commit, summaries, &mut names, false)?;
   let records = validate_public_bundles(vault_root, selector)?;
@@ -1630,67 +1628,28 @@ fn bundle_manifest_resources(
   Ok(resources)
 }
 
-fn select_manifest_summaries(vault_root: &Path, selector: &Path) -> StdResult<Vec<Value>, String> {
-  let mut command = Command::new("python3");
-  command
-    .arg("-I")
-    .arg("-B")
-    .arg(selector.as_os_str())
-    .arg("--vault-root")
-    .arg(vault_root.as_os_str())
-    .arg("--include-record")
-    .stdout(Stdio::piped())
-    .stderr(Stdio::null());
-  let mut child = command
-    .spawn()
-    .map_err(|error| format!("skill selector is unavailable: {error}"))?;
-  let mut stdout = child
-    .stdout
-    .take()
-    .ok_or_else(|| "skill selector output is unavailable".to_owned())?;
-  let reader = thread::spawn(move || {
-    let mut captured = Vec::with_capacity(MAX_MANIFEST_OUTPUT_BYTES + 1);
-    let mut buffer = [0_u8; 8_192];
-    loop {
-      let count = stdout
-        .read(&mut buffer)
-        .map_err(|error| format!("could not read skill manifest selector output: {error}"))?;
-      if count == 0 {
-        break;
-      }
-      let remaining = (MAX_MANIFEST_OUTPUT_BYTES + 1).saturating_sub(captured.len());
-      captured.extend_from_slice(&buffer[..count.min(remaining)]);
-    }
-    Ok::<_, String>(captured)
-  });
-  let mut exited = false;
-  for _ in 0..SELECTOR_TIMEOUT_POLLS {
-    match child.try_wait() {
-      Ok(Some(_)) => {
-        exited = true;
-        break;
-      }
-      Ok(None) => thread::sleep(Duration::from_millis(25)),
-      Err(_) => break,
-    }
-  }
-  if !exited {
-    let _ = child.kill();
-    let _ = child.wait();
-    let _ = reader.join();
-    return Err("skill manifest selection exceeded its time limit".into());
-  }
-  let status = child
-    .wait()
-    .map_err(|error| format!("skill manifest selector did not exit: {error}"))?;
-  let output = reader
-    .join()
-    .map_err(|_foo| "skill manifest reader failed".to_owned())??;
-  if !status.success() || output.len() > MAX_MANIFEST_OUTPUT_BYTES {
+fn select_manifest_summaries(vault_root: &Path) -> StdResult<Vec<Value>, String> {
+  // In-process port of the former `python3 build/select-skills.py --include-record`
+  // spawn: identical selection semantics through the shared selector library,
+  // with every selection failure mapped to the legacy generic error the
+  // manifest protocol has always returned.
+  let records = select_skills(&SelectionRequest {
+    vault_root,
+    include_record: true,
+    skill_id: None,
+    skill_path: None,
+    catalog: false,
+    visibility: Visibility::Public,
+    area: Area::Skills,
+    version: None,
+  })
+  .map_err(|_| "public skill selection failed; no partial manifest was returned".to_owned())?;
+  let encoded = serde_json::to_vec(&records)
+    .map_err(|error| format!("skill selector returned an invalid manifest source: {error}"))?;
+  if encoded.len() > MAX_MANIFEST_OUTPUT_BYTES {
     return Err("public skill selection failed; no partial manifest was returned".into());
   }
-  serde_json::from_slice(&output)
-    .map_err(|error| format!("skill selector returned an invalid manifest source: {error}"))
+  Ok(records)
 }
 
 fn legacy_frontmatter(record: &Value, name: &str, summary: &Value) -> StdResult<Value, String> {

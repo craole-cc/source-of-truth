@@ -46,7 +46,7 @@ pub enum Error {
     /// Rule file with invalid metadata.
     path: PathBuf,
     /// Reason its metadata was rejected.
-    reason: &'static str,
+    reason: String,
   },
   /// A frontmatter header was not UTF-8.
   #[error("rule frontmatter is not UTF-8 at {path}")]
