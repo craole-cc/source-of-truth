@@ -1525,8 +1525,7 @@ mod tests {
     assert_eq!(stored, content);
 
     // What the store writes is what the validator accepts.
-    let helpers = Path::new(env!("CARGO_MANIFEST_DIR")).join("../build");
-    let report = crate::validate::validate(&location.dir, &helpers).expect("validate should run");
+    let report = crate::validate::validate(&location.dir).expect("validate should run");
     assert!(
       report.passed(),
       "created entry should validate: {:?}",

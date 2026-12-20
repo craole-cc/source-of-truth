@@ -4,10 +4,9 @@ use crate::__internal::prelude::*;
 
 const VALIDATION_BUDGET: Duration = Duration::from_secs(60);
 
-pub(super) async fn validate(root: &Path, vault: &Path) -> Result<String> {
+pub(super) async fn validate(_root: &Path, vault: &Path) -> Result<String> {
   let vault = vault.to_path_buf();
-  let helpers = root.join("build");
-  let task = tokio::task::spawn_blocking(move || content::validate::validate(&vault, &helpers));
+  let task = tokio::task::spawn_blocking(move || content::validate::validate(&vault));
   let completed = tokio::time::timeout(VALIDATION_BUDGET, task).await;
   match completed {
     Ok(Ok(Ok(report))) if report.passed() => Ok(report.render().trim_end().to_owned()),

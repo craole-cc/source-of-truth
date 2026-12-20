@@ -1393,28 +1393,12 @@ fn validate_owner_bundles(vault_root: &Path, selector: &Path, visibility: &str) 
   validate_bundles_for_visibility(vault_root, selector, visibility)
 }
 
-fn validate_bundles_for_visibility(vault_root: &Path, selector: &Path, visibility: &str) -> StdResult<String, String> {
-  let bundle_validator = selector
-    .parent()
-    .ok_or_else(|| "skill selector path has no parent".to_owned())?
-    .join("validate-skill-bundles.py");
-  let mut validator = Command::new("python3");
-  validator.arg("-I").arg("-B").arg(&bundle_validator);
+fn validate_bundles_for_visibility(vault_root: &Path, _selector: &Path, visibility: &str) -> StdResult<String, String> {
   if visibility == "public" {
-    validator.arg("--public-records");
+    content::bundles::public_records(vault_root)
   } else {
-    validator.arg("--owner-records").arg(visibility);
+    content::bundles::owner_records(vault_root, visibility)
   }
-  validator.arg(vault_root);
-  let validator_output = run_bounded_stdout(
-    &mut validator,
-    MAX_MANIFEST_OUTPUT_BYTES,
-    SELECTOR_TIMEOUT_POLLS,
-    "public bundle validator",
-  )?;
-  from_utf8(&validator_output)
-    .map(str::to_owned)
-    .map_err(|error| format!("public bundle validator returned invalid UTF-8: {error}"))
 }
 
 #[expect(
@@ -1707,64 +1691,6 @@ fn select_manifest_summaries(vault_root: &Path, selector: &Path) -> StdResult<Ve
   }
   serde_json::from_slice(&output)
     .map_err(|error| format!("skill selector returned an invalid manifest source: {error}"))
-}
-
-fn run_bounded_stdout(
-  command: &mut Command,
-  maximum: usize,
-  timeout_polls: usize,
-  description: &str,
-) -> StdResult<Vec<u8>, String> {
-  command.stdout(Stdio::piped()).stderr(Stdio::null());
-  let mut child = command
-    .spawn()
-    .map_err(|error| format!("{description} is unavailable: {error}"))?;
-  let mut stdout = child
-    .stdout
-    .take()
-    .ok_or_else(|| format!("{description} output is unavailable"))?;
-  let reader = thread::spawn(move || {
-    let mut captured = Vec::with_capacity(maximum.saturating_add(1));
-    let mut buffer = [0_u8; 8_192];
-    loop {
-      let count = stdout
-        .read(&mut buffer)
-        .map_err(|error| format!("could not read bounded validator output: {error}"))?;
-      if count == 0 {
-        break;
-      }
-      let remaining = maximum.saturating_add(1).saturating_sub(captured.len());
-      captured.extend_from_slice(&buffer[..count.min(remaining)]);
-    }
-    Ok::<_, String>(captured)
-  });
-  let mut exited = false;
-  for _ in 0..timeout_polls {
-    match child.try_wait() {
-      Ok(Some(_)) => {
-        exited = true;
-        break;
-      }
-      Ok(None) => thread::sleep(Duration::from_millis(25)),
-      Err(_) => break,
-    }
-  }
-  if !exited {
-    let _ = child.kill();
-    let _ = child.wait();
-    let _ = reader.join();
-    return Err(format!("{description} exceeded its time limit"));
-  }
-  let status = child
-    .wait()
-    .map_err(|error| format!("{description} did not exit: {error}"))?;
-  let output = reader.join().map_err(|_foo| format!("{description} reader failed"))??;
-  if !status.success() || output.len() > maximum {
-    return Err(format!(
-      "{description} failed or exceeded its output limit; no partial result was returned"
-    ));
-  }
-  Ok(output)
 }
 
 fn legacy_frontmatter(record: &Value, name: &str, summary: &Value) -> StdResult<Value, String> {

@@ -16,6 +16,9 @@ macros::export_tree! {
   overrides {}
 }
 
+/// Skill-bundle validation and scan orchestration (§2.7).
+#[allow(missing_docs)]
+pub mod bundles;
 /// Companion-disclosure checks against private skill bodies (§2.7).
 #[allow(missing_docs)]
 pub mod companions;

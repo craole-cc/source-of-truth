@@ -40,8 +40,7 @@ fn main() -> ExitCode {
     }
   };
 
-  let helpers = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../build");
-  let report = match content::validate::validate(&root, &helpers) {
+  let report = match content::validate::validate(&root) {
     Ok(report) => report,
     Err(error) => {
       eprintln!("{error}");

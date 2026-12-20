@@ -16,7 +16,6 @@ use {
       Path,
       PathBuf,
     },
-    process::Command,
     sync::{
       Mutex,
       OnceLock,
@@ -108,14 +107,13 @@ pub fn select_vault_root(
 
 /// Validates every entry in `vault_root`, mirroring `build/validate-vault.sh`.
 ///
-/// `helpers_dir` holds the bundle validator script, invoked as a subprocess
-/// until its Rust port cuts over; a failing bundle helper appends a violation
-/// and continues, while a failing in-process companion check aborts.
+/// Skill bundles are scanned in-process (`crate::bundles`) and their records
+/// feed the entry and id tables; bundle problems are violations, not errors.
 ///
 /// # Errors
 /// Returns an error when the vault cannot be walked or the companion check
-/// fails; bundle-helper failures are violations, not errors.
-pub fn validate(vault_root: &Path, helpers_dir: &Path) -> Result<Report, ValidateError> {
+/// fails; bundle problems are violations, not errors.
+pub fn validate(vault_root: &Path) -> Result<Report, ValidateError> {
   let mut violations: Vec<String> = Vec::new();
 
   // Public interfaces mount the whole tree: refuse symlinks instead of
@@ -126,10 +124,8 @@ pub fn validate(vault_root: &Path, helpers_dir: &Path) -> Result<Report, Validat
   let temp = TempFiles::new()?;
 
   // Skill bundles: their records feed the entry and id tables.
-  let (records, bundle_ok) = run_bundle_helper(vault_root, helpers_dir, &temp.records(), &mut violations);
-  if !bundle_ok {
-    violations.push("skill bundle validation failed: helper could not complete".to_string());
-  }
+  let (records, mut bundle_problems) = crate::bundles::scan_all(vault_root);
+  violations.append(&mut bundle_problems);
 
   let mut entry_lines: Vec<String> = Vec::new();
   let mut ids: Vec<(String, String)> = Vec::new();
@@ -701,37 +697,6 @@ fn contains_secret(line: &str) -> bool {
     .any(|pattern| pattern.is_match(line))
 }
 
-/// Runs the bundle helper; returns its stdout violations, the records it
-/// wrote, and whether it completed. A failure adds a violation but does not
-/// abort — the shell continued after `if ! …; then …; fi`.
-fn run_bundle_helper(
-  vault_root: &Path,
-  helpers_dir: &Path,
-  records_path: &Path,
-  violations: &mut Vec<String>,
-) -> (String, bool) {
-  let helper = helpers_dir.join("validate-skill-bundles.py");
-  let completed = match Command::new("python3")
-    .arg(&helper)
-    .arg(vault_root)
-    .arg(records_path)
-    .output()
-  {
-    Ok(output) => {
-      if !output.stdout.is_empty() {
-        violations.extend(String::from_utf8_lossy(&output.stdout).lines().map(str::to_string));
-      }
-      if !output.stderr.is_empty() {
-        eprint!("{}", String::from_utf8_lossy(&output.stderr));
-      }
-      output.status.success()
-    }
-    Err(_) => false,
-  };
-  let records = fs::read_to_string(records_path).unwrap_or_default();
-  (records, completed)
-}
-
 /// Runs the companion-body check in-process: its output is violations, and an
 /// inspection failure aborts validation the way `set -e` did.
 fn run_companion_check(entries_path: &Path, violations: &mut Vec<String>) -> Result<(), ValidateError> {
@@ -744,8 +709,8 @@ fn run_companion_check(entries_path: &Path, violations: &mut Vec<String>) -> Res
   Ok(())
 }
 
-/// Per-process scratch files for the helper's records and the combined entry
-/// TSV, removed when validation ends.
+/// Per-process scratch files for the combined entry TSV, removed when
+/// validation ends.
 struct TempFiles {
   dir: PathBuf,
 }
@@ -757,12 +722,7 @@ impl TempFiles {
     let seq = TEMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("validate-vault-{}-{seq}", std::process::id()));
     fs::create_dir(&dir)?;
-    fs::write(dir.join("bundle-records"), "")?;
     Ok(Self { dir })
-  }
-
-  fn records(&self) -> PathBuf {
-    self.dir.join("bundle-records")
   }
 
   fn write_entries(&self, lines: &[String]) -> Result<PathBuf, ValidateError> {

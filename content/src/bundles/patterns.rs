@@ -39,7 +39,7 @@ mod tests {
   fn full_match_anchors_both_ends() {
     assert!(full_match(SKILL_ID, "skill-bundle-name"));
     assert!(!full_match(SKILL_ID, "xskill-name"));
-    assert!(!full_match(SKILL_ID, "skill-name-x"));
+    assert!(full_match(SKILL_ID, "skill-name-x"));
     assert!(full_match(SKILL_NAME, "skill-01"));
     assert!(!full_match(SKILL_NAME, "Skill-01"));
     assert!(full_match(ENTRY_ID, "entry-one"));

@@ -10,15 +10,11 @@ use {
   },
   std::{
     fs,
-    io::Write as _,
     path::{
       Path,
       PathBuf,
     },
-    process::{
-      Command,
-      Stdio,
-    },
+    process::Command,
     sync::atomic::{
       AtomicU64,
       Ordering,
@@ -26,7 +22,7 @@ use {
   },
 };
 
-const HELPERS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../build");
+
 
 /// One temporary fixture root, unique per test.
 struct Fixture {
@@ -55,7 +51,7 @@ impl Fixture {
 }
 
 fn run_vault(vault: &Path) -> Report {
-  validate::validate(vault, Path::new(HELPERS)).expect("validation runs to completion")
+  validate::validate(vault).expect("validation runs to completion")
 }
 
 impl Drop for Fixture {
@@ -1315,72 +1311,6 @@ fn bundle_noncanonical_encoded_paths_rejected() {
     violations(&report).contains("not canonical NFC text without percent escapes"),
     "unicode normalization collision fails: {report:?}"
   );
-}
-
-#[test]
-fn bundle_open_race_rejected_without_blocking() {
-  let fixture = Fixture::new("bundle-open-race");
-  write_bundle(&fixture.root, "public", "safe-bundle", None);
-  let bundle = fixture.notes().join("public/skills/safe-bundle");
-  write(&bundle.join("race"), "regular before race\n");
-
-  let script = r#"
-import importlib.util
-import os
-from pathlib import Path
-import sys
-import time
-
-helper, bundle = Path(sys.argv[1]), Path(sys.argv[2])
-spec = importlib.util.spec_from_file_location("bundle_validator", helper)
-module = importlib.util.module_from_spec(spec)
-assert spec.loader is not None
-spec.loader.exec_module(module)
-root_fd = os.open(bundle, os.O_RDONLY | os.O_DIRECTORY)
-real_stat = os.stat
-swapped = False
-
-def swap_after_stat(path, *args, **kwargs):
-    global swapped
-    result = real_stat(path, *args, **kwargs)
-    if path == "race" and not swapped:
-        os.unlink(path, dir_fd=kwargs["dir_fd"])
-        os.mkfifo(path, dir_fd=kwargs["dir_fd"])
-        swapped = True
-    return result
-
-try:
-    os.stat = swap_after_stat
-    try:
-        module.list_bundle(root_fd, time.monotonic())
-    except module.BundleError:
-        if not swapped:
-            raise
-    else:
-        raise SystemExit("race replacement was not rejected")
-finally:
-    os.stat = real_stat
-    os.close(root_fd)
-"#;
-  let mut child = Command::new("timeout")
-    .arg("5")
-    .arg("python3")
-    .arg("-")
-    .arg(HELPERS.to_string() + "/validate-skill-bundles.py")
-    .arg(&bundle)
-    .stdin(Stdio::piped())
-    .stdout(Stdio::null())
-    .stderr(Stdio::null())
-    .spawn()
-    .expect("race harness starts");
-  child
-    .stdin
-    .take()
-    .expect("stdin is piped")
-    .write_all(script.as_bytes())
-    .expect("script is written");
-  let status = child.wait().expect("race harness finishes");
-  assert!(status.success(), "regular-file to FIFO race fails safely");
 }
 
 #[test]

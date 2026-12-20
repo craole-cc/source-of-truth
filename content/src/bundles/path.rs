@@ -2,8 +2,14 @@
 //!
 //! Python works on str names produced with surrogateescape; this check takes
 //! the raw bytes so a name that is not valid UTF-8 is rejected with the same
-//! message instead of being mangled on the way in.
-use crate::__internal::prelude::*;
+//! message instead of being mangled on the way in. Python rejects Unicode
+//! categories Cc, Cf, Zl and Zp only — spaces (Zs) are allowed — so the
+//! category checks below mirror exactly that policy.
+
+use super::error::{
+  Error,
+  Result,
+};
 
 const MAX_COMPONENT_BYTES: usize = 1024;
 
@@ -31,41 +37,47 @@ pub fn safe_component(raw: &[u8]) -> Result<String> {
   Ok(normalized)
 }
 
+/// Python: `unicodedata.category(char) in {"Cc", "Cf", "Zl", "Zp"}`.
 fn unsafe_checks(component: &str) -> Result<()> {
-  let unsafe_category = component.chars().any(|character| {
-    let category = category(character);
-    category == 'C' && character.is_ascii() && matches!(character, '\u{0}'..='\u{1f}' | '\u{7f}')
-      || category == 'Z' && matches!(character, ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}')
-      || category == 'M' && false
-  });
-  let separator = component.chars().any(is_unicode_separator);
-  let control_or_format = component
+  let unsafe_character = component
     .chars()
-    .any(|character| character.is_control() || is_format(character));
-  if component.is_empty()
-    || matches!(component, "." | "..")
-    || component.contains('\\')
-    || separator
-    || control_or_format
-  {
+    .any(|character| character.is_control() || is_format(character) || is_line_or_paragraph_separator(character));
+  if component.is_empty() || matches!(component, "." | "..") || component.contains('\\') || unsafe_character {
     return Err(Error::invalid("bundle path contains an unsafe component"));
   }
-  let _ = unsafe_category;
   Ok(())
 }
 
-fn is_unicode_separator(character: char) -> bool {
-  matches!(character, ' ' | '\u{a0}' | '\u{1680}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}')
+fn is_line_or_paragraph_separator(character: char) -> bool {
+  matches!(character, '\u{2028}' | '\u{2029}')
 }
 
+/// The Unicode 15.1 `Cf` (Format) set — 170 code points in 21 ranges — kept
+/// in lockstep with the Python that validates the same bundles.
 fn is_format(character: char) -> bool {
   matches!(
     character,
-    '\u{ad}' | '\u{600}'..='\u{605}' | '\u{61c}' | '\u{6dd}' | '\u{70f}' | '\u{180e}'
-      | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}'
-      | '\u{2066}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}' | '\u{110bd}'
-      | '\u{110cd}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
-      | '\u{e0001}' | '\u{e0020}'..='\u{e007f}'
+    '\u{ad}'
+      | '\u{600}'..='\u{605}'
+      | '\u{61c}'
+      | '\u{6dd}'
+      | '\u{70f}'
+      | '\u{890}'..='\u{891}'
+      | '\u{8e2}'
+      | '\u{180e}'
+      | '\u{200b}'..='\u{200f}'
+      | '\u{202a}'..='\u{202e}'
+      | '\u{2060}'..='\u{2064}'
+      | '\u{2066}'..='\u{206f}'
+      | '\u{feff}'
+      | '\u{fff9}'..='\u{fffb}'
+      | '\u{110bd}'
+      | '\u{110cd}'
+      | '\u{13430}'..='\u{1343f}'
+      | '\u{1bca0}'..='\u{1bca3}'
+      | '\u{1d173}'..='\u{1d17a}'
+      | '\u{e0001}'
+      | '\u{e0020}'..='\u{e007f}'
   )
 }
 
@@ -102,6 +114,8 @@ mod tests {
     assert_eq!(safe_component(b"100%").unwrap(), "100%");
     assert_eq!(safe_component(b".gitkeep").unwrap(), ".gitkeep");
     assert_eq!(safe_component("café".as_bytes()).unwrap(), "café");
+    // Python allows Zs spaces in component names.
+    assert_eq!(safe_component(b"a b").unwrap(), "a b");
   }
 
   #[test]
@@ -110,7 +124,7 @@ mod tests {
     for name in [b"." as &[u8], b"..", b"a\\b"] {
       assert!(safe_component(name).is_err());
     }
-    for name in ["a\nb", "a\u{202e}b", "a\u{b}b", "a\u{85}b"] {
+    for name in ["a\nb", "a\u{202e}b", "a\u{b}b", "a\u{85}b", "a\u{890}b", "a\u{13430}b"] {
       assert!(safe_component(name.as_bytes()).is_err(), "{name} should be unsafe");
     }
     assert!(safe_component(&[b'x'; 1025]).is_err());

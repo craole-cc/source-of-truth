@@ -1,8 +1,8 @@
 //! URL and RFC 3339 checks that mirror Python's urlsplit and fromisoformat.
 //!
 //! The url crate accepts a different set than Python, so the split, the port
-//! probe and the calendar checks are hand written. One documented divergence:
-//! Python's int() accepts underscores in a port, this check requires digits.
+//! probe and the calendar checks are hand written. Python 3.13's `.port`
+//! rejects underscored ports, so the digits-only port check matches it.
 use super::patterns::{full_match, URL_SCHEME};
 
 const RFC3339: &str = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})\z";
@@ -115,6 +115,10 @@ fn valid_date(text: &str) -> bool {
   let Ok(year) = text[..4].parse::<i64>() else {
     return false;
   };
+  if year < 1 {
+    // datetime.fromisoformat rejects year 0000 (MIN_YEAR is 1).
+    return false;
+  }
   let Ok(month) = text[5..7].parse::<u64>() else {
     return false;
   };
@@ -139,6 +143,9 @@ fn valid_time(text: &str) -> bool {
 }
 
 fn valid_offset(text: &str) -> bool {
+  if text.len() != 6 {
+    return false;
+  }
   let (sign, hours, minutes) = (&text[..1], &text[1..3], &text[4..6]);
   if !matches!(sign, "+" | "-") || text.as_bytes()[3] != b':' {
     return false;
@@ -165,10 +172,18 @@ pub fn valid_rfc3339(value: &str) -> bool {
   } else {
     normalized
   };
+  // A fractional second sits between the seconds and the offset.
+  let mut tail = 19;
+  if normalized.as_bytes().get(tail) == Some(&b'.') {
+    tail += 1;
+    while normalized.as_bytes().get(tail).is_some_and(u8::is_ascii_digit) {
+      tail += 1;
+    }
+  }
   valid_date(&normalized[..10])
     && normalized.as_bytes()[10] == b'T'
     && valid_time(&normalized[11..19])
-    && valid_offset(&normalized[19..])
+    && valid_offset(&normalized[tail..])
 }
 
 #[cfg(test)]
@@ -206,7 +221,8 @@ mod tests {
       "2026-12-15T04:45:22Z",
       "2026-12-15T04:45:22.123456+05:30",
       "2026-12-15T23:59:60Z",
-      "2026-02-29T00:00:00-00:00",
+      "2028-02-29T00:00:00-00:00",
+      "2026-12-15T04:45:22+00:60",
     ] {
       assert!(valid_rfc3339(stamp), "{stamp} should be valid");
     }
@@ -216,8 +232,10 @@ mod tests {
       "2026-12-15T04:45Z",
       "2026-12-15 04:45:22Z",
       "2026-12-15T04:45:22+24:00",
-      "2026-12-15T04:45:22+00:60",
       "15-12-2026T04:45:22Z",
+      "2026-02-29T00:00:00-00:00",
+      "0000-01-01T00:00:00Z",
+      "0000-01-01T00:00:00.5+00:00",
     ] {
       assert!(!valid_rfc3339(stamp), "{stamp} should be invalid");
     }

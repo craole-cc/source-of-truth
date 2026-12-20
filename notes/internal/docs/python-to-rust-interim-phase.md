@@ -234,7 +234,14 @@ target, not a claim that the current app already meets it.
 
 ## Bundle validator port: state and handoff
 
-`build/validate-skill-bundles.py` is still the only runtime validator; no caller is switched.
+**Complete (Phase 2c):** the validator runs in-process as `content::bundles` (walk, scan, three CLI modes),
+`content::validate` and the engine's manifest family call it directly, and `xtask validate-skill-bundles` is a thin
+CLI wrapper. `content/tests/bundle_golden.rs` compares the Rust CLI against `build/validate-skill-bundles.py` byte
+for byte (the usage line swaps `.py` for the bin name); the Python file survives only as Phase-3 public-session
+payload. Historical faults fixed during the port: the pattern table's `skill-name-x` case, the missing positive-digit
+dispatch in the JSON parser, the RFC 3339 fractional-second offset slice, year-0000 rejection, and the path
+category policy (Python allows Zs spaces; the Cf table is the Unicode 15.1 set). Documented divergence: Python's
+`json` decodes lone-surrogate escapes, which fail later at `.encode("utf-8")`; the port rejects them at parse time.
 
 - **In the build and green:** `xtask/src/bin/validate_skill_bundles.rs` (still exits 2 by design) with
   `error.rs` (typed errors) and `frontmatter.rs` (restricted frontmatter dialect, CR/LF/CRLF, byte limits).
