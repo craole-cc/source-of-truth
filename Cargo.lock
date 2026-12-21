@@ -482,6 +482,7 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "sha2",
+ "syscalls",
  "thiserror",
  "tokio",
  "toml",
@@ -1711,6 +1712,13 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "syscalls"
+version = "0.1.0"
+dependencies = [
+ "libc",
 ]
 
 [[package]]

@@ -1,0 +1,1442 @@
+//! Unrouted draft of a descriptor-backed Basic Memory launcher (helper core).
+//!
+//! This is the Rust port of `build/public-session-helper.py`. The trusted
+//! broker captures its mount/user namespace descriptors and UID/GID, verifies
+//! the outer mount namespace owner, then provides them through the fixed argv
+//! protocol (`--config`, `--outer-mount-fd`, `--outer-user-fd`, `--operator-uid`,
+//! `--operator-gid`). The generation-bound state receipt and expected digests
+//! are caller-supplied consistency checks; they do not authenticate the caller
+//! or the Git generation. A broker must keep the expected generation and state
+//! digest in trusted state outside the mutable receipt.
+//!
+//! Error semantics mirror the Python draft one-to-one: [`Error::Message`] is
+//! `LaunchError`, [`Error::Deadline`] is `TimeoutError`, and [`Error::Io`] is
+//! `OSError` at the points where the Python code catches and re-raises.
+
+use {
+  serde::de::{
+    self,
+    Deserialize,
+    Deserializer,
+    MapAccess,
+    Visitor,
+  },
+  serde_json::Value,
+  sha2::{
+    Digest,
+    Sha256,
+  },
+  std::{
+    collections::{
+      BTreeMap,
+      BTreeSet,
+    },
+    ffi::OsString,
+    fmt,
+    fs::{
+      File,
+      OpenOptions,
+    },
+    io::Read,
+    os::{
+      fd::{
+        AsFd,
+        AsRawFd,
+        RawFd,
+      },
+      unix::{
+        ffi::OsStrExt,
+        fs::{
+          MetadataExt,
+          OpenOptionsExt,
+        },
+      },
+    },
+    path::{
+      Path,
+      PathBuf,
+    },
+    process::{
+      Child,
+      Command,
+      Stdio,
+    },
+    time::{
+      Duration,
+      Instant,
+    },
+  },
+};
+
+pub(super) const OUTPUT_LIMIT: usize = 128 * 1024;
+pub(super) const CONFIG_LIMIT: usize = 64 * 1024;
+pub(super) const CLOSURE_MANIFEST_LIMIT: usize = 1024 * 1024;
+pub(super) const CLOSURE_ENTRY_LIMIT: usize = 500_000;
+pub(super) const MAX_CLOSURE_SECONDS: u64 = 30;
+pub(super) const MOUNTINFO_LIMIT: usize = 8 * 1024 * 1024;
+pub(super) const COMMAND_TIMEOUT: f64 = 30.0;
+pub(super) const STATE_ENTRY_LIMIT: usize = 50_000;
+pub(super) const STATE_BYTE_LIMIT: usize = 1024 * 1024 * 1024;
+pub(super) const STATE_SECONDS: u64 = 30;
+pub(super) const STATE_DEPTH_LIMIT: usize = 128;
+pub(super) const CLONE_NEWNS: i32 = 0x0002_0000;
+pub(super) const CLONE_NEWUSER: i32 = 0x1000_0000;
+pub(super) const PROJECT: &str = "sot-public";
+
+/// The default Nix store root. Tests substitute their own store.
+pub(super) fn store() -> PathBuf {
+  PathBuf::from("/nix/store")
+}
+
+/// An explicit launch input or supported process boundary is invalid
+/// (`LaunchError`), the operation hit its deadline (`TimeoutError`), or a
+/// raw operating-system error surfaced where Python would raise `OSError`.
+#[derive(Debug)]
+pub(super) enum Error {
+  /// `LaunchError`.
+  Message(String),
+  /// `TimeoutError`.
+  Deadline(String),
+  /// `OSError` at a Python catch site.
+  Io(std::io::Error),
+}
+
+impl fmt::Display for Error {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match self {
+      Self::Message(message) | Self::Deadline(message) => formatter.write_str(message),
+      Self::Io(error) => write!(formatter, "{error}"),
+    }
+  }
+}
+
+impl From<std::io::Error> for Error {
+  fn from(error: std::io::Error) -> Self {
+    Self::Io(error)
+  }
+}
+
+impl Error {
+  pub(super) fn message(text: impl Into<String>) -> Self {
+    Self::Message(text.into())
+  }
+
+  pub(super) fn deadline(text: impl Into<String>) -> Self {
+    Self::Deadline(text.into())
+  }
+}
+
+pub(super) type Result<T> = std::result::Result<T, Error>;
+
+/// One `/proc/self/mountinfo` record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Mount {
+  pub mount_id: u64,
+  pub parent_id: u64,
+  pub device: String,
+  /// Filesystem-relative root; `None` for opaque `nsfs` roots.
+  pub root: Option<Vec<String>>,
+  pub point: Vec<String>,
+  pub filesystem: String,
+  pub optional_fields: Vec<String>,
+}
+
+/// A validated open descriptor over one broker-selected source.
+#[derive(Debug)]
+pub(super) struct Source {
+  pub label: String,
+  /// The descriptor number, as handed to Bubblewrap via `--bind-fd`.
+  pub fd: RawFd,
+  /// Keeps the descriptor alive for the source's lifetime. `None` for
+  /// test fixtures that describe numbers only.
+  pub keepalive: Option<File>,
+  pub identity: (u64, u64, u32),
+  pub mount_id: u64,
+  pub device: String,
+  pub path: Vec<String>,
+  pub mount: Option<Mount>,
+  pub kind: String,
+}
+
+/// One staging target inside the private scratch tree.
+#[derive(Debug)]
+pub(super) struct ScratchTarget {
+  pub path: PathBuf,
+  pub kind: String,
+  pub mounted: bool,
+}
+
+/// The private staging tree overlaid on `/tmp`.
+#[derive(Debug)]
+pub(super) struct Scratch {
+  pub root: PathBuf,
+  pub targets: Vec<ScratchTarget>,
+}
+
+impl Scratch {
+  /// Unmounts staging binds in reverse order, then removes the tree.
+  ///
+  /// After any unmount failure the sequence stops: the source is left
+  /// mounted and the scratch path is retained rather than recursed into.
+  pub(super) fn cleanup(&mut self, umount_executable: &Path) -> Result<()> {
+    let mut failures: Vec<String> = Vec::new();
+    for target in self.targets.iter_mut().rev() {
+      if !target.mounted {
+        continue;
+      }
+      let (status, _, stderr) = run_bounded(
+        &[
+          umount_executable.to_string_lossy().into_owned(),
+          "--".to_string(),
+          target.path.to_string_lossy().into_owned(),
+        ],
+        COMMAND_TIMEOUT,
+        &[],
+      )?;
+      if status != 0 {
+        failures.push(format!(
+          "could not unmount {}: {}",
+          target.path.display(),
+          String::from_utf8_lossy(&stderr)
+        ));
+      } else {
+        target.mounted = false;
+      }
+    }
+    if !failures.is_empty() {
+      return Err(Error::message(format!(
+        "source mount cleanup failed; scratch path retained: {}",
+        failures.join("; ")
+      )));
+    }
+    let mountinfo = read_text_limited(Path::new("/proc/self/mountinfo"), MOUNTINFO_LIMIT, "mountinfo")?;
+    let mounts = parse_mountinfo(&mountinfo)?;
+    for target in &self.targets {
+      let point = parts(&target.path.to_string_lossy())?;
+      if mounts.values().any(|mount| is_at_or_below(&mount.point, &point)) {
+        return Err(Error::message(format!(
+          "scratch target still has a mount; retained {}",
+          target.path.display()
+        )));
+      }
+    }
+    for target in self.targets.iter_mut().rev() {
+      let removal = if target.kind == "directory" {
+        std::fs::remove_dir(&target.path)
+      } else {
+        std::fs::remove_file(&target.path)
+      };
+      match removal {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+        Err(error) => {
+          return Err(Error::message(format!(
+            "scratch target was not empty after unmount; retained {}: {error}",
+            target.path.display()
+          )));
+        }
+      }
+    }
+    match std::fs::remove_dir(&self.root) {
+      Ok(()) => Ok(()),
+      Err(error) => Err(Error::message(format!(
+        "scratch directory was not empty after unmount; retained {}: {error}",
+        self.root.display()
+      ))),
+    }
+  }
+}
+
+/// The runtime configuration document: exactly the sixteen fixed string fields.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Config(pub(super) BTreeMap<String, String>);
+
+impl std::ops::Index<&str> for Config {
+  type Output = String;
+
+  fn index(&self, key: &str) -> &Self::Output {
+    &self.0[key]
+  }
+}
+
+/// Reads a bounded UTF-8 text file.
+pub(super) fn read_text_limited(path: &Path, maximum: usize, label: &str) -> Result<String> {
+  read_text_limited_private(path, maximum, label, false)
+}
+
+/// Reads a bounded UTF-8 text file with the private-file policy applied.
+pub(super) fn read_text_limited_private(path: &Path, maximum: usize, label: &str, private: bool) -> Result<String> {
+  #[cfg(test)]
+  if let Some(result) = hooks::read_text_override() {
+    return result;
+  }
+  let content = read_bytes_limited(path, maximum, label, private, false)?;
+  String::from_utf8(content).map_err(|_| Error::message(format!("{label} is not valid UTF-8")))
+}
+
+/// Reads a bounded byte file, optionally pinned as private or stable.
+pub(super) fn read_bytes_limited(
+  path: &Path,
+  maximum: usize,
+  label: &str,
+  private: bool,
+  stable: bool,
+) -> Result<Vec<u8>> {
+  let file = OpenOptions::new()
+    .read(true)
+    .custom_flags(libc_flags::O_NOFOLLOW | libc_flags::O_NONBLOCK)
+    .open(path)
+    .map_err(|error| Error::message(format!("could not open {label}: {error}")))?;
+  let metadata = file.metadata().map_err(Error::Io)?;
+  if !metadata.is_file() {
+    return Err(Error::message(format!("{label} is not a regular file")));
+  }
+  if private && (metadata.uid() != current_euid() || metadata.mode() & 0o077 != 0) {
+    return Err(Error::message(format!("{label} must be caller-owned and private")));
+  }
+  if stable && metadata.size() > maximum as u64 {
+    return Err(Error::message(format!("{label} exceeds its {maximum}-byte limit")));
+  }
+  let mut content: Vec<u8> = Vec::new();
+  while content.len() <= maximum {
+    let want = (maximum + 1 - content.len()).min(64 * 1024);
+    #[cfg(test)]
+    let chunk = match hooks::read_fd_override(&file, want) {
+      Some(result) => result.map_err(Error::Io)?,
+      None => read_chunk(&file, want)?,
+    };
+    #[cfg(not(test))]
+    let chunk = read_chunk(&file, want)?;
+    if chunk.is_empty() {
+      break;
+    }
+    content.extend_from_slice(&chunk);
+  }
+  if content.len() > maximum {
+    return Err(Error::message(format!("{label} exceeds its {maximum}-byte limit")));
+  }
+  if stable {
+    let after = file.metadata().map_err(Error::Io)?;
+    if content.len() as u64 != metadata.size()
+      || after.size() != metadata.size()
+      || after.mtime() != metadata.mtime()
+      || after.mtime_nsec() != metadata.mtime_nsec()
+      || after.ctime() != metadata.ctime()
+      || after.ctime_nsec() != metadata.ctime_nsec()
+    {
+      return Err(Error::message(format!("{label} changed while being read")));
+    }
+  }
+  Ok(content)
+}
+
+fn read_chunk(file: &File, want: usize) -> Result<Vec<u8>> {
+  let mut buffer = vec![0u8; want];
+  let mut offset = 0;
+  while offset < buffer.len() {
+    match (&*file).read(&mut buffer[offset..]) {
+      Ok(0) => break,
+      Ok(count) => offset += count,
+      Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+      Err(error) => return Err(Error::Io(error)),
+    }
+  }
+  buffer.truncate(offset);
+  Ok(buffer)
+}
+
+fn current_euid() -> u32 {
+  std::fs::metadata("/proc/self")
+    .map(|metadata| metadata.uid())
+    .unwrap_or(u32::MAX)
+}
+
+mod libc_flags {
+  pub(super) const O_NOFOLLOW: i32 = 0o400_000;
+  pub(super) const O_NONBLOCK: i32 = 0o4_000;
+  pub(super) const O_PATH: i32 = 0o10_000_000;
+}
+
+/// Decodes one mountinfo path field, honouring the four supported escapes.
+pub(super) fn decode_mount_field(value: &str) -> Result<String> {
+  let encoded = value.as_bytes();
+  let mut output: Vec<u8> = Vec::with_capacity(encoded.len());
+  let mut index = 0;
+  while index < encoded.len() {
+    if encoded[index] == b'\\' {
+      if index + 3 >= encoded.len() {
+        return Err(Error::message("mountinfo contains a truncated escape"));
+      }
+      let octal = &encoded[index + 1..index + 4];
+      let replacement: &[u8] = match octal {
+        b"040" => b" ",
+        b"011" => b"\t",
+        b"012" => b"\n",
+        b"134" => b"\\",
+        _ => return Err(Error::message("mountinfo contains an invalid escape")),
+      };
+      output.extend_from_slice(replacement);
+      index += 4;
+    } else {
+      output.push(encoded[index]);
+      index += 1;
+    }
+  }
+  String::from_utf8(output).map_err(|_| Error::message("mountinfo path is not valid UTF-8"))
+}
+
+/// Normalizes an absolute path into its non-root components.
+pub(super) fn parts(path: &str) -> Result<Vec<String>> {
+  let normalized = || Error::message(format!("path is not a normalized absolute path: {path:?}"));
+  if !path.starts_with('/') {
+    return Err(normalized());
+  }
+  let mut components: Vec<String> = Vec::new();
+  for component in path.split('/') {
+    if component.is_empty() || component == "." {
+      continue;
+    }
+    if component == ".." {
+      return Err(normalized());
+    }
+    components.push(component.to_string());
+  }
+  Ok(components)
+}
+
+/// True when `path` is `root` or lies below it.
+pub(super) fn is_at_or_below(path: &[String], root: &[String]) -> bool {
+  path.len() >= root.len() && path[..root.len()] == *root
+}
+
+/// Parses and validates a full mount table.
+pub(super) fn parse_mountinfo(contents: &str) -> Result<BTreeMap<u64, Mount>> {
+  let mut mounts: BTreeMap<u64, Mount> = BTreeMap::new();
+  for (index, line) in contents.lines().enumerate() {
+    let line_number = index + 1;
+    if line.is_empty() {
+      return Err(Error::message(format!(
+        "mountinfo has a blank record at line {line_number}"
+      )));
+    }
+    let mut halves = line.split(" - ");
+    let before_raw = halves.next().unwrap_or_default();
+    let after_raw = halves.next();
+    let extra = halves.next();
+    if after_raw.is_none() || extra.is_some() {
+      return Err(Error::message(format!("mountinfo record {line_number} is malformed")));
+    }
+    let before: Vec<&str> = before_raw.split_whitespace().collect();
+    let after: Vec<&str> = after_raw.unwrap_or_default().split_whitespace().collect();
+    if before.len() < 6 || after.len() < 3 {
+      return Err(Error::message(format!("mountinfo record {line_number} is incomplete")));
+    }
+    let mount_id: u64 = before[0]
+      .parse()
+      .map_err(|_| Error::message("mountinfo contains an invalid ID or device"))?;
+    let parent_id: u64 = before[1]
+      .parse()
+      .map_err(|_| Error::message("mountinfo contains an invalid ID or device"))?;
+    let device_parts: Vec<&str> = before[2].splitn(2, ':').collect();
+    if device_parts.len() != 2 {
+      return Err(Error::message("mountinfo contains an invalid ID or device"));
+    }
+    let (major, minor) = (device_parts[0], device_parts[1]);
+    if mount_id == 0
+      || parent_id == 0
+      || major.is_empty()
+      || minor.is_empty()
+      || !major.bytes().all(|byte| byte.is_ascii_digit())
+      || !minor.bytes().all(|byte| byte.is_ascii_digit())
+    {
+      return Err(Error::message("mountinfo contains an invalid ID or device"));
+    }
+    if mounts.contains_key(&mount_id) {
+      return Err(Error::message("mountinfo contains a duplicate mount ID"));
+    }
+    let raw_root = decode_mount_field(before[3])?;
+    let filesystem = after[0].to_string();
+    let root = if raw_root.starts_with('/') {
+      Some(parts(&raw_root)?)
+    } else if filesystem == "nsfs" {
+      None
+    } else {
+      return Err(Error::message(format!(
+        "mountinfo root is not absolute at line {line_number}"
+      )));
+    };
+    let point = parts(&decode_mount_field(before[4])?)?;
+    mounts.insert(
+      mount_id,
+      Mount {
+        mount_id,
+        parent_id,
+        device: format!("{major}:{minor}"),
+        root,
+        point,
+        filesystem,
+        optional_fields: before[6..].iter().map(|field| (*field).to_string()).collect(),
+      },
+    );
+  }
+  if mounts.is_empty() {
+    return Err(Error::message("mountinfo is empty"));
+  }
+  let roots: Vec<&Mount> = mounts.values().filter(|mount| mount.point.is_empty()).collect();
+  if roots.len() != 1 {
+    return Err(Error::message("mountinfo must contain exactly one namespace root"));
+  }
+  let namespace_root = roots[0];
+  if mounts.contains_key(&namespace_root.parent_id) {
+    return Err(Error::message("namespace root has a parent inside its mount table"));
+  }
+  for mount in mounts.values() {
+    if mount.mount_id == namespace_root.mount_id {
+      continue;
+    }
+    let parent = mounts
+      .get(&mount.parent_id)
+      .ok_or_else(|| Error::message(format!("mount {} has a missing parent", mount.mount_id)))?;
+    if parent.mount_id == mount.mount_id || parent.point == mount.point {
+      return Err(Error::message(
+        "mount parent cycle or stacked mountpoint is unsupported",
+      ));
+    }
+    if !is_at_or_below(&mount.point, &parent.point) {
+      return Err(Error::message(format!(
+        "mount {} escapes its parent mountpoint",
+        mount.mount_id
+      )));
+    }
+    let mut seen: BTreeSet<u64> = BTreeSet::new();
+    seen.insert(mount.mount_id);
+    let mut current = parent.clone();
+    while current.mount_id != namespace_root.mount_id {
+      if !seen.insert(current.mount_id) {
+        return Err(Error::message("mount parent graph contains a cycle"));
+      }
+      current = mounts
+        .get(&current.parent_id)
+        .cloned()
+        .ok_or_else(|| Error::message("mount parent graph does not reach namespace root"))?;
+    }
+  }
+  Ok(mounts)
+}
+
+/// Fails closed while any mount still carries shared propagation.
+pub(super) fn assert_private_propagation(contents: &str) -> Result<()> {
+  let mounts = parse_mountinfo(contents)?;
+  let shared: Vec<u64> = mounts
+    .values()
+    .filter(|mount| {
+      mount.optional_fields.iter().any(|field| {
+        field.starts_with("shared:") || field.starts_with("master:") || field.starts_with("propagate_from:")
+      })
+    })
+    .map(|mount| mount.mount_id)
+    .collect();
+  if shared.is_empty() {
+    return Ok(());
+  }
+  let listed: Vec<String> = shared.iter().take(8).map(u64::to_string).collect();
+  Err(Error::message(format!(
+    "mount namespace still has shared propagation relationships: {}",
+    listed.join(", ")
+  )))
+}
+
+/// Validates the original (pre-bind) topology of each source descriptor.
+pub(super) fn validate_original_sources(sources: &BTreeMap<String, Source>, mountinfo: &str) -> Result<()> {
+  let mounts = parse_mountinfo(mountinfo)?;
+  for source in sources.values() {
+    let mount = mounts
+      .get(&source.mount_id)
+      .filter(|mount| mount.device == source.device);
+    let mount = match mount {
+      Some(mount) => mount,
+      None => {
+        return Err(Error::message(format!(
+          "{} original mount record disagrees with its descriptor",
+          source.label
+        )));
+      }
+    };
+    if mount.filesystem != "ext4" && mount.filesystem != "xfs" {
+      return Err(Error::message(format!(
+        "{} original filesystem is unsupported: {}",
+        source.label, mount.filesystem
+      )));
+    }
+    if mount.root.is_none() {
+      return Err(Error::message(format!(
+        "{} has an opaque original mount root",
+        source.label
+      )));
+    }
+    if !is_at_or_below(&source.path, &mount.point) {
+      return Err(Error::message(format!(
+        "{} original path escapes its mountpoint",
+        source.label
+      )));
+    }
+    if mounts
+      .values()
+      .any(|candidate| candidate.mount_id != mount.mount_id && candidate.point == mount.point)
+    {
+      return Err(Error::message(format!(
+        "{} original path has a stacked mount",
+        source.label
+      )));
+    }
+    if source.kind == "directory" {
+      for candidate in mounts.values() {
+        if candidate.mount_id != mount.mount_id && is_at_or_below(&candidate.point, &source.path) {
+          return Err(Error::message(format!(
+            "{} contains original nested or shadowing mount {} at {:?}",
+            source.label, candidate.mount_id, candidate.point
+          )));
+        }
+      }
+    }
+  }
+  Ok(())
+}
+
+/// Reads one descriptor's `mnt_id` from `/proc/self/fdinfo`.
+pub(super) fn descriptor_mount_id(fd: RawFd) -> Result<u64> {
+  #[cfg(test)]
+  if let Some(result) = hooks::descriptor_mount_id_override(fd) {
+    return result;
+  }
+  descriptor_mount_id_real(fd)
+}
+
+pub(super) fn descriptor_mount_id_real(fd: RawFd) -> Result<u64> {
+  let raw = std::fs::read(format!("/proc/self/fdinfo/{fd}")).map_err(Error::Io)?;
+  let text = String::from_utf8_lossy(&raw);
+  let records: Vec<&str> = text
+    .lines()
+    .filter_map(|line| {
+      let (key, value) = line.split_once(':')?;
+      (key == "mnt_id").then(|| value.trim())
+    })
+    .collect();
+  if records.len() != 1 {
+    return Err(Error::message(format!(
+      "descriptor {fd} has an absent or ambiguous mount ID"
+    )));
+  }
+  match records[0].parse::<u64>() {
+    Ok(value) if value > 0 => Ok(value),
+    _ => Err(Error::message(format!(
+      "descriptor {fd} has an absent or ambiguous mount ID"
+    ))),
+  }
+}
+
+/// Opens and pins one broker-selected source descriptor.
+pub(super) fn open_source(label: &str, path: &Path, kind: &str) -> Result<Source> {
+  if !path.is_absolute() {
+    return Err(Error::message(format!("{label} path must be absolute")));
+  }
+  let resolved =
+    std::fs::canonicalize(path).map_err(|error| Error::message(format!("{label} path does not resolve: {error}")))?;
+  if resolved != path {
+    return Err(Error::message(format!(
+      "{label} path contains a symlink or noncanonical component"
+    )));
+  }
+  let file = OpenOptions::new()
+    .read(true)
+    .custom_flags(libc_flags::O_PATH | libc_flags::O_NOFOLLOW)
+    .open(path)
+    .map_err(Error::Io)?;
+  let fd = file.as_raw_fd();
+  let metadata = file.metadata().map_err(Error::Io)?;
+  if kind == "directory" && !metadata.is_dir() {
+    return Err(Error::message(format!("{label} is not a directory")));
+  }
+  if kind == "file" && !metadata.is_file() {
+    return Err(Error::message(format!("{label} is not a regular file")));
+  }
+  let proc_path = std::fs::read_link(format!("/proc/self/fd/{fd}")).map_err(Error::Io)?;
+  let proc_text = proc_path.to_string_lossy().into_owned();
+  if proc_text.ends_with(" (deleted)") || proc_path != path {
+    return Err(Error::message(format!(
+      "{label} descriptor does not name its configured path"
+    )));
+  }
+  let device = format!("{}:{}", dev_major(metadata.dev()), dev_minor(metadata.dev()));
+  let mount_id = descriptor_mount_id(fd)?;
+  Ok(Source {
+    label: label.to_string(),
+    fd,
+    keepalive: Some(file),
+    identity: (metadata.dev(), metadata.ino(), metadata.mode() & 0o17_0000),
+    mount_id,
+    device,
+    path: parts(&proc_text)?,
+    mount: None,
+    kind: kind.to_string(),
+  })
+}
+
+pub(super) fn dev_major(dev: u64) -> u64 {
+  (dev >> 8) & 0xfff
+}
+
+pub(super) fn dev_minor(dev: u64) -> u64 {
+  (dev & 0xff) | ((dev >> 12) & 0xfff00)
+}
+
+/// Reports the namespace identity of a live namespace descriptor.
+pub(super) fn namespace_identity(fd: RawFd, expected_type: i32, label: &str) -> Result<(u64, u64)> {
+  if fd <= 2 {
+    return Err(Error::message(format!(
+      "{label} namespace FD must not alias standard I/O"
+    )));
+  }
+  let namespace_type = syscalls::namespace_type(fd)
+    .map_err(|_| Error::message(format!("{label} descriptor is not an nsfs namespace FD")))?;
+  if namespace_type != expected_type {
+    return Err(Error::message(format!(
+      "{label} descriptor has the wrong namespace type"
+    )));
+  }
+  let metadata = std::fs::metadata(format!("/proc/self/fd/{fd}")).map_err(Error::Io)?;
+  Ok((metadata.dev(), metadata.ino()))
+}
+
+/// Reports the identity of the user namespace that owns `fd`'s namespace.
+pub(super) fn namespace_owner_identity(fd: RawFd, label: &str) -> Result<(u64, u64)> {
+  #[cfg(test)]
+  hooks::record_owner_call();
+  let owner = syscalls::namespace_owner_userns(fd).map_err(Error::Io)?;
+  let owner_type = syscalls::namespace_type(owner.as_raw_fd()).map_err(Error::Io)?;
+  if owner_type != CLONE_NEWUSER {
+    return Err(Error::message(format!("{label} namespace owner has the wrong type")));
+  }
+  let metadata = std::fs::metadata(format!("/proc/self/fd/{}", owner.as_raw_fd())).map_err(Error::Io)?;
+  Ok((metadata.dev(), metadata.ino()))
+}
+
+/// True when `/proc/self/{name}` maps `0 <operator_id> 1`.
+pub(super) fn uid_gid_map_matches(name: &str, operator_id: u32) -> Result<bool> {
+  let contents = read_text_limited(Path::new(&format!("/proc/self/{name}")), 4096, name)?;
+  let fields: Vec<&str> = contents.split_whitespace().collect();
+  Ok(fields.len() == 3 && fields[0] == "0" && fields[1] == operator_id.to_string() && fields[2] == "1")
+}
+
+/// Validates the delegated namespace pair and operator mapping.
+pub(super) fn assert_namespace(
+  outer_mount_fd: RawFd,
+  outer_user_fd: RawFd,
+  operator_uid: u32,
+  operator_gid: u32,
+) -> Result<()> {
+  let outer_mount = namespace_identity(outer_mount_fd, CLONE_NEWNS, "outer mount")?;
+  let outer_user = namespace_identity(outer_user_fd, CLONE_NEWUSER, "outer user")?;
+
+  let current_mount_file = File::open("/proc/self/ns/mnt").map_err(Error::Io)?;
+  let current_user_file = File::open("/proc/self/ns/user").map_err(Error::Io)?;
+  let current_mount_fd = current_mount_file.as_raw_fd();
+  let current_user_fd = current_user_file.as_raw_fd();
+  let current_mount = namespace_identity(current_mount_fd, CLONE_NEWNS, "current mount")?;
+  let current_user = namespace_identity(current_user_fd, CLONE_NEWUSER, "current user")?;
+  if outer_mount == current_mount {
+    return Err(Error::message("helper is not running in a distinct mount namespace"));
+  }
+  if outer_user == current_user {
+    return Err(Error::message("helper is not running in a distinct user namespace"));
+  }
+  if namespace_owner_identity(current_mount_fd, "current mount")? != current_user {
+    return Err(Error::message("current mount namespace has an unexpected owner"));
+  }
+  if current_euid() != 0 {
+    return Err(Error::message("helper is not root inside its delegated user namespace"));
+  }
+  if !uid_gid_map_matches("uid_map", operator_uid)? {
+    return Err(Error::message("helper UID map does not match the broker handoff"));
+  }
+  if !uid_gid_map_matches("gid_map", operator_gid)? {
+    return Err(Error::message("helper GID map does not match the broker handoff"));
+  }
+  Ok(())
+}
+
+/// Derives the public generation from the verified manifest digest.
+pub(super) fn generation_from_manifest(manifest_digest: &str) -> Result<String> {
+  if validate_sha256(manifest_digest).is_err() {
+    return Err(Error::message(
+      "public manifest digest is not a lowercase SHA-256 value",
+    ));
+  }
+  let mut hasher = Sha256::new();
+  hasher.update(b"sot-public-generation-v1\0");
+  hasher.update(hex_bytes(manifest_digest));
+  Ok(hex_digest(&hasher.finalize()))
+}
+
+pub(super) fn validate_sha256(value: &str) -> std::result::Result<(), ()> {
+  if value.len() == 64
+    && value
+      .bytes()
+      .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+  {
+    Ok(())
+  } else {
+    Err(())
+  }
+}
+
+pub(super) fn hex_bytes(value: &str) -> Vec<u8> {
+  (0..32)
+    .map(|index| u8::from_str_radix(&value[index * 2..index * 2 + 2], 16).unwrap_or(0))
+    .collect()
+}
+
+pub(super) fn hex_digest(bytes: &[u8]) -> String {
+  bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Parses a JSON object rejecting duplicate fields and non-standard constants.
+fn parse_unique_object(raw: &str) -> std::result::Result<BTreeMap<String, Value>, String> {
+  let mut deserializer = serde_json::Deserializer::from_str(raw);
+  UniqueObject::deserialize(&mut deserializer)
+    .map(|UniqueObject(map)| map)
+    .map_err(|error| error.to_string())
+}
+
+struct UniqueObject(BTreeMap<String, Value>);
+
+impl<'de> Deserialize<'de> for UniqueObject {
+  fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+    struct UniqueVisitor;
+
+    impl<'de> Visitor<'de> for UniqueVisitor {
+      type Value = BTreeMap<String, Value>;
+
+      fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a JSON object with unique fields")
+      }
+
+      fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> std::result::Result<Self::Value, A::Error> {
+        let mut out: BTreeMap<String, Value> = BTreeMap::new();
+        while let Some(key) = map.next_key::<String>()? {
+          if out.contains_key(&key) {
+            return Err(de::Error::custom(format!("duplicate JSON field '{key}'")));
+          }
+          let value: Value = map.next_value()?;
+          out.insert(key, value);
+        }
+        Ok(out)
+      }
+    }
+
+    deserializer.deserialize_map(UniqueVisitor).map(UniqueObject)
+  }
+}
+
+fn canonical_json(value: &Value) -> String {
+  // serde_json::Value::Object is a BTreeMap (no `preserve_order` feature),
+  // so serialization is sorted-key compact JSON exactly like Python's
+  // `json.dumps(..., sort_keys=True, separators=(",", ":"))`. Non-ASCII
+  // content would diverge from `ensure_ascii=True`; all receipt content is
+  // fixed ASCII.
+  let mut text = serde_json::to_string(value).expect("serializable");
+  text.push('\n');
+  text
+}
+
+/// Loads the fixed sixteen-field runtime configuration.
+pub(super) fn load_config(path: &Path) -> Result<Config> {
+  let parsed = (|| -> Result<BTreeMap<String, Value>> {
+    let raw = read_text_limited_private(path, CONFIG_LIMIT, "runtime config", true)?;
+    parse_unique_object(&raw).map_err(Error::message)
+  })();
+  let mut map = match parsed {
+    Ok(map) => map,
+    Err(error) => {
+      return Err(Error::message(format!(
+        "could not read fixed public runtime config: {error}"
+      )));
+    }
+  };
+  let expected: BTreeSet<String> = [
+    "mount_executable",
+    "umount_executable",
+    "bubblewrap",
+    "runtime_python",
+    "basic_memory",
+    "model_cache",
+    "public_mirror",
+    "state_root",
+    "repository",
+    "public_source",
+    "closure_manifest",
+    "closure_manifest_sha256",
+    "public_generation",
+    "public_manifest_sha256",
+    "public_mirror_sha256",
+    "state_digest",
+  ]
+  .iter()
+  .map(|key| (*key).to_string())
+  .collect();
+  if map.len() != expected.len() || map.keys().any(|key| !expected.contains(key)) {
+    return Err(Error::message("public runtime config has missing or unexpected fields"));
+  }
+  let digest_fields: BTreeSet<String> = [
+    "closure_manifest_sha256",
+    "public_generation",
+    "public_manifest_sha256",
+    "public_mirror_sha256",
+    "state_digest",
+  ]
+  .iter()
+  .map(|key| (*key).to_string())
+  .collect();
+  let mut out: BTreeMap<String, String> = BTreeMap::new();
+  for key in expected.difference(&digest_fields) {
+    match map.remove(key) {
+      Some(Value::String(text)) => {
+        out.insert(key.clone(), text);
+      }
+      _ => {
+        return Err(Error::message("public runtime config path fields must be strings"));
+      }
+    }
+  }
+  for key in &digest_fields {
+    match map.remove(key) {
+      Some(Value::String(text))
+        if text.len() == 64
+          && text
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)) =>
+      {
+        out.insert(key.clone(), text);
+      }
+      _ => {
+        return Err(Error::message(format!(
+          "public runtime config {key} must be lowercase SHA-256"
+        )));
+      }
+    }
+  }
+  Ok(Config(out))
+}
+
+/// Reads and validates the generation-bound state receipt.
+pub(super) fn read_state_receipt(state_root: &Path) -> Result<BTreeMap<String, Value>> {
+  let path = state_root.join("sot-public-state.json");
+  let parsed = (|| -> Result<(String, BTreeMap<String, Value>)> {
+    let raw = read_text_limited_private(&path, 4096, "public state receipt", true)?;
+    let document = parse_unique_object(&raw).map_err(Error::Message)?;
+    Ok((raw, document))
+  })();
+  let (raw, document) = match parsed {
+    Ok(parsed) => parsed,
+    Err(error) => {
+      return Err(Error::message(format!(
+        "could not read generation-bound state receipt: {error}"
+      )));
+    }
+  };
+  let fixed: [(&str, &str); 9] = [
+    ("schema", "sot-basic-memory-state-v2"),
+    ("closure_manifest_sha256", ""),
+    ("public_generation", ""),
+    ("public_manifest_sha256", ""),
+    ("public_mirror_sha256", ""),
+    ("project", "sot-public"),
+    ("project_root", "/workspace"),
+    ("config_dir", "/state/config"),
+    ("home", "/state/home"),
+  ];
+  if document.len() != fixed.len() || fixed.iter().any(|(field, _)| !document.contains_key(*field)) {
+    return Err(Error::message("generation-bound state receipt has an invalid shape"));
+  }
+  for (field, value) in &fixed {
+    if !value.is_empty() {
+      match document.get(*field) {
+        Some(Value::String(text)) if text == value => {}
+        _ => {
+          return Err(Error::message(format!(
+            "generation-bound state receipt has invalid {field}"
+          )));
+        }
+      }
+    }
+  }
+  for field in [
+    "closure_manifest_sha256",
+    "public_generation",
+    "public_manifest_sha256",
+    "public_mirror_sha256",
+  ] {
+    match document.get(field) {
+      Some(Value::String(text))
+        if text.len() == 64
+          && text
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)) => {}
+      _ => {
+        return Err(Error::message(format!(
+          "generation-bound state receipt has invalid {field}"
+        )));
+      }
+    }
+  }
+  let as_value = Value::Object(
+    document
+      .iter()
+      .map(|(key, value)| (key.clone(), value.clone()))
+      .collect(),
+  );
+  if canonical_json(&as_value) != raw {
+    return Err(Error::message("generation-bound state receipt is not canonical JSON"));
+  }
+  Ok(document)
+}
+
+/// Reads the explicit Nix closure manifest with the stable-file policy.
+pub(super) fn read_closure_manifest(path: &Path) -> Result<Vec<u8>> {
+  read_closure_manifest_limited(path, CLOSURE_MANIFEST_LIMIT)
+}
+
+pub(super) fn read_closure_manifest_limited(path: &Path, limit: usize) -> Result<Vec<u8>> {
+  read_bytes_limited(path, limit, "explicit Nix closure manifest", false, true)
+}
+
+/// Parses and validates the explicit Nix closure manifest.
+pub(super) fn closure(
+  path: &Path,
+  roots: &[PathBuf],
+  store: &Path,
+  expected_sha256: Option<&str>,
+) -> Result<(Vec<PathBuf>, String)> {
+  let manifest = read_closure_manifest(path)?;
+  closure_from_bytes(&manifest, roots, store, expected_sha256)
+}
+
+pub(super) fn closure_from_bytes(
+  manifest: &[u8],
+  roots: &[PathBuf],
+  store: &Path,
+  expected_sha256: Option<&str>,
+) -> Result<(Vec<PathBuf>, String)> {
+  let mut hasher = Sha256::new();
+  hasher.update(manifest);
+  let digest = hex_digest(&hasher.finalize());
+  if let Some(expected) = expected_sha256 {
+    if digest != expected {
+      return Err(Error::message(
+        "Nix closure manifest changed after Basic Memory index preparation",
+      ));
+    }
+  }
+  let text = std::str::from_utf8(manifest)
+    .map_err(|error| Error::message(format!("could not decode explicit Nix closure manifest: {error}")))?;
+  let mut declared: Vec<PathBuf> = text
+    .split('\n')
+    .filter(|line| !line.is_empty())
+    .map(PathBuf::from)
+    .collect();
+  declared.sort();
+  if declared.is_empty() {
+    return Err(Error::message("explicit Nix closure manifest is empty"));
+  }
+  let unique: BTreeSet<&PathBuf> = declared.iter().collect();
+  if unique.len() != declared.len() {
+    return Err(Error::message("Nix closure contains duplicate paths"));
+  }
+  if roots.iter().any(|root| !declared.contains(root)) {
+    return Err(Error::message("explicit Nix closure omits a runtime or model root"));
+  }
+  for root in &declared {
+    if !root.is_absolute() || root.parent() != Some(store) {
+      return Err(Error::message(format!(
+        "closure member is not a direct Nix store child: {}",
+        root.display()
+      )));
+    }
+    let metadata = std::fs::symlink_metadata(root).map_err(Error::Io)?;
+    if metadata.file_type().is_symlink() {
+      return Err(Error::message(format!(
+        "closure member root must not be a symlink: {}",
+        root.display()
+      )));
+    }
+    if !metadata.is_dir() && !metadata.is_file() {
+      return Err(Error::message(format!(
+        "closure member has unsupported type: {}",
+        root.display()
+      )));
+    }
+  }
+  Ok((declared, digest))
+}
+
+/// Walks up to the direct Nix store root containing `path`.
+pub(super) fn store_root(path: &Path, store: &Path) -> Result<PathBuf> {
+  let resolved = std::fs::canonicalize(path).map_err(Error::Io)?;
+  let mut candidate = Some(resolved.as_path());
+  while let Some(current) = candidate {
+    if current.parent() == Some(store) {
+      return Ok(current.to_path_buf());
+    }
+    candidate = current.parent();
+  }
+  Err(Error::message(format!(
+    "runtime path is not within a direct Nix store root: {}",
+    path.display()
+  )))
+}
+
+/// Runs a bounded command with capped output and a hard deadline.
+pub(super) fn run_bounded(argv: &[String], timeout: f64, pass_fds: &[RawFd]) -> Result<(i32, Vec<u8>, Vec<u8>)> {
+  #[cfg(test)]
+  if let Some(result) = hooks::run_bounded_override(argv, timeout, pass_fds) {
+    return result;
+  }
+  run_bounded_real(argv, timeout, pass_fds)
+}
+
+fn run_bounded_real(argv: &[String], timeout: f64, pass_fds: &[RawFd]) -> Result<(i32, Vec<u8>, Vec<u8>)> {
+  let program = PathBuf::from(&argv[0]);
+  let path_env = program.parent().map(Path::to_path_buf).unwrap_or_default();
+  let mut command = Command::new(&argv[0]);
+  command
+    .args(&argv[1..])
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .env_clear()
+    .env("PATH", path_env.as_os_str())
+    .env("LANG", "C")
+    .env("LC_ALL", "C");
+  let mut restore: Vec<(RawFd, bool)> = Vec::new();
+  for fd in pass_fds {
+    if let Ok(previous) = syscalls::get_inheritable(*fd) {
+      if !previous {
+        let _ = syscalls::set_inheritable(*fd, true);
+        restore.push((*fd, false));
+      }
+    }
+  }
+  let mut child = match command.spawn() {
+    Ok(child) => child,
+    Err(error) => {
+      for (fd, inheritable) in restore {
+        let _ = syscalls::set_inheritable(fd, inheritable);
+      }
+      return Err(Error::Io(error));
+    }
+  };
+  for (fd, inheritable) in restore {
+    let _ = syscalls::set_inheritable(fd, inheritable);
+  }
+
+  let stdout = child.stdout.take().expect("piped stdout");
+  let stderr = child.stderr.take().expect("piped stderr");
+  let deadline = Instant::now() + Duration::from_secs_f64(timeout.max(0.0));
+  match capture_streams(stdout, stderr, deadline, timeout) {
+    Ok(captured) => loop {
+      match child.try_wait().map_err(Error::Io)? {
+        Some(status) => return Ok((status.code().unwrap_or(-1), captured.0, captured.1)),
+        None if Instant::now() >= deadline => {
+          let _ = child.kill();
+          reap(&mut child);
+          return Err(Error::deadline(format!("command exceeded {timeout}-second deadline")));
+        }
+        None => std::thread::sleep(Duration::from_millis(2)),
+      }
+    },
+    Err(error) => {
+      let _ = child.kill();
+      reap(&mut child);
+      Err(error)
+    }
+  }
+}
+
+fn reap(child: &mut Child) {
+  let deadline = Instant::now() + Duration::from_secs_f64(2.0);
+  loop {
+    match child.try_wait() {
+      Ok(Some(_)) => break,
+      Ok(None) if Instant::now() >= deadline => break,
+      Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+      Err(_) => break,
+    }
+  }
+}
+
+fn capture_streams<O: Read + AsFd, E: Read + AsFd>(
+  mut stdout: O,
+  mut stderr: E,
+  deadline: Instant,
+  timeout: f64,
+) -> Result<(Vec<u8>, Vec<u8>)> {
+  use rustix::event::{
+    PollFd,
+    PollFlags,
+    Timespec,
+    poll,
+  };
+
+  let mut out: Vec<u8> = Vec::new();
+  let mut err: Vec<u8> = Vec::new();
+  let mut stdout_open = true;
+  let mut stderr_open = true;
+  while stdout_open || stderr_open {
+    let now = Instant::now();
+    if now >= deadline {
+      return Err(Error::deadline(format!("command exceeded {timeout}-second deadline")));
+    }
+    let remaining = deadline - now;
+    let timespan = Timespec {
+      tv_sec: remaining.as_secs() as _,
+      tv_nsec: remaining.subsec_nanos() as _,
+    };
+    let mut readable = [false, false];
+    {
+      let stdout_fd = stdout.as_fd();
+      let stderr_fd = stderr.as_fd();
+      let mut pollfds: Vec<PollFd<'_>> = Vec::new();
+      let mut origins: Vec<usize> = Vec::new();
+      if stdout_open {
+        pollfds.push(PollFd::new(&stdout_fd, PollFlags::IN));
+        origins.push(0);
+      }
+      if stderr_open {
+        pollfds.push(PollFd::new(&stderr_fd, PollFlags::IN));
+        origins.push(1);
+      }
+      let ready = poll(&mut pollfds, Some(&timespan)).map_err(|error| Error::Io(error.into()))?;
+      if ready == 0 {
+        continue;
+      }
+      for (index, origin) in origins.iter().copied().enumerate() {
+        if !pollfds[index].revents().is_empty() {
+          readable[origin] = true;
+        }
+      }
+    }
+    if readable[0] && drain_stream(&mut stdout, &mut out)? {
+      stdout_open = false;
+    }
+    if readable[1] && drain_stream(&mut stderr, &mut err)? {
+      stderr_open = false;
+    }
+  }
+  Ok((out, err))
+}
+
+/// Reads one ready stream once. Returns true at EOF.
+fn drain_stream(stream: &mut impl Read, sink: &mut Vec<u8>) -> Result<bool> {
+  let mut buffer = [0u8; 64 * 1024];
+  match stream.read(&mut buffer) {
+    Ok(0) => Ok(true),
+    Ok(count) => {
+      if sink.len() + count > OUTPUT_LIMIT {
+        return Err(Error::message("bounded helper command exceeded output cap"));
+      }
+      sink.extend_from_slice(&buffer[..count]);
+      Ok(false)
+    }
+    Err(error) if error.kind() == std::io::ErrorKind::Interrupted || error.kind() == std::io::ErrorKind::WouldBlock => {
+      Ok(false)
+    }
+    Err(error) => Err(Error::Io(error)),
+  }
+}
+
+/// Overlays a private tmpfs scratch on the unmounted `/tmp` mountpoint.
+pub(super) fn prepare_tmpfs_scratch(mount_executable: &Path) -> Result<()> {
+  let scratch_mountpoint = Path::new("/tmp");
+  let metadata = std::fs::symlink_metadata(scratch_mountpoint)
+    .map_err(|error| Error::message(format!("private scratch mountpoint is unavailable: {error}")))?;
+  if !metadata.is_dir() {
+    return Err(Error::message("private scratch mountpoint must be a real directory"));
+  }
+  let before = read_text_limited(Path::new("/proc/self/mountinfo"), MOUNTINFO_LIMIT, "mountinfo")?;
+  if parse_mountinfo(&before)?.values().any(|mount| mount.point == ["tmp"]) {
+    return Err(Error::message(
+      "private scratch layout requires /tmp not to be a mountpoint",
+    ));
+  }
+  let argv = [
+    mount_executable.to_string_lossy().into_owned(),
+    "-t".to_string(),
+    "tmpfs".to_string(),
+    "-o".to_string(),
+    "mode=1777,nosuid,nodev".to_string(),
+    "tmpfs".to_string(),
+    "/tmp".to_string(),
+  ];
+  let (status, _, stderr) = run_bounded(&argv, COMMAND_TIMEOUT, &[])?;
+  if status != 0 {
+    return Err(Error::message(format!(
+      "could not prepare private tmpfs scratch: {}",
+      String::from_utf8_lossy(&stderr)
+    )));
+  }
+  let after = read_text_limited(Path::new("/proc/self/mountinfo"), MOUNTINFO_LIMIT, "mountinfo")?;
+  assert_private_propagation(&after)?;
+  let after_mounts = parse_mountinfo(&after)?;
+  let tmp_mounts: Vec<&Mount> = after_mounts.values().filter(|mount| mount.point == ["tmp"]).collect();
+  if tmp_mounts.len() != 1 || tmp_mounts[0].filesystem != "tmpfs" {
+    return Err(Error::message("private scratch mount is not exactly one tmpfs at /tmp"));
+  }
+  Ok(())
+}
+
+/// Validates one configured path: absolute, canonical, and resolvable.
+pub(super) fn path_field(config: &Config, key: &str) -> Result<PathBuf> {
+  let value = &config[key];
+  let path = PathBuf::from(value);
+  if value.is_empty() || !path.is_absolute() {
+    return Err(Error::message(format!(
+      "configured {key} path must be an absolute string"
+    )));
+  }
+  let resolved = std::fs::canonicalize(&path)
+    .map_err(|error| Error::message(format!("configured {key} path does not resolve: {error}")))?;
+  if resolved != path {
+    return Err(Error::message(format!("configured {key} path is not canonical")));
+  }
+  Ok(path)
+}
+
+/// Validates the fixed broker namespace-handoff argv.
+pub(super) fn parse_invocation(argv: &[OsString]) -> Result<(PathBuf, RawFd, RawFd, u32, u32)> {
+  let expected = [
+    Some("--config"),
+    None,
+    Some("--outer-mount-fd"),
+    None,
+    Some("--outer-user-fd"),
+    None,
+    Some("--operator-uid"),
+    None,
+    Some("--operator-gid"),
+    None,
+  ];
+  let shape_matches = argv.len() == expected.len()
+    && expected.iter().enumerate().all(|(index, wanted)| match wanted {
+      Some(wanted) => argv[index].as_bytes() == wanted.as_bytes(),
+      None => true,
+    })
+    && argv.iter().all(|value| std::str::from_utf8(value.as_bytes()).is_ok());
+  if !shape_matches {
+    return Err(Error::message("expected the fixed broker namespace-handoff argv"));
+  }
+  let mut numbers: Vec<i64> = Vec::new();
+  for index in [3usize, 5, 7, 9] {
+    let text = std::str::from_utf8(argv[index].as_bytes()).unwrap_or_default();
+    match text.parse::<i64>() {
+      Ok(value) => numbers.push(value),
+      Err(_) => {
+        return Err(Error::message(
+          "broker namespace-handoff values must be decimal integers",
+        ));
+      }
+    }
+  }
+  if numbers.iter().any(|value| *value < 0) {
+    return Err(Error::message("broker namespace-handoff values must be nonnegative"));
+  }
+  let config = PathBuf::from(&argv[1]);
+  let mount_fd =
+    RawFd::try_from(numbers[0]).map_err(|_| Error::message("broker namespace-handoff values must be nonnegative"))?;
+  let user_fd =
+    RawFd::try_from(numbers[1]).map_err(|_| Error::message("broker namespace-handoff values must be nonnegative"))?;
+  let uid =
+    u32::try_from(numbers[2]).map_err(|_| Error::message("broker namespace-handoff values must be nonnegative"))?;
+  let gid =
+    u32::try_from(numbers[3]).map_err(|_| Error::message("broker namespace-handoff values must be nonnegative"))?;
+  Ok((config, mount_fd, user_fd, uid, gid))
+}
+
+/// Test seams mirroring the Python suite's `mock.patch` targets.
+#[cfg(test)]
+pub(super) mod hooks {
+  use {
+    super::*,
+    std::{
+      cell::RefCell,
+      collections::VecDeque,
+    },
+  };
+
+  thread_local! {
+      static RUN_BOUNDED: RefCell<Option<Box<dyn FnMut(&[String], f64, &[RawFd]) -> Result<(i32, Vec<u8>, Vec<u8>)>>>> =
+          const { RefCell::new(None) };
+      static READ_TEXT_QUEUE: RefCell<VecDeque<String>> = const { RefCell::new(VecDeque::new()) };
+      static READ_FD: RefCell<Option<Box<dyn FnMut(&File, usize) -> std::io::Result<Vec<u8>>>>> =
+          const { RefCell::new(None) };
+      static DESCRIPTOR_MOUNT_ID: RefCell<Option<Box<dyn FnMut(RawFd) -> Result<u64>>>> =
+          const { RefCell::new(None) };
+      static OWNER_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+  }
+
+  pub(super) fn set_run_bounded(hook: Box<dyn FnMut(&[String], f64, &[RawFd]) -> Result<(i32, Vec<u8>, Vec<u8>)>>) {
+    RUN_BOUNDED.with(|cell| *cell.borrow_mut() = Some(hook));
+  }
+
+  pub(super) fn run_bounded_override(
+    argv: &[String],
+    timeout: f64,
+    pass_fds: &[RawFd],
+  ) -> Option<Result<(i32, Vec<u8>, Vec<u8>)>> {
+    RUN_BOUNDED.with(|cell| {
+      let mut borrowed = cell.borrow_mut();
+      borrowed.as_mut().map(|hook| hook(argv, timeout, pass_fds))
+    })
+  }
+
+  pub(super) fn push_read_text(scripted: String) {
+    READ_TEXT_QUEUE.with(|cell| cell.borrow_mut().push_back(scripted));
+  }
+
+  pub(super) fn read_text_override() -> Option<Result<String>> {
+    READ_TEXT_QUEUE.with(|cell| cell.borrow_mut().pop_front()).map(Ok)
+  }
+
+  pub(super) fn set_read_fd(hook: Box<dyn FnMut(&File, usize) -> std::io::Result<Vec<u8>>>) {
+    READ_FD.with(|cell| *cell.borrow_mut() = Some(hook));
+  }
+
+  pub(super) fn read_fd_override(file: &File, want: usize) -> Option<std::io::Result<Vec<u8>>> {
+    READ_FD.with(|cell| {
+      let mut borrowed = cell.borrow_mut();
+      borrowed.as_mut().map(|hook| hook(file, want))
+    })
+  }
+
+  pub(super) fn set_descriptor_mount_id(hook: Box<dyn FnMut(RawFd) -> Result<u64>>) {
+    DESCRIPTOR_MOUNT_ID.with(|cell| *cell.borrow_mut() = Some(hook));
+  }
+
+  pub(super) fn descriptor_mount_id_override(fd: RawFd) -> Option<Result<u64>> {
+    DESCRIPTOR_MOUNT_ID.with(|cell| {
+      let mut borrowed = cell.borrow_mut();
+      borrowed.as_mut().map(|hook| hook(fd))
+    })
+  }
+
+  pub(super) fn record_owner_call() {
+    OWNER_CALLS.with(|calls| calls.set(calls.get() + 1));
+  }
+
+  pub(super) fn owner_calls() -> usize {
+    OWNER_CALLS.with(std::cell::Cell::get)
+  }
+}
+
+#[cfg(test)]
+#[path = "public_session_helper_tests.rs"]
+mod tests;

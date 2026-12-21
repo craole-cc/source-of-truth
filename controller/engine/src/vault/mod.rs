@@ -23,6 +23,9 @@ mod public_session_client;
 mod public_session_config;
 #[cfg(target_os = "linux")]
 #[allow(dead_code)]
+mod public_session_helper;
+#[cfg(target_os = "linux")]
+#[allow(dead_code)]
 mod public_session_owner;
 #[cfg(target_os = "linux")]
 #[allow(dead_code)]

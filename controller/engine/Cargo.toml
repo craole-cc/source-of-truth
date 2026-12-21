@@ -12,6 +12,7 @@
   miette.workspace = true
   reqwest.workspace = true
   rustix = { version = "1", features = ["event", "fs", "process", "time"] }
+  syscalls = { path = "../syscalls" }
   serde.workspace = true
   serde_json.workspace = true
   sha2 = "0.11"

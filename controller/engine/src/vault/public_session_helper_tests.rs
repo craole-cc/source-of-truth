@@ -1,0 +1,367 @@
+//! Ported contract tests for the unrouted public-session helper.
+//!
+//! These are the Rust ports of `tests/test_public_session_helper.py`. The
+//! mock-injection points of the Python suite map onto [`super::hooks`]; test
+//! subprocesses use core utilities instead of a Python interpreter, keeping
+//! the repository Python-free while preserving the asserted behaviours and
+//! messages.
+
+use {
+  super::*,
+  std::{
+    ffi::OsString,
+    io::{
+      Read,
+      Write,
+    },
+  },
+};
+
+struct Fixture {
+  root: PathBuf,
+  paths: BTreeMap<String, String>,
+  config_path: PathBuf,
+}
+
+impl Fixture {
+  fn new(name: &str) -> Self {
+    let root = std::env::temp_dir().join(format!("sot-public-session-helper-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("fixture root");
+    let mut paths = BTreeMap::new();
+    for key in [
+      "mount_executable",
+      "umount_executable",
+      "bubblewrap",
+      "runtime_python",
+      "basic_memory",
+      "model_cache",
+      "public_mirror",
+      "state_root",
+      "repository",
+      "public_source",
+      "closure_manifest",
+    ] {
+      let path = root.join(key);
+      if matches!(
+        key,
+        "model_cache" | "public_mirror" | "state_root" | "repository" | "public_source"
+      ) {
+        std::fs::create_dir(&path).expect("fixture directory");
+      } else {
+        std::fs::write(&path, b"").expect("fixture file");
+        set_mode(&path, 0o700);
+      }
+      paths.insert(key.to_string(), path.to_string_lossy().into_owned());
+    }
+    let config_path = root.join("runtime.json");
+    Self {
+      root,
+      paths,
+      config_path,
+    }
+  }
+
+  fn base_config(&self) -> BTreeMap<String, String> {
+    let mut config = self.paths.clone();
+    let manifest_digest = "a".repeat(64);
+    config.insert(
+      "public_generation".to_string(),
+      generation_from_manifest(&manifest_digest).expect("generation"),
+    );
+    config.insert("closure_manifest_sha256".to_string(), "d".repeat(64));
+    config.insert("public_manifest_sha256".to_string(), manifest_digest);
+    config.insert("public_mirror_sha256".to_string(), "b".repeat(64));
+    config.insert("state_digest".to_string(), "c".repeat(64));
+    config
+  }
+
+  fn write_config(&self, config: &BTreeMap<String, String>) {
+    let body = serde_json::to_string(config).expect("serialize config");
+    std::fs::write(&self.config_path, body).expect("write config");
+    set_mode(&self.config_path, 0o600);
+  }
+
+  fn write_config_raw(&self, body: &str) {
+    std::fs::write(&self.config_path, body).expect("write config");
+    set_mode(&self.config_path, 0o600);
+  }
+}
+
+impl Drop for Fixture {
+  fn drop(&mut self) {
+    let _ = std::fs::remove_dir_all(&self.root);
+  }
+}
+
+fn set_mode(path: &Path, mode: u32) {
+  use std::os::unix::fs::PermissionsExt;
+  std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).expect("chmod");
+}
+
+fn error_text(error: &Error) -> String {
+  error.to_string()
+}
+
+fn source(label: &str, fd: RawFd, mount_id: u64, device: &str, path: &str) -> Source {
+  Source {
+    label: label.to_string(),
+    fd,
+    keepalive: None,
+    identity: (1, 2, 0o040000),
+    mount_id,
+    device: device.to_string(),
+    path: path.split('/').map(str::to_string).collect(),
+    mount: None,
+    kind: "directory".to_string(),
+  }
+}
+
+#[test]
+fn config_requires_exact_fields_and_integer_namespace_fd() {
+  let fixture = Fixture::new("config-exact");
+  let config = fixture.base_config();
+  fixture.write_config(&config);
+  assert_eq!(load_config(&fixture.config_path).expect("load"), Config(config.clone()));
+
+  let mut extra = config;
+  extra.insert("extra".to_string(), "ignored-command".to_string());
+  fixture.write_config(&extra);
+  let error = load_config(&fixture.config_path).expect_err("extra field rejected");
+  assert!(error_text(&error).contains("missing or unexpected"));
+}
+
+#[test]
+fn config_rejects_nonstandard_json_constants() {
+  let fixture = Fixture::new("config-constants");
+  fixture.write_config_raw("{\"invalid\": NaN}");
+  let error = load_config(&fixture.config_path).expect_err("NaN rejected");
+  assert!(error_text(&error).contains("could not read fixed"));
+}
+
+#[test]
+fn config_rejects_duplicate_fields_and_oversize_input() {
+  let fixture = Fixture::new("config-duplicates");
+  fixture.write_config_raw("{\"outer_mount_namespace_fd\":73,\"outer_mount_namespace_fd\":74}");
+  let error = load_config(&fixture.config_path).expect_err("duplicate rejected");
+  assert!(error_text(&error).contains("duplicate JSON field"));
+
+  fixture.write_config_raw(&" ".repeat(CONFIG_LIMIT + 1));
+  let error = load_config(&fixture.config_path).expect_err("oversize rejected");
+  assert!(error_text(&error).contains("exceeds its"));
+}
+
+#[test]
+fn closure_manifest_checks_exact_bytes_before_parsing() {
+  let fixture = Fixture::new("closure-bytes");
+  let store = fixture.root.join("store");
+  std::fs::create_dir(&store).expect("store");
+  let member = store.join("runtime");
+  std::fs::create_dir(&member).expect("member");
+  let manifest = PathBuf::from(fixture.paths["closure_manifest"].clone());
+  let original = format!("{}\n", member.display()).into_bytes();
+  std::fs::write(&manifest, &original).expect("manifest");
+  let expected_digest = {
+    let mut hasher = Sha256::new();
+    hasher.update(&original);
+    hex_digest(&hasher.finalize())
+  };
+  assert_eq!(
+    closure(&manifest, &[member.clone()], &store, None).expect("closure"),
+    (vec![member.clone()], expected_digest.clone())
+  );
+  // A different spelling of the same list must still change the digest.
+  std::fs::write(&manifest, [original.as_slice(), b"\n"].concat()).expect("manifest");
+  let error = closure(&manifest, &[member], &store, Some(&expected_digest)).expect_err("digest change rejected");
+  assert!(error_text(&error).contains("manifest changed after"));
+}
+
+#[test]
+fn closure_manifest_rejects_mutation_during_read() {
+  let fixture = Fixture::new("closure-mutation");
+  let manifest = PathBuf::from(fixture.paths["closure_manifest"].clone());
+  std::fs::write(&manifest, b"original").expect("manifest");
+  let mutation_path = manifest.clone();
+  let first = std::cell::Cell::new(true);
+  hooks::set_read_fd(Box::new(move |file: &File, want: usize| {
+    let mut buffer = vec![0u8; want];
+    let mut offset = 0;
+    while offset < buffer.len() {
+      match (&*file).read(&mut buffer[offset..]) {
+        Ok(0) => break,
+        Ok(count) => offset += count,
+        Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+        Err(error) => return Err(error),
+      }
+    }
+    buffer.truncate(offset);
+    if first.replace(false) && buffer == b"original" {
+      let mut stream = OpenOptions::new().append(true).open(&mutation_path)?;
+      stream.write_all(b"extra")?;
+    }
+    Ok(buffer)
+  }));
+  let error = read_closure_manifest(&manifest).expect_err("mutation rejected");
+  assert!(error_text(&error).contains("changed while being read"));
+}
+
+#[test]
+fn closure_manifest_rejects_oversize_files_and_symlinks() {
+  let fixture = Fixture::new("closure-limits");
+  let manifest = PathBuf::from(fixture.paths["closure_manifest"].clone());
+  std::fs::write(&manifest, b"extra").expect("manifest");
+  let error = read_closure_manifest_limited(&manifest, 4).expect_err("oversize rejected");
+  assert!(error_text(&error).contains("exceeds its 4-byte limit"));
+
+  let link = fixture.root.join("closure-alias");
+  std::os::unix::fs::symlink(&manifest, &link).expect("symlink");
+  let error = read_closure_manifest(&link).expect_err("symlink rejected");
+  assert!(error_text(&error).contains("could not open"));
+}
+
+#[test]
+fn fixed_argv_carries_namespace_fds_and_operator_ids() {
+  let argv: Vec<OsString> = [
+    "--config",
+    "/run/broker/public.json",
+    "--outer-mount-fd",
+    "8",
+    "--outer-user-fd",
+    "9",
+    "--operator-uid",
+    "1000",
+    "--operator-gid",
+    "982",
+  ]
+  .iter()
+  .map(OsString::from)
+  .collect();
+  assert_eq!(
+    parse_invocation(&argv).expect("invocation"),
+    (PathBuf::from("/run/broker/public.json"), 8, 9, 1000, 982)
+  );
+  let mut extended = argv;
+  extended.push(OsString::from("--arbitrary-command"));
+  let error = parse_invocation(&extended).expect_err("extra argument rejected");
+  assert!(error_text(&error).contains("fixed broker"));
+}
+
+#[test]
+fn namespace_guard_rejects_the_current_namespace_pair() {
+  let mount = File::open("/proc/self/ns/mnt").expect("mount namespace");
+  let user = File::open("/proc/self/ns/user").expect("user namespace");
+  let error = assert_namespace(mount.as_raw_fd(), user.as_raw_fd(), 1000, 982).expect_err("current pair rejected");
+  assert!(error_text(&error).contains("distinct mount"));
+  assert_eq!(hooks::owner_calls(), 0, "owner ioctl must not run");
+}
+
+#[test]
+fn current_mount_owner_matches_current_user_namespace() {
+  let mount = File::open("/proc/self/ns/mnt").expect("mount namespace");
+  let user = File::open("/proc/self/ns/user").expect("user namespace");
+  let user_metadata = user.metadata().expect("user metadata");
+  assert_eq!(
+    namespace_owner_identity(mount.as_raw_fd(), "current mount").expect("owner"),
+    (user_metadata.dev(), user_metadata.ino())
+  );
+}
+
+#[test]
+fn namespace_guard_rejects_regular_files_as_namespace_fds() {
+  let null = File::open("/dev/null").expect("/dev/null");
+  let user = File::open("/proc/self/ns/user").expect("user namespace");
+  let error = assert_namespace(null.as_raw_fd(), user.as_raw_fd(), 1000, 982).expect_err("regular file rejected");
+  assert!(error_text(&error).contains("nsfs namespace FD"));
+}
+
+#[test]
+fn bounded_command_captures_success_and_rejects_output_overflow() {
+  let (status, stdout, stderr) =
+    run_bounded(&["/bin/echo".to_string(), "bounded".to_string()], 2.0, &[]).expect("bounded echo");
+  assert_eq!((status, stdout, stderr), (0, b"bounded\n".to_vec(), b"".to_vec()));
+
+  let error = run_bounded(&["/bin/cat".to_string(), "/dev/zero".to_string()], 3.0, &[]).expect_err("overflow rejected");
+  assert!(error_text(&error).contains("output cap"));
+}
+
+#[test]
+fn bounded_command_kills_and_reaps_a_timed_out_group() {
+  let started = Instant::now();
+  let error = run_bounded(&["/bin/sleep".to_string(), "30".to_string()], 0.1, &[]).expect_err("deadline enforced");
+  assert!(matches!(error, Error::Deadline(_)));
+  assert!(error_text(&error).contains("deadline"));
+  assert!(started.elapsed() < Duration::from_secs(3));
+}
+
+#[test]
+fn scratch_cleanup_never_recurses_after_unmount_failure() {
+  let fixture = Fixture::new("scratch-retained");
+  let root = fixture.root.join("scratch-retained");
+  std::fs::create_dir(&root).expect("scratch root");
+  let target = root.join("source");
+  std::fs::create_dir(&target).expect("target");
+  let source_content = target.join("source-data");
+  std::fs::write(&source_content, b"preserve").expect("content");
+  let mut scratch = Scratch {
+    root,
+    targets: vec![ScratchTarget {
+      path: target,
+      kind: "directory".to_string(),
+      mounted: true,
+    }],
+  };
+  hooks::set_run_bounded(Box::new(|_argv, _timeout, _fds| Ok((1, Vec::new(), b"busy".to_vec()))));
+  let error = scratch
+    .cleanup(Path::new("/bin/umount"))
+    .expect_err("busy unmount retained");
+  assert!(error_text(&error).contains("scratch path retained"));
+  assert_eq!(std::fs::read(&source_content).expect("content"), b"preserve");
+  assert!(scratch.root.exists());
+}
+
+#[test]
+fn original_source_topology_rejects_nested_mounts_before_binding() {
+  let fixture = Fixture::new("topology-nested");
+  let mut sources = BTreeMap::new();
+  sources.insert("closure".to_string(), source("closure", 10, 2, "8:1", "nix/store/root"));
+  let ordinary = "1 99 8:1 / / rw - ext4 /dev/root rw\n\
+                    2 1 8:1 /nix/store/root /nix/store/root rw - ext4 /dev/store rw\n";
+  validate_original_sources(&sources, ordinary).expect("ordinary topology accepted");
+  let nested = format!("{ordinary}3 2 8:1 /nested /nix/store/root/nested rw - ext4 /dev/store rw\n");
+  let error = validate_original_sources(&sources, &nested).expect_err("nested rejected");
+  assert!(error_text(&error).contains("nested or shadowing"));
+  drop(fixture);
+}
+
+#[test]
+fn original_ext4_root_mount_is_supported_without_nested_mounts() {
+  let mut sources = BTreeMap::new();
+  let mut entry = source("repository", 10, 1, "8:1", "home/operator/repository");
+  entry.identity = (1, 2, 0o040000);
+  sources.insert("repository".to_string(), entry);
+  let root_mount = "1 99 8:1 / / rw - ext4 /dev/root rw\n";
+  validate_original_sources(&sources, root_mount).expect("root mount accepted");
+}
+
+#[test]
+fn tmpfs_scratch_plan_uses_only_private_namespace_mount() {
+  let fixture = Fixture::new("tmpfs-plan");
+  let before = "1 99 8:1 / / rw - ext4 /dev/root rw\n".to_string();
+  let after = format!("{before}2 1 0:42 / /tmp rw - tmpfs tmpfs rw\n");
+  hooks::push_read_text(before);
+  hooks::push_read_text(after);
+  let recorded: std::rc::Rc<std::cell::RefCell<Vec<Vec<String>>>> =
+    std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+  let capture = std::rc::Rc::clone(&recorded);
+  hooks::set_run_bounded(Box::new(move |argv, _timeout, _fds| {
+    capture.borrow_mut().push(argv.to_vec());
+    Ok((0, Vec::new(), Vec::new()))
+  }));
+  prepare_tmpfs_scratch(Path::new(&fixture.paths["mount_executable"])).expect("tmpfs plan");
+  let calls = recorded.borrow();
+  let argv = &calls[0];
+  assert_eq!(
+    &argv[argv.len() - 6..],
+    ["-t", "tmpfs", "-o", "mode=1777,nosuid,nodev", "tmpfs", "/tmp"]
+  );
+}
