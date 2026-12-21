@@ -1716,7 +1716,13 @@ fn capture_streams<O: Read + AsFd, E: Read + AsFd>(
         pollfds.push(PollFd::new(&stderr_fd, PollFlags::IN));
         origins.push(1);
       }
-      let ready = poll(&mut pollfds, Some(&timespan)).map_err(|error| Error::Io(error.into()))?;
+      // Retry on EINTR like Python's selector loop: child reaping elsewhere
+      // in the process must not surface as a spurious command failure.
+      let ready = match poll(&mut pollfds, Some(&timespan)) {
+        Ok(ready) => ready,
+        Err(rustix::io::Errno::INTR) => continue,
+        Err(error) => return Err(Error::Io(error.into())),
+      };
       if ready == 0 {
         continue;
       }

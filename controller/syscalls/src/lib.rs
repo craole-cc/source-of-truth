@@ -96,6 +96,17 @@ pub fn close(fd: RawFd) -> io::Result<()> {
   Ok(())
 }
 
+/// Sends SIGKILL to a whole process group the caller owns.
+pub fn kill_process_group(pgid: i32) -> io::Result<()> {
+  // SAFETY: killpg only delivers a signal through the kernel; no memory is
+  // shared. Callers pass a group they created (the spawned child's id).
+  let result = unsafe { libc::killpg(pgid, libc::SIGKILL) };
+  if result < 0 {
+    return Err(io::Error::last_os_error());
+  }
+  Ok(())
+}
+
 #[cfg(test)]
 mod tests {
   use {

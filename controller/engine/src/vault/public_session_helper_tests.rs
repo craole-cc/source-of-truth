@@ -663,13 +663,31 @@ fn fixed_plan_has_fixed_mcp_command_and_fd_bindings() {
   assert!(!prepare_argv.iter().any(|item| item == "--bind"));
 }
 
+/// True when `fd` no longer refers to `original`: either it is closed, or the
+/// number was reused by another thread for a different file. The Python suite
+/// asserted `fstat` failure directly, but it runs single-threaded; the Rust
+/// harness is parallel and can reuse a just-closed number.
+fn descriptor_no_longer_holds(fd: RawFd, original: &Path) -> bool {
+  match std::fs::metadata(format!("/proc/self/fd/{fd}")) {
+    Err(_) => true,
+    Ok(current) => {
+      let held = std::fs::metadata(original).expect("original file");
+      (current.dev(), current.ino()) != (held.dev(), held.ino())
+    }
+  }
+}
+
 #[test]
 fn launch_closes_outer_descriptor_when_private_setup_fails() {
   let fixture = Fixture::new("launch-setup-fail");
   let config = fixture.base_config();
   fixture.write_config(&config);
-  let mount_file = std::fs::File::open("/dev/null").expect("mount fd");
-  let user_file = std::fs::File::open("/dev/null").expect("user fd");
+  let mount_marker = fixture.root.join("outer-mount-marker");
+  let user_marker = fixture.root.join("outer-user-marker");
+  std::fs::write(&mount_marker, b"mount").expect("mount marker");
+  std::fs::write(&user_marker, b"user").expect("user marker");
+  let mount_file = std::fs::File::open(&mount_marker).expect("mount fd");
+  let user_file = std::fs::File::open(&user_marker).expect("user fd");
   let mount_fd = mount_file.into_raw_fd();
   let user_fd = user_file.into_raw_fd();
   hooks::set_assert_namespace(Box::new(|_, _, _, _| Ok(())));
@@ -680,9 +698,9 @@ fn launch_closes_outer_descriptor_when_private_setup_fails() {
     "unexpected: {}",
     error_text(&error)
   );
-  for fd in [mount_fd, user_fd] {
+  for (fd, marker) in [(mount_fd, &mount_marker), (user_fd, &user_marker)] {
     assert!(
-      std::fs::metadata(format!("/proc/self/fd/{fd}")).is_err(),
+      descriptor_no_longer_holds(fd, marker),
       "outer descriptor {fd} must be closed"
     );
   }
@@ -694,8 +712,12 @@ fn launch_cleans_validated_sources_if_exec_fails() {
   let config_map = fixture.base_config();
   fixture.write_config(&config_map);
   let config = load_config(&fixture.config_path).expect("config");
-  let mount_file = std::fs::File::open("/dev/null").expect("mount fd");
-  let user_file = std::fs::File::open("/dev/null").expect("user fd");
+  let mount_marker = fixture.root.join("outer-mount-marker");
+  let user_marker = fixture.root.join("outer-user-marker");
+  std::fs::write(&mount_marker, b"mount").expect("mount marker");
+  std::fs::write(&user_marker, b"user").expect("user marker");
+  let mount_file = std::fs::File::open(&mount_marker).expect("mount fd");
+  let user_file = std::fs::File::open(&user_marker).expect("user fd");
   let mount_fd = mount_file.into_raw_fd();
   let user_fd = user_file.into_raw_fd();
   let mountinfo =
@@ -774,10 +796,405 @@ fn launch_cleans_validated_sources_if_exec_fails() {
     error_text(&error)
   );
   assert_eq!(cleanup_calls.get(), 1, "cleanup must run exactly once");
-  for fd in [mount_fd, user_fd, execution_fd_number] {
+  for (fd, original) in [
+    (mount_fd, mount_marker.as_path()),
+    (user_fd, user_marker.as_path()),
+    (execution_fd_number, bubblewrap_path.as_path()),
+  ] {
     assert!(
-      std::fs::metadata(format!("/proc/self/fd/{fd}")).is_err(),
+      descriptor_no_longer_holds(fd, original),
       "descriptor {fd} must be closed"
     );
   }
+}
+
+// ---------------------------------------------------------------------------
+// Probe test-support (ports of `tests/public-session-helper-guarded-probe.py`
+// helpers exercised by contract cases 1-3).
+// ---------------------------------------------------------------------------
+
+const CAPTURE_LIMIT: usize = 1024 * 1024;
+const PUBLIC_NOTE: &str = "synthetic-public-note.md";
+const PRIVATE_NOTE: &str = "skills/private-companion.md";
+
+/// Mirrors `shutil.which`.
+fn which(name: &str) -> Option<PathBuf> {
+  let paths = std::env::var_os("PATH")?;
+  for directory in std::env::split_paths(&paths) {
+    let candidate = directory.join(name);
+    if let Ok(metadata) = std::fs::metadata(&candidate) {
+      if metadata.is_file() && metadata.mode() & 0o111 != 0 {
+        return Some(candidate);
+      }
+    }
+  }
+  None
+}
+
+/// Reads `(pid, pgrp)` from `/proc/self/stat`.
+fn proc_stat_pid_pgrp() -> (i64, i64) {
+  let text = std::fs::read_to_string("/proc/self/stat").expect("read /proc/self/stat");
+  parse_stat_pid_pgrp(&text).expect("parse /proc/self/stat")
+}
+
+/// Parses `pid (comm) state ppid pgrp ...` tolerating spaces in `comm`.
+fn parse_stat_pid_pgrp(text: &str) -> Option<(i64, i64)> {
+  let pid: i64 = text.split('(').next()?.trim().parse().ok()?;
+  let after_comm = text.rsplit_once(") ")?.1;
+  let mut fields = after_comm.split_whitespace();
+  let _state = fields.next()?;
+  let _ppid = fields.next()?;
+  let pgrp: i64 = fields.next()?.parse().ok()?;
+  Some((pid, pgrp))
+}
+
+/// The probe's fixture runner: same capture loop and limits as the Python
+/// probe, with optional process-group ownership (its `own_process_group`).
+/// The probe's default `PATH` pointed at its Python interpreter's parent;
+/// with no interpreter in this repository the program's own parent is used.
+fn run_bounded_probe(
+  argv: &[String],
+  timeout: f64,
+  pass_fds: &[RawFd],
+  input_bytes: Option<&[u8]>,
+  own_process_group: bool,
+) -> Result<(i32, Vec<u8>, Vec<u8>)> {
+  let program = PathBuf::from(&argv[0]);
+  let path_env = program.parent().map(Path::to_path_buf).unwrap_or_default();
+  let mut command = Command::new(&argv[0]);
+  command
+    .args(&argv[1..])
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .env_clear()
+    .env("PATH", path_env.as_os_str())
+    .env("LANG", "C")
+    .env("LC_ALL", "C");
+  if input_bytes.is_some() {
+    command.stdin(Stdio::piped());
+  } else {
+    command.stdin(Stdio::null());
+  }
+  if own_process_group {
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+  }
+  let mut restore: Vec<(RawFd, bool)> = Vec::new();
+  for fd in pass_fds {
+    if let Ok(previous) = syscalls::get_inheritable(*fd) {
+      if !previous {
+        let _ = syscalls::set_inheritable(*fd, true);
+        restore.push((*fd, false));
+      }
+    }
+  }
+  let mut child = match command.spawn() {
+    Ok(child) => child,
+    Err(error) => {
+      for (fd, inheritable) in restore {
+        let _ = syscalls::set_inheritable(fd, inheritable);
+      }
+      return Err(Error::Io(error));
+    }
+  };
+  for (fd, inheritable) in restore {
+    let _ = syscalls::set_inheritable(fd, inheritable);
+  }
+  if let Some(bytes) = input_bytes {
+    let mut stdin = child.stdin.take().expect("piped stdin");
+    use std::io::Write as _;
+    let _ = stdin.write_all(bytes);
+  }
+  let mut out: Vec<u8> = Vec::new();
+  let mut err: Vec<u8> = Vec::new();
+  let outcome = (|| -> Result<()> {
+    let mut stdout = child.stdout.take().expect("piped stdout");
+    let mut stderr = child.stderr.take().expect("piped stderr");
+    let deadline = Instant::now() + Duration::from_secs_f64(timeout.max(0.0));
+    let mut stdout_open = true;
+    let mut stderr_open = true;
+    while stdout_open || stderr_open {
+      let now = Instant::now();
+      if now >= deadline {
+        return Err(Error::deadline(format!("command exceeded {timeout}-second deadline")));
+      }
+      let remaining = deadline - now;
+      let ready = {
+        use rustix::event::{
+          PollFd,
+          PollFlags,
+          Timespec,
+          poll,
+        };
+        let stdout_fd = stdout.as_fd();
+        let stderr_fd = stderr.as_fd();
+        let mut pollfds: Vec<PollFd<'_>> = Vec::new();
+        let mut origins: Vec<usize> = Vec::new();
+        if stdout_open {
+          pollfds.push(PollFd::new(&stdout_fd, PollFlags::IN));
+          origins.push(0);
+        }
+        if stderr_open {
+          pollfds.push(PollFd::new(&stderr_fd, PollFlags::IN));
+          origins.push(1);
+        }
+        let timespan = Timespec {
+          tv_sec: remaining.as_secs() as _,
+          tv_nsec: remaining.subsec_nanos() as _,
+        };
+        let ready = match poll(&mut pollfds, Some(&timespan)) {
+          Ok(ready) => ready,
+          Err(rustix::io::Errno::INTR) => continue,
+          Err(error) => return Err(Error::Io(error.into())),
+        };
+        if ready == 0 {
+          continue;
+        }
+        let mut readable = [false, false];
+        for (index, origin) in origins.iter().copied().enumerate() {
+          if !pollfds[index].revents().is_empty() {
+            readable[origin] = true;
+          }
+        }
+        readable
+      };
+      if ready[0] {
+        let mut buffer = [0u8; 64 * 1024];
+        match stdout.read(&mut buffer) {
+          Ok(0) => stdout_open = false,
+          Ok(count) => {
+            if out.len() + count > CAPTURE_LIMIT {
+              return Err(Error::message("bounded subprocess output exceeded its cap"));
+            }
+            out.extend_from_slice(&buffer[..count]);
+          }
+          Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+          Err(error) => return Err(Error::Io(error)),
+        }
+      }
+      if ready[1] {
+        let mut buffer = [0u8; 64 * 1024];
+        match stderr.read(&mut buffer) {
+          Ok(0) => stderr_open = false,
+          Ok(count) => {
+            if err.len() + count > CAPTURE_LIMIT {
+              return Err(Error::message("bounded subprocess output exceeded its cap"));
+            }
+            err.extend_from_slice(&buffer[..count]);
+          }
+          Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+          Err(error) => return Err(Error::Io(error)),
+        }
+      }
+    }
+    Ok(())
+  })();
+  if let Err(error) = outcome {
+    if own_process_group {
+      let _ = syscalls::kill_process_group(child.id() as i32);
+    } else {
+      let _ = child.kill();
+    }
+    super::reap(&mut child);
+    return Err(error);
+  }
+  let deadline = Instant::now() + Duration::from_secs_f64(3.0);
+  loop {
+    match child.try_wait() {
+      Ok(Some(status)) => return Ok((status.code().unwrap_or(-1), out, err)),
+      Ok(None) if Instant::now() >= deadline => break,
+      Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+      Err(_) => break,
+    }
+  }
+  Ok((-1, out, err))
+}
+
+/// Mirrors the probe's `run_checked`: fail loudly on non-zero status.
+fn run_checked_probe(argv: &[String], timeout: f64) -> Vec<u8> {
+  let (status, stdout, stderr) = run_bounded_probe(argv, timeout, &[], None, true).expect("run checked");
+  if status != 0 {
+    panic!(
+      "command failed ({status}): {} {}",
+      String::from_utf8_lossy(&stdout),
+      String::from_utf8_lossy(&stderr)
+    );
+  }
+  stdout
+}
+
+/// Mirrors the probe's `_is_unshare_capability_rejection`.
+fn is_unshare_capability_rejection(status: i32, stdout: &[u8], stderr: &[u8]) -> bool {
+  let trimmed = stderr.trim_ascii();
+  status != 0
+    && stdout.trim_ascii().is_empty()
+    && (trimmed == b"unshare: unshare failed: Operation not permitted"
+      || trimmed == b"unshare: unshare failed: Permission denied")
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+  std::fs::create_dir_all(to).expect("copy tree directory");
+  for entry in std::fs::read_dir(from).expect("copy tree listing") {
+    let entry = entry.expect("copy tree entry");
+    let target = to.join(entry.file_name());
+    if entry.file_type().expect("copy tree type").is_dir() {
+      copy_tree(&entry.path(), &target);
+    } else {
+      std::fs::copy(entry.path(), &target).expect("copy tree file");
+    }
+  }
+}
+
+/// Mirrors the probe's `create_public_snapshot`.
+fn create_public_snapshot(
+  git: &Path,
+  repository: &Path,
+  source_root: &Path,
+  mirror_root: &Path,
+  public_marker: &str,
+  private_marker: &str,
+  include_skill: bool,
+) -> String {
+  let vault = repository.join("library");
+  let public = vault.join("public");
+  let private = vault.join("private");
+  std::fs::create_dir_all(&public).expect("public vault");
+  std::fs::create_dir_all(private.join("skills")).expect("private skills");
+  std::fs::write(
+    public.join(PUBLIC_NOTE),
+    format!(
+      "---\npermalink: sot-fixtures/synthetic-public-note\nid: synthetic-public-note\ntype: note\nvisibility: public\n---\n\n# Synthetic Public Note\n\nPublic marker: {public_marker}\n"
+    ),
+  )
+  .expect("public note");
+  std::fs::write(
+    private.join(PRIVATE_NOTE),
+    format!(
+      "---\nid: skill-private-companion\ntype: skill\ntitle: Synthetic Private Companion\ncreated: 2026-12-03\nmodified: 2026-12-03\nauthor: manual\nsource_tool: manual\nvisibility: private\nlifecycle: active\nstatus: active\ndescription: Synthetic private companion.\ntools: []\nagents: [pi, claude]\nsecrets: []\nversion: 1\ntags: []\n---\n\n{private_marker}\n"
+    ),
+  )
+  .expect("private companion");
+  if include_skill {
+    let rules = public.join("rules");
+    std::fs::create_dir(&rules).expect("public rules");
+    std::fs::write(
+      rules.join("synthetic.md"),
+      "---\nid: rule-synthetic\ntype: rule\ntitle: Synthetic Rule\ncreated: 2026-12-03\nmodified: 2026-12-03\nauthor: manual\nsource_tool: manual\nvisibility: public\nlifecycle: active\ntags: []\nversion: 1\nscope: {projects: [source-of-truth], languages: [rust]}\nsummary: Synthetic scoped rule.\n---\n\nSynthetic rule body.\n",
+    )
+    .expect("synthetic rule");
+    let skills = public.join("skills");
+    std::fs::create_dir(&skills).expect("public skills");
+    std::fs::write(
+      skills.join("synthetic.md"),
+      "---\nid: skill-synthetic\ntype: skill\ntitle: Synthetic Skill\ncreated: \"2026-12-03\"\nmodified: \"2026-12-03\"\nauthor: manual\nsource_tool: manual\nvisibility: public\nlifecycle: active\nstatus: active\ndescription: Synthetic fixture skill.\ntools: []\nagents: [pi, claude]\nsecrets: []\ncompanion: skill-private-companion\nversion: 1\ntags: []\n---\n\nSynthetic skill body.\n",
+    )
+    .expect("synthetic skill");
+    let bundle = skills.join("synthetic-bundle");
+    std::fs::create_dir_all(bundle.join("references")).expect("bundle references");
+    // Key order matches the Python dict literal, not sorted order.
+    let sot = "{\"id\":\"skill-synthetic-bundle\",\"type\":\"skill\",\"title\":\"Synthetic bundle\",\"created\":\"2026-12-03\",\"modified\":\"2026-12-03\",\"author\":\"manual\",\"source_tool\":\"manual\",\"visibility\":\"public\",\"lifecycle\":\"active\",\"tags\":[],\"version\":1,\"status\":\"active\",\"tools\":[],\"agents\":[\"pi\",\"claude\"],\"secrets\":[]}";
+    std::fs::write(
+      bundle.join("SKILL.md"),
+      format!(
+        "---\nname: synthetic-bundle\nid: skill-synthetic-bundle\ntype: skill\nvisibility: public\ndescription: Use when asked whether synthetic public bundle delivery succeeded.\nmetadata:\n  sot: '{sot}'\n---\n\nFor these checks, read `references/guide.md` relative to the directory containing this SKILL.md. Report the exact synthetic marker from the reference and do not guess.\n"
+      ),
+    )
+    .expect("bundle skill");
+    std::fs::write(
+      bundle.join("references/guide.md"),
+      "---\nid: guide-synthetic-bundle\ntype: note\nvisibility: public\n---\n\nSynthetic sidecar content.\n",
+    )
+    .expect("bundle guide");
+  }
+  let repo_argument = repository.to_string_lossy().into_owned();
+  let git_binary = git.to_string_lossy().into_owned();
+  let git_argv = |args: &[&str]| -> Vec<String> {
+    let mut argv = vec![git_binary.clone(), "-C".to_string(), repo_argument.clone()];
+    argv.extend(args.iter().map(|item| (*item).to_string()));
+    argv
+  };
+  run_checked_probe(&git_argv(&["init", "--quiet"]), 20.0);
+  run_checked_probe(&git_argv(&["add", "library"]), 20.0);
+  run_checked_probe(
+    &git_argv(&[
+      "-c",
+      "user.name=Synthetic Public Probe",
+      "-c",
+      "user.email=public-probe@example.invalid",
+      "commit",
+      "--quiet",
+      "-m",
+      "synthetic public generation",
+    ]),
+    20.0,
+  );
+  let commit = String::from_utf8(run_checked_probe(&git_argv(&["rev-parse", "HEAD"]), 20.0))
+    .expect("commit is ascii")
+    .trim()
+    .to_string();
+  copy_tree(&public, &source_root.join("public"));
+  copy_tree(&public, &mirror_root.join("public"));
+  commit
+}
+
+#[test]
+fn synthetic_companion_matches_declared_skill_and_layout() {
+  let fixture = Fixture::new("probe-snapshot");
+  let git = which("git").expect("git is available");
+  let repository = fixture.root.join("repository");
+  let source = fixture.root.join("source");
+  let mirror = fixture.root.join("mirror");
+  std::fs::create_dir(&source).expect("source root");
+  std::fs::create_dir(&mirror).expect("mirror root");
+  create_public_snapshot(
+    &git,
+    &repository,
+    &source,
+    &mirror,
+    "public-canary",
+    "private-canary",
+    true,
+  );
+  let public = std::fs::read_to_string(repository.join("library/public/skills/synthetic.md")).expect("synthetic skill");
+  assert!(public.contains("companion: skill-private-companion"));
+  assert!(public.contains("agents: [pi, claude]"));
+  let private =
+    std::fs::read_to_string(repository.join("library/private/skills/private-companion.md")).expect("private companion");
+  assert!(private.contains("id: skill-private-companion"));
+  assert!(private.contains("private-canary"));
+  assert!(!source.join("private").exists());
+  assert!(!mirror.join("private").exists());
+}
+
+#[test]
+fn namespace_preflight_skips_only_explicit_unshare_failure() {
+  assert!(is_unshare_capability_rejection(
+    1,
+    b"",
+    b"unshare: unshare failed: Operation not permitted\n",
+  ));
+  assert!(!is_unshare_capability_rejection(
+    1,
+    b"",
+    b"Traceback (most recent call last):\nPermissionError: [Errno 13] Permission denied\n",
+  ));
+  assert!(!is_unshare_capability_rejection(1, b"", b"Permission denied\n"));
+  assert!(!is_unshare_capability_rejection(0, b"NAMESPACE_PREFLIGHT_OK\n", b""));
+}
+
+#[test]
+fn fixture_runner_can_inherit_the_outer_process_group() {
+  // `/bin/cat /proc/self/stat` reports its own pid and process group without
+  // a shell or interpreter; the Python suite used `python -c os.getpid()...`.
+  let command = vec!["/bin/cat".to_string(), "/proc/self/stat".to_string()];
+  let (status, stdout, stderr) = run_bounded_probe(&command, 5.0, &[], None, false).expect("inherit runner");
+  assert_eq!(status, 0, "stderr: {}", String::from_utf8_lossy(&stderr));
+  let (pid, group) = parse_stat_pid_pgrp(&String::from_utf8_lossy(&stdout)).expect("child stat parse");
+  let (_, own_group) = proc_stat_pid_pgrp();
+  assert_eq!(group, own_group);
+  assert_ne!(group, pid);
+
+  let (status, stdout, stderr) = run_bounded_probe(&command, 5.0, &[], None, true).expect("own runner");
+  assert_eq!(status, 0, "stderr: {}", String::from_utf8_lossy(&stderr));
+  let (pid, group) = parse_stat_pid_pgrp(&String::from_utf8_lossy(&stdout)).expect("child stat parse");
+  assert_eq!(group, pid);
 }
