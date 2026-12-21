@@ -365,3 +365,132 @@ fn tmpfs_scratch_plan_uses_only_private_namespace_mount() {
     ["-t", "tmpfs", "-o", "mode=1777,nosuid,nodev", "tmpfs", "/tmp"]
   );
 }
+
+#[test]
+fn generation_bound_tree_digest_changes_with_generation_and_content() {
+  let fixture = Fixture::new("digest-changes");
+  let state = PathBuf::from(fixture.paths["state_root"].clone());
+  let payload = state.join("home").join("project.db");
+  std::fs::create_dir_all(payload.parent().expect("parent")).expect("home");
+  std::fs::write(&payload, b"synthetic public index").expect("payload");
+  let generation_a = "a".repeat(64);
+  let generation_b = "b".repeat(64);
+  let digest_a = bound_tree_digest(Root::Path(&state), &generation_a, "dedicated state").expect("digest a");
+  assert_ne!(
+    digest_a,
+    bound_tree_digest(Root::Path(&state), &generation_b, "dedicated state").expect("digest b")
+  );
+  std::fs::write(&payload, b"tampered index").expect("payload");
+  assert_ne!(
+    digest_a,
+    bound_tree_digest(Root::Path(&state), &generation_a, "dedicated state").expect("digest c")
+  );
+}
+
+#[test]
+fn generation_bound_tree_digest_closes_root_on_mount_id_failure() {
+  let fixture = Fixture::new("digest-mount-id");
+  let state = PathBuf::from(fixture.paths["state_root"].clone());
+  hooks::set_descriptor_mount_id(Box::new(|_fd| Err(Error::message("injected mount ID failure"))));
+  let error = bound_tree_digest(Root::Path(&state), &"a".repeat(64), "dedicated state").expect_err("mount id failure");
+  assert!(error_text(&error).contains("injected mount ID failure"));
+  let opened = hooks::opened_fds();
+  assert_eq!(opened.len(), 1);
+  assert!(
+    std::fs::metadata(format!("/proc/self/fd/{}", opened[0])).is_err(),
+    "root descriptor must be closed"
+  );
+}
+
+#[test]
+fn generation_bound_tree_digest_closes_reopened_fd_on_fstat_failure() {
+  let fixture = Fixture::new("digest-fstat");
+  let state = PathBuf::from(fixture.paths["state_root"].clone());
+  let source = OpenOptions::new()
+    .read(true)
+    .custom_flags(libc_flags_for_test::O_DIRECTORY | libc_flags_for_test::O_CLOEXEC)
+    .open(&state)
+    .expect("source fd");
+  hooks::set_fstat_error(Box::new(|fd| {
+    if hooks::opened_fds().contains(&fd) {
+      Some(std::io::Error::other("injected reopened-root fstat failure"))
+    } else {
+      None
+    }
+  }));
+  let error =
+    bound_tree_digest(Root::Fd(source.as_raw_fd()), &"a".repeat(64), "dedicated state").expect_err("fstat failure");
+  assert!(error_text(&error).contains("injected reopened-root fstat failure"));
+  let opened = hooks::opened_fds();
+  assert_eq!(opened.len(), 1);
+  assert!(
+    std::fs::metadata(format!("/proc/self/fd/{}", opened[0])).is_err(),
+    "reopened descriptor must be closed"
+  );
+  drop(source);
+}
+
+#[test]
+fn generation_bound_tree_digest_rejects_symlinks_and_hardlinks() {
+  let fixture = Fixture::new("digest-links");
+  let state = PathBuf::from(fixture.paths["state_root"].clone());
+  let link = state.join("link");
+  std::os::unix::fs::symlink(fixture.root.join("target"), &link).expect("symlink");
+  let error = bound_tree_digest(Root::Path(&state), &"a".repeat(64), "dedicated state").expect_err("symlink rejected");
+  assert!(error_text(&error).contains("non-regular or linked"));
+  std::fs::remove_file(&link).expect("unlink");
+
+  let original = fixture.root.join("target");
+  std::fs::write(&original, b"linked state").expect("target");
+  std::fs::hard_link(&original, state.join("hardlink")).expect("hardlink");
+  let error = bound_tree_digest(Root::Path(&state), &"a".repeat(64), "dedicated state").expect_err("hardlink rejected");
+  assert!(error_text(&error).contains("non-regular or linked"));
+}
+
+#[test]
+fn generation_bound_tree_digest_detects_deep_directory_mutation() {
+  let fixture = Fixture::new("digest-mutation");
+  let state = PathBuf::from(fixture.paths["state_root"].clone());
+  let deep = state.join("home").join("config");
+  std::fs::create_dir_all(&deep).expect("deep");
+  hooks::set_post_scan(Box::new(move |relative: &str| {
+    if relative == "home/config" {
+      // Cross a clock tick before mutating: this VM's filesystem stamps
+      // only advance at ~1 ms granularity, and the Python fixture relies
+      // on nanosecond clocks to make the mutation observable.
+      std::thread::sleep(std::time::Duration::from_millis(5));
+      std::fs::write(deep.join("added-after-enumeration"), b"mutation").expect("mutation");
+    }
+  }));
+  let error = bound_tree_digest(Root::Path(&state), &"a".repeat(64), "dedicated state").expect_err("mutation rejected");
+  assert!(error_text(&error).contains("directory changed while hashing"));
+}
+
+#[test]
+fn closure_scanner_rejects_unlisted_symlink_hop_that_reenters() {
+  let fixture = Fixture::new("closure-reentry");
+  let store = fixture.root.join("nix").join("store");
+  let listed = store.join("listed-root");
+  std::fs::create_dir_all(&listed).expect("listed");
+  std::fs::write(listed.join("payload"), b"inside").expect("payload");
+  std::os::unix::fs::symlink(&listed, store.join("unlisted-link")).expect("unlisted link");
+  std::os::unix::fs::symlink(store.join("unlisted-link").join("payload"), listed.join("handoff")).expect("handoff");
+  let error = check_closure_links(std::slice::from_ref(&listed), &store).expect_err("re-entry rejected");
+  assert!(error_text(&error).contains("symlink hop is outside"));
+}
+
+#[test]
+fn closure_scanner_allows_symlink_staying_inside_listed_root() {
+  let fixture = Fixture::new("closure-inside");
+  let store = fixture.root.join("nix").join("store");
+  let listed = store.join("listed-root");
+  std::fs::create_dir_all(&listed).expect("listed");
+  std::fs::write(listed.join("payload"), b"inside").expect("payload");
+  std::os::unix::fs::symlink("payload", listed.join("link")).expect("link");
+  check_closure_links(std::slice::from_ref(&listed), &store).expect("in-root link accepted");
+}
+
+mod libc_flags_for_test {
+  pub(super) const O_DIRECTORY: i32 = 0o200_000;
+  pub(super) const O_CLOEXEC: i32 = 0o2_000_000;
+}

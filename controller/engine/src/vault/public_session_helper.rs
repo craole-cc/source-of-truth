@@ -352,9 +352,12 @@ fn current_euid() -> u32 {
 }
 
 mod libc_flags {
+  pub(super) const O_RDONLY: i32 = 0;
   pub(super) const O_NOFOLLOW: i32 = 0o400_000;
   pub(super) const O_NONBLOCK: i32 = 0o4_000;
   pub(super) const O_PATH: i32 = 0o10_000_000;
+  pub(super) const O_DIRECTORY: i32 = 0o200_000;
+  pub(super) const O_CLOEXEC: i32 = 0o2_000_000;
 }
 
 /// Decodes one mountinfo path field, honouring the four supported escapes.
@@ -1095,6 +1098,491 @@ pub(super) fn store_root(path: &Path, store: &Path) -> Result<PathBuf> {
   )))
 }
 
+/// The digest root: a path to open, or an already-open descriptor to rehash
+/// through `/proc/self/fd`.
+pub(super) enum Root<'a> {
+  Path(&'a Path),
+  Fd(RawFd),
+}
+
+/// A pinned stat stamp: identity, type, size and change times.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Stamp {
+  pub dev: u64,
+  pub ino: u64,
+  pub mode: u32,
+  pub nlink: u64,
+  pub size: u64,
+  pub mtime_ns: i128,
+  pub ctime_ns: i128,
+}
+
+impl Stamp {
+  pub(super) fn is_dir(&self) -> bool {
+    self.mode & 0o17_0000 == 0o04_0000
+  }
+
+  pub(super) fn is_file(&self) -> bool {
+    self.mode & 0o17_0000 == 0o10_0000
+  }
+
+  fn of(metadata: &std::fs::Metadata) -> Self {
+    Self {
+      dev: metadata.dev(),
+      ino: metadata.ino(),
+      mode: metadata.mode(),
+      nlink: metadata.nlink(),
+      size: metadata.size(),
+      mtime_ns: i128::from(metadata.mtime()) * 1_000_000_000 + i128::from(metadata.mtime_nsec()),
+      ctime_ns: i128::from(metadata.ctime()) * 1_000_000_000 + i128::from(metadata.ctime_nsec()),
+    }
+  }
+
+  fn from_rustix(stat: &rustix::fs::Stat) -> Self {
+    Self {
+      dev: stat.st_dev as u64,
+      ino: stat.st_ino as u64,
+      mode: stat.st_mode as u32,
+      nlink: stat.st_nlink as u64,
+      size: stat.st_size as u64,
+      mtime_ns: i128::from(stat.st_mtime) * 1_000_000_000 + i128::from(stat.st_mtime_nsec),
+      ctime_ns: i128::from(stat.st_ctime) * 1_000_000_000 + i128::from(stat.st_ctime_nsec),
+    }
+  }
+}
+
+fn hooked_metadata(file: &File) -> Result<std::fs::Metadata> {
+  #[cfg(test)]
+  if let Some(error) = hooks::fstat_error_override(file.as_raw_fd()) {
+    return Err(Error::Io(error));
+  }
+  file.metadata().map_err(Error::Io)
+}
+
+fn record_open(fd: RawFd) {
+  #[cfg(test)]
+  hooks::record_open(fd);
+}
+
+fn add_path(hasher: &mut Sha256, kind: u8, relative: &[u8], stamp: &Stamp) {
+  hasher.update([kind]);
+  hasher.update((relative.len() as u32).to_be_bytes());
+  hasher.update(relative);
+  hasher.update((stamp.mode & 0o7777).to_be_bytes());
+  hasher.update(stamp.size.to_be_bytes());
+}
+
+/// Hashes a bounded, symlink-free tree under one generation domain.
+pub(super) fn bound_tree_digest(root: Root<'_>, public_generation: &str, label: &str) -> Result<String> {
+  if validate_sha256(public_generation).is_err() {
+    return Err(Error::message(
+      "public tree generation is not a lowercase SHA-256 value",
+    ));
+  }
+  let deadline = Instant::now() + Duration::from_secs(STATE_SECONDS);
+  let mut hasher = Sha256::new();
+  hasher.update(format!("sot-{}-v1\0", label.replace(' ', "-")).as_bytes());
+  hasher.update(hex_bytes(public_generation));
+  let mut entries_seen: usize = 0;
+  let mut bytes_seen: usize = 0;
+
+  let root_file = match root {
+    Root::Fd(fd) => {
+      let expected = std::fs::metadata(format!("/proc/self/fd/{fd}")).map_err(Error::Io)?;
+      let proc = PathBuf::from(format!("/proc/self/fd/{fd}"));
+      // No O_NOFOLLOW here: the procfs magiclink is itself a symlink and
+      // must be followed to the pinned inode (Python reopens the same way).
+      let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc_flags::O_DIRECTORY | libc_flags::O_CLOEXEC)
+        .open(&proc)
+        .map_err(Error::Io)?;
+      record_open(file.as_raw_fd());
+      let opened = hooked_metadata(&file)?;
+      if (expected.dev(), expected.ino()) != (opened.dev(), opened.ino()) {
+        return Err(Error::message(format!(
+          "{label} source descriptor changed while opening"
+        )));
+      }
+      file
+    }
+    Root::Path(path) => {
+      let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc_flags::O_DIRECTORY | libc_flags::O_NOFOLLOW | libc_flags::O_CLOEXEC)
+        .open(path)
+        .map_err(Error::Io)?;
+      record_open(file.as_raw_fd());
+      file
+    }
+  };
+  let (root_metadata, root_mount_id) = match (hooked_metadata(&root_file), descriptor_mount_id(root_file.as_raw_fd())) {
+    (Ok(metadata), Ok(mount_id)) => (Stamp::of(&metadata), mount_id),
+    (Err(Error::Io(error)), _) | (_, Err(Error::Io(error))) => {
+      return Err(Error::message(format!("could not open {label} root: {error}")));
+    }
+    (Err(error), _) | (_, Err(error)) => return Err(error),
+  };
+
+  let outcome = visit_tree(
+    &root_file,
+    b"",
+    0,
+    deadline,
+    label,
+    &root_metadata,
+    root_mount_id,
+    &mut hasher,
+    &mut entries_seen,
+    &mut bytes_seen,
+  );
+  outcome?;
+  let root_after = Stamp::of(&hooked_metadata(&root_file)?);
+  if (
+    root_metadata.dev,
+    root_metadata.ino,
+    root_metadata.mtime_ns,
+    root_metadata.ctime_ns,
+  ) != (root_after.dev, root_after.ino, root_after.mtime_ns, root_after.ctime_ns)
+  {
+    return Err(Error::message(format!("{label} root changed while hashing")));
+  }
+  Ok(hex_digest(&hasher.finalize()))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn visit_tree(
+  directory: &File,
+  relative_prefix: &[u8],
+  depth: usize,
+  deadline: Instant,
+  label: &str,
+  root_metadata: &Stamp,
+  root_mount_id: u64,
+  hasher: &mut Sha256,
+  entries_seen: &mut usize,
+  bytes_seen: &mut usize,
+) -> Result<()> {
+  if depth > STATE_DEPTH_LIMIT {
+    return Err(Error::message(format!("{label} exceeds the directory depth limit")));
+  }
+  let mut names: Vec<Vec<u8>> = Vec::new();
+  {
+    let listing = std::fs::read_dir(format!("/proc/self/fd/{}", directory.as_raw_fd()))
+      .map_err(|error| Error::message(format!("could not enumerate {label}: {error}")))?;
+    for entry in listing {
+      let entry = entry.map_err(|error| Error::message(format!("could not enumerate {label}: {error}")))?;
+      *entries_seen += 1;
+      if *entries_seen > STATE_ENTRY_LIMIT {
+        return Err(Error::message(format!("{label} exceeds the entry limit")));
+      }
+      let name = entry.file_name().as_bytes().to_vec();
+      if name.is_empty() || name.contains(&b'/') || name == b"." || name == b".." {
+        return Err(Error::message(format!("{label} contains an invalid filename")));
+      }
+      names.push(name);
+    }
+  }
+  #[cfg(test)]
+  if relative_prefix.is_empty() {
+    hooks::post_scan("");
+  } else {
+    hooks::post_scan(&String::from_utf8_lossy(relative_prefix));
+  }
+  names.sort();
+  for name in names {
+    if Instant::now() >= deadline {
+      return Err(Error::message(format!("{label} digest exceeded its time limit")));
+    }
+    let relative: Vec<u8> = if relative_prefix.is_empty() {
+      name.clone()
+    } else {
+      let mut joined = relative_prefix.to_vec();
+      joined.push(b'/');
+      joined.extend_from_slice(&name);
+      joined
+    };
+    let before = fstatat_entry(directory, &name)
+      .map_err(|error| Error::message(format!("could not stat {label} entry: {error}")))?;
+    if before.is_dir() {
+      let child = openat_entry(
+        directory,
+        &name,
+        rustix::fs::OFlags::DIRECTORY | rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::CLOEXEC,
+      )
+      .map_err(|error| Error::message(format!("could not open {label} directory: {error}")))?;
+      record_open(child.as_raw_fd());
+      let current = Stamp::of(&hooked_metadata(&child)?);
+      if (before.dev, before.ino, before.mode) != (current.dev, current.ino, current.mode)
+        || current.dev != root_metadata.dev
+        || descriptor_mount_id(child.as_raw_fd())? != root_mount_id
+      {
+        return Err(Error::message(format!("{label} topology changed while hashing")));
+      }
+      add_path(hasher, b'D', &relative, &current);
+      visit_tree(
+        &child,
+        &relative,
+        depth + 1,
+        deadline,
+        label,
+        root_metadata,
+        root_mount_id,
+        hasher,
+        entries_seen,
+        bytes_seen,
+      )?;
+      let after = Stamp::of(&hooked_metadata(&child)?);
+      if (
+        current.dev,
+        current.ino,
+        current.mode,
+        current.mtime_ns,
+        current.ctime_ns,
+      ) != (after.dev, after.ino, after.mode, after.mtime_ns, after.ctime_ns)
+      {
+        return Err(Error::message(format!("{label} directory changed while hashing")));
+      }
+      continue;
+    }
+    if !before.is_file() || before.nlink != 1 {
+      return Err(Error::message(format!("{label} contains a non-regular or linked file")));
+    }
+    let file = openat_entry(
+      directory,
+      &name,
+      rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::CLOEXEC | rustix::fs::OFlags::NONBLOCK,
+    )
+    .map_err(|error| Error::message(format!("could not open {label} file: {error}")))?;
+    record_open(file.as_raw_fd());
+    let current = Stamp::of(&hooked_metadata(&file)?);
+    if (before.dev, before.ino, before.mode, before.nlink) != (current.dev, current.ino, current.mode, current.nlink)
+      || current.dev != root_metadata.dev
+      || descriptor_mount_id(file.as_raw_fd())? != root_mount_id
+    {
+      return Err(Error::message(format!("{label} file changed while hashing")));
+    }
+    add_path(hasher, b'F', &relative, &current);
+    let mut read_bytes = 0usize;
+    loop {
+      if Instant::now() >= deadline {
+        return Err(Error::message(format!("{label} digest exceeded its time limit")));
+      }
+      let want = (64 * 1024).min(STATE_BYTE_LIMIT + 1 - *bytes_seen);
+      let chunk = read_chunk(&file, want)?;
+      if chunk.is_empty() {
+        break;
+      }
+      read_bytes += chunk.len();
+      *bytes_seen += chunk.len();
+      if *bytes_seen > STATE_BYTE_LIMIT {
+        return Err(Error::message(format!("{label} exceeds the byte limit")));
+      }
+      hasher.update(&chunk);
+    }
+    let after = Stamp::of(&hooked_metadata(&file)?);
+    if read_bytes as u64 != current.size
+      || (
+        current.dev,
+        current.ino,
+        current.size,
+        current.mtime_ns,
+        current.ctime_ns,
+      ) != (after.dev, after.ino, after.size, after.mtime_ns, after.ctime_ns)
+    {
+      return Err(Error::message(format!("{label} file changed while hashing")));
+    }
+  }
+  Ok(())
+}
+
+fn fstatat_entry(directory: &File, name: &[u8]) -> Result<Stamp> {
+  let owned = std::ffi::OsStr::from_bytes(name);
+  let stat = rustix::fs::statat(directory.as_fd(), owned, rustix::fs::AtFlags::SYMLINK_NOFOLLOW)
+    .map_err(|error| Error::Io(error.into()))?;
+  Ok(Stamp::from_rustix(&stat))
+}
+
+fn openat_entry(directory: &File, name: &[u8], oflags: rustix::fs::OFlags) -> Result<File> {
+  let owned = std::ffi::OsStr::from_bytes(name);
+  rustix::fs::openat(directory.as_fd(), owned, oflags, rustix::fs::Mode::empty())
+    .map(File::from)
+    .map_err(|error| Error::Io(error.into()))
+}
+
+/// Scans every listed closure root so each symlink hop stays inside the set.
+pub(super) fn check_closure_links(closure: &[PathBuf], store: &Path) -> Result<()> {
+  let roots: BTreeSet<&Path> = closure.iter().map(PathBuf::as_path).collect();
+  let deadline = Instant::now() + Duration::from_secs(MAX_CLOSURE_SECONDS);
+  let mut entries_seen: usize = 0;
+
+  let inside_root = |path: &Path| -> bool { roots.iter().any(|root| path.starts_with(root)) };
+  let inside_or_prefix = |path: &Path| -> bool { path == store || store.starts_with(path) || inside_root(path) };
+
+  let mut validate_link = |path: &Path| -> Result<()> {
+    let resolved = std::fs::canonicalize(path)
+      .map_err(|_| Error::message(format!("closure symlink does not resolve: {}", path.display())))?;
+    if !inside_root(&resolved) {
+      return Err(Error::message(format!(
+        "closure symlink resolves outside listed roots: {} -> {}",
+        path.display(),
+        resolved.display()
+      )));
+    }
+    // Check every traversed component so a link cannot escape the set of
+    // listed store roots and later re-enter one before its final target.
+    let mut prefix: PathBuf = PathBuf::from("/");
+    let mut pending: Vec<String> = components(path);
+    let mut symlink_hops = 0usize;
+    while !pending.is_empty() {
+      let part = pending.remove(0);
+      if part == ".." {
+        if !prefix.is_dir() {
+          return Err(Error::message(format!(
+            "closure path traverses through a non-directory: {}",
+            prefix.display()
+          )));
+        }
+        prefix.pop();
+      } else {
+        let candidate = prefix.join(&part);
+        let info = std::fs::symlink_metadata(&candidate)
+          .map_err(|_| Error::message(format!("closure path component is missing: {}", candidate.display())))?;
+        if info.file_type().is_symlink() {
+          if !inside_or_prefix(&candidate) {
+            return Err(Error::message(format!(
+              "closure symlink hop is outside listed roots: {}",
+              candidate.display()
+            )));
+          }
+          symlink_hops += 1;
+          if symlink_hops > 40 {
+            return Err(Error::message(format!(
+              "closure symlink chain is too long: {}",
+              path.display()
+            )));
+          }
+          let target = std::fs::read_link(&candidate).map_err(Error::Io)?;
+          let mut replacement = components(&target);
+          replacement.append(&mut pending);
+          pending = replacement;
+          if target.is_absolute() {
+            prefix = PathBuf::from("/");
+          }
+        } else {
+          prefix = candidate;
+          if !pending.is_empty() && !info.is_dir() {
+            return Err(Error::message(format!(
+              "closure path component is not a directory: {}",
+              prefix.display()
+            )));
+          }
+        }
+      }
+      if !inside_or_prefix(&prefix) {
+        return Err(Error::message(format!(
+          "closure traversal leaves listed roots at {}",
+          prefix.display()
+        )));
+      }
+    }
+    if prefix != resolved {
+      return Err(Error::message(format!(
+        "closure path resolution disagrees: {} != {}",
+        prefix.display(),
+        resolved.display()
+      )));
+    }
+    Ok(())
+  };
+
+  for root in closure {
+    let root_metadata = std::fs::symlink_metadata(root)
+      .map_err(|error| Error::message(format!("could not inspect closure root {}: {error}", root.display())))?;
+    entries_seen += 1;
+    if entries_seen > CLOSURE_ENTRY_LIMIT {
+      return Err(Error::message("enumerated Nix closure exceeds its entry limit"));
+    }
+    if Instant::now() > deadline {
+      return Err(Error::message("enumerated Nix closure traversal exceeded its deadline"));
+    }
+    if root_metadata.file_type().is_symlink() {
+      return Err(Error::message(format!("closure root is a symlink: {}", root.display())));
+    }
+    if !root_metadata.is_dir() {
+      continue;
+    }
+    let mut iterators: Vec<(PathBuf, std::fs::ReadDir)> = Vec::new();
+    match std::fs::read_dir(root) {
+      Ok(entries) => iterators.push((root.clone(), entries)),
+      Err(error) => {
+        return Err(Error::message(format!(
+          "could not traverse closure root {}: {error}",
+          root.display()
+        )));
+      }
+    }
+    while !iterators.is_empty() {
+      let next = {
+        let (_, entries) = iterators.last_mut().expect("iterator");
+        entries.next()
+      };
+      match next {
+        None => {
+          iterators.pop();
+        }
+        Some(Err(error)) => {
+          let (current, _) = iterators.last().expect("iterator");
+          return Err(Error::message(format!(
+            "could not traverse closure directory {}: {error}",
+            current.display()
+          )));
+        }
+        Some(Ok(entry)) => {
+          entries_seen += 1;
+          if entries_seen > CLOSURE_ENTRY_LIMIT {
+            return Err(Error::message("enumerated Nix closure exceeds its entry limit"));
+          }
+          if Instant::now() > deadline {
+            return Err(Error::message("enumerated Nix closure traversal exceeded its deadline"));
+          }
+          let child = entry.path();
+          let metadata = std::fs::symlink_metadata(&child)
+            .map_err(|error| Error::message(format!("could not inspect closure entry {}: {error}", child.display())))?;
+          if metadata.file_type().is_symlink() {
+            validate_link(&child)?;
+          } else if metadata.is_dir() {
+            match std::fs::read_dir(&child) {
+              Ok(nested) => iterators.push((child.clone(), nested)),
+              Err(error) => {
+                return Err(Error::message(format!(
+                  "could not traverse closure directory {}: {error}",
+                  child.display()
+                )));
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  Ok(())
+}
+
+/// Splits a path into its components with the anchor normalized away.
+fn components(path: &Path) -> Vec<String> {
+  path
+    .components()
+    .filter_map(|component| match component {
+      std::path::Component::RootDir => None,
+      std::path::Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
+      std::path::Component::ParentDir => Some("..".to_string()),
+      std::path::Component::CurDir => None,
+      std::path::Component::Prefix(_) => None,
+    })
+    .collect()
+}
+
 /// Runs a bounded command with capped output and a hard deadline.
 pub(super) fn run_bounded(argv: &[String], timeout: f64, pass_fds: &[RawFd]) -> Result<(i32, Vec<u8>, Vec<u8>)> {
   #[cfg(test)]
@@ -1373,14 +1861,18 @@ pub(super) mod hooks {
   };
 
   thread_local! {
-      static RUN_BOUNDED: RefCell<Option<Box<dyn FnMut(&[String], f64, &[RawFd]) -> Result<(i32, Vec<u8>, Vec<u8>)>>>> =
-          const { RefCell::new(None) };
-      static READ_TEXT_QUEUE: RefCell<VecDeque<String>> = const { RefCell::new(VecDeque::new()) };
-      static READ_FD: RefCell<Option<Box<dyn FnMut(&File, usize) -> std::io::Result<Vec<u8>>>>> =
-          const { RefCell::new(None) };
+    static RUN_BOUNDED: RefCell<Option<Box<dyn FnMut(&[String], f64, &[RawFd]) -> Result<(i32, Vec<u8>, Vec<u8>)>>>> =
+        const { RefCell::new(None) };
+    static READ_TEXT_QUEUE: RefCell<VecDeque<String>> = const { RefCell::new(VecDeque::new()) };
+    static READ_FD: RefCell<Option<Box<dyn FnMut(&File, usize) -> std::io::Result<Vec<u8>>>>> =
+        const { RefCell::new(None) };
       static DESCRIPTOR_MOUNT_ID: RefCell<Option<Box<dyn FnMut(RawFd) -> Result<u64>>>> =
           const { RefCell::new(None) };
       static OWNER_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+      static OPENED_FDS: RefCell<Vec<RawFd>> = const { RefCell::new(Vec::new()) };
+      static FSTAT_ERROR: RefCell<Option<Box<dyn FnMut(RawFd) -> Option<std::io::Error>>>> =
+          const { RefCell::new(None) };
+      static POST_SCAN: RefCell<Option<Box<dyn FnMut(&str)>>> = const { RefCell::new(None) };
   }
 
   pub(super) fn set_run_bounded(hook: Box<dyn FnMut(&[String], f64, &[RawFd]) -> Result<(i32, Vec<u8>, Vec<u8>)>>) {
@@ -1434,6 +1926,38 @@ pub(super) mod hooks {
 
   pub(super) fn owner_calls() -> usize {
     OWNER_CALLS.with(std::cell::Cell::get)
+  }
+
+  pub(super) fn record_open(fd: RawFd) {
+    OPENED_FDS.with(|cell| cell.borrow_mut().push(fd));
+  }
+
+  pub(super) fn opened_fds() -> Vec<RawFd> {
+    OPENED_FDS.with(|cell| cell.borrow().clone())
+  }
+
+  pub(super) fn set_fstat_error(hook: Box<dyn FnMut(RawFd) -> Option<std::io::Error>>) {
+    FSTAT_ERROR.with(|cell| *cell.borrow_mut() = Some(hook));
+  }
+
+  pub(super) fn fstat_error_override(fd: RawFd) -> Option<std::io::Error> {
+    FSTAT_ERROR.with(|cell| {
+      let mut borrowed = cell.borrow_mut();
+      borrowed.as_mut().and_then(|hook| hook(fd))
+    })
+  }
+
+  pub(super) fn set_post_scan(hook: Box<dyn FnMut(&str)>) {
+    POST_SCAN.with(|cell| *cell.borrow_mut() = Some(hook));
+  }
+
+  pub(super) fn post_scan(relative: &str) {
+    POST_SCAN.with(|cell| {
+      let mut borrowed = cell.borrow_mut();
+      if let Some(hook) = borrowed.as_mut() {
+        hook(relative);
+      }
+    });
   }
 }
 
