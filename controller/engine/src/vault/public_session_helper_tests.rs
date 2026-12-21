@@ -14,6 +14,7 @@ use {
       Read,
       Write,
     },
+    os::unix::io::IntoRawFd,
   },
 };
 
@@ -493,4 +494,290 @@ fn closure_scanner_allows_symlink_staying_inside_listed_root() {
 mod libc_flags_for_test {
   pub(super) const O_DIRECTORY: i32 = 0o200_000;
   pub(super) const O_CLOEXEC: i32 = 0o2_000_000;
+}
+
+fn write_state_receipt(state_root: &Path, generation: &str, manifest_sha: &str, mirror_sha: &str, closure_sha: &str) {
+  let mut map = serde_json::Map::new();
+  map.insert(
+    "schema".to_string(),
+    Value::String("sot-basic-memory-state-v2".to_string()),
+  );
+  map.insert(
+    "closure_manifest_sha256".to_string(),
+    Value::String(closure_sha.to_string()),
+  );
+  map.insert("public_generation".to_string(), Value::String(generation.to_string()));
+  map.insert(
+    "public_manifest_sha256".to_string(),
+    Value::String(manifest_sha.to_string()),
+  );
+  map.insert(
+    "public_mirror_sha256".to_string(),
+    Value::String(mirror_sha.to_string()),
+  );
+  map.insert("project".to_string(), Value::String("sot-public".to_string()));
+  map.insert("project_root".to_string(), Value::String("/workspace".to_string()));
+  map.insert("config_dir".to_string(), Value::String("/state/config".to_string()));
+  map.insert("home".to_string(), Value::String("/state/home".to_string()));
+  let text = canonical_json(&Value::Object(map));
+  let receipt = state_root.join("sot-public-state.json");
+  std::fs::write(&receipt, text).expect("write receipt");
+  set_mode(&receipt, 0o600);
+}
+
+#[test]
+fn state_receipt_requires_the_prepared_closure_digest() {
+  let fixture = Fixture::new("state-closure");
+  set_mode(Path::new(&fixture.paths["state_root"]), 0o700);
+  let config = fixture.base_config();
+  write_state_receipt(
+    Path::new(&fixture.paths["state_root"]),
+    &config["public_generation"],
+    &config["public_manifest_sha256"],
+    &config["public_mirror_sha256"],
+    &"f".repeat(64),
+  );
+  fixture.write_config(&config);
+  let config = load_config(&fixture.config_path).expect("config");
+  let error = validate(&config).expect_err("closure digest mismatch");
+  assert!(
+    error_text(&error).contains("state receipt does not match"),
+    "unexpected: {}",
+    error_text(&error)
+  );
+}
+
+#[test]
+fn fixed_plan_has_fixed_mcp_command_and_fd_bindings() {
+  let fixture = Fixture::new("fixed-plan");
+  let mut map = fixture.base_config();
+  map.insert("runtime_python".to_string(), "/nix/store/python/bin/python".to_string());
+  map.insert(
+    "basic_memory".to_string(),
+    "/nix/store/app/bin/basic-memory".to_string(),
+  );
+  map.insert("bubblewrap".to_string(), fixture.paths["bubblewrap"].clone());
+  let config = Config(map);
+  let mut sources: BTreeMap<String, Source> = BTreeMap::new();
+  sources.insert(
+    "public mirror".to_string(),
+    Source {
+      label: "public mirror".to_string(),
+      fd: 10,
+      identity: (1, 2, 0o040000),
+      mount_id: 1,
+      device: "8:1".to_string(),
+      path: vec!["tmp".to_string(), "mirror".to_string()],
+      mount: None,
+      kind: "directory".to_string(),
+      keepalive: None,
+    },
+  );
+  sources.insert(
+    "dedicated state".to_string(),
+    Source {
+      label: "dedicated state".to_string(),
+      fd: 11,
+      identity: (1, 3, 0o040000),
+      mount_id: 2,
+      device: "8:1".to_string(),
+      path: vec!["tmp".to_string(), "state".to_string()],
+      mount: None,
+      kind: "directory".to_string(),
+      keepalive: None,
+    },
+  );
+  sources.insert(
+    "closure abc".to_string(),
+    Source {
+      label: "closure abc".to_string(),
+      fd: 12,
+      identity: (1, 4, 0o040000),
+      mount_id: 3,
+      device: "8:1".to_string(),
+      path: vec!["nix".to_string(), "store".to_string(), "abc".to_string()],
+      mount: None,
+      kind: "directory".to_string(),
+      keepalive: None,
+    },
+  );
+  let closure = vec!["/nix/store/abc".to_string()];
+  let argv = fixed_bwrap_argv(&config, &sources, &closure, None).expect("serve argv");
+  assert!(argv.iter().any(|item| item == "--ro-bind-fd"));
+  assert!(argv.iter().any(|item| item == "--bind-fd"));
+  assert!(!argv.iter().any(|item| item == "--ro-bind"));
+  assert!(!argv.iter().any(|item| item == "--bind"));
+  assert_eq!(
+    &argv[argv.len() - 6..],
+    [
+      "/nix/store/app/bin/basic-memory",
+      "mcp",
+      "--transport",
+      "stdio",
+      "--project",
+      "sot-public",
+    ]
+  );
+  sources.insert(
+    "repository".to_string(),
+    Source {
+      label: "repository".to_string(),
+      fd: 13,
+      identity: (1, 5, 0o040000),
+      mount_id: 4,
+      device: "8:1".to_string(),
+      path: vec!["repo".to_string()],
+      mount: None,
+      kind: "directory".to_string(),
+      keepalive: None,
+    },
+  );
+  let command = ["project", "index", "sot-public"];
+  let prepare_argv = fixed_bwrap_argv(&config, &sources, &closure, Some(&command)).expect("prepare argv");
+  assert_eq!(
+    &prepare_argv[prepare_argv.len() - 5..],
+    [
+      "--",
+      "/nix/store/app/bin/basic-memory",
+      "project",
+      "index",
+      "sot-public"
+    ]
+  );
+  assert_eq!(
+    &prepare_argv[9..18],
+    [
+      "--bind-fd",
+      "10",
+      "/workspace",
+      "--bind-fd",
+      "11",
+      "/state",
+      "--ro-bind-fd",
+      "12",
+      "/nix/store/abc",
+    ]
+  );
+  assert!(!prepare_argv.iter().any(|item| item == "13"));
+  assert!(!prepare_argv.iter().any(|item| item == "--ro-bind"));
+  assert!(!prepare_argv.iter().any(|item| item == "--bind"));
+}
+
+#[test]
+fn launch_closes_outer_descriptor_when_private_setup_fails() {
+  let fixture = Fixture::new("launch-setup-fail");
+  let config = fixture.base_config();
+  fixture.write_config(&config);
+  let mount_file = std::fs::File::open("/dev/null").expect("mount fd");
+  let user_file = std::fs::File::open("/dev/null").expect("user fd");
+  let mount_fd = mount_file.into_raw_fd();
+  let user_fd = user_file.into_raw_fd();
+  hooks::set_assert_namespace(Box::new(|_, _, _, _| Ok(())));
+  hooks::set_run_bounded(Box::new(|_, _, _| Ok((1, Vec::new(), b"denied".to_vec()))));
+  let error = launch(&fixture.config_path, mount_fd, user_fd, 1000, 982).expect_err("propagation failure");
+  assert!(
+    error_text(&error).contains("propagation setup failed"),
+    "unexpected: {}",
+    error_text(&error)
+  );
+  for fd in [mount_fd, user_fd] {
+    assert!(
+      std::fs::metadata(format!("/proc/self/fd/{fd}")).is_err(),
+      "outer descriptor {fd} must be closed"
+    );
+  }
+}
+
+#[test]
+fn launch_cleans_validated_sources_if_exec_fails() {
+  let fixture = Fixture::new("launch-exec-fail");
+  let config_map = fixture.base_config();
+  fixture.write_config(&config_map);
+  let config = load_config(&fixture.config_path).expect("config");
+  let mount_file = std::fs::File::open("/dev/null").expect("mount fd");
+  let user_file = std::fs::File::open("/dev/null").expect("user fd");
+  let mount_fd = mount_file.into_raw_fd();
+  let user_fd = user_file.into_raw_fd();
+  let mountinfo =
+    read_text_limited(Path::new("/proc/self/mountinfo"), MOUNTINFO_LIMIT, "mountinfo").expect("mountinfo");
+  let scratch_root = fixture.root.join("scratch");
+  std::fs::create_dir(&scratch_root).expect("scratch root");
+  let scratch = Scratch {
+    root: scratch_root,
+    targets: Vec::new(),
+  };
+  let bubblewrap_path = PathBuf::from(&fixture.paths["bubblewrap"]);
+  let bubblewrap_info = std::fs::metadata(&bubblewrap_path).expect("bubblewrap stat");
+  let bubblewrap_identity = (
+    bubblewrap_info.dev(),
+    bubblewrap_info.ino(),
+    bubblewrap_info.mode() & 0o17_0000,
+  );
+  let execution = std::fs::File::open(&bubblewrap_path).expect("execution fd");
+  let execution_owned: OwnedFd = execution.into();
+  let execution_fd_number = execution_owned.as_raw_fd();
+  let mirror_source =
+    open_source("public mirror", Path::new(&fixture.paths["public_mirror"]), "directory").expect("mirror source");
+  let state_source =
+    open_source("dedicated state", Path::new(&fixture.paths["state_root"]), "directory").expect("state source");
+  let mut sources: BTreeMap<String, Source> = BTreeMap::new();
+  sources.insert("public mirror".to_string(), mirror_source);
+  sources.insert("dedicated state".to_string(), state_source);
+  let mut handed_execution = Some(execution_owned);
+  let cleanup_calls = std::rc::Rc::new(std::cell::Cell::new(0usize));
+  let cleanup_calls_recorded = cleanup_calls.clone();
+  let expected_scratch_root = scratch.root.clone();
+  let expected_umount = fixture.paths["umount_executable"].clone();
+  hooks::set_assert_namespace(Box::new(|_, _, _, _| Ok(())));
+  hooks::set_assert_private_propagation(Box::new(|_| Ok(())));
+  hooks::set_prepare_tmpfs_scratch(Box::new(|_| Ok(())));
+  // The Python suite runs single-threaded, so its helper's single-thread
+  // handoff check passes without a mock; the Rust test harness is threaded.
+  hooks::set_single_thread_check(Box::new(|| Ok(())));
+  hooks::set_run_bounded(Box::new(|_, _, _| Ok((0, Vec::new(), Vec::new()))));
+  let mut validation_sources = Some(sources);
+  let mut validation_scratch = Some(scratch);
+  hooks::set_validate(Box::new(move |config: &Config| {
+    Ok(Validation {
+      sources: validation_sources.take().expect("validation sources"),
+      closure: Vec::new(),
+      mountinfo: mountinfo.clone(),
+      executable_identities: BTreeMap::from([("bubblewrap".to_string(), bubblewrap_identity)]),
+      scratch: validation_scratch.take().expect("validation scratch"),
+    })
+  }));
+  hooks::set_fixed_bwrap_argv(Box::new(|_, _, _, _| Ok(vec!["/fixed/bwrap".to_string()])));
+  hooks::set_open_checked_executable(Box::new(move |_, key, _, _| {
+    assert_eq!(key, "bubblewrap");
+    Ok(handed_execution.take().expect("handed execution fd"))
+  }));
+  hooks::set_exec(Box::new(|_, _| {
+    Err(Error::Io(std::io::Error::other("simulated exec failure")))
+  }));
+  let mirror_digest = config["public_mirror_sha256"].clone();
+  let state_digest = config["state_digest"].clone();
+  hooks::set_bound_tree_digest(Box::new(move |label| match label {
+    "public mirror" => Ok(mirror_digest.clone()),
+    "dedicated state" => Ok(state_digest.clone()),
+    other => panic!("unexpected digest label {other}"),
+  }));
+  hooks::set_cleanup_sources(Box::new(move |_, scratch, umount| {
+    cleanup_calls_recorded.set(cleanup_calls_recorded.get() + 1);
+    assert_eq!(scratch.root, expected_scratch_root);
+    assert_eq!(umount, Path::new(&expected_umount));
+    Ok(())
+  }));
+  let error = launch(&fixture.config_path, mount_fd, user_fd, 1000, 982).expect_err("exec failure");
+  assert!(
+    error_text(&error).contains("simulated exec failure"),
+    "unexpected: {}",
+    error_text(&error)
+  );
+  assert_eq!(cleanup_calls.get(), 1, "cleanup must run exactly once");
+  for fd in [mount_fd, user_fd, execution_fd_number] {
+    assert!(
+      std::fs::metadata(format!("/proc/self/fd/{fd}")).is_err(),
+      "descriptor {fd} must be closed"
+    );
+  }
 }

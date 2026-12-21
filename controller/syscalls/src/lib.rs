@@ -85,6 +85,17 @@ pub fn set_inheritable(fd: RawFd, inheritable: bool) -> io::Result<()> {
   Ok(())
 }
 
+/// Closes a raw descriptor the caller has transferred ownership of.
+pub fn close(fd: RawFd) -> io::Result<()> {
+  // SAFETY: the caller transferred ownership of this descriptor (for example
+  // via `File::into_raw_fd`); closing it exactly once here is the contract.
+  let result = unsafe { libc::close(fd) };
+  if result < 0 {
+    return Err(io::Error::last_os_error());
+  }
+  Ok(())
+}
+
 #[cfg(test)]
 mod tests {
   use {

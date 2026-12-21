@@ -42,6 +42,7 @@ use {
       fd::{
         AsFd,
         AsRawFd,
+        OwnedFd,
         RawFd,
       },
       unix::{
@@ -529,6 +530,10 @@ pub(super) fn parse_mountinfo(contents: &str) -> Result<BTreeMap<u64, Mount>> {
 
 /// Fails closed while any mount still carries shared propagation.
 pub(super) fn assert_private_propagation(contents: &str) -> Result<()> {
+  #[cfg(test)]
+  if let Some(result) = hooks::assert_private_propagation_override(contents) {
+    return result;
+  }
   let mounts = parse_mountinfo(contents)?;
   let shared: Vec<u64> = mounts
     .values()
@@ -738,6 +743,10 @@ pub(super) fn assert_namespace(
   operator_uid: u32,
   operator_gid: u32,
 ) -> Result<()> {
+  #[cfg(test)]
+  if let Some(result) = hooks::assert_namespace_override(outer_mount_fd, outer_user_fd, operator_uid, operator_gid) {
+    return result;
+  }
   let outer_mount = namespace_identity(outer_mount_fd, CLONE_NEWNS, "outer mount")?;
   let outer_user = namespace_identity(outer_user_fd, CLONE_NEWUSER, "outer user")?;
 
@@ -1174,6 +1183,10 @@ fn add_path(hasher: &mut Sha256, kind: u8, relative: &[u8], stamp: &Stamp) {
 
 /// Hashes a bounded, symlink-free tree under one generation domain.
 pub(super) fn bound_tree_digest(root: Root<'_>, public_generation: &str, label: &str) -> Result<String> {
+  #[cfg(test)]
+  if let Some(result) = hooks::bound_tree_digest_override(label) {
+    return result;
+  }
   if validate_sha256(public_generation).is_err() {
     return Err(Error::message(
       "public tree generation is not a lowercase SHA-256 value",
@@ -1744,6 +1757,10 @@ fn drain_stream(stream: &mut impl Read, sink: &mut Vec<u8>) -> Result<bool> {
 
 /// Overlays a private tmpfs scratch on the unmounted `/tmp` mountpoint.
 pub(super) fn prepare_tmpfs_scratch(mount_executable: &Path) -> Result<()> {
+  #[cfg(test)]
+  if let Some(result) = hooks::prepare_tmpfs_scratch_override(mount_executable) {
+    return result;
+  }
   let scratch_mountpoint = Path::new("/tmp");
   let metadata = std::fs::symlink_metadata(scratch_mountpoint)
     .map_err(|error| Error::message(format!("private scratch mountpoint is unavailable: {error}")))?;
@@ -1849,6 +1866,865 @@ pub(super) fn parse_invocation(argv: &[OsString]) -> Result<(PathBuf, RawFd, Raw
   Ok((config, mount_fd, user_fd, uid, gid))
 }
 
+/// The outcome of full configuration validation.
+/// The outcome of full configuration validation.
+#[derive(Debug)]
+pub(super) struct Validation {
+  pub sources: BTreeMap<String, Source>,
+  pub closure: Vec<String>,
+  pub mountinfo: String,
+  pub executable_identities: BTreeMap<String, (u64, u64, u32)>,
+  pub scratch: Scratch,
+}
+
+impl Source {
+  /// Closes the descriptor exactly once: the held file drops when present.
+  pub(super) fn close(&mut self) {
+    if let Some(file) = self.keepalive.take() {
+      drop(file);
+    } else {
+      let _ = syscalls::close(self.fd);
+    }
+  }
+}
+
+fn close_all(map: &mut BTreeMap<String, Source>) {
+  for (_, mut source) in std::mem::take(map) {
+    source.close();
+  }
+}
+
+fn joined_rooted(path: &[String]) -> PathBuf {
+  let mut joined = PathBuf::from("/");
+  for component in path {
+    joined.push(component);
+  }
+  joined
+}
+
+/// Captures pinned source descriptors over scratch bind mounts.
+pub(super) fn capture_topology(
+  paths: &BTreeMap<String, (PathBuf, String)>,
+  mount_executable: &Path,
+  umount_executable: &Path,
+) -> Result<(BTreeMap<String, Source>, String, Scratch)> {
+  let mut original: BTreeMap<String, Source> = BTreeMap::new();
+  let mut bound: BTreeMap<String, Source> = BTreeMap::new();
+  let scratch_root = Path::new("/tmp").join(format!(
+    "sot-public-source-fds-{}-{}",
+    std::process::id(),
+    Instant::now().elapsed().as_nanos()
+  ));
+  std::fs::create_dir(&scratch_root).map_err(Error::Io)?;
+  let mut scratch = Scratch {
+    root: scratch_root.clone(),
+    targets: Vec::new(),
+  };
+  let deadline = Instant::now() + Duration::from_secs_f64(COMMAND_TIMEOUT);
+  let outcome: Result<(BTreeMap<String, Source>, String)> = (|| {
+    for (label, (path, kind)) in paths {
+      original.insert(label.clone(), open_source(label, path, kind)?);
+    }
+    let original_mountinfo =
+      read_text_limited(Path::new("/proc/self/mountinfo"), MOUNTINFO_LIMIT, "original mountinfo")?;
+    validate_original_sources(&original, &original_mountinfo)?;
+    let labels: Vec<String> = original.keys().cloned().collect();
+    for (index, label) in labels.iter().enumerate() {
+      let source = original.get(label).expect("source");
+      validate_original_sources(
+        &original,
+        &read_text_limited(Path::new("/proc/self/mountinfo"), MOUNTINFO_LIMIT, "mountinfo")?,
+      )?;
+      let target = scratch_root.join(format!("source-{index:04}"));
+      if source.kind == "directory" {
+        std::fs::create_dir(&target).map_err(Error::Io)?;
+      } else {
+        std::fs::write(&target, b"").map_err(Error::Io)?;
+      }
+      scratch.targets.push(ScratchTarget {
+        path: target.clone(),
+        kind: source.kind.clone(),
+        mounted: false,
+      });
+      let remaining = deadline
+        .checked_duration_since(Instant::now())
+        .ok_or_else(|| Error::deadline("source bind sequence exceeded its deadline"))?;
+      let (status, _, stderr) = run_bounded(
+        &[
+          mount_executable.to_string_lossy().into_owned(),
+          "--bind".to_string(),
+          format!("/proc/self/fd/{}", source.fd),
+          target.to_string_lossy().into_owned(),
+        ],
+        remaining.as_secs_f64(),
+        &[source.fd],
+      )?;
+      if status != 0 {
+        return Err(Error::message(format!(
+          "could not bind {label} FD into validation namespace: {}",
+          String::from_utf8_lossy(&stderr)
+        )));
+      }
+      scratch.targets.last_mut().expect("target").mounted = true;
+      let bound_source = open_source(label, &target, &source.kind)?;
+      if bound_source.identity != source.identity {
+        return Err(Error::message(format!(
+          "bound {label} FD does not preserve source identity"
+        )));
+      }
+      bound.insert(label.clone(), bound_source);
+    }
+    validate_original_sources(
+      &original,
+      &read_text_limited(Path::new("/proc/self/mountinfo"), MOUNTINFO_LIMIT, "mountinfo")?,
+    )?;
+    let mut mount_ids: BTreeSet<u64> = BTreeSet::new();
+    for source in bound.values() {
+      if !mount_ids.insert(source.mount_id) {
+        return Err(Error::message("source binds did not produce unique mount IDs"));
+      }
+    }
+    let mountinfo = read_text_limited(Path::new("/proc/self/mountinfo"), MOUNTINFO_LIMIT, "mountinfo")?;
+    let mounts = parse_mountinfo(&mountinfo)?;
+    let namespace_root = mounts
+      .values()
+      .find(|mount| mount.point.is_empty())
+      .expect("one namespace root")
+      .clone();
+    let mut updated: BTreeMap<String, Source> = BTreeMap::new();
+    let mut identities: BTreeMap<(u64, u64, u32), String> = BTreeMap::new();
+    let mut source_rows: Vec<(String, Option<Vec<String>>)> = Vec::new();
+    for (label, mut source) in std::mem::take(&mut bound) {
+      let mount = mounts
+        .get(&source.mount_id)
+        .filter(|mount| mount.device == source.device)
+        .cloned();
+      let mount = match mount {
+        Some(mount) => mount,
+        None => {
+          return Err(Error::message(format!(
+            "{label} mount record disagrees with its descriptor"
+          )));
+        }
+      };
+      if mount.filesystem != "ext4" && mount.filesystem != "xfs" {
+        return Err(Error::message(format!(
+          "{label} uses unsupported filesystem {:?}",
+          mount.filesystem
+        )));
+      }
+      if mount.mount_id == namespace_root.mount_id {
+        return Err(Error::message(format!("{label} is on the namespace root mount")));
+      }
+      if mount.root.is_none() {
+        return Err(Error::message(format!(
+          "{label} has an opaque filesystem-relative root"
+        )));
+      }
+      if !is_at_or_below(&source.path, &mount.point) {
+        return Err(Error::message(format!(
+          "{label} descriptor path escapes its mountpoint"
+        )));
+      }
+      if let Some(previous) = identities.get(&source.identity) {
+        return Err(Error::message(format!("{label} aliases the opened object {previous}")));
+      }
+      identities.insert(source.identity, label.clone());
+      for (previous_device, previous_root) in &source_rows {
+        if source.device == *previous_device
+          && (mount.root.is_none()
+            || previous_root.is_none()
+            || is_at_or_below(
+              mount.root.as_ref().expect("root"),
+              previous_root.as_ref().expect("root"),
+            )
+            || is_at_or_below(
+              previous_root.as_ref().expect("root"),
+              mount.root.as_ref().expect("root"),
+            ))
+        {
+          return Err(Error::message(format!(
+            "filesystem-relative roots overlap on device {}: {:?} and {:?}",
+            source.device, mount.root, previous_root
+          )));
+        }
+      }
+      source_rows.push((source.device.clone(), mount.root.clone()));
+      source.mount = Some(mount);
+      updated.insert(label, source);
+    }
+    for source in updated.values() {
+      let mount = source.mount.as_ref().expect("attached mount");
+      let mut ancestors: BTreeSet<u64> = BTreeSet::new();
+      let mut current = mounts
+        .get(&mount.parent_id)
+        .ok_or_else(|| Error::message("mount parent graph does not reach namespace root"))?
+        .clone();
+      while current.mount_id != namespace_root.mount_id {
+        ancestors.insert(current.mount_id);
+        current = mounts
+          .get(&current.parent_id)
+          .ok_or_else(|| Error::message("mount parent graph does not reach namespace root"))?
+          .clone();
+      }
+      ancestors.insert(namespace_root.mount_id);
+      for candidate in mounts.values() {
+        if candidate.mount_id == source.mount_id {
+          continue;
+        }
+        if candidate.point == mount.point {
+          return Err(Error::message("stacked mountpoints are unsupported"));
+        }
+        if is_at_or_below(&candidate.point, &mount.point) {
+          return Err(Error::message(format!(
+            "{} contains nested or shadowing mount {}",
+            source.label, candidate.mount_id
+          )));
+        }
+        if is_at_or_below(&mount.point, &candidate.point) && !ancestors.contains(&candidate.mount_id) {
+          return Err(Error::message("selected mountpoint has an unrecognized mount ancestor"));
+        }
+      }
+    }
+    if read_text_limited(Path::new("/proc/self/mountinfo"), MOUNTINFO_LIMIT, "mountinfo")? != mountinfo {
+      return Err(Error::message("mount topology changed during validation"));
+    }
+    for source in updated.values() {
+      let file = source.keepalive.as_ref().expect("held source");
+      let current = hooked_metadata(file)?;
+      let current_path = std::fs::read_link(format!("/proc/self/fd/{}", source.fd)).map_err(Error::Io)?;
+      if (current.dev(), current.ino(), current.mode() & 0o17_0000) != source.identity
+        || descriptor_mount_id(source.fd)? != source.mount_id
+        || current_path != joined_rooted(&source.path)
+      {
+        return Err(Error::message(format!(
+          "{} descriptor changed during validation",
+          source.label
+        )));
+      }
+    }
+    Ok((updated, mountinfo))
+  })();
+  match outcome {
+    Ok((updated, mountinfo)) => {
+      close_all(&mut original);
+      Ok((updated, mountinfo, scratch))
+    }
+    Err(error) => {
+      close_all(&mut original);
+      close_all(&mut bound);
+      if let Err(cleanup_error) = scratch.cleanup(umount_executable) {
+        eprintln!("scratch cleanup also failed: {cleanup_error}");
+      }
+      Err(error)
+    }
+  }
+}
+
+/// Closes captured sources and tears down the scratch tree.
+pub(super) fn cleanup_sources(
+  sources: &mut BTreeMap<String, Source>,
+  scratch: &mut Scratch,
+  umount_executable: &Path,
+) -> Result<()> {
+  #[cfg(test)]
+  if let Some(result) = hooks::cleanup_sources_override(sources, scratch, umount_executable) {
+    return result;
+  }
+  close_all(sources);
+  scratch.cleanup(umount_executable)
+}
+
+/// Rechecks the captured topology immediately before exec.
+pub(super) fn assert_captured_topology(sources: &BTreeMap<String, Source>, mountinfo: &str) -> Result<()> {
+  if read_text_limited(Path::new("/proc/self/mountinfo"), MOUNTINFO_LIMIT, "mountinfo")? != mountinfo {
+    return Err(Error::message("mount topology changed after validation"));
+  }
+  for source in sources.values() {
+    let file = source.keepalive.as_ref().expect("held source");
+    let current = hooked_metadata(file)?;
+    if (current.dev(), current.ino(), current.mode() & 0o17_0000) != source.identity
+      || descriptor_mount_id(source.fd)? != source.mount_id
+      || std::fs::read_link(format!("/proc/self/fd/{}", source.fd)).map_err(Error::Io)? != joined_rooted(&source.path)
+    {
+      return Err(Error::message(format!(
+        "{} source descriptor changed before exec",
+        source.label
+      )));
+    }
+  }
+  Ok(())
+}
+
+/// Opens one validated executable through its captured closure root.
+pub(super) fn open_checked_executable(
+  config: &Config,
+  key: &str,
+  sources: &BTreeMap<String, Source>,
+  expected_identity: Option<(u64, u64, u32)>,
+) -> Result<OwnedFd> {
+  #[cfg(test)]
+  if let Some(result) = hooks::open_checked_executable_override(config, key, sources, expected_identity) {
+    return result;
+  }
+  let executable = path_field(config, key)?;
+  let root = store_root(&executable, &store())?;
+  let root_label = format!("closure {}", root.file_name().unwrap_or_default().to_string_lossy());
+  let root_source = sources.get(&root_label);
+  let relative = executable
+    .strip_prefix(&root)
+    .map_err(|_| Error::message(format!("configured {key} is outside its validated closure root")))?;
+  let root_source = match root_source {
+    Some(source) => source,
+    None => {
+      return Err(Error::message(format!(
+        "configured {key} is outside its validated closure root"
+      )));
+    }
+  };
+  let proc = format!("/proc/self/fd/{}/{}", root_source.fd, relative.to_string_lossy());
+  let file = OpenOptions::new()
+    .read(true)
+    .custom_flags(libc_flags::O_NOFOLLOW | libc_flags::O_CLOEXEC)
+    .open(&proc)
+    .map_err(Error::Io)?;
+  let metadata = hooked_metadata(&file)?;
+  let identity = (metadata.dev(), metadata.ino(), metadata.mode() & 0o17_0000);
+  if !metadata.is_file()
+    || metadata.mode() & 0o111 == 0
+    || expected_identity.is_some_and(|expected| identity != expected)
+    || descriptor_mount_id(file.as_raw_fd())? != root_source.mount_id
+  {
+    return Err(Error::message(format!(
+      "configured {key} executable changed before exec"
+    )));
+  }
+  Ok(file.into())
+}
+
+/// Builds the fixed Bubblewrap plan: fd-based binds only.
+pub(super) fn fixed_bwrap_argv(
+  config: &Config,
+  sources: &BTreeMap<String, Source>,
+  closure: &[String],
+  preparation_command: Option<&[&str]>,
+) -> Result<Vec<String>> {
+  #[cfg(test)]
+  if let Some(result) = hooks::fixed_bwrap_argv_override(config, sources, closure, preparation_command) {
+    return result;
+  }
+  let bubblewrap = path_field(config, "bubblewrap")?;
+  let mut args: Vec<String> = vec![
+    bubblewrap.to_string_lossy().into_owned(),
+    "--die-with-parent".to_string(),
+    "--unshare-net".to_string(),
+    "--unshare-pid".to_string(),
+    "--new-session".to_string(),
+    "--dir".to_string(),
+    "/nix".to_string(),
+    "--dir".to_string(),
+    "/nix/store".to_string(),
+  ];
+  let mirror_option = if preparation_command.is_none() {
+    "--ro-bind-fd"
+  } else {
+    "--bind-fd"
+  };
+  for (label, destination, option) in [
+    ("public mirror", "/workspace", mirror_option),
+    ("dedicated state", "/state", "--bind-fd"),
+  ] {
+    let source = sources
+      .get(label)
+      .ok_or_else(|| Error::message(format!("validated source {label} is absent from the launch plan")))?;
+    args.extend([option.to_string(), source.fd.to_string(), destination.to_string()]);
+  }
+  for path in closure {
+    let name = Path::new(path)
+      .file_name()
+      .unwrap_or_default()
+      .to_string_lossy()
+      .into_owned();
+    let source = sources
+      .get(&format!("closure {name}"))
+      .ok_or_else(|| Error::message(format!("validated closure root {path} is absent from the launch plan")))?;
+    args.extend(["--ro-bind-fd".to_string(), source.fd.to_string(), path.clone()]);
+  }
+  for item in [
+    "--tmpfs",
+    "/tmp",
+    "--proc",
+    "/proc",
+    "--dev",
+    "/dev",
+    "--chdir",
+    "/",
+    "--clearenv",
+    "--setenv",
+    "PATH",
+  ] {
+    args.push(item.to_string());
+  }
+  args.push(
+    Path::new(&config["runtime_python"])
+      .parent()
+      .unwrap_or(Path::new(""))
+      .to_string_lossy()
+      .into_owned(),
+  );
+  for (key, value) in [
+    ("HOME", "/state/home"),
+    ("BASIC_MEMORY_CONFIG_DIR", "/state/config"),
+    ("BASIC_MEMORY_FORCE_LOCAL", "true"),
+    ("BASIC_MEMORY_CLOUD_MODE", "0"),
+    ("BASIC_MEMORY_AUTO_UPDATE", "false"),
+    ("XDG_CACHE_HOME", "/state/cache"),
+  ] {
+    args.extend([item_string("--setenv"), item_string(key), item_string(value)]);
+  }
+  args.extend([
+    item_string("--setenv"),
+    item_string("FASTEMBED_CACHE_PATH"),
+    config["model_cache"].clone(),
+  ]);
+  for (key, value) in [
+    ("HF_HUB_OFFLINE", "1"),
+    ("TRANSFORMERS_OFFLINE", "1"),
+    ("TOKENIZERS_PARALLELISM", "false"),
+    ("PYTHONDONTWRITEBYTECODE", "1"),
+  ] {
+    args.extend([item_string("--setenv"), item_string(key), item_string(value)]);
+  }
+  let command: Vec<String> = if preparation_command.is_none() {
+    args.extend([
+      item_string("--setenv"),
+      item_string("PYTHONWARNINGS"),
+      item_string("error"),
+    ]);
+    ["mcp", "--transport", "stdio", "--project", PROJECT]
+      .iter()
+      .map(|item| item_string(item))
+      .collect()
+  } else {
+    preparation_command
+      .unwrap_or_default()
+      .iter()
+      .map(|item| item_string(item))
+      .collect()
+  };
+  args.push("--".to_string());
+  args.push(config["basic_memory"].clone());
+  args.extend(command);
+  if args.iter().any(|item| item == "--ro-bind" || item == "--bind") {
+    return Err(Error::message("fixed public launch unexpectedly uses path-based binds"));
+  }
+  Ok(args)
+}
+
+fn item_string(value: &str) -> String {
+  value.to_string()
+}
+
+/// Validates the full fixed configuration: receipts, digests and topology.
+pub(super) fn validate(config: &Config) -> Result<Validation> {
+  #[cfg(test)]
+  if let Some(result) = hooks::validate_override(config) {
+    return result;
+  }
+  let mut values: BTreeMap<String, PathBuf> = BTreeMap::new();
+  for key in config.0.keys() {
+    if ![
+      "closure_manifest_sha256",
+      "public_generation",
+      "public_manifest_sha256",
+      "public_mirror_sha256",
+      "state_digest",
+    ]
+    .contains(&key.as_str())
+    {
+      values.insert(key.clone(), path_field(config, key)?);
+    }
+  }
+  for key in [
+    "bubblewrap",
+    "runtime_python",
+    "basic_memory",
+    "mount_executable",
+    "umount_executable",
+  ] {
+    let metadata = std::fs::metadata(&values[key]).map_err(Error::Io)?;
+    if !metadata.is_file() || metadata.mode() & 0o111 == 0 {
+      return Err(Error::message(format!(
+        "configured {key} is not an executable regular file"
+      )));
+    }
+  }
+  if !std::fs::metadata(&values["model_cache"]).map_err(Error::Io)?.is_dir() {
+    return Err(Error::message("offline model cache must be a directory"));
+  }
+  for key in ["public_mirror", "state_root", "repository", "public_source"] {
+    if !std::fs::metadata(&values[key]).map_err(Error::Io)?.is_dir() {
+      return Err(Error::message(format!("configured {key} is not a directory")));
+    }
+  }
+  let state_info = std::fs::metadata(&values["state_root"]).map_err(Error::Io)?;
+  if state_info.uid() != current_euid() || state_info.mode() & 0o077 != 0 {
+    return Err(Error::message(
+      "dedicated public state root must be caller-owned and private",
+    ));
+  }
+  if config["public_generation"] != generation_from_manifest(&config["public_manifest_sha256"])? {
+    return Err(Error::message(
+      "public generation does not match the verified manifest digest",
+    ));
+  }
+  let receipt = read_state_receipt(&values["state_root"])?;
+  for (key, expected) in [
+    ("public_generation", &config["public_generation"]),
+    ("public_manifest_sha256", &config["public_manifest_sha256"]),
+    ("public_mirror_sha256", &config["public_mirror_sha256"]),
+  ] {
+    if receipt.get(key).and_then(Value::as_str) != Some(expected.as_str()) {
+      return Err(Error::message(
+        "dedicated state receipt belongs to a different public generation",
+      ));
+    }
+  }
+  if receipt.get("closure_manifest_sha256").and_then(Value::as_str) != Some(config["closure_manifest_sha256"].as_str())
+  {
+    return Err(Error::message(
+      "dedicated state receipt does not match the expected Nix closure manifest",
+    ));
+  }
+  let mirror_digest = bound_tree_digest(
+    Root::Path(&values["public_mirror"]),
+    &config["public_generation"],
+    "public mirror",
+  )?;
+  if mirror_digest != config["public_mirror_sha256"] {
+    return Err(Error::message(
+      "public mirror changed after Basic Memory index preparation",
+    ));
+  }
+  let actual_state_digest = bound_tree_digest(
+    Root::Path(&values["state_root"]),
+    &config["public_generation"],
+    "dedicated state",
+  )?;
+  if actual_state_digest != config["state_digest"] {
+    return Err(Error::message("dedicated Basic Memory state is stale or tampered"));
+  }
+
+  let mut root_set: BTreeSet<PathBuf> = BTreeSet::new();
+  for key in ["runtime_python", "basic_memory", "bubblewrap", "model_cache"] {
+    root_set.insert(store_root(&values[key], &store())?);
+  }
+  let roots: Vec<PathBuf> = root_set.into_iter().collect();
+  let (closure_paths, _) = closure(
+    &values["closure_manifest"],
+    &roots,
+    &store(),
+    Some(&config["closure_manifest_sha256"]),
+  )?;
+  for (label, key) in [
+    ("runtime Python root", "runtime_python"),
+    ("Basic Memory root", "basic_memory"),
+    ("Bubblewrap root", "bubblewrap"),
+    ("offline model root", "model_cache"),
+  ] {
+    if !closure_paths.contains(&store_root(&values[key], &store())?) {
+      return Err(Error::message(format!("{label} is absent from enumerated closure")));
+    }
+  }
+  check_closure_links(&closure_paths, &store())?;
+  if values["basic_memory"].file_name() != Some(std::ffi::OsStr::new("basic-memory")) {
+    return Err(Error::message("Basic Memory executable selection is invalid"));
+  }
+
+  let mut paths: BTreeMap<String, (PathBuf, String)> = BTreeMap::new();
+  for (label, key) in [
+    ("repository", "repository"),
+    ("public source", "public_source"),
+    ("public mirror", "public_mirror"),
+    ("dedicated state", "state_root"),
+  ] {
+    paths.insert(label.to_string(), (values[key].clone(), "directory".to_string()));
+  }
+  for path in &closure_paths {
+    let kind = if path.is_dir() { "directory" } else { "file" };
+    paths.insert(
+      format!("closure {}", path.file_name().unwrap_or_default().to_string_lossy()),
+      (path.clone(), kind.to_string()),
+    );
+  }
+  let (mut sources, mountinfo, mut scratch) =
+    capture_topology(&paths, &values["mount_executable"], &values["umount_executable"])?;
+  let tail: Result<BTreeMap<String, (u64, u64, u32)>> = (|| {
+    let mut executable_identities: BTreeMap<String, (u64, u64, u32)> = BTreeMap::new();
+    for key in ["basic_memory", "bubblewrap", "runtime_python"] {
+      let executable = &values[key];
+      let root = store_root(executable, &store())?;
+      let root_label = format!("closure {}", root.file_name().unwrap_or_default().to_string_lossy());
+      let root_source = sources
+        .get(&root_label)
+        .ok_or_else(|| Error::message(format!("configured {key} is outside its validated closure root")))?;
+      let relative = executable
+        .strip_prefix(&root)
+        .map_err(|_| Error::message(format!("configured {key} is outside its validated closure root")))?;
+      let proc = format!("/proc/self/fd/{}/{}", root_source.fd, relative.to_string_lossy());
+      let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc_flags::O_NOFOLLOW | libc_flags::O_CLOEXEC)
+        .open(&proc)
+        .map_err(Error::Io)?;
+      let metadata = hooked_metadata(&file)?;
+      if !metadata.is_file() || metadata.mode() & 0o111 == 0 {
+        return Err(Error::message(format!(
+          "configured {key} is not an executable regular file"
+        )));
+      }
+      if descriptor_mount_id(file.as_raw_fd())? != root_source.mount_id {
+        return Err(Error::message(format!(
+          "configured {key} crossed an unvalidated mount boundary"
+        )));
+      }
+      executable_identities.insert(
+        key.to_string(),
+        (metadata.dev(), metadata.ino(), metadata.mode() & 0o17_0000),
+      );
+    }
+    let model_root = store_root(&values["model_cache"], &store())?;
+    let model_label = format!(
+      "closure {}",
+      model_root.file_name().unwrap_or_default().to_string_lossy()
+    );
+    if !sources.contains_key(&model_label) {
+      return Err(Error::message(
+        "configured model_cache is outside its validated closure root",
+      ));
+    }
+    Ok(executable_identities)
+  })();
+  let executable_identities = match tail {
+    Ok(identities) => identities,
+    Err(error) => {
+      let _ = cleanup_sources(&mut sources, &mut scratch, &values["umount_executable"]);
+      return Err(error);
+    }
+  };
+  Ok(Validation {
+    sources,
+    closure: closure_paths
+      .iter()
+      .map(|path| path.to_string_lossy().into_owned())
+      .collect(),
+    mountinfo,
+    executable_identities,
+    scratch,
+  })
+}
+
+/// Validates the fixed argv and either execs Bubblewrap or fails closed.
+pub(super) fn launch(
+  config_path: &Path,
+  outer_mount_fd: RawFd,
+  outer_user_fd: RawFd,
+  operator_uid: u32,
+  operator_gid: u32,
+) -> Result<()> {
+  let config = load_config(config_path)?;
+  let mut sources: BTreeMap<String, Source> = BTreeMap::new();
+  let mut scratch: Option<Scratch> = None;
+  let mut execution_fd: Option<OwnedFd> = None;
+  let mut outer_closed = false;
+  let outcome = (|| -> Result<()> {
+    assert_namespace(outer_mount_fd, outer_user_fd, operator_uid, operator_gid)?;
+    let mount_executable = path_field(&config, "mount_executable")?;
+    let (status, _, stderr) = run_bounded(
+      &[
+        mount_executable.to_string_lossy().into_owned(),
+        "--make-rprivate".to_string(),
+        "/".to_string(),
+      ],
+      COMMAND_TIMEOUT,
+      &[],
+    )?;
+    if status != 0 {
+      return Err(Error::message(format!(
+        "mount propagation setup failed: {}",
+        String::from_utf8_lossy(&stderr)
+      )));
+    }
+    assert_private_propagation(&read_text_limited(
+      Path::new("/proc/self/mountinfo"),
+      MOUNTINFO_LIMIT,
+      "mountinfo",
+    )?)?;
+    prepare_tmpfs_scratch(&mount_executable)?;
+    let validation = validate(&config)?;
+    sources = validation.sources;
+    scratch = Some(validation.scratch);
+    let mut argv = fixed_bwrap_argv(&config, &sources, &validation.closure, None)?;
+    assert_captured_topology(&sources, &validation.mountinfo)?;
+    single_threaded()?;
+    let operand_labels: BTreeSet<String> = std::iter::once("public mirror".to_string())
+      .chain(std::iter::once("dedicated state".to_string()))
+      .chain(validation.closure.iter().map(|path| {
+        format!(
+          "closure {}",
+          Path::new(path).file_name().unwrap_or_default().to_string_lossy()
+        )
+      }))
+      .collect();
+    let allowed_fds: BTreeSet<RawFd> = sources
+      .iter()
+      .filter(|(label, _)| operand_labels.contains(*label))
+      .map(|(_, source)| source.fd)
+      .collect();
+    let fd_directory = OpenOptions::new()
+      .read(true)
+      .custom_flags(libc_flags::O_DIRECTORY | libc_flags::O_CLOEXEC)
+      .open("/proc/self/fd")
+      .map_err(Error::Io)?;
+    for entry in std::fs::read_dir("/proc/self/fd").map_err(Error::Io)? {
+      let entry = entry.map_err(Error::Io)?;
+      let Ok(fd) = entry.file_name().to_string_lossy().parse::<RawFd>() else {
+        continue;
+      };
+      if fd <= 2 || fd == fd_directory.as_raw_fd() || allowed_fds.contains(&fd) {
+        continue;
+      }
+      if let Err(error) = syscalls::set_inheritable(fd, false) {
+        if error.raw_os_error() != Some(9) {
+          return Err(Error::Io(error));
+        }
+      }
+    }
+    drop(fd_directory);
+    for (label, source) in &sources {
+      syscalls::set_inheritable(source.fd, operand_labels.contains(label)).map_err(Error::Io)?;
+    }
+    syscalls::set_inheritable(outer_mount_fd, false).map_err(Error::Io)?;
+    syscalls::set_inheritable(outer_user_fd, false).map_err(Error::Io)?;
+    if read_text_limited(Path::new("/proc/self/mountinfo"), MOUNTINFO_LIMIT, "mountinfo")? != validation.mountinfo {
+      return Err(Error::message("mount topology changed immediately before exec"));
+    }
+    for source in sources.values() {
+      let file = source.keepalive.as_ref().expect("held source");
+      let current = hooked_metadata(file)?;
+      if (current.dev(), current.ino(), current.mode() & 0o17_0000) != source.identity
+        || descriptor_mount_id(source.fd)? != source.mount_id
+      {
+        return Err(Error::message(format!(
+          "{} source FD was replaced before exec",
+          source.label
+        )));
+      }
+    }
+    for (key, identity) in &validation.executable_identities {
+      let checked_fd = open_checked_executable(&config, key, &sources, Some(*identity))?;
+      if key == "bubblewrap" {
+        execution_fd = Some(checked_fd);
+      } else {
+        drop(checked_fd);
+      }
+    }
+    let execution = execution_fd
+      .as_ref()
+      .ok_or_else(|| Error::message("validated Bubblewrap executable FD is absent"))?;
+    let mirror_source = sources
+      .get("public mirror")
+      .ok_or_else(|| Error::message("public mirror source is absent from the launch plan"))?;
+    let mirror_digest = bound_tree_digest(
+      Root::Fd(mirror_source.fd),
+      &config["public_generation"],
+      "public mirror",
+    )?;
+    if mirror_digest != config["public_mirror_sha256"] {
+      return Err(Error::message(
+        "public mirror changed after Basic Memory index preparation",
+      ));
+    }
+    let state_source = sources
+      .get("dedicated state")
+      .ok_or_else(|| Error::message("state source is absent from the launch plan"))?;
+    let state_digest = bound_tree_digest(
+      Root::Fd(state_source.fd),
+      &config["public_generation"],
+      "dedicated state",
+    )?;
+    if state_digest != config["state_digest"] {
+      return Err(Error::message("dedicated Basic Memory state changed before spawn"));
+    }
+    argv[0] = format!("/proc/self/fd/{}", execution.as_raw_fd());
+    // The outer namespace reference is only needed to establish this
+    // helper's invocation context. It must not reach Bubblewrap or MCP.
+    let _ = syscalls::close(outer_mount_fd);
+    let _ = syscalls::close(outer_user_fd);
+    outer_closed = true;
+    let path_env = Path::new(&config["runtime_python"])
+      .parent()
+      .unwrap_or(Path::new(""))
+      .to_string_lossy()
+      .into_owned();
+    exec_replace(
+      Path::new(&argv[0]),
+      &argv,
+      &[("PATH", path_env.as_str()), ("LANG", "C")],
+    )?;
+    Err(Error::message("exec returned without replacing the helper"))
+  })();
+  let cleanup_outcome = {
+    let umount = path_field(&config, "umount_executable");
+    match (&mut scratch, umount) {
+      (Some(scratch), Ok(umount)) => cleanup_sources(&mut sources, scratch, &umount),
+      (Some(_), Err(error)) => Err(error),
+      (None, _) => Ok(()),
+    }
+  };
+  drop(execution_fd);
+  if !outer_closed {
+    let _ = syscalls::close(outer_mount_fd);
+    let _ = syscalls::close(outer_user_fd);
+  }
+  match (outcome, cleanup_outcome) {
+    (Err(primary), Err(cleanup_error)) => {
+      eprintln!("source cleanup also failed: {cleanup_error}");
+      Err(primary)
+    }
+    (Err(primary), Ok(())) => Err(primary),
+    (Ok(()), Err(cleanup_error)) => Err(cleanup_error),
+    (Ok(()), Ok(())) => Ok(()),
+  }
+}
+
+/// Replaces the current process image with the given program.
+pub(super) fn exec_replace(program: &Path, argv: &[String], env: &[(&str, &str)]) -> Result<()> {
+  #[cfg(test)]
+  if let Some(result) = hooks::exec_override(program, argv) {
+    return result;
+  }
+  let mut command = Command::new(program);
+  command
+    .args(&argv[1..])
+    .env_clear()
+    .envs(env.iter().map(|(key, value)| (*key, *value)));
+  let error = std::os::unix::process::CommandExt::exec(&mut command);
+  Err(Error::Io(error))
+}
+
+/// Fails closed unless the helper still runs on a single thread.
+pub(super) fn single_threaded() -> Result<()> {
+  #[cfg(test)]
+  if let Some(result) = hooks::single_thread_check_override() {
+    return result;
+  }
+  let count = std::fs::read_dir("/proc/self/task").map_err(Error::Io)?.count();
+  if count != 1 {
+    return Err(Error::message("descriptor handoff requires a single-threaded helper"));
+  }
+  Ok(())
+}
 /// Test seams mirroring the Python suite's `mock.patch` targets.
 #[cfg(test)]
 pub(super) mod hooks {
@@ -1873,6 +2749,26 @@ pub(super) mod hooks {
       static FSTAT_ERROR: RefCell<Option<Box<dyn FnMut(RawFd) -> Option<std::io::Error>>>> =
           const { RefCell::new(None) };
       static POST_SCAN: RefCell<Option<Box<dyn FnMut(&str)>>> = const { RefCell::new(None) };
+      static ASSERT_NAMESPACE: RefCell<Option<Box<dyn FnMut(RawFd, RawFd, u32, u32) -> Result<()>>>> =
+          const { RefCell::new(None) };
+      static ASSERT_PRIVATE_PROPAGATION: RefCell<Option<Box<dyn FnMut(&str) -> Result<()>>>> =
+          const { RefCell::new(None) };
+      static PREPARE_TMPFS_SCRATCH: RefCell<Option<Box<dyn FnMut(&Path) -> Result<()>>>> =
+          const { RefCell::new(None) };
+      static VALIDATE: RefCell<Option<Box<dyn FnMut(&Config) -> Result<Validation>>>> =
+          const { RefCell::new(None) };
+      static FIXED_BWRAP_ARGV: RefCell<Option<Box<dyn FnMut(&Config, &BTreeMap<String, Source>, &[String], Option<&[&str]>) -> Result<Vec<String>>>>> =
+          const { RefCell::new(None) };
+      static OPEN_CHECKED_EXECUTABLE: RefCell<Option<Box<dyn FnMut(&Config, &str, &BTreeMap<String, Source>, Option<(u64, u64, u32)>) -> Result<OwnedFd>>>> =
+          const { RefCell::new(None) };
+      static EXEC: RefCell<Option<Box<dyn FnMut(&Path, &[String]) -> Result<()>>>> =
+          const { RefCell::new(None) };
+      static CLEANUP_SOURCES: RefCell<Option<Box<dyn FnMut(&BTreeMap<String, Source>, &Scratch, &Path) -> Result<()>>>> =
+          const { RefCell::new(None) };
+      static SINGLE_THREAD_CHECK: RefCell<Option<Box<dyn FnMut() -> Result<()>>>> =
+          const { RefCell::new(None) };
+      static BOUND_TREE_DIGEST: RefCell<Option<Box<dyn FnMut(&str) -> Result<String>>>> =
+          const { RefCell::new(None) };
   }
 
   pub(super) fn set_run_bounded(hook: Box<dyn FnMut(&[String], f64, &[RawFd]) -> Result<(i32, Vec<u8>, Vec<u8>)>>) {
@@ -1958,6 +2854,138 @@ pub(super) mod hooks {
         hook(relative);
       }
     });
+  }
+
+  pub(super) fn set_assert_namespace(hook: Box<dyn FnMut(RawFd, RawFd, u32, u32) -> Result<()>>) {
+    ASSERT_NAMESPACE.with(|cell| *cell.borrow_mut() = Some(hook));
+  }
+
+  pub(super) fn assert_namespace_override(mount_fd: RawFd, user_fd: RawFd, uid: u32, gid: u32) -> Option<Result<()>> {
+    ASSERT_NAMESPACE.with(|cell| {
+      let mut borrowed = cell.borrow_mut();
+      borrowed.as_mut().map(|hook| hook(mount_fd, user_fd, uid, gid))
+    })
+  }
+
+  pub(super) fn set_assert_private_propagation(hook: Box<dyn FnMut(&str) -> Result<()>>) {
+    ASSERT_PRIVATE_PROPAGATION.with(|cell| *cell.borrow_mut() = Some(hook));
+  }
+
+  pub(super) fn assert_private_propagation_override(mountinfo: &str) -> Option<Result<()>> {
+    ASSERT_PRIVATE_PROPAGATION.with(|cell| {
+      let mut borrowed = cell.borrow_mut();
+      borrowed.as_mut().map(|hook| hook(mountinfo))
+    })
+  }
+
+  pub(super) fn set_prepare_tmpfs_scratch(hook: Box<dyn FnMut(&Path) -> Result<()>>) {
+    PREPARE_TMPFS_SCRATCH.with(|cell| *cell.borrow_mut() = Some(hook));
+  }
+
+  pub(super) fn prepare_tmpfs_scratch_override(mount_executable: &Path) -> Option<Result<()>> {
+    PREPARE_TMPFS_SCRATCH.with(|cell| {
+      let mut borrowed = cell.borrow_mut();
+      borrowed.as_mut().map(|hook| hook(mount_executable))
+    })
+  }
+
+  pub(super) fn set_validate(hook: Box<dyn FnMut(&Config) -> Result<Validation>>) {
+    VALIDATE.with(|cell| *cell.borrow_mut() = Some(hook));
+  }
+
+  pub(super) fn validate_override(config: &Config) -> Option<Result<Validation>> {
+    VALIDATE.with(|cell| {
+      let mut borrowed = cell.borrow_mut();
+      borrowed.as_mut().map(|hook| hook(config))
+    })
+  }
+
+  pub(super) fn set_fixed_bwrap_argv(
+    hook: Box<dyn FnMut(&Config, &BTreeMap<String, Source>, &[String], Option<&[&str]>) -> Result<Vec<String>>>,
+  ) {
+    FIXED_BWRAP_ARGV.with(|cell| *cell.borrow_mut() = Some(hook));
+  }
+
+  pub(super) fn fixed_bwrap_argv_override(
+    config: &Config,
+    sources: &BTreeMap<String, Source>,
+    closure: &[String],
+    preparation_command: Option<&[&str]>,
+  ) -> Option<Result<Vec<String>>> {
+    FIXED_BWRAP_ARGV.with(|cell| {
+      let mut borrowed = cell.borrow_mut();
+      borrowed
+        .as_mut()
+        .map(|hook| hook(config, sources, closure, preparation_command))
+    })
+  }
+
+  pub(super) fn set_open_checked_executable(
+    hook: Box<dyn FnMut(&Config, &str, &BTreeMap<String, Source>, Option<(u64, u64, u32)>) -> Result<OwnedFd>>,
+  ) {
+    OPEN_CHECKED_EXECUTABLE.with(|cell| *cell.borrow_mut() = Some(hook));
+  }
+
+  pub(super) fn open_checked_executable_override(
+    config: &Config,
+    key: &str,
+    sources: &BTreeMap<String, Source>,
+    expected_identity: Option<(u64, u64, u32)>,
+  ) -> Option<Result<OwnedFd>> {
+    OPEN_CHECKED_EXECUTABLE.with(|cell| {
+      let mut borrowed = cell.borrow_mut();
+      borrowed
+        .as_mut()
+        .map(|hook| hook(config, key, sources, expected_identity))
+    })
+  }
+
+  pub(super) fn set_exec(hook: Box<dyn FnMut(&Path, &[String]) -> Result<()>>) {
+    EXEC.with(|cell| *cell.borrow_mut() = Some(hook));
+  }
+
+  pub(super) fn exec_override(program: &Path, argv: &[String]) -> Option<Result<()>> {
+    EXEC.with(|cell| {
+      let mut borrowed = cell.borrow_mut();
+      borrowed.as_mut().map(|hook| hook(program, argv))
+    })
+  }
+
+  pub(super) fn set_cleanup_sources(hook: Box<dyn FnMut(&BTreeMap<String, Source>, &Scratch, &Path) -> Result<()>>) {
+    CLEANUP_SOURCES.with(|cell| *cell.borrow_mut() = Some(hook));
+  }
+
+  pub(super) fn cleanup_sources_override(
+    sources: &BTreeMap<String, Source>,
+    scratch: &Scratch,
+    umount_executable: &Path,
+  ) -> Option<Result<()>> {
+    CLEANUP_SOURCES.with(|cell| {
+      let mut borrowed = cell.borrow_mut();
+      borrowed.as_mut().map(|hook| hook(sources, scratch, umount_executable))
+    })
+  }
+
+  pub(super) fn set_single_thread_check(hook: Box<dyn FnMut() -> Result<()>>) {
+    SINGLE_THREAD_CHECK.with(|cell| *cell.borrow_mut() = Some(hook));
+  }
+
+  pub(super) fn single_thread_check_override() -> Option<Result<()>> {
+    SINGLE_THREAD_CHECK.with(|cell| {
+      let mut borrowed = cell.borrow_mut();
+      borrowed.as_mut().map(|hook| hook())
+    })
+  }
+
+  pub(super) fn set_bound_tree_digest(hook: Box<dyn FnMut(&str) -> Result<String>>) {
+    BOUND_TREE_DIGEST.with(|cell| *cell.borrow_mut() = Some(hook));
+  }
+
+  pub(super) fn bound_tree_digest_override(label: &str) -> Option<Result<String>> {
+    BOUND_TREE_DIGEST.with(|cell| {
+      let mut borrowed = cell.borrow_mut();
+      borrowed.as_mut().map(|hook| hook(label))
+    })
   }
 }
 
