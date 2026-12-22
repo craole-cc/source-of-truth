@@ -234,7 +234,17 @@ mod tests {
   };
 
   fn fixture(name: &str) -> PathBuf {
-    let directory = std::env::temp_dir().join(format!("mcp relay {name} {}", std::process::id()));
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let counter = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    // AF_UNIX socket paths stop at 107 bytes and the fixtures bind
+    // "<directory>/broker.sock"; keep names readable while they fit.
+    let mut directory = std::env::temp_dir().join(format!("mcp relay {name} {}", std::process::id()));
+    if directory.join("broker.sock").as_os_str().len() >= 108 {
+      directory = std::env::temp_dir().join(format!("mcp-relay-{}-{counter}", std::process::id()));
+    }
+    if directory.join("broker.sock").as_os_str().len() >= 108 {
+      directory = PathBuf::from("/tmp").join(format!("mcp-relay-{}-{counter}", std::process::id()));
+    }
     let _ = fs::remove_dir_all(&directory);
     fs::create_dir_all(&directory).expect("create relay fixture");
     directory

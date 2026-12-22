@@ -3939,7 +3939,11 @@ mod tests {
     let Err(error) = PublicMcpBroker::start(config).await else {
       panic!("slow verifier exceeded the operator deadline without an error");
     };
-    assert!(error.message().contains("deadline elapsed during archive verification"));
+    assert!(
+      error.message().contains("deadline elapsed during archive verification"),
+      "deadline error: {}",
+      error.message()
+    );
     assert!(
       !fixture.root.join("public broker state/public-mcp-client").exists(),
       "verification timeout precedes endpoint publication"
@@ -9723,8 +9727,11 @@ for line in sys.stdin:
   /// The trusted public verifier walks the manifest output's ancestry to `/`
   /// and rejects mount-boundary crossings, so fixture state must not live on
   /// a mount detached from the root filesystem (a tmpfs `/tmp`, for example).
+  /// Short bases are preferred because fixtures also bind Unix sockets whose
+  /// paths stop at 107 bytes.
   fn mount_clean_test_base() -> PathBuf {
     let candidates = [
+      PathBuf::from("/var/tmp"),
       std::env::temp_dir(),
       PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-fixtures"),
     ];
@@ -9736,7 +9743,7 @@ for line in sys.stdin:
         return candidate.clone();
       }
     }
-    candidates[0].clone()
+    candidates[1].clone()
   }
 
   fn ancestry_reaches_root_without_crossing_mount(start: &Path) -> bool {
