@@ -90,6 +90,7 @@ export_module!(manual => pub use {
     stable_mcp_launcher,
   },
   relay::mcp_relay_main,
+  public_session_prepare::preparation_main,
   public_session_supervisor::supervisor_main,
   service::VaultService,
   setup_service::SetupService,

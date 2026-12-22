@@ -310,6 +310,36 @@ pub fn signal_process(pid: i32, signal: i32) -> io::Result<()> {
   Ok(())
 }
 
+/// Creates an anonymous sealed-capable memory file (`memfd_create` with
+/// `MFD_CLOEXEC | MFD_ALLOW_SEALING`).
+pub fn memfd_create(name: &str) -> io::Result<OwnedFd> {
+  use std::os::fd::FromRawFd;
+  let c_name = std::ffi::CString::new(name).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+  // SAFETY: memfd_create returns a fresh descriptor owned by this process.
+  let fd = unsafe { libc::memfd_create(c_name.as_ptr(), libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING) };
+  if fd < 0 {
+    return Err(io::Error::last_os_error());
+  }
+  Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+}
+
+/// Applies the write/grow/shrink/seal seals to `fd` (`F_ADD_SEALS`).
+pub fn seal_memfd(fd: RawFd) -> io::Result<()> {
+  let seals = libc::F_SEAL_WRITE | libc::F_SEAL_GROW | libc::F_SEAL_SHRINK | libc::F_SEAL_SEAL;
+  // SAFETY: fcntl(F_ADD_SEALS) touches only the descriptor's seal set.
+  let result = unsafe { libc::fcntl(fd, libc::F_ADD_SEALS, seals) };
+  if result != 0 {
+    return Err(io::Error::last_os_error());
+  }
+  Ok(())
+}
+
+/// The process-group id of the calling process (`getpgrp`).
+pub fn getpgrp() -> i32 {
+  // SAFETY: getpgrp takes no arguments and performs no memory access.
+  unsafe { libc::getpgrp() }
+}
+
 /// Ignores `signal` (`SIG_IGN`) for the current process.
 pub fn ignore_signal(signal: i32) -> io::Result<()> {
   let mut action: libc::sigaction = unsafe { std::mem::zeroed() };

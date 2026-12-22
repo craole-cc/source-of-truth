@@ -818,7 +818,7 @@ pub(super) fn hex_digest(bytes: &[u8]) -> String {
 }
 
 /// Parses a JSON object rejecting duplicate fields and non-standard constants.
-fn parse_unique_object(raw: &str) -> std::result::Result<BTreeMap<String, Value>, String> {
+pub(super) fn parse_unique_object(raw: &str) -> std::result::Result<BTreeMap<String, Value>, String> {
   let mut deserializer = serde_json::Deserializer::from_str(raw);
   UniqueObject::deserialize(&mut deserializer)
     .map(|UniqueObject(map)| map)
@@ -855,7 +855,7 @@ impl<'de> Deserialize<'de> for UniqueObject {
   }
 }
 
-fn canonical_json(value: &Value) -> String {
+pub(super) fn canonical_json(value: &Value) -> String {
   // serde_json::Value::Object is a BTreeMap (no `preserve_order` feature),
   // so serialization is sorted-key compact JSON exactly like Python's
   // `json.dumps(..., sort_keys=True, separators=(",", ":"))`. Non-ASCII

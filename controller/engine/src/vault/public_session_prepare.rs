@@ -4,6 +4,35 @@
 
 use crate::__internal::prelude::*;
 
+use {
+  crate::vault::{
+    public_session_helper as helper,
+    public_session_supervisor as supervisor,
+  },
+  serde_json::Value,
+  sha2::{
+    Digest,
+    Sha256,
+  },
+  std::{
+    collections::BTreeMap,
+    io::{
+      self,
+      Read,
+      Seek,
+      SeekFrom,
+      Write,
+    },
+    os::fd::AsRawFd,
+    process::Command,
+  },
+};
+use std::os::unix::process::CommandExt;
+
+use helper::Error as PrepError;
+type PrepResult<T> = std::result::Result<T, PrepError>;
+
+
 const OUTPUT_LIMIT: usize = 128 * 1024;
 const MAX_PREPARATION_DURATION: Duration = Duration::from_secs(600);
 const ATTESTED_CLEANUP_EXIT: i32 = 74;
@@ -263,6 +292,1128 @@ fn generation_from_manifest(manifest: &str) -> StdResult<String, String> {
   }
   Ok(encoded)
 }
+
+const CONFIG_LIMIT: usize = 64 * 1024;
+pub(super) const MANIFEST_LIMIT: usize = 32 * 1024 * 1024;
+pub(super) const PREP_COMMAND_TIMEOUT: f64 = 240.0;
+pub(super) const VERIFY_TIMEOUT: f64 = 40.0;
+pub(super) const CATALOG_LIMIT: usize = 4_000_000;
+pub(super) const CATALOG_TIMEOUT: f64 = 10.0;
+
+/// Preserve the pinned Basic Memory runtime's default exclusions. Bundle
+/// files are served as verified resources, not indexed or rewritten as
+/// vault notes.
+pub(super) const INDEX_IGNORE: &[u8] = b".*\n*.db\n*.db-shm\n*.db-wal\nconfig.json\n.git\n.svn\n__pycache__\n*.pyc\n*.pyo\n*.pyd\n.pytest_cache\n.coverage\n*.egg-info\n.tox\n.mypy_cache\n.ruff_cache\n.venv\nvenv\nenv\n.env\nnode_modules\nbuild\ndist\n.cache\n.idea\n.vscode\n.DS_Store\nThumbs.db\ndesktop.ini\n.obsidian\n*.tmp\n*.swp\n*.swo\n*~\npublic/skills/*/**\n";
+
+const PREP_CONFIG_FIELDS: &[&str] = &[
+  "schema",
+  "resource_root",
+  "runtime_python",
+  "verifier_python",
+  "verifier_home",
+  "verifier_timeout_seconds",
+  "git_executable",
+  "basic_memory",
+  "bubblewrap",
+  "mount_executable",
+  "umount_executable",
+  "model_cache",
+  "closure_manifest",
+  "public_mirror",
+  "state_root",
+  "repository",
+  "public_source",
+  "manifest",
+  "commit",
+  "vault_path",
+  "manifest_sha256",
+];
+const NON_PATH_FIELDS: &[&str] = &[
+  "schema",
+  "commit",
+  "vault_path",
+  "manifest_sha256",
+  "verifier_timeout_seconds",
+];
+
+fn field_set<'a>(fields: &[&'a str]) -> std::collections::BTreeSet<&'a str> {
+  fields.iter().copied().collect()
+}
+
+/// Reads the bounded preparation config from stdin and validates its exact
+/// shape: schema, non-empty strings, absolute paths, digest forms.
+pub(super) fn read_config(raw: &[u8]) -> PrepResult<BTreeMap<String, String>> {
+  if raw.len() > CONFIG_LIMIT {
+    return Err(PrepError::message("preparation config exceeds its byte limit"));
+  }
+  let text = std::str::from_utf8(raw)
+    .map_err(|_| PrepError::message("preparation config is invalid JSON: invalid UTF-8"))?;
+  let parsed = helper::parse_unique_object(text).map_err(|error| {
+    PrepError::message(format!("preparation config is invalid JSON: {error}"))
+  })?;
+  if parsed.len() != PREP_CONFIG_FIELDS.len()
+    || parsed.keys().any(|key| !PREP_CONFIG_FIELDS.contains(&key.as_str()))
+  {
+    return Err(PrepError::message("preparation config has missing or unexpected fields"));
+  }
+  let mut config = BTreeMap::new();
+  for (key, value) in parsed {
+    let Value::String(text) = value else {
+      return Err(PrepError::message(format!(
+        "preparation config field {key} must be a non-empty string"
+      )));
+    };
+    config.insert(key, text);
+  }
+  if config["schema"] != "sot-public-session-preparation-v1" {
+    return Err(PrepError::message("preparation config has an unsupported schema"));
+  }
+  for key in PREP_CONFIG_FIELDS.iter().filter(|key| **key != "schema") {
+    let value = &config[*key];
+    if value.is_empty() {
+      return Err(PrepError::message(format!(
+        "preparation config field {key} must be a non-empty string"
+      )));
+    }
+    if !NON_PATH_FIELDS.contains(key) && !Path::new(value).is_absolute() {
+      return Err(PrepError::message(format!("preparation path {key} must be absolute")));
+    }
+  }
+  let verifier_timeout = config["verifier_timeout_seconds"]
+    .parse::<f64>()
+    .map_err(|_| PrepError::message("preparation verifier timeout must be between zero and 30 seconds"))?;
+  if !(0.0 < verifier_timeout && verifier_timeout <= 30.0) {
+    return Err(PrepError::message("preparation verifier timeout must be between zero and 30 seconds"));
+  }
+  let commit = &config["commit"];
+  if !is_hex_lower(commit, 40) && !is_hex_lower(commit, 64) {
+    return Err(PrepError::message("preparation commit must be a full lowercase Git object ID"));
+  }
+  let manifest_sha256 = &config["manifest_sha256"];
+  if !is_hex_lower(manifest_sha256, 64) {
+    return Err(PrepError::message("preparation manifest digest must be lowercase SHA-256"));
+  }
+  let vault_path = Path::new(&config["vault_path"]);
+  if vault_path.is_absolute()
+    || config["vault_path"].is_empty()
+    || vault_path.components().any(|part| {
+      matches!(part, std::path::Component::CurDir | std::path::Component::ParentDir)
+    })
+  {
+    return Err(PrepError::message("preparation vault path must be normalized and relative"));
+  }
+  Ok(config)
+}
+
+/// Resolves one configured path strictly: canonical, not a symlink, and of
+/// the expected kind.
+pub(super) fn canonical_path(config: &BTreeMap<String, String>, key: &str, directory: bool) -> PrepResult<PathBuf> {
+  let path = PathBuf::from(&config[key]);
+  let metadata = std::fs::symlink_metadata(&path)
+    .map_err(|error| PrepError::message(format!("configured {key} cannot be resolved: {error}")))?;
+  let canonical = std::fs::canonicalize(&path)
+    .map_err(|error| PrepError::message(format!("configured {key} cannot be resolved: {error}")))?;
+  let normalized: PathBuf = path.components().collect();
+  if metadata.file_type().is_symlink() || canonical != normalized {
+    return Err(PrepError::message(format!("configured {key} must be canonical and not a symlink")));
+  }
+  if directory && !metadata.is_dir() {
+    return Err(PrepError::message(format!("configured {key} must be a directory")));
+  }
+  if !directory && !metadata.is_file() {
+    return Err(PrepError::message(format!("configured {key} must be a regular file")));
+  }
+  Ok(path)
+}
+
+fn is_hex_lower(value: &str, length: usize) -> bool {
+  value.len() == length && value.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+/// Reads the public manifest with O_NOFOLLOW and a stability re-check, the
+/// SoT `_read_manifest` contract.
+pub(super) fn read_manifest(path: &Path) -> PrepResult<Vec<u8>> {
+  use std::os::unix::fs::MetadataExt as _;
+  let file = File::options()
+    .read(true)
+    .custom_flags(
+      (rustix::fs::OFlags::CLOEXEC | rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK)
+        .bits() as i32,
+    )
+    .open(path)
+    .map_err(|error| PrepError::message(format!("could not open public manifest safely: {error}")))?;
+  let before = file
+    .metadata()
+    .map_err(|error| PrepError::message(format!("could not open public manifest safely: {error}")))?;
+  if !before.is_file() || before.len() > MANIFEST_LIMIT as u64 {
+    return Err(PrepError::message("public manifest must be a bounded regular file"));
+  }
+  let mut chunks = Vec::new();
+  let mut reader = &file;
+  let mut buffer = [0_u8; 64 * 1024];
+  while chunks.len() <= MANIFEST_LIMIT {
+      let want = std::cmp::min(buffer.len(), MANIFEST_LIMIT + 1 - chunks.len());
+      let count = reader
+      .read(&mut buffer[..want])
+      .map_err(|error| PrepError::message(format!("could not open public manifest safely: {error}")))?;
+    if count == 0 {
+      break;
+    }
+    chunks.extend_from_slice(&buffer[..count]);
+  }
+  let after = file
+    .metadata()
+    .map_err(|error| PrepError::message(format!("could not open public manifest safely: {error}")))?;
+  let identity = |metadata: &std::fs::Metadata| {
+    (metadata.dev(), metadata.ino(), metadata.size(), metadata.mtime_nsec(), metadata.ctime_nsec())
+  };
+  if chunks.len() > MANIFEST_LIMIT || identity(&before) != identity(&after) {
+    return Err(PrepError::message("public manifest changed while being read"));
+  }
+  Ok(chunks)
+}
+
+/// The exit code Python's `Popen.returncode` reports: code, or `-signal`.
+fn exit_number(status: ExitStatus) -> i32 {
+  use std::os::unix::process::ExitStatusExt as _;
+  status.code().unwrap_or_else(|| -status.signal().unwrap_or(0))
+}
+
+/// Runs one bounded child: DEVNULL stdin, capped combined stdout/stderr, a
+/// hard deadline, preserved bind descriptors, and (optionally) execution
+/// through `/proc/self/fd/{executable_fd}`, whose descriptor closes on exec
+/// and must not leak into the child image.
+pub(super) fn run_bounded(
+  argv: &[String],
+  env: &BTreeMap<String, String>,
+  timeout: f64,
+  pass_fds: &[RawFdSafe],
+  executable_fd: Option<RawFdSafe>,
+  cwd: Option<&Path>,
+  output_limit: usize,
+) -> PrepResult<(i32, Vec<u8>, Vec<u8>)> {
+  if executable_fd.is_some() && task_count() != 1 {
+    return Err(PrepError::message(
+      "executable descriptor handoff requires a single-threaded preparer",
+    ));
+  }
+  let mut command = match executable_fd {
+    Some(fd) => {
+      let mut command = Command::new(format!("/proc/self/fd/{}", fd.0));
+      command.arg0(&argv[0]);
+      command.args(&argv[1..]);
+      command
+    }
+    None => {
+      let mut command = Command::new(&argv[0]);
+      command.args(&argv[1..]);
+      command
+    }
+  };
+  command
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .env_clear();
+  for (key, value) in env {
+    command.env(key, value);
+  }
+  if let Some(cwd) = cwd {
+    command.current_dir(cwd);
+  }
+  // Bind descriptors are inherited through exec; the execution descriptor
+  // stays CLOEXEC and therefore closes as the kernel completes the exec.
+  for fd in pass_fds {
+    syscalls::set_inheritable(fd.0, true).map_err(|error| PrepError::Io(error))?;
+  }
+  let spawned = syscalls::spawn_preexec(
+    &mut command,
+    &syscalls::Preexec {
+      setsid: false,
+      pdeathsig: None,
+      expected_parent: None,
+      ignore_sigchld: false,
+    },
+  );
+  for fd in pass_fds {
+    let _ = syscalls::set_inheritable(fd.0, false);
+  }
+  let mut child = spawned.map_err(|error| PrepError::Io(error))?;
+  let child_stdout = child.stdout.take().expect("child stdout");
+  let child_stderr = child.stderr.take().expect("child stderr");
+  let deadline = Instant::now() + Duration::from_secs_f64(timeout);
+  // Owing reader threads collect each pipe to EOF while a shared counter
+  // preserves the SoT selector loop's combined-output bound
+  // (`sum(map(len, captured)) + len(chunk) > output_limit`).
+  let shared_total = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+  let (sender, receiver) =
+    std::sync::mpsc::channel::<(usize, std::result::Result<Vec<u8>, String>)>();
+  let mut readers = Vec::new();
+  for (slot, stream) in [
+    (0_usize, Box::new(child_stdout) as Box<dyn Read + Send>),
+    (1_usize, Box::new(child_stderr) as Box<dyn Read + Send>),
+  ] {
+    let sender = sender.clone();
+    let shared_total = shared_total.clone();
+    readers.push(std::thread::spawn(move || {
+      let _ = sender.send((slot, read_capped(stream, &shared_total, output_limit)));
+    }));
+  }
+  drop(sender);
+  let mut captured: [Option<Vec<u8>>; 2] = [None, None];
+  let outcome = (|| -> PrepResult<(i32, Vec<u8>, Vec<u8>)> {
+    loop {
+      if shared_total.load(std::sync::atomic::Ordering::Relaxed) > output_limit {
+        return Err(PrepError::message("preparation child output exceeded its byte limit"));
+      }
+      match receiver.try_recv() {
+        Ok((slot, result)) => {
+          captured[slot] = Some(result.map_err(PrepError::message)?);
+          if captured[0].is_some() && captured[1].is_some() {
+            break;
+          }
+        }
+        Err(std::sync::mpsc::TryRecvError::Empty) => {
+          if Instant::now() >= deadline {
+            return Err(PrepError::deadline(format!("child exceeded {timeout}-second deadline")));
+          }
+          std::thread::sleep(Duration::from_millis(10));
+        }
+        Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
+      }
+    }
+    let status = loop {
+      match child.try_wait() {
+        Ok(Some(status)) => break status,
+        Ok(None) if Instant::now() >= deadline => {
+          return Err(PrepError::deadline(format!("child exceeded {timeout}-second deadline")));
+        }
+        Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+        Err(error) => return Err(PrepError::Io(error)),
+      }
+    };
+    Ok((
+      exit_number(status),
+      captured[0].take().unwrap_or_default(),
+      captured[1].take().unwrap_or_default(),
+    ))
+  })();
+  if outcome.is_err() {
+    let _ = child.kill();
+    let until = Instant::now() + Duration::from_secs(2);
+    loop {
+      match child.try_wait() {
+        Ok(Some(_)) | Err(_) => break,
+        Ok(None) if Instant::now() >= until => break,
+        Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+      }
+    }
+  }
+  for handle in readers {
+    let _ = handle.join();
+  }
+  outcome
+}
+/// Reads one pipe to EOF with a hard per-stream memory cap, counting the
+/// shared combined total for the bounded runner's overflow check.
+fn read_capped(
+  mut stream: Box<dyn Read + Send>,
+  shared_total: &std::sync::atomic::AtomicUsize,
+  limit: usize,
+) -> std::result::Result<Vec<u8>, String> {
+  let mut captured = Vec::new();
+  let mut buffer = [0_u8; 64 * 1024];
+  loop {
+    match stream.read(&mut buffer) {
+      Ok(0) => return Ok(captured),
+      Ok(count) => {
+        let total = shared_total
+          .fetch_add(count, std::sync::atomic::Ordering::Relaxed)
+          + count;
+        if total > limit || captured.len() + count > limit {
+          return Err(String::from("preparation child output exceeded its byte limit"));
+        }
+        captured.extend_from_slice(&buffer[..count]);
+      }
+      Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+      Err(error) => return Err(error.to_string()),
+    }
+  }
+}
+
+/// The sources-map key for one bound closure root, matching the SoT
+/// `path.name` basename semantics.
+fn closure_source_key(path: &Path) -> String {
+  format!(
+    "closure {}",
+    path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
+  )
+}
+
+/// Threading census for the executable-descriptor handoff guard, matching
+/// the SoT `threading.active_count() != 1` check.
+fn task_count() -> usize {
+  std::fs::read_to_string("/proc/self/status")
+    .ok()
+    .and_then(|status| {
+      status.lines().find_map(|line| {
+        line.strip_prefix("Threads:").and_then(|value| value.trim().parse::<usize>().ok())
+      })
+    })
+    .unwrap_or(1)
+}
+
+/// One fixed public resource: a canonical regular file under the resource
+/// root, never a symlink.
+pub(super) fn fixed_script(resource_root: &Path, relative: &str) -> PrepResult<PathBuf> {
+  let path = resource_root.join(relative);
+  let metadata = std::fs::symlink_metadata(&path).map_err(|error| {
+    PrepError::message(format!("fixed public resource {relative} is not a canonical regular file: {error}"))
+  })?;
+  let canonical = std::fs::canonicalize(&path).map_err(|error| {
+    PrepError::message(format!("fixed public resource {relative} is not a canonical regular file: {error}"))
+  })?;
+  if metadata.file_type().is_symlink()
+    || !metadata.is_file()
+    || canonical != path.components().collect::<PathBuf>()
+  {
+    return Err(PrepError::message(format!(
+      "fixed public resource {relative} is not a canonical regular file"
+    )));
+  }
+  Ok(path)
+}
+
+/// Capture one fixed selector resource into a sealed memfd without mounting
+/// the host checkout.
+pub(super) fn sealed_script(resource_root: &Path, name: &str) -> PrepResult<File> {
+  let path = fixed_script(resource_root, &format!("build/{name}"))?;
+  let content =
+    helper::read_bytes_limited(&path, 2_000_000, name, false, true)?;
+  let fd = syscalls::memfd_create(name).map_err(PrepError::Io)?;
+  let mut file = File::from(fd);
+  file.write_all(&content).map_err(|_| PrepError::message(format!("could not capture {name}")))?;
+  syscalls::seal_memfd(file.as_raw_fd()).map_err(|_| PrepError::message(format!("could not capture {name}")))?;
+  file.seek(SeekFrom::Start(0)).map_err(|_| PrepError::message(format!("could not capture {name}")))?;
+  Ok(file)
+}
+
+/// A borrowed raw descriptor handed to a child as part of the bind set.
+#[derive(Clone, Copy)]
+pub(super) struct RawFdSafe(pub(super) i32);
+
+/// Runs one selector with only the captured public source and the fixed
+/// runtime, producing a sealed catalog and its digest.
+pub(super) fn prepare_skill_catalog(
+  config: &BTreeMap<String, String>,
+  paths: &BTreeMap<String, PathBuf>,
+  sources: &BTreeMap<String, helper::Source>,
+  closure: &[PathBuf],
+  executable_fd: RawFdSafe,
+  environment: &BTreeMap<String, String>,
+  state_dir: &Path,
+) -> PrepResult<(String, String, String)> {
+  let names = ["select-skills.py", "validate-skill-bundles.py", "select-rules.py", "rule-projects.json"];
+  let mut scripts: Vec<File> = names
+    .iter()
+    .map(|name| sealed_script(&paths["resource_root"], name))
+    .collect::<PrepResult<Vec<_>>>()?;
+  let mut args = vec![
+    config["bubblewrap"].clone(),
+    "--die-with-parent".to_owned(),
+    "--unshare-net".to_owned(),
+    "--unshare-pid".to_owned(),
+    "--new-session".to_owned(),
+    "--dir".to_owned(),
+    "/nix".to_owned(),
+    "--dir".to_owned(),
+    "/nix/store".to_owned(),
+    "--dir".to_owned(),
+    "/scripts".to_owned(),
+    "--ro-bind-fd".to_owned(),
+    sources["public source"].fd.to_string(),
+    "/workspace".to_owned(),
+  ];
+  for path in closure {
+    args.push("--ro-bind-fd".to_owned());
+    args.push(sources[&closure_source_key(path)].fd.to_string());
+    args.push(path.to_string_lossy().into_owned());
+  }
+  for (name, fd) in names.iter().zip(scripts.iter()) {
+    args.push("--ro-bind-data".to_owned());
+    args.push(fd.as_raw_fd().to_string());
+    args.push(format!("/scripts/{name}"));
+  }
+  args.extend(
+    [
+      "--tmpfs",
+      "/tmp",
+      "--proc",
+      "/proc",
+      "--dev",
+      "/dev",
+      "--chdir",
+      "/",
+      "--clearenv",
+      "--setenv",
+      "HOME",
+      "/tmp",
+      "--setenv",
+      "PYTHONDONTWRITEBYTECODE",
+      "1",
+      "--",
+    ]
+    .iter()
+    .map(|part| (*part).to_owned()),
+  );
+  args.push(config["runtime_python"].clone());
+  args.push("-I".to_owned());
+  args.push("-B".to_owned());
+  let mut descriptors = vec![RawFdSafe(sources["public source"].fd)];
+  descriptors.extend(scripts.iter().map(|fd| RawFdSafe(fd.as_raw_fd())));
+  descriptors.extend(
+    closure
+      .iter()
+      .map(|path| RawFdSafe(sources[&closure_source_key(path)].fd)),
+  );
+  let mut digests = Vec::new();
+  for (name, command) in [
+    (
+      "skill-catalog.json",
+      &["/scripts/select-skills.py", "--vault-root", "/workspace", "--catalog"][..],
+    ),
+    (
+      "bundle-catalog.txt",
+      &["/scripts/validate-skill-bundles.py", "--public-records", "/workspace"][..],
+    ),
+    (
+      "rule-catalog.json",
+      &[
+        "/scripts/select-rules.py",
+        "--vault-root",
+        "/workspace",
+        "--catalog",
+        "--project-map",
+        "/scripts/rule-projects.json",
+      ][..],
+    ),
+  ] {
+    for fd in scripts.iter_mut() {
+      fd.seek(SeekFrom::Start(0)).map_err(PrepError::Io)?;
+    }
+    let mut run_args = args.clone();
+    run_args.extend(command.iter().map(|part| (*part).to_owned()));
+    let (status, stdout, stderr) = run_bounded(
+      &run_args,
+      environment,
+      CATALOG_TIMEOUT,
+      &descriptors,
+      Some(executable_fd),
+      None,
+      CATALOG_LIMIT + 4096,
+    )?;
+    if status != 0 || stdout.len() > CATALOG_LIMIT {
+      let detail = String::from_utf8_lossy(&stderr);
+      return Err(PrepError::message(format!(
+        "public skill catalog preparation failed ({status}): {}",
+        &detail[..std::cmp::min(4096, detail.len())]
+      )));
+    }
+    let output = File::options()
+      .write(true)
+      .create_new(true)
+      .mode(0o600)
+      .open(state_dir.join(name))
+      .map_err(PrepError::Io)?;
+    (&output).write_all(&stdout).map_err(PrepError::Io)?;
+    digests.push(helper::hex_digest(&sha256_bytes(&stdout)));
+  }
+  Ok((digests[0].clone(), digests[1].clone(), digests[2].clone()))
+}
+
+fn sha256_bytes(bytes: &[u8]) -> Vec<u8> {
+  use sha2::{
+    Digest,
+    Sha256,
+  };
+  let mut hasher = Sha256::new();
+  hasher.update(bytes);
+  hasher.finalize().to_vec()
+}
+
+/// Runs the explicit archive verifier under the configured interpreter.
+pub(super) fn run_verifier(config: &BTreeMap<String, String>, verifier: &Path) -> PrepResult<()> {
+  let git_parent = Path::new(&config["git_executable"])
+    .parent()
+    .map(|parent| parent.to_string_lossy().into_owned())
+    .unwrap_or_default();
+  let mut env = BTreeMap::new();
+  for (key, value) in [
+    ("PATH", git_parent.as_str()),
+    ("HOME", config["verifier_home"].as_str()),
+    ("LANG", "C"),
+    ("LC_ALL", "C"),
+    ("GIT_TERMINAL_PROMPT", "0"),
+    ("GIT_NO_REPLACE_OBJECTS", "1"),
+    ("GIT_NO_LAZY_FETCH", "1"),
+    ("GIT_ALLOW_PROTOCOL", ""),
+    ("PYTHONDONTWRITEBYTECODE", "1"),
+    ("PYTHONNOUSERSITE", "1"),
+  ] {
+    env.insert(key.to_owned(), value.to_owned());
+  }
+  let argv = [
+    config["verifier_python"].clone(),
+    verifier.to_string_lossy().into_owned(),
+    config["repository"].clone(),
+    config["commit"].clone(),
+    config["vault_path"].clone(),
+    config["public_source"].clone(),
+    config["public_mirror"].clone(),
+    "--prepared-shape".to_owned(),
+    "--prepared-project".to_owned(),
+    "sot-public".to_owned(),
+    "--verify-manifest".to_owned(),
+    config["manifest"].clone(),
+    "--timeout-seconds".to_owned(),
+    config["verifier_timeout_seconds"].clone(),
+  ];
+  let (status, stdout, stderr) =
+    run_bounded(&argv, &env, VERIFY_TIMEOUT, &[], None, Some(Path::new(&config["repository"])), OUTPUT_LIMIT)?;
+  if status != 0 {
+    let mut detail = stdout.clone();
+    detail.extend_from_slice(&stderr);
+    let detail = String::from_utf8_lossy(&detail);
+    return Err(PrepError::message(format!(
+      "public snapshot verification failed ({status}): {}",
+      &detail[..std::cmp::min(4096, detail.len())]
+    )));
+  }
+  Ok(())
+}
+
+/// Writes the exclusive, private `sot-basic-memory-state-v2` receipt and
+/// syncs it and its directory.
+pub(super) fn write_state_receipt(
+  state_dir: &Path,
+  generation: &str,
+  manifest_sha256: &str,
+  mirror_sha256: &str,
+  closure_sha256: &str,
+) -> PrepResult<()> {
+  let mut receipt = BTreeMap::new();
+  for (key, value) in [
+    ("schema", "sot-basic-memory-state-v2"),
+    ("closure_manifest_sha256", closure_sha256),
+    ("public_generation", generation),
+    ("public_manifest_sha256", manifest_sha256),
+    ("public_mirror_sha256", mirror_sha256),
+    ("project", "sot-public"),
+    ("project_root", "/workspace"),
+    ("config_dir", "/state/config"),
+    ("home", "/state/home"),
+  ] {
+    receipt.insert(key.to_owned(), Value::String(value.to_owned()));
+  }
+  let encoded = [
+    helper::canonical_json(&Value::Object(receipt.into_iter().collect())).as_bytes(),
+    b"\n",
+  ]
+  .concat();
+  let file = File::options()
+    .write(true)
+    .create_new(true)
+    .custom_flags((rustix::fs::OFlags::CLOEXEC | rustix::fs::OFlags::NOFOLLOW).bits() as i32)
+    .mode(0o600)
+    .open(state_dir.join("sot-public-state.json"))
+    .map_err(PrepError::Io)?;
+  (&file).write_all(&encoded).map_err(PrepError::Io)?;
+  (&file).sync_all().map_err(PrepError::Io)?;
+  File::open(state_dir).and_then(|directory| directory.sync_all()).map_err(PrepError::Io)?;
+  Ok(())
+}
+
+/// Validates the full preparation topology and runs the bounded indexing,
+/// mirroring `_prepare`.
+pub(super) fn run_preparation(config: &BTreeMap<String, String>) -> PrepResult<BTreeMap<String, String>> {
+  let directory_keys = [
+    "resource_root",
+    "model_cache",
+    "public_mirror",
+    "state_root",
+    "repository",
+    "public_source",
+    "verifier_home",
+  ];
+  let mut paths: BTreeMap<String, PathBuf> = BTreeMap::new();
+  for key in PREP_CONFIG_FIELDS {
+    if NON_PATH_FIELDS.contains(key) {
+      continue;
+    }
+    paths.insert(
+      (*key).to_owned(),
+      canonical_path(config, key, directory_keys.contains(key))?,
+    );
+  }
+  for key in [
+    "runtime_python",
+    "verifier_python",
+    "git_executable",
+    "basic_memory",
+    "bubblewrap",
+    "mount_executable",
+    "umount_executable",
+  ] {
+    use std::os::unix::fs::MetadataExt as _;
+    let metadata = std::fs::metadata(&paths[key]).map_err(PrepError::Io)?;
+    if metadata.mode() & 0o111 == 0 {
+      return Err(PrepError::message(format!("configured {key} must be executable")));
+    }
+  }
+  if paths["basic_memory"].file_name() != Some(std::ffi::OsStr::new("basic-memory")) {
+    return Err(PrepError::message("Basic Memory executable selection is invalid"));
+  }
+  if paths["git_executable"].file_name() != Some(std::ffi::OsStr::new("git")) {
+    return Err(PrepError::message("Git executable selection is invalid"));
+  }
+  if std::fs::read_dir(&paths["verifier_home"])
+    .map_err(PrepError::Io)?
+    .next()
+    .is_some()
+  {
+    return Err(PrepError::message("explicit public verifier home must be empty"));
+  }
+  let manifest_bytes = read_manifest(&paths["manifest"])?;
+  let manifest_sha256 = helper::hex_digest(&sha256_bytes(&manifest_bytes));
+  if manifest_sha256 != config["manifest_sha256"] {
+    return Err(PrepError::message("public manifest does not match the expected digest"));
+  }
+  let verifier = fixed_script(&paths["resource_root"], "build/verify-public-archive.py")?;
+  run_verifier(config, &verifier)?;
+  if helper::hex_digest(&sha256_bytes(&read_manifest(&paths["manifest"])?)) != manifest_sha256 {
+    return Err(PrepError::message("public manifest changed during pre-index verification"));
+  }
+  let store = helper::store();
+  let mut roots: Vec<PathBuf> = Vec::new();
+  for key in ["runtime_python", "basic_memory", "bubblewrap", "model_cache"] {
+    let root = helper::store_root(&paths[key], &store)?;
+    if !roots.contains(&root) {
+      roots.push(root);
+    }
+  }
+  roots.sort();
+  let (closure, closure_sha256) =
+    helper::closure(&paths["closure_manifest"], &roots, &store, None)?;
+  helper::check_closure_links(&closure, &store)?;
+  index_verified_sources(config, &paths, &verifier, &closure, &manifest_sha256, &closure_sha256)
+}
+
+/// Captures the topology, then indexes inside the captured view, cleaning
+/// the scratch mounts in every outcome.
+fn index_verified_sources(
+  config: &BTreeMap<String, String>,
+  paths: &BTreeMap<String, PathBuf>,
+  verifier: &Path,
+  closure: &[PathBuf],
+  manifest_sha256: &str,
+  closure_sha256: &str,
+) -> PrepResult<BTreeMap<String, String>> {
+  let mut topology: BTreeMap<String, (PathBuf, String)> = [
+    ("repository", "directory"),
+    ("public source", "directory"),
+    ("public mirror", "directory"),
+    ("dedicated state", "directory"),
+    ("verifier home", "directory"),
+  ]
+  .iter()
+  .map(|(label, kind)| ((*label).to_owned(), (paths[*label].clone(), (*kind).to_owned())))
+  .collect();
+  if paths["resource_root"] != paths["repository"] {
+    topology.insert(
+      "verifier resources".to_owned(),
+      (paths["resource_root"].clone(), "directory".to_owned()),
+    );
+  }
+  for path in closure {
+    let kind = if path.is_dir() { "directory" } else { "file" };
+    topology.insert(
+      closure_source_key(path),
+      (path.clone(), kind.to_owned()),
+    );
+  }
+  helper::prepare_tmpfs_scratch(&paths["mount_executable"])?;
+  let (mut sources, mountinfo, mut scratch) =
+    helper::capture_topology(&topology, &paths["mount_executable"], &paths["umount_executable"])?;
+  let outcome = (|| -> PrepResult<BTreeMap<String, String>> {
+    let state_source = &sources["dedicated state"];
+    let state_dir = PathBuf::from(&paths["state_root"]);
+    index(
+      config,
+      paths,
+      verifier,
+      closure,
+      manifest_sha256,
+      closure_sha256,
+      &sources,
+      &mountinfo,
+      &state_dir,
+    )
+    .map(|result| {
+      let _ = state_source;
+      result
+    })
+  })();
+  helper::cleanup_sources(&mut sources, &mut scratch, &paths["umount_executable"])?;
+  outcome
+}
+
+/// The bounded indexing core: state-root checks, home/config/cache layout,
+/// `.bmignore`, the two Basic Memory preparation commands, the sealed
+/// selector catalogs, and the post-index verifications.
+fn index(
+  config: &BTreeMap<String, String>,
+  paths: &BTreeMap<String, PathBuf>,
+  verifier: &Path,
+  closure: &[PathBuf],
+  manifest_sha256: &str,
+  closure_sha256: &str,
+  sources: &BTreeMap<String, helper::Source>,
+  mountinfo: &str,
+  state_dir: &Path,
+) -> PrepResult<BTreeMap<String, String>> {
+  use std::os::unix::fs::MetadataExt as _;
+  let state_metadata = std::fs::metadata(state_dir).map_err(PrepError::Io)?;
+  if state_metadata.uid() != syscalls::effective_uid()
+    || state_metadata.mode() & 0o077 != 0
+  {
+    return Err(PrepError::message("dedicated public state root must be caller-owned and private"));
+  }
+  if std::fs::read_dir(state_dir).map_err(PrepError::Io)?.next().is_some() {
+    return Err(PrepError::message("dedicated public state root must be empty before preparation"));
+  }
+  helper::assert_captured_topology(sources, mountinfo)?;
+  let mut environment = BTreeMap::new();
+  let bubblewrap_parent = Path::new(&config["bubblewrap"])
+    .parent()
+    .map(|parent| parent.to_string_lossy().into_owned())
+    .unwrap_or_default();
+  for (key, value) in [
+    ("PATH", bubblewrap_parent.as_str()),
+    ("LANG", "C"),
+    ("LC_ALL", "C"),
+    ("PYTHONDONTWRITEBYTECODE", "1"),
+  ] {
+    environment.insert(key.to_owned(), value.to_owned());
+  }
+  let mut storage_fds = vec![
+    RawFdSafe(sources["public mirror"].fd),
+    RawFdSafe(sources["dedicated state"].fd),
+  ];
+  for path in closure {
+    storage_fds.push(RawFdSafe(
+      sources[&closure_source_key(path)].fd,
+    ));
+  }
+  let closure_names: Vec<String> = closure.iter().map(|path| path.to_string_lossy().into_owned()).collect();
+  for key in ["runtime_python", "basic_memory"] {
+    drop(helper::open_checked_executable(
+      &helper::Config(config.clone()),
+      key,
+      sources,
+      None,
+    )?);
+  }
+  let executable =
+    helper::open_checked_executable(&helper::Config(config.clone()), "bubblewrap", sources, None)?;
+  let executable_fd = RawFdSafe(executable.as_raw_fd());
+  let indexed = (|| -> PrepResult<(String, String, String)> {
+    for name in ["home", "config", "cache"] {
+      std::fs::create_dir(state_dir.join(name)).map_err(PrepError::Io)?;
+      std::fs::set_permissions(state_dir.join(name), std::fs::Permissions::from_mode(0o700))
+        .map_err(PrepError::Io)?;
+    }
+    let config_dir = state_dir.join("config");
+    let ignore = File::options()
+      .write(true)
+      .create_new(true)
+      .mode(0o600)
+      .open(config_dir.join(".bmignore"))
+      .map_err(PrepError::Io)?;
+    (&ignore).write_all(INDEX_IGNORE).map_err(PrepError::Io)?;
+    for command in [
+      &["project", "add", "sot-public", "/workspace", "--default", "--no-wait", "--local"][..],
+      &["project", "index", "sot-public"][..],
+    ] {
+      helper::assert_captured_topology(sources, mountinfo)?;
+      let argv = helper::fixed_bwrap_argv(
+        &helper::Config(config.clone()),
+        sources,
+        &closure_names,
+        Some(command),
+      )?;
+      let (status, stdout, stderr) = run_bounded(
+        &argv,
+        &environment,
+        PREP_COMMAND_TIMEOUT,
+        &storage_fds,
+        Some(executable_fd),
+        None,
+        OUTPUT_LIMIT,
+      )?;
+      if status != 0 {
+        let mut detail = stdout.clone();
+        detail.extend_from_slice(&stderr);
+        let detail = String::from_utf8_lossy(&detail);
+        return Err(PrepError::message(format!(
+          "Basic Memory index preparation failed ({status}): {}",
+          &detail[..std::cmp::min(4096, detail.len())]
+        )));
+      }
+    }
+    helper::assert_captured_topology(sources, mountinfo)?;
+    prepare_skill_catalog(config, paths, sources, closure, executable_fd, &environment, state_dir)
+  })();
+  drop(executable);
+  let (catalog_sha256, bundle_catalog_sha256, rule_catalog_sha256) = indexed?;
+
+  if helper::hex_digest(&sha256_bytes(&read_manifest(&paths["manifest"])?)) != manifest_sha256 {
+    return Err(PrepError::message("public manifest changed during indexing"));
+  }
+  run_verifier(config, verifier)?;
+  if helper::hex_digest(&sha256_bytes(&read_manifest(&paths["manifest"])?)) != manifest_sha256 {
+    return Err(PrepError::message("public manifest changed during post-index verification"));
+  }
+  let closure_now = helper::read_closure_manifest(&paths["closure_manifest"])?;
+  if helper::hex_digest(&closure_now) != closure_sha256 {
+    return Err(PrepError::message("Nix closure manifest changed during index preparation"));
+  }
+  let generation = helper::generation_from_manifest(manifest_sha256)?;
+  helper::assert_captured_topology(sources, mountinfo)?;
+  let mirror_sha256 = helper::bound_tree_digest(
+    helper::Root::Fd(sources["public mirror"].fd),
+    &generation,
+    "public mirror",
+  )?;
+  write_state_receipt(state_dir, &generation, manifest_sha256, &mirror_sha256, closure_sha256)?;
+  let state_digest = helper::bound_tree_digest(helper::Root::Fd(sources["dedicated state"].fd), &generation, "dedicated state")?;
+  let mut result = BTreeMap::new();
+  for (key, value) in [
+    ("schema", "sot-public-session-preparation-result-v1".to_owned()),
+    ("commit", config["commit"].clone()),
+    ("manifest_sha256", manifest_sha256.to_owned()),
+    ("closure_manifest_sha256", closure_sha256.to_owned()),
+    ("public_generation", generation),
+    ("public_mirror", paths["public_mirror"].to_string_lossy().into_owned()),
+    ("public_mirror_sha256", mirror_sha256),
+    ("state_root", paths["state_root"].to_string_lossy().into_owned()),
+    ("state_digest", state_digest),
+    ("skill_catalog_sha256", catalog_sha256),
+    ("bundle_catalog_sha256", bundle_catalog_sha256),
+    ("rule_catalog_sha256", rule_catalog_sha256),
+  ] {
+    result.insert(key.to_owned(), value);
+  }
+  Ok(result)
+}
+
+/// Re-executes this binary inside the caller-selected namespace, keeping the
+/// outer namespace descriptors for the handoff check.
+pub(super) fn enter_namespace(unshare: &Path) -> PrepResult<()> {
+  let metadata = std::fs::symlink_metadata(unshare).map_err(|error| {
+    PrepError::message(format!("configured unshare must be a canonical executable file: {error}"))
+  })?;
+  let canonical = std::fs::canonicalize(unshare).map_err(|error| {
+    PrepError::message(format!("configured unshare must be a canonical executable file: {error}"))
+  })?;
+  if !unshare.is_absolute()
+    || canonical != unshare.components().collect::<PathBuf>()
+    || !metadata.is_file()
+  {
+    return Err(PrepError::message("configured unshare must be a canonical executable file"));
+  }
+  let outer_mount_fd = File::options()
+    .read(true)
+    .open("/proc/self/ns/mnt")
+    .map_err(PrepError::Io)?;
+  let outer_user_fd = File::options()
+    .read(true)
+    .open("/proc/self/ns/user")
+    .map_err(PrepError::Io)?;
+  let mount_raw = outer_mount_fd.as_raw_fd();
+  let user_raw = outer_user_fd.as_raw_fd();
+  syscalls::set_inheritable(mount_raw, true).map_err(PrepError::Io)?;
+  syscalls::set_inheritable(user_raw, true).map_err(PrepError::Io)?;
+  let argv = [
+    unshare.to_string_lossy().into_owned(),
+    "--user".to_owned(),
+    "--map-root-user".to_owned(),
+    "--mount".to_owned(),
+    "--propagation".to_owned(),
+    "private".to_owned(),
+    "--".to_owned(),
+    std::env::current_exe()
+      .map_err(PrepError::Io)?
+      .to_string_lossy()
+      .into_owned(),
+    "--namespaced".to_owned(),
+    mount_raw.to_string(),
+    user_raw.to_string(),
+    syscalls::effective_uid().to_string(),
+    syscalls::effective_gid().to_string(),
+  ];
+  let error = Command::new(&argv[0])
+    .args(&argv[1..])
+    .env_clear()
+    .env("LANG", "C")
+    .env("LC_ALL", "C")
+    .env("PYTHONDONTWRITEBYTECODE", "1")
+    .exec();
+  Err(PrepError::message(format!("{error}")))
+}
+
+/// Attests that the preparation's owned descendants have exited before
+/// success, mirroring the SoT `_supervise_preparation`.
+pub(super) fn supervise_preparation(unshare: &str) -> PrepResult<i32> {
+  syscalls::set_child_subreaper().map_err(PrepError::Io)?;
+  let self_exe = std::env::current_exe().map_err(PrepError::Io)?;
+  let mut command = Command::new(self_exe);
+  command
+    .arg("--unshare")
+    .arg(unshare)
+    .stdin(Stdio::inherit())
+    .stdout(Stdio::inherit())
+    .stderr(Stdio::inherit());
+  let parent_pid = std::process::id() as i32;
+  let mut child = syscalls::spawn_preexec(
+    &mut command,
+    &syscalls::Preexec {
+      setsid: true,
+      pdeathsig: Some(9),
+      expected_parent: Some(parent_pid),
+      ignore_sigchld: false,
+    },
+  )
+  .map_err(PrepError::Io)?;
+  let child_pid = child.id() as i32;
+  let cleanup = (|| -> PrepResult<i32> {
+    while !supervisor::leader_exit_info(child_pid).map_err(|error| PrepError::message(error.to_string()))? {
+      std::thread::sleep(Duration::from_millis(20));
+    }
+    // Keep the leader unreaped while signalling its original group, so its
+    // PID cannot be reused.
+    supervisor::signal_owned_group(child_pid, 9, true, false)
+      .map_err(|error| PrepError::message(error.to_string()))?;
+    let status = child.wait().map_err(PrepError::Io)?;
+    if !supervisor::reap_owned_descendants(Instant::now() + Duration::from_secs_f64(supervisor::REAP_GRACE_SECONDS)) {
+      return Err(PrepError::message("preparation descendants did not exit before the cleanup deadline"));
+    }
+    let status = exit_number(status);
+    if status != 0 {
+      eprintln!("preparation failed ({status}); owned descendants were reaped");
+      return Ok(supervisor::ATTESTED_CLEANUP_EXIT);
+    }
+    Ok(0)
+  })();
+  if cleanup.is_err() && child.try_wait().map_err(PrepError::Io)?.is_none() {
+    let _ = supervisor::leader_exit_info(child_pid);
+    let _ = supervisor::signal_owned_group(child_pid, 9, true, false);
+    let until = Instant::now() + Duration::from_secs_f64(supervisor::REAP_GRACE_SECONDS);
+    loop {
+      match child.try_wait() {
+        Ok(Some(_)) | Err(_) => break,
+        Ok(None) if Instant::now() >= until => break,
+        Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+      }
+    }
+  }
+  cleanup
+}
+
+/// The `main()` contract: dedicated process group, fixed argv routing, and
+/// the bounded preparation with its result on stdout.
+pub(crate) fn run_main(argv: &[String]) -> PrepResult<i32> {
+  if syscalls::getpgrp() != std::process::id() as i32 {
+    return Err(PrepError::message("public session preparation requires a dedicated process group"));
+  }
+  if argv.len() == 2 && argv[0] == "--supervise" {
+    return supervise_preparation(&argv[1]);
+  }
+  if argv.len() == 2 && argv[0] == "--unshare" {
+    enter_namespace(Path::new(&argv[1]))?;
+    return Ok(0);
+  }
+  if argv.len() != 5
+    || argv[0] != "--namespaced"
+    || !argv[1..].iter().all(|arg| arg.is_ascii() && arg.bytes().all(|byte| byte.is_ascii_digit()))
+  {
+    return Err(PrepError::message("expected fixed preparation namespace handoff"));
+  }
+  let numbers: Vec<i32> = argv[1..]
+    .iter()
+    .map(|arg| arg.parse::<i32>().unwrap_or(-1))
+    .collect();
+  let (outer_mount_fd, outer_user_fd, operator_uid, operator_gid) =
+    (numbers[0], numbers[1], numbers[2] as u32, numbers[3] as u32);
+  if outer_mount_fd.min(outer_user_fd) <= 2 || outer_mount_fd == outer_user_fd {
+    return Err(PrepError::message(
+      "preparation namespace descriptors must be distinct and outside standard I/O",
+    ));
+  }
+  let mut raw = Vec::new();
+  io::stdin()
+    .take(CONFIG_LIMIT as u64 + 1)
+    .read_to_end(&mut raw)
+    .map_err(PrepError::Io)?;
+  let config = read_config(&raw)?;
+  let resource_root = canonical_path(&config, "resource_root", true)?;
+  let checked = (|| -> PrepResult<()> {
+    helper::assert_namespace(outer_mount_fd, outer_user_fd, operator_uid, operator_gid)?;
+    Ok(())
+  })();
+  let _ = syscalls::close(outer_mount_fd);
+  let _ = syscalls::close(outer_user_fd);
+  checked?;
+  let _ = resource_root;
+  helper::assert_private_propagation(&helper::read_text_limited(
+    Path::new("/proc/self/mountinfo"),
+    helper::MOUNTINFO_LIMIT,
+    "mountinfo",
+  )?)?;
+  let result = run_preparation(&config)?;
+  let mut encoded = helper::canonical_json(
+    &Value::Object(
+      result
+        .into_iter()
+        .map(|(key, value)| (key, Value::String(value)))
+        .collect(),
+    ),
+  )
+  .into_bytes();
+  encoded.push(b'\n');
+  if encoded.len() > OUTPUT_LIMIT {
+    return Err(PrepError::message("preparation result exceeded its output limit"));
+  }
+  io::stdout().write_all(&encoded).map_err(PrepError::Io)?;
+  io::stdout().flush().map_err(PrepError::Io)?;
+  Ok(0)
+}
+
+/// The `__main__` contract: report bounded failures to stderr and exit.
+pub fn preparation_main(argv: &[String]) -> i32 {
+  match run_main(argv) {
+    Ok(status) => status,
+    Err(error) => {
+      eprintln!("public session preparation failed closed: {error}");
+      1
+    }
+  }
+}
+
+#[cfg(test)]
+
+#[cfg(test)]
+#[path = "public_session_prepare_tests.rs"]
+mod preparation_tests;
 
 #[cfg(test)]
 mod tests {
