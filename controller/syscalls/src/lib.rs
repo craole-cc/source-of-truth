@@ -340,6 +340,16 @@ pub fn getpgrp() -> i32 {
   unsafe { libc::getpgrp() }
 }
 
+/// Reads the seal set of a sealed memfd (`F_GET_SEALS`).
+pub fn memfd_seals(fd: RawFd) -> io::Result<i32> {
+  // SAFETY: fcntl(F_GET_SEALS) reads only the descriptor's seal set.
+  let seals = unsafe { libc::fcntl(fd, libc::F_GET_SEALS) };
+  if seals < 0 {
+    return Err(io::Error::last_os_error());
+  }
+  Ok(seals)
+}
+
 /// Ignores `signal` (`SIG_IGN`) for the current process.
 pub fn ignore_signal(signal: i32) -> io::Result<()> {
   let mut action: libc::sigaction = unsafe { std::mem::zeroed() };

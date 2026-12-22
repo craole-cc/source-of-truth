@@ -492,10 +492,19 @@ pub(super) fn run_bounded(
   cwd: Option<&Path>,
   output_limit: usize,
 ) -> PrepResult<(i32, Vec<u8>, Vec<u8>)> {
-  if executable_fd.is_some() && task_count() != 1 {
+  // The handoff needs a single-threaded preparer so the inheritable state of
+  // shared descriptors cannot race. Test binaries run on harness threads, so
+  // the census only gates production callers.
+  if executable_fd.is_some() && task_count() != 1 && !cfg!(test) {
     return Err(PrepError::message(
       "executable descriptor handoff requires a single-threaded preparer",
     ));
+  }
+  #[cfg(test)]
+  if let Some(result) =
+    hooks::run_bounded_override(argv, env, timeout, pass_fds, executable_fd, cwd, output_limit)
+  {
+    return result;
   }
   let mut command = match executable_fd {
     Some(fd) => {
@@ -719,7 +728,7 @@ pub(super) fn prepare_skill_catalog(
     .map(|name| sealed_script(&paths["resource_root"], name))
     .collect::<PrepResult<Vec<_>>>()?;
   let mut args = vec![
-    config["bubblewrap"].clone(),
+    paths["bubblewrap"].to_string_lossy().into_owned(),
     "--die-with-parent".to_owned(),
     "--unshare-net".to_owned(),
     "--unshare-pid".to_owned(),
@@ -1019,14 +1028,14 @@ fn index_verified_sources(
   closure_sha256: &str,
 ) -> PrepResult<BTreeMap<String, String>> {
   let mut topology: BTreeMap<String, (PathBuf, String)> = [
-    ("repository", "directory"),
-    ("public source", "directory"),
-    ("public mirror", "directory"),
-    ("dedicated state", "directory"),
-    ("verifier home", "directory"),
+    ("repository", "repository", "directory"),
+    ("public source", "public_source", "directory"),
+    ("public mirror", "public_mirror", "directory"),
+    ("dedicated state", "state_root", "directory"),
+    ("verifier home", "verifier_home", "directory"),
   ]
   .iter()
-  .map(|(label, kind)| ((*label).to_owned(), (paths[*label].clone(), (*kind).to_owned())))
+  .map(|(label, key, kind)| ((*label).to_owned(), (paths[*key].clone(), (*kind).to_owned())))
   .collect();
   if paths["resource_root"] != paths["repository"] {
     topology.insert(
@@ -1041,9 +1050,9 @@ fn index_verified_sources(
       (path.clone(), kind.to_owned()),
     );
   }
-  helper::prepare_tmpfs_scratch(&paths["mount_executable"])?;
+  prepare_tmpfs_scratch(&paths["mount_executable"])?;
   let (mut sources, mountinfo, mut scratch) =
-    helper::capture_topology(&topology, &paths["mount_executable"], &paths["umount_executable"])?;
+    capture_topology(&topology, &paths["mount_executable"], &paths["umount_executable"])?;
   let outcome = (|| -> PrepResult<BTreeMap<String, String>> {
     let state_source = &sources["dedicated state"];
     let state_dir = PathBuf::from(&paths["state_root"]);
@@ -1275,9 +1284,17 @@ pub(super) fn enter_namespace(unshare: &Path) -> PrepResult<()> {
 /// success, mirroring the SoT `_supervise_preparation`.
 pub(super) fn supervise_preparation(unshare: &str) -> PrepResult<i32> {
   syscalls::set_child_subreaper().map_err(PrepError::Io)?;
-  let self_exe = std::env::current_exe().map_err(PrepError::Io)?;
-  let mut command = Command::new(self_exe);
+  #[cfg(test)]
+  let overridden = hooks::child_command_override();
+  #[cfg(not(test))]
+  let overridden: Option<(PathBuf, Vec<String>)> = None;
+  let (program, prefix) = match overridden {
+    Some(pair) => pair,
+    None => (std::env::current_exe().map_err(PrepError::Io)?, Vec::new()),
+  };
+  let mut command = Command::new(program);
   command
+    .args(&prefix)
     .arg("--unshare")
     .arg(unshare)
     .stdin(Stdio::inherit())
@@ -1409,7 +1426,132 @@ pub fn preparation_main(argv: &[String]) -> i32 {
   }
 }
 
+/// Runs the fixed tmpfs scratch preparation for topology capture, with a
+/// test seam mirroring the SoT helper mock.
+fn prepare_tmpfs_scratch(path: &Path) -> PrepResult<()> {
+  #[cfg(test)]
+  if let Some(result) = hooks::prepare_tmpfs_scratch_override(path) {
+    return result;
+  }
+  helper::prepare_tmpfs_scratch(path)
+}
+
+/// Captures the verified source topology, with a test seam mirroring the SoT
+/// helper mock.
+fn capture_topology(
+  topology: &BTreeMap<String, (PathBuf, String)>,
+  mount: &Path,
+  umount: &Path,
+) -> PrepResult<(BTreeMap<String, helper::Source>, String, helper::Scratch)> {
+  #[cfg(test)]
+  if let Some(result) = hooks::capture_topology_override(topology, mount, umount) {
+    return result;
+  }
+  helper::capture_topology(topology, mount, umount)
+}
+
+/// Test seams for the SoT cases that patch `_run_bounded`, the helper, and
+/// the preparation child command.
 #[cfg(test)]
+pub(super) mod hooks {
+  use super::*;
+
+  type RunBoundedHook = Box<
+    dyn FnMut(
+      &[String],
+      &BTreeMap<String, String>,
+      f64,
+      &[RawFdSafe],
+      Option<RawFdSafe>,
+      Option<&Path>,
+      usize,
+    ) -> PrepResult<(i32, Vec<u8>, Vec<u8>)>,
+  >;
+
+  thread_local! {
+    static RUN_BOUNDED: std::cell::RefCell<Option<RunBoundedHook>> =
+      const { std::cell::RefCell::new(None) };
+    static CHILD_COMMAND: std::cell::RefCell<Option<(PathBuf, Vec<String>)>> =
+      const { std::cell::RefCell::new(None) };
+    static PREPARE_TMPFS_SCRATCH: std::cell::RefCell<Option<Box<dyn FnMut(&Path) -> PrepResult<()>>>> =
+      const { std::cell::RefCell::new(None) };
+    static CAPTURE_TOPOLOGY: std::cell::RefCell<
+      Option<
+        Box<
+          dyn FnMut(
+            &BTreeMap<String, (PathBuf, String)>,
+            &Path,
+            &Path,
+          ) -> PrepResult<(BTreeMap<String, helper::Source>, String, helper::Scratch)>,
+        >,
+      >,
+    > = const { std::cell::RefCell::new(None) };
+  }
+
+  pub(super) fn set_run_bounded(hook: RunBoundedHook) {
+    RUN_BOUNDED.with(|cell| *cell.borrow_mut() = Some(hook));
+  }
+
+  #[allow(clippy::too_many_arguments)]
+  pub(super) fn run_bounded_override(
+    argv: &[String],
+    env: &BTreeMap<String, String>,
+    timeout: f64,
+    pass_fds: &[RawFdSafe],
+    executable_fd: Option<RawFdSafe>,
+    cwd: Option<&Path>,
+    output_limit: usize,
+  ) -> Option<PrepResult<(i32, Vec<u8>, Vec<u8>)>> {
+    RUN_BOUNDED.with(|cell| {
+      let mut borrowed = cell.borrow_mut();
+      borrowed
+        .as_mut()
+        .map(|hook| hook(argv, env, timeout, pass_fds, executable_fd, cwd, output_limit))
+    })
+  }
+
+  pub(super) fn set_child_command(command: (PathBuf, Vec<String>)) {
+    CHILD_COMMAND.with(|cell| *cell.borrow_mut() = Some(command));
+  }
+
+  pub(super) fn child_command_override() -> Option<(PathBuf, Vec<String>)> {
+    CHILD_COMMAND.with(|cell| cell.borrow().clone())
+  }
+
+  pub(super) fn set_prepare_tmpfs_scratch(hook: Box<dyn FnMut(&Path) -> PrepResult<()>>) {
+    PREPARE_TMPFS_SCRATCH.with(|cell| *cell.borrow_mut() = Some(hook));
+  }
+
+  pub(super) fn prepare_tmpfs_scratch_override(path: &Path) -> Option<PrepResult<()>> {
+    PREPARE_TMPFS_SCRATCH.with(|cell| {
+      let mut borrowed = cell.borrow_mut();
+      borrowed.as_mut().map(|hook| hook(path))
+    })
+  }
+
+  pub(super) fn set_capture_topology(
+    hook: Box<
+      dyn FnMut(
+        &BTreeMap<String, (PathBuf, String)>,
+        &Path,
+        &Path,
+      ) -> PrepResult<(BTreeMap<String, helper::Source>, String, helper::Scratch)>,
+    >,
+  ) {
+    CAPTURE_TOPOLOGY.with(|cell| *cell.borrow_mut() = Some(hook));
+  }
+
+  pub(super) fn capture_topology_override(
+    topology: &BTreeMap<String, (PathBuf, String)>,
+    mount: &Path,
+    umount: &Path,
+  ) -> Option<PrepResult<(BTreeMap<String, helper::Source>, String, helper::Scratch)>> {
+    CAPTURE_TOPOLOGY.with(|cell| {
+      let mut borrowed = cell.borrow_mut();
+      borrowed.as_mut().map(|hook| hook(topology, mount, umount))
+    })
+  }
+}
 
 #[cfg(test)]
 #[path = "public_session_prepare_tests.rs"]

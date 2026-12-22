@@ -1,1 +1,622 @@
-//! In-process ports of `tests/test_public_session_prepare.py` cases.
+//! In-process and fixture ports of `tests/test_public_session_prepare.py`.
+//!
+//! Subprocess cases mirror the committed lease-test pattern: the same test
+//! function doubles as a child fixture when `SOT_PREPARE_CASE` names it, and
+//! the parent mode spawns `current_exe --exact <name>` to isolate subreaper,
+//! group-kill, and single-threaded handoff semantics.
+
+use {
+  super::*,
+  std::{
+    cell::RefCell,
+    os::unix::process::ExitStatusExt as _,
+    rc::Rc,
+  },
+};
+
+const CASE_ENV: &str = "SOT_PREPARE_CASE";
+const CASE_ROOT_ENV: &str = "SOT_PREPARE_CASE_ROOT";
+
+fn fixture_mode(marker: &str) -> Option<PathBuf> {
+  let active = configuration::env_os(CASE_ENV)?;
+  if active.to_string_lossy() != marker {
+    return None;
+  }
+  Some(PathBuf::from(configuration::env_os(CASE_ROOT_ENV).expect("fixture root")))
+}
+
+fn case_name(marker: &str) -> String {
+  // Libtest names omit the crate prefix that `module_path!` includes.
+  let module = module_path!();
+  let module = module.splitn(2, "::").nth(1).unwrap_or(module);
+  format!("{module}::{marker}")
+}
+
+fn spawn_case(marker: &str, root: &Path) -> std::process::Child {
+  let name = case_name(marker);
+  Command::new(std::env::current_exe().expect("test executable"))
+    .args(["--exact", name.as_str(), "--nocapture"])
+    .env(configuration::env_key(CASE_ENV), marker)
+    .env(configuration::env_key(CASE_ROOT_ENV), root)
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .spawn()
+    .expect("spawn case fixture")
+}
+
+fn wait_output(mut child: std::process::Child) -> std::process::Output {
+  let deadline = Instant::now() + Duration::from_secs(8);
+  loop {
+    match child.try_wait() {
+      Ok(Some(_)) => break,
+      Ok(None) if Instant::now() >= deadline => {
+        let _ = child.kill();
+        let output = child.wait_with_output().expect("collect timed-out output");
+        panic!(
+          "case fixture exceeded its deadline; stdout={:?} stderr={:?}",
+          String::from_utf8_lossy(&output.stdout),
+          String::from_utf8_lossy(&output.stderr)
+        );
+      }
+      Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+      Err(error) => panic!("case fixture wait failed: {error}"),
+    }
+  }
+  child.wait_with_output().expect("collect case output")
+}
+
+fn python3() -> PathBuf {
+  let path = std::env::var_os("PATH").expect("PATH");
+  for directory in std::env::split_paths(&path) {
+    let candidate = directory.join("python3");
+    if candidate.is_file() {
+      return candidate;
+    }
+  }
+  panic!("python3 not found in PATH");
+}
+
+fn pid_alive(pid: i32) -> bool {
+  Path::new(&format!("/proc/{pid}")).exists()
+}
+
+fn hex64(fill: char) -> String {
+  std::iter::repeat(fill).take(64).collect()
+}
+
+fn temporary(label: &str) -> PathBuf {
+  let root = temp_dir().join(format!("prepare-{label}-{}-{:?}", id(), Instant::now()));
+  create_dir_all(&root).expect("create fixture");
+  root
+}
+
+/// SoT `test_catalog_uses_sealed_resources_and_only_public_source`.
+#[test]
+fn catalog_uses_sealed_resources_and_only_public_source() {
+  let root = temporary("catalog");
+  let source = root.join("source");
+  let state = root.join("state");
+  create_dir_all(&source).expect("source dir");
+  create_dir_all(&state).expect("state dir");
+  let source_dir = File::options().read(true).open(&source).expect("source fd");
+  let source_fd = source_dir.as_raw_fd();
+  let resource_root = std::fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+    .expect("repository root");
+  let mut config = BTreeMap::new();
+  config.insert("runtime_python".to_owned(), "/nix/store/runtime/bin/python".to_owned());
+  let mut paths = BTreeMap::new();
+  paths.insert("resource_root".to_owned(), resource_root.clone());
+  paths.insert("bubblewrap".to_owned(), PathBuf::from("/nix/store/bwrap/bin/bwrap"));
+  let mut sources = BTreeMap::new();
+  sources.insert(
+    "public source".to_owned(),
+    helper::Source {
+      label: "public source".to_owned(),
+      fd: source_fd,
+      keepalive: None,
+      identity: (0, 0, 0),
+      mount_id: 0,
+      device: String::new(),
+      path: Vec::new(),
+      mount: None,
+      kind: "directory".to_owned(),
+    },
+  );
+  let seen = Rc::new(RefCell::new(Vec::<String>::new()));
+  let seen_hook = seen.clone();
+  hooks::set_run_bounded(Box::new(move |argv, _env, _timeout, pass_fds, _exec, _cwd, _limit| {
+    seen_hook.borrow_mut().extend(argv.iter().cloned());
+    assert!(argv.iter().any(|part| part == "--unshare-net"), "bwrap must lose the network");
+    assert!(argv.iter().any(|part| part == "--ro-bind-fd"), "bwrap must bind descriptors only");
+    for fd in &pass_fds[1..] {
+      let seals = syscalls::memfd_seals(fd.0).expect("read memfd seals");
+      assert_ne!(seals & 0x0008, 0, "selector resources must be sealed against writes");
+    }
+    let stdout = if argv.iter().any(|part| part == "--public-records") {
+      Vec::new()
+    } else {
+      b"[]\n".to_vec()
+    };
+    Ok((0, stdout, Vec::new()))
+  }));
+  let digests = prepare_skill_catalog(
+    &config,
+    &paths,
+    &sources,
+    &[],
+    RawFdSafe(123),
+    &BTreeMap::new(),
+    &state,
+  )
+  .expect("catalog fixtures");
+  assert_eq!(digests.0.len(), 64);
+  assert_eq!(digests.1.len(), 64);
+  assert_eq!(digests.2.len(), 64);
+  assert_eq!(std::fs::read(state.join("skill-catalog.json")).expect("skill catalog"), b"[]\n");
+  assert_eq!(std::fs::read(state.join("bundle-catalog.txt")).expect("bundle catalog"), b"");
+  assert_eq!(std::fs::read(state.join("rule-catalog.json")).expect("rule catalog"), b"[]\n");
+  let seen = seen.borrow();
+  assert!(
+    !seen.iter().any(|part| part.contains(&resource_root.to_string_lossy().into_owned())),
+    "the host resource root must never appear in the child argv"
+  );
+  assert!(seen.iter().any(|part| part == "/workspace"), "the capture mounts at /workspace");
+  assert!(seen.iter().any(|part| part == "--catalog"), "selectors receive --catalog");
+  remove_dir_all(root).expect("remove fixture");
+}
+
+/// SoT `test_preparation_supervisor_resource_rejects_symlinks`.
+#[test]
+fn preparation_supervisor_resource_rejects_symlinks() {
+  let root = temporary("symlink");
+  std::fs::write(root.join("target.py"), b"").expect("target");
+  std::os::unix::fs::symlink(root.join("target.py"), root.join("public-session-supervisor.py"))
+    .expect("symlink");
+  assert!(fixed_script(&root, "public-session-supervisor.py").is_err());
+  remove_dir_all(root).expect("remove fixture");
+}
+
+/// SoT `test_preparation_supervisor_attests_natural_failure_after_reaping`.
+#[test]
+fn preparation_supervisor_attests_natural_failure_after_reaping() {
+  if let Some(root) = fixture_mode("preparation_supervisor_attests_natural_failure_after_reaping") {
+    hooks::set_child_command((
+      python3(),
+      vec![root.join("fake-preparation.py").to_string_lossy().into_owned()],
+    ));
+    let code = match supervise_preparation("/unused") {
+      Ok(code) => code,
+      Err(error) => {
+        eprintln!("public session preparation failed closed: {error}");
+        1
+      }
+    };
+    std::process::exit(code);
+  }
+  let root = temporary("attests");
+  std::fs::write(
+    root.join("fake-preparation.py"),
+    b"import sys\nprint('original failure', file=sys.stderr)\nsys.exit(7)\n",
+  )
+  .expect("fake preparation");
+  let output = wait_output(spawn_case("preparation_supervisor_attests_natural_failure_after_reaping", &root));
+  assert_eq!(output.status.code(), Some(74), "attested cleanup exit expected");
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(stderr.contains("original failure"), "the failure detail must survive attestation: {stderr}");
+  assert!(
+    stderr.contains("preparation failed (7); owned descendants were reaped"),
+    "the attestation report must name the natural failure: {stderr}"
+  );
+  remove_dir_all(root).expect("remove fixture");
+}
+
+/// SoT `test_preparation_supervisor_reaps_its_process_group_before_success`.
+#[test]
+fn preparation_supervisor_reaps_its_process_group_before_success() {
+  if let Some(root) = fixture_mode("preparation_supervisor_reaps_its_process_group_before_success") {
+    hooks::set_child_command((
+      python3(),
+      vec![root.join("fake-preparation.py").to_string_lossy().into_owned()],
+    ));
+    let code = match supervise_preparation("/unused") {
+      Ok(code) => code,
+      Err(error) => {
+        eprintln!("public session preparation failed closed: {error}");
+        1
+      }
+    };
+    std::process::exit(code);
+  }
+  let root = temporary("reaps");
+  let ready = root.join("child.pid");
+  std::fs::write(
+    root.join("fake-preparation.py"),
+    format!(
+      "import pathlib, subprocess, sys, time\n\
+       child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'],\n\
+       \x20                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n\
+       pathlib.Path({:?}).write_text(str(child.pid), encoding='ascii')\n\
+       time.sleep(0.5)\n",
+      ready.to_string_lossy().into_owned()
+    )
+    .as_bytes(),
+  )
+  .expect("fake preparation");
+  let mut owner = spawn_case("preparation_supervisor_reaps_its_process_group_before_success", &root);
+  let mut descendant = 0_i32;
+  for _ in 0..300 {
+    if ready.exists() {
+      if let Ok(value) = std::fs::read_to_string(&ready) {
+        if let Ok(pid) = value.trim().parse::<i32>() {
+          descendant = pid;
+          break;
+        }
+      }
+    }
+    if owner.try_wait().expect("owner poll").is_some() {
+      panic!("supervisor exited before the child reported readiness");
+    }
+    std::thread::sleep(Duration::from_millis(10));
+  }
+  assert_ne!(descendant, 0, "child did not report readiness");
+  let output = wait_output(owner);
+  assert_eq!(output.status.code(), Some(0), "successful attestation expected");
+  let deadline = Instant::now() + Duration::from_secs(2);
+  while pid_alive(descendant) {
+    assert!(Instant::now() < deadline, "owned descendant survived successful attestation");
+    std::thread::sleep(Duration::from_millis(10));
+  }
+  remove_dir_all(root).expect("remove fixture");
+}
+
+/// SoT `test_preparation_supervisor_rejects_a_live_detached_descendant`.
+#[test]
+fn preparation_supervisor_rejects_a_live_detached_descendant() {
+  if let Some(root) = fixture_mode("preparation_supervisor_rejects_a_live_detached_descendant") {
+    hooks::set_child_command((
+      python3(),
+      vec![root.join("fake-preparation.py").to_string_lossy().into_owned()],
+    ));
+    let code = match supervise_preparation("/unused") {
+      Ok(code) => code,
+      Err(error) => {
+        eprintln!("public session preparation failed closed: {error}");
+        1
+      }
+    };
+    std::process::exit(code);
+  }
+  let root = temporary("detached");
+  let ready = root.join("child.pid");
+  std::fs::write(
+    root.join("fake-preparation.py"),
+    format!(
+      "import pathlib, subprocess, sys\n\
+       child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'],\n\
+       \x20                        start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n\
+       pathlib.Path({:?}).write_text(str(child.pid), encoding='ascii')\n",
+      ready.to_string_lossy().into_owned()
+    )
+    .as_bytes(),
+  )
+  .expect("fake preparation");
+  let mut owner = spawn_case("preparation_supervisor_rejects_a_live_detached_descendant", &root);
+  let mut detached = 0_i32;
+  for _ in 0..300 {
+    if ready.exists() {
+      if let Ok(value) = std::fs::read_to_string(&ready) {
+        if let Ok(pid) = value.trim().parse::<i32>() {
+          detached = pid;
+          break;
+        }
+      }
+    }
+    if owner.try_wait().expect("owner poll").is_some() {
+      panic!("supervisor exited before the child reported readiness");
+    }
+    std::thread::sleep(Duration::from_millis(10));
+  }
+  assert_ne!(detached, 0, "detached child did not report readiness");
+  let output = wait_output(owner);
+  assert_ne!(output.status.code(), Some(0), "live descendants cannot produce cleanup attestation");
+  assert_ne!(output.status.code(), Some(74), "live descendants cannot release the mirror lease");
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(stderr.contains("descendants did not exit"), "the reap failure must be reported: {stderr}");
+  if detached != 0 {
+    let _ = syscalls::signal_process(detached, 9);
+  }
+  remove_dir_all(root).expect("remove fixture");
+}
+
+/// SoT `test_config_accepts_digest_and_rejects_duplicate_or_bad_shape`.
+#[test]
+fn config_accepts_digest_and_rejects_duplicate_or_bad_shape() {
+  let mut expected = BTreeMap::new();
+  for key in PREP_CONFIG_FIELDS {
+    match *key {
+      "schema" => {
+        expected.insert((*key).to_owned(), "sot-public-session-preparation-v1".to_owned());
+      }
+      "commit" => {
+        expected.insert((*key).to_owned(), "a".repeat(40));
+      }
+      "vault_path" => {
+        expected.insert((*key).to_owned(), "library".to_owned());
+      }
+      "manifest_sha256" => {
+        expected.insert((*key).to_owned(), hex64('b'));
+      }
+      "verifier_timeout_seconds" => {
+        expected.insert((*key).to_owned(), "30".to_owned());
+      }
+      other => {
+        expected.insert(other.to_owned(), format!("/fixture/{other}"));
+      }
+    }
+  }
+  let encoded =
+    serde_json::to_vec(&Value::Object(expected.iter().map(|(k, v)| (k.clone(), Value::String(v.clone()))).collect()))
+      .expect("encode config");
+  assert_eq!(read_config(&encoded).expect("valid config"), expected);
+  let mut duplicate = encoded.clone();
+  duplicate.pop();
+  duplicate.extend_from_slice(b",\"schema\":\"duplicate\"}");
+  assert!(read_config(&duplicate).is_err(), "duplicate fields must fail closed");
+}
+
+/// SoT `test_receipt_is_exclusive_private_and_matches_serving_schema`.
+#[test]
+fn receipt_is_exclusive_private_and_matches_serving_schema() {
+  let root = temporary("receipt");
+  write_state_receipt(&root, &hex64('a'), &hex64('b'), &hex64('c'), &hex64('d'))
+    .expect("write receipt");
+  let receipt = root.join("sot-public-state.json");
+  use std::os::unix::fs::MetadataExt;
+  let mode = std::fs::symlink_metadata(&receipt).expect("receipt metadata").mode() & 0o777;
+  assert_eq!(mode, 0o600, "the receipt must be private");
+  let parsed: Value = serde_json::from_slice(&std::fs::read(&receipt).expect("read receipt")).expect("receipt JSON");
+  let mut expected = std::collections::BTreeMap::new();
+  for (key, value) in [
+    ("schema", Value::String("sot-basic-memory-state-v2".to_owned())),
+    ("closure_manifest_sha256", Value::String(hex64('d'))),
+    ("public_generation", Value::String(hex64('a'))),
+    ("public_manifest_sha256", Value::String(hex64('b'))),
+    ("public_mirror_sha256", Value::String(hex64('c'))),
+    ("project", Value::String("sot-public".to_owned())),
+    ("project_root", Value::String("/workspace".to_owned())),
+    ("config_dir", Value::String("/state/config".to_owned())),
+    ("home", Value::String("/state/home".to_owned())),
+  ] {
+    expected.insert(key.to_owned(), value);
+  }
+  assert_eq!(parsed, Value::Object(expected.into_iter().collect()));
+  assert!(
+    write_state_receipt(&root, &hex64('e'), &hex64('f'), &hex64('0'), &hex64('1')).is_err(),
+    "the receipt must be exclusive"
+  );
+  remove_dir_all(root).expect("remove fixture");
+}
+
+/// SoT `test_preparation_rejects_unsupported_topology_before_writing_state`.
+#[test]
+fn preparation_rejects_unsupported_topology_before_writing_state() {
+  let root = temporary("topology");
+  let mut paths = BTreeMap::new();
+  for key in PREP_CONFIG_FIELDS {
+    paths.insert((*key).to_owned(), root.join(key));
+  }
+  create_dir_all(&paths["state_root"]).expect("state root");
+  hooks::set_prepare_tmpfs_scratch(Box::new(|_| Ok(())));
+  let captured = Rc::new(RefCell::new(BTreeMap::<String, (PathBuf, String)>::new()));
+  let captured_hook = captured.clone();
+  hooks::set_capture_topology(Box::new(move |topology, _mount, _umount| {
+    *captured_hook.borrow_mut() = topology.clone();
+    Err(PrepError::message("nested mount"))
+  }));
+  let error = index_verified_sources(
+    &BTreeMap::new(),
+    &paths,
+    Path::new("/fixture/verify-public-archive.py"),
+    &[],
+    &hex64('a'),
+    &hex64('b'),
+  )
+  .expect_err("unsupported topology must fail");
+  assert!(error.to_string().contains("nested mount"), "the capture failure must surface: {error}");
+  assert_eq!(
+    std::fs::read_dir(&paths["state_root"]).expect("state listing").count(),
+    0,
+    "state must stay unwritten when topology capture fails"
+  );
+  let captured = captured.borrow();
+  assert_eq!(
+    captured["verifier resources"],
+    (paths["resource_root"].clone(), "directory".to_owned()),
+    "the verifier resources must be captured by their fixed key"
+  );
+  assert_eq!(
+    captured["repository"],
+    (paths["repository"].clone(), "directory".to_owned()),
+    "the repository must be captured by its fixed key"
+  );
+  remove_dir_all(root).expect("remove fixture");
+}
+
+/// SoT `test_verification_uses_the_explicit_archive_runtime`.
+#[test]
+fn verification_uses_the_explicit_archive_runtime() {
+  let mut config = BTreeMap::new();
+  for key in PREP_CONFIG_FIELDS {
+    config.insert((*key).to_owned(), format!("/fixture/{key}"));
+  }
+  config.insert("verifier_timeout_seconds".to_owned(), "3.5".to_owned());
+  config.insert("git_executable".to_owned(), "/fixture/git-bin/git".to_owned());
+  let hook_config = config.clone();
+  hooks::set_run_bounded(Box::new(move |argv, env, _timeout, _fds, _exec, cwd, _limit| {
+    assert_eq!(argv[0], hook_config["verifier_python"], "the verifier runs on its pinned interpreter");
+    assert_eq!(argv[argv.len() - 2], "--timeout-seconds", "the timeout flag must be explicit");
+    assert_eq!(argv[argv.len() - 1], "3.5", "the verifier timeout must be explicit");
+    assert_eq!(env["PATH"], "/fixture/git-bin", "PATH is the pinned Git's parent");
+    assert_eq!(env["HOME"], hook_config["verifier_home"], "HOME is the verifier home");
+    assert_eq!(env["PYTHONNOUSERSITE"], "1", "user site packages stay disabled");
+    assert_eq!(cwd, Some(Path::new(&hook_config["repository"])), "the verifier runs in the repository");
+    Ok((0, Vec::new(), Vec::new()))
+  }));
+  run_verifier(&config, Path::new("/fixture/verify-public-archive.py")).expect("verifier invocation");
+}
+
+/// SoT `test_bounded_runner_preserves_bind_fds_and_closes_execution_fd`.
+#[test]
+fn bounded_runner_preserves_bind_fds_and_closes_execution_fd() {
+  if let Some(root) = fixture_mode("bounded_runner_preserves_bind_fds_and_closes_execution_fd") {
+    let python = python3();
+    std::fs::write(root.join("source.bin"), b"source bytes").expect("source bytes");
+    let source = File::options().read(true).open(root.join("source.bin")).expect("source fd");
+    let source_fd = source.as_raw_fd();
+    let executable = File::options().read(true).open(&python).expect("executable fd");
+    let executable_fd = executable.as_raw_fd();
+    let child = format!(
+      "import os; print(os.read({}, 32)); print(os.path.exists('/proc/self/fd/{}'))",
+      source_fd, executable_fd
+    );
+    let argv = vec![python.to_string_lossy().into_owned(), "-c".to_owned(), child];
+    match run_bounded(&argv, &BTreeMap::new(), 5.0, &[RawFdSafe(source_fd)], Some(RawFdSafe(executable_fd)), None, OUTPUT_LIMIT) {
+      Ok((0, stdout, stderr)) if stdout == b"b'source bytes'\nFalse\n" && stderr.is_empty() => {
+        std::process::exit(0);
+      }
+      other => {
+        eprintln!("unexpected bounded runner result: {other:?}");
+        std::process::exit(1);
+      }
+    }
+  }
+  let root = temporary("bindfds");
+  let output = wait_output(spawn_case("bounded_runner_preserves_bind_fds_and_closes_execution_fd", &root));
+  assert_eq!(
+    output.status.code(),
+    Some(0),
+    "bind descriptors must survive while the execution descriptor closes: {}",
+    String::from_utf8_lossy(&output.stderr)
+  );
+  remove_dir_all(root).expect("remove fixture");
+}
+
+/// SoT `test_manifest_reader_rejects_symlink_replacement`.
+#[test]
+fn manifest_reader_rejects_symlink_replacement() {
+  let root = temporary("manifest");
+  std::fs::write(root.join("real"), b"manifest").expect("real manifest");
+  std::os::unix::fs::symlink(root.join("real"), root.join("manifest")).expect("symlink");
+  assert!(read_manifest(&root.join("manifest")).is_err());
+  remove_dir_all(root).expect("remove fixture");
+}
+
+/// SoT `test_bounded_runner_stops_on_output_overflow`.
+#[test]
+fn bounded_runner_stops_on_output_overflow() {
+  let python = python3().to_string_lossy().into_owned();
+  let mut env = BTreeMap::new();
+  env.insert("PATH".to_owned(), std::env::var("PATH").unwrap_or_default());
+  let stdout_flood = vec![python.clone(), "-c".to_owned(), "print('x' * 140000)".to_owned()];
+  assert!(
+    run_bounded(&stdout_flood, &env, 5.0, &[], None, None, OUTPUT_LIMIT).is_err(),
+    "a single overflowing stream must fail closed"
+  );
+  let combined_flood = vec![
+    python,
+    "-c".to_owned(),
+    "import sys; sys.stdout.write('x' * 70000); sys.stderr.write('y' * 70000)".to_owned(),
+  ];
+  assert!(
+    run_bounded(&combined_flood, &env, 5.0, &[], None, None, OUTPUT_LIMIT).is_err(),
+    "combined streams over the limit must fail closed"
+  );
+}
+
+/// SoT `test_cancellation_stops_preparation_child_and_grandchild`.
+#[test]
+fn cancellation_stops_preparation_child_and_grandchild() {
+  if let Some(root) = fixture_mode("cancellation_stops_preparation_child_and_grandchild") {
+    let ready = root.join("ready");
+    let child = concat!(
+      "import os, subprocess, sys, time\n",
+      "descendant = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n",
+      "pending = sys.argv[1] + '.pending'\n",
+      "with open(pending, 'w', encoding='ascii') as ready:\n",
+      "    ready.write(f'{os.getpid()} {descendant.pid}')\n",
+      "os.replace(pending, sys.argv[1])\n",
+      "time.sleep(30)\n",
+    );
+    let argv = vec![
+      python3().to_string_lossy().into_owned(),
+      "-c".to_owned(),
+      child.to_owned(),
+      ready.to_string_lossy().into_owned(),
+    ];
+    let _ = run_bounded(&argv, &BTreeMap::new(), 5.0, &[], None, None, OUTPUT_LIMIT);
+    std::process::exit(1);
+  }
+  let root = temporary("cancel");
+  let ready = root.join("ready");
+  let mut command = Command::new(std::env::current_exe().expect("test executable"));
+  let fixture_name = case_name("cancellation_stops_preparation_child_and_grandchild");
+  command
+    .args(["--exact", fixture_name.as_str()])
+    .env(
+      configuration::env_key(CASE_ENV),
+      "cancellation_stops_preparation_child_and_grandchild",
+    )
+    .env(configuration::env_key(CASE_ROOT_ENV), &root)
+    .stdin(Stdio::null())
+    .stdout(Stdio::null())
+    .stderr(Stdio::piped());
+  let mut owner = syscalls::spawn_preexec(
+    &mut command,
+    &syscalls::Preexec {
+      setsid: true,
+      pdeathsig: None,
+      expected_parent: None,
+      ignore_sigchld: false,
+    },
+  )
+  .expect("spawn cancellable owner");
+  let owner_pid = owner.id() as i32;
+  let mut descendants = Vec::new();
+  for _ in 0..300 {
+    if ready.exists() {
+      if let Ok(value) = std::fs::read_to_string(&ready) {
+        descendants = value
+          .split_whitespace()
+          .filter_map(|part| part.parse::<i32>().ok())
+          .collect::<Vec<_>>();
+        if descendants.len() == 2 {
+          break;
+        }
+      }
+    }
+    if owner.try_wait().expect("owner poll").is_some() {
+      panic!("preparation exited before its child reported readiness");
+    }
+    std::thread::sleep(Duration::from_millis(10));
+  }
+  assert_eq!(descendants.len(), 2, "preparation child did not report readiness");
+  supervisor::signal_owned_group(owner_pid, 9, true, false).expect("cancellation kill");
+  let deadline = Instant::now() + Duration::from_secs(2);
+  let status = loop {
+    if let Some(status) = owner.try_wait().expect("owner wait") {
+      break status;
+    }
+    assert!(Instant::now() < deadline, "cancellation must stop the owner");
+    std::thread::sleep(Duration::from_millis(10));
+  };
+  assert_eq!(status.signal(), Some(9), "cancellation must kill the owner");
+  for pid in &descendants {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while pid_alive(*pid) {
+      assert!(Instant::now() < deadline, "preparation descendant survived cancellation");
+      std::thread::sleep(Duration::from_millis(10));
+    }
+  }
+  remove_dir_all(root).expect("remove fixture");
+}
