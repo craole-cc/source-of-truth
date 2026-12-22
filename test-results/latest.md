@@ -1,4 +1,4 @@
-# Engine test results — 20261222T053540Z
+# Engine test results — 20261222T132012Z
 
 ## Environment
 ```
@@ -6,18 +6,22 @@ hostname:  TheOracle
 uname:     Linux TheOracle 7.0.0-1017-oracle #21-Ubuntu SMP PREEMPT Fri Nov 13 03:06:21 UTC 2026 aarch64 GNU/Linux
 rustc:     rustc 1.102.0-nightly (739adecd4 2026-11-24)
 cargo:     cargo 1.102.0-nightly (ae8f06eb4 2026-11-21)
-git head:  5e44d63
+git head:  d5754b5
 git status:
-?? test-results/20261222T053540Z.md
-TMPDIR:    [/tmp/nix-shell.v9S0SM/nix-shell.xtDpwa]
-temp dir:  /tmp/nix-shell.v9S0SM/nix-shell.xtDpwa
+?? test-results/20261222T132012Z.md
+git index health (owner:group mode path):
+  craole-cc:craole-cc 775 .git
+  craole-cc:craole-cc 664 .git/index
+  craole-cc:craole-cc 664 .git/HEAD
+TMPDIR:    [/tmp/nix-shell.sqlPDM]
+temp dir:  /tmp/nix-shell.sqlPDM
 Filesystem     Type  1K-blocks   Used Available Use% Mounted on
-tmpfs          tmpfs   6105336 374268   5731068   7% /tmp
+tmpfs          tmpfs   6105336 377772   5727564   7% /tmp
 mount opts: findmnt unavailable
 exec probe in temp dir: OK (exec-probe-ok)
 clock stamps of two immediate touches:
-  2026-12-22 05:35:40.469881589 +0000
-  2026-12-22 05:35:40.469881589 +0000
+  2026-12-22 13:20:12.351503119 +0000
+  2026-12-22 13:20:12.351503119 +0000
 bwrap:    /nix/store/2fy5vmnvn28vwi8y8ppypgwn350y1ixa-bubblewrap-0.13.1/bin/bwrap
 unshare:  /nix/store/m23bhbr38k1fhh3q2lwd27p7qa3kxvd1-util-linux-2.42.4-bin/bin/unshare
 git:      /nix/store/vbkvb88ygr02zxmgzpgjn4bg66kn214b-git-2.56.1/bin/git
@@ -34,7 +38,7 @@ python: 3.14.10
   O_CLOEXEC = 0o2000000 (0x80000)
   O_NONBLOCK = 0o4000 (0x800)
 
-probe dir: /tmp/nix-shell.v9S0SM/nix-shell.xtDpwa/sot-probe/state_root
+probe dir: /tmp/nix-shell.sqlPDM/sot-probe/state_root
   dir  O_RDONLY: OK (fd=3)
   dir  O_RDONLY|O_DIRECTORY|O_CLOEXEC: OK (fd=3)
   dir  O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC: OK (fd=3)
@@ -43,11 +47,10 @@ probe dir: /tmp/nix-shell.v9S0SM/nix-shell.xtDpwa/sot-probe/state_root
   symlink O_NOFOLLOW: errno 40 (ELOOP) — expected ELOOP(40)
   exec empty 0700 stub: errno 8 (ENOEXEC) Exec format error
 
-mount ancestry walk from /tmp/nix-shell.v9S0SM/nix-shell.xtDpwa/sot-probe/state_root:
-  dev=47 ino=182413 mnt_id=150
-  dev=47 ino=182412 mnt_id=150
-  dev=47 ino=167480 mnt_id=150
-  dev=47 ino=167476 mnt_id=150
+mount ancestry walk from /tmp/nix-shell.sqlPDM/sot-probe/state_root:
+  dev=47 ino=200509 mnt_id=150
+  dev=47 ino=200508 mnt_id=150
+  dev=47 ino=200502 mnt_id=150
   dev=47 ino=1 mnt_id=150
   -> BOUNDARY: parent mnt_id=34 differs (this is what the verifier rejects)
   dev=2049 ino=2 mnt_id=34
@@ -56,6 +59,8 @@ mount ancestry walk from /tmp/nix-shell.v9S0SM/nix-shell.xtDpwa/sot-probe/state_
 
 ## Build (cargo build -p engine --bins)
 ```
+   Compiling web-topcoat v0.1.0 (/home/craole-cc/Projects/craole-cc/source-of-truth/interfaces/web/topcoat)
+   Compiling syscalls v0.1.0 (/home/craole-cc/Projects/craole-cc/source-of-truth/controller/syscalls)
    Compiling engine v0.1.0 (/home/craole-cc/Projects/craole-cc/source-of-truth/controller/engine)
 warning: unused variable: `fd`
     --> controller/engine/src/vault/public_session_helper.rs:1176:16
@@ -66,12 +71,23 @@ warning: unused variable: `fd`
      = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
 
 warning: `engine` (lib) generated 1 warning (run `cargo fix --lib -p engine` to apply 1 suggestion)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.41s
+warning: variable does not need to be mutable
+   --> controller/engine/src/bin/sot-supervisor-fixtures.rs:223:11
+    |
+223 |   let mut child = syscalls::spawn_preexec(
+    |       ----^^^^^
+    |       |
+    |       help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: `engine` (bin "sot-supervisor-fixtures") generated 1 warning (run `cargo fix --bin "sot-supervisor-fixtures" -p engine` to apply 1 suggestion)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.83s
 ```
 
-## Run A summary (rc=0, TMPDIR=/tmp/nix-shell.v9S0SM/nix-shell.xtDpwa)
+## Run A summary (rc=0, TMPDIR=/tmp/nix-shell.sqlPDM)
 ```
-test result: ok. 303 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 108.79s
+test result: ok. 303 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 107.84s
 
 ```
 
@@ -82,7 +98,7 @@ test result: ok. 303 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; fi
 ## Run A full output
 ```
    Compiling engine v0.1.0 (/home/craole-cc/Projects/craole-cc/source-of-truth/controller/engine)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.47s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.10s
      Running unittests src/lib.rs (target/debug/build/engine/0dd3b9406d791e55/out/engine-0dd3b9406d791e55)
 
 running 306 tests
@@ -107,16 +123,16 @@ test vault::broker::tests::generated_stdio_client_bounds_lines_and_decodes_non_u
 test vault::broker::tests::generated_stdio_client_presents_the_env_token_on_every_request ... ok
 test vault::broker::tests::nested_rust_rules_are_scoped_and_read_from_the_selected_snapshot ... ok
 test vault::broker::tests::openbot_listener_checks_grant_for_each_connection_and_after_restart ... ok
-test vault::broker::tests::exact_skill_selection_and_read_work_with_more_than_fifty_active_skills ... ok
-test vault::broker::tests::oversized_unicode_rule_selection_returns_an_error_without_partial_results ... ok
 test vault::broker::tests::oversized_skill_selection_blocks_listing_but_exact_reads_stay_bounded ... ok
+test vault::broker::tests::oversized_unicode_rule_selection_returns_an_error_without_partial_results ... ok
+test vault::broker::tests::exact_skill_selection_and_read_work_with_more_than_fifty_active_skills ... ok
 test vault::broker::tests::owner_scope_keeps_the_full_tool_list_on_stdio_stream ... ok
 test vault::broker::tests::owner_skill_bundle_route_is_visibility_and_snapshot_bound ... ok
-test vault::broker::tests::owner_skill_materialization_requires_explicit_visibility_and_keeps_public_default_unchanged ... ok
+test vault::broker::tests::owner_skill_selection_requires_active_visibility_and_snapshot_pin ... ok
 test vault::broker::tests::owner_skill_selection_with_version_selects_matching_version ... ok
 test vault::broker::tests::owner_skill_selection_with_version_without_id_rejected ... ok
 test vault::broker::tests::owner_socket_requests_are_token_gated_like_the_http_api ... ok
-test vault::broker::tests::owner_skill_selection_requires_active_visibility_and_snapshot_pin ... ok
+test vault::broker::tests::owner_skill_materialization_requires_explicit_visibility_and_keeps_public_default_unchanged ... ok
 test vault::broker::tests::public_and_owner_socket_names_are_distinct ... ok
 test vault::broker::tests::public_broker_accept_loop_has_a_fixed_concurrency_limit ... ok
 test vault::broker::tests::public_broker_deadline_bounds_a_slow_archive_verifier ... ok
@@ -152,14 +168,14 @@ test vault::broker::tests::rule_selection_returns_summary_then_snapshot_pinned_s
 test vault::broker::tests::skill_protocol_lists_complete_legacy_and_bundle_manifests ... ok
 test vault::broker::tests::skill_protocol_reads_bundle_resources_and_rejects_stale_uris ... ok
 test vault::broker::tests::public_rule_exact_read_is_pinned_and_manifest_verified ... ok
-test vault::broker::tests::skill_selection_accepts_secret_identifiers_in_secrets_list ... ok
 test vault::broker::tests::skill_protocol_round_trips_through_generated_stdio_client_and_broker ... ok
-test vault::broker::tests::skill_selection_rejects_secret_like_value_in_description ... ok
+test vault::broker::tests::skill_selection_accepts_secret_identifiers_in_secrets_list ... ok
 test vault::broker::tests::skill_selection_rejects_secret_like_value_in_title ... ok
+test vault::broker::tests::skill_selection_rejects_secret_like_value_in_description ... ok
 test vault::broker::tests::skill_selection_validates_id_and_path_boundaries ... ok
 test vault::broker::tests::synthetic_public_skills_policy_persists_and_fails_closed_across_stdio_requests ... ok
-test vault::broker::tests::verified_public_generation_checks_batched_captured_bytes ... ok
 test vault::broker::tests::verified_public_generation_binds_git_manifest_and_a_dedicated_session ... ok
+test vault::broker::tests::verified_public_generation_checks_batched_captured_bytes ... ok
 test vault::broker::tests::verified_public_generation_rejects_missing_and_tampered_manifests_without_fallback ... ok
 test vault::broker::tests::verified_public_generation_timeout_kills_verifier_descendants_holding_pipes ... ok
 test vault::connect::tests::codex_conflict_is_not_overwritten ... ok
@@ -208,7 +224,7 @@ test vault::public_manifest::tests::rejects_unpaired_surrogates ... ok
 test vault::public_manifest::tests::valid_strings_and_integer_boundaries ... ok
 test vault::public_session_client::tests::failed_handshake_retains_cleanup_handle ... ok
 test vault::broker::tests::verified_public_scope_persists_across_stream_reconnect_and_refresh ... ok
-test vault::public_session_client::tests::handshake_and_read_only_tool_allowlist ... ok
+test vault::public_session_client::tests::failed_startup_reports_error_and_confirms_reaped_workload ... ok
 test vault::public_session_config::tests::config_parent_rejects_symlink_aliases ... ok
 test vault::public_session_config::tests::config_path_overlap_detects_ancestor_and_descendant_aliases ... ok
 test vault::public_session_config::tests::fixed_helper_path_rejects_symlinks ... ok
@@ -216,8 +232,8 @@ test vault::public_session_config::tests::generation_rejects_noncanonical_manife
 test vault::public_session_config::tests::generation_uses_the_helper_manifest_domain ... ok
 test vault::public_session_config::tests::prepared_catalog_rejects_tampering_and_symlinks ... ok
 test vault::public_session_config::tests::private_config_is_exclusive_and_owner_only ... ok
-test vault::public_session_client::tests::failed_startup_reports_error_and_confirms_reaped_workload ... ok
 test vault::public_session_helper::tests::bounded_command_captures_success_and_rejects_output_overflow ... ok
+test vault::public_session_client::tests::handshake_and_read_only_tool_allowlist ... ok
 test vault::public_session_helper::tests::closure_manifest_checks_exact_bytes_before_parsing ... ok
 test vault::public_session_helper::tests::closure_manifest_rejects_mutation_during_read ... ok
 test vault::public_session_helper::tests::closure_manifest_rejects_oversize_files_and_symlinks ... ok
@@ -241,13 +257,13 @@ test vault::public_session_helper::tests::namespace_guard_rejects_regular_files_
 test vault::public_session_helper::tests::namespace_guard_rejects_the_current_namespace_pair ... ok
 test vault::public_session_helper::tests::namespace_preflight_skips_only_explicit_unshare_failure ... ok
 test vault::public_session_helper::tests::original_ext4_root_mount_is_supported_without_nested_mounts ... ok
+test vault::public_session_helper::tests::bounded_command_kills_and_reaps_a_timed_out_group ... ok
 test vault::public_session_helper::tests::original_source_topology_rejects_nested_mounts_before_binding ... ok
 test vault::public_session_helper::tests::scratch_cleanup_never_recurses_after_unmount_failure ... ok
 test vault::public_session_helper::tests::state_receipt_requires_the_prepared_closure_digest ... ok
-test vault::public_session_helper::tests::synthetic_companion_matches_declared_skill_and_layout ... ok
 test vault::public_session_helper::tests::tmpfs_scratch_plan_uses_only_private_namespace_mount ... ok
 test vault::public_session_owner::tests::a_reaped_supervisor_exit_zero_does_not_attest_cleanup ... ok
-test vault::public_session_helper::tests::bounded_command_kills_and_reaps_a_timed_out_group ... ok
+test vault::public_session_helper::tests::synthetic_companion_matches_declared_skill_and_layout ... ok
 test vault::public_session_owner::tests::cleanup_closes_stderr_with_unknown_flags ... ok
 test vault::public_session_owner::tests::cleanup_failure_is_distinct_from_runtime_diagnostic ... ok
 test vault::public_session_owner::tests::continuous_stderr_drain_returns_to_caller ... ok
@@ -270,8 +286,8 @@ test vault::public_session_supervisor::tests::namespace_fd_is_closed_when_post_o
 test vault::public_session_supervisor::tests::stdio_fd_is_closed_when_original_flags_cannot_be_checked ... ok
 test vault::public_session_supervisor::tests::stdio_fd_is_closed_when_post_open_fstat_fails ... ok
 test vault::public_session_transport::client_e2e::public_mcp_session_uses_pinned_basic_memory_fixture ... ignored, host integration: pinned Basic Memory/model and unprivileged user namespaces required
-test vault::public_session_owner::tests::cancellation_stops_supervisor_flooding_stderr ... ok
 test vault::public_session_transport::client_e2e::supervised_public_mcp_client_reads_public_canaries_without_private_fallback ... ok
+test vault::public_session_owner::tests::cancellation_stops_supervisor_flooding_stderr ... ok
 test vault::public_session_transport::tests::blocked_request_write_obeys_deadline ... ok
 test vault::public_session_transport::tests::exact_request_limit_and_one_byte_over ... ok
 test vault::public_session_transport::tests::aggregate_notification_bytes_cancel_the_transport ... ok
@@ -345,9 +361,9 @@ test vault::setup::git::tests::adoption_rename_preserves_restricted_file_metadat
 test vault::setup::git::tests::adoption_resolves_config_paths_through_symlinked_parents ... ok
 test vault::setup::git::tests::adoption_snapshot_detects_edits_and_symlink_replacement ... ok
 test vault::setup::git::tests::adoption_uses_the_next_backup_name_when_one_exists ... ok
-test vault::setup::git::tests::commits_only_generated_markers_in_existing_repository ... ok
-test vault::setup::git::tests::config_overlap_resolves_symlinked_parents ... ok
 test vault::setup::git::tests::clones_a_local_repository_and_keeps_origin ... ok
+test vault::setup::git::tests::config_overlap_resolves_symlinked_parents ... ok
+test vault::setup::git::tests::commits_only_generated_markers_in_existing_repository ... ok
 test vault::setup::git::tests::confirmed_adoption_reports_the_backup_folder ... ok
 test vault::setup::git::tests::refuses_nonempty_non_repository_target ... ok
 test vault::setup::git::tests::creates_scaffold_commit_without_staging_user_files ... ok
@@ -395,6 +411,6 @@ test vault::snapshot::tests::state_defaults_and_overrides ... ok
 test vault::validation::tests::validates_an_isolated_vault_and_reports_invalid_entries ... ok
 test vault::skills::tests::materializer_overall_deadline_stops_sequential_mcp_requests_and_kills_launcher ... ok
 
-test result: ok. 303 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 108.79s
+test result: ok. 303 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 107.84s
 
 ```
