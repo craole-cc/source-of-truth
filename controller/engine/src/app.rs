@@ -14,6 +14,7 @@ export_module!(manual => pub use crate::vault::{
   mint_connection_token,
   mcp_relay_main,
   stable_mcp_launcher,
+  supervisor_main,
 };);
 
 /// How the local app presents itself when it starts.

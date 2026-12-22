@@ -759,7 +759,7 @@ fn launch_cleans_validated_sources_if_exec_fails() {
   hooks::set_run_bounded(Box::new(|_, _, _| Ok((0, Vec::new(), Vec::new()))));
   let mut validation_sources = Some(sources);
   let mut validation_scratch = Some(scratch);
-  hooks::set_validate(Box::new(move |config: &Config| {
+  hooks::set_validate(Box::new(move |_config: &Config| {
     Ok(Validation {
       sources: validation_sources.take().expect("validation sources"),
       closure: Vec::new(),

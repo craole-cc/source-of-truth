@@ -35,6 +35,9 @@ mod public_session_prepare;
 mod public_session_prepare_e2e;
 #[cfg(target_os = "linux")]
 #[allow(dead_code)]
+pub(crate) mod public_session_supervisor;
+#[cfg(target_os = "linux")]
+#[allow(dead_code)]
 mod public_session_transport;
 mod relay;
 mod rules;
@@ -87,6 +90,7 @@ export_module!(manual => pub use {
     stable_mcp_launcher,
   },
   relay::mcp_relay_main,
+  public_session_supervisor::supervisor_main,
   service::VaultService,
   setup_service::SetupService,
 };);

@@ -1432,7 +1432,7 @@ pub(super) fn check_closure_links(closure: &[PathBuf], store: &Path) -> Result<(
   let inside_root = |path: &Path| -> bool { roots.iter().any(|root| path.starts_with(root)) };
   let inside_or_prefix = |path: &Path| -> bool { path == store || store.starts_with(path) || inside_root(path) };
 
-  let mut validate_link = |path: &Path| -> Result<()> {
+  let validate_link = |path: &Path| -> Result<()> {
     let resolved = std::fs::canonicalize(path)
       .map_err(|_| Error::message(format!("closure symlink does not resolve: {}", path.display())))?;
     if !inside_root(&resolved) {
