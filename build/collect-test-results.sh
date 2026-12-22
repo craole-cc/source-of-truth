@@ -44,6 +44,9 @@ rm -f "$probe_dir/.sot-clock-a-$$" "$probe_dir/.sot-clock-b-$$"
   echo "git head:  $(git rev-parse --short HEAD 2>&1)"
   echo "git status:"
   git status --short | head -30
+  echo "git index health (owner:group mode path):"
+  stat -c '%U:%G %a %n' .git .git/index .git/HEAD 2>&1 | sed 's/^/  /'
+  stat -c '%U:%G %a %n' .git/index.lock 2>/dev/null | sed 's/^/  /'
   echo "TMPDIR:    [${TMPDIR:-}]"
   echo "temp dir:  $probe_dir"
   df -T "$probe_dir" 2>&1 | tail -2
