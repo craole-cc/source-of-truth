@@ -7,11 +7,13 @@ use {
   super::public_verifier::{
     parse_args,
     run_with,
+    set_directory_mount_id,
     verifier_main_with,
   },
   std::{
     fs,
     io::Cursor,
+    os::unix::ffi::OsStrExt,
     path::PathBuf,
     process::Command,
   },
@@ -30,9 +32,32 @@ fn markdown(permalink: &str, body: &str) -> String {
   format!("---\npermalink: {permalink}\nid: {permalink}\ntype: note\nvisibility: public\n---\n\n{body}\n")
 }
 
+/// A scratch root whose ancestry to `/` crosses no mount boundary, so the
+/// fail-closed manifest-output walk can succeed. The ambient temp dir is
+/// preferred when it qualifies (tmpfs `/tmp` does not); `/var/tmp` and the
+/// workspace `target/` scratch follow, matching `collect-test-results.sh`'s
+/// repo-local retry.
+pub(crate) fn test_temp_root() -> PathBuf {
+  let mut candidates = vec![
+    std::env::temp_dir(),
+    PathBuf::from("/var/tmp"),
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp-run"),
+  ];
+  candidates.dedup();
+  for candidate in candidates {
+    if fs::create_dir_all(&candidate).is_err() {
+      continue;
+    }
+    if super::public_verifier::mount_uniform_ancestry(candidate.as_os_str().as_bytes()) {
+      return candidate;
+    }
+  }
+  std::env::temp_dir()
+}
+
 impl Fixture {
   fn new() -> Self {
-    let root = std::env::temp_dir().join(format!(
+    let root = test_temp_root().join(format!(
       "sot-verifier-test-{}-{:?}",
       std::process::id(),
       std::thread::current().id()
@@ -742,6 +767,55 @@ fn validates_argument_shapes_and_limits() {
     error.0.contains("source and mirror roots must be absolute paths"),
     "{error}"
   );
+}
+
+#[test]
+fn rejects_manifest_output_across_a_mount_boundary() {
+  let fixture = Fixture::new();
+  let pathlist = fixture.pathlist();
+  let pathlist = pathlist.to_string_lossy().into_owned();
+  let output = fixture.root.join("manifest.json");
+  // The synthetic mapping places `root` on its own mount, mirroring the
+  // shell suite's synthetic-mount case: the output may sit outside every
+  // protected root and still fail closed at the boundary.
+  thread_local! {
+    static BOUNDARY: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+  }
+  fn synthetic_mount_id(
+    directory: &std::os::fd::OwnedFd,
+  ) -> super::public_verifier::Result<u64> {
+    let Ok(link) = std::fs::read_link(format!(
+      "/proc/self/fd/{}",
+      std::os::fd::AsRawFd::as_raw_fd(directory)
+    )) else {
+      return Ok(u64::MAX);
+    };
+    let boundary = BOUNDARY.with(|cell| {
+      cell
+        .borrow()
+        .as_ref()
+        .map(|path| link == *path)
+        .unwrap_or(false)
+    });
+    Ok(if boundary { 1 } else { 2 })
+  }
+  BOUNDARY.with(|cell| *cell.borrow_mut() = Some(fixture.root.clone()));
+  let previous = set_directory_mount_id(Some(synthetic_mount_id));
+  let error = fixture
+    .run(&[
+      "--public-paths",
+      &pathlist,
+      "--manifest-out",
+      &output.to_string_lossy(),
+    ])
+    .expect_err("boundary output must fail");
+  set_directory_mount_id(previous);
+  BOUNDARY.with(|cell| *cell.borrow_mut() = None);
+  assert!(
+    error.contains("manifest output ancestry crosses a mount boundary"),
+    "{error}"
+  );
+  assert!(!output.exists());
 }
 
 #[test]

@@ -26,7 +26,7 @@ struct Fixture {
 
 impl Fixture {
   fn new() -> Self {
-    let root = std::env::temp_dir().join(format!(
+    let root = super::public_verifier_tests::test_temp_root().join(format!(
       "sot-public-stage-test-{}-{:?}",
       std::process::id(),
       std::thread::current().id()

@@ -1799,6 +1799,24 @@ thread_local! {
   > = const { std::cell::RefCell::new(None) };
 }
 
+/// True when `path`'s ancestor chain to `/` shares one mount identity —
+/// the placement requirement `ensure_output_parent_outside` enforces for
+/// manifest outputs. Tests use this to pick fixture roots that can host
+/// manifest writes on machines whose default temp dir is a separate mount
+/// (for example tmpfs `/tmp`).
+pub(crate) fn mount_uniform_ancestry(path: &[u8]) -> bool {
+  let Ok(directory) = open_directory(path) else {
+    return false;
+  };
+  ensure_output_parent_outside(
+    &directory,
+    &ProtectedRoots {
+      roots: Vec::new(),
+    },
+  )
+  .is_ok()
+}
+
 /// Install a synthetic mount-identity mapping for tests. Returns the prior
 /// hook so callers can restore it.
 pub(crate) fn set_directory_mount_id(
