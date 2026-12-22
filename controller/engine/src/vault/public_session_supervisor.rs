@@ -275,7 +275,7 @@ fn arm_broker_death_signal(expected_broker_pid: i32) -> Result<()> {
   Ok(())
 }
 
-fn leader_exit_info(pid: i32) -> Result<bool> {
+pub(super) fn leader_exit_info(pid: i32) -> Result<bool> {
   match syscalls::waitid_direct_child(pid) {
     Ok(observed) => Ok(observed),
     Err(error) if error.raw_os_error() == Some(libc_err::ECHILD) => Err(SupervisorError::new(
@@ -288,7 +288,7 @@ fn leader_exit_info(pid: i32) -> Result<bool> {
   }
 }
 
-fn signal_owned_group(pgid: i32, number: i32, anchor_confirmed: bool, reaped: bool) -> Result<()> {
+pub(super) fn signal_owned_group(pgid: i32, number: i32, anchor_confirmed: bool, reaped: bool) -> Result<()> {
   if !anchor_confirmed || reaped {
     return Err(SupervisorError::new(
       "refusing process-group signal after child was reaped",
@@ -301,7 +301,7 @@ fn signal_owned_group(pgid: i32, number: i32, anchor_confirmed: bool, reaped: bo
   }
 }
 
-fn reap_owned_descendants(deadline: Instant) -> bool {
+pub(super) fn reap_owned_descendants(deadline: Instant) -> bool {
   while Instant::now() < deadline {
     match syscalls::waitid_any_child_wall() {
       Ok(true) | Err(_) => return true,
