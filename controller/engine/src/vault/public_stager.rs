@@ -243,6 +243,7 @@ pub(crate) struct PrepareOptions {
   pub(crate) verifier: PathBuf,
 }
 
+#[derive(Debug)]
 pub(crate) struct Generation {
   pub(crate) generation: PathBuf,
   pub(crate) source: PathBuf,

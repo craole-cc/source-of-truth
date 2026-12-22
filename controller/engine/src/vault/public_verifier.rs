@@ -781,23 +781,17 @@ fn directory_flags() -> rustix::fs::OFlags {
 }
 
 pub(crate) fn open_directory(path: &[u8]) -> Result<rustix::fd::OwnedFd> {
-  let absolute = Path::new(OsStr::from_bytes(path));
-  if !absolute.is_absolute() {
-    return fail(format!("snapshot root must be absolute: {}", absolute.display()));
+  if !path.starts_with(b"/") {
+    return fail(format!(
+      "snapshot root must be absolute: {}",
+      String::from_utf8_lossy(path)
+    ));
   }
-  let mut current =
-    rustix::fd::OwnedFd::from(std::fs::File::open("/").map_err(|error| {
-      VerifyError(format!("could not open manifest output mount identity: {error}"))
-    })?);
-  let components: Vec<&[u8]> = absolute
-    .components()
-    .filter_map(|component| match component {
-      std::path::Component::RootDir => None,
-      std::path::Component::Normal(name) => Some(name.as_bytes()),
-      _ => Some(b"..".as_slice()),
-    })
-    .collect();
-  for component in components {
+  let root = std::fs::File::open("/").map_err(|error| {
+    VerifyError(format!("could not open manifest output mount identity: {error}"))
+  })?;
+  let mut current = rustix::fd::OwnedFd::from(root);
+  for component in path.split(|byte| *byte == b'/').filter(|part| !part.is_empty()) {
     current = open_relative(&current, component)?;
   }
   Ok(current)
@@ -934,21 +928,25 @@ pub(crate) struct FileHashes {
 pub(crate) fn hash_stream(
   fd: &rustix::fd::OwnedFd,
   label: &str,
+  object_format: &str,
   limits: &mut Limits,
   counted: bool,
   limit_override: Option<u64>,
-) -> Result<FileHashes> {
+) -> Result<String> {
   use rustix::fd::AsFd as _;
   let before = stable_stat(&fstat(fd)?);
   let per_file = limit_override.unwrap_or(limits.max_file_bytes);
   if counted && before.size > per_file {
     return fail(format!("{label} exceeds the per-file byte limit"));
   }
+  let envelope = format!("blob {}\0", before.size);
   let mut sha1 = Sha1::new();
   let mut sha256 = Sha256::new();
-  let envelope = format!("blob {}\0", before.size);
-  sha1.update(envelope.as_bytes());
-  sha256.update(envelope.as_bytes());
+  if object_format == "sha1" {
+    sha1.update(envelope.as_bytes());
+  } else {
+    sha256.update(envelope.as_bytes());
+  }
   let mut size: u64 = 0;
   let mut buffer = vec![0u8; CHUNK_BYTES];
   loop {
@@ -968,17 +966,20 @@ pub(crate) fn hash_stream(
     if counted && size > per_file {
       return fail(format!("{label} exceeds the per-file byte limit"));
     }
-    sha1.update(&buffer[..read]);
-    sha256.update(&buffer[..read]);
+    if object_format == "sha1" {
+      sha1.update(&buffer[..read]);
+    } else {
+      sha256.update(&buffer[..read]);
+    }
   }
   let after = stable_stat(&fstat(fd)?);
   if before != after || size != before.size {
     return fail(format!("{label} changed while being verified"));
   }
-  Ok(FileHashes {
-    size,
-    sha1: hex_encode(&sha1.finish()),
-    sha256: hex_encode(&sha256.finalize()),
+  Ok(if object_format == "sha1" {
+    hex_encode(&sha1.finish())
+  } else {
+    hex_encode(&sha256.finalize())
   })
 }
 
@@ -1291,25 +1292,25 @@ pub(crate) fn tree_shape(
       }
       path.extend_from_slice(&name);
       relative_components(&path)?;
-      *path_budget = path_budget.saturating_sub(path.len() as u64);
-      if *path_budget == 0 && path.len() as u64 > *path_budget {
+      if (path.len() as u64) > *path_budget {
         return fail("prepared public tree exceeds the aggregate path byte limit");
       }
+      *path_budget -= path.len() as u64;
       let metadata = stat_at(&directory_fd, &name)?;
       if mode_is_dir(metadata.st_mode) {
         if depth >= MAX_DEPTH {
           return fail("prepared public tree exceeds the depth limit");
         }
-        if shape.len() as u64 + children.len() as u64 >= max_entries {
+        shape.insert((path.clone(), b"directory".to_vec()));
+        if shape.len() as u64 > max_entries {
           return fail("prepared public tree exceeds the entry limit");
         }
-        shape.insert((path.clone(), b"tree".to_vec()));
         children.push((open_relative_no_message(&directory_fd, &name)?, path, depth + 1));
       } else if mode_is_file(metadata.st_mode) && metadata.st_nlink == 1 {
-        if shape.len() as u64 >= max_entries {
+        shape.insert((path, b"file".to_vec()));
+        if shape.len() as u64 > max_entries {
           return fail("prepared public tree exceeds the entry limit");
         }
-        shape.insert((path, b"blob".to_vec()));
       } else {
         return fail(
           "prepared public tree contains a symlink, hard link, or non-regular entry",
@@ -1338,8 +1339,10 @@ pub(crate) fn manifest_payload(
   if entries.len() as u64 > MAX_MANIFEST_ENTRIES {
     return fail("public manifest exceeds the hard entry limit");
   }
+  let mut entries = entries.to_vec();
+  entries.sort_by(|left, right| left.0.cmp(&right.0));
   let mut json_entries = Vec::with_capacity(entries.len());
-  for (path, mode, kind, object_id) in entries {
+  for (path, mode, kind, object_id) in &entries {
     let path_base64 = base64_encode(path);
     json_entries.push(Json::Object(
       [
@@ -1397,7 +1400,7 @@ pub(crate) fn manifest_document(payload: &Json, max_bytes: u64) -> Result<Vec<u8
     .collect(),
   );
   let text = canonical_json_document(&document);
-  if text.len() as u64 > max_bytes.min(MAX_MANIFEST_BYTES) {
+  if text.len() as u64 > max_bytes {
     return fail("public manifest exceeds the byte limit");
   }
   Ok(text.into_bytes())
@@ -1610,43 +1613,90 @@ pub(crate) fn base64_decode(text: &str) -> std::result::Result<Vec<u8>, ()> {
 
 // ===== manifest IO =====
 
-pub(crate) fn read_manifest(path: &str, deadline: &Deadline) -> Result<Vec<u8>> {
+pub(crate) fn read_manifest(path: &str, max_bytes: u64, deadline: &Deadline) -> Result<Vec<u8>> {
   let _ = deadline;
-  let absolute = Path::new(path);
+  let absolute = std::path::absolute(path).map_err(|error| {
+    VerifyError(format!("could not open manifest {path}: {error}"))
+  })?;
   let Some(parent) = absolute.parent() else {
     return fail("manifest path must name a file");
   };
   let Some(name) = absolute.file_name() else {
     return fail("manifest path must name a file");
   };
+  if name.is_empty() || name == "." || name == ".." {
+    return fail("manifest path must name a file");
+  }
   let parent_fd = open_directory(parent.as_os_str().as_bytes())?;
-  let file_fd = open_relative_no_message(&parent_fd, name.as_bytes())?;
+  use rustix::fd::AsFd as _;
+  let file_fd = match rustix::fs::openat(
+    parent_fd.as_fd(),
+    name,
+    rustix::fs::OFlags::RDONLY
+      | rustix::fs::OFlags::NOFOLLOW
+      | rustix::fs::OFlags::CLOEXEC
+      | rustix::fs::OFlags::NONBLOCK,
+    rustix::fs::Mode::empty(),
+  ) {
+    Ok(fd) => rustix::fd::OwnedFd::from(fd),
+    Err(error) => {
+      return fail(format!(
+        "could not open manifest {}: {error}",
+        absolute.display()
+      ))
+    }
+  };
   let metadata = fstat(&file_fd)?;
   if !mode_is_file(metadata.st_mode) || metadata.st_nlink != 1 {
     return fail("manifest must be a regular file without hard links");
   }
-  read_bounded(
-    &file_fd,
-    "public manifest",
-    MAX_MANIFEST_BYTES,
-    "manifest changed while being read",
-  )
+  if metadata.st_size < 0 || metadata.st_size as u64 > max_bytes {
+    return fail("manifest exceeds the byte limit");
+  }
+  let mut data = Vec::new();
+  let mut cursor = try_clone_fd(&file_fd)?;
+  loop {
+    let room = (max_bytes as usize + 1).saturating_sub(data.len()).min(CHUNK_BYTES);
+    if room == 0 {
+      return fail("manifest exceeds the byte limit");
+    }
+    let mut buffer = vec![0u8; room];
+    let read = rustix::io::read(cursor.as_fd(), &mut buffer).map_err(|error| {
+      VerifyError(format!("manifest changed or exceeded its byte limit while reading: {error}"))
+    })?;
+    if read == 0 {
+      break;
+    }
+    data.extend_from_slice(&buffer[..read]);
+    if data.len() as u64 > max_bytes {
+      return fail("manifest exceeds the byte limit");
+    }
+  }
+  let after = fstat(&file_fd)?;
+  let before = stable_stat(&metadata);
+  if data.len() as u64 != before.size || stable_stat(&after) != before {
+    return fail("manifest changed while being read");
+  }
+  Ok(data)
 }
 
 pub(crate) fn write_manifest(path: &str, data: &[u8], protected: &ProtectedRoots) -> Result<()> {
-  let absolute = Path::new(path);
+  let absolute = std::path::absolute(path).map_err(|error| {
+    VerifyError(format!("could not write manifest {path}: {error}"))
+  })?;
+  if absolute.file_name().is_none() {
+    return fail("manifest path must name a file");
+  }
   let Some(parent) = absolute.parent() else {
     return fail("manifest path must name a file");
   };
-  let Some(name) = absolute.file_name() else {
-    return fail("manifest path must name a file");
-  };
+  let name = absolute.file_name().expect("checked").to_os_string();
   let parent_fd = open_directory(parent.as_os_str().as_bytes())?;
   ensure_output_parent_outside(&parent_fd, protected)?;
   use rustix::fd::AsFd as _;
-  match rustix::fs::openat(
+  let file_fd = match rustix::fs::openat(
     parent_fd.as_fd(),
-    OsStr::from_bytes(name.as_bytes()),
+    &name,
     rustix::fs::OFlags::WRONLY
       | rustix::fs::OFlags::CREATE
       | rustix::fs::OFlags::EXCL
@@ -1654,37 +1704,77 @@ pub(crate) fn write_manifest(path: &str, data: &[u8], protected: &ProtectedRoots
       | rustix::fs::OFlags::CLOEXEC,
     rustix::fs::Mode::from_bits_truncate(0o600),
   ) {
-    Ok(fd) => {
-      let file_fd = rustix::fd::OwnedFd::from(fd);
-      let mut written = 0usize;
-      while written < data.len() {
-        match rustix::io::write(file_fd.as_fd(), &data[written..]) {
-          Ok(0) => return fail("manifest output could not be fully written"),
-          Ok(count) => written += count,
-          Err(error) => {
-            return fail(format!("could not write manifest {}: {error}", absolute.display()))
-          }
+    Ok(fd) => rustix::fd::OwnedFd::from(fd),
+    Err(rustix::io::Errno::EXIST) => {
+      return fail(format!(
+        "manifest output already exists: {}",
+        absolute.display()
+      ))
+    }
+    Err(error) => {
+      return fail(format!(
+        "could not write manifest {}: {error}",
+        absolute.display()
+      ))
+    }
+  };
+  let mut identity: Option<(u64, u64)> = None;
+  let mut complete = false;
+  let outcome = (|| -> Result<()> {
+    let metadata = fstat(&file_fd)?;
+    identity = Some((metadata.st_dev, metadata.st_ino));
+    if !mode_is_file(metadata.st_mode) || metadata.st_nlink != 1 {
+      return fail("new manifest output is not a regular file");
+    }
+    let mut written = 0usize;
+    while written < data.len() {
+      match rustix::io::write(file_fd.as_fd(), &data[written..]) {
+        Ok(0) => return fail("manifest output could not be fully written"),
+        Ok(count) => written += count,
+        Err(error) => {
+          return fail(format!(
+            "could not write manifest {}: {error}",
+            absolute.display()
+          ))
         }
       }
-      let metadata = fstat(&file_fd)?;
-      if !mode_is_file(metadata.st_mode) {
-        return fail("new manifest output is not a regular file");
+    }
+    rustix::fs::fsync(&file_fd).map_err(|error| {
+      VerifyError(format!("could not write manifest {}: {error}", absolute.display()))
+    })?;
+    ensure_output_parent_outside(&parent_fd, protected)?;
+    complete = true;
+    Ok(())
+  })();
+  if !complete {
+    if let Some((dev, ino)) = identity {
+      let current = rustix::fs::statat(
+        parent_fd.as_fd(),
+        &name,
+        rustix::fs::AtFlags::SYMLINK_NOFOLLOW,
+      );
+      if let Ok(stat) = current
+        && (stat.st_dev, stat.st_ino) == (dev, ino)
+      {
+        let _ = rustix::fs::unlinkat(&parent_fd, &name, rustix::fs::AtFlags::empty());
       }
-      Ok(())
     }
-    Err(rustix::io::Errno::EXIST) => {
-      fail(format!("manifest output already exists: {}", absolute.display()))
-    }
-    Err(error) => fail(format!("could not write manifest {}: {error}", absolute.display())),
   }
+  outcome
 }
 
 pub(crate) struct ProtectedRoots {
   pub(crate) roots: Vec<Vec<u8>>,
 }
 
-fn read_mount_id(fd: &rustix::fd::OwnedFd) -> Result<u64> {
+/// Mount identity of an open directory. Tests may substitute a synthetic
+/// mapping through [`set_directory_mount_id`]; production reads
+/// `/proc/self/fdinfo/<fd>` (Linux, required).
+pub(crate) fn directory_mount_id(fd: &rustix::fd::OwnedFd) -> Result<u64> {
   use rustix::fd::AsRawFd as _;
+  if let Some(hook) = MOUNT_ID_HOOK.with(|hook| *hook.borrow()) {
+    return hook(fd);
+  }
   let path = format!("/proc/self/fdinfo/{}", fd.as_raw_fd());
   let text = std::fs::read_to_string(&path).map_err(|error| {
     VerifyError(format!(
@@ -1703,17 +1793,34 @@ fn read_mount_id(fd: &rustix::fd::OwnedFd) -> Result<u64> {
   fail("could not establish manifest output mount identity")
 }
 
+thread_local! {
+  static MOUNT_ID_HOOK: std::cell::RefCell<
+    Option<fn(&rustix::fd::OwnedFd) -> Result<u64>>,
+  > = const { std::cell::RefCell::new(None) };
+}
+
+/// Install a synthetic mount-identity mapping for tests. Returns the prior
+/// hook so callers can restore it.
+pub(crate) fn set_directory_mount_id(
+  hook: Option<fn(&rustix::fd::OwnedFd) -> Result<u64>>,
+) -> Option<fn(&rustix::fd::OwnedFd) -> Result<u64>> {
+  MOUNT_ID_HOOK.with(|slot| slot.replace(hook))
+}
+
 fn ensure_output_parent_outside(
   parent_fd: &rustix::fd::OwnedFd,
   protected: &ProtectedRoots,
 ) -> Result<()> {
-  let output_mount = read_mount_id(parent_fd)?;
+  let output_mount = directory_mount_id(parent_fd)?;
   // Ancestors of the output parent must stay on one mount, and may not be
   // any protected root (repository, Git metadata, source, or mirror).
   let mut current = try_clone_fd(parent_fd)?;
   let mut protected_ids: HashSet<(u64, u64)> = HashSet::new();
   for root in &protected.roots {
-    let root_fd = open_directory(root)?;
+    let resolved = std::fs::canonicalize(OsStr::from_bytes(root)).map_err(|error| {
+      VerifyError(format!("could not open manifest output mount identity: {error}"))
+    })?;
+    let root_fd = open_directory(resolved.as_os_str().as_bytes())?;
     let metadata = fstat(&root_fd)?;
     protected_ids.insert((metadata.st_dev, metadata.st_ino));
   }
@@ -1722,22 +1829,17 @@ fn ensure_output_parent_outside(
     if protected_ids.contains(&(metadata.st_dev, metadata.st_ino)) {
       return fail("manifest output must be outside the repository, source, and mirror roots");
     }
-    if read_mount_id(&current)? != output_mount {
+    let current_mount_id = directory_mount_id(&current)?;
+    let parent = open_relative_no_message(&current, b"..")?;
+    let parent_metadata = fstat(&parent)?;
+    if directory_mount_id(&parent)? != current_mount_id {
       return fail("manifest output ancestry crosses a mount boundary");
     }
-    if metadata.st_ino == 1 {
-      break;
-    }
-    // ascend: open ".." relative to the current directory
-    let parent = match open_relative_no_message(&current, b"..") {
-      Ok(parent) => parent,
-      Err(_) => break,
-    };
-    let parent_metadata = fstat(&parent)?;
     if parent_metadata.st_dev == metadata.st_dev && parent_metadata.st_ino == metadata.st_ino {
       break;
     }
     current = parent;
+    let _ = output_mount;
   }
   Ok(())
 }
@@ -1749,9 +1851,10 @@ pub(crate) fn verify_manifest(
   max_entries: u64,
   deadline: &Deadline,
 ) -> Result<()> {
-  let data = read_manifest(path, deadline)?;
+  let data = read_manifest(path, max_bytes.min(MAX_MANIFEST_BYTES), deadline)?;
   let parsed = parse_manifest(&data, max_bytes, max_entries)?;
-  if &parsed != expected {
+  let parsed_payload = parsed.as_object().and_then(|map| map.get("payload"));
+  if parsed_payload != Some(expected) {
     return fail("manifest does not match the trusted Git commit and complete public tree");
   }
   Ok(())
@@ -2008,27 +2111,19 @@ fn verify_file(
   path: &[u8],
   mode: &[u8],
   object_id: &[u8],
-  _object_format: &str,
+  object_format: &str,
   limits: &mut Limits,
   _deadline: &Deadline,
 ) -> Result<()> {
-  let components = relative_components(path)?;
-  let mut directory = try_clone_fd(public_fd)?;
-  for component in &components[..components.len() - 1] {
-    directory = open_relative_no_message(&directory, component)?;
-  }
-  let file_fd = open_relative_no_message(&directory, &components[components.len() - 1])?;
+  let file_fd = open_relative_file(public_fd, path)?;
   let metadata = fstat(&file_fd)?;
-  if !mode_is_file(metadata.st_mode) || metadata.st_nlink != 1 {
-    return fail("extracted public tree contains a non-regular file or hard link");
-  }
-  let hashes = hash_stream(&file_fd, "extracted public file", limits, true, None)?;
   let executable = metadata.st_mode & 0o111 != 0;
   let git_executable = mode == b"100755";
   if executable != git_executable {
     return fail("extracted public file executable mode differs from its Git mode");
   }
-  if hashes.sha1.as_bytes() != object_id {
+  let digest = hash_stream(&file_fd, "extracted public file", object_format, limits, true, None)?;
+  if digest.as_bytes() != object_id {
     return fail("extracted public file bytes differ from the pinned Git blob");
   }
   Ok(())
@@ -2061,22 +2156,90 @@ pub(crate) fn verify_prepared_assets(
   limits: &mut Limits,
   deadline: &Deadline,
 ) -> Result<u64> {
-  let mut assets: u64 = 0;
+  let source_fd = open_directory(source_root)?;
+  let mirror_fd = open_directory(mirror_root)?;
+  let mut count: u64 = 0;
   for (path, kind) in shape {
     deadline.remaining()?;
-    if kind != b"blob" || is_markdown(path) {
+    if kind != b"file" || is_markdown(path) {
       continue;
     }
-    let source_fd = open_shape_file(source_root, path)?;
-    let source_hashes = hash_stream(&source_fd, "prepared asset", limits, true, None)?;
-    let mirror_fd = open_shape_file(mirror_root, path)?;
-    let mirror_hashes = hash_stream(&mirror_fd, "prepared asset", limits, true, None)?;
-    if source_hashes.sha1 != mirror_hashes.sha1 {
+    let source_file = open_relative_file(&source_fd, path)?;
+    let source_metadata = fstat(&source_file)?;
+    let mirror_file = open_relative_file(&mirror_fd, path)?;
+    let mirror_metadata = fstat(&mirror_file)?;
+    for metadata in [&source_metadata, &mirror_metadata] {
+      if metadata.st_size < 0 || metadata.st_size as u64 > limits.max_file_bytes {
+        return fail("prepared asset exceeds the per-file byte limit");
+      }
+      limits.total_bytes += metadata.st_size as u64;
+      if limits.total_bytes > limits.max_total_bytes {
+        return fail("prepared assets exceed the total byte limit");
+      }
+    }
+    if source_metadata.st_size != mirror_metadata.st_size {
       return fail("prepared non-Markdown file bytes differ from the pristine source");
     }
-    assets += 1;
+    let mut source_cursor = try_clone_fd(&source_file)?;
+    let mut mirror_cursor = try_clone_fd(&mirror_file)?;
+    loop {
+      deadline.remaining()?;
+      let original = read_chunk(&mut source_cursor, "prepared asset")?;
+      let prepared = read_chunk(&mut mirror_cursor, "prepared asset")?;
+      if original != prepared {
+        return fail("prepared non-Markdown file bytes differ from the pristine source");
+      }
+      if original.is_empty() {
+        break;
+      }
+    }
+    for (fd, before) in [(&source_file, &source_metadata), (&mirror_file, &mirror_metadata)] {
+      let after = fstat(fd)?;
+      if stable_stat(&after) != stable_stat(before) {
+        return fail("prepared asset changed while being verified");
+      }
+    }
+    count += 1;
   }
-  Ok(assets)
+  Ok(count)
+}
+
+fn read_chunk(fd: &mut rustix::fd::OwnedFd, label: &str) -> Result<Vec<u8>> {
+  use rustix::fd::AsFd as _;
+  let mut buffer = vec![0u8; CHUNK_BYTES];
+  let read = rustix::io::read(fd.as_fd(), &mut buffer).map_err(|error| {
+    VerifyError(format!("{label} changed or exceeded its byte limit while reading: {error}"))
+  })?;
+  buffer.truncate(read);
+  Ok(buffer)
+}
+
+fn open_relative_file(root_fd: &rustix::fd::OwnedFd, path: &[u8]) -> Result<rustix::fd::OwnedFd> {
+  let components = relative_components(path)?;
+  let mut directory = try_clone_fd(root_fd)?;
+  for component in &components[..components.len() - 1] {
+    directory = open_relative_no_message(&directory, component)?;
+  }
+  use rustix::fd::AsFd as _;
+  match rustix::fs::openat(
+    directory.as_fd(),
+    OsStr::from_bytes(&components[components.len() - 1]),
+    rustix::fs::OFlags::RDONLY
+      | rustix::fs::OFlags::NOFOLLOW
+      | rustix::fs::OFlags::CLOEXEC
+      | rustix::fs::OFlags::NONBLOCK,
+    rustix::fs::Mode::empty(),
+  ) {
+    Ok(fd) => {
+      let fd = rustix::fd::OwnedFd::from(fd);
+      let metadata = fstat(&fd)?;
+      if !mode_is_file(metadata.st_mode) || metadata.st_nlink != 1 {
+        return fail("extracted public tree contains a non-regular file or hard link");
+      }
+      Ok(fd)
+    }
+    Err(error) => fail(error.to_string()),
+  }
 }
 
 pub(crate) fn read_prepared_markdown(
@@ -2085,74 +2248,107 @@ pub(crate) fn read_prepared_markdown(
   shape: &Shape,
   limits: &mut Limits,
   deadline: &Deadline,
-  markdown_limit: u64,
+  max_markdown_bytes: u64,
   project: &str,
 ) -> Result<u64> {
-  let _ = limits;
-  let mut markdown: u64 = 0;
-  let mut permalinks: HashMap<String, Vec<u8>> = HashMap::new();
+  let source_fd = open_directory(source_root)?;
+  let mirror_fd = open_directory(mirror_root)?;
+  let mut count: u64 = 0;
+  let mut owners: BTreeMap<String, String> = BTreeMap::new();
   for (path, kind) in shape {
     deadline.remaining()?;
-    if kind != b"blob" {
+    if kind != b"file" || !is_markdown(path) {
       continue;
     }
-    let relative = String::from_utf8_lossy(path).into_owned();
-    if is_markdown(path) {
-      let source_fd = open_shape_file(source_root, path)?;
-      let source = read_bounded(
-        &source_fd,
-        "prepared Markdown contract source",
-        markdown_limit,
-        "prepared Markdown contract source changed while being verified",
-      )
-      .map_err(|error| {
-        if error.0.contains("exceeds the per-file byte limit") {
-          VerifyError(format!("{relative} exceeds the Markdown contract byte limit"))
-        } else {
-          error
-        }
-      })?;
-      let mirror_fd = open_shape_file(mirror_root, path)?;
-      let prepared = read_bounded(
-        &mirror_fd,
-        "prepared Markdown contract",
-        markdown_limit,
-        "prepared Markdown contract changed while being verified",
-      )
-      .map_err(|error| {
-        if error.0.contains("exceeds the per-file byte limit") {
-          VerifyError(format!("{relative} exceeds the Markdown contract byte limit"))
-        } else {
-          error
-        }
-      })?;
-      markdown_contract::compare_markdown(&source, &prepared, &relative, project)
-        .map_err(|error| VerifyError(error.to_string()))?;
-      let permalink =
-        markdown_contract::source_permalink(&relative, &source, project)
-          .map_err(|error| VerifyError(error.to_string()))?;
-      if let Some(previous) = permalinks.get(&permalink) {
-        return fail(format!(
-          "permalink collision {permalink:?}: {} and {relative}",
-          String::from_utf8_lossy(previous)
-        ));
+    let source_file = open_relative_file(&source_fd, path)?;
+    let source_metadata = fstat(&source_file)?;
+    let mirror_file = open_relative_file(&mirror_fd, path)?;
+    let mirror_metadata = fstat(&mirror_file)?;
+    let source_raw = read_stable_file(
+      &source_file,
+      &source_metadata,
+      "source Markdown",
+      limits,
+      deadline,
+      max_markdown_bytes,
+    )?;
+    let prepared_raw = read_stable_file(
+      &mirror_file,
+      &mirror_metadata,
+      "prepared Markdown",
+      limits,
+      deadline,
+      max_markdown_bytes,
+    )?;
+    let relative_path = String::from_utf8_lossy(path).into_owned();
+    let parts: Vec<&str> = relative_path.split('/').collect();
+    if project == "sot-public" && parts.len() >= 4 && parts[0] == "public" && parts[1] == "skills" {
+      if source_raw != prepared_raw {
+        return fail(format!("prepared public bundle resource changed: {relative_path}"));
       }
-      permalinks.insert(permalink, path.clone());
-      markdown += 1;
-    } else if relative.starts_with("public/_templates/")
-      || relative.starts_with("public\\_templates\\")
-    {
-      // Non-Markdown bundle resources must be byte-identical copies.
-      let source_fd = open_shape_file(source_root, path)?;
-      let source_hashes = hash_stream(&source_fd, "prepared public bundle resource", limits, true, None)?;
-      let mirror_fd = open_shape_file(mirror_root, path)?;
-      let mirror_hashes = hash_stream(&mirror_fd, "prepared public bundle resource", limits, true, None)?;
-      if source_hashes.sha1 != mirror_hashes.sha1 {
-        return fail(format!("prepared public bundle resource changed: {relative}"));
-      }
+      deadline.remaining()?;
+      count += 1;
+      continue;
+    }
+    if let Err(error) = markdown_contract::compare_markdown(
+      &source_raw,
+      &prepared_raw,
+      &relative_path,
+      project,
+    )
+    .and_then(|()| {
+      markdown_contract::register_permalink(
+        &mut owners,
+        &relative_path,
+        &source_raw,
+        project,
+      )
+    }) {
+      return fail(error.to_string());
+    }
+    deadline.remaining()?;
+    count += 1;
+  }
+  Ok(count)
+}
+
+fn read_stable_file(
+  fd: &rustix::fd::OwnedFd,
+  metadata: &rustix::fs::Stat,
+  label: &str,
+  limits: &mut Limits,
+  deadline: &Deadline,
+  max_bytes: u64,
+) -> Result<Vec<u8>> {
+  let size = metadata.st_size;
+  if size < 0 || size as u64 > limits.max_file_bytes {
+    return fail(format!("{label} exceeds the per-file byte limit"));
+  }
+  if size as u64 > max_bytes {
+    return fail(format!("{label} exceeds the Markdown contract byte limit"));
+  }
+  limits.total_bytes += size as u64;
+  if limits.total_bytes > limits.max_total_bytes {
+    return fail(format!("{label} trees exceed the total byte limit"));
+  }
+  let mut data: Vec<u8> = Vec::new();
+  let mut cursor = try_clone_fd(fd)?;
+  loop {
+    deadline.remaining()?;
+    let chunk = read_chunk(&mut cursor, label)?;
+    if chunk.is_empty() {
+      break;
+    }
+    data.extend_from_slice(&chunk);
+    if data.len() as u64 > size as u64 || data.len() as u64 > max_bytes {
+      return fail(format!("{label} changed or exceeded its byte limit while reading"));
     }
   }
-  Ok(markdown)
+  let after = fstat(fd)?;
+  if data.len() as u64 != size as u64 || stable_stat(&after) != stable_stat(metadata) {
+    return fail(format!("{label} changed while being verified"));
+  }
+  Ok(data)
 }
 
 // ===== served entry and batch verification =====
@@ -2163,83 +2359,114 @@ pub(crate) fn verify_served_entry(
   expected: &Json,
   max_file_bytes: u64,
 ) -> Result<()> {
-  let Some(entries) = expected
+  relative_components(path)?;
+  if data.len() as u64 > max_file_bytes {
+    return fail("served public entry exceeds the per-file byte limit");
+  }
+  let payload = expected
     .as_object()
     .and_then(|envelope| envelope.get("payload"))
-    .and_then(|payload| payload.as_object())
-    .and_then(|payload| payload.get("entries"))
-    .and_then(|entries| entries.as_array())
-  else {
+    .or(if expected.as_object().map(|map| map.contains_key("entries")).unwrap_or(false) {
+      Some(expected)
+    } else {
+      None
+    });
+  let Some(payload) = payload else {
     return fail("verified manifest entries are unavailable");
   };
-  let object_format = expected
-    .as_object()
-    .and_then(|envelope| envelope.get("payload"))
-    .and_then(|payload| payload.as_object())
-    .and_then(|payload| payload.get("object_format"))
-    .and_then(|format| format.as_str())
-    .unwrap_or_default();
-  if object_format != "sha1" && object_format != "sha256" {
-    return fail("verified manifest has an unsupported Git object format");
-  }
-  relative_components(path)?;
-  let mut matches = Vec::new();
-  for entry in entries {
-    let Some(map) = entry.as_object() else {
-      return fail("manifest entry has an invalid shape");
-    };
-    let decoded =
-      base64_decode(map["path_base64"].as_str().unwrap_or_default()).map_err(|_| {
-        VerifyError("verified manifest contains an invalid path".to_string())
-      })?;
-    if decoded == path {
-      matches.push(map);
-    }
-  }
+  let payload = payload.as_object().ok_or_else(|| {
+    VerifyError("verified manifest entries are unavailable".to_string())
+  })?;
+  let Some(entries) = payload.get("entries").and_then(Json::as_array) else {
+    return fail("verified manifest entries are unavailable");
+  };
+  let encoded = base64_encode(path);
+  let matches: Vec<&BTreeMap<String, Json>> = entries
+    .iter()
+    .filter_map(Json::as_object)
+    .filter(|entry| entry.get("path_base64").and_then(Json::as_str) == Some(encoded.as_str()))
+    .collect();
   if matches.len() != 1 {
     return fail("served path is not one unique entry in the verified public manifest");
   }
   let entry = matches[0];
-  let kind = entry["kind"].as_str().unwrap_or_default();
-  let mode = entry["mode"].as_str().unwrap_or_default();
+  let kind = entry.get("kind").and_then(Json::as_str).unwrap_or_default();
+  let mode = entry.get("mode").and_then(Json::as_str).unwrap_or_default();
   if kind != "blob" || (mode != "100644" && mode != "100755") {
     return fail("served path is not a regular file in the verified public manifest");
   }
-  if data.len() as u64 > max_file_bytes {
-    return fail("served public entry exceeds the per-file byte limit");
+  let object_format = payload
+    .get("object_format")
+    .and_then(Json::as_str)
+    .unwrap_or_default();
+  if object_format != "sha1" && object_format != "sha256" {
+    return fail("verified manifest has an unsupported Git object format");
   }
-  let (sha1, _) = hash_blob(data);
-  let expected_id = entry["object_id"].as_str().unwrap_or_default();
-  if sha1 != expected_id {
+  let digest = hash_blob_with(object_format, data);
+  if digest != entry.get("object_id").and_then(Json::as_str).unwrap_or_default() {
     return fail("served public entry bytes differ from the pinned Git blob");
   }
   Ok(())
+}
+
+/// Git blob id of `data` under the repository's object format.
+pub(crate) fn hash_blob_with(object_format: &str, data: &[u8]) -> String {
+  let envelope = format!("blob {}\0", data.len());
+  if object_format == "sha1" {
+    let mut sha1 = Sha1::new();
+    sha1.update(envelope.as_bytes());
+    sha1.update(data);
+    hex_encode(&sha1.finish())
+  } else {
+    let mut sha256 = Sha256::new();
+    sha256.update(envelope.as_bytes());
+    sha256.update(data);
+    hex_encode(&sha256.finalize())
+  }
 }
 
 pub(crate) fn parse_served_batch(raw: &[u8]) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
   if raw.len() > 24_000_000 {
     return fail("served public batch exceeds its encoded byte limit");
   }
-  let document = match parse_json_strict(raw) {
-    Ok(document) => document,
-    Err(error) => {
-      return fail(format!("served public batch is invalid JSON: {}", error.0))
+  let mut structures: u64 = 0;
+  let mut in_string = false;
+  let mut escaped = false;
+  for byte in raw {
+    if in_string {
+      if escaped {
+        escaped = false;
+      } else if *byte == b'\\' {
+        escaped = true;
+      } else if *byte == b'"' {
+        in_string = false;
+      }
+    } else if *byte == b'"' {
+      in_string = true;
+    } else if matches!(byte, b'{' | b'}' | b'[' | b']' | b',' | b':') {
+      structures += 1;
+      if structures > 512 * 8 + 2 {
+        return fail("served public batch exceeds its structural limit");
+      }
     }
-  };
+  }
+  let document = parse_json_strict(raw).map_err(|error| {
+    VerifyError(format!("served public batch is invalid JSON: {}", error.0))
+  })?;
   let Some(records) = document.as_array() else {
-    return fail("served public batch contains an invalid record");
+    return fail("served public batch exceeds its entry limit");
   };
   if records.len() > 512 {
     return fail("served public batch exceeds its entry limit");
   }
-  let mut seen = HashSet::new();
-  let mut out = Vec::new();
+  let mut result = Vec::new();
+  let mut seen: HashSet<Vec<u8>> = HashSet::new();
   let mut total: u64 = 0;
   for record in records {
     let Some(map) = record.as_object() else {
       return fail("served public batch contains an invalid record");
     };
-    if map.len() != 2 {
+    if map.len() != 2 || !map.contains_key("path") || !map.contains_key("data") {
       return fail("served public batch contains an invalid record");
     }
     let (Some(path_text), Some(data_text)) = (
@@ -2249,6 +2476,10 @@ pub(crate) fn parse_served_batch(raw: &[u8]) -> Result<Vec<(Vec<u8>, Vec<u8>)>> 
       return fail("served public batch fields must be strings");
     };
     let path = path_text.as_bytes().to_vec();
+    relative_components(&path)?;
+    if path.len() > 1024 || !seen.insert(path.clone()) {
+      return fail("served public batch contains a duplicate or oversized path");
+    }
     let data = match base64_decode(data_text) {
       Ok(data) => data,
       Err(()) => return fail("served public batch contains invalid base64"),
@@ -2256,16 +2487,13 @@ pub(crate) fn parse_served_batch(raw: &[u8]) -> Result<Vec<(Vec<u8>, Vec<u8>)>> 
     if base64_encode(&data) != data_text {
       return fail("served public batch contains noncanonical base64");
     }
-    if path.len() > 1024 || !seen.insert(path.clone()) {
-      return fail("served public batch contains a duplicate or oversized path");
-    }
     total += data.len() as u64;
     if total > 16 * 1024 * 1024 {
       return fail("served public batch exceeds its decoded byte limit");
     }
-    out.push((path, data));
+    result.push((path, data));
   }
-  Ok(out)
+  Ok(result)
 }
 
 pub(crate) fn verify_served_batch(
@@ -2275,64 +2503,114 @@ pub(crate) fn verify_served_batch(
   deadline: &Deadline,
   complete_prefixes: &[String],
 ) -> Result<()> {
-  if !complete_prefixes.is_empty() && complete_prefixes.len() > 51 {
-    return fail("inventory prefixes require a bounded batch and at most 51 prefixes");
-  }
-  for prefix in complete_prefixes {
-    let encoded = prefix.as_bytes();
-    if !prefix.ends_with('/') || encoded.len() > 1024 {
-      return fail("served public inventory prefix is invalid");
+  let payload = expected
+    .as_object()
+    .and_then(|envelope| envelope.get("payload"))
+    .or(if expected.as_object().map(|map| map.contains_key("entries")).unwrap_or(false) {
+      Some(expected)
+    } else {
+      None
+    })
+    .and_then(Json::as_object);
+  let Some(payload) = payload else {
+    return fail("verified manifest entries are unavailable");
+  };
+  let Some(entries) = payload.get("entries").and_then(Json::as_array) else {
+    return fail("verified manifest entries are unavailable");
+  };
+  let mut by_path: BTreeMap<String, &BTreeMap<String, Json>> = BTreeMap::new();
+  for entry in entries {
+    if let Some(map) = entry.as_object() {
+      if let Some(encoded) = map.get("path_base64").and_then(Json::as_str) {
+        by_path.insert(encoded.to_string(), map);
+      }
     }
-    if base64_encode(encoded) == "" {
-      return fail("served public inventory prefix is not encodable");
-    }
   }
-  let batch = batch;
   for (path, data) in batch {
     deadline.remaining()?;
-    verify_served_entry(path, data, expected, max_file_bytes)?;
-  }
-  if !complete_prefixes.is_empty() {
-    let Some(entries) = expected
-      .as_object()
-      .and_then(|envelope| envelope.get("payload"))
-      .and_then(|payload| payload.as_object())
-      .and_then(|payload| payload.get("entries"))
-      .and_then(|entries| entries.as_array())
-    else {
-      return fail("verified manifest entries are unavailable");
+    let encoded = base64_encode(path);
+    let entry = by_path.get(&encoded).copied();
+    let single = match entry {
+      Some(entry) => Json::Object(
+        [
+          ("entries".to_string(), Json::Array(vec![Json::Object(entry.clone())])),
+          (
+            "object_format".to_string(),
+            payload
+              .get("object_format")
+              .cloned()
+              .unwrap_or(Json::Str(String::new())),
+          ),
+        ]
+        .into_iter()
+        .collect(),
+      ),
+      None => Json::Object(
+        [
+          ("entries".to_string(), Json::Array(Vec::new())),
+          (
+            "object_format".to_string(),
+            payload
+              .get("object_format")
+              .cloned()
+              .unwrap_or(Json::Str(String::new())),
+          ),
+        ]
+        .into_iter()
+        .collect(),
+      ),
     };
-    let mut expected_paths = BTreeSet::new();
-    for entry in entries {
-      let Some(map) = entry.as_object() else {
-        return fail("manifest entry has an invalid shape");
-      };
-      let path =
-        base64_decode(map["path_base64"].as_str().unwrap_or_default()).map_err(|_| {
-          VerifyError("verified manifest contains an invalid path".to_string())
-        })?;
-      expected_paths.insert(path);
-    }
-    for prefix in complete_prefixes {
-      let raw_prefix = prefix.as_bytes();
-      let mut covered = Vec::new();
-      for path in &expected_paths {
-        if path.starts_with(raw_prefix) {
-          covered.push(path.clone());
-        }
+    verify_served_entry(path, data, &single, max_file_bytes)?;
+  }
+  let captured: BTreeSet<Vec<u8>> = batch.iter().map(|(path, _)| path.clone()).collect();
+  for prefix in complete_prefixes {
+    let raw_prefix = prefix.as_bytes().to_vec();
+    if raw_prefix != b"@standalone-skills" {
+      if !prefix.ends_with('/') || raw_prefix.len() > 1024 {
+        return fail("served public inventory prefix is invalid");
       }
-      if covered.is_empty() {
+      relative_components(&raw_prefix[..raw_prefix.len() - 1])?;
+      if !(raw_prefix == b"rules/" || raw_prefix.starts_with(b"skills/")) {
         return fail("served public inventory prefix is out of scope");
       }
-      let served: BTreeSet<Vec<u8>> = batch
-        .iter()
-        .filter(|(path, _)| path.starts_with(raw_prefix))
-        .map(|(path, _)| path.clone())
-        .collect();
-      let covered_set: BTreeSet<Vec<u8>> = covered.into_iter().collect();
-      if served != covered_set {
-        return fail("served public inventory differs from the pinned Git tree");
+    }
+    let included = |path: &[u8]| -> bool {
+      if raw_prefix == b"@standalone-skills" {
+        let parts: Vec<&[u8]> = path.split(|byte| *byte == b'/').collect();
+        return parts.len() == 2
+          && parts[0] == b"skills"
+          && (parts[1].ends_with(b".md") || parts[1].ends_with(b".markdown"));
       }
+      if !path.starts_with(&raw_prefix) {
+        return false;
+      }
+      if raw_prefix == b"rules/" {
+        return path.ends_with(b".md");
+      }
+      if raw_prefix == b"skills/" {
+        let parts: Vec<&[u8]> = path.split(|byte| *byte == b'/').collect();
+        return parts.len() == 3 && parts[2] == b"SKILL.md";
+      }
+      true
+    };
+    let mut expected_set: BTreeSet<Vec<u8>> = BTreeSet::new();
+    for (encoded, entry) in &by_path {
+      if entry.get("kind").and_then(Json::as_str) != Some("blob") {
+        continue;
+      }
+      let path = base64_decode(encoded)
+        .map_err(|_| VerifyError("verified manifest contains an invalid path".to_string()))?;
+      if included(&path) {
+        expected_set.insert(path);
+      }
+    }
+    let actual: BTreeSet<Vec<u8>> = captured
+      .iter()
+      .filter(|path| included(path))
+      .cloned()
+      .collect();
+    if actual != expected_set {
+      return fail("served public inventory differs from the pinned Git tree");
     }
   }
   Ok(())
@@ -2340,6 +2618,7 @@ pub(crate) fn verify_served_batch(
 
 // ===== CLI =====
 
+#[derive(Debug)]
 pub(crate) struct Args {
   pub(crate) repository: String,
   pub(crate) commit: String,
@@ -2364,7 +2643,7 @@ pub(crate) struct Args {
   pub(crate) timeout_seconds: f64,
 }
 
-fn parse_args(argv: &[String]) -> Result<Args> {
+pub(crate) fn parse_args(argv: &[String]) -> Result<Args> {
   let mut positional = Vec::new();
   let mut flags: BTreeMap<String, Vec<Option<String>>> = BTreeMap::new();
   let mut index = 0;
@@ -2444,22 +2723,20 @@ fn parse_args(argv: &[String]) -> Result<Args> {
     DEFAULT_MAX_MANIFEST_BYTES,
   )?;
   let timeout_seconds: f64 = number(&flags, "timeout-seconds", DEFAULT_TIMEOUT_SECONDS)?;
-  if max_manifest_bytes > MAX_MANIFEST_BYTES
-    || max_entries > MAX_MANIFEST_ENTRIES
-    || max_file_bytes == 0
+  if max_file_bytes == 0
     || max_total_bytes == 0
     || max_shape_path_bytes == 0
     || max_markdown_contract_bytes == 0
     || max_manifest_bytes == 0
     || max_entries == 0
+    || timeout_seconds <= 0.0
   {
-    if max_manifest_bytes > MAX_MANIFEST_BYTES || max_entries > MAX_MANIFEST_ENTRIES {
-      return fail("manifest limits exceed the supported hard cap");
-    }
     return fail("verification limits must be positive");
   }
-  if timeout_seconds <= 0.0 {
-    return fail("verification limits must be positive");
+  if (manifest_out.is_some() || verify_manifest.is_some())
+    && (max_manifest_bytes > MAX_MANIFEST_BYTES || max_entries > MAX_MANIFEST_ENTRIES)
+  {
+    return fail("manifest limits exceed the supported hard cap");
   }
   let prepared_project = one(&flags, "prepared-project").unwrap_or_else(|| "sot-fixtures".to_string());
   if prepared_project != "sot-fixtures" && prepared_project != "sot-public" {
@@ -2512,34 +2789,65 @@ fn parse_args(argv: &[String]) -> Result<Args> {
 }
 
 pub(crate) fn run(args: &Args, stdin: &mut dyn Read) -> Result<()> {
-  let deadline = Deadline::new(args.timeout_seconds);
-  let repository_fd = open_directory(args.repository.as_bytes())?;
-  let repository_metadata = fstat(&repository_fd)?;
-  if !mode_is_dir(repository_metadata.st_mode) {
-    return fail("manifest output requires a non-bare Git work tree");
+  run_with(args, stdin, &mut std::io::stdout())
+}
+
+pub(crate) fn run_with(
+  args: &Args,
+  stdin: &mut dyn Read,
+  out: &mut dyn std::io::Write,
+) -> Result<()> {
+  // Python run() validates the entry/batch shapes before any Git or
+  // filesystem access so flag misuse fails with the flag's own message.
+  if args.verify_entry.is_some() && args.verify_manifest.is_none() {
+    return fail("--verify-entry requires --verify-manifest");
   }
+  let deadline = Deadline::new(args.timeout_seconds);
+  let repository = std::fs::canonicalize(&args.repository).map_err(|error| {
+    VerifyError(format!("{}", error))
+  })?;
+  let repository = repository.to_string_lossy().into_owned();
   let object_format_raw = git_output(
-    &args.repository,
+    &repository,
     &["rev-parse", "--show-object-format"],
     &deadline,
   )?;
   let object_format = String::from_utf8_lossy(&object_format_raw).into_owned();
+  let mut manifest_protected_roots = vec![
+    repository.clone(),
+    String::from_utf8_lossy(&args.source_root).into_owned(),
+    String::from_utf8_lossy(&args.mirror_root).into_owned(),
+  ];
+  if args.manifest_out.is_some() {
+    let worktree_root = git_output(&repository, &["rev-parse", "--show-toplevel"], &deadline)
+      .map_err(|_| VerifyError("manifest output requires a non-bare Git work tree".to_string()))
+      .and_then(|output| git_path_output(output, "work-tree root"))?;
+    let git_dir = git_output(&repository, &["rev-parse", "--absolute-git-dir"], &deadline)
+      .and_then(|output| git_path_output(output, "Git directory"))?;
+    let common_dir = git_output(
+      &repository,
+      &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+      &deadline,
+    )
+    .and_then(|output| git_path_output(output, "Git common directory"))?;
+    manifest_protected_roots.push(String::from_utf8_lossy(&worktree_root).into_owned());
+    manifest_protected_roots.push(String::from_utf8_lossy(&git_dir).into_owned());
+    manifest_protected_roots.push(String::from_utf8_lossy(&common_dir).into_owned());
+  }
   if object_format != "sha1" && object_format != "sha256" {
     return fail(format!("unsupported Git object format: {object_format}"));
   }
-  let expected_oid_length = object_format.len().max(40);
-  let oid_length = parse_hex_oid(&args.commit).unwrap_or(0);
-  if oid_length == 0 || oid_length != expected_oid_length.max(40) && oid_length != 64 {
-    return fail("commit must be a lowercase object ID for the repository's Git object format");
-  }
-  if object_format == "sha1" && oid_length != 40 {
-    return fail("commit must be a lowercase object ID for the repository's Git object format");
-  }
-  if object_format == "sha256" && oid_length != 64 {
+  let expected_oid_hex_length = if object_format == "sha1" { 40 } else { 64 };
+  if args.commit.len() != expected_oid_hex_length
+    || !args
+      .commit
+      .bytes()
+      .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+  {
     return fail("commit must be a lowercase object ID for the repository's Git object format");
   }
   git_output(
-    &args.repository,
+    &repository,
     &["cat-file", "-e", &format!("{}^{{commit}}", args.commit)],
     &deadline,
   )?;
@@ -2592,7 +2900,7 @@ pub(crate) fn run(args: &Args, stdin: &mut dyn Read) -> Result<()> {
       None
     };
   let selections = load_selections(
-    &args.repository,
+    &repository,
     &args.commit,
     &args.vault_path,
     &args.public_paths,
@@ -2600,7 +2908,7 @@ pub(crate) fn run(args: &Args, stdin: &mut dyn Read) -> Result<()> {
   )?;
   let report = verify_root(
     &args.source_root,
-    &args.repository,
+    &repository,
     &args.commit,
     &args.vault_path,
     &object_format,
@@ -2620,11 +2928,10 @@ pub(crate) fn run(args: &Args, stdin: &mut dyn Read) -> Result<()> {
     None => None,
   };
   let protected = ProtectedRoots {
-    roots: vec![
-      args.repository.clone().into_bytes(),
-      args.source_root.clone(),
-      args.mirror_root.clone(),
-    ],
+    roots: manifest_protected_roots
+      .iter()
+      .map(|root| root.clone().into_bytes())
+      .collect(),
   };
   if args.prepared_shape {
     let mut path_budget = args.max_shape_path_bytes;
@@ -2677,15 +2984,17 @@ pub(crate) fn run(args: &Args, stdin: &mut dyn Read) -> Result<()> {
       )?;
       write_manifest(path, &bytes, &protected)?;
     }
-    println!(
+    writeln!(
+      out,
       "verified prepared mirror shape, {assets} non-Markdown files, and {markdown} Markdown contents against {} pinned public files",
       report.files
-    );
+    )
+    .map_err(|error| VerifyError(error.to_string()))?;
     return Ok(());
   }
   let mirror_report = verify_root(
     &args.mirror_root,
-    &args.repository,
+    &repository,
     &args.commit,
     &args.vault_path,
     &object_format,
@@ -2725,10 +3034,12 @@ pub(crate) fn run(args: &Args, stdin: &mut dyn Read) -> Result<()> {
     )?;
     write_manifest(path, &bytes, &protected)?;
   }
-  println!(
+  writeln!(
+    out,
     "verified {} public files in source and mirror for {} ({} bytes checked)",
     report.files, args.commit, limits.total_bytes
-  );
+  )
+  .map_err(|error| VerifyError(error.to_string()))?;
   Ok(())
 }
 

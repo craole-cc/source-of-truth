@@ -16,7 +16,11 @@ mod openbot_management;
 mod public_generation;
 mod public_manifest;
 mod public_stager;
+#[cfg(test)]
+mod public_stager_tests;
 mod public_verifier;
+#[cfg(test)]
+mod public_verifier_tests;
 #[cfg(target_os = "linux")]
 #[allow(dead_code)]
 mod public_session_client;
