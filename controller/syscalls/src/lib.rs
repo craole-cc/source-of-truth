@@ -299,6 +299,32 @@ pub fn reset_signal_default(signal: i32) -> io::Result<()> {
   Ok(())
 }
 
+/// Sends `signal` to the process identified by `pid`; signal `0` probes
+/// existence without delivering anything.
+pub fn signal_process(pid: i32, signal: i32) -> io::Result<()> {
+  // SAFETY: kill(2) with the provided identifiers performs no memory access.
+  let result = unsafe { libc::kill(pid, signal) };
+  if result != 0 {
+    return Err(io::Error::last_os_error());
+  }
+  Ok(())
+}
+
+/// Ignores `signal` (`SIG_IGN`) for the current process.
+pub fn ignore_signal(signal: i32) -> io::Result<()> {
+  let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
+  action.sa_sigaction = libc::SIG_IGN;
+  // SAFETY: sigaction updates the process signal disposition only.
+  let result = unsafe {
+    libc::sigemptyset(&mut action.sa_mask);
+    libc::sigaction(signal, &action, std::ptr::null_mut())
+  };
+  if result != 0 {
+    return Err(io::Error::last_os_error());
+  }
+  Ok(())
+}
+
 /// Child-process setup applied between fork and exec.
 pub struct Preexec {
   /// Call `setsid()` so the child leads a fresh session and group.

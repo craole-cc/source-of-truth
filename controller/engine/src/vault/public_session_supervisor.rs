@@ -509,7 +509,10 @@ pub(super) fn supervise(
     syscalls::install_signal_recorder(number).map_err(|error| SupervisorError::new(format!("{error}")))?;
   }
 
-  let parent_pid = syscalls::getppid();
+  // The helper self-checks that its direct parent is still the spawning
+  // supervisor (the SoT `_pdeathsig` guard): the expected pid is this
+  // process's own id, not the broker's.
+  let parent_pid = std::process::id() as i32;
   let mut command = std::process::Command::new(&unshare);
   command
     .args([

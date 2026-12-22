@@ -32,6 +32,7 @@
 
 [dev-dependencies]
   serde_yaml.workspace = true
+  syscalls = { path = "../syscalls" }
 
 [lints]
   workspace = true
