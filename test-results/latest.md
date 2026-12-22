@@ -1,4 +1,4 @@
-# Engine test results — 20261222T030742Z
+# Engine test results — 20261222T041214Z
 
 ## Environment
 ```
@@ -6,18 +6,18 @@ hostname:  TheOracle
 uname:     Linux TheOracle 7.0.0-1017-oracle #21-Ubuntu SMP PREEMPT Fri Nov 13 03:06:21 UTC 2026 aarch64 GNU/Linux
 rustc:     rustc 1.102.0-nightly (739adecd4 2026-11-24)
 cargo:     cargo 1.102.0-nightly (ae8f06eb4 2026-11-21)
-git head:  111b148
+git head:  469e675
 git status:
-?? test-results/
+?? test-results/20261222T041214Z.md
 TMPDIR:    [/tmp/nix-shell.v9S0SM/nix-shell.xtDpwa]
 temp dir:  /tmp/nix-shell.v9S0SM/nix-shell.xtDpwa
 Filesystem     Type  1K-blocks   Used Available Use% Mounted on
-tmpfs          tmpfs   6105336 374148   5731188   7% /tmp
+tmpfs          tmpfs   6105336 374176   5731160   7% /tmp
 mount opts: findmnt unavailable
 exec probe in temp dir: OK (exec-probe-ok)
 clock stamps of two immediate touches:
-  2026-12-22 03:07:42.532791964 +0000
-  2026-12-22 03:07:42.532791964 +0000
+  2026-12-22 04:12:14.747535221 +0000
+  2026-12-22 04:12:14.747535221 +0000
 bwrap:    /nix/store/2fy5vmnvn28vwi8y8ppypgwn350y1ixa-bubblewrap-0.13.1/bin/bwrap
 unshare:  /nix/store/m23bhbr38k1fhh3q2lwd27p7qa3kxvd1-util-linux-2.42.4-bin/bin/unshare
 git:      /nix/store/vbkvb88ygr02zxmgzpgjn4bg66kn214b-git-2.56.1/bin/git
@@ -25,10 +25,37 @@ python3:  /nix/store/7zh204rrcafgx19i6gnvff9vy1vpw53g-python3-3.14.10-env/bin/py
 nix:      /nix/var/nix/profiles/default/bin/nix
 ```
 
+## Syscall probe (python3 os.open = open(2))
+```
+python: 3.14.10
+  O_PATH = 0o10000000 (0x200000)
+  O_NOFOLLOW = 0o100000 (0x8000)
+  O_DIRECTORY = 0o40000 (0x4000)
+  O_CLOEXEC = 0o2000000 (0x80000)
+  O_NONBLOCK = 0o4000 (0x800)
+
+probe dir: /tmp/nix-shell.v9S0SM/nix-shell.xtDpwa/sot-probe/state_root
+  dir  O_RDONLY: OK (fd=3)
+  dir  O_RDONLY|O_DIRECTORY|O_CLOEXEC: OK (fd=3)
+  dir  O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC: OK (fd=3)
+  dir  O_RDONLY|O_PATH|O_NOFOLLOW: OK (fd=3)
+  dir  O_RDONLY|O_PATH|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC: OK (fd=3)
+  symlink O_NOFOLLOW: errno 40 (ELOOP) — expected ELOOP(40)
+  exec empty 0700 stub: errno 8 (ENOEXEC) Exec format error
+
+mount ancestry walk from /tmp/nix-shell.v9S0SM/nix-shell.xtDpwa/sot-probe/state_root:
+  dev=47 ino=182413 mnt_id=150
+  dev=47 ino=182412 mnt_id=150
+  dev=47 ino=167480 mnt_id=150
+  dev=47 ino=167476 mnt_id=150
+  dev=47 ino=1 mnt_id=150
+  -> BOUNDARY: parent mnt_id=34 differs (this is what the verifier rejects)
+  dev=2049 ino=2 mnt_id=34
+  -> reached root
+```
+
 ## Build (cargo build -p engine --bins)
 ```
-   Compiling web-topcoat v0.1.0 (/home/craole-cc/Projects/craole-cc/source-of-truth/interfaces/web/topcoat)
-   Compiling engine v0.1.0 (/home/craole-cc/Projects/craole-cc/source-of-truth/controller/engine)
 warning: unused variable: `fd`
     --> controller/engine/src/vault/public_session_helper.rs:1171:16
      |
@@ -38,59 +65,59 @@ warning: unused variable: `fd`
      = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
 
 warning: `engine` (lib) generated 1 warning (run `cargo fix --lib -p engine` to apply 1 suggestion)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.33s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.24s
 ```
 
-## Summary (rc=101)
+## Run A summary (rc=101, TMPDIR=/tmp/nix-shell.v9S0SM/nix-shell.xtDpwa)
 ```
 failures:
 
 ---- vault::broker::tests::delayed_public_cleanup_cannot_retire_the_reconnected_session stdout ----
 
-thread 'vault::broker::tests::delayed_public_cleanup_cannot_retire_the_reconnected_session' (4135067) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::delayed_public_cleanup_cannot_retire_the_reconnected_session' (4149169) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- vault::broker::tests::production_public_only_access_revalidates_and_never_falls_back_or_reconnects stdout ----
 
-thread 'vault::broker::tests::production_public_only_access_revalidates_and_never_falls_back_or_reconnects' (4135166) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::production_public_only_access_revalidates_and_never_falls_back_or_reconnects' (4149273) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::public_broker_deadline_bounds_a_slow_archive_verifier stdout ----
 
-thread 'vault::broker::tests::public_broker_deadline_bounds_a_slow_archive_verifier' (4135194) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::public_broker_deadline_bounds_a_slow_archive_verifier' (4149299) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::public_broker_shutdown_reaps_child_after_server_task_panics stdout ----
 
-thread 'vault::broker::tests::public_broker_shutdown_reaps_child_after_server_task_panics' (4135207) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::public_broker_shutdown_reaps_child_after_server_task_panics' (4149312) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::public_broker_shutdown_reports_an_accept_error_after_reaping stdout ----
 
-thread 'vault::broker::tests::public_broker_shutdown_reports_an_accept_error_after_reaping' (4135239) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::public_broker_shutdown_reports_an_accept_error_after_reaping' (4149339) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::public_mcp_stream_sanitizes_basic_memory_public_paths stdout ----
 
-thread 'vault::broker::tests::public_mcp_stream_sanitizes_basic_memory_public_paths' (4135252) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::public_mcp_stream_sanitizes_basic_memory_public_paths' (4149357) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::public_replacement_preserves_the_generation_when_reaping_is_unconfirmed stdout ----
 
-thread 'vault::broker::tests::public_replacement_preserves_the_generation_when_reaping_is_unconfirmed' (4135284) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::public_replacement_preserves_the_generation_when_reaping_is_unconfirmed' (4149385) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::public_rule_exact_read_is_pinned_and_manifest_verified stdout ----
 
-thread 'vault::broker::tests::public_rule_exact_read_is_pinned_and_manifest_verified' (4135298) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::public_rule_exact_read_is_pinned_and_manifest_verified' (4149407) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
@@ -105,126 +132,126 @@ failures:
     vault::broker::tests::public_replacement_preserves_the_generation_when_reaping_is_unconfirmed
 ```
 
-## Panicked assertions
+## Run A panicked assertions
 ```
 ---- vault::broker::tests::delayed_public_cleanup_cannot_retire_the_reconnected_session stdout ----
 
-thread 'vault::broker::tests::delayed_public_cleanup_cannot_retire_the_reconnected_session' (4135067) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::delayed_public_cleanup_cannot_retire_the_reconnected_session' (4149169) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- vault::broker::tests::production_public_only_access_revalidates_and_never_falls_back_or_reconnects stdout ----
 
-thread 'vault::broker::tests::production_public_only_access_revalidates_and_never_falls_back_or_reconnects' (4135166) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::production_public_only_access_revalidates_and_never_falls_back_or_reconnects' (4149273) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::public_broker_deadline_bounds_a_slow_archive_verifier stdout ----
 
-thread 'vault::broker::tests::public_broker_deadline_bounds_a_slow_archive_verifier' (4135194) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::public_broker_deadline_bounds_a_slow_archive_verifier' (4149299) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::public_broker_shutdown_reaps_child_after_server_task_panics stdout ----
 
-thread 'vault::broker::tests::public_broker_shutdown_reaps_child_after_server_task_panics' (4135207) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::public_broker_shutdown_reaps_child_after_server_task_panics' (4149312) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::public_broker_shutdown_reports_an_accept_error_after_reaping stdout ----
 
-thread 'vault::broker::tests::public_broker_shutdown_reports_an_accept_error_after_reaping' (4135239) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::public_broker_shutdown_reports_an_accept_error_after_reaping' (4149339) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::public_mcp_stream_sanitizes_basic_memory_public_paths stdout ----
 
-thread 'vault::broker::tests::public_mcp_stream_sanitizes_basic_memory_public_paths' (4135252) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::public_mcp_stream_sanitizes_basic_memory_public_paths' (4149357) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::public_replacement_preserves_the_generation_when_reaping_is_unconfirmed stdout ----
 
-thread 'vault::broker::tests::public_replacement_preserves_the_generation_when_reaping_is_unconfirmed' (4135284) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::public_replacement_preserves_the_generation_when_reaping_is_unconfirmed' (4149385) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::public_rule_exact_read_is_pinned_and_manifest_verified stdout ----
 
-thread 'vault::broker::tests::public_rule_exact_read_is_pinned_and_manifest_verified' (4135298) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::public_rule_exact_read_is_pinned_and_manifest_verified' (4149407) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::public_search_rebuilds_results_from_verified_source_paths_only stdout ----
 
-thread 'vault::broker::tests::public_search_rebuilds_results_from_verified_source_paths_only' (4135329) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::public_search_rebuilds_results_from_verified_source_paths_only' (4149439) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::verified_public_generation_binds_git_manifest_and_a_dedicated_session stdout ----
 
-thread 'vault::broker::tests::verified_public_generation_binds_git_manifest_and_a_dedicated_session' (4135475) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::verified_public_generation_binds_git_manifest_and_a_dedicated_session' (4149583) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::verified_public_generation_checks_batched_captured_bytes stdout ----
 
-thread 'vault::broker::tests::verified_public_generation_checks_batched_captured_bytes' (4135499) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::verified_public_generation_checks_batched_captured_bytes' (4149602) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::verified_public_generation_rejects_missing_and_tampered_manifests_without_fallback stdout ----
 
-thread 'vault::broker::tests::verified_public_generation_rejects_missing_and_tampered_manifests_without_fallback' (4135511) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::verified_public_generation_rejects_missing_and_tampered_manifests_without_fallback' (4149619) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::verified_public_generation_timeout_kills_verifier_descendants_holding_pipes stdout ----
 
-thread 'vault::broker::tests::verified_public_generation_timeout_kills_verifier_descendants_holding_pipes' (4135543) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::verified_public_generation_timeout_kills_verifier_descendants_holding_pipes' (4149646) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::verified_public_scope_persists_across_stream_reconnect_and_refresh stdout ----
 
-thread 'vault::broker::tests::verified_public_scope_persists_across_stream_reconnect_and_refresh' (4135555) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::verified_public_scope_persists_across_stream_reconnect_and_refresh' (4149663) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::public_session_helper::tests::closure_manifest_rejects_oversize_files_and_symlinks stdout ----
 
-thread 'vault::public_session_helper::tests::closure_manifest_rejects_oversize_files_and_symlinks' (4135709) panicked at controller/engine/src/vault/public_session_helper_tests.rs:219:44:
+thread 'vault::public_session_helper::tests::closure_manifest_rejects_oversize_files_and_symlinks' (4149813) panicked at controller/engine/src/vault/public_session_helper_tests.rs:219:44:
 symlink rejected: [101, 120, 116, 114, 97]
 
 ---- vault::public_session_helper::tests::generation_bound_tree_digest_changes_with_generation_and_content stdout ----
 
-thread 'vault::public_session_helper::tests::generation_bound_tree_digest_changes_with_generation_and_content' (4135721) panicked at controller/engine/src/vault/public_session_helper_tests.rs:379:90:
+thread 'vault::public_session_helper::tests::generation_bound_tree_digest_changes_with_generation_and_content' (4149825) panicked at controller/engine/src/vault/public_session_helper_tests.rs:379:90:
 digest a: Io(Os { code: 22, kind: InvalidInput, message: "Invalid argument" })
 
 ---- vault::public_session_helper::tests::generation_bound_tree_digest_closes_reopened_fd_on_fstat_failure stdout ----
 
-thread 'vault::public_session_helper::tests::generation_bound_tree_digest_closes_reopened_fd_on_fstat_failure' (4135722) panicked at controller/engine/src/vault/public_session_helper_tests.rs:414:6:
+thread 'vault::public_session_helper::tests::generation_bound_tree_digest_closes_reopened_fd_on_fstat_failure' (4149826) panicked at controller/engine/src/vault/public_session_helper_tests.rs:414:6:
 source fd: Os { code: 22, kind: InvalidInput, message: "Invalid argument" }
 
 ---- vault::public_session_helper::tests::generation_bound_tree_digest_closes_root_on_mount_id_failure stdout ----
 
-thread 'vault::public_session_helper::tests::generation_bound_tree_digest_closes_root_on_mount_id_failure' (4135723) panicked at controller/engine/src/vault/public_session_helper_tests.rs:397:3:
+thread 'vault::public_session_helper::tests::generation_bound_tree_digest_closes_root_on_mount_id_failure' (4149827) panicked at controller/engine/src/vault/public_session_helper_tests.rs:397:3:
 assertion failed: error_text(&error).contains("injected mount ID failure")
 
 ---- vault::public_session_helper::tests::generation_bound_tree_digest_detects_deep_directory_mutation stdout ----
 
-thread 'vault::public_session_helper::tests::generation_bound_tree_digest_detects_deep_directory_mutation' (4135724) panicked at controller/engine/src/vault/public_session_helper_tests.rs:467:3:
+thread 'vault::public_session_helper::tests::generation_bound_tree_digest_detects_deep_directory_mutation' (4149828) panicked at controller/engine/src/vault/public_session_helper_tests.rs:467:3:
 assertion failed: error_text(&error).contains("directory changed while hashing")
 
 ---- vault::public_session_helper::tests::generation_bound_tree_digest_rejects_symlinks_and_hardlinks stdout ----
 
-thread 'vault::public_session_helper::tests::generation_bound_tree_digest_rejects_symlinks_and_hardlinks' (4135725) panicked at controller/engine/src/vault/public_session_helper_tests.rs:441:3:
+thread 'vault::public_session_helper::tests::generation_bound_tree_digest_rejects_symlinks_and_hardlinks' (4149829) panicked at controller/engine/src/vault/public_session_helper_tests.rs:441:3:
 assertion failed: error_text(&error).contains("non-regular or linked")
 
 ---- vault::public_session_helper::tests::launch_cleans_validated_sources_if_exec_fails stdout ----
 
-thread 'vault::public_session_helper::tests::launch_cleans_validated_sources_if_exec_fails' (4135726) panicked at controller/engine/src/vault/public_session_helper_tests.rs:793:3:
+thread 'vault::public_session_helper::tests::launch_cleans_validated_sources_if_exec_fails' (4149830) panicked at controller/engine/src/vault/public_session_helper_tests.rs:793:3:
 unexpected: Invalid argument (os error 22)
 
 
@@ -233,10 +260,132 @@ failures:
     vault::broker::tests::production_public_only_access_revalidates_and_never_falls_back_or_reconnects
 ```
 
-## Full output
+## Run B summary (rc=101, TMPDIR=/home/craole-cc/Projects/craole-cc/source-of-truth/target/tmp-run)
 ```
-   Compiling engine v0.1.0 (/home/craole-cc/Projects/craole-cc/source-of-truth/controller/engine)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.52s
+failures:
+
+---- vault::broker::tests::public_broker_deadline_bounds_a_slow_archive_verifier stdout ----
+
+thread 'vault::broker::tests::public_broker_deadline_bounds_a_slow_archive_verifier' (4150833) panicked at controller/engine/src/vault/broker.rs:3936:5:
+assertion failed: error.message().contains("deadline elapsed during archive verification")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- vault::public_session_helper::tests::closure_manifest_rejects_oversize_files_and_symlinks stdout ----
+
+thread 'vault::public_session_helper::tests::closure_manifest_rejects_oversize_files_and_symlinks' (4152338) panicked at controller/engine/src/vault/public_session_helper_tests.rs:219:44:
+symlink rejected: [101, 120, 116, 114, 97]
+
+---- vault::public_session_helper::tests::generation_bound_tree_digest_changes_with_generation_and_content stdout ----
+
+thread 'vault::public_session_helper::tests::generation_bound_tree_digest_changes_with_generation_and_content' (4152352) panicked at controller/engine/src/vault/public_session_helper_tests.rs:379:90:
+digest a: Io(Os { code: 22, kind: InvalidInput, message: "Invalid argument" })
+
+---- vault::public_session_helper::tests::generation_bound_tree_digest_closes_reopened_fd_on_fstat_failure stdout ----
+
+thread 'vault::public_session_helper::tests::generation_bound_tree_digest_closes_reopened_fd_on_fstat_failure' (4152353) panicked at controller/engine/src/vault/public_session_helper_tests.rs:414:6:
+source fd: Os { code: 22, kind: InvalidInput, message: "Invalid argument" }
+
+---- vault::public_session_helper::tests::generation_bound_tree_digest_closes_root_on_mount_id_failure stdout ----
+
+thread 'vault::public_session_helper::tests::generation_bound_tree_digest_closes_root_on_mount_id_failure' (4152354) panicked at controller/engine/src/vault/public_session_helper_tests.rs:397:3:
+assertion failed: error_text(&error).contains("injected mount ID failure")
+
+---- vault::public_session_helper::tests::generation_bound_tree_digest_detects_deep_directory_mutation stdout ----
+
+thread 'vault::public_session_helper::tests::generation_bound_tree_digest_detects_deep_directory_mutation' (4152355) panicked at controller/engine/src/vault/public_session_helper_tests.rs:467:3:
+assertion failed: error_text(&error).contains("directory changed while hashing")
+
+---- vault::public_session_helper::tests::generation_bound_tree_digest_rejects_symlinks_and_hardlinks stdout ----
+
+thread 'vault::public_session_helper::tests::generation_bound_tree_digest_rejects_symlinks_and_hardlinks' (4152356) panicked at controller/engine/src/vault/public_session_helper_tests.rs:441:3:
+assertion failed: error_text(&error).contains("non-regular or linked")
+
+---- vault::public_session_helper::tests::launch_cleans_validated_sources_if_exec_fails stdout ----
+
+thread 'vault::public_session_helper::tests::launch_cleans_validated_sources_if_exec_fails' (4152357) panicked at controller/engine/src/vault/public_session_helper_tests.rs:793:3:
+unexpected: Invalid argument (os error 22)
+
+---- vault::relay::tests::malformed_and_notification_frames_are_skipped stdout ----
+
+thread 'vault::relay::tests::malformed_and_notification_frames_are_skipped' (4152784) panicked at controller/engine/src/vault/relay.rs:319:48:
+bind fixture socket: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- vault::relay::tests::partial_replies_are_forwarded_as_read stdout ----
+
+thread 'vault::relay::tests::partial_replies_are_forwarded_as_read' (4152786) panicked at controller/engine/src/vault/relay.rs:372:48:
+--
+failures:
+    vault::broker::tests::public_broker_deadline_bounds_a_slow_archive_verifier
+    vault::public_session_helper::tests::closure_manifest_rejects_oversize_files_and_symlinks
+    vault::public_session_helper::tests::generation_bound_tree_digest_changes_with_generation_and_content
+    vault::public_session_helper::tests::generation_bound_tree_digest_closes_reopened_fd_on_fstat_failure
+    vault::public_session_helper::tests::generation_bound_tree_digest_closes_root_on_mount_id_failure
+    vault::public_session_helper::tests::generation_bound_tree_digest_detects_deep_directory_mutation
+    vault::public_session_helper::tests::generation_bound_tree_digest_rejects_symlinks_and_hardlinks
+```
+
+## Run B panicked assertions
+```
+---- vault::broker::tests::public_broker_deadline_bounds_a_slow_archive_verifier stdout ----
+
+thread 'vault::broker::tests::public_broker_deadline_bounds_a_slow_archive_verifier' (4150833) panicked at controller/engine/src/vault/broker.rs:3936:5:
+assertion failed: error.message().contains("deadline elapsed during archive verification")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- vault::public_session_helper::tests::closure_manifest_rejects_oversize_files_and_symlinks stdout ----
+
+thread 'vault::public_session_helper::tests::closure_manifest_rejects_oversize_files_and_symlinks' (4152338) panicked at controller/engine/src/vault/public_session_helper_tests.rs:219:44:
+symlink rejected: [101, 120, 116, 114, 97]
+
+---- vault::public_session_helper::tests::generation_bound_tree_digest_changes_with_generation_and_content stdout ----
+
+thread 'vault::public_session_helper::tests::generation_bound_tree_digest_changes_with_generation_and_content' (4152352) panicked at controller/engine/src/vault/public_session_helper_tests.rs:379:90:
+digest a: Io(Os { code: 22, kind: InvalidInput, message: "Invalid argument" })
+
+---- vault::public_session_helper::tests::generation_bound_tree_digest_closes_reopened_fd_on_fstat_failure stdout ----
+
+thread 'vault::public_session_helper::tests::generation_bound_tree_digest_closes_reopened_fd_on_fstat_failure' (4152353) panicked at controller/engine/src/vault/public_session_helper_tests.rs:414:6:
+source fd: Os { code: 22, kind: InvalidInput, message: "Invalid argument" }
+
+---- vault::public_session_helper::tests::generation_bound_tree_digest_closes_root_on_mount_id_failure stdout ----
+
+thread 'vault::public_session_helper::tests::generation_bound_tree_digest_closes_root_on_mount_id_failure' (4152354) panicked at controller/engine/src/vault/public_session_helper_tests.rs:397:3:
+assertion failed: error_text(&error).contains("injected mount ID failure")
+
+---- vault::public_session_helper::tests::generation_bound_tree_digest_detects_deep_directory_mutation stdout ----
+
+thread 'vault::public_session_helper::tests::generation_bound_tree_digest_detects_deep_directory_mutation' (4152355) panicked at controller/engine/src/vault/public_session_helper_tests.rs:467:3:
+assertion failed: error_text(&error).contains("directory changed while hashing")
+
+---- vault::public_session_helper::tests::generation_bound_tree_digest_rejects_symlinks_and_hardlinks stdout ----
+
+thread 'vault::public_session_helper::tests::generation_bound_tree_digest_rejects_symlinks_and_hardlinks' (4152356) panicked at controller/engine/src/vault/public_session_helper_tests.rs:441:3:
+assertion failed: error_text(&error).contains("non-regular or linked")
+
+---- vault::public_session_helper::tests::launch_cleans_validated_sources_if_exec_fails stdout ----
+
+thread 'vault::public_session_helper::tests::launch_cleans_validated_sources_if_exec_fails' (4152357) panicked at controller/engine/src/vault/public_session_helper_tests.rs:793:3:
+unexpected: Invalid argument (os error 22)
+
+---- vault::relay::tests::malformed_and_notification_frames_are_skipped stdout ----
+
+thread 'vault::relay::tests::malformed_and_notification_frames_are_skipped' (4152784) panicked at controller/engine/src/vault/relay.rs:319:48:
+bind fixture socket: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+---- vault::relay::tests::partial_replies_are_forwarded_as_read stdout ----
+
+thread 'vault::relay::tests::partial_replies_are_forwarded_as_read' (4152786) panicked at controller/engine/src/vault/relay.rs:372:48:
+bind fixture socket: Error { kind: InvalidInput, message: "path must be shorter than SUN_LEN" }
+
+
+failures:
+    vault::broker::tests::public_broker_deadline_bounds_a_slow_archive_verifier
+    vault::public_session_helper::tests::closure_manifest_rejects_oversize_files_and_symlinks
+```
+
+## Run A full output
+```
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s
      Running unittests src/lib.rs (target/debug/build/engine/0dd3b9406d791e55/out/engine-0dd3b9406d791e55)
 
 running 306 tests
@@ -285,8 +434,8 @@ test vault::broker::tests::public_replacement_preserves_the_generation_when_reap
 test vault::broker::tests::public_rule_exact_read_is_pinned_and_manifest_verified ... FAILED
 test vault::broker::tests::public_session_slot_rejects_stale_epochs_and_retains_unconfirmed_cleanup ... ok
 test vault::broker::tests::public_skill_exact_read_rejects_inactive_and_mismatched_skills ... ok
-test vault::broker::tests::public_skill_exact_read_requires_the_matching_snapshot ... ok
 test vault::broker::tests::public_search_rebuilds_results_from_verified_source_paths_only ... FAILED
+test vault::broker::tests::public_skill_exact_read_requires_the_matching_snapshot ... ok
 test vault::broker::tests::public_skill_selection_rejects_nonempty_and_nonobject_arguments ... ok
 test vault::broker::tests::public_skill_selection_returns_public_summaries_only ... ok
 test vault::broker::tests::public_skill_selection_with_area_and_id_filter ... ok
@@ -301,9 +450,9 @@ test vault::broker::tests::read_tools_are_pinned_to_the_prepared_project ... ok
 test vault::broker::tests::reconnect_does_not_retarget_a_request_after_the_pointer_switches ... ok
 test vault::broker::tests::reconnect_fails_stale_when_the_pinned_snapshot_marker_changes ... ok
 test vault::broker::tests::request_does_not_use_a_session_from_another_snapshot_generation ... ok
-test vault::broker::tests::public_skill_materialization_publishes_verified_bundle_without_overwrite ... ok
-test vault::broker::tests::rule_selection_returns_summary_then_snapshot_pinned_source ... ok
 test vault::broker::tests::request_rejects_a_session_without_a_verified_generation_identity ... ok
+test vault::broker::tests::rule_selection_returns_summary_then_snapshot_pinned_source ... ok
+test vault::broker::tests::public_skill_materialization_publishes_verified_bundle_without_overwrite ... ok
 test vault::broker::tests::skill_protocol_lists_complete_legacy_and_bundle_manifests ... ok
 test vault::broker::tests::skill_protocol_reads_bundle_resources_and_rejects_stale_uris ... ok
 test vault::broker::tests::skill_selection_accepts_secret_identifiers_in_secrets_list ... ok
@@ -436,8 +585,8 @@ test vault::public_session_transport::tests::invalid_response_cancels_transport 
 test vault::public_session_transport::tests::invalid_outbound_request_envelopes_are_rejected ... ok
 test vault::public_session_transport::tests::notification_then_response_in_one_write ... ok
 test vault::public_session_transport::tests::oversized_request_fails_before_write ... ok
-test vault::public_session_transport::tests::oversized_response_is_rejected ... ok
 test vault::public_session_transport::tests::partial_response_then_eof_is_rejected ... ok
+test vault::public_session_transport::tests::oversized_response_is_rejected ... ok
 test vault::public_session_transport::tests::server_request_is_rejected ... ok
 test vault::public_session_transport::tests::startup_error_retains_owner_for_cleanup_wait ... ok
 test vault::public_session_transport::tests::response_timeout_cancels_transport ... ok
@@ -483,13 +632,13 @@ test vault::setup::git::tests::adoption_confirmation_digest_tracks_the_previewed
 test vault::setup::git::tests::adoption_includes_hidden_runtime_and_lock_entries ... ok
 test vault::service::tests::snapshot_install_publishes_pointer_and_session_together ... ok
 test vault::setup::git::tests::adoption_keeps_the_backup_private_and_preserves_nested_entries ... ok
-test vault::setup::git::tests::adoption_moves_existing_material_into_a_backup_folder ... ok
 test vault::setup::git::tests::adoption_preserves_modes_and_symlinks_in_the_verified_backup ... ok
+test vault::setup::git::tests::adoption_moves_existing_material_into_a_backup_folder ... ok
 test vault::setup::git::tests::adoption_preview_counts_supported_entries_and_changes_nothing ... ok
 test vault::setup::git::tests::adoption_refuses_a_config_file_inside_the_repository ... ok
 test vault::setup::git::tests::adoption_refuses_a_folder_that_is_not_a_repository ... ok
-test vault::setup::git::tests::adoption_refuses_a_repository_that_already_has_the_complete_vault_layout ... ok
 test vault::setup::git::tests::adoption_refuses_a_fifo_without_changing_anything ... ok
+test vault::setup::git::tests::adoption_refuses_a_repository_that_already_has_the_complete_vault_layout ... ok
 test vault::setup::git::tests::adoption_refuses_a_subdirectory_of_a_repository ... ok
 test vault::setup::git::tests::adoption_refuses_hardlinked_files_without_changing_anything ... ok
 test vault::setup::git::tests::adoption_refuses_staged_changes_without_moving_anything ... ok
@@ -506,15 +655,15 @@ test vault::setup::git::tests::confirmed_adoption_reports_the_backup_folder ... 
 test vault::setup::git::tests::refuses_nonempty_non_repository_target ... ok
 test vault::setup::git::tests::creates_scaffold_commit_without_staging_user_files ... ok
 test vault::setup::git::tests::refuses_to_commit_existing_staged_content ... ok
-test vault::setup::provider::tests::creates_private_github_org_repository ... ok
 test vault::setup::git::tests::tree_fingerprint_detects_a_directory_replaced_by_a_symlink ... ok
+test vault::setup::provider::tests::creates_private_github_org_repository ... ok
 test vault::setup::provider::tests::creates_private_gitlab_project_in_nested_namespace ... ok
 test vault::setup::tests::accepts_only_supported_clone_transports ... ok
 test vault::setup::tests::encodes_nested_gitlab_namespace ... ok
-test vault::setup::provider::tests::rejects_personal_github_owner_mismatch_before_creation ... ok
 test vault::setup::tests::rejects_remote_urls_with_embedded_credentials ... ok
 test vault::setup::tests::selected_path_override_must_match_preview_and_setup_path ... ok
 test vault::setup::tests::validates_config_names ... ok
+test vault::setup::provider::tests::rejects_personal_github_owner_mismatch_before_creation ... ok
 test vault::setup_service::tests::adoption_after_backup_path_is_taken_is_refused ... ok
 test vault::setup_service::tests::adoption_after_repository_changes_since_preview_is_refused ... ok
 test vault::setup_service::tests::adoption_refuses_an_explicit_config_inside_the_repository ... ok
@@ -553,122 +702,122 @@ failures:
 
 ---- vault::broker::tests::delayed_public_cleanup_cannot_retire_the_reconnected_session stdout ----
 
-thread 'vault::broker::tests::delayed_public_cleanup_cannot_retire_the_reconnected_session' (4135067) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::delayed_public_cleanup_cannot_retire_the_reconnected_session' (4149169) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
 ---- vault::broker::tests::production_public_only_access_revalidates_and_never_falls_back_or_reconnects stdout ----
 
-thread 'vault::broker::tests::production_public_only_access_revalidates_and_never_falls_back_or_reconnects' (4135166) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::production_public_only_access_revalidates_and_never_falls_back_or_reconnects' (4149273) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::public_broker_deadline_bounds_a_slow_archive_verifier stdout ----
 
-thread 'vault::broker::tests::public_broker_deadline_bounds_a_slow_archive_verifier' (4135194) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::public_broker_deadline_bounds_a_slow_archive_verifier' (4149299) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::public_broker_shutdown_reaps_child_after_server_task_panics stdout ----
 
-thread 'vault::broker::tests::public_broker_shutdown_reaps_child_after_server_task_panics' (4135207) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::public_broker_shutdown_reaps_child_after_server_task_panics' (4149312) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::public_broker_shutdown_reports_an_accept_error_after_reaping stdout ----
 
-thread 'vault::broker::tests::public_broker_shutdown_reports_an_accept_error_after_reaping' (4135239) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::public_broker_shutdown_reports_an_accept_error_after_reaping' (4149339) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::public_mcp_stream_sanitizes_basic_memory_public_paths stdout ----
 
-thread 'vault::broker::tests::public_mcp_stream_sanitizes_basic_memory_public_paths' (4135252) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::public_mcp_stream_sanitizes_basic_memory_public_paths' (4149357) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::public_replacement_preserves_the_generation_when_reaping_is_unconfirmed stdout ----
 
-thread 'vault::broker::tests::public_replacement_preserves_the_generation_when_reaping_is_unconfirmed' (4135284) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::public_replacement_preserves_the_generation_when_reaping_is_unconfirmed' (4149385) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::public_rule_exact_read_is_pinned_and_manifest_verified stdout ----
 
-thread 'vault::broker::tests::public_rule_exact_read_is_pinned_and_manifest_verified' (4135298) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::public_rule_exact_read_is_pinned_and_manifest_verified' (4149407) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::public_search_rebuilds_results_from_verified_source_paths_only stdout ----
 
-thread 'vault::broker::tests::public_search_rebuilds_results_from_verified_source_paths_only' (4135329) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::public_search_rebuilds_results_from_verified_source_paths_only' (4149439) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::verified_public_generation_binds_git_manifest_and_a_dedicated_session stdout ----
 
-thread 'vault::broker::tests::verified_public_generation_binds_git_manifest_and_a_dedicated_session' (4135475) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::verified_public_generation_binds_git_manifest_and_a_dedicated_session' (4149583) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::verified_public_generation_checks_batched_captured_bytes stdout ----
 
-thread 'vault::broker::tests::verified_public_generation_checks_batched_captured_bytes' (4135499) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::verified_public_generation_checks_batched_captured_bytes' (4149602) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::verified_public_generation_rejects_missing_and_tampered_manifests_without_fallback stdout ----
 
-thread 'vault::broker::tests::verified_public_generation_rejects_missing_and_tampered_manifests_without_fallback' (4135511) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::verified_public_generation_rejects_missing_and_tampered_manifests_without_fallback' (4149619) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::verified_public_generation_timeout_kills_verifier_descendants_holding_pipes stdout ----
 
-thread 'vault::broker::tests::verified_public_generation_timeout_kills_verifier_descendants_holding_pipes' (4135543) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::verified_public_generation_timeout_kills_verifier_descendants_holding_pipes' (4149646) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::broker::tests::verified_public_scope_persists_across_stream_reconnect_and_refresh stdout ----
 
-thread 'vault::broker::tests::verified_public_scope_persists_across_stream_reconnect_and_refresh' (4135555) panicked at controller/engine/src/vault/broker.rs:4532:5:
+thread 'vault::broker::tests::verified_public_scope_persists_across_stream_reconnect_and_refresh' (4149663) panicked at controller/engine/src/vault/broker.rs:4532:5:
 fixture manifest generation failed: public archive verification failed: manifest output ancestry crosses a mount boundary
 
 
 ---- vault::public_session_helper::tests::closure_manifest_rejects_oversize_files_and_symlinks stdout ----
 
-thread 'vault::public_session_helper::tests::closure_manifest_rejects_oversize_files_and_symlinks' (4135709) panicked at controller/engine/src/vault/public_session_helper_tests.rs:219:44:
+thread 'vault::public_session_helper::tests::closure_manifest_rejects_oversize_files_and_symlinks' (4149813) panicked at controller/engine/src/vault/public_session_helper_tests.rs:219:44:
 symlink rejected: [101, 120, 116, 114, 97]
 
 ---- vault::public_session_helper::tests::generation_bound_tree_digest_changes_with_generation_and_content stdout ----
 
-thread 'vault::public_session_helper::tests::generation_bound_tree_digest_changes_with_generation_and_content' (4135721) panicked at controller/engine/src/vault/public_session_helper_tests.rs:379:90:
+thread 'vault::public_session_helper::tests::generation_bound_tree_digest_changes_with_generation_and_content' (4149825) panicked at controller/engine/src/vault/public_session_helper_tests.rs:379:90:
 digest a: Io(Os { code: 22, kind: InvalidInput, message: "Invalid argument" })
 
 ---- vault::public_session_helper::tests::generation_bound_tree_digest_closes_reopened_fd_on_fstat_failure stdout ----
 
-thread 'vault::public_session_helper::tests::generation_bound_tree_digest_closes_reopened_fd_on_fstat_failure' (4135722) panicked at controller/engine/src/vault/public_session_helper_tests.rs:414:6:
+thread 'vault::public_session_helper::tests::generation_bound_tree_digest_closes_reopened_fd_on_fstat_failure' (4149826) panicked at controller/engine/src/vault/public_session_helper_tests.rs:414:6:
 source fd: Os { code: 22, kind: InvalidInput, message: "Invalid argument" }
 
 ---- vault::public_session_helper::tests::generation_bound_tree_digest_closes_root_on_mount_id_failure stdout ----
 
-thread 'vault::public_session_helper::tests::generation_bound_tree_digest_closes_root_on_mount_id_failure' (4135723) panicked at controller/engine/src/vault/public_session_helper_tests.rs:397:3:
+thread 'vault::public_session_helper::tests::generation_bound_tree_digest_closes_root_on_mount_id_failure' (4149827) panicked at controller/engine/src/vault/public_session_helper_tests.rs:397:3:
 assertion failed: error_text(&error).contains("injected mount ID failure")
 
 ---- vault::public_session_helper::tests::generation_bound_tree_digest_detects_deep_directory_mutation stdout ----
 
-thread 'vault::public_session_helper::tests::generation_bound_tree_digest_detects_deep_directory_mutation' (4135724) panicked at controller/engine/src/vault/public_session_helper_tests.rs:467:3:
+thread 'vault::public_session_helper::tests::generation_bound_tree_digest_detects_deep_directory_mutation' (4149828) panicked at controller/engine/src/vault/public_session_helper_tests.rs:467:3:
 assertion failed: error_text(&error).contains("directory changed while hashing")
 
 ---- vault::public_session_helper::tests::generation_bound_tree_digest_rejects_symlinks_and_hardlinks stdout ----
 
-thread 'vault::public_session_helper::tests::generation_bound_tree_digest_rejects_symlinks_and_hardlinks' (4135725) panicked at controller/engine/src/vault/public_session_helper_tests.rs:441:3:
+thread 'vault::public_session_helper::tests::generation_bound_tree_digest_rejects_symlinks_and_hardlinks' (4149829) panicked at controller/engine/src/vault/public_session_helper_tests.rs:441:3:
 assertion failed: error_text(&error).contains("non-regular or linked")
 
 ---- vault::public_session_helper::tests::launch_cleans_validated_sources_if_exec_fails stdout ----
 
-thread 'vault::public_session_helper::tests::launch_cleans_validated_sources_if_exec_fails' (4135726) panicked at controller/engine/src/vault/public_session_helper_tests.rs:793:3:
+thread 'vault::public_session_helper::tests::launch_cleans_validated_sources_if_exec_fails' (4149830) panicked at controller/engine/src/vault/public_session_helper_tests.rs:793:3:
 unexpected: Invalid argument (os error 22)
 
 
@@ -695,7 +844,7 @@ failures:
     vault::public_session_helper::tests::generation_bound_tree_digest_rejects_symlinks_and_hardlinks
     vault::public_session_helper::tests::launch_cleans_validated_sources_if_exec_fails
 
-test result: FAILED. 282 passed; 21 failed; 3 ignored; 0 measured; 0 filtered out; finished in 98.85s
+test result: FAILED. 282 passed; 21 failed; 3 ignored; 0 measured; 0 filtered out; finished in 98.71s
 
 error: test failed, to rerun pass `-p engine --lib`
 ```
