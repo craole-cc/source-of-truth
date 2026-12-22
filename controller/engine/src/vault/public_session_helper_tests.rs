@@ -492,8 +492,8 @@ fn closure_scanner_allows_symlink_staying_inside_listed_root() {
 }
 
 mod libc_flags_for_test {
-  pub(super) const O_DIRECTORY: i32 = 0o200_000;
-  pub(super) const O_CLOEXEC: i32 = 0o2_000_000;
+  pub(super) const O_DIRECTORY: i32 = rustix::fs::OFlags::DIRECTORY.bits() as i32;
+  pub(super) const O_CLOEXEC: i32 = rustix::fs::OFlags::CLOEXEC.bits() as i32;
 }
 
 fn write_state_receipt(state_root: &Path, generation: &str, manifest_sha: &str, mirror_sha: &str, closure_sha: &str) {

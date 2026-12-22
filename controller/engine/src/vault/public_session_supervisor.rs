@@ -37,8 +37,8 @@ pub(super) const ATTESTED_CLEANUP_EXIT: i32 = 74;
 
 const O_RDONLY: i32 = 0;
 const O_WRONLY: i32 = 1;
-const O_NONBLOCK: i32 = 0o4000;
-const O_CLOEXEC: i32 = 0o2000000;
+const O_NONBLOCK: i32 = rustix::fs::OFlags::NONBLOCK.bits() as i32;
+const O_CLOEXEC: i32 = rustix::fs::OFlags::CLOEXEC.bits() as i32;
 const S_IFMT: u32 = 0o17_0000;
 const S_IFREG: u32 = 0o10_0000;
 const S_IFIFO: u32 = 0o10_000;

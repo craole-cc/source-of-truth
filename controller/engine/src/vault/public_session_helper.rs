@@ -353,12 +353,17 @@ fn current_euid() -> u32 {
 }
 
 mod libc_flags {
+  // Open(2) flags must be taken from the target's ABI, never copied: Linux
+  // architectures disagree (O_NOFOLLOW/O_DIRECTORY are 0o400_000/0o200_000 on
+  // x86_64 but 0o100_000/0o40_000 on aarch64), and copied constants make every
+  // open fail with EINVAL on the mismatched target. O_PATH anchors the mount
+  // walk without granting filesystem access through the descriptor.
   pub(super) const O_RDONLY: i32 = 0;
-  pub(super) const O_NOFOLLOW: i32 = 0o400_000;
-  pub(super) const O_NONBLOCK: i32 = 0o4_000;
-  pub(super) const O_PATH: i32 = 0o10_000_000;
-  pub(super) const O_DIRECTORY: i32 = 0o200_000;
-  pub(super) const O_CLOEXEC: i32 = 0o2_000_000;
+  pub(super) const O_NOFOLLOW: i32 = rustix::fs::OFlags::NOFOLLOW.bits() as i32;
+  pub(super) const O_NONBLOCK: i32 = rustix::fs::OFlags::NONBLOCK.bits() as i32;
+  pub(super) const O_PATH: i32 = rustix::fs::OFlags::PATH.bits() as i32;
+  pub(super) const O_DIRECTORY: i32 = rustix::fs::OFlags::DIRECTORY.bits() as i32;
+  pub(super) const O_CLOEXEC: i32 = rustix::fs::OFlags::CLOEXEC.bits() as i32;
 }
 
 /// Decodes one mountinfo path field, honouring the four supported escapes.

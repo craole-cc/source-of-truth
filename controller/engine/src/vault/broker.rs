@@ -15,7 +15,10 @@ use {
       ReapStatus,
       SupervisorCleanupOutcome,
     },
-    relay::{launcher_bytes, relay_interpreter},
+    relay::{
+      launcher_bytes,
+      relay_interpreter,
+    },
     rules::select_summaries,
     skills::{
       protocol_result as skill_protocol_result,
@@ -1482,7 +1485,11 @@ fn broker_socket_path(state_dir: &Path, public: bool) -> StdResult<PathBuf, Stri
   // Keep this outside the app's per-process runtime directory. Existing stdio
   // clients retain this path after the app exits and use it to find the next
   // broker instance on restart.
-  let directory = Path::new("/tmp").join(format!("{}-mcp-{}-{identity}", configuration::APP_SLUG, geteuid().as_raw()));
+  let directory = Path::new("/tmp").join(format!(
+    "{}-mcp-{}-{identity}",
+    configuration::APP_SLUG,
+    geteuid().as_raw()
+  ));
   match fs::symlink_metadata(&directory) {
     Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() && metadata.uid() == geteuid().as_raw() => {
       set_permissions(&directory, Permissions::from_mode(0o700))
@@ -3410,9 +3417,7 @@ fn call_exact_owner_skill_source(
   let expected = arguments
     .get("expected_snapshot_commit")
     .and_then(Value::as_str)
-    .ok_or_else(|| {
-      "owner skill exact_source requires expected_snapshot_commit from owner_skills_select".to_owned()
-    })?;
+    .ok_or_else(|| "owner skill exact_source requires expected_snapshot_commit from owner_skills_select".to_owned())?;
   if expected != snapshot.commit {
     return Err("The active snapshot changed after selection; select again.".into());
   }
@@ -3456,7 +3461,8 @@ struct SkillSelection {
 
 fn parse_skill_selection_id(arguments: Option<&Value>) -> StdResult<SkillSelection, String> {
   let invalid = || {
-    "skills_select accepts only a valid exact id, optional version, and optional area; visibility is fixed to public".to_owned()
+    "skills_select accepts only a valid exact id, optional version, and optional area; visibility is fixed to public"
+      .to_owned()
   };
   let selection = if let Some(arguments) = arguments {
     let object = arguments.as_object().ok_or_else(invalid)?;
@@ -4300,14 +4306,12 @@ mod tests {
       .arg(&inputs.source_root)
       .arg(&inputs.mirror_root)
       .arg("--public-paths")
-      .arg(
-        crate::vault::public_generation::write_public_pathfile(
-          &inputs.repository,
-          &inputs.commit,
-          &inputs.vault_path,
-          &runtime.git_executable,
-        )?,
-      )
+      .arg(crate::vault::public_generation::write_public_pathfile(
+        &inputs.repository,
+        &inputs.commit,
+        &inputs.vault_path,
+        &runtime.git_executable,
+      )?)
       .arg("--prepared-shape")
       .arg(manifest_mode)
       .arg(&inputs.manifest)
@@ -4579,7 +4583,10 @@ mod tests {
       .trim()
       .to_owned();
 
-    let generation = fixture.inputs.state_dir.join(format!("{}refreshed", configuration::MEMORY_PREFIX));
+    let generation = fixture
+      .inputs
+      .state_dir
+      .join(format!("{}refreshed", configuration::MEMORY_PREFIX));
     let source_root = generation.join("source/library");
     let mirror_root = generation.join("mirror/library");
     let source_skill = source_root.join("public/skills/check-email.md");
@@ -4909,8 +4916,7 @@ for line in sys.stdin:
   async fn public_rule_exact_read_is_pinned_and_manifest_verified() {
     let mut fixture = verified_public_fixture();
     let rule_path = "public/rules/synthetic.md";
-    let rule =
-      b"---\nid: rule-synthetic\ntype: rule\nvisibility: public\n---\nSynthetic public rule.\n";
+    let rule = b"---\nid: rule-synthetic\ntype: rule\nvisibility: public\n---\nSynthetic public rule.\n";
     for root in [
       fixture.inputs.repository.join("vault"),
       fixture.inputs.source_root.clone(),
@@ -6955,7 +6961,10 @@ for line in sys.stdin:
       ),
       (
         "internal/rules/source-of-truth/prelude-macros.md",
-        String::leak(format!("---\nid: rule-rust-prelude-macros\ntype: rule\nlifecycle: active\nvisibility: public\nscope: {{projects: [{}], languages: [rust]}}\nsummary: Macro exports\n---\n\nMacro body.\n", configuration::APP_SLUG)) as &str,
+        String::leak(format!(
+          "---\nid: rule-rust-prelude-macros\ntype: rule\nlifecycle: active\nvisibility: public\nscope: {{projects: [{}], languages: [rust]}}\nsummary: Macro exports\n---\n\nMacro body.\n",
+          configuration::APP_SLUG
+        )) as &str,
       ),
     ];
     for (relative, source) in entries {
@@ -8415,8 +8424,10 @@ for line in sys.stdin:
 
     let skill_uri = TEST_BUNDLE_URI;
     let skill = client.request(4, "resources/read", json!({"uri":skill_uri})).await;
-    let skill_path =
-      state_dir.join(format!("{}fixture/source/library/public/skills/sample-bundle/SKILL.md", configuration::MEMORY_PREFIX));
+    let skill_path = state_dir.join(format!(
+      "{}fixture/source/library/public/skills/sample-bundle/SKILL.md",
+      configuration::MEMORY_PREFIX
+    ));
     let skill_bytes = fs::read(skill_path).expect("read synthetic SKILL.md fixture");
     assert_eq!(
       skill.pointer("/result/contents/0/text").and_then(Value::as_str),
@@ -9603,7 +9614,12 @@ for line in sys.stdin:
     let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let root = repository_root();
     let (broker, client) = Broker::start(&state_dir, &root, Arc::clone(&session), None).expect("initial broker starts");
-    assert!(broker.socket.to_string_lossy().starts_with(&format!("/tmp/{}-mcp-", configuration::APP_SLUG)));
+    assert!(
+      broker
+        .socket
+        .to_string_lossy()
+        .starts_with(&format!("/tmp/{}-mcp-", configuration::APP_SLUG))
+    );
     assert_eq!(
       fs::metadata(&broker.socket)
         .expect("broker socket exists")
@@ -9692,8 +9708,9 @@ for line in sys.stdin:
       response
         .pointer("/error/message")
         .and_then(Value::as_str)
-        .is_some_and(|message| message
-          .contains("Only bm_search, bm_read, rules_select, skills_select, owner_skills_select, and owner_skill_bundles_select"))
+        .is_some_and(|message| message.contains(
+          "Only bm_search, bm_read, rules_select, skills_select, owner_skills_select, and owner_skill_bundles_select"
+        ))
     );
 
     drop(input);
@@ -9703,10 +9720,51 @@ for line in sys.stdin:
     let _ = fs::remove_dir_all(state_dir);
   }
 
+  /// The trusted public verifier walks the manifest output's ancestry to `/`
+  /// and rejects mount-boundary crossings, so fixture state must not live on
+  /// a mount detached from the root filesystem (a tmpfs `/tmp`, for example).
+  fn mount_clean_test_base() -> PathBuf {
+    let candidates = [
+      std::env::temp_dir(),
+      PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/test-fixtures"),
+    ];
+    for candidate in &candidates {
+      if fs::create_dir_all(candidate).is_err() {
+        continue;
+      }
+      if ancestry_reaches_root_without_crossing_mount(candidate) {
+        return candidate.clone();
+      }
+    }
+    candidates[0].clone()
+  }
+
+  fn ancestry_reaches_root_without_crossing_mount(start: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(mut current) = fs::metadata(start) else {
+      return false;
+    };
+    let mut dir = start.to_path_buf();
+    loop {
+      let parent = dir.join("..");
+      let Ok(parent_metadata) = fs::metadata(&parent) else {
+        return false;
+      };
+      if parent_metadata.dev() != current.dev() {
+        return false;
+      }
+      if (parent_metadata.dev(), parent_metadata.ino()) == (current.dev(), current.ino()) {
+        return true;
+      }
+      current = parent_metadata;
+      dir = parent;
+    }
+  }
+
   fn temp_state_dir() -> PathBuf {
     static NEXT_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let path = temp_dir().join(format!("sot broker test {} {id}", std::process::id()));
+    let path = mount_clean_test_base().join(format!("sot broker test {} {id}", std::process::id()));
     fs::create_dir(&path).expect("create isolated test state");
     set_permissions(&path, Permissions::from_mode(0o700)).expect("secure isolated test state");
     path
