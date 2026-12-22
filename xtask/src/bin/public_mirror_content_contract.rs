@@ -5,25 +5,8 @@
 //! is the test-side replacement; the public archive runtime still calls
 //! the Python verifier until its caller is ported separately.
 
-#[path = "public_mirror_content_contract/common.rs"]
-mod common;
-// Comparison and classification helpers are the binary's test-side API
-// (and the future runtime contract); the CLI audit path uses only part of
-// them, so dead-code lints are scoped off for these modules.
-#[path = "public_mirror_content_contract/contract.rs"]
-#[allow(dead_code)]
-mod contract;
-#[path = "public_mirror_content_contract/document.rs"]
-#[allow(dead_code)]
-mod document;
-#[path = "public_mirror_content_contract/error.rs"]
-#[allow(dead_code)]
-mod error;
-#[path = "public_mirror_content_contract/frontmatter.rs"]
-mod frontmatter;
-#[path = "public_mirror_content_contract/value.rs"]
-#[allow(dead_code)]
-mod value;
+use content::markdown_contract as contract;
+use content::markdown_contract::Error as ContractError;
 
 use {
   clap::Parser,
@@ -50,7 +33,7 @@ struct Args {
   vault_root: PathBuf,
 }
 
-fn main() -> error::Report<()> {
+fn main() -> miette::Result<()> {
   use miette::IntoDiagnostic;
 
   miette::set_hook(Box::new(|_| Box::new(MachineHandler))).into_diagnostic()?;
@@ -65,7 +48,9 @@ fn main() -> error::Report<()> {
       source.print().into_diagnostic()?;
       return Ok(());
     }
-    Err(source) => return Err(error::Error::InvalidArguments(source).into()),
+    Err(source) => {
+      return Err(ContractError::InvalidArguments(source).into());
+    }
   };
   let audit = contract::audit_sample_vault(&args.vault_root)?;
   let text = serde_json::to_string_pretty(&serde_json::json!({
@@ -74,7 +59,7 @@ fn main() -> error::Report<()> {
     "parse_errors": audit.parse_errors,
     "unclassified": audit.unclassified,
   }))
-  .map_err(error::Error::EncodeJson)?;
+  .map_err(ContractError::EncodeJson)?;
   println!("{text}");
   Ok(())
 }

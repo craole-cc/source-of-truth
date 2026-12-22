@@ -5,7 +5,7 @@
 //! between the blank line after the closing fence (the separator) and the
 //! body that follows it.
 
-use crate::{
+use super::{
   common::{
     Error,
     MAX_FRONTMATTER_BYTES,
@@ -154,7 +154,7 @@ pub fn parse_markdown(raw: &[u8], allow_template_placeholders: bool) -> Result<M
 mod tests {
   use {
     super::parse_markdown,
-    crate::common::Error,
+    super::super::common::Error,
   };
 
   #[test]

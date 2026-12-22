@@ -6,7 +6,7 @@
 //! source permalink in a snapshot must be classifiable and unique.
 
 use {
-  crate::{
+  super::{
     common::{
       DEFAULT_PROJECT,
       Error,
@@ -280,7 +280,7 @@ mod tests {
       register_permalink,
       source_permalink,
     },
-    crate::common::Error,
+    super::super::common::Error,
     std::collections::BTreeMap,
   };
 

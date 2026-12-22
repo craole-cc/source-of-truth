@@ -5,7 +5,7 @@
 //! dates and timestamps become `Date`/`DateTime`, and plain floats are
 //! rejected as unsupported scalar types.
 
-use crate::common::{
+use super::common::{
   Error,
   Result,
 };
@@ -399,7 +399,7 @@ mod tests {
     assert_eq!(resolve_plain_scalar("note").unwrap(), TypedValue::Text("note".into()));
     assert!(matches!(
       resolve_plain_scalar("1.5"),
-      Err(crate::common::Error::UnsupportedScalar { .. })
+      Err(super::super::common::Error::UnsupportedScalar { .. })
     ));
     assert!(!typed_equal(&TypedValue::Bool(true), &TypedValue::Int("1".into())));
     assert!(!typed_equal(
@@ -414,7 +414,7 @@ mod tests {
       assert!(
         matches!(
           resolve_plain_scalar(raw),
-          Err(crate::common::Error::UnsupportedScalar { .. })
+          Err(super::super::common::Error::UnsupportedScalar { .. })
         ),
         "{raw}"
       );
@@ -430,7 +430,7 @@ mod tests {
     assert_eq!(resolve_plain_scalar("0X10").unwrap(), TypedValue::Text("0X10".into()));
     assert!(matches!(
       resolve_plain_scalar("1e3"),
-      Err(crate::common::Error::UnsupportedScalar { .. })
+      Err(super::super::common::Error::UnsupportedScalar { .. })
     ));
     assert_eq!(
       resolve_plain_scalar("2026-1-5\t1:02:03+5").unwrap(),
@@ -457,7 +457,7 @@ mod tests {
     let oversized = "9".repeat(super::MAX_INTEGER_DIGITS + 1);
     assert!(matches!(
       resolve_plain_scalar(&oversized),
-      Err(crate::common::Error::IntegerDigitLimit)
+      Err(super::super::common::Error::IntegerDigitLimit)
     ));
     let text = format!("{oversized}z");
     assert_eq!(resolve_plain_scalar(&text).unwrap(), TypedValue::Text(text));

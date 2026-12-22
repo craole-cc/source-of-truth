@@ -6,7 +6,7 @@
 //! being resolved away by the parser.
 
 use {
-  crate::{
+  super::{
     common::{
       Error,
       MAX_FRONTMATTER_BYTES,
@@ -183,7 +183,7 @@ pub fn parse_frontmatter(source: &str) -> Result<TypedValue> {
 mod tests {
   use {
     super::parse_frontmatter,
-    crate::common::Error,
+    super::super::common::Error,
   };
 
   fn rejected(source: &str) -> Error {
@@ -239,20 +239,20 @@ mod tests {
 
   #[test]
   fn byte_node_and_depth_limits_are_enforced() {
-    let oversized = format!("value: {}", "x".repeat(crate::common::MAX_FRONTMATTER_BYTES + 1));
+    let oversized = format!("value: {}", "x".repeat(super::super::common::MAX_FRONTMATTER_BYTES + 1));
     assert!(matches!(rejected(&oversized), Error::FrontmatterByteLimit));
 
     let many = format!("items: [{}]\n", vec!["x"; 10_001].join(","));
     assert!(matches!(rejected(&many), Error::YamlNodeLimit));
 
-    let depth = crate::common::MAX_YAML_DEPTH;
+    let depth = super::super::common::MAX_YAML_DEPTH;
     let nested = format!("value: {}{}x{}\n", "[".repeat(depth + 1), "", "]".repeat(depth + 1));
     assert!(matches!(rejected(&nested), Error::YamlDepthLimit));
   }
 
   #[test]
   fn typed_values_and_date_policy() {
-    use crate::value::TypedValue;
+    use super::super::value::TypedValue;
 
     let value = parse_frontmatter("enabled: true\ncount: 1\ncreated: 2026-12-04\nnested: {label: note}\n").unwrap();
     assert_eq!(value.get("enabled"), Some(&TypedValue::Bool(true)));
