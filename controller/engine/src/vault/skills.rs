@@ -1066,12 +1066,11 @@ fn write_materialized_resource(root: &File, relative_path: &str, bytes: &[u8]) -
 
 pub(super) fn protocol_result(
   vault_root: &Path,
-  selector: &Path,
   snapshot_commit: &str,
   method: &str,
   requested_uri: Option<&str>,
 ) -> StdResult<Value, String> {
-  let entries = manifest_entries(vault_root, selector, snapshot_commit)?;
+  let entries = manifest_entries(vault_root, snapshot_commit)?;
   render_protocol_result(vault_root, snapshot_commit, method, requested_uri, &entries, false)
 }
 
@@ -1143,7 +1142,6 @@ pub(super) fn public_protocol_result(
 
 pub(super) fn owner_bundle_selection_result(
   vault_root: &Path,
-  selector: &Path,
   snapshot_commit: &str,
   visibility: &str,
   skill_id: Option<&str>,
@@ -1151,7 +1149,7 @@ pub(super) fn owner_bundle_selection_result(
   if !matches!(visibility, "internal" | "private") {
     return Err("owner bundle visibility must be internal or private".into());
   }
-  let records = validate_owner_bundles(vault_root, selector, visibility)?;
+  let records = validate_owner_bundles(vault_root, visibility)?;
   let mut names = HashSet::new();
   let mut entries = Vec::new();
   append_bundle_manifest_entries(
@@ -1193,7 +1191,6 @@ pub(super) fn owner_bundle_selection_result(
 
 pub(super) fn owner_bundle_protocol_result(
   vault_root: &Path,
-  selector: &Path,
   snapshot_commit: &str,
   visibility: &str,
   method: &str,
@@ -1209,7 +1206,7 @@ pub(super) fn owner_bundle_protocol_result(
   } else {
     None
   };
-  let records = validate_owner_bundles(vault_root, selector, visibility)?;
+  let records = validate_owner_bundles(vault_root, visibility)?;
   let mut names = HashSet::new();
   let mut entries = Vec::new();
   append_bundle_manifest_entries(
@@ -1301,13 +1298,12 @@ fn render_protocol_result(
 
 fn manifest_entries(
   vault_root: &Path,
-  selector: &Path,
   snapshot_commit: &str,
 ) -> StdResult<Vec<ManifestEntry>, String> {
   let summaries = select_manifest_summaries(vault_root)?;
   let mut names = HashSet::new();
   let mut entries = legacy_manifest_entries(vault_root, snapshot_commit, summaries, &mut names, false)?;
-  let records = validate_public_bundles(vault_root, selector)?;
+  let records = validate_public_bundles(vault_root)?;
   append_bundle_manifest_entries(
     vault_root,
     snapshot_commit,
@@ -1380,18 +1376,18 @@ fn legacy_manifest_entries(
   Ok(entries)
 }
 
-fn validate_public_bundles(vault_root: &Path, selector: &Path) -> StdResult<String, String> {
-  validate_bundles_for_visibility(vault_root, selector, "public")
+fn validate_public_bundles(vault_root: &Path) -> StdResult<String, String> {
+  validate_bundles_for_visibility(vault_root, "public")
 }
 
-fn validate_owner_bundles(vault_root: &Path, selector: &Path, visibility: &str) -> StdResult<String, String> {
+fn validate_owner_bundles(vault_root: &Path, visibility: &str) -> StdResult<String, String> {
   if !matches!(visibility, "internal" | "private") {
     return Err("owner bundle visibility must be internal or private".into());
   }
-  validate_bundles_for_visibility(vault_root, selector, visibility)
+  validate_bundles_for_visibility(vault_root, visibility)
 }
 
-fn validate_bundles_for_visibility(vault_root: &Path, _selector: &Path, visibility: &str) -> StdResult<String, String> {
+fn validate_bundles_for_visibility(vault_root: &Path, visibility: &str) -> StdResult<String, String> {
   if visibility == "public" {
     content::bundles::public_records(vault_root)
   } else {

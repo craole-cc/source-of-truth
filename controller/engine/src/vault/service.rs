@@ -1693,13 +1693,7 @@ for line in sys.stdin:
       .join("..")
       .canonicalize()
       .expect("resolve test repository");
-    for relative in [
-      "build/agent-mirror.sh",
-      "build/select-rules.py",
-      "build/select-skills.py",
-      "build/rule-projects.json",
-      "build/validate-skill-bundles.py",
-    ] {
+    for relative in ["build/agent-mirror.sh", "build/rule-projects.json"] {
       fs::copy(repository.join(relative), root.join(relative)).expect("copy trusted broker resources");
     }
     assert!(

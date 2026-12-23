@@ -1381,7 +1381,8 @@ fn prepare_public_listener(
     .canonicalize()
     .map_err(|error| format!("resolve public resource root: {error}"))?;
   let selector = None;
-  let skills_selector = trusted_resource(&root, "build/select-skills.py");
+  // Skill selection runs in-process; no trusted selector resource is pinned.
+  let skills_selector = None;
   let project_map = trusted_resource(&root, "build/rule-projects.json");
   Ok((
     listener,
@@ -1410,7 +1411,8 @@ impl Broker {
       .canonicalize()
       .map_err(|error| format!("could not resolve selector resource root: {error}"))?;
     let selector = None;
-    let skills_selector = trusted_resource(&root, "build/select-skills.py");
+    // Skill selection runs in-process; no trusted selector resource is pinned.
+    let skills_selector = None;
     let project_map = trusted_resource(&root, "build/rule-projects.json");
     let socket = socket_path(state_dir)?;
     let client = state_dir.join("mcp-client");
@@ -2939,7 +2941,7 @@ fn public_search_paths(result: &Value) -> StdResult<Vec<String>, String> {
 fn call_skill_protocol(
   session: &Mutex<SessionSlot>,
   context: &SnapshotContext,
-  selector: Option<&Path>,
+  _selector: Option<&Path>,
   method: &str,
   requested_uri: Option<&str>,
 ) -> StdResult<Value, String> {
@@ -2951,9 +2953,7 @@ fn call_skill_protocol(
     context,
     "The active snapshot has no pristine source tree for skill delivery.",
   )?;
-  let selector =
-    selector.ok_or_else(|| "Skill selection resources are unavailable in this app installation.".to_owned())?;
-  let result = skill_protocol_result(&snapshot.source_root, selector, &snapshot.commit, method, requested_uri)?;
+  let result = skill_protocol_result(&snapshot.source_root, &snapshot.commit, method, requested_uri)?;
   if snapshot.current_commit().as_deref() != Some(snapshot.commit.as_str()) {
     return Err("stale snapshot: active vault snapshot changed while serving the skill resource".into());
   }
@@ -2964,7 +2964,7 @@ fn call_skill_protocol(
 fn call_owner_bundle_protocol(
   session: &Mutex<SessionSlot>,
   context: &SnapshotContext,
-  selector: Option<&Path>,
+  _selector: Option<&Path>,
   visibility: &str,
   method: &str,
   requested_uri: Option<&str>,
@@ -2977,11 +2977,8 @@ fn call_owner_bundle_protocol(
     context,
     "The active snapshot has no pristine source tree for owner bundle delivery.",
   )?;
-  let selector =
-    selector.ok_or_else(|| "Skill selection resources are unavailable in this app installation.".to_owned())?;
   let result = super::skills::owner_bundle_protocol_result(
     &snapshot.source_root,
-    selector,
     &snapshot.commit,
     visibility,
     method,
@@ -3300,7 +3297,7 @@ fn call_owner_skills_select(
 fn call_owner_skill_bundles_select(
   session: &Mutex<SessionSlot>,
   context: &SnapshotContext,
-  selector: Option<&Path>,
+  _selector: Option<&Path>,
   selection: &OwnerSkillSelection,
 ) -> StdResult<Value, String> {
   let mut active = session
@@ -3311,11 +3308,8 @@ fn call_owner_skill_bundles_select(
     context,
     "The active snapshot has no pristine source tree for owner skill bundle selection.",
   )?;
-  let selector =
-    selector.ok_or_else(|| "Skill selection resources are unavailable in this app installation.".to_owned())?;
   let result = super::skills::owner_bundle_selection_result(
     &snapshot.source_root,
-    selector,
     &snapshot.commit,
     &selection.visibility,
     selection.skill_id.as_deref(),
@@ -7306,12 +7300,11 @@ for line in sys.stdin:
     fs::create_dir_all(private_path.parent().expect("private skills parent")).expect("create private skill fixture");
     let private_source = "---\nid: skill-account\ntype: skill\ntitle: Account Skill\ncreated: 2026-12-10\nmodified: 2026-12-10\nauthor: manual\nsource_tool: manual\nvisibility: private\nlifecycle: active\nstatus: active\ndescription: Synthetic private skill.\ntools: []\nagents: []\nsecrets: []\nversion: 1\ntags: []\n---\n\nSynthetic private body.\n";
     fs::write(&private_path, private_source).expect("write private skill");
-    let skills_selector = selector_resources().1.expect("skill selector");
     let session = Mutex::new(SessionSlot::empty());
     let private_arguments = json!({"visibility":"private"});
     let selection = parse_owner_skill_selection(Some(&private_arguments)).expect("parse private visibility");
     let selected =
-      call_owner_skills_select(&session, &context, Some(&skills_selector), &selection).expect("select private skill");
+      call_owner_skills_select(&session, &context, None, &selection).expect("select private skill");
     assert_eq!(
       selected
         .pointer("/structuredContent/skills/0/path")
@@ -7333,7 +7326,7 @@ for line in sys.stdin:
         "exact_source":true,
         "expected_snapshot_commit":snapshot.commit
       }),
-      Some(&skills_selector),
+      None,
     )
     .expect("read selected source");
     assert_eq!(
@@ -7350,7 +7343,7 @@ for line in sys.stdin:
     fs::write(&internal_path, &internal_source).expect("write internal skill");
     let internal_arguments = json!({"visibility":"internal"});
     let internal_selection = parse_owner_skill_selection(Some(&internal_arguments)).expect("parse internal visibility");
-    let internal = call_owner_skills_select(&session, &context, Some(&skills_selector), &internal_selection)
+    let internal = call_owner_skills_select(&session, &context, None, &internal_selection)
       .expect("select internal skill");
     assert_eq!(
       internal
@@ -7364,7 +7357,7 @@ for line in sys.stdin:
       Arc::new(Mutex::new(SessionSlot::empty())),
       context.clone(),
       None,
-      Some(skills_selector.clone()),
+      None,
       None,
       (BrokerPolicy::PublicOnly, None),
     )
@@ -7382,7 +7375,7 @@ for line in sys.stdin:
       Arc::new(Mutex::new(SessionSlot::empty())),
       context.clone(),
       None,
-      Some(skills_selector.clone()),
+      None,
       None,
       (BrokerPolicy::PublicOnly, None),
     )
@@ -7398,7 +7391,7 @@ for line in sys.stdin:
           "exact_source":true,
           "expected_snapshot_commit":"ffffffffffffffffffffffffffffffffffffffff"
         }),
-        Some(&skills_selector),
+        None,
       )
       .is_err()
     );
@@ -7408,7 +7401,7 @@ for line in sys.stdin:
       private_source.replace("visibility: private", "visibility: internal"),
     )
     .expect("misdeclare the private path visibility");
-    assert!(call_owner_skills_select(&session, &context, Some(&skills_selector), &selection,).is_err());
+    assert!(call_owner_skills_select(&session, &context, None, &selection,).is_err());
 
     fs::write(&private_path, private_source).expect("restore private skill fixture");
     let (next_state_dir, next_launcher, _) = temp_snapshot();
@@ -7424,7 +7417,7 @@ for line in sys.stdin:
     let active_context = SnapshotContext::active_pointer(active_pointer.clone());
     let active_session = Mutex::new(SessionSlot::empty());
     let active_selection =
-      call_owner_skills_select(&active_session, &active_context, Some(&skills_selector), &selection)
+      call_owner_skills_select(&active_session, &active_context, None, &selection)
         .expect("select from active snapshot");
     let first_commit = active_selection
       .pointer("/structuredContent/snapshot_commit")
@@ -7441,7 +7434,7 @@ for line in sys.stdin:
           "exact_source":true,
           "expected_snapshot_commit":first_commit
         }),
-        Some(&skills_selector),
+        None,
       )
       .is_err()
     );
@@ -7457,7 +7450,7 @@ for line in sys.stdin:
           "exact_source":true,
           "expected_snapshot_commit":snapshot.commit
         }),
-        Some(&skills_selector),
+        None,
       )
       .is_err()
     );
@@ -9031,15 +9024,6 @@ for line in sys.stdin:
       listing.pointer("/error/message").and_then(Value::as_str),
       Some("skill selection failed; check the active public skills metadata")
     );
-    let output = Command::new("python3")
-      .arg(repository_root().join("build/select-skills.py"))
-      .arg("--vault-root")
-      .arg(&source_root)
-      .output()
-      .expect("run synthetic selector");
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("more than 50 active public skills"));
-
     let selected = dispatch_tool_call(
       Value::from(2),
       "skills_select",
@@ -9859,11 +9843,7 @@ for line in sys.stdin:
   fn selector_resources() -> (Option<PathBuf>, Option<PathBuf>, Option<PathBuf>) {
     let root = repository_root();
     let selector = None;
-    (
-      selector,
-      Some(root.join("build/select-skills.py")),
-      Some(root.join("build/rule-projects.json")),
-    )
+    (selector, None, Some(root.join("build/rule-projects.json")))
   }
 
   async fn dispatch_tool_call(
