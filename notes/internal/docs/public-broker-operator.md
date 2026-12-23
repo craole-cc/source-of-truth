@@ -20,9 +20,12 @@ secrets. Use it only where the surrounding process boundary and operator-selecte
 
 ## Stage A Public Generation
 
-Run `build/prepare-public-generation.py` with the repository, full commit ID, repository-relative vault path, output
-parent, Git executable, and `build/verify-public-archive.py` passed as absolute paths. Run it in the declared Nix
-environment. The output parent must be outside the repository and must not contain it. The stager prints JSON containing
+Run `build/prepare-public-generation.sh` with `--repository`, `--commit` (full commit ID), `--vault`
+(repository-relative vault path), `--parent` (output parent), `--git`, and `--verifier` passed as absolute paths. Run
+it in the declared Nix environment. `--verifier` must name an existing absolute path; verification runs in-process
+and the argument is retained for operator-contract compatibility. The output parent must be outside the repository and
+must not contain it. The launcher forwards to the `prepare-public-generation` engine binary
+(`cargo run -p engine --bin prepare-public-generation -- ...`). The stager prints JSON containing
 `generation`, `source`, `mirror`, `manifest`, and `commit`. It retains a failed generation for diagnosis; do not reuse a
 failed or quarantined mirror. The generated `serve-mcp.sh` is a non-executable snapshot marker, not a session launcher.
 The owner selects and trusts the repository and commit; verification proves correspondence to those inputs, not
