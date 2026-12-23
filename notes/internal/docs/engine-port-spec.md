@@ -79,6 +79,27 @@ Do NOT reintroduce any of these — each is pinned to Python SoT behaviour.
 Steps 1–3 corrections (also fixed, keep): entry/path semantics runs,
 READDIR + LOCKED-recovery runs added to the contract tests.
 
+11. **`tests/serve.sh` fixture default-vault drift (found on TheOracle's
+    first full gate run, 2026-12-23)** — the fixture created
+    `${PRJ_ROOT}/library/public`, a leftover from an ancient
+    `DEFAULT_VAULT_ROOT = "library"`; the constant is now `"notes"`
+    (`Cargo.toml` `[workspace.metadata.vault]`, renamed content→notes in
+    `bcb0f67`, the fixture line never followed). Every sub-test that
+    starts the app PLAIN (no `--config`) resolved the vault to
+    `${PRJ_ROOT}/notes` → missing → `VaultSetupState::Missing` → the app
+    correctly served in first-run mode WITHOUT a notes instance →
+    `${PRJ_CACHE}/run/notediscovery.env` never written → `awk: fatal` at
+    serve.sh:253 (and latent failures in the reuse / stop-during-startup /
+    kill-cleanup sub-tests). It went unnoticed because the fixture also
+    never isolated config resolution: on machines with a real
+    `~/.config/app/config.toml` the plain app silently used the user's
+    REAL vault, masking the bug while leaking state. Fix: fixture creates
+    `${PRJ_ROOT}/notes/public` and exports
+    `APP_CONFIG_HOME=${test_base}/config-home`, so plain starts always
+    resolve the test-local default vault on every machine. The app code
+    was correct all along — do not "fix" `start_notes`/`probe_vault_setup`
+    for this.
+
 ### Test-infra pitfalls (not semantics, still bite)
 
 - Tests live in in-lib `#[cfg(test)]` mods — `#[path]`-included files are
@@ -97,7 +118,10 @@ READDIR + LOCKED-recovery runs added to the contract tests.
   engine-lib collection and `--gate` (full `build/test.sh --all`) and the
   same `--export`/`--no-export` surface. `build/test.sh` pins
   `TMPDIR=${APP_TEST_TMPDIR:-/var/tmp}`, which satisfies the manifest
-  mount-walk on tmpfs hosts.
+  mount-walk on tmpfs hosts. The report's `## Failure output` section is
+  ±6/±30-line windows around each `FAILED|fatal:|panicked at|error:`
+  marker (400-line cap, then `## Full output`) — never "first FAILED to
+  EOF", which let cargo warning floods bury the real error.
 
 ## Parity rules that are NOT bugs (security contract)
 

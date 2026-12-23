@@ -5,7 +5,7 @@ source_root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
 cd "${source_root}"
 test_base=$(mktemp -d)
 test_root="${test_base}/project with spaces"
-mkdir -p "${test_root}/library/public" "${test_root}/custom-vault/public" "${test_root}/build" "${test_base}/source/backend" "${test_base}/source/frontend" "${test_base}/source/themes" "${test_base}/source/locales" "${test_base}/bin"
+mkdir -p "${test_root}/notes/public" "${test_root}/custom-vault/public" "${test_root}/build" "${test_base}/source/backend" "${test_base}/source/frontend" "${test_base}/source/themes" "${test_base}/source/locales" "${test_base}/bin"
 cp "${source_root}/build/serve.sh" "${source_root}/build/notediscovery.sh" "${test_root}/build/"
 cat >"${test_root}/build/toolchain.sh" <<'SH'
 #!/bin/sh
@@ -77,7 +77,7 @@ exit 1
 SH
 chmod +x "${test_base}/mirror-helper.sh"
 web_port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
-export PRJ_ROOT="${test_root}" PRJ_CACHE="${test_base}/cache" APP_STATE_DIR="${test_base}/state" NOTEDISCOVERY_SRC="${test_base}/source" NOTEDISCOVERY_PYTHON="${test_base}/bin/notes-python" PORT="${web_port}"
+export PRJ_ROOT="${test_root}" PRJ_CACHE="${test_base}/cache" APP_STATE_DIR="${test_base}/state" APP_CONFIG_HOME="${test_base}/config-home" NOTEDISCOVERY_SRC="${test_base}/source" NOTEDISCOVERY_PYTHON="${test_base}/bin/notes-python" PORT="${web_port}"
 unset APP_VAULT_ROOT
 config_file="${test_base}/vault.toml"
 printf "default = 'test'\n[vaults.test]\npath = '%s'\n" "${test_root}/custom-vault" >"${config_file}"

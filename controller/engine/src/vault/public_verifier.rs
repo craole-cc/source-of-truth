@@ -654,12 +654,12 @@ fn utf8_length(first: u8) -> usize {
 
 // ===== git plumbing =====
 
-/// Full replacement environment for the verifier's `git` children. The
-/// in-process preparation runtime installs the scrubbed environment the
-/// historical Python verifier process was launched with (empty `HOME`, the
-/// pinned Git on `PATH`, no inherited variables); when unset, `git` children
-/// inherit the process environment like the Python verifier's
-/// `git_environment()` did.
+// Full replacement environment for the verifier's `git` children. The
+// in-process preparation runtime installs the scrubbed environment the
+// historical Python verifier process was launched with (empty `HOME`, the
+// pinned Git on `PATH`, no inherited variables); when unset, `git` children
+// inherit the process environment like the Python verifier's
+// `git_environment()` did.
 thread_local! {
   static GIT_ENV_OVERLAY: std::cell::RefCell<Option<BTreeMap<String, String>>> =
     const { std::cell::RefCell::new(None) };

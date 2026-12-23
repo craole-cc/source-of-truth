@@ -99,7 +99,21 @@ if [ "${test_export}" = true ]; then
     printf '```\n'
     if [ "${status}" -ne 0 ]; then
       printf '\n## Failure output\n\n```\n'
-      sed -n '/FAILED/,$p' "${run_log}" | sed -n '1,200p'
+      # Windows around each failure marker instead of "first FAILED to EOF":
+      # later cargo warning floods must not push the real error past the cap.
+      awk '
+        { lines[NR] = $0 }
+        /FAILED|fatal:|panicked at|error:/ { hit[NR] = 1 }
+        END {
+          for (n = 1; n <= NR; n++) if (n in hit)
+            for (i = (n > 6 ? n - 6 : 1); i <= n + 30 && i <= NR; i++) show[i] = 1
+          shown = 0
+          for (n = 1; n <= NR; n++) if (n in show) {
+            print lines[n]
+            if (++shown >= 400) { print "... (truncated at 400 lines; see Full output)"; exit }
+          }
+        }
+      ' "${run_log}"
       printf '```\n'
     fi
     printf '\n## Full output\n\n```\n'
