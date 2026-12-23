@@ -15,14 +15,18 @@ set -u
 export PATH="$HOME/.cargo/bin:$PATH"
 
 run_gate=false
+run_export=true
 for option in "$@"; do
   case ${option} in
   --gate) run_gate=true ;;
+  --export) run_export=true ;;
+  --no-export) run_export=false ;;
   -h | --help)
-    printf '%s\n' 'Usage: ./build/collect-test-results.sh [--gate]' \
+    printf '%s\n' 'Usage: ./build/collect-test-results.sh [--gate] [--export | --no-export]' \
       'Collect engine test results with environment diagnostics, commit them, and' \
       'push so they can be analysed from any machine. --gate also runs the full' \
-      'regression gate (build/test.sh --all) and records its per-suite results.'
+      'regression gate (build/test.sh --all) and records its per-suite results.' \
+      'Export and push are the default; --no-export only writes the report file.'
     exit 0
     ;;
   *)
@@ -227,7 +231,7 @@ rc_gate="skipped (use --gate)"
 if [ "$run_gate" = true ]; then
   echo "run C: ./build/test.sh --all ..."
   raw_gate="$results_dir/.raw-gate-$stamp.log"
-  if PRJ_ROOT="${PRJ_ROOT:-$PWD}" ./build/test.sh --all > "$raw_gate" 2>&1; then
+  if PRJ_ROOT="${PRJ_ROOT:-$PWD}" ./build/test.sh --all --no-export > "$raw_gate" 2>&1; then
     rc_gate=0
   else
     rc_gate=$?
@@ -260,21 +264,25 @@ rm -f "$raw"
 cp "$report" "$results_dir/latest.md"
 
 # ── Commit and push only the report ──────────────────────────────────────────
-git add "$report" "$results_dir/latest.md"
-if [ "$run_gate" = true ]; then
-  git commit -m "test results: $stamp (engine lib; run B: $rc_b; gate: rc=$rc_gate)"
-else
-  git commit -m "test results: $stamp (engine lib; run B: $rc_b)"
-fi
-if git push; then
-  echo "pushed $report"
-else
-  echo "push rejected; rebasing on the remote and retrying"
-  if git pull --rebase --autostash && git push; then
-    echo "pushed $report after rebase"
+if [ "$run_export" = true ]; then
+  git add "$report" "$results_dir/latest.md"
+  if [ "$run_gate" = true ]; then
+    git commit -m "test results: $stamp (engine lib; run B: $rc_b; gate: rc=$rc_gate)"
   else
-    echo "could not push; run: git pull --rebase --autostash && git push"
-    exit 1
+    git commit -m "test results: $stamp (engine lib; run B: $rc_b)"
   fi
+  if git push; then
+    echo "pushed $report"
+  else
+    echo "push rejected; rebasing on the remote and retrying"
+    if git pull --rebase --autostash && git push; then
+      echo "pushed $report after rebase"
+    else
+      echo "could not push; run: git pull --rebase --autostash && git push"
+      exit 1
+    fi
+  fi
+else
+  echo "report written (not exported): $report"
 fi
 echo "report: $report"

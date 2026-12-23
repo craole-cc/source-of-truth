@@ -89,12 +89,13 @@ READDIR + LOCKED-recovery runs added to the contract tests.
 - `public_broker_deadline_bounds_a_slow_archive_verifier` is a wall-clock
   deadline test under bwrap; it needs real cores (passes on TheOracle,
   can fail in the 2-vCPU sandbox).
-- No pasted command output in reports — use
-  `./build/collect-test-results.sh` (machine channel: writes
-  `test-results/<stamp>.md`, auto-commits and pushes; run B re-runs with
-  a repo-local `TMPDIR` when run A fails). `--gate` additionally runs the
-  full regression gate (`build/test.sh --all`) and captures per-suite
-  pass/fail in the same report. Note `build/test.sh` pins
+- No pasted command output in reports — the machine channel is git itself:
+  every test run exports `test-results/<stamp>.md` + `latest.md`, commits
+  and pushes by default. `build/test.sh` (`.test`) does this for every run
+  (`--no-export` opts out; watch mode implies it; `--export` is the
+  explicit default); `./build/collect-test-results.sh` keeps its
+  engine-lib collection and `--gate` (full `build/test.sh --all`) and the
+  same `--export`/`--no-export` surface. `build/test.sh` pins
   `TMPDIR=${APP_TEST_TMPDIR:-/var/tmp}`, which satisfies the manifest
   mount-walk on tmpfs hosts.
 
