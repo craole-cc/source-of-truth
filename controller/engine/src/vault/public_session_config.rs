@@ -107,8 +107,6 @@ impl PublicServingRuntime {
     validate_sha256("manifest", manifest_sha256)?;
     let verifier = archive.verifier_runtime();
     Ok(PublicPreparationPaths {
-      interpreter: self.runtime_python.clone(),
-      script: fixed_resource(&self.resource_root, "build/public-session-prepare.py")?,
       unshare: self.unshare.clone(),
       config: json!({
         "schema": "sot-public-session-preparation-v1",
@@ -139,8 +137,6 @@ impl PublicServingRuntime {
 
 /// Fixed paths and private JSON passed through the bounded preparation child's stdin.
 pub(super) struct PublicPreparationPaths {
-  pub(super) interpreter: PathBuf,
-  pub(super) script: PathBuf,
   pub(super) unshare: PathBuf,
   pub(super) config: Value,
 }

@@ -185,7 +185,7 @@ fn preparation_supervisor_attests_natural_failure_after_reaping() {
       python3(),
       vec![root.join("fake-preparation.py").to_string_lossy().into_owned()],
     ));
-    let code = match supervise_preparation("/unused") {
+    let code = match supervise_preparation("/unused", false) {
       Ok(code) => code,
       Err(error) => {
         eprintln!("public session preparation failed closed: {error}");
@@ -219,7 +219,7 @@ fn preparation_supervisor_reaps_its_process_group_before_success() {
       python3(),
       vec![root.join("fake-preparation.py").to_string_lossy().into_owned()],
     ));
-    let code = match supervise_preparation("/unused") {
+    let code = match supervise_preparation("/unused", false) {
       Ok(code) => code,
       Err(error) => {
         eprintln!("public session preparation failed closed: {error}");
@@ -278,7 +278,7 @@ fn preparation_supervisor_rejects_a_live_detached_descendant() {
       python3(),
       vec![root.join("fake-preparation.py").to_string_lossy().into_owned()],
     ));
-    let code = match supervise_preparation("/unused") {
+    let code = match supervise_preparation("/unused", false) {
       Ok(code) => code,
       Err(error) => {
         eprintln!("public session preparation failed closed: {error}");

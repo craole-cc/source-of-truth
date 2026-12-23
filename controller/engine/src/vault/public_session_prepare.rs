@@ -113,6 +113,49 @@ fn start_preparation_owner(
   })
 }
 
+/// The hidden CLI route that re-enters this preparation pipeline from the
+/// running app binary (the same self-exec pattern as `--mcp-relay`).
+pub const PREPARATION_ROUTE: &str = "--public-session-preparation";
+
+/// The program and fixed argv prefix that re-enter this preparation pipeline.
+///
+/// In the shipped app the pipeline re-enters the app binary through the
+/// hidden route; the standalone `public-session-prepare` bin routes its whole
+/// argv directly. In the engine test profile the harness cannot route either
+/// shape, so a hooked child command or the bin cargo builds alongside the
+/// tests is used instead (mirroring `relay_interpreter`).
+fn preparation_entry(routed: bool) -> PrepResult<(PathBuf, Vec<String>)> {
+  #[cfg(test)]
+  {
+    let _ = routed;
+    if let Some(pair) = hooks::child_command_override() {
+      return Ok(pair);
+    }
+    let executable = std::env::current_exe().map_err(PrepError::Io)?;
+    let found = executable
+      .ancestors()
+      .map(|directory| directory.join("public-session-prepare"))
+      .find(|candidate| candidate.is_file())
+      .ok_or_else(|| {
+        PrepError::message(format!(
+          "the public-session-prepare bin is missing near {}",
+          executable.display()
+        ))
+      })?;
+    Ok((found, Vec::new()))
+  }
+  #[cfg(not(test))]
+  {
+    let executable = std::env::current_exe().map_err(PrepError::Io)?;
+    let prefix = if routed {
+      vec![PREPARATION_ROUTE.to_owned()]
+    } else {
+      Vec::new()
+    };
+    Ok((executable, prefix))
+  }
+}
+
 pub(super) struct PreparedSessionOutput {
   pub(super) commit: String,
   pub(super) manifest_sha256: String,
@@ -157,9 +200,10 @@ pub(super) async fn prepare(
     return Err("public preparation config exceeds its byte limit".into());
   }
   let lease = PreparationLease::acquire(archive.mirror_root())?;
-  let mut command = TokioCommand::new(&paths.interpreter);
+  let (program, prefix) = preparation_entry(true).map_err(|error| error.to_string())?;
+  let mut command = TokioCommand::new(program);
   command
-    .arg(&paths.script)
+    .args(prefix)
     .arg("--supervise")
     .arg(&paths.unshare)
     .env_clear()
@@ -1272,7 +1316,7 @@ fn index(
 
 /// Re-executes this binary inside the caller-selected namespace, keeping the
 /// outer namespace descriptors for the handoff check.
-pub(super) fn enter_namespace(unshare: &Path) -> PrepResult<()> {
+pub(super) fn enter_namespace(unshare: &Path, routed: bool) -> PrepResult<()> {
   let metadata = std::fs::symlink_metadata(unshare).map_err(|error| {
     PrepError::message(format!("configured unshare must be a canonical executable file: {error}"))
   })?;
@@ -1297,7 +1341,8 @@ pub(super) fn enter_namespace(unshare: &Path) -> PrepResult<()> {
   let user_raw = outer_user_fd.as_raw_fd();
   syscalls::set_inheritable(mount_raw, true).map_err(PrepError::Io)?;
   syscalls::set_inheritable(user_raw, true).map_err(PrepError::Io)?;
-  let argv = [
+  let (program, prefix) = preparation_entry(routed)?;
+  let mut argv = vec![
     unshare.to_string_lossy().into_owned(),
     "--user".to_owned(),
     "--map-root-user".to_owned(),
@@ -1305,16 +1350,16 @@ pub(super) fn enter_namespace(unshare: &Path) -> PrepResult<()> {
     "--propagation".to_owned(),
     "private".to_owned(),
     "--".to_owned(),
-    std::env::current_exe()
-      .map_err(PrepError::Io)?
-      .to_string_lossy()
-      .into_owned(),
+    program.to_string_lossy().into_owned(),
+  ];
+  argv.extend(prefix);
+  argv.extend([
     "--namespaced".to_owned(),
     mount_raw.to_string(),
     user_raw.to_string(),
     syscalls::effective_uid().to_string(),
     syscalls::effective_gid().to_string(),
-  ];
+  ]);
   let error = Command::new(&argv[0])
     .args(&argv[1..])
     .env_clear()
@@ -1327,16 +1372,9 @@ pub(super) fn enter_namespace(unshare: &Path) -> PrepResult<()> {
 
 /// Attests that the preparation's owned descendants have exited before
 /// success, mirroring the SoT `_supervise_preparation`.
-pub(super) fn supervise_preparation(unshare: &str) -> PrepResult<i32> {
+pub(super) fn supervise_preparation(unshare: &str, routed: bool) -> PrepResult<i32> {
   syscalls::set_child_subreaper().map_err(PrepError::Io)?;
-  #[cfg(test)]
-  let overridden = hooks::child_command_override();
-  #[cfg(not(test))]
-  let overridden: Option<(PathBuf, Vec<String>)> = None;
-  let (program, prefix) = match overridden {
-    Some(pair) => pair,
-    None => (std::env::current_exe().map_err(PrepError::Io)?, Vec::new()),
-  };
+  let (program, prefix) = preparation_entry(routed)?;
   let mut command = Command::new(program);
   command
     .args(&prefix)
@@ -1397,11 +1435,15 @@ pub(crate) fn run_main(argv: &[String]) -> PrepResult<i32> {
   if syscalls::getpgrp() != std::process::id() as i32 {
     return Err(PrepError::message("public session preparation requires a dedicated process group"));
   }
+  let (argv, routed) = match argv.split_first() {
+    Some((first, rest)) if first == PREPARATION_ROUTE => (rest, true),
+    _ => (argv, false),
+  };
   if argv.len() == 2 && argv[0] == "--supervise" {
-    return supervise_preparation(&argv[1]);
+    return supervise_preparation(&argv[1], routed);
   }
   if argv.len() == 2 && argv[0] == "--unshare" {
-    enter_namespace(Path::new(&argv[1]))?;
+    enter_namespace(Path::new(&argv[1]), routed)?;
     return Ok(0);
   }
   if argv.len() != 5

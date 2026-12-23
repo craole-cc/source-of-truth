@@ -13,6 +13,8 @@ export_module!(manual => pub use crate::vault::{
   InstallCredential,
   mint_connection_token,
   mcp_relay_main,
+  PREPARATION_ROUTE,
+  preparation_main,
   prepare_public_generation_main,
   stable_mcp_launcher,
   supervisor_main,

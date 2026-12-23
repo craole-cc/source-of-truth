@@ -72,6 +72,15 @@ pub enum Command {
     path: PathBuf,
   },
 
+  /// Run the bounded public session preparation pipeline (internal).
+  #[cfg(target_os = "linux")]
+  #[command(long_flag = "public-session-preparation", hide = true)]
+  PublicSessionPreparation {
+    /// Arguments forwarded to the preparation entry.
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    argv: Vec<String>,
+  },
+
   /// Materialize a public skill bundle.
   #[command(long_flag = "materialize-skill")]
   MaterializeSkill {
@@ -232,6 +241,8 @@ const fn rejects_config(command: Option<&Command>) -> Option<&'static str> {
     Some(Command::OpenBot { .. }) => Some("--openbot"),
     #[cfg(target_os = "linux")]
     Some(Command::PublicBroker { .. }) => Some("--public-broker"),
+    #[cfg(target_os = "linux")]
+    Some(Command::PublicSessionPreparation { .. }) => Some("--public-session-preparation"),
     _ => None,
   }
 }

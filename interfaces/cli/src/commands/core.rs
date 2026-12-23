@@ -72,6 +72,13 @@ pub async fn main() -> Report<()> {
     Some(Command::McpRelay { path }) => {
       std::process::exit(engine::app::mcp_relay_main(&path));
     }
+    #[cfg(target_os = "linux")]
+    Some(Command::PublicSessionPreparation { argv }) => {
+      let mut routed = Vec::with_capacity(argv.len() + 1);
+      routed.push(engine::app::PREPARATION_ROUTE.to_owned());
+      routed.extend(argv);
+      std::process::exit(engine::app::preparation_main(&routed));
+    }
     Some(Command::MaterializeSkill { name, target }) => {
       let path =
         engine_materialize_skill_bundle_with_refresh(&target.launcher, &name, &target.destination, target.refresh)

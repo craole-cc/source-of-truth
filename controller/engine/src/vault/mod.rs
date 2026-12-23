@@ -96,7 +96,7 @@ export_module!(manual => pub use {
     stable_mcp_launcher,
   },
   relay::mcp_relay_main,
-  public_session_prepare::preparation_main,
+  public_session_prepare::{PREPARATION_ROUTE, preparation_main},
   public_session_supervisor::supervisor_main,
   public_stager::stager_main as prepare_public_generation_main,
   service::VaultService,
