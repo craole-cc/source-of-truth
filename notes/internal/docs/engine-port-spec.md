@@ -223,3 +223,18 @@ before. The python supervisor is also spawned as a test peer by
 `mcp.rs:611`, `public_session_client(_e2e).rs`, `public_session_owner.rs:785`,
 `public_session_transport.rs:329` — those parity fixtures need a Rust
 peer before `public-session-supervisor.py` can be deleted.
+
+12. **Stale private-session record + live registry (found live on
+    TheOracle, 2026-12-23)** — `cli --open` against a registered app
+    printed the URL from a stale `session.env` and failed with a bare
+    `engine::io … Connection refused` when the registered process was not
+    actually listening on the recorded private address (a headless
+    instance had kept the app registry and its notes service alive for
+    four days without a bound desktop listener). The failure was state,
+    not code — the running process predated the current tree. `open_local`
+    now probes the recorded address first and returns the typed
+    `engine::private_session_unreachable` error with the address, the
+    source, and an actionable help line ("Retry, or use --restart (or
+    --stop) to reset it"). `session.env` is intentionally persistent
+    (stable address/token resume across restarts) — do not "fix" that by
+    deleting it on stop.

@@ -135,6 +135,13 @@ async fn open_local(restart: bool, mode: OpenMode, config: Option<PathBuf>, tail
     if matches!(&mode, OpenMode::Headless) || (matches!(&mode, OpenMode::Reuse) && browser_opened) {
       return Ok(());
     }
+    // Probe the recorded private session before asking it for a bootstrap
+    // URL: a registered app that is still starting (or a headless instance
+    // that never bound the desktop listener) would otherwise surface as a
+    // bare connection-refused I/O error after the URL line.
+    if let Err(source) = tokio::net::TcpStream::connect(std::net::SocketAddr::V4(address)).await {
+      return Err(Error::PrivateSessionUnreachable { address, source });
+    }
     let url = local_web::request_open_url(address, &session).await?;
     return Desktop::open_existing(&url).await;
   }

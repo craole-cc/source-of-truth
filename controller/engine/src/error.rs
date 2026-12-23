@@ -862,6 +862,21 @@ pub mod definitions {
       help("Wait for startup to finish or stop the application first.")
     )]
     AlreadyStarting,
+    #[error(
+      "a running {} is registered, but its private browser session at {address} is not reachable",
+      configuration::APP_NAME
+    )]
+    #[diagnostic(
+      code(engine::private_session_unreachable),
+      help(
+        "It may still be starting, or a headless instance may be running without a browser session. Retry, or use --restart (or --stop) to reset it."
+      )
+    )]
+    PrivateSessionUnreachable {
+      address: std::net::SocketAddrV4,
+      #[source]
+      source: IOError,
+    },
     #[error("could not acquire the {} application lock", configuration::APP_NAME)]
     #[diagnostic(
       code(engine::application_lock),
