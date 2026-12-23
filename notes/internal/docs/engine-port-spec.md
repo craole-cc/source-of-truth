@@ -1,0 +1,156 @@
+# Engine port spec — working ledger (Python → Rust, issue #30)
+
+> Rebuilt 2026-12-22 from the session record after the untracked workspace
+> copy (formerly referenced as `docs/engine-port-spec.md`) was lost. It was
+> never tracked in git; this copy is committed so it survives on every
+> machine. If an older copy surfaces in a backup, merge it here.
+
+Working ledger for the `source-of-truth` engine port: Python `build/` +
+`tests/` engine surface → `controller/engine` (Rust). Plan: issue #30
+comment `7918172304`. Order: verifier+stager ports → cutover → retire the
+5 family .py + 3 bundled .py + `skills.rs:2413/2423/2561` + ledger +
+#30 comment (update `tests/public-mirror-content-contract.sh`) → tests
+phase (23 port / 9 retire; `connect.rs:1281`) → VS-Code tail → landing
+style → release → #19 → P4 → #22 → #23 → #21.
+
+## Status
+
+- Steps 1–3 committed and pushed (public-session-preparation CLI + 13
+  contract tests). Corrections folded in below.
+- Step 4–5 ports done: `public_verifier.rs` + `public_stager.rs` in
+  `controller/engine/src/vault/`, committed at `dd960e2`; parity fixes at
+  `a54d2ed`; fixture mount fix at `1424194`.
+- Contracts pinned in-process at `a54d2ed` (12 verifier tests + 8 stager
+  tests, `#[cfg(test)]` mods beside the modules).
+- TheOracle gate green at `bd669a6`: `cargo test -p engine --lib` =
+  **336 passed / 0 failed / 3 ignored** (report
+  `test-results/20261222T232341Z.md`, run B skipped).
+- Next: step-6 cutover (`run_verifier` in `prepare.rs`), then the
+  retirement wave and tests phase per the order above.
+
+## Bugs found and fixed during the in-process port
+
+Do NOT reintroduce any of these — each is pinned to Python SoT behaviour.
+
+1. **Manifest entry ordering** — `manifest_payload` must globally sort
+   entries by raw path bytes (`entries.sort_by(|l, r| l.0.cmp(&r.0))`),
+   matching python `sorted(entries, key=entry[0])`, not per-directory
+   order.
+2. **run() argument pre-check ordering** — `run_with` pre-checks
+   `"--verify-entry requires --verify-manifest"` (and batch shape) BEFORE
+   touching the repository, matching python `run()` order.
+3. **`verify_file` nested ENOTDIR** — `open_relative_file` on a nested
+   `--verify-manifest` path must surface the raw OS error ("Not a
+   directory"), not a wrapped one.
+4. **Test tamper offsets** — commit tamper byte window is `+9`→`+10`,
+   vault tamper `+13`→`+14` (digest windows in the fixtures).
+5. **`source_budgets()`** — all three prepared-shape limits are sized from
+   the SOURCE tree, not the prepared tree.
+6. **Missing-file drift message** — accepts the raw
+   `"No such file or directory"` alongside the labelled form.
+7. **`vault_root_layout` directory manifest** — passing a directory as
+   `--verify-manifest` expects `"manifest must be a regular file without
+   hard links"`.
+8. **rustix API shape** — `Stat` fields (`st_mode` …) are fields, not
+   methods; directory fds via `AsFd`, `OwnedFd` threading; no `unsafe` in
+   engine (pre-seed `Command` env instead of `CommandExt::pre_exec`).
+9. **`thread_local` `Result<u64>`** — the mount-id seam stores plain
+   `u64`/fn pointers, not `Result` values.
+10. **Fixture placement on tmpfs (found on TheOracle)** —
+    `write_manifest` → `ensure_output_parent_outside` fails closed when
+    the output's ancestry to `/` crosses a mount boundary (tmpfs `/tmp`
+    qualifies). Python behaves identically (its synthetic-mount test pins
+    this), so the manifest-writing tests failed under nix-shell `TMPDIR`.
+    Fixtures now probe `TMPDIR` → `/var/tmp` → `target/tmp-run` for a
+    mount-uniform root (`test_temp_root()`), and
+    `rejects_manifest_output_across_a_mount_boundary` pins the rejection
+    deterministically via the synthetic mount hook. **The Python suites
+    must run with a mount-uniform `TMPDIR` on tmpfs hosts**
+    (`TMPDIR=/var/tmp ./tests/verify-public-archive.sh`).
+
+Steps 1–3 corrections (also fixed, keep): entry/path semantics runs,
+READDIR + LOCKED-recovery runs added to the contract tests.
+
+### Test-infra pitfalls (not semantics, still bite)
+
+- Tests live in in-lib `#[cfg(test)]` mods — `#[path]`-included files are
+  rejected by the engine lints.
+- mcp-relay resolves from the target dir: run `cargo build -p engine
+  --bins` before lib tests that spawn it.
+- `APP_CONFIG_HOME` must be set for the app-lock tests.
+- `public_broker_deadline_bounds_a_slow_archive_verifier` is a wall-clock
+  deadline test under bwrap; it needs real cores (passes on TheOracle,
+  can fail in the 2-vCPU sandbox).
+- No pasted command output in reports — use
+  `./build/collect-test-results.sh` (machine channel: writes
+  `test-results/<stamp>.md`, auto-commits and pushes; run B re-runs with
+  a repo-local `TMPDIR` when run A fails).
+
+## Parity rules that are NOT bugs (security contract)
+
+- **Fail-closed mount walk** — manifest output ancestry to `/` must share
+  one mount identity; any boundary rejects ("manifest output ancestry
+  crosses a mount boundary"). Pinned by the shell suite's synthetic-mount
+  case and the Rust `rejects_manifest_output_across_a_mount_boundary`.
+- **Protected roots** — manifest output must be outside repository,
+  source, and mirror roots (dev/ino identity, nofollow).
+- **Fail-closed prefixes** — `public/skills/**` ≥ 4 parts byte-equal
+  (sot-public bundle rule); `skills/*.md` 2-part `@standalone-skills`
+  virtual prefix (SKILL.md + sidecar); `rules/` `.md`-only; `skills/`
+  3-part SKILL.md bundles. Inventory covers all 5 prefixes.
+- **Prepared-shape tolerances only** — permalink-gain and final-LF-loss
+  pass in prepared shape; nothing else drifts.
+- **Manifest schema** `sot-public-tree-manifest-v1`; canonical JSON =
+  `json.dumps(ensure_ascii=True, sort_keys=True, separators=(",", ":"))`
+  + `\n`; digest = sha256(canonical_json(payload)).
+- **Limits** — chunk 64K / entries 100K / file 256M / total 2G /
+  shape-path 64M / markdown 16M / manifest 16M (32M hard) / MAX_DEPTH
+  128. Markdown over-limit label: "source/prepared Markdown exceeds the
+  per-file byte limit".
+- **State receipt** `sot-basic-memory-state-v2`: 9-key canonical JSON +
+  `\n`, `O_EXCL|O_NOFOLLOW` 0600.
+- **Error prefix** "public archive verification failed: "; verifier exit
+  1 on failure; stager errors carry "+ retained generation: {gen}".
+- **Stager contract cases** — excludes private + uncommitted; hostile
+  `GIT_DIR` tolerated; tracked symlink → "tracked symlinks exist in the
+  committed public/ tree"; export-ignore/export-subst → "export-ignore or
+  export-subst affects the committed public tree"; hostile tar
+  `public/../escape` → `PreparationError`, no write; short commit →
+  "full lowercase Git object ID"; empty selection → "selected vault has
+  no public entries by visibility flag".
+- **Extraction** — ustar+pax+GNU-L, `public/`-prefixed only, ≤128 parts,
+  256M/file 2G total 100K entries, create with `xb`.
+
+## API surfaces (current)
+
+- `public_verifier.rs` (1366-line python = `build/verify-public-archive.py`
+  refs 152–1215): `verifier_main(argv) -> i32`,
+  `verifier_main_with(argv, &mut dyn Read)`; `parse_args`, `run_with`,
+  `read_manifest`, `write_manifest`, `base64_encode`, `git_environment`
+  `pub(crate)`; `mount_uniform_ancestry`; `set_directory_mount_id` test
+  seam; `hash_blob_with(object_format)` (sha1/sha256).
+- `public_stager.rs`: `stager_main(argv) -> i32` → JSON
+  {generation, source, mirror, manifest, commit};
+  `prepare(&PrepareOptions{repository, commit, vault, parent, git,
+  verifier}) -> Result<Generation, PreparationError>`; mkdtemp
+  `source-of-truth-memory.{pid}`.
+- `prepare.rs` step-6 cutover map: `run_verifier:845`, `read_config:345`
+  (64K / 21 fields; NON_PATH_FIELDS = {schema, commit, vault_path,
+  manifest_sha256, verifier_timeout_seconds}), `read_manifest:435` (32M
+  nofollow), `write_state_receipt:897`, `run_bounded:499`,
+  `supervise_preparation:1276`, `run_main:1321`.
+
+## Test baselines
+
+- Engine lib (TheOracle): **336 / 0 / 3** at `bd669a6`
+  (`test-results/20261222T232341Z.md`).
+- Engine lib (sandbox, 2 vCPU): 335 / 1 / 3 — the 1 is the bwrap
+  deadline test, environmental.
+- Content: 89. Xtask: 2/2.
+- Shell contract `tests/verify-public-archive.sh` (598 ln) and
+  `tests/test_prepare_public_generation.py` (111 ln) remain the SoT
+  contracts until the retirement wave replaces their runners; fixture
+  names include space / `line\nbreak` / `-leading` / `colon:name` /
+  `café` / `alternate.MARKDOWN`, plus the skills/example bundle,
+  skills/standalone (md + SKILL.md + sidecar.txt), rules/example.md and
+  an executable .md (755).
