@@ -1,4 +1,4 @@
-# Engine test results — 20261223T200823Z
+# Engine test results — 20261223T224110Z
 
 ## Environment
 ```
@@ -6,9 +6,9 @@ hostname:  TheOracle
 uname:     Linux TheOracle 7.0.0-1017-oracle #21-Ubuntu SMP PREEMPT Fri Nov 13 03:06:21 UTC 2026 aarch64 GNU/Linux
 rustc:     rustc 1.102.0-nightly (739adecd4 2026-11-24)
 cargo:     cargo 1.102.0-nightly (ae8f06eb4 2026-11-21)
-git head:  1d90933
+git head:  08d7497
 git status:
-?? test-results/20261223T200823Z.md
+?? test-results/20261223T224110Z.md
 git index health (owner:group mode path):
   craole-cc:craole-cc 775 .git
   craole-cc:craole-cc 664 .git/index
@@ -16,12 +16,12 @@ git index health (owner:group mode path):
 TMPDIR:    [/tmp/nix-shell.Duab8V]
 temp dir:  /tmp/nix-shell.Duab8V
 Filesystem     Type  1K-blocks   Used Available Use% Mounted on
-tmpfs          tmpfs   6105336 451856   5653480   8% /tmp
+tmpfs          tmpfs   6105336 460780   5644556   8% /tmp
 mount opts: findmnt unavailable
 exec probe in temp dir: OK (exec-probe-ok)
 clock stamps of two immediate touches:
-  2026-12-23 20:08:23.454150076 +0000
-  2026-12-23 20:08:23.454150076 +0000
+  2026-12-23 22:41:10.087766826 +0000
+  2026-12-23 22:41:10.087766826 +0000
 bwrap:    /nix/store/2fy5vmnvn28vwi8y8ppypgwn350y1ixa-bubblewrap-0.13.1/bin/bwrap
 unshare:  /nix/store/m23bhbr38k1fhh3q2lwd27p7qa3kxvd1-util-linux-2.42.4-bin/bin/unshare
 git:      /nix/store/vbkvb88ygr02zxmgzpgjn4bg66kn214b-git-2.56.1/bin/git
@@ -71,12 +71,6 @@ warning: unused imports: `FileTypeExt as _` and `HashMap`
    |
    = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
 
-warning: unused import: `public_session_prepare::preparation_main`
-  --> controller/engine/src/vault/mod.rs:99:3
-   |
-99 |   public_session_prepare::preparation_main,
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
 warning: unused import: `io::Read`
   --> controller/engine/src/vault/public_stager.rs:13:5
    |
@@ -89,13 +83,15 @@ warning: unused import: `MetadataExt`
 29 |         MetadataExt as _,
    |         ^^^^^^^^^^^
 
-warning: unused variable: `fd`
-    --> controller/engine/src/vault/public_session_helper.rs:1176:16
+warning: variable does not need to be mutable
+    --> controller/engine/src/vault/public_verifier.rs:1682:11
      |
-1176 | fn record_open(fd: RawFd) {
-     |                ^^ help: if this is intentional, prefix it with an underscore: `_fd`
+1682 |   let mut cursor = try_clone_fd(&file_fd)?;
+     |       ----^^^^^^
+     |       |
+     |       help: remove this `mut`
      |
-     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+     = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
 
 warning: value assigned to `manifest_active` is never read
     --> controller/engine/src/vault/public_verifier.rs:2143:5
@@ -106,15 +102,13 @@ warning: value assigned to `manifest_active` is never read
      = help: maybe it is overwritten before being read?
      = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
 
-warning: variable does not need to be mutable
-    --> controller/engine/src/vault/public_verifier.rs:1682:11
+warning: unused variable: `fd`
+    --> controller/engine/src/vault/public_session_helper.rs:1176:16
      |
-1682 |   let mut cursor = try_clone_fd(&file_fd)?;
-     |       ----^^^^^^
-     |       |
-     |       help: remove this `mut`
+1176 | fn record_open(fd: RawFd) {
+     |                ^^ help: if this is intentional, prefix it with an underscore: `_fd`
      |
-     = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
 
 warning: constant `MAX_ARCHIVE_FILE_BYTES` is never used
   --> controller/engine/src/vault/public_stager.rs:22:18
@@ -229,7 +223,7 @@ warning: function `read_bounded` is never used
 3130 | pub(crate) fn read_bounded(
      |               ^^^^^^^^^^^^
 
-warning: `engine` (lib) generated 25 warnings (run `cargo fix --lib -p engine` to apply 4 suggestions)
+warning: `engine` (lib) generated 24 warnings (run `cargo fix --lib -p engine` to apply 3 suggestions)
 warning: variable does not need to be mutable
    --> controller/engine/src/bin/sot-supervisor-fixtures.rs:223:11
     |
@@ -241,12 +235,12 @@ warning: variable does not need to be mutable
     = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
 
 warning: `engine` (bin "sot-supervisor-fixtures") generated 1 warning (run `cargo fix --bin "sot-supervisor-fixtures" -p engine` to apply 1 suggestion)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 18.98s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 14.20s
 ```
 
 ## Run A summary (rc=0, TMPDIR=/tmp/nix-shell.Duab8V)
 ```
-test result: ok. 336 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 110.94s
+test result: ok. 336 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 110.69s
 
 ```
 
@@ -279,22 +273,23 @@ test result: ok. 46 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
 test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
 test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 89 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+test result: ok. 89 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.68s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.60s
 test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
 test result: ok. 43 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
-test result: ok. 336 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 111.50s
+test result: ok. 336 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 109.81s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.59s
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.49s
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
@@ -311,7 +306,7 @@ test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.86s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.87s
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
@@ -326,10 +321,10 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
-test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
-test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.35s
-test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.43s
-test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.10s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.44s
+test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.05s
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
@@ -337,7 +332,7 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
@@ -358,12 +353,6 @@ warning: unused imports: `FileTypeExt as _` and `HashMap`
    |
    = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
 
-warning: unused import: `public_session_prepare::preparation_main`
-  --> controller/engine/src/vault/mod.rs:99:3
-   |
-99 |   public_session_prepare::preparation_main,
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
 warning: unused import: `io::Read`
   --> controller/engine/src/vault/public_stager.rs:13:5
    |
@@ -376,15 +365,6 @@ warning: unused import: `MetadataExt`
 29 |         MetadataExt as _,
    |         ^^^^^^^^^^^
 
-warning: value assigned to `manifest_active` is never read
-    --> controller/engine/src/vault/public_verifier.rs:2143:5
-     |
-2143 |     manifest_active = false;
-     |     ^^^^^^^^^^^^^^^^^^^^^^^
-     |
-     = help: maybe it is overwritten before being read?
-     = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
-
 warning: variable does not need to be mutable
     --> controller/engine/src/vault/public_verifier.rs:1682:11
      |
@@ -394,6 +374,15 @@ warning: variable does not need to be mutable
      |       help: remove this `mut`
      |
      = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `manifest_active` is never read
+    --> controller/engine/src/vault/public_verifier.rs:2143:5
+     |
+2143 |     manifest_active = false;
+     |     ^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: maybe it is overwritten before being read?
+     = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
 
 warning: function `remaining` is never used
    --> controller/engine/src/vault/public_verifier.rs:100:15
@@ -448,8 +437,8 @@ warning: function `read_bounded` is never used
 3130 | pub(crate) fn read_bounded(
      |               ^^^^^^^^^^^^
 
-warning: `engine` (lib test) generated 14 warnings (run `cargo fix --lib -p engine --tests` to apply 3 suggestions)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 19.19s
+warning: `engine` (lib test) generated 13 warnings (run `cargo fix --lib -p engine --tests` to apply 2 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.97s
      Running unittests src/lib.rs (target/debug/build/engine/0dd3b9406d791e55/out/engine-0dd3b9406d791e55)
 
 running 339 tests
@@ -474,16 +463,16 @@ test vault::broker::tests::generated_stdio_client_bounds_lines_and_decodes_non_u
 test vault::broker::tests::generated_stdio_client_presents_the_env_token_on_every_request ... ok
 test vault::broker::tests::nested_rust_rules_are_scoped_and_read_from_the_selected_snapshot ... ok
 test vault::broker::tests::openbot_listener_checks_grant_for_each_connection_and_after_restart ... ok
-test vault::broker::tests::oversized_skill_selection_blocks_listing_but_exact_reads_stay_bounded ... ok
-test vault::broker::tests::oversized_unicode_rule_selection_returns_an_error_without_partial_results ... ok
 test vault::broker::tests::exact_skill_selection_and_read_work_with_more_than_fifty_active_skills ... ok
+test vault::broker::tests::oversized_unicode_rule_selection_returns_an_error_without_partial_results ... ok
+test vault::broker::tests::oversized_skill_selection_blocks_listing_but_exact_reads_stay_bounded ... ok
 test vault::broker::tests::owner_scope_keeps_the_full_tool_list_on_stdio_stream ... ok
 test vault::broker::tests::owner_skill_bundle_route_is_visibility_and_snapshot_bound ... ok
-test vault::broker::tests::owner_skill_materialization_requires_explicit_visibility_and_keeps_public_default_unchanged ... ok
 test vault::broker::tests::owner_skill_selection_requires_active_visibility_and_snapshot_pin ... ok
+test vault::broker::tests::owner_skill_selection_with_version_selects_matching_version ... ok
 test vault::broker::tests::owner_skill_selection_with_version_without_id_rejected ... ok
 test vault::broker::tests::owner_socket_requests_are_token_gated_like_the_http_api ... ok
-test vault::broker::tests::owner_skill_selection_with_version_selects_matching_version ... ok
+test vault::broker::tests::owner_skill_materialization_requires_explicit_visibility_and_keeps_public_default_unchanged ... ok
 test vault::broker::tests::public_and_owner_socket_names_are_distinct ... ok
 test vault::broker::tests::public_broker_accept_loop_has_a_fixed_concurrency_limit ... ok
 test vault::broker::tests::public_broker_deadline_bounds_a_slow_archive_verifier ... ok
@@ -518,12 +507,12 @@ test vault::broker::tests::request_rejects_a_session_without_a_verified_generati
 test vault::broker::tests::rule_selection_returns_summary_then_snapshot_pinned_source ... ok
 test vault::broker::tests::skill_protocol_lists_complete_legacy_and_bundle_manifests ... ok
 test vault::broker::tests::skill_protocol_reads_bundle_resources_and_rejects_stale_uris ... ok
-test vault::broker::tests::skill_protocol_round_trips_through_generated_stdio_client_and_broker ... ok
+test vault::broker::tests::public_rule_exact_read_is_pinned_and_manifest_verified ... ok
 test vault::broker::tests::skill_selection_accepts_secret_identifiers_in_secrets_list ... ok
 test vault::broker::tests::skill_selection_rejects_secret_like_value_in_description ... ok
 test vault::broker::tests::skill_selection_rejects_secret_like_value_in_title ... ok
 test vault::broker::tests::skill_selection_validates_id_and_path_boundaries ... ok
-test vault::broker::tests::public_rule_exact_read_is_pinned_and_manifest_verified ... ok
+test vault::broker::tests::skill_protocol_round_trips_through_generated_stdio_client_and_broker ... ok
 test vault::broker::tests::synthetic_public_skills_policy_persists_and_fails_closed_across_stdio_requests ... ok
 test vault::broker::tests::verified_public_generation_checks_batched_captured_bytes ... ok
 test vault::broker::tests::verified_public_generation_binds_git_manifest_and_a_dedicated_session ... ok
@@ -574,8 +563,8 @@ test vault::public_manifest::tests::rejects_shapes_hashes_and_paths ... ok
 test vault::public_manifest::tests::rejects_unpaired_surrogates ... ok
 test vault::public_manifest::tests::valid_strings_and_integer_boundaries ... ok
 test vault::public_session_client::tests::failed_handshake_retains_cleanup_handle ... ok
+test vault::public_session_client::tests::failed_startup_reports_error_and_confirms_reaped_workload ... ok
 test vault::broker::tests::verified_public_scope_persists_across_stream_reconnect_and_refresh ... ok
-test vault::public_session_client::tests::handshake_and_read_only_tool_allowlist ... ok
 test vault::public_session_config::tests::config_parent_rejects_symlink_aliases ... ok
 test vault::public_session_config::tests::config_path_overlap_detects_ancestor_and_descendant_aliases ... ok
 test vault::public_session_config::tests::fixed_helper_path_rejects_symlinks ... ok
@@ -584,7 +573,7 @@ test vault::public_session_config::tests::generation_uses_the_helper_manifest_do
 test vault::public_session_config::tests::prepared_catalog_rejects_tampering_and_symlinks ... ok
 test vault::public_session_config::tests::private_config_is_exclusive_and_owner_only ... ok
 test vault::public_session_helper::tests::bounded_command_captures_success_and_rejects_output_overflow ... ok
-test vault::public_session_client::tests::failed_startup_reports_error_and_confirms_reaped_workload ... ok
+test vault::public_session_client::tests::handshake_and_read_only_tool_allowlist ... ok
 test vault::public_session_helper::tests::closure_manifest_checks_exact_bytes_before_parsing ... ok
 test vault::public_session_helper::tests::closure_manifest_rejects_mutation_during_read ... ok
 test vault::public_session_helper::tests::closure_manifest_rejects_oversize_files_and_symlinks ... ok
@@ -613,8 +602,8 @@ test vault::public_session_helper::tests::scratch_cleanup_never_recurses_after_u
 test vault::public_session_helper::tests::state_receipt_requires_the_prepared_closure_digest ... ok
 test vault::public_session_helper::tests::synthetic_companion_matches_declared_skill_and_layout ... ok
 test vault::public_session_helper::tests::tmpfs_scratch_plan_uses_only_private_namespace_mount ... ok
-test vault::public_session_owner::tests::a_reaped_supervisor_exit_zero_does_not_attest_cleanup ... ok
 test vault::public_session_helper::tests::bounded_command_kills_and_reaps_a_timed_out_group ... ok
+test vault::public_session_owner::tests::a_reaped_supervisor_exit_zero_does_not_attest_cleanup ... ok
 test vault::public_session_owner::tests::cleanup_closes_stderr_with_unknown_flags ... ok
 test vault::public_session_owner::tests::cleanup_failure_is_distinct_from_runtime_diagnostic ... ok
 test vault::public_session_owner::tests::continuous_stderr_drain_returns_to_caller ... ok
@@ -679,13 +668,13 @@ test vault::public_stager_tests::verified_generation_excludes_private_and_worktr
 test vault::public_verifier_tests::accepts_pinned_fixture_and_round_trips_manifest ... ok
 test vault::public_session_transport::tests::valid_error_envelope_is_returned ... ok
 test vault::public_verifier_tests::prepared_shape_enforces_markdown_and_asset_limits ... ok
-test vault::public_verifier_tests::batch_and_inventory_prefixes_are_fail_closed ... ok
 test vault::public_verifier_tests::prepared_shape_tolerates_permalink_and_final_lf_only ... ok
 test vault::public_verifier_tests::rejects_manifest_output_across_a_mount_boundary ... ok
+test vault::public_verifier_tests::batch_and_inventory_prefixes_are_fail_closed ... ok
 test vault::public_verifier_tests::rejects_symlinked_public_subtree_and_overlong_commits ... ok
 test vault::public_verifier_tests::rejects_manifest_output_in_protected_roots ... ok
-test vault::public_verifier_tests::rejects_tampered_and_untrusted_manifests ... ok
 test vault::public_verifier_tests::rejects_tree_and_mode_drift ... ok
+test vault::public_verifier_tests::rejects_tampered_and_untrusted_manifests ... ok
 test vault::public_verifier_tests::validates_argument_shapes_and_limits ... ok
 test vault::public_verifier_tests::selection_pathlist_failures_are_tight ... ok
 test vault::public_verifier_tests::verifier_main_maps_failures_to_exit_one ... ok
@@ -750,18 +739,18 @@ test vault::setup::git::tests::clones_a_local_repository_and_keeps_origin ... ok
 test vault::setup::git::tests::config_overlap_resolves_symlinked_parents ... ok
 test vault::setup::git::tests::commits_only_generated_markers_in_existing_repository ... ok
 test vault::setup::git::tests::confirmed_adoption_reports_the_backup_folder ... ok
-test vault::setup::git::tests::creates_scaffold_commit_without_staging_user_files ... ok
 test vault::setup::git::tests::refuses_nonempty_non_repository_target ... ok
+test vault::setup::git::tests::creates_scaffold_commit_without_staging_user_files ... ok
 test vault::setup::git::tests::refuses_to_commit_existing_staged_content ... ok
 test vault::setup::git::tests::tree_fingerprint_detects_a_directory_replaced_by_a_symlink ... ok
 test vault::setup::provider::tests::creates_private_github_org_repository ... ok
 test vault::setup::provider::tests::creates_private_gitlab_project_in_nested_namespace ... ok
-test vault::setup::provider::tests::rejects_personal_github_owner_mismatch_before_creation ... ok
 test vault::setup::tests::accepts_only_supported_clone_transports ... ok
 test vault::setup::tests::encodes_nested_gitlab_namespace ... ok
 test vault::setup::tests::rejects_remote_urls_with_embedded_credentials ... ok
 test vault::setup::tests::selected_path_override_must_match_preview_and_setup_path ... ok
 test vault::setup::tests::validates_config_names ... ok
+test vault::setup::provider::tests::rejects_personal_github_owner_mismatch_before_creation ... ok
 test vault::setup_service::tests::adoption_after_backup_path_is_taken_is_refused ... ok
 test vault::setup_service::tests::adoption_after_repository_changes_since_preview_is_refused ... ok
 test vault::setup_service::tests::adoption_refuses_an_explicit_config_inside_the_repository ... ok
@@ -796,6 +785,6 @@ test vault::snapshot::tests::state_defaults_and_overrides ... ok
 test vault::validation::tests::validates_an_isolated_vault_and_reports_invalid_entries ... ok
 test vault::skills::tests::materializer_overall_deadline_stops_sequential_mcp_requests_and_kills_launcher ... ok
 
-test result: ok. 336 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 110.94s
+test result: ok. 336 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 110.69s
 
 ```
