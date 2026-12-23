@@ -1,4 +1,4 @@
-# Engine test results — 20261222T232341Z
+# Engine test results — 20261223T041510Z
 
 ## Environment
 ```
@@ -6,9 +6,9 @@ hostname:  TheOracle
 uname:     Linux TheOracle 7.0.0-1017-oracle #21-Ubuntu SMP PREEMPT Fri Nov 13 03:06:21 UTC 2026 aarch64 GNU/Linux
 rustc:     rustc 1.102.0-nightly (739adecd4 2026-11-24)
 cargo:     cargo 1.102.0-nightly (ae8f06eb4 2026-11-21)
-git head:  1424194
+git head:  69d9a40
 git status:
-?? test-results/20261222T232341Z.md
+?? test-results/20261223T041510Z.md
 git index health (owner:group mode path):
   craole-cc:craole-cc 775 .git
   craole-cc:craole-cc 664 .git/index
@@ -16,12 +16,12 @@ git index health (owner:group mode path):
 TMPDIR:    [/tmp/nix-shell.AX15Q0]
 temp dir:  /tmp/nix-shell.AX15Q0
 Filesystem     Type  1K-blocks   Used Available Use% Mounted on
-tmpfs          tmpfs   6105336 400268   5705068   7% /tmp
+tmpfs          tmpfs   6105336 404996   5700340   7% /tmp
 mount opts: findmnt unavailable
 exec probe in temp dir: OK (exec-probe-ok)
 clock stamps of two immediate touches:
-  2026-12-22 23:23:41.759041814 +0000
-  2026-12-22 23:23:41.759041814 +0000
+  2026-12-23 04:15:10.753848252 +0000
+  2026-12-23 04:15:10.753848252 +0000
 bwrap:    /nix/store/2fy5vmnvn28vwi8y8ppypgwn350y1ixa-bubblewrap-0.13.1/bin/bwrap
 unshare:  /nix/store/m23bhbr38k1fhh3q2lwd27p7qa3kxvd1-util-linux-2.42.4-bin/bin/unshare
 git:      /nix/store/vbkvb88ygr02zxmgzpgjn4bg66kn214b-git-2.56.1/bin/git
@@ -59,8 +59,6 @@ mount ancestry walk from /tmp/nix-shell.AX15Q0/sot-probe/state_root:
 
 ## Build (cargo build -p engine --bins)
 ```
-   Compiling web-topcoat v0.1.0 (/home/craole-cc/Projects/craole-cc/source-of-truth/interfaces/web/topcoat)
-   Compiling engine v0.1.0 (/home/craole-cc/Projects/craole-cc/source-of-truth/controller/engine)
 warning: unused imports: `FileTypeExt as _` and `HashMap`
   --> controller/engine/src/vault/public_verifier.rs:20:7
    |
@@ -897,12 +895,12 @@ warning: variable does not need to be mutable
     = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
 
 warning: `engine` (bin "sot-supervisor-fixtures") generated 1 warning (run `cargo fix --bin "sot-supervisor-fixtures" -p engine` to apply 1 suggestion)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.71s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.18s
 ```
 
 ## Run A summary (rc=0, TMPDIR=/tmp/nix-shell.AX15Q0)
 ```
-test result: ok. 336 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 109.89s
+test result: ok. 336 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 128.68s
 
 ```
 
@@ -912,7 +910,6 @@ test result: ok. 336 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; fi
 
 ## Run A full output
 ```
-   Compiling engine v0.1.0 (/home/craole-cc/Projects/craole-cc/source-of-truth/controller/engine)
 warning: unused imports: `FileTypeExt as _` and `HashMap`
   --> controller/engine/src/vault/public_verifier.rs:20:7
    |
@@ -1035,7 +1032,7 @@ warning: function `read_bounded` is never used
      |               ^^^^^^^^^^^^
 
 warning: `engine` (lib test) generated 16 warnings (run `cargo fix --lib -p engine --tests` to apply 3 suggestions)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.88s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.24s
      Running unittests src/lib.rs (target/debug/build/engine/0dd3b9406d791e55/out/engine-0dd3b9406d791e55)
 
 running 339 tests
@@ -1078,9 +1075,9 @@ test vault::broker::tests::public_broker_shutdown_reaps_child_after_server_task_
 test vault::broker::tests::public_broker_shutdown_reports_an_accept_error_after_reaping ... ok
 test vault::broker::tests::public_exact_source_response_rejects_unbound_payloads_and_metadata ... ok
 test vault::broker::tests::public_mcp_stream_sanitizes_basic_memory_public_paths ... ok
-test vault::broker::tests::production_public_only_access_revalidates_and_never_falls_back_or_reconnects ... ok
-test vault::broker::tests::public_replacement_waits_only_until_the_in_flight_request_deadline ... ok
 test vault::broker::tests::public_replacement_preserves_the_generation_when_reaping_is_unconfirmed ... ok
+test vault::broker::tests::public_replacement_waits_only_until_the_in_flight_request_deadline ... ok
+test vault::broker::tests::production_public_only_access_revalidates_and_never_falls_back_or_reconnects ... ok
 test vault::broker::tests::public_search_rebuilds_results_from_verified_source_paths_only ... ok
 test vault::broker::tests::public_session_slot_rejects_stale_epochs_and_retains_unconfirmed_cleanup ... ok
 test vault::broker::tests::public_skill_exact_read_rejects_inactive_and_mismatched_skills ... ok
@@ -1103,16 +1100,16 @@ test vault::broker::tests::request_does_not_use_a_session_from_another_snapshot_
 test vault::broker::tests::request_rejects_a_session_without_a_verified_generation_identity ... ok
 test vault::broker::tests::rule_selection_returns_summary_then_snapshot_pinned_source ... ok
 test vault::broker::tests::skill_protocol_lists_complete_legacy_and_bundle_manifests ... ok
-test vault::broker::tests::public_rule_exact_read_is_pinned_and_manifest_verified ... ok
 test vault::broker::tests::skill_protocol_reads_bundle_resources_and_rejects_stale_uris ... ok
+test vault::broker::tests::skill_protocol_round_trips_through_generated_stdio_client_and_broker ... ok
 test vault::broker::tests::skill_selection_accepts_secret_identifiers_in_secrets_list ... ok
 test vault::broker::tests::skill_selection_rejects_secret_like_value_in_description ... ok
 test vault::broker::tests::skill_selection_rejects_secret_like_value_in_title ... ok
 test vault::broker::tests::skill_selection_validates_id_and_path_boundaries ... ok
-test vault::broker::tests::skill_protocol_round_trips_through_generated_stdio_client_and_broker ... ok
+test vault::broker::tests::public_rule_exact_read_is_pinned_and_manifest_verified ... ok
 test vault::broker::tests::synthetic_public_skills_policy_persists_and_fails_closed_across_stdio_requests ... ok
-test vault::broker::tests::verified_public_generation_checks_batched_captured_bytes ... ok
 test vault::broker::tests::verified_public_generation_binds_git_manifest_and_a_dedicated_session ... ok
+test vault::broker::tests::verified_public_generation_checks_batched_captured_bytes ... ok
 test vault::broker::tests::verified_public_generation_rejects_missing_and_tampered_manifests_without_fallback ... ok
 test vault::broker::tests::verified_public_generation_timeout_kills_verifier_descendants_holding_pipes ... ok
 test vault::connect::tests::codex_conflict_is_not_overwritten ... ok
@@ -1159,9 +1156,9 @@ test vault::public_manifest::tests::rejects_noncanonical_and_unsorted_entries ..
 test vault::public_manifest::tests::rejects_shapes_hashes_and_paths ... ok
 test vault::public_manifest::tests::rejects_unpaired_surrogates ... ok
 test vault::public_manifest::tests::valid_strings_and_integer_boundaries ... ok
-test vault::broker::tests::verified_public_scope_persists_across_stream_reconnect_and_refresh ... ok
 test vault::public_session_client::tests::failed_handshake_retains_cleanup_handle ... ok
 test vault::public_session_client::tests::failed_startup_reports_error_and_confirms_reaped_workload ... ok
+test vault::public_session_client::tests::handshake_and_read_only_tool_allowlist ... ok
 test vault::public_session_config::tests::config_parent_rejects_symlink_aliases ... ok
 test vault::public_session_config::tests::config_path_overlap_detects_ancestor_and_descendant_aliases ... ok
 test vault::public_session_config::tests::fixed_helper_path_rejects_symlinks ... ok
@@ -1170,7 +1167,7 @@ test vault::public_session_config::tests::generation_uses_the_helper_manifest_do
 test vault::public_session_config::tests::prepared_catalog_rejects_tampering_and_symlinks ... ok
 test vault::public_session_config::tests::private_config_is_exclusive_and_owner_only ... ok
 test vault::public_session_helper::tests::bounded_command_captures_success_and_rejects_output_overflow ... ok
-test vault::public_session_client::tests::handshake_and_read_only_tool_allowlist ... ok
+test vault::public_session_helper::tests::bounded_command_kills_and_reaps_a_timed_out_group ... ok
 test vault::public_session_helper::tests::closure_manifest_checks_exact_bytes_before_parsing ... ok
 test vault::public_session_helper::tests::closure_manifest_rejects_mutation_during_read ... ok
 test vault::public_session_helper::tests::closure_manifest_rejects_oversize_files_and_symlinks ... ok
@@ -1200,14 +1197,14 @@ test vault::public_session_helper::tests::state_receipt_requires_the_prepared_cl
 test vault::public_session_helper::tests::synthetic_companion_matches_declared_skill_and_layout ... ok
 test vault::public_session_helper::tests::tmpfs_scratch_plan_uses_only_private_namespace_mount ... ok
 test vault::public_session_owner::tests::a_reaped_supervisor_exit_zero_does_not_attest_cleanup ... ok
-test vault::public_session_helper::tests::bounded_command_kills_and_reaps_a_timed_out_group ... ok
+test vault::broker::tests::verified_public_scope_persists_across_stream_reconnect_and_refresh ... ok
 test vault::public_session_owner::tests::cleanup_closes_stderr_with_unknown_flags ... ok
 test vault::public_session_owner::tests::cleanup_failure_is_distinct_from_runtime_diagnostic ... ok
 test vault::public_session_owner::tests::continuous_stderr_drain_returns_to_caller ... ok
 test vault::public_session_owner::tests::expired_deadline_does_not_spawn ... ok
 test vault::public_session_owner::tests::invalid_configuration_preserves_completed_owner ... ok
 test vault::public_session_owner::tests::late_adoption_is_not_confirmed ... ok
-test vault::public_session_owner::tests::real_supervisor_relays_fixture_mcp_and_stops ... ok
+test vault::public_session_owner::tests::cancellation_stops_supervisor_flooding_stderr ... ok
 test vault::public_session_owner::tests::teardown_timeout_keeps_owner_available_for_retry ... ok
 test vault::public_session_prepare::preparation_tests::bounded_runner_preserves_bind_fds_and_closes_execution_fd ... ok
 test vault::public_session_prepare::preparation_tests::bounded_runner_stops_on_output_overflow ... ok
@@ -1217,8 +1214,8 @@ test vault::public_session_prepare::preparation_tests::config_accepts_digest_and
 test vault::public_session_prepare::preparation_tests::manifest_reader_rejects_symlink_replacement ... ok
 test vault::public_session_prepare::preparation_tests::preparation_rejects_unsupported_topology_before_writing_state ... ok
 test vault::public_session_prepare::preparation_tests::preparation_supervisor_attests_natural_failure_after_reaping ... ok
-test vault::public_session_owner::tests::cancellation_stops_supervisor_flooding_stderr ... ok
 test vault::public_session_prepare::preparation_tests::preparation_supervisor_reaps_its_process_group_before_success ... ok
+test vault::public_session_owner::tests::real_supervisor_relays_fixture_mcp_and_stops ... ok
 test vault::public_session_prepare::preparation_tests::preparation_supervisor_resource_rejects_symlinks ... ok
 test vault::public_session_prepare::preparation_tests::receipt_is_exclusive_private_and_matches_serving_schema ... ok
 test vault::public_session_prepare::preparation_tests::verification_uses_the_explicit_archive_runtime ... ok
@@ -1258,22 +1255,22 @@ test vault::public_stager_tests::archive_traversal_is_rejected_before_extraction
 test vault::public_stager_tests::export_ignore_cannot_omit_public_entries ... ok
 test vault::public_stager_tests::inherited_git_environment_does_not_redirect_archive ... ok
 test vault::public_stager_tests::public_symlink_is_rejected ... ok
-test vault::public_stager_tests::rejects_abbreviated_commit ... ok
+test vault::public_session_transport::tests::valid_error_envelope_is_returned ... ok
 test vault::public_stager_tests::stager_main_reports_failures_on_stderr_shape ... ok
+test vault::public_stager_tests::rejects_abbreviated_commit ... ok
 verified prepared mirror shape, 0 non-Markdown files, and 1 Markdown contents against 1 pinned public files
 test vault::public_stager_tests::verified_generation_excludes_private_and_worktree_changes ... ok
-test vault::public_session_transport::tests::valid_error_envelope_is_returned ... ok
 test vault::public_verifier_tests::accepts_pinned_fixture_and_round_trips_manifest ... ok
 test vault::public_verifier_tests::prepared_shape_enforces_markdown_and_asset_limits ... ok
 test vault::public_verifier_tests::prepared_shape_tolerates_permalink_and_final_lf_only ... ok
-test vault::public_verifier_tests::batch_and_inventory_prefixes_are_fail_closed ... ok
 test vault::public_verifier_tests::rejects_manifest_output_across_a_mount_boundary ... ok
+test vault::public_verifier_tests::batch_and_inventory_prefixes_are_fail_closed ... ok
 test vault::public_verifier_tests::rejects_symlinked_public_subtree_and_overlong_commits ... ok
 test vault::public_verifier_tests::rejects_manifest_output_in_protected_roots ... ok
 test vault::public_verifier_tests::rejects_tampered_and_untrusted_manifests ... ok
 test vault::public_verifier_tests::selection_pathlist_failures_are_tight ... ok
-test vault::public_verifier_tests::validates_argument_shapes_and_limits ... ok
 test vault::public_verifier_tests::rejects_tree_and_mode_drift ... ok
+test vault::public_verifier_tests::validates_argument_shapes_and_limits ... ok
 test vault::public_verifier_tests::verifier_main_maps_failures_to_exit_one ... ok
 test vault::relay::tests::a_refused_socket_fails_once_the_deadline_passes ... ok
 test vault::relay::tests::launcher_files_carry_raw_socket_paths ... ok
@@ -1313,20 +1310,20 @@ test vault::setup::config::tests::refuses_to_repoint_an_existing_config_name ...
 test vault::setup::config::tests::saves_config_without_a_vaults_table ... ok
 test vault::setup::config::tests::seed_default_round_trips_and_rejects_invalid_values ... ok
 test vault::setup::git::tests::adoption_confirmation_digest_tracks_the_previewed_root_entries ... ok
-test vault::setup::git::tests::adoption_includes_hidden_runtime_and_lock_entries ... ok
 test vault::service::tests::snapshot_install_publishes_pointer_and_session_together ... ok
+test vault::setup::git::tests::adoption_includes_hidden_runtime_and_lock_entries ... ok
 test vault::setup::git::tests::adoption_keeps_the_backup_private_and_preserves_nested_entries ... ok
 test vault::setup::git::tests::adoption_preserves_modes_and_symlinks_in_the_verified_backup ... ok
 test vault::setup::git::tests::adoption_moves_existing_material_into_a_backup_folder ... ok
 test vault::setup::git::tests::adoption_preview_counts_supported_entries_and_changes_nothing ... ok
 test vault::setup::git::tests::adoption_refuses_a_config_file_inside_the_repository ... ok
 test vault::setup::git::tests::adoption_refuses_a_folder_that_is_not_a_repository ... ok
-test vault::setup::git::tests::adoption_refuses_a_repository_that_already_has_the_complete_vault_layout ... ok
 test vault::setup::git::tests::adoption_refuses_a_fifo_without_changing_anything ... ok
+test vault::setup::git::tests::adoption_refuses_a_repository_that_already_has_the_complete_vault_layout ... ok
 test vault::setup::git::tests::adoption_refuses_a_subdirectory_of_a_repository ... ok
 test vault::setup::git::tests::adoption_refuses_hardlinked_files_without_changing_anything ... ok
-test vault::setup::git::tests::adoption_refuses_staged_changes_without_moving_anything ... ok
 test vault::setup::git::tests::adoption_refuses_root_file_drift_between_confirm_and_move ... ok
+test vault::setup::git::tests::adoption_refuses_staged_changes_without_moving_anything ... ok
 test vault::setup::git::tests::adoption_requires_confirmation_before_changing_the_repository ... ok
 test vault::setup::git::tests::adoption_rename_preserves_restricted_file_metadata_and_contents ... ok
 test vault::setup::git::tests::adoption_resolves_config_paths_through_symlinked_parents ... ok
@@ -1339,15 +1336,15 @@ test vault::setup::git::tests::confirmed_adoption_reports_the_backup_folder ... 
 test vault::setup::git::tests::refuses_nonempty_non_repository_target ... ok
 test vault::setup::git::tests::creates_scaffold_commit_without_staging_user_files ... ok
 test vault::setup::git::tests::refuses_to_commit_existing_staged_content ... ok
-test vault::setup::git::tests::tree_fingerprint_detects_a_directory_replaced_by_a_symlink ... ok
 test vault::setup::provider::tests::creates_private_github_org_repository ... ok
 test vault::setup::provider::tests::creates_private_gitlab_project_in_nested_namespace ... ok
+test vault::setup::provider::tests::rejects_personal_github_owner_mismatch_before_creation ... ok
 test vault::setup::tests::accepts_only_supported_clone_transports ... ok
 test vault::setup::tests::encodes_nested_gitlab_namespace ... ok
 test vault::setup::tests::rejects_remote_urls_with_embedded_credentials ... ok
 test vault::setup::tests::selected_path_override_must_match_preview_and_setup_path ... ok
 test vault::setup::tests::validates_config_names ... ok
-test vault::setup::provider::tests::rejects_personal_github_owner_mismatch_before_creation ... ok
+test vault::setup::git::tests::tree_fingerprint_detects_a_directory_replaced_by_a_symlink ... ok
 test vault::setup_service::tests::adoption_after_backup_path_is_taken_is_refused ... ok
 test vault::setup_service::tests::adoption_after_repository_changes_since_preview_is_refused ... ok
 test vault::setup_service::tests::adoption_refuses_an_explicit_config_inside_the_repository ... ok
@@ -1382,6 +1379,6 @@ test vault::snapshot::tests::state_defaults_and_overrides ... ok
 test vault::validation::tests::validates_an_isolated_vault_and_reports_invalid_entries ... ok
 test vault::skills::tests::materializer_overall_deadline_stops_sequential_mcp_requests_and_kills_launcher ... ok
 
-test result: ok. 336 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 109.89s
+test result: ok. 336 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 128.68s
 
 ```
