@@ -191,3 +191,35 @@ READDIR + LOCKED-recovery runs added to the contract tests.
   `café` / `alternate.MARKDOWN`, plus the skills/example bundle,
   skills/standalone (md + SKILL.md + sidecar.txt), rules/example.md and
   an executable .md (755).
+
+## Phase-3 cutover state map (2026-12-23, verified by reading the code)
+
+The "step-6 cutover" commit `94fe159` covered **only the archive-verifier
+seam** (`run_verifier` → `run_verifier_in_process`). The live Python
+surface still standing after `94fe159`, each with its Rust port already
+in-tree but UNWIRED:
+
+| Live Python site | Rust port (exists, unwired) | Cutover needed |
+| --- | --- | --- |
+| `public_session_prepare.rs::prepare()` spawns `python3 build/public-session-prepare.py --supervise <unshare>` (live via `broker.rs:1000`) | `run_preparation(config)` in the same file (full topology validation + in-process verifier + `index_verified_sources`) | wire `prepare()` → `run_preparation`, preserving lease/deadline/output bounds/cleanup attestation |
+| `public_session_owner.rs::fixed_command` spawns `runtime_python build/public-session-supervisor.py --helper build/public-session-helper.py ...` | `public_session_supervisor.rs` (`supervisor_main`, bin `public-session-supervisor`) + `public_session_helper.rs` (`_launch` etc.) | wire owner launch onto the Rust supervisor/helper transport |
+| `public_session_prepare.rs::prepare_skill_catalog` seals `build/{select-skills,select-rules,validate-skill-bundles}.py` + `rule-projects.json` into memfds and runs the three selectors **inside bwrap** | Decision-A `controller/selectors::{skills,rules}` + `content::bundles` (all byte-pinned by parity suites) | replace the in-bwrap python runs with in-process catalog generation (same call as the verifier cutover: memory safety replaces the sandbox for parser-level risk; every other invariant stays) |
+| `public_generation.rs::run_verifier` spawns `python3 build/verify-public-archive.py` — but the module is `expect(dead_code)` ("intentionally unwired until topology is supported"); its callers are broker `mod tests` parity helpers | `public_verifier::verifier_main_with` | switch the dead-code module + broker test helpers to the in-process verifier, then the python can retire |
+| `build/agent-mirror.sh:364,375,425,433` runs `python3 verify-public-archive.py` (+ ruamel gate :235) | `verifier_main` (needs a standalone bin/launcher like `prepare-public-generation`) | ship a verifier entry, repoint the 4 sites, retire the python |
+
+Retired already (2026-12-23 wave): the owner broker's
+`build/select-skills.py` trusted-resource pin (`a032f94`) and
+`build/prepare-public-generation.py` + `tests/test_prepare_public_generation.py`
+(`3895380`; operator route = `build/prepare-public-generation.sh` →
+`prepare-public-generation` engine bin, verified end-to-end).
+
+Remaining of the "5 family + 3 bundled" retire list after this wave:
+`public-session-{helper,prepare,supervisor}.py`, `verify-public-archive.py`,
+`public-mirror-content-contract.py` (imported by the python verifier),
+`select-rules.py`, `select-skills.py`, `validate-skill-bundles.py` — all
+gated on the four cutovers above. Dormant python test fixtures
+(`tests/*.py`) that load them retire in the recorded tests wave, not
+before. The python supervisor is also spawned as a test peer by
+`mcp.rs:611`, `public_session_client(_e2e).rs`, `public_session_owner.rs:785`,
+`public_session_transport.rs:329` — those parity fixtures need a Rust
+peer before `public-session-supervisor.py` can be deleted.
