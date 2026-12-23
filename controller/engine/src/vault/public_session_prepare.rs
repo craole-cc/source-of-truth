@@ -8,6 +8,7 @@ use {
   crate::vault::{
     public_session_helper as helper,
     public_session_supervisor as supervisor,
+    public_verifier,
   },
   serde_json::Value,
   sha2::{
@@ -850,30 +851,11 @@ fn sha256_bytes(bytes: &[u8]) -> Vec<u8> {
   hasher.finalize().to_vec()
 }
 
-/// Runs the explicit archive verifier under the configured interpreter.
-pub(super) fn run_verifier(config: &BTreeMap<String, String>, verifier: &Path) -> PrepResult<()> {
-  let git_parent = Path::new(&config["git_executable"])
-    .parent()
-    .map(|parent| parent.to_string_lossy().into_owned())
-    .unwrap_or_default();
-  let mut env = BTreeMap::new();
-  for (key, value) in [
-    ("PATH", git_parent.as_str()),
-    ("HOME", config["verifier_home"].as_str()),
-    ("LANG", "C"),
-    ("LC_ALL", "C"),
-    ("GIT_TERMINAL_PROMPT", "0"),
-    ("GIT_NO_REPLACE_OBJECTS", "1"),
-    ("GIT_NO_LAZY_FETCH", "1"),
-    ("GIT_ALLOW_PROTOCOL", ""),
-    ("PYTHONDONTWRITEBYTECODE", "1"),
-    ("PYTHONNOUSERSITE", "1"),
-  ] {
-    env.insert(key.to_owned(), value.to_owned());
-  }
-  let argv = [
-    config["verifier_python"].clone(),
-    verifier.to_string_lossy().into_owned(),
+/// Builds the explicit archive verifier's arguments one-for-one as the
+/// historical Python invocation received them (minus interpreter and script,
+/// which the in-process port does not spawn).
+pub(super) fn verifier_argv(config: &BTreeMap<String, String>) -> Vec<String> {
+  [
     config["repository"].clone(),
     config["commit"].clone(),
     config["vault_path"].clone(),
@@ -886,19 +868,86 @@ pub(super) fn run_verifier(config: &BTreeMap<String, String>, verifier: &Path) -
     config["manifest"].clone(),
     "--timeout-seconds".to_owned(),
     config["verifier_timeout_seconds"].clone(),
-  ];
-  let (status, stdout, stderr) =
-    run_bounded(&argv, &env, VERIFY_TIMEOUT, &[], None, Some(Path::new(&config["repository"])), OUTPUT_LIMIT)?;
-  if status != 0 {
-    let mut detail = stdout.clone();
-    detail.extend_from_slice(&stderr);
-    let detail = String::from_utf8_lossy(&detail);
-    return Err(PrepError::message(format!(
-      "public snapshot verification failed ({status}): {}",
-      &detail[..std::cmp::min(4096, detail.len())]
-    )));
+  ]
+  .to_vec()
+}
+
+/// The verifier's `git` child environment: the pinned Git's parent on `PATH`,
+/// the empty verifier home as `HOME`, a deterministic locale, and the
+/// locked-down `GIT_*` surface — the exact environment the historical Python
+/// verifier process was launched with.
+pub(super) fn verifier_environment(config: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+  let git_parent = Path::new(&config["git_executable"])
+    .parent()
+    .map(|parent| parent.to_string_lossy().into_owned())
+    .unwrap_or_default();
+  let mut environment = BTreeMap::new();
+  for (key, value) in [
+    ("PATH", git_parent.as_str()),
+    ("HOME", config["verifier_home"].as_str()),
+    ("LANG", "C"),
+    ("LC_ALL", "C"),
+    ("GIT_TERMINAL_PROMPT", "0"),
+    ("GIT_NO_REPLACE_OBJECTS", "1"),
+    ("GIT_NO_LAZY_FETCH", "1"),
+    ("GIT_ALLOW_PROTOCOL", ""),
+    ("PYTHONDONTWRITEBYTECODE", "1"),
+    ("PYTHONNOUSERSITE", "1"),
+  ] {
+    environment.insert(key.to_owned(), value.to_owned());
   }
-  Ok(())
+  environment
+}
+
+/// Runs the explicit archive verifier in-process (the ported
+/// `verify-public-archive.py`), preserving the historical Python contract:
+/// the scrubbed environment above for its `git` children, the explicit
+/// `--timeout-seconds` deadline inside the verifier, the same `VERIFY_TIMEOUT`
+/// outer bound, and the same `public snapshot verification failed (…)` text
+/// on failure (combined stdout + stderr capped at 4096 bytes).
+pub(super) fn run_verifier(config: &BTreeMap<String, String>) -> PrepResult<()> {
+  let argv = verifier_argv(config);
+  let environment = verifier_environment(config);
+  let (sender, receiver) = std::sync::mpsc::channel();
+  std::thread::spawn(move || {
+    let _ = sender.send(run_verifier_in_process(argv, environment));
+  });
+  match receiver.recv_timeout(std::time::Duration::from_secs_f64(VERIFY_TIMEOUT)) {
+    Ok(Ok(())) => Ok(()),
+    Ok(Err(detail)) => Err(PrepError::message(detail)),
+    Err(_) => Err(PrepError::deadline(format!(
+      "child exceeded {VERIFY_TIMEOUT}-second deadline"
+    ))),
+  }
+}
+
+/// One in-process verifier pass; runs on its own thread so the
+/// `VERIFY_TIMEOUT` bound can still fail closed like the historical child
+/// process did.
+fn run_verifier_in_process(
+  argv: Vec<String>,
+  environment: BTreeMap<String, String>,
+) -> std::result::Result<(), String> {
+  let previous = public_verifier::set_git_environment_overlay(Some(environment));
+  let mut stdin = io::empty();
+  let mut stdout: Vec<u8> = Vec::new();
+  let outcome = match public_verifier::parse_args(&argv) {
+    Ok(args) => public_verifier::run_with(&args, &mut stdin, &mut stdout),
+    Err(error) => Err(error),
+  };
+  public_verifier::set_git_environment_overlay(previous);
+  match outcome {
+    Ok(()) => Ok(()),
+    Err(error) => {
+      let mut detail = stdout;
+      detail.extend_from_slice(format!("public archive verification failed: {error}\n").as_bytes());
+      let detail = String::from_utf8_lossy(&detail);
+      Err(format!(
+        "public snapshot verification failed (1): {}",
+        &detail[..std::cmp::min(4096, detail.len())]
+      ))
+    }
+  }
 }
 
 /// Writes the exclusive, private `sot-basic-memory-state-v2` receipt and
@@ -997,8 +1046,7 @@ pub(super) fn run_preparation(config: &BTreeMap<String, String>) -> PrepResult<B
   if manifest_sha256 != config["manifest_sha256"] {
     return Err(PrepError::message("public manifest does not match the expected digest"));
   }
-  let verifier = fixed_script(&paths["resource_root"], "build/verify-public-archive.py")?;
-  run_verifier(config, &verifier)?;
+  run_verifier(config)?;
   if helper::hex_digest(&sha256_bytes(&read_manifest(&paths["manifest"])?)) != manifest_sha256 {
     return Err(PrepError::message("public manifest changed during pre-index verification"));
   }
@@ -1014,7 +1062,7 @@ pub(super) fn run_preparation(config: &BTreeMap<String, String>) -> PrepResult<B
   let (closure, closure_sha256) =
     helper::closure(&paths["closure_manifest"], &roots, &store, None)?;
   helper::check_closure_links(&closure, &store)?;
-  index_verified_sources(config, &paths, &verifier, &closure, &manifest_sha256, &closure_sha256)
+  index_verified_sources(config, &paths, &closure, &manifest_sha256, &closure_sha256)
 }
 
 /// Captures the topology, then indexes inside the captured view, cleaning
@@ -1022,7 +1070,6 @@ pub(super) fn run_preparation(config: &BTreeMap<String, String>) -> PrepResult<B
 fn index_verified_sources(
   config: &BTreeMap<String, String>,
   paths: &BTreeMap<String, PathBuf>,
-  verifier: &Path,
   closure: &[PathBuf],
   manifest_sha256: &str,
   closure_sha256: &str,
@@ -1059,7 +1106,6 @@ fn index_verified_sources(
     index(
       config,
       paths,
-      verifier,
       closure,
       manifest_sha256,
       closure_sha256,
@@ -1082,7 +1128,6 @@ fn index_verified_sources(
 fn index(
   config: &BTreeMap<String, String>,
   paths: &BTreeMap<String, PathBuf>,
-  verifier: &Path,
   closure: &[PathBuf],
   manifest_sha256: &str,
   closure_sha256: &str,
@@ -1188,7 +1233,7 @@ fn index(
   if helper::hex_digest(&sha256_bytes(&read_manifest(&paths["manifest"])?)) != manifest_sha256 {
     return Err(PrepError::message("public manifest changed during indexing"));
   }
-  run_verifier(config, verifier)?;
+  run_verifier(config)?;
   if helper::hex_digest(&sha256_bytes(&read_manifest(&paths["manifest"])?)) != manifest_sha256 {
     return Err(PrepError::message("public manifest changed during post-index verification"));
   }

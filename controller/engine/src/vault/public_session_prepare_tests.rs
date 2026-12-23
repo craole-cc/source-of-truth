@@ -417,7 +417,6 @@ fn preparation_rejects_unsupported_topology_before_writing_state() {
   let error = index_verified_sources(
     &BTreeMap::new(),
     &paths,
-    Path::new("/fixture/verify-public-archive.py"),
     &[],
     &hex64('a'),
     &hex64('b'),
@@ -443,7 +442,10 @@ fn preparation_rejects_unsupported_topology_before_writing_state() {
   remove_dir_all(root).expect("remove fixture");
 }
 
-/// SoT `test_verification_uses_the_explicit_archive_runtime`.
+/// SoT `test_verification_uses_the_explicit_archive_runtime`. The verifier
+/// now runs in-process; the historical spawn contract survives as the argv
+/// and `git` environment it must observe (the pinned-interpreter assertion is
+/// obsolete — there is no interpreter anymore).
 #[test]
 fn verification_uses_the_explicit_archive_runtime() {
   let mut config = BTreeMap::new();
@@ -452,18 +454,24 @@ fn verification_uses_the_explicit_archive_runtime() {
   }
   config.insert("verifier_timeout_seconds".to_owned(), "3.5".to_owned());
   config.insert("git_executable".to_owned(), "/fixture/git-bin/git".to_owned());
-  let hook_config = config.clone();
-  hooks::set_run_bounded(Box::new(move |argv, env, _timeout, _fds, _exec, cwd, _limit| {
-    assert_eq!(argv[0], hook_config["verifier_python"], "the verifier runs on its pinned interpreter");
-    assert_eq!(argv[argv.len() - 2], "--timeout-seconds", "the timeout flag must be explicit");
-    assert_eq!(argv[argv.len() - 1], "3.5", "the verifier timeout must be explicit");
-    assert_eq!(env["PATH"], "/fixture/git-bin", "PATH is the pinned Git's parent");
-    assert_eq!(env["HOME"], hook_config["verifier_home"], "HOME is the verifier home");
-    assert_eq!(env["PYTHONNOUSERSITE"], "1", "user site packages stay disabled");
-    assert_eq!(cwd, Some(Path::new(&hook_config["repository"])), "the verifier runs in the repository");
-    Ok((0, Vec::new(), Vec::new()))
-  }));
-  run_verifier(&config, Path::new("/fixture/verify-public-archive.py")).expect("verifier invocation");
+  let argv = verifier_argv(&config);
+  assert_eq!(
+    argv[0],
+    config["repository"],
+    "the repository drives the verifier's Git calls"
+  );
+  assert_eq!(argv[1], config["commit"], "the commit is explicit");
+  assert_eq!(argv[2], config["vault_path"], "the vault path is explicit");
+  assert_eq!(argv[3], config["public_source"], "the public source is explicit");
+  assert_eq!(argv[4], config["public_mirror"], "the public mirror is explicit");
+  assert_eq!(argv[5], "--prepared-shape", "prepared shape must be explicit");
+  assert_eq!(argv[argv.len() - 2], "--timeout-seconds", "the timeout flag must be explicit");
+  assert_eq!(argv[argv.len() - 1], "3.5", "the verifier timeout must be explicit");
+  let environment = verifier_environment(&config);
+  assert_eq!(environment["PATH"], "/fixture/git-bin", "PATH is the pinned Git's parent");
+  assert_eq!(environment["HOME"], config["verifier_home"], "HOME is the verifier home");
+  assert_eq!(environment["PYTHONNOUSERSITE"], "1", "user site packages stay disabled");
+  assert_eq!(environment["GIT_ALLOW_PROTOCOL"], "", "Git transport stays locked down");
 }
 
 /// SoT `test_bounded_runner_preserves_bind_fds_and_closes_execution_fd`.

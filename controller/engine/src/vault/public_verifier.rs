@@ -654,7 +654,32 @@ fn utf8_length(first: u8) -> usize {
 
 // ===== git plumbing =====
 
+/// Full replacement environment for the verifier's `git` children. The
+/// in-process preparation runtime installs the scrubbed environment the
+/// historical Python verifier process was launched with (empty `HOME`, the
+/// pinned Git on `PATH`, no inherited variables); when unset, `git` children
+/// inherit the process environment like the Python verifier's
+/// `git_environment()` did.
+thread_local! {
+  static GIT_ENV_OVERLAY: std::cell::RefCell<Option<BTreeMap<String, String>>> =
+    const { std::cell::RefCell::new(None) };
+}
+
+/// Install a full `git` child environment for this thread. Returns the
+/// previous overlay so callers can restore it.
+pub(crate) fn set_git_environment_overlay(
+  environment: Option<BTreeMap<String, String>>,
+) -> Option<BTreeMap<String, String>> {
+  GIT_ENV_OVERLAY.with(|slot| slot.replace(environment))
+}
+
 pub(crate) fn git_environment(command: &mut Command) {
+  if let Some(environment) = GIT_ENV_OVERLAY.with(|slot| slot.borrow().clone()) {
+    command.env_clear();
+    for (key, value) in environment {
+      command.env(key, value);
+    }
+  }
   command.env_remove("GIT_DIR");
   command.env_remove("GIT_WORK_TREE");
   command.env_remove("GIT_INDEX_FILE");

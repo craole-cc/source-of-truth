@@ -25,8 +25,16 @@ style → release → #19 → P4 → #22 → #23 → #21.
 - TheOracle gate green at `bd669a6`: `cargo test -p engine --lib` =
   **336 passed / 0 failed / 3 ignored** (report
   `test-results/20261222T232341Z.md`, run B skipped).
-- Next: step-6 cutover (`run_verifier` in `prepare.rs`), then the
-  retirement wave and tests phase per the order above.
+- Step-6 cutover done: `prepare.rs::run_verifier` now calls the in-process
+  `public_verifier` (no Python spawn). The historical process contract
+  survives as `verifier_argv`/`verifier_environment` + a thread-local `git`
+  environment overlay (`set_git_environment_overlay`) — empty `HOME`, pinned
+  Git on `PATH`, `VERIFY_TIMEOUT` outer bound via a bounded join, and the
+  same `public snapshot verification failed (…)` text. `index_verified_sources`
+  and `index` no longer thread a verifier script path; the broker's
+  `run_verifier_process` seam is `#[cfg(test)]`-only and stays until the
+  tests phase.
+- Next: the retirement wave and tests phase per the order above.
 
 ## Bugs found and fixed during the in-process port
 
