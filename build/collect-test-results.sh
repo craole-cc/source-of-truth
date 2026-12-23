@@ -2,13 +2,35 @@
 # Collect engine test results with environment diagnostics, commit them, and
 # push so they can be analysed from any machine. One command, no copy-paste:
 #
-#   ./build/collect-test-results.sh
+#   ./build/collect-test-results.sh [--gate]
+#
+# With --gate the full regression gate (build/test.sh --all: every tests/*.sh
+# suite plus cargo test --workspace --locked) is also run and its per-suite
+# results are captured in the same report.
 #
 # The report lands in test-results/<stamp>.md (and test-results/latest.md),
 # committed and pushed on its own so an unclean working tree never blocks it.
 
 set -u
 export PATH="$HOME/.cargo/bin:$PATH"
+
+run_gate=false
+for option in "$@"; do
+  case ${option} in
+  --gate) run_gate=true ;;
+  -h | --help)
+    printf '%s\n' 'Usage: ./build/collect-test-results.sh [--gate]' \
+      'Collect engine test results with environment diagnostics, commit them, and' \
+      'push so they can be analysed from any machine. --gate also runs the full' \
+      'regression gate (build/test.sh --all) and records its per-suite results.'
+    exit 0
+    ;;
+  *)
+    printf 'collect-test-results: unknown option %s\n' "${option}" >&2
+    exit 2
+    ;;
+  esac
+done
 
 results_dir="test-results"
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -200,6 +222,33 @@ if [ "$rc_a" -ne 0 ]; then
   rm -f "$raw_b"
 fi
 
+# -- Full regression gate (optional): build/test.sh --all -------------------
+rc_gate="skipped (use --gate)"
+if [ "$run_gate" = true ]; then
+  echo "run C: ./build/test.sh --all ..."
+  raw_gate="$results_dir/.raw-gate-$stamp.log"
+  if PRJ_ROOT="${PRJ_ROOT:-$PWD}" ./build/test.sh --all > "$raw_gate" 2>&1; then
+    rc_gate=0
+  else
+    rc_gate=$?
+  fi
+  {
+    echo
+    echo "## Run C: full regression gate (build/test.sh --all) -- rc=$rc_gate"
+    echo '```'
+    grep -E ": passed$|: FAILED$|^test result:" "$raw_gate" | sed -n '1,150p'
+    echo '```'
+    if [ "$rc_gate" -ne 0 ]; then
+      echo
+      echo "## Run C failures (suite output)"
+      echo '```'
+      sed -n '/FAILED/,$p' "$raw_gate" | sed -n '1,200p'
+      echo '```'
+    fi
+  } >> "$report"
+  rm -f "$raw_gate"
+fi
+
 {
   echo
   echo "## Run A full output"
@@ -212,7 +261,11 @@ cp "$report" "$results_dir/latest.md"
 
 # ── Commit and push only the report ──────────────────────────────────────────
 git add "$report" "$results_dir/latest.md"
-git commit -m "test results: $stamp (engine lib; run B: $rc_b)"
+if [ "$run_gate" = true ]; then
+  git commit -m "test results: $stamp (engine lib; run B: $rc_b; gate: rc=$rc_gate)"
+else
+  git commit -m "test results: $stamp (engine lib; run B: $rc_b)"
+fi
 if git push; then
   echo "pushed $report"
 else

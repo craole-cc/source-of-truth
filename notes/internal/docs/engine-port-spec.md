@@ -92,7 +92,11 @@ READDIR + LOCKED-recovery runs added to the contract tests.
 - No pasted command output in reports — use
   `./build/collect-test-results.sh` (machine channel: writes
   `test-results/<stamp>.md`, auto-commits and pushes; run B re-runs with
-  a repo-local `TMPDIR` when run A fails).
+  a repo-local `TMPDIR` when run A fails). `--gate` additionally runs the
+  full regression gate (`build/test.sh --all`) and captures per-suite
+  pass/fail in the same report. Note `build/test.sh` pins
+  `TMPDIR=${APP_TEST_TMPDIR:-/var/tmp}`, which satisfies the manifest
+  mount-walk on tmpfs hosts.
 
 ## Parity rules that are NOT bugs (security contract)
 
