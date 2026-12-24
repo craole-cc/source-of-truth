@@ -26,12 +26,8 @@ def prepare(base: Path, output: Path) -> None:
     if not os.environ.get("IN_NIX_SHELL"):
         raise RuntimeError("run the real public-session fixture in nix develop")
     nix = PROBE.resolve_executable("nix")
-    runtime = PROBE.nix_output(
-        ".#packages.x86_64-linux.basic-memory-runtime-prototype.outPath", nix
-    )
-    model_cache = PROBE.nix_output(
-        ".#packages.x86_64-linux.fastembed-model-cache-prototype.outPath", nix
-    )
+    runtime = PROBE.pinned_output("basic-memory-runtime-prototype", nix)
+    model_cache = PROBE.pinned_output("fastembed-model-cache-prototype", nix)
     bubblewrap = PROBE.resolve_executable("bwrap")
     unshare = PROBE.resolve_executable("unshare")
     mount = PROBE.resolve_executable("mount")

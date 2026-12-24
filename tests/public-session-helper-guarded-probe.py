@@ -13,6 +13,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import platform
 import selectors
 import shutil
 import signal
@@ -67,6 +68,25 @@ def require_same_package(paths: tuple[Path, ...], package_suffix: str) -> None:
     root = next(iter(roots))
     if not root.name.endswith(package_suffix):
         raise ProbeError(f"fixed tools do not come from *-{package_suffix}: {root}")
+
+
+def current_nix_system() -> str:
+    machine = platform.machine()
+    arch = {"x86_64": "x86_64", "amd64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64"}.get(machine)
+    if arch is None or sys.platform != "linux":
+        raise ProbeError(f"unsupported host for pinned Nix outputs: {machine}/{sys.platform}")
+    return f"{arch}-linux"
+
+
+def pinned_output(package: str, nix: Path) -> Path:
+    """The realized store path of one pinned flake package for THIS host.
+
+    The pin must follow the running architecture: a hardcoded x86_64-linux
+    attribute evaluates fine on any host but can never be realized on an
+    aarch64 machine, so the fixture would wait on a store path that no
+    native build produces.
+    """
+    return nix_output(f".#packages.{current_nix_system()}.{package}.outPath", nix)
 
 
 def nix_output(attribute: str, nix: Path) -> Path:
@@ -942,12 +962,8 @@ def main() -> int:
             "run this probe inside the repository's declared Nix develop shell"
         )
     nix = resolve_executable("nix")
-    runtime = nix_output(
-        ".#packages.x86_64-linux.basic-memory-runtime-prototype.outPath", nix
-    )
-    model_cache = nix_output(
-        ".#packages.x86_64-linux.fastembed-model-cache-prototype.outPath", nix
-    )
+    runtime = pinned_output("basic-memory-runtime-prototype", nix)
+    model_cache = pinned_output("fastembed-model-cache-prototype", nix)
     mount = resolve_executable("mount")
     umount = resolve_executable("umount")
     unshare = resolve_executable("unshare")
