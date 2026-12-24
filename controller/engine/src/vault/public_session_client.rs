@@ -217,39 +217,34 @@ mod tests {
     *,
   };
 
-  fn fixture(helper_body: &str) -> (SupervisorInputs, PathBuf) {
+  fn fixture(role: &str) -> (SupervisorInputs, PathBuf) {
     let base = temp_dir().join(format!(
       "public-client-{}-{}",
       id(),
       SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos()
     ));
     create_dir(&base).expect("create fixture directory");
-    let python = split_paths(&configuration::external_os("PATH").expect("PATH"))
-      .map(|dir| dir.join("python3"))
-      .find_map(|path| path.canonicalize().ok().filter(|path| path.is_file()))
-      .expect("find Python");
-    let helper = base.join("helper.py");
-    let supervisor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/public-session-supervisor.py");
-    let unshare = base.join("unshare.py");
+    let fixtures = crate::vault::process_entry::locate_sibling_bin("sot-supervisor-fixtures")
+      .expect("locate fixtures bin");
+    let install = |name: &str| {
+      let target = base.join(name);
+      std::fs::hard_link(&fixtures, &target)
+        .or_else(|_| std::fs::copy(&fixtures, &target).map(|_| ()))
+        .expect("install fixture role");
+      target
+    };
+    let helper = install(role);
+    let unshare = install("fake-unshare");
+    let supervisor =
+      crate::vault::process_entry::locate_sibling_bin("public-session-supervisor")
+        .expect("locate supervisor bin");
     let config = base.join("config.json");
-    write(&helper, helper_body).expect("write helper");
-    write(
-      &unshare,
-      format!(
-        "#!{}\nimport os,sys\ni=sys.argv.index('--')\nos.execv(sys.argv[i+1],sys.argv[i+1:])\n",
-        python.display()
-      ),
-    )
-    .expect("write fake unshare");
     write(&config, "{}\n").expect("write config");
-    for path in [&helper, &unshare] {
-      set_permissions(path, Permissions::from_mode(0o700)).expect("make fixture executable");
-    }
     (
       SupervisorInputs {
         supervisor,
+        supervisor_prefix: Vec::new(),
         unshare,
-        runtime_python: python,
         helper,
         config,
       },
@@ -257,13 +252,9 @@ mod tests {
     )
   }
 
-  fn valid_server() -> &'static str {
-    "import json,sys\nfor line in sys.stdin:\n r=json.loads(line)\n if 'id' not in r: continue\n m=r['method']\n result={'protocolVersion':'2024-11-05','capabilities':{'tools':{}},'serverInfo':{'name':'fixture','version':'1'}} if m=='initialize' else {'tools':[{'name':'bm_search'},{'name':'bm_read'}]} if m=='tools/list' else {'content':[{'type':'text','text':'ok'}]}\n print(json.dumps({'jsonrpc':'2.0','id':r['id'],'result':result}),flush=True)\n"
-  }
-
   #[test]
   fn handshake_and_read_only_tool_allowlist() {
-    let (inputs, base) = fixture(valid_server());
+    let (inputs, base) = fixture("helper-mcp-valid");
     let mut session = PublicMcpSession::start(inputs, Instant::now() + Duration::from_secs(10)).expect("handshake");
     let result = session
       .call_tool(
@@ -287,7 +278,7 @@ mod tests {
 
   #[test]
   fn failed_startup_reports_error_and_confirms_reaped_workload() {
-    let (inputs, base) = fixture("raise SystemExit(3)\n");
+    let (inputs, base) = fixture("helper-exit3");
     let Err(mut error) = PublicMcpSession::start(inputs, Instant::now() + Duration::from_secs(10)) else {
       panic!("failed helper unexpectedly started");
     };
@@ -300,9 +291,7 @@ mod tests {
 
   #[test]
   fn failed_handshake_retains_cleanup_handle() {
-    let (inputs, base) = fixture(
-      "import json,sys\nfor line in sys.stdin:\n r=json.loads(line)\n if 'id' in r: print(json.dumps({'jsonrpc':'2.0','id':r['id'],'result':{'protocolVersion':'wrong','capabilities':{},'serverInfo':{'name':'x','version':'1'}}}),flush=True)\n",
-    );
+    let (inputs, base) = fixture("helper-mcp-bad-protocol");
     let Err(mut error) = PublicMcpSession::start(inputs, Instant::now() + Duration::from_secs(10)) else {
       panic!("invalid protocol version unexpectedly succeeded");
     };

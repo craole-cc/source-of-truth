@@ -584,40 +584,28 @@ mod tests {
         .as_nanos()
     ));
     create_dir(&base).expect("exclusively create supervisor fixture");
-    let python = split_paths(&configuration::external_os("PATH").expect("PATH is set"))
-      .map(|directory| directory.join("python3"))
-      .find_map(|path| path.canonicalize().ok().filter(|resolved| resolved.is_file()))
-      .expect("find Python in the declared environment");
-    let unshare = base.join("unshare.py");
-    let helper = base.join("helper.py");
     let config = base.join("config.json");
-    write(
-      &unshare,
-      format!(
-        "#!{}\nimport os, sys\nindex = sys.argv.index('--')\nos.execv(sys.argv[index + 1], sys.argv[index + 1:])\n",
-        python.display()
-      ),
-    )
-    .expect("write fake unshare");
-    write(
-      &helper,
-      "import sys, time\nprint('{\"ready\":true}', flush=True)\ntime.sleep(60)\n",
-    )
-    .expect("write synthetic helper");
     write(&config, "{}\n").expect("write synthetic config");
-    for executable in [&unshare, &helper] {
-      set_permissions(executable, Permissions::from_mode(0o700)).expect("make fixture executable");
-    }
-    let supervisor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/public-session-supervisor.py");
+    let fixtures = crate::vault::process_entry::locate_sibling_bin("sot-supervisor-fixtures")
+      .expect("locate fixtures bin");
+    let install = |role: &str| {
+      let target = base.join(role);
+      std::fs::hard_link(&fixtures, &target)
+        .or_else(|_| std::fs::copy(&fixtures, &target).map(|_| ()))
+        .expect("install fixture role");
+      target
+    };
+    let unshare = install("fake-unshare");
+    let helper = install("helper-ready-sleep60");
+    let supervisor =
+      crate::vault::process_entry::locate_sibling_bin("public-session-supervisor")
+        .expect("locate supervisor bin");
     let (child_sender, child_receiver) = sync_channel(1);
     let (release_sender, release_receiver) = sync_channel::<()>(1);
     let spawning_thread = thread::spawn(move || {
-      let child = Command::new(&python)
-        .arg(supervisor)
+      let child = Command::new(&supervisor)
         .args(["--broker-pid", &id().to_string(), "--unshare"])
         .arg(unshare)
-        .arg("--runtime-python")
-        .arg(python)
         .arg("--helper")
         .arg(helper)
         .arg("--config")

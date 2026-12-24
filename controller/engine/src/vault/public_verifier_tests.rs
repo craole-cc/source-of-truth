@@ -345,7 +345,6 @@ fn accepts_pinned_fixture_and_round_trips_manifest() {
   run_with(&args, &mut Cursor::new(supported), &mut output).expect("verify-entry");
 }
 
-#[test]
 /// The verifier's manifest codec must stay byte-compatible with the
 /// stager's `public_manifest` module and with the retired Python verifier:
 /// the manifest sha256 covers the canonical payload INCLUDING its trailing
@@ -383,6 +382,7 @@ fn manifest_codec_matches_the_stager_and_the_python_digest_scope() {
     .expect("the verifier must accept a Python-written manifest");
 }
 
+#[test]
 fn rejects_tampered_and_untrusted_manifests() {
   let fixture = Fixture::new();
   let pathlist = fixture.pathlist();

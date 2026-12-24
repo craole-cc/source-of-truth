@@ -11,8 +11,10 @@
 //! Roles:
 //! - `fake-unshare`: assert the fixed unshare argv, then exec the payload
 //!   after `--` (SoT setUp's fake-unshare.py).
-//! - `fake-python`: mimic `<runtime-python> <helper> …` by exec'ing the
-//!   helper path with argv[0] = helper path.
+//!
+//! The supervisor inserts its hidden route marker (`--public-session-helper`)
+//! between the helper program path and `--config`; every helper role skips
+//! that leading marker before asserting the fixed argv.
 //! - `helper-echo`: verify the fixed helper argv and namespace fds, then
 //!   echo stdin lines (test_fixed_argv_namespace_descriptors_and_mcp_lines).
 //! - `helper-sleep6`: drain stdin, sleep six seconds, emit one response
@@ -43,6 +45,18 @@
 //!   (test_oversized_mcp_frame_fails_closed).
 //! - `wrapper-parent`: spawn the supervisor command with `--broker-pid`
 //!   inserted after the program path and wait (test_broker_parent_death_…).
+//! - `supervisor-flood`: ignore SIGTERM, announce readiness on stdout, then
+//!   flood stderr (owner cancellation tests).
+//! - `child-stderr-flood` / `child-term-ignore-ready-sleep30`: bare children
+//!   for the owner's stderr-drain and cleanup tests (no helper contract).
+//! - `helper-mcp-valid`, `helper-mcp-bad-protocol`, `helper-mcp-teardown`,
+//!   `helper-mcp-canary`, `helper-mcp-ok`, `helper-not-json-sleep30`,
+//!   `helper-read1-sleep30`, `helper-notify-then-response`,
+//!   `helper-error-envelope`, `helper-33-notifications`,
+//!   `helper-agg-notifications`, `helper-server-request`,
+//!   `helper-partial-eof`, `helper-exact-8mb-response`: synthetic MCP
+//!   peers for the client/transport/owner process tests (these replace the
+//!   suite's inline Python helper snippets).
 //!
 //! Marker paths for descendant-bearing roles are written beside the helper's
 //! `--config` argument: `descendant.pid` in that directory.
@@ -79,7 +93,6 @@ fn main() {
     .unwrap_or_default();
   match role.as_str() {
     "fake-unshare" => unshare_shim(),
-    "fake-python" => python_shim(),
     "helper-echo" => helper_echo(),
     "helper-sleep6" => helper_sleep6(),
     "helper-eof-ready-sleep60" => helper_eof_ready_sleep60(),
@@ -102,6 +115,24 @@ fn main() {
       std::thread::sleep(std::time::Duration::from_secs(60));
     }
     "helper-oversize-frame" => helper_oversize_frame(),
+    "supervisor-flood" => supervisor_flood(),
+    "child-stderr-flood" => child_stderr_flood(),
+    "child-sleep-forever" => sleep_forever(),
+    "child-term-ignore-ready-sleep30" => child_term_ignore_ready_sleep30(),
+    "helper-mcp-valid" => helper_mcp_valid(),
+    "helper-mcp-bad-protocol" => helper_mcp_bad_protocol(),
+    "helper-mcp-teardown" => helper_mcp_teardown(),
+    "helper-mcp-canary" => helper_mcp_canary(),
+    "helper-mcp-ok" => helper_mcp_ok(),
+    "helper-not-json-sleep30" => helper_not_json_sleep30(),
+    "helper-read1-sleep30" => helper_read1_sleep30(),
+    "helper-notify-then-response" => helper_notify_then_response(),
+    "helper-error-envelope" => helper_error_envelope(),
+    "helper-33-notifications" => helper_33_notifications(),
+    "helper-agg-notifications" => helper_agg_notifications(),
+    "helper-server-request" => helper_server_request(),
+    "helper-partial-eof" => helper_partial_eof(),
+    "helper-exact-8mb-response" => helper_exact_8mb_response(),
     "wrapper-parent" => wrapper_parent(),
     other => {
       eprintln!("sot-supervisor-fixtures: unknown role {other:?}");
@@ -139,6 +170,7 @@ fn marker_path(args: &[String]) -> PathBuf {
     .iter()
     .position(|argument| argument == "--config")
     .expect("helper argv contains --config");
+  let _ = &args;
   Path::new(&args[position + 1])
     .parent()
     .expect("config path has a parent")
@@ -159,16 +191,6 @@ fn unshare_shim() {
   assert!(!payload.is_empty(), "payload follows `--`");
   let error = Command::new(&payload[0]).args(&payload[1..]).exec();
   panic!("fake-unshare could not exec the payload: {error}");
-}
-
-/// Python receives `helper --config …`; it runs the helper with argv[0] =
-/// helper path and argv[1:] unchanged. Exec'ing the helper binary directly
-/// reproduces that argv exactly.
-fn python_shim() {
-  let args = user_args();
-  assert!(!args.is_empty(), "fake-python received no helper path");
-  let error = Command::new(&args[0]).args(&args[1..]).exec();
-  panic!("fake-python could not exec the helper: {error}");
 }
 
 /// The fixed helper contract: argv is `--config cfg --outer-mount-fd N
@@ -293,6 +315,344 @@ fn helper_oversize_frame() {
   drain_stdin();
 }
 
+
+/// Ignore SIGTERM, announce readiness on stdout, then flood stderr forever:
+/// the owner must escalate to SIGKILL and report unconfirmed cleanup.
+fn supervisor_flood() {
+  syscalls::ignore_signal(libc_signal::SIGTERM).expect("ignore SIGTERM");
+  write_stdout(b"ready\n");
+  let chunk = vec![b'x'; 4096];
+  let mut stderr = io::stderr();
+  loop {
+    if stderr.write_all(&chunk).is_err() {
+      process::exit(1);
+    }
+  }
+}
+
+/// A bare child that lingers: the owner's late-adoption fixture.
+fn sleep_forever() {
+  std::thread::sleep(std::time::Duration::from_secs(30));
+}
+
+/// A bare child flooding stderr; the owner drains it under a bound.
+fn child_stderr_flood() {
+  let chunk = vec![b'x'; 4096];
+  let mut stderr = io::stderr();
+  loop {
+    if stderr.write_all(&chunk).is_err() {
+      process::exit(1);
+    }
+  }
+}
+
+/// A bare child that ignores SIGTERM, prints `R`, and lingers 30 seconds.
+fn child_term_ignore_ready_sleep30() {
+  syscalls::ignore_signal(libc_signal::SIGTERM).expect("ignore SIGTERM");
+  write_stdout(b"R");
+  std::thread::sleep(std::time::Duration::from_secs(30));
+}
+
+/// Reads one JSON-RPC line; returns None at EOF.
+fn read_json_line(stdin: &mut impl BufRead) -> Option<serde_json::Value> {
+  let mut line = String::new();
+  match stdin.read_line(&mut line) {
+    Ok(0) | Err(_) => None,
+    Ok(_) => Some(serde_json::from_str(&line).expect("parse JSON-RPC line")),
+  }
+}
+
+/// The JSON-RPC response id for a request, or None for notifications.
+fn request_id(request: &serde_json::Value) -> Option<serde_json::Value> {
+  request.get("id").cloned()
+}
+
+/// Python `json.dumps(value, sort_keys=True)` spacing: sorted object keys,
+/// `", "` and `": "` separators — the exact record format the suite wrote.
+fn python_style_json(value: &serde_json::Value) -> String {
+  match value {
+    serde_json::Value::Object(map) => {
+      let mut keys: Vec<&String> = map.keys().collect();
+      keys.sort();
+      let items: Vec<String> = keys
+        .into_iter()
+        .map(|key| {
+          format!(
+            "{}: {}",
+            serde_json::to_string(key).expect("encode key"),
+            python_style_json(&map[key])
+          )
+        })
+        .collect();
+      format!("{{{}}}", items.join(", "))
+    }
+    serde_json::Value::Array(items) => {
+      let encoded: Vec<String> = items.iter().map(python_style_json).collect();
+      format!("[{}]", encoded.join(", "))
+    }
+    other => serde_json::to_string(other).expect("encode scalar"),
+  }
+}
+
+fn respond(value: &serde_json::Value) {
+  let mut stdout = io::stdout();
+  let mut bytes = serde_json::to_vec(value).expect("encode response");
+  bytes.push(b'\n');
+  stdout.write_all(&bytes).expect("write response");
+  stdout.flush().expect("flush response");
+}
+
+fn sleep30() {
+  std::thread::sleep(std::time::Duration::from_secs(30));
+}
+
+/// initialize/tools/list/tools/call responder for the client handshake and
+/// allowlist test (the suite's `valid_server` snippet).
+fn helper_mcp_valid() {
+  assert_helper_contract();
+  let mut stdin = io::stdin().lock();
+  while let Some(request) = read_json_line(&mut stdin) {
+    let Some(id) = request_id(&request) else { continue };
+    let method = request.get("method").and_then(|value| value.as_str()).unwrap_or_default();
+    let result = match method {
+      "initialize" => serde_json::json!({
+        "protocolVersion": "2024-11-05",
+        "capabilities": {"tools": {}},
+        "serverInfo": {"name": "fixture", "version": "1"},
+      }),
+      "tools/list" => serde_json::json!({"tools": [{"name": "bm_search"}, {"name": "bm_read"}]}),
+      _ => serde_json::json!({"content": [{"type": "text", "text": "ok"}]}),
+    };
+    respond(&serde_json::json!({"jsonrpc": "2.0", "id": id, "result": result}));
+  }
+}
+
+/// Answers initialize with a wrong protocol version: the client must reject
+/// the handshake and still reap the workload.
+fn helper_mcp_bad_protocol() {
+  assert_helper_contract();
+  let mut stdin = io::stdin().lock();
+  while let Some(request) = read_json_line(&mut stdin) {
+    let Some(id) = request_id(&request) else { continue };
+    respond(&serde_json::json!({
+      "jsonrpc": "2.0",
+      "id": id,
+      "result": {"protocolVersion": "wrong", "capabilities": {}, "serverInfo": {"name": "x", "version": "1"}},
+    }));
+  }
+}
+
+/// The owner's relay fixture: MCP responder that, after stdin EOF, sleeps
+/// briefly and writes its teardown marker to stderr.
+fn helper_mcp_teardown() {
+  assert_helper_contract();
+  let mut stdin = io::stdin().lock();
+  while let Some(request) = read_json_line(&mut stdin) {
+    let Some(id) = request_id(&request) else { continue };
+    let method = request.get("method").and_then(|value| value.as_str()).unwrap_or_default();
+    let result = match method {
+      "initialize" => serde_json::json!({
+        "protocolVersion": "2024-11-05",
+        "capabilities": {},
+        "serverInfo": {"name": "fixture", "version": "1"},
+      }),
+      "tools/list" => serde_json::json!({"tools": [{"name": "bm_search"}, {"name": "bm_read"}]}),
+      _ => serde_json::json!({}),
+    };
+    respond(&serde_json::json!({"jsonrpc": "2.0", "id": id, "result": result}));
+  }
+  std::thread::sleep(std::time::Duration::from_secs(3));
+  io::stderr().write_all(b"teardown marker\n").expect("write teardown marker");
+  io::stderr().flush().expect("flush teardown marker");
+}
+
+/// The client e2e canary peer: records every request into the `calls` file
+/// named by its `--config` JSON, serves public canaries, and refuses reads
+/// outside the pinned public root (the suite's synthetic-mcp.py).
+fn helper_mcp_canary() {
+  let args = helper_argv();
+  let position = args
+    .iter()
+    .position(|argument| argument == "--config")
+    .expect("canary argv contains --config");
+  let config: serde_json::Value = serde_json::from_str(
+    &std::fs::read_to_string(&args[position + 1]).expect("read canary config"),
+  )
+  .expect("parse canary config");
+  let public_root = PathBuf::from(
+    config.get("public_root").and_then(|value| value.as_str()).expect("public_root"),
+  );
+  let calls = PathBuf::from(config.get("calls").and_then(|value| value.as_str()).expect("calls"));
+  let mut stdin = io::stdin().lock();
+  while let Some(request) = read_json_line(&mut stdin) {
+    let mut record = python_style_json(&request);
+    record.push('\n');
+    let mut stream = std::fs::OpenOptions::new()
+      .create(true)
+      .append(true)
+      .open(&calls)
+      .expect("open calls record");
+    stream.write_all(record.as_bytes()).expect("append call record");
+    let Some(id) = request_id(&request) else { continue };
+    let method = request.get("method").and_then(|value| value.as_str()).unwrap_or_default();
+    let result = match method {
+      "initialize" => serde_json::json!({
+        "protocolVersion": "2024-11-05",
+        "capabilities": {"tools": {}},
+        "serverInfo": {"name": "synthetic-public-fixture", "version": "1"},
+      }),
+      "tools/list" => serde_json::json!({"tools": [{"name": "bm_search"}, {"name": "bm_read"}]}),
+      "tools/call" => {
+        let params = request.get("params").cloned().unwrap_or_else(|| serde_json::json!({}));
+        let name = params.get("name").and_then(|value| value.as_str()).unwrap_or_default();
+        let arguments = params.get("arguments").cloned().unwrap_or_else(|| serde_json::json!({}));
+        match name {
+          "bm_search" => serde_json::json!({
+            "structuredContent": {"results": [{
+              "file_path": "public/skills/check-email.md",
+              "snippet": "PUBLIC_CANARY_7F31: synthetic public note",
+            }]},
+            "content": [{"type": "text", "text": "PRIVATE_CANARY_FROM_SEARCH_SNIPPET"}],
+          }),
+          "bm_read" => {
+            let identifier = arguments.get("identifier").and_then(|value| value.as_str()).unwrap_or_default();
+            let resolved = std::fs::canonicalize(public_root.join(identifier));
+            let allowed = identifier.starts_with("public/")
+              && !identifier.split('/').any(|part| part == "..")
+              && resolved.as_ref().is_ok_and(|path| {
+                path.is_file()
+                  && path.starts_with(std::fs::canonicalize(&public_root).expect("canonical public root"))
+                  && *path != std::fs::canonicalize(&public_root).expect("canonical public root")
+              });
+            if allowed {
+              let body = std::fs::read_to_string(resolved.expect("resolved path")).expect("read public file");
+              serde_json::json!({"content": [{"type": "text", "text": body}]})
+            } else {
+              serde_json::json!({"isError": true, "content": [{"type": "text", "text": "not found in public fixture"}]})
+            }
+          }
+          _ => serde_json::json!({"isError": true, "content": [{"type": "text", "text": "tool unavailable"}]}),
+        }
+      }
+      _ => panic!("unsupported method"),
+    };
+    respond(&serde_json::json!({"jsonrpc": "2.0", "id": id, "result": result}));
+  }
+}
+
+/// Answers every id-bearing request with a fixed `ok` result.
+fn helper_mcp_ok() {
+  assert_helper_contract();
+  let mut stdin = io::stdin().lock();
+  while let Some(request) = read_json_line(&mut stdin) {
+    let Some(id) = request_id(&request) else { continue };
+    respond(&serde_json::json!({"jsonrpc": "2.0", "id": id, "result": "ok"}));
+  }
+}
+
+/// Reads one line, answers `not json`, and lingers.
+fn helper_not_json_sleep30() {
+  assert_helper_contract();
+  let mut line = String::new();
+  let _ = io::stdin().lock().read_line(&mut line);
+  write_stdout(b"not json\n");
+  sleep30();
+}
+
+/// Reads one line silently, then lingers (response-timeout fixture).
+fn helper_read1_sleep30() {
+  assert_helper_contract();
+  let mut line = String::new();
+  let _ = io::stdin().lock().read_line(&mut line);
+  sleep30();
+}
+
+/// After one request, writes a notification and the response in a single
+/// write, then lingers.
+fn helper_notify_then_response() {
+  assert_helper_contract();
+  let mut line = String::new();
+  let _ = io::stdin().lock().read_line(&mut line);
+  let request: serde_json::Value = serde_json::from_str(&line).expect("parse request");
+  let notification = serde_json::json!({"jsonrpc": "2.0", "method": "notifications/progress"});
+  let response = serde_json::json!({"jsonrpc": "2.0", "id": request["id"], "result": "ok"});
+  let mut frame = serde_json::to_string(&notification).expect("encode notification");
+  frame.push('\n');
+  frame.push_str(&serde_json::to_string(&response).expect("encode response"));
+  frame.push('\n');
+  write_stdout(frame.as_bytes());
+  sleep30();
+}
+
+/// After one request, answers with a valid error envelope, then lingers.
+fn helper_error_envelope() {
+  assert_helper_contract();
+  let mut line = String::new();
+  let _ = io::stdin().lock().read_line(&mut line);
+  respond(&serde_json::json!({
+    "jsonrpc": "2.0",
+    "id": 1,
+    "error": {"code": -32601, "message": "missing"},
+  }));
+  sleep30();
+}
+
+/// Emits 33 unsolicited notifications, then lingers.
+fn helper_33_notifications() {
+  assert_helper_contract();
+  let mut line = String::new();
+  let _ = io::stdin().lock().read_line(&mut line);
+  for _ in 0..33 {
+    respond(&serde_json::json!({"jsonrpc": "2.0", "method": "progress"}));
+  }
+  sleep30();
+}
+
+/// Emits three ~8 MiB notifications, then a small ok response, then lingers.
+fn helper_agg_notifications() {
+  assert_helper_contract();
+  let mut line = String::new();
+  let _ = io::stdin().lock().read_line(&mut line);
+  let padding = "x".repeat(8 * 1024 * 1024 - 96);
+  for _ in 0..3 {
+    respond(&serde_json::json!({"jsonrpc": "2.0", "method": "progress", "params": {"data": padding}}));
+  }
+  respond(&serde_json::json!({"jsonrpc": "2.0", "id": 1, "result": "ok"}));
+  sleep30();
+}
+
+/// Emits a server-initiated request (id + method, no result), then lingers.
+fn helper_server_request() {
+  assert_helper_contract();
+  let mut line = String::new();
+  let _ = io::stdin().lock().read_line(&mut line);
+  respond(&serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call"}));
+  sleep30();
+}
+
+/// Writes a single `{` after one request and exits: a truncated response.
+fn helper_partial_eof() {
+  assert_helper_contract();
+  let mut line = String::new();
+  let _ = io::stdin().lock().read_line(&mut line);
+  write_stdout(b"{");
+}
+
+/// Answers one request with a response frame sized to exactly 8 MiB, then
+/// lingers.
+fn helper_exact_8mb_response() {
+  assert_helper_contract();
+  let mut line = String::new();
+  let _ = io::stdin().lock().read_line(&mut line);
+  let mut response = serde_json::json!({"jsonrpc": "2.0", "id": 1, "result": ""});
+  let base = serde_json::to_string(&response).expect("encode sizing frame").len();
+  response["result"] = serde_json::Value::String("x".repeat(8 * 1024 * 1024 - base));
+  let mut bytes = serde_json::to_vec(&response).expect("encode exact frame");
+  bytes.push(b'\n');
+  write_stdout(&bytes);
+  sleep30();
+}
+
 /// Spawns the supervisor command with `--broker-pid` bound to this wrapper,
 /// mirroring the SoT parent-death wrapper, then waits for the child.
 fn wrapper_parent() {
@@ -322,7 +682,7 @@ fn spawn_descendant() {
 /// fds must be live descriptors.
 fn assert_helper_contract() {
   use std::os::unix::fs::MetadataExt as _;
-  let args = user_args();
+  let args = helper_argv();
   assert_eq!(
     args.first().map(String::as_str),
     Some("--config"),
@@ -338,6 +698,15 @@ fn assert_helper_contract() {
       }
     }
   }
+}
+
+/// The helper's argv after the supervisor's hidden route marker.
+fn helper_argv() -> Vec<String> {
+  let mut args = user_args();
+  if args.first().map(String::as_str) == Some("--public-session-helper") {
+    args.remove(0);
+  }
+  args
 }
 
 fn helper_fd(args: &[String], flag: &str) -> i32 {

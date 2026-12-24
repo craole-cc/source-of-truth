@@ -42,7 +42,6 @@ const FRAME_LIMIT: usize = 8 * 1024 * 1024;
 
 const ROLES: &[&str] = &[
   "fake-unshare",
-  "fake-python",
   "helper-echo",
   "helper-sleep6",
   "helper-eof-ready-sleep60",
@@ -173,11 +172,10 @@ impl Pump {
 }
 
 #[derive(Default)]
-struct SpawnOptions<'a> {
+struct SpawnOptions {
   attest_cleanup: bool,
   ignore_sigchld: bool,
   broker_pid: Option<i32>,
-  runtime_python: Option<&'a str>,
   new_session: bool,
 }
 
@@ -188,7 +186,7 @@ struct Session {
   stderr: Pump,
 }
 
-fn spawn(fixture: &Fixture, helper: &str, options: SpawnOptions<'_>) -> Session {
+fn spawn(fixture: &Fixture, helper: &str, options: SpawnOptions) -> Session {
   let mut command = Command::new(supervisor_bin());
   if let Some(pid) = options.broker_pid {
     command.arg("--broker-pid").arg(pid.to_string());
@@ -196,15 +194,12 @@ fn spawn(fixture: &Fixture, helper: &str, options: SpawnOptions<'_>) -> Session 
   command
     .arg("--unshare")
     .arg(fixture.role("fake-unshare"))
-    .arg("--runtime-python")
-    .arg(
-      options
-        .runtime_python
-        .map(str::to_owned)
-        .unwrap_or_else(|| fixture.role("fake-python").to_string_lossy().into_owned()),
-    )
     .arg("--helper")
-    .arg(fixture.role(helper))
+    .arg(if helper.starts_with('/') {
+      PathBuf::from(helper)
+    } else {
+      fixture.role(helper)
+    })
     .arg("--config")
     .arg(&fixture.config)
     .stdin(Stdio::piped())
@@ -435,13 +430,12 @@ fn a_helper_exit_code_cannot_attest_supervisor_cleanup() {
 #[test]
 fn setup_errors_do_not_block_on_nonreading_broker_stderr() {
   let fixture = Fixture::new("setup-error");
-  let long_runtime = format!("/tmp/{}", "x".repeat(5000));
-  let mut session = spawn(
+  let long_helper = format!("/tmp/{}", "x".repeat(5000));
+  let session = spawn(
     &fixture,
-    "helper-eof-drain",
+    &long_helper,
     SpawnOptions {
       broker_pid: None,
-      runtime_python: Some(&long_runtime),
       new_session: false,
       ..SpawnOptions::default()
     },
@@ -567,8 +561,6 @@ fn broker_parent_death_stops_supervisor_and_owned_group() {
     .arg(supervisor_bin())
     .arg("--unshare")
     .arg(fixture.role("fake-unshare"))
-    .arg("--runtime-python")
-    .arg(fixture.role("fake-python"))
     .arg("--helper")
     .arg(fixture.role("helper-descendant-ready-sleep60"))
     .arg("--config")
@@ -615,8 +607,6 @@ fn spawning_thread_exit_stops_supervisor_while_parent_lives() {
       .arg(std::process::id().to_string())
       .arg("--unshare")
       .arg(root.join("fake-unshare"))
-      .arg("--runtime-python")
-      .arg(root.join("fake-python"))
       .arg("--helper")
       .arg(root.join("helper-ready-sleep60"))
       .arg("--config")

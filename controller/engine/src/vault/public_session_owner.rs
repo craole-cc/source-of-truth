@@ -17,10 +17,31 @@ const ATTESTED_CLEANUP_EXIT: i32 = 74;
 
 pub(super) struct SupervisorInputs {
   pub(super) supervisor: PathBuf,
+  pub(super) supervisor_prefix: Vec<String>,
   pub(super) unshare: PathBuf,
-  pub(super) runtime_python: PathBuf,
   pub(super) helper: PathBuf,
   pub(super) config: PathBuf,
+}
+
+/// The hidden CLI route that re-enters the supervisor transport from the
+/// running app binary (the same self-exec pattern as
+/// `--public-session-preparation`).
+pub const SUPERVISOR_ROUTE: &str = "--public-session-supervisor";
+
+/// The program and fixed argv prefix that re-enter the supervisor pipeline.
+pub(super) fn supervisor_entry() -> std::result::Result<(PathBuf, Vec<String>), String> {
+  super::process_entry::self_exec_entry("public-session-supervisor", SUPERVISOR_ROUTE, None)
+}
+
+/// The helper executable the supervisor launches inside the new namespaces;
+/// the supervisor itself inserts the route marker after the program path.
+pub(super) fn helper_entry() -> std::result::Result<PathBuf, String> {
+  let (program, _prefix) = super::process_entry::self_exec_entry(
+    "public-session-helper",
+    super::public_session_helper::HELPER_ROUTE,
+    None,
+  )?;
+  Ok(program)
 }
 
 pub(super) struct SupervisorPipes {
@@ -114,7 +135,6 @@ impl SupervisorOwner {
     for (label, path) in [
       ("supervisor", &inputs.supervisor),
       ("unshare", &inputs.unshare),
-      ("runtime Python", &inputs.runtime_python),
       ("helper", &inputs.helper),
       ("config", &inputs.config),
     ] {
@@ -218,25 +238,17 @@ impl Drop for SupervisorOwner {
 }
 
 fn fixed_command(inputs: SupervisorInputs) -> Command {
-  let runtime_dir = inputs
-    .runtime_python
-    .parent()
-    .expect("absolute runtime path has a parent")
-    .to_path_buf();
-  let mut command = Command::new(&inputs.runtime_python);
+  let mut command = Command::new(&inputs.supervisor);
   command
-    .arg(inputs.supervisor)
+    .args(&inputs.supervisor_prefix)
     .args(["--broker-pid", &id().to_string(), "--unshare"])
     .arg(inputs.unshare)
-    .arg("--runtime-python")
-    .arg(&inputs.runtime_python)
     .arg("--helper")
     .arg(inputs.helper)
     .arg("--config")
     .arg(inputs.config)
     .arg("--attest-cleanup")
     .env_clear()
-    .env("PATH", runtime_dir)
     .env("LANG", "C")
     .env("LC_ALL", "C")
     .stdin(Stdio::piped())
@@ -630,9 +642,8 @@ mod tests {
 
   #[test]
   fn late_adoption_is_not_confirmed() {
-    let mut command = Command::new(find_python());
+    let mut command = Command::new(fixture_role("child-sleep-forever"));
     command
-      .args(["-c", "import time; time.sleep(30)"])
       .stdin(Stdio::piped())
       .stdout(Stdio::piped())
       .stderr(Stdio::piped());
@@ -661,8 +672,7 @@ mod tests {
 
   #[test]
   fn continuous_stderr_drain_returns_to_caller() {
-    let mut child = Command::new(find_python())
-      .args(["-c", "import os\nwhile True: os.write(2, b'x' * 4096)"])
+    let mut child = Command::new(fixture_role("child-stderr-flood"))
       .stderr(Stdio::piped())
       .spawn()
       .expect("spawn continuous stderr fixture");
@@ -687,11 +697,7 @@ mod tests {
 
   #[test]
   fn cleanup_closes_stderr_with_unknown_flags() {
-    let mut child = Command::new(find_python())
-      .args([
-        "-c",
-        "import os, signal, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\nos.write(1, b'R')\ntime.sleep(30)",
-      ])
+    let mut child = Command::new(fixture_role("child-term-ignore-ready-sleep30"))
       .stdout(Stdio::piped())
       .stderr(Stdio::piped())
       .spawn()
@@ -727,13 +733,11 @@ mod tests {
         .as_nanos()
     ));
     create_dir(&base).expect("exclusively create fixture directory");
-    let script = base.join("supervisor.py");
-    write(&script, "import os, signal, sys\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\nos.write(1, b'ready\\n')\nwhile True: os.write(2, b'x' * 4096)\n").expect("write flooding fixture");
     let start = SupervisorOwner::start(
       SupervisorInputs {
-        supervisor: script,
+        supervisor: fixture_role("supervisor-flood"),
+        supervisor_prefix: Vec::new(),
         unshare: base.join("unshare"),
-        runtime_python: find_python(),
         helper: base.join("helper"),
         config: base.join("config"),
       },
@@ -781,33 +785,17 @@ mod tests {
         .as_nanos()
     ));
     create_dir(&base).expect("exclusively create fixture directory");
-    let python = find_python();
-    let supervisor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/public-session-supervisor.py");
-    let helper = base.join("helper.py");
-    let unshare = base.join("unshare.py");
+    let supervisor = supervisor_bin();
+    let helper = fixture_role("helper-mcp-teardown");
+    let unshare = fixture_role("fake-unshare");
     let config = base.join("config.json");
-    write(
-      &helper,
-      "import json, os, sys, time\nfor line in sys.stdin:\n r=json.loads(line)\n if 'id' not in r: continue\n m=r.get('method')\n result={'protocolVersion':'2024-11-05','capabilities':{},'serverInfo':{'name':'fixture','version':'1'}} if m=='initialize' else {'tools':[{'name':'bm_search'},{'name':'bm_read'}]} if m=='tools/list' else {}\n print(json.dumps({'jsonrpc':'2.0','id':r['id'],'result':result}), flush=True)\ntime.sleep(3)\nos.write(2, b'teardown marker\\n')\n",
-    )
-    .expect("write MCP helper");
-    set_permissions(&helper, Permissions::from_mode(0o700)).expect("make helper executable");
-    write(
-      &unshare,
-      format!(
-        "#!{}\nimport os, sys\nindex=sys.argv.index('--')\nos.execv(sys.argv[index+1], sys.argv[index+1:])\n",
-        python.display()
-      ),
-    )
-    .expect("write fake unshare");
-    set_permissions(&unshare, Permissions::from_mode(0o700)).expect("make fake unshare executable");
     write(&config, "{}\n").expect("write config");
 
     let start = SupervisorOwner::start(
       SupervisorInputs {
         supervisor,
+        supervisor_prefix: Vec::new(),
         unshare,
-        runtime_python: python,
         helper,
         config,
       },
@@ -858,10 +846,7 @@ mod tests {
 
   #[test]
   fn a_reaped_supervisor_exit_zero_does_not_attest_cleanup() {
-    let status = Command::new(find_python())
-      .args(["-c", "raise SystemExit(0)"])
-      .status()
-      .expect("synthetic supervisor exit");
+    let status = Command::new("/bin/true").status().expect("synthetic supervisor exit");
     let outcome = SupervisorCleanupOutcome::exited(status, None);
     assert_eq!(outcome.reap_status, ReapStatus::Unconfirmed);
     assert!(
@@ -873,18 +858,32 @@ mod tests {
 
   fn inputs(unshare: PathBuf) -> SupervisorInputs {
     SupervisorInputs {
-      supervisor: PathBuf::from("/tmp/supervisor.py"),
+      supervisor: PathBuf::from("/tmp/supervisor"),
+      supervisor_prefix: Vec::new(),
       unshare,
-      runtime_python: PathBuf::from("/usr/bin/python3"),
-      helper: PathBuf::from("/tmp/helper.py"),
+      helper: PathBuf::from("/tmp/helper"),
       config: PathBuf::from("/tmp/config.json"),
     }
   }
 
-  fn find_python() -> PathBuf {
-    split_paths(&configuration::external_os("PATH").expect("PATH is set"))
-      .map(|directory| directory.join("python3"))
-      .find_map(|path| path.canonicalize().ok().filter(|resolved| resolved.is_file()))
-      .expect("find Python")
+  /// The standalone supervisor binary cargo builds beside the test harness.
+  fn supervisor_bin() -> PathBuf {
+    super::super::process_entry::locate_sibling_bin("public-session-supervisor")
+      .expect("locate supervisor bin")
+  }
+
+  /// Installs a `sot-supervisor-fixtures` role beside this test's temp dir.
+  fn fixture_role(role: &str) -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let directory = temp_dir().join(format!("owner-role-{}-{serial}", id()));
+    create_dir(&directory).expect("create role directory");
+    let target = directory.join(role);
+    let source = super::super::process_entry::locate_sibling_bin("sot-supervisor-fixtures")
+      .expect("locate fixtures bin");
+    std::fs::hard_link(&source, &target)
+      .or_else(|_| std::fs::copy(&source, &target).map(|_| ()))
+      .expect("install fixture role");
+    target
   }
 }

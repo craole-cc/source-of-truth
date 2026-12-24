@@ -171,8 +171,8 @@ impl InstalledPublicSessionConfig {
   pub(super) fn supervisor_inputs(&self) -> super::public_session_owner::SupervisorInputs {
     super::public_session_owner::SupervisorInputs {
       supervisor: self.inputs.supervisor.clone(),
+      supervisor_prefix: self.inputs.supervisor_prefix.clone(),
       unshare: self.inputs.unshare.clone(),
-      runtime_python: self.inputs.runtime_python.clone(),
       helper: self.inputs.helper.clone(),
       config: self.inputs.config.clone(),
     }
@@ -232,8 +232,8 @@ impl BoundPublicSessionConfig {
     skill_catalog.retain(|record| record.get("active").and_then(Value::as_bool) == Some(true));
     let bundle_catalog = read_bundle_catalog(&runtime.state_root, &preparation.bundle_catalog_sha256)?;
     let rule_catalog = read_rule_catalog(&runtime.state_root, &preparation.rule_catalog_sha256)?;
-    let helper_path = fixed_resource(&runtime.resource_root, "build/public-session-helper.py")?;
-    let supervisor_path = fixed_resource(&runtime.resource_root, "build/public-session-supervisor.py")?;
+    let helper_path = super::public_session_owner::helper_entry()?;
+    let (supervisor_program, supervisor_prefix) = super::public_session_owner::supervisor_entry()?;
     let config = json!({
       "mount_executable": runtime.mount_executable,
       "umount_executable": runtime.umount_executable,
@@ -258,9 +258,9 @@ impl BoundPublicSessionConfig {
     }
     Ok(Self {
       inputs: super::public_session_owner::SupervisorInputs {
-        supervisor: supervisor_path,
+        supervisor: supervisor_program,
+        supervisor_prefix,
         unshare: runtime.unshare,
-        runtime_python: runtime.runtime_python,
         helper: helper_path,
         config: runtime.config_path.clone(),
       },
@@ -634,17 +634,17 @@ mod tests {
   fn fixed_helper_path_rejects_symlinks() {
     let root = temp_dir().join(format!("public-resource-{}", id()));
     create_dir_all(root.join("build")).expect("create resource fixture");
-    let helper = root.join("build/public-session-helper.py");
+    let helper = root.join("build/fixed-helper.txt");
     write(&helper, "# fixed helper\n").expect("write helper");
     assert_eq!(
-      fixed_resource(&root, "build/public-session-helper.py"),
+      fixed_resource(&root, "build/fixed-helper.txt"),
       Ok(helper.clone())
     );
-    let target = root.join("build/target.py");
+    let target = root.join("build/target.txt");
     write(&target, "# target\n").expect("write target");
     remove_file(&helper).expect("remove helper");
     symlink(&target, &helper).expect("symlink helper");
-    assert!(fixed_resource(&root, "build/public-session-helper.py").is_err());
+    assert!(fixed_resource(&root, "build/fixed-helper.txt").is_err());
     remove_file(helper).expect("remove symlink");
     remove_file(target).expect("remove target");
     remove_dir(root.join("build")).expect("remove build fixture");

@@ -1,6 +1,6 @@
 //! Unrouted draft of a descriptor-backed Basic Memory launcher (helper core).
 //!
-//! This is the Rust port of `build/public-session-helper.py`. The trusted
+//! This is the trusted
 //! broker captures its mount/user namespace descriptors and UID/GID, verifies
 //! the outer mount namespace owner, then provides them through the fixed argv
 //! protocol (`--config`, `--outer-mount-fd`, `--outer-user-fd`, `--operator-uid`,
@@ -2577,6 +2577,34 @@ pub(super) fn validate(config: &Config) -> Result<Validation> {
     executable_identities,
     scratch,
   })
+}
+
+/// The hidden CLI route that re-enters the public session helper pipeline
+/// from the running app binary (the same self-exec pattern as
+/// `--public-session-preparation`).
+pub const HELPER_ROUTE: &str = "--public-session-helper";
+
+/// The `main()` contract: strip the optional route marker, validate the
+/// fixed broker namespace-handoff argv, run the launch, and fail closed to
+/// stderr. Exit zero only after the sandboxed server process has been
+/// exec'd in place of this process.
+pub fn helper_main(argv: &[String]) -> i32 {
+  let mut args = argv.to_vec();
+  if args.first().map(String::as_str) == Some(HELPER_ROUTE) {
+    args.remove(0);
+  }
+  let os_args: Vec<std::ffi::OsString> = args.iter().map(std::ffi::OsString::from).collect();
+  let outcome = parse_invocation(&os_args)
+    .and_then(|(config, mount_fd, user_fd, uid, gid)| {
+      launch(&config, mount_fd, user_fd, uid, gid)
+    });
+  match outcome {
+    Ok(()) => 0,
+    Err(error) => {
+      eprintln!("public session helper failed closed: {error}");
+      1
+    }
+  }
 }
 
 /// Validates the fixed argv and either execs Bubblewrap or fails closed.

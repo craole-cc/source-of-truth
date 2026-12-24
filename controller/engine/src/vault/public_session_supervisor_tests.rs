@@ -6,6 +6,7 @@
 
 use {
   super::*,
+  std::path::Path,
   std::{
     cell::RefCell,
     os::{
@@ -54,8 +55,8 @@ fn fixed_argv_parser_rejects_reordered_or_extra_arguments() {
   let reordered = [
     "--helper",
     "h",
-    "--runtime-python",
-    "p",
+    "--unshare",
+    "u",
     "--config",
     "c",
     "--broker-pid",
@@ -71,8 +72,6 @@ fn fixed_argv_parser_rejects_reordered_or_extra_arguments() {
     "9",
     "--unshare",
     "u",
-    "--runtime-python",
-    "p",
     "--helper",
     "h",
     "--config",

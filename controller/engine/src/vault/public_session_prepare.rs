@@ -188,7 +188,11 @@ pub(super) fn preparation_bin_is_stale(
   bin_time: std::time::SystemTime,
   test_time: std::time::SystemTime,
 ) -> bool {
-  const TOLERANCE: std::time::Duration = std::time::Duration::from_secs(60);
+  // A same-session workflow builds the bins first and the lib-test executable
+  // afterwards; a full test-profile compile can land many minutes later (ARM
+  // hosts especially). Only a bin older than half an hour indicates a stale
+  // prebuilt binary from an earlier change.
+  const TOLERANCE: std::time::Duration = std::time::Duration::from_secs(1800);
   match test_time.duration_since(bin_time) {
     Ok(gap) => gap > TOLERANCE,
     Err(_) => false,

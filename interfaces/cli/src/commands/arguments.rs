@@ -74,6 +74,22 @@ pub enum Command {
 
   /// Run the bounded public session preparation pipeline (internal).
   #[cfg(target_os = "linux")]
+  #[command(long_flag = "public-session-supervisor", hide = true)]
+  PublicSessionSupervisor {
+    /// Arguments forwarded to the supervisor entry.
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    argv: Vec<String>,
+  },
+
+  /// Run the public session helper launch (internal).
+  #[cfg(target_os = "linux")]
+  #[command(long_flag = "public-session-helper", hide = true)]
+  PublicSessionHelper {
+    /// Arguments forwarded to the helper entry.
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    argv: Vec<String>,
+  },
+
   #[command(long_flag = "public-session-preparation", hide = true)]
   PublicSessionPreparation {
     /// Arguments forwarded to the preparation entry.
@@ -243,6 +259,10 @@ const fn rejects_config(command: Option<&Command>) -> Option<&'static str> {
     Some(Command::PublicBroker { .. }) => Some("--public-broker"),
     #[cfg(target_os = "linux")]
     Some(Command::PublicSessionPreparation { .. }) => Some("--public-session-preparation"),
+    #[cfg(target_os = "linux")]
+    Some(Command::PublicSessionSupervisor { .. }) => Some("--public-session-supervisor"),
+    #[cfg(target_os = "linux")]
+    Some(Command::PublicSessionHelper { .. }) => Some("--public-session-helper"),
     _ => None,
   }
 }

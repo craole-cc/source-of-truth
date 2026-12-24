@@ -39,12 +39,6 @@ pub fn fixture() -> (SupervisorInputs, PathBuf, PathBuf) {
   .expect("write public skill canary");
   write(private_dir.join("canary.md"), PRIVATE_BODY).expect("write private canary");
 
-  let python = split_paths(&configuration::external_os("PATH").expect("PATH"))
-    .map(|directory| directory.join("python3"))
-    .find_map(|path| path.canonicalize().ok().filter(|path| path.is_file()))
-    .expect("find Python runtime");
-  let helper = base.join("synthetic-mcp.py");
-  let unshare = base.join("fake-unshare.py");
   let config = base.join("public config.json");
   let calls = base.join("mcp-calls.jsonl");
   let config_bytes = serde_json::to_vec(&json!({
@@ -53,63 +47,25 @@ pub fn fixture() -> (SupervisorInputs, PathBuf, PathBuf) {
   }))
   .expect("encode fixture configuration");
   write(&config, config_bytes).expect("write fixture configuration");
-  write(
-    &unshare,
-    format!(
-      "#!{}\nimport os,sys\ni=sys.argv.index('--')\nos.execv(sys.argv[i+1], sys.argv[i+1:])\n",
-      python.display()
-    ),
-  )
-  .expect("write fake unshare adapter");
-  write(
-    &helper,
-    r"import json, pathlib, sys
-args=sys.argv
-config=json.load(open(args[args.index('--config')+1], encoding='utf-8'))
-public_root=pathlib.Path(config['public_root'])
-calls=pathlib.Path(config['calls'])
-def record(request):
-    with calls.open('a', encoding='utf-8') as stream:
-        stream.write(json.dumps(request, sort_keys=True)+'\n')
-def result_for(request):
-    method=request['method']
-    if method=='initialize':
-        return {'protocolVersion':'2024-11-05','capabilities':{'tools':{}},'serverInfo':{'name':'synthetic-public-fixture','version':'1'}}
-    if method=='tools/list':
-        return {'tools':[{'name':'bm_search'},{'name':'bm_read'}]}
-    if method!='tools/call':
-        raise ValueError('unsupported method')
-    params=request.get('params',{})
-    name=params.get('name')
-    arguments=params.get('arguments',{})
-    if name=='bm_search':
-        body=(public_root/'public/skills/check-email.md').read_text(encoding='utf-8')
-        return {'structuredContent':{'results':[{'file_path':'public/skills/check-email.md','snippet':'PUBLIC_CANARY_7F31: synthetic public note'}]},'content':[{'type':'text','text':'PRIVATE_CANARY_FROM_SEARCH_SNIPPET'}]}
-    if name=='bm_read':
-        identifier=arguments.get('identifier','')
-        path=(public_root/identifier).resolve()
-        if not identifier.startswith('public/') or '..' in pathlib.PurePosixPath(identifier).parts or public_root.resolve() not in path.parents or not path.is_file():
-            return {'isError':True,'content':[{'type':'text','text':'not found in public fixture'}]}
-        return {'content':[{'type':'text','text':path.read_text(encoding='utf-8')}]}
-    return {'isError':True,'content':[{'type':'text','text':'tool unavailable'}]}
-for line in sys.stdin:
-    request=json.loads(line)
-    record(request)
-    if 'id' not in request:
-        continue
-    response={'jsonrpc':'2.0','id':request['id'],'result':result_for(request)}
-    print(json.dumps(response, separators=(',',':')), flush=True)
-",
-  )
-  .expect("write synthetic MCP helper");
-  for path in [&helper, &unshare] {
-    set_permissions(path, Permissions::from_mode(0o700)).expect("make fixture executable");
-  }
+  let fixtures = crate::vault::process_entry::locate_sibling_bin("sot-supervisor-fixtures")
+    .expect("locate fixtures bin");
+  let install = |name: &str| {
+    let target = base.join(name);
+    std::fs::hard_link(&fixtures, &target)
+      .or_else(|_| std::fs::copy(&fixtures, &target).map(|_| ()))
+      .expect("install fixture role");
+    target
+  };
+  let helper = install("helper-mcp-canary");
+  let unshare = install("fake-unshare");
+  let supervisor =
+    crate::vault::process_entry::locate_sibling_bin("public-session-supervisor")
+      .expect("locate supervisor bin");
 
   let inputs = SupervisorInputs {
-    supervisor: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/public-session-supervisor.py"),
+    supervisor,
+    supervisor_prefix: Vec::new(),
     unshare,
-    runtime_python: python,
     helper,
     config,
   };
@@ -259,10 +215,12 @@ fn public_mcp_session_uses_pinned_basic_memory_fixture() {
   };
   let mut session = match PublicMcpSession::start(
     SupervisorInputs {
-      supervisor: path("supervisor"),
+      supervisor: crate::vault::process_entry::locate_sibling_bin("public-session-supervisor")
+        .expect("locate supervisor bin"),
+      supervisor_prefix: Vec::new(),
       unshare: path("unshare"),
-      runtime_python: path("runtime_python"),
-      helper: path("helper"),
+      helper: crate::vault::process_entry::locate_sibling_bin("public-session-helper")
+        .expect("locate helper bin"),
       config: path("config"),
     },
     Instant::now() + Duration::from_secs(300),

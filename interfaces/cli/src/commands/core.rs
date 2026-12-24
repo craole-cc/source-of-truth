@@ -73,6 +73,14 @@ pub async fn main() -> Report<()> {
       std::process::exit(engine::app::mcp_relay_main(&path));
     }
     #[cfg(target_os = "linux")]
+    Some(Command::PublicSessionSupervisor { argv }) => {
+      std::process::exit(engine::app::supervisor_main(&argv));
+    }
+    #[cfg(target_os = "linux")]
+    Some(Command::PublicSessionHelper { argv }) => {
+      std::process::exit(engine::app::helper_main(&argv));
+    }
+    #[cfg(target_os = "linux")]
     Some(Command::PublicSessionPreparation { argv }) => {
       let mut routed = Vec::with_capacity(argv.len() + 1);
       routed.push(engine::app::PREPARATION_ROUTE.to_owned());

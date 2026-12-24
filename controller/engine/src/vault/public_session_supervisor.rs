@@ -1,4 +1,4 @@
-//! Rust port of `build/public-session-supervisor.py`.
+//! Bounded supervisor transport for the public-session helper.
 //!
 //! Single-threaded, unrouted process supervisor for the public-session
 //! helper. This component supplies process transport only. Its caller-selected
@@ -16,7 +16,6 @@ use std::{
     RawFd,
   },
   path::{
-    Path,
     PathBuf,
   },
   process::Stdio,
@@ -420,16 +419,16 @@ fn report_error(error: &SupervisorError) {
   flush_diagnostics(&descriptor, &bytes[..bytes.len().min(2048)]);
 }
 
-fn arguments(argv: &[String]) -> Result<(i32, String, String, String, String)> {
-  let expected = ["--broker-pid", "--unshare", "--runtime-python", "--helper", "--config"];
-  let positional_ok = argv.len() == 10
-    && [0usize, 2, 4, 6, 8]
+fn arguments(argv: &[String]) -> Result<(i32, String, String, String)> {
+  let expected = ["--broker-pid", "--unshare", "--helper", "--config"];
+  let positional_ok = argv.len() == 8
+    && [0usize, 2, 4, 6]
       .iter()
       .zip(expected)
       .all(|(index, flag)| argv[*index] == flag);
   if !positional_ok {
     return Err(SupervisorError::new(
-      "expected exactly fixed broker/unshare/runtime/helper/config argv",
+      "expected exactly fixed broker/unshare/helper/config argv",
     ));
   }
   let broker_pid = match argv[1].parse::<i32>() {
@@ -441,13 +440,7 @@ fn arguments(argv: &[String]) -> Result<(i32, String, String, String, String)> {
   if broker_pid <= 1 {
     return Err(SupervisorError::new("broker PID must be greater than one"));
   }
-  Ok((
-    broker_pid,
-    argv[3].clone(),
-    argv[5].clone(),
-    argv[7].clone(),
-    argv[9].clone(),
-  ))
+  Ok((broker_pid, argv[3].clone(), argv[5].clone(), argv[7].clone()))
 }
 
 mod libc_err {
@@ -465,7 +458,6 @@ mod libc_sig {
 
 /// Validates the fixed argv and supervises the helper until bounded shutdown.
 pub(super) fn supervise(
-  runtime_python: &str,
   helper: &str,
   config: &str,
   unshare: &str,
@@ -474,7 +466,6 @@ pub(super) fn supervise(
   if task_count() != 1 {
     return Err(SupervisorError::new("supervisor must remain single-threaded"));
   }
-  let runtime_python = executable(runtime_python, "runtime Python")?;
   let helper = executable(helper, "helper")?;
   let unshare = executable(unshare, "unshare")?;
   let config = config_path(config)?;
@@ -522,8 +513,8 @@ pub(super) fn supervise(
       "--propagation",
       "private",
       "--",
-      &runtime_python,
       &helper,
+      super::public_session_helper::HELPER_ROUTE,
       "--config",
       &config,
       "--outer-mount-fd",
@@ -539,14 +530,6 @@ pub(super) fn supervise(
     .stdout(Stdio::piped())
     .stderr(Stdio::piped())
     .env_clear()
-    .env(
-      "PATH",
-      Path::new(&runtime_python)
-        .parent()
-        .unwrap_or(Path::new(""))
-        .to_string_lossy()
-        .as_ref(),
-    )
     .env("LANG", "C")
     .env("LC_ALL", "C");
   for fd in [mount_fd.as_raw_fd(), user_fd.as_raw_fd()] {
@@ -896,9 +879,9 @@ pub(crate) fn run_main(argv: &[String]) -> Result<i32> {
   if attest_cleanup {
     args.pop();
   }
-  let (broker_pid, unshare, runtime_python, helper, config) = arguments(&args)?;
+  let (broker_pid, unshare, helper, config) = arguments(&args)?;
   arm_broker_death_signal(broker_pid)?;
-  supervise(&runtime_python, &helper, &config, &unshare, attest_cleanup)
+  supervise(&helper, &config, &unshare, attest_cleanup)
 }
 
 /// The `__main__` contract: report bounded failures to stderr and exit.

@@ -171,9 +171,9 @@ fn catalog_uses_sealed_resources_and_only_public_source() {
 fn preparation_supervisor_resource_rejects_symlinks() {
   let root = temporary("symlink");
   std::fs::write(root.join("target.py"), b"").expect("target");
-  std::os::unix::fs::symlink(root.join("target.py"), root.join("public-session-supervisor.py"))
+  std::os::unix::fs::symlink(root.join("target.txt"), root.join("fixed-script.txt"))
     .expect("symlink");
-  assert!(fixed_script(&root, "public-session-supervisor.py").is_err());
+  assert!(fixed_script(&root, "fixed-script.txt").is_err());
   remove_dir_all(root).expect("remove fixture");
 }
 
@@ -187,8 +187,12 @@ fn preparation_bin_staleness_uses_a_tolerance_window() {
     "a fresh workspace run links bins and tests within the tolerance"
   );
   assert!(
-    preparation_bin_is_stale(now, now + Duration::from_secs(120)),
-    "a bin built before the current test executable is stale"
+    !preparation_bin_is_stale(now, now + Duration::from_secs(1200)),
+    "a same-session full compile can land many minutes after the bins"
+  );
+  assert!(
+    preparation_bin_is_stale(now, now + Duration::from_secs(1900)),
+    "a bin built long before the current test executable is stale"
   );
   assert!(
     !preparation_bin_is_stale(now + Duration::from_secs(30), now),

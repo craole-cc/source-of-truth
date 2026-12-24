@@ -12,11 +12,14 @@ export_module!(manual => pub use crate::vault::{
   client_status,
   InstallCredential,
   mint_connection_token,
+  HELPER_ROUTE,
+  helper_main,
   mcp_relay_main,
   PREPARATION_ROUTE,
   preparation_main,
   prepare_public_generation_main,
   stable_mcp_launcher,
+  SUPERVISOR_ROUTE,
   supervisor_main,
 };);
 

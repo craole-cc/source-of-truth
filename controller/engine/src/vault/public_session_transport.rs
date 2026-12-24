@@ -297,38 +297,34 @@ pub(super) mod client_e2e;
 mod tests {
   use super::*;
 
-  fn fixture(source: &str) -> (PublicTransport, PathBuf) {
+  fn fixture(role: &str) -> (PublicTransport, PathBuf) {
     let base = temp_dir().join(format!(
       "transport-{}-{}",
       id(),
       SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos()
     ));
     create_dir(&base).expect("create transport fixture");
-    let python = split_paths(&configuration::external_os("PATH").expect("PATH"))
-      .map(|dir| dir.join("python3"))
-      .find_map(|path| path.canonicalize().ok().filter(|path| path.is_file()))
-      .expect("find Python");
-    let helper = base.join("helper.py");
-    let unshare = base.join("unshare.py");
+    let fixtures = crate::vault::process_entry::locate_sibling_bin("sot-supervisor-fixtures")
+      .expect("locate fixtures bin");
+    let install = |name: &str| {
+      let target = base.join(name);
+      std::fs::hard_link(&fixtures, &target)
+        .or_else(|_| std::fs::copy(&fixtures, &target).map(|_| ()))
+        .expect("install fixture role");
+      target
+    };
+    let helper = install(role);
+    let unshare = install("fake-unshare");
+    let supervisor =
+      crate::vault::process_entry::locate_sibling_bin("public-session-supervisor")
+        .expect("locate supervisor bin");
     let config = base.join("config.json");
-    write(&helper, source).expect("write helper");
-    write(
-      &unshare,
-      format!(
-        "#!{}\nimport os, sys\ni=sys.argv.index('--')\nos.execv(sys.argv[i+1], sys.argv[i+1:])\n",
-        python.display()
-      ),
-    )
-    .expect("write fake unshare");
     write(&config, "{}\n").expect("write config");
-    for path in [&helper, &unshare] {
-      set_permissions(path, Permissions::from_mode(0o700)).expect("set executable");
-    }
     let transport = PublicTransport::start(
       SupervisorInputs {
-        supervisor: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../build/public-session-supervisor.py"),
+        supervisor,
+        supervisor_prefix: Vec::new(),
         unshare,
-        runtime_python: python,
         helper,
         config,
       },
@@ -342,13 +338,13 @@ mod tests {
   fn startup_error_retains_owner_for_cleanup_wait() {
     let base = temp_dir().join(format!("transport-start-{}", id()));
     create_dir(&base).expect("create transport fixture");
-    let missing = base.join("missing-supervisor.py");
+    let missing = base.join("missing-supervisor");
     let start = PublicTransport::start(
       SupervisorInputs {
         supervisor: missing,
+        supervisor_prefix: Vec::new(),
         unshare: base.join("unshare"),
-        runtime_python: base.join("python"),
-        helper: base.join("helper.py"),
+        helper: base.join("helper"),
         config: base.join("config.json"),
       },
       Instant::now() + Duration::from_secs(5),
@@ -366,9 +362,7 @@ mod tests {
 
   #[test]
   fn exchanges_matching_response_and_stops() {
-    let (mut transport, base) = fixture(
-      "import json, sys\nfor line in sys.stdin:\n r=json.loads(line)\n if 'id' not in r: continue\n print(json.dumps({'jsonrpc':'2.0','id':r['id'],'result':'ok'}), flush=True)\n",
-    );
+    let (mut transport, base) = fixture("helper-mcp-ok");
     let result = transport
       .exchange(
         &json!({"jsonrpc":"2.0","id":7,"method":"ping"}),
@@ -398,7 +392,7 @@ mod tests {
   #[test]
   fn invalid_response_cancels_transport() {
     let (mut transport, base) =
-      fixture("import sys,time\nsys.stdin.readline()\nprint('not json', flush=True)\ntime.sleep(30)\n");
+      fixture("helper-not-json-sleep30");
     let result = transport.exchange(
       &json!({"jsonrpc":"2.0","id":1,"method":"ping"}),
       Instant::now() + Duration::from_secs(5),
@@ -429,7 +423,7 @@ mod tests {
         "must not contain result or error",
       ),
     ] {
-      let (mut transport, base) = fixture("import time\ntime.sleep(30)\n");
+      let (mut transport, base) = fixture("helper-sleep-forever");
       let error = transport
         .exchange(&request, Instant::now() + Duration::from_secs(5))
         .expect_err("invalid request envelope");
@@ -453,7 +447,7 @@ mod tests {
         "params must be an object or array",
       ),
     ] {
-      let (mut transport, base) = fixture("import time\ntime.sleep(30)\n");
+      let (mut transport, base) = fixture("helper-sleep-forever");
       let error = transport
         .notify(&notification, Instant::now() + Duration::from_secs(5))
         .expect_err("invalid notification envelope");
@@ -465,7 +459,7 @@ mod tests {
 
   #[test]
   fn response_timeout_cancels_transport() {
-    let (mut transport, base) = fixture("import sys,time\nsys.stdin.readline()\ntime.sleep(30)\n");
+    let (mut transport, base) = fixture("helper-read1-sleep30");
     let result = transport.exchange(
       &json!({"jsonrpc":"2.0","id":1,"method":"ping"}),
       Instant::now() + Duration::from_millis(300),
@@ -480,7 +474,7 @@ mod tests {
 
   #[test]
   fn oversized_request_fails_before_write() {
-    let (mut transport, base) = fixture("import sys,time\ntime.sleep(30)\n");
+    let (mut transport, base) = fixture("helper-sleep-forever");
     let result = transport.exchange(
       &json!({"jsonrpc":"2.0","id":1,"method":"ping","value":"x".repeat(FRAME_LIMIT)}),
       Instant::now() + Duration::from_secs(5),
@@ -495,9 +489,7 @@ mod tests {
 
   #[test]
   fn exact_request_limit_and_one_byte_over() {
-    let (mut transport, base) = fixture(
-      "import json,sys\nfor line in sys.stdin:\n r=json.loads(line)\n print(json.dumps({'jsonrpc':'2.0','id':r['id'],'result':'ok'}), flush=True)\n",
-    );
+    let (mut transport, base) = fixture("helper-mcp-ok");
     let overhead = serde_json::to_vec(&json!({"jsonrpc":"2.0","id":1,"method":"ping","params":{"data":""}}))
       .expect("encode")
       .len();
@@ -520,9 +512,7 @@ mod tests {
 
   #[test]
   fn notification_then_response_in_one_write() {
-    let (mut transport, base) = fixture(
-      "import json,os,sys,time\nr=json.loads(sys.stdin.readline())\na={'jsonrpc':'2.0','method':'notifications/progress'}\nb={'jsonrpc':'2.0','id':r['id'],'result':'ok'}\nos.write(1,(json.dumps(a)+'\\n'+json.dumps(b)+'\\n').encode())\ntime.sleep(30)\n",
-    );
+    let (mut transport, base) = fixture("helper-notify-then-response");
     let response = transport
       .exchange(
         &json!({"jsonrpc":"2.0","id":3,"method":"ping"}),
@@ -538,9 +528,7 @@ mod tests {
 
   #[test]
   fn valid_error_envelope_is_returned() {
-    let (mut transport, base) = fixture(
-      "import json,sys,time\nsys.stdin.readline()\nprint(json.dumps({'jsonrpc':'2.0','id':1,'error':{'code':-32601,'message':'missing'}}),flush=True)\ntime.sleep(30)\n",
-    );
+    let (mut transport, base) = fixture("helper-error-envelope");
     let response = transport
       .exchange(
         &json!({"jsonrpc":"2.0","id":1,"method":"ping"}),
@@ -556,9 +544,7 @@ mod tests {
 
   #[test]
   fn too_many_notifications_cancel_the_transport() {
-    let (mut transport, base) = fixture(
-      "import json,sys,time\nsys.stdin.readline()\nfor _ in range(33): print(json.dumps({'jsonrpc':'2.0','method':'progress'}),flush=True)\ntime.sleep(30)\n",
-    );
+    let (mut transport, base) = fixture("helper-33-notifications");
     let error = transport
       .exchange(
         &json!({"jsonrpc":"2.0","id":1,"method":"ping"}),
@@ -574,9 +560,7 @@ mod tests {
 
   #[test]
   fn aggregate_notification_bytes_cancel_the_transport() {
-    let (mut transport, base) = fixture(
-      "import json,sys,time\nsys.stdin.readline()\nfor i in range(3):\n n={'jsonrpc':'2.0','method':'progress','params':{'data':'x'*(8*1024*1024-96)}}\n print(json.dumps(n,separators=(',',':')),flush=True)\nprint(json.dumps({'jsonrpc':'2.0','id':1,'result':'ok'}),flush=True)\ntime.sleep(30)\n",
-    );
+    let (mut transport, base) = fixture("helper-agg-notifications");
     let error = transport
       .exchange(
         &json!({"jsonrpc":"2.0","id":1,"method":"ping"}),
@@ -590,7 +574,7 @@ mod tests {
 
   #[test]
   fn blocked_request_write_obeys_deadline() {
-    let (mut transport, base) = fixture("import time\ntime.sleep(30)\n");
+    let (mut transport, base) = fixture("helper-sleep-forever");
     let result = transport.exchange(
       &json!({"jsonrpc":"2.0","id":1,"method":"ping","params":{"data":"x".repeat(2 * 1024 * 1024)}}),
       Instant::now() + Duration::from_millis(300),
@@ -605,9 +589,7 @@ mod tests {
 
   #[test]
   fn server_request_is_rejected() {
-    let (mut transport, base) = fixture(
-      "import json,sys,time\nsys.stdin.readline()\nprint(json.dumps({'jsonrpc':'2.0','id':2,'method':'tools/call'}),flush=True)\ntime.sleep(30)\n",
-    );
+    let (mut transport, base) = fixture("helper-server-request");
     assert!(
       transport
         .exchange(
@@ -624,7 +606,7 @@ mod tests {
 
   #[test]
   fn partial_response_then_eof_is_rejected() {
-    let (mut transport, base) = fixture("import os,sys\nsys.stdin.readline()\nos.write(1,b'{')\n");
+    let (mut transport, base) = fixture("helper-partial-eof");
     assert!(
       transport
         .exchange(
@@ -639,7 +621,7 @@ mod tests {
 
   #[test]
   fn oversized_response_is_rejected() {
-    let (mut transport, base) = fixture("import os,sys\nsys.stdin.readline()\nos.write(1,b'x'*(8*1024*1024+1))\n");
+    let (mut transport, base) = fixture("helper-oversize-frame");
     assert!(
       transport
         .exchange(
@@ -654,9 +636,7 @@ mod tests {
 
   #[test]
   fn exact_response_limit_is_accepted() {
-    let (mut transport, base) = fixture(
-      "import json,os,sys,time\nsys.stdin.readline()\nr={'jsonrpc':'2.0','id':1,'result':''}\nsize=len(json.dumps(r,separators=(',',':')).encode())\nr['result']='x'*(8*1024*1024-size)\nos.write(1,json.dumps(r,separators=(',',':')).encode()+b'\\n')\ntime.sleep(30)\n",
-    );
+    let (mut transport, base) = fixture("helper-exact-8mb-response");
     let response = transport
       .exchange(
         &json!({"jsonrpc":"2.0","id":1,"method":"ping"}),

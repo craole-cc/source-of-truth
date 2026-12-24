@@ -306,3 +306,31 @@ peer before `public-session-supervisor.py` can be deleted.
     --stop) to reset it"). `session.env` is intentionally persistent
     (stable address/token resume across restarts) — do not "fix" that by
     deleting it on stop.
+
+13. **C2 cutover: the public-session pipeline is now Python-free (2026-12-24,
+    owner directive "get rid of all local python code")** —
+    `build/public-session-supervisor.py`, `build/public-session-helper.py`,
+    `build/public-session-prepare.py` and their three Python test ports
+    (`tests/test_public_session_{prepare,supervisor,helper}.py`) are DELETED.
+    The owner now re-enters the running app binary through hidden CLI routes
+    (`--public-session-supervisor`, `--public-session-helper`; the same
+    self-exec pattern as `--public-session-preparation`; in the lib test
+    profile the standalone bins resolve beside the test executable via
+    `process_entry::locate_sibling_bin` with the staleness guard). The
+    supervisor's fixed argv dropped `--runtime-python` (the helper reads the
+    pinned runtime python from the config JSON, where it remains part of the
+    runtime closure); after `--helper <path>` the supervisor inserts the
+    route marker `--public-session-helper`, which `helper_main` strips —
+    an internal argv evolution between two Rust processes, no compatibility
+    surface (the Python helper is deleted). All inline-Python test fixtures
+    (fake unshare shims, MCP responder helpers, flooding/sleeping children)
+    are replaced by `sot-supervisor-fixtures` roles, including a
+    `helper-mcp-canary` whose call record reproduces Python
+    `json.dumps(sort_keys=True)` spacing byte-for-byte for the broker
+    assertions. The bin staleness tolerance widened 60s -> 30min: a
+    same-session workflow links bins first and the lib-test executable
+    afterwards, and a full test-profile compile legitimately lands many
+    minutes later. Gates: engine lib 343/0/3, supervisor process tests
+    17/0, CLI crate clean. Remaining Python: 40 tracked files (selectors,
+    verifier/stager pair for agent-mirror.sh, fixture builders, probes,
+    the Kaggle notebook) — deletion wave continues per #30.
