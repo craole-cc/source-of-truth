@@ -31,6 +31,9 @@ use {
 #[ignore = "host integration: pinned Basic Memory/model and unprivileged user namespaces required"]
 #[allow(clippy::too_many_lines)]
 async fn fresh_public_preparation_binds_verified_archive_and_serves_only_public_fixture() {
+  if let Err(error) = public_session_prepare::locate_preparation_bin() {
+    panic!("{error}");
+  }
   let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
   let base = fixture_base("preparation");
   let Some(fixture) = build_fixture(&base, &root, false).await else {

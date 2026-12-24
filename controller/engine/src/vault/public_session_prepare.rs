@@ -131,18 +131,7 @@ fn preparation_entry(routed: bool) -> PrepResult<(PathBuf, Vec<String>)> {
     if let Some(pair) = hooks::child_command_override() {
       return Ok(pair);
     }
-    let executable = std::env::current_exe().map_err(PrepError::Io)?;
-    let found = executable
-      .ancestors()
-      .map(|directory| directory.join("public-session-prepare"))
-      .find(|candidate| candidate.is_file())
-      .ok_or_else(|| {
-        PrepError::message(format!(
-          "the public-session-prepare bin is missing near {}",
-          executable.display()
-        ))
-      })?;
-    Ok((found, Vec::new()))
+    Ok((locate_preparation_bin()?, Vec::new()))
   }
   #[cfg(not(test))]
   {
@@ -153,6 +142,56 @@ fn preparation_entry(routed: bool) -> PrepResult<(PathBuf, Vec<String>)> {
       Vec::new()
     };
     Ok((executable, prefix))
+  }
+}
+
+/// Locates the standalone preparation bin cargo builds beside the test
+/// harness and refuses a stale one: `cargo test --lib` relinks the test
+/// executable on every change but never rebuilds bin targets, so an older
+/// bin would silently exercise outdated engine code through the chain.
+#[cfg(test)]
+pub(super) fn locate_preparation_bin() -> PrepResult<PathBuf> {
+  let executable = std::env::current_exe().map_err(PrepError::Io)?;
+  let found = executable
+    .ancestors()
+    .map(|directory| directory.join("public-session-prepare"))
+    .find(|candidate| candidate.is_file())
+    .ok_or_else(|| {
+      PrepError::message(format!(
+        "the public-session-prepare bin is missing near {}; \
+         run `cargo build --locked -p engine --bins` first",
+        executable.display()
+      ))
+    })?;
+  let stale = match (
+    std::fs::metadata(&found).and_then(|metadata| metadata.modified()),
+    std::fs::metadata(&executable).and_then(|metadata| metadata.modified()),
+  ) {
+    (Ok(bin_time), Ok(test_time)) => preparation_bin_is_stale(bin_time, test_time),
+    _ => false,
+  };
+  if stale {
+    return Err(PrepError::message(format!(
+      "the public-session-prepare bin at {} is older than the test executable and would \
+       exercise outdated engine code; run `cargo build --locked -p engine --bins` first",
+      found.display()
+    )));
+  }
+  Ok(found)
+}
+
+/// One minute of tolerance: a workspace test run links bins and test
+/// executables within moments of each other, while any real staleness gap
+/// (an engine change after the last bin build) is far larger.
+#[cfg(test)]
+pub(super) fn preparation_bin_is_stale(
+  bin_time: std::time::SystemTime,
+  test_time: std::time::SystemTime,
+) -> bool {
+  const TOLERANCE: std::time::Duration = std::time::Duration::from_secs(60);
+  match test_time.duration_since(bin_time) {
+    Ok(gap) => gap > TOLERANCE,
+    Err(_) => false,
   }
 }
 

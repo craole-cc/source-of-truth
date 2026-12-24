@@ -179,6 +179,25 @@ fn preparation_supervisor_resource_rejects_symlinks() {
 
 /// SoT `test_preparation_supervisor_attests_natural_failure_after_reaping`.
 #[test]
+#[test]
+fn preparation_bin_staleness_uses_a_tolerance_window() {
+  use std::time::{Duration, SystemTime};
+  let now = SystemTime::now();
+  assert!(!preparation_bin_is_stale(now, now), "identical mtimes are current");
+  assert!(
+    !preparation_bin_is_stale(now, now + Duration::from_secs(30)),
+    "a fresh workspace run links bins and tests within the tolerance"
+  );
+  assert!(
+    preparation_bin_is_stale(now, now + Duration::from_secs(120)),
+    "a bin built before the current test executable is stale"
+  );
+  assert!(
+    !preparation_bin_is_stale(now + Duration::from_secs(30), now),
+    "a newer bin is current"
+  );
+}
+
 fn preparation_supervisor_attests_natural_failure_after_reaping() {
   if let Some(root) = fixture_mode("preparation_supervisor_attests_natural_failure_after_reaping") {
     hooks::set_child_command((
