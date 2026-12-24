@@ -334,6 +334,12 @@ pub(crate) fn canonical_json(value: &Json) -> String {
 }
 
 /// Python's canonical JSON form: the compact serialization plus one newline.
+///
+/// This — not [`canonical_json`] — is the manifest digest scope: the retired
+/// Python verifier's `canonical_json` appended the newline and the manifest
+/// sha256 covered it, so this function is what keeps the Rust verifier
+/// byte-compatible with the stager (`public_manifest`) and with every
+/// manifest the Python verifier ever wrote.
 pub(crate) fn canonical_json_document(value: &Json) -> String {
   let mut out = canonical_json(value);
   out.push('\n');
@@ -1413,9 +1419,10 @@ pub(crate) fn manifest_payload(
 }
 
 pub(crate) fn manifest_document(payload: &Json, max_bytes: u64) -> Result<Vec<u8>> {
-  let (_, sha256) = hash_blob(canonical_json(payload).as_bytes());
-  let _ = sha256;
-  let digest = hex_encode(&Sha256::digest(canonical_json(payload).as_bytes()));
+  // The manifest sha256 covers the canonical payload INCLUDING its trailing
+  // newline, exactly like `canonical_json` in verify-public-archive.py and
+  // the stager's public_manifest module.
+  let digest = hex_encode(&Sha256::digest(canonical_json_document(payload).as_bytes()));
   let document = Json::Object(
     [
       ("payload".to_string(), payload.clone()),
@@ -1512,7 +1519,7 @@ pub(crate) fn parse_manifest(data: &[u8], max_bytes: u64, max_entries: u64) -> R
   {
     return fail("manifest digest is malformed");
   }
-  let computed = hex_encode(&Sha256::digest(canonical_json(payload).as_bytes()));
+  let computed = hex_encode(&Sha256::digest(canonical_json_document(payload).as_bytes()));
   if computed != digest_text {
     return fail("manifest digest does not match its canonical payload");
   }

@@ -346,6 +346,43 @@ fn accepts_pinned_fixture_and_round_trips_manifest() {
 }
 
 #[test]
+/// The verifier's manifest codec must stay byte-compatible with the
+/// stager's `public_manifest` module and with the retired Python verifier:
+/// the manifest sha256 covers the canonical payload INCLUDING its trailing
+/// newline. The preparation e2e caught this diverging once (2026-12-23) —
+/// the verifier hashed the payload without the newline, accepted only its
+/// own manifests, and rejected every real archive.
+#[test]
+fn manifest_codec_matches_the_stager_and_the_python_digest_scope() {
+  let payload = serde_json::json!({
+    "schema": "sot-public-tree-manifest-v1",
+    "object_format": "sha1",
+    "commit": "abc",
+    "vault_path": ".",
+    "public_tree_id": "def",
+    "entries": [
+      {"path_base64": "cHVibGljL2E=", "mode": "100644", "kind": "blob", "object_id": "abc"}
+    ]
+  });
+  let stager_bytes =
+    super::public_manifest::manifest_document(&payload, 4096).expect("stager manifest");
+  super::public_verifier::parse_manifest(&stager_bytes, 4096, 16)
+    .expect("the verifier must accept a stager-written manifest");
+  // Pin the digest scope to the Python form: compact, sorted, plus a newline.
+  let compact = serde_json::to_string(&payload).expect("compact payload");
+  let expected = {
+    use sha2::{Digest as _, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(compact.as_bytes());
+    hasher.update(b"\n");
+    hasher.finalize()
+  };
+  let expected_hex: String = expected.iter().map(|byte| format!("{byte:02x}")).collect();
+  let python_style = format!("{{\"payload\":{compact},\"sha256\":\"{expected_hex}\"}}\n");
+  super::public_verifier::parse_manifest(python_style.as_bytes(), 4096, 16)
+    .expect("the verifier must accept a Python-written manifest");
+}
+
 fn rejects_tampered_and_untrusted_manifests() {
   let fixture = Fixture::new();
   let pathlist = fixture.pathlist();

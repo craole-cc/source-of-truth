@@ -177,8 +177,6 @@ fn preparation_supervisor_resource_rejects_symlinks() {
   remove_dir_all(root).expect("remove fixture");
 }
 
-/// SoT `test_preparation_supervisor_attests_natural_failure_after_reaping`.
-#[test]
 #[test]
 fn preparation_bin_staleness_uses_a_tolerance_window() {
   use std::time::{Duration, SystemTime};
@@ -198,6 +196,8 @@ fn preparation_bin_staleness_uses_a_tolerance_window() {
   );
 }
 
+/// SoT `test_preparation_supervisor_attests_natural_failure_after_reaping`.
+#[test]
 fn preparation_supervisor_attests_natural_failure_after_reaping() {
   if let Some(root) = fixture_mode("preparation_supervisor_attests_natural_failure_after_reaping") {
     hooks::set_child_command((

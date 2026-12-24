@@ -257,7 +257,21 @@ byte-identical mountinfo snapshot comparison
 tests (binfmt-style off-chain stack tolerated; stack at a source
 mountpoint rejected; stack on an ancestry chain rejected; stacked /tmp
 scratch chain rejected). DOCUMENTED DIVERGENCE from the retired Python
-helper, whose whole-table rejection is not preserved. The python supervisor is also spawned as a test peer by
+helper, whose whole-table rejection is not preserved. PORT BUG FIXED via the C1 e2e (2026-12-23): the ported archive
+verifier (public_verifier.rs) computed the manifest sha256 over the
+canonical payload WITHOUT its trailing newline, while both the retired
+Python verifier (`canonical_json` appends "\n") and the Rust stager
+(public_manifest.rs `canonical_json` pushes '\n') include it. The
+verifier was therefore self-consistent but rejected every manifest
+written by the Python verifier or the stager — meaning the live
+in-process verification chain would have failed against every real
+archive. The digest scope now uses `canonical_json_document` in both
+`manifest_document` and `parse_manifest`; a cross-codec regression test
+(`manifest_codec_matches_the_stager_and_the_python_digest_scope`) pins
+stager-written and Python-written manifests as acceptable. This was a
+latent defect of the verifier port itself (present since a54d2ed),
+invisible until the e2e crossed a Python-written fixture manifest with
+the in-process Rust verifier. The python supervisor is also spawned as a test peer by
 `mcp.rs:611`, `public_session_client(_e2e).rs`, `public_session_owner.rs:785`,
 `public_session_transport.rs:329` — those parity fixtures need a Rust
 peer before `public-session-supervisor.py` can be deleted.
