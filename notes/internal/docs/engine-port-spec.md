@@ -271,7 +271,23 @@ archive. The digest scope now uses `canonical_json_document` in both
 stager-written and Python-written manifests as acceptable. This was a
 latent defect of the verifier port itself (present since a54d2ed),
 invisible until the e2e crossed a Python-written fixture manifest with
-the in-process Rust verifier. The python supervisor is also spawned as a test peer by
+the in-process Rust verifier. SECOND PORT BUG FIXED via the C1 e2e (2026-12-23): `selected_tree_id`
+in public_verifier.rs attached every TOP-LEVEL child directory to itself
+instead of the root (`None => (&child[..], &child[..])` versus Python's
+`child.rpartition(b"/")` yielding an empty parent), so the synthesized
+mktree input for the root omitted the rules/skills tree entries and the
+verifier computed a wrong `public_tree_id` for EVERY archive with
+top-level public directories — i.e. every real archive — and rejected
+every genuine manifest as "does not match the trusted Git commit and
+complete public tree". Fixed to the rpartition semantics; a regression
+test (`selected_tree_id_synthesizes_top_level_directories_into_the_root`)
+pins the synthesized root against real Git's own subtree id and was
+verified to fail with the bug reinstated. Cross-implementation
+verification re-proven in-sandbox: the Rust verifier accepts the
+Python-written fixture manifest end-to-end. Debugging note: a stdin-
+logging git wrapper poisoned one intermediate fixture manifest with
+empty-tree ids (command substitution in the wrapper consumed stdin);
+any future mktree interception must keep stdin intact. The python supervisor is also spawned as a test peer by
 `mcp.rs:611`, `public_session_client(_e2e).rs`, `public_session_owner.rs:785`,
 `public_session_transport.rs:329` — those parity fixtures need a Rust
 peer before `public-session-supervisor.py` can be deleted.

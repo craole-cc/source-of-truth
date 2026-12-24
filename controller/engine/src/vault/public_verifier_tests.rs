@@ -1002,3 +1002,66 @@ fn verifier_main_maps_failures_to_exit_one() {
   );
   assert_eq!(code, 1);
 }
+
+
+/// The synthesized public tree must attach top-level directories to the
+/// root: a port bug once gave "rules" and "skills" themselves as their own
+/// parent (2026-12-23), yielding a wrong public_tree_id — and a rejected
+/// manifest — for every real archive. The root id is pinned against real
+/// Git's own tree for the fixture's public subtree.
+#[test]
+fn selected_tree_id_synthesizes_top_level_directories_into_the_root() {
+  let fixture = Fixture::new();
+  let deadline = super::public_verifier::Deadline::new(30.0);
+  let prefix = format!("{}/public/", fixture.vault);
+  let listing = Command::new("git")
+    .arg("-C")
+    .arg(&fixture.repo)
+    .args([
+      "ls-tree",
+      "-r",
+      "-z",
+      "--full-tree",
+      &fixture.commit,
+      &format!("{}/public", fixture.vault),
+    ])
+    .output()
+    .expect("ls-tree");
+  assert!(listing.status.success(), "fixture public tree lists");
+  let mut entries: Vec<(Vec<u8>, Vec<u8>, Vec<u8>)> = Vec::new();
+  for record in listing.stdout.split(|byte| *byte == 0).filter(|part| !part.is_empty()) {
+    let tab = record.iter().position(|byte| *byte == b'\t').expect("record tab");
+    let meta = std::str::from_utf8(&record[..tab]).expect("record meta");
+    let mut fields = meta.split_whitespace();
+    let mode = fields.next().expect("mode").as_bytes().to_vec();
+    let _kind = fields.next().expect("kind");
+    let object_id = fields.next().expect("object id").as_bytes().to_vec();
+    let staged = record[tab + 1..][prefix.len()..].to_vec();
+    entries.push((staged, mode, object_id));
+  }
+  assert!(
+    entries.iter().any(|(path, ..)| path.contains(&b'/')),
+    "the fixture public tree must contain nested paths"
+  );
+  let tree_ids = super::public_verifier::selected_tree_id(
+    fixture.repo.to_str().expect("repository path"),
+    &entries,
+    &deadline,
+  )
+  .expect("synthesize public tree");
+  let root_id = tree_ids.get(&Vec::new()).expect("root tree id");
+  let expected = Command::new("git")
+    .arg("-C")
+    .arg(&fixture.repo)
+    .args(["rev-parse", &format!("{}:{}/public", fixture.commit, fixture.vault)])
+    .output()
+    .expect("rev-parse");
+  assert!(expected.status.success(), "real public tree resolves");
+  assert_eq!(
+    String::from_utf8_lossy(root_id),
+    String::from_utf8_lossy(&expected.stdout).trim(),
+    "the synthesized root must equal Git's own public subtree"
+  );
+}
+
+

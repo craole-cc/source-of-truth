@@ -1150,7 +1150,9 @@ pub(crate) fn selected_tree_id(
       }
       let (parent, name) = match child.iter().rposition(|byte| *byte == b'/') {
         Some(index) => (&child[..index], &child[index + 1..]),
-        None => (&child[..], &child[..]),
+        // A top-level child directory ("rules") has the root as its parent,
+        // exactly like Python's `child.rpartition(b"/")` -> (b"", b"", child).
+        None => (&child[..0], &child[..]),
       };
       if parent == directory.as_slice() {
         let mut key = name.to_vec();
