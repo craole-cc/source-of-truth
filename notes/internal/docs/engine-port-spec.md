@@ -238,7 +238,26 @@ directory lock. KNOWN STALE BRANCH for the tests wave:
 `tests/prepare-public-session-preparation-fixture.py` still references the
 deleted `build/prepare-public-generation.py` under the opt-in
 `APP_PHASE5_ARCHIVE_STAGER=1` branch (default off) — repoint to
-`build/prepare-public-generation.sh` or remove. The python supervisor is also spawned as a test peer by
+`build/prepare-public-generation.sh` or remove. SECURITY INVARIANT REFINEMENT (user-approved Option 2, 2026-12-23):
+`parse_mountinfo` no longer rejects a stacked mountpoint anywhere in the
+whole namespace table — that rule, inherited byte-for-byte from the
+Python helper, made the preparation chain unable to run on ANY stock
+systemd host, because systemd's binfmt_misc automount stacks the real
+filesystem over its autofs trigger at `/proc/sys/fs/binfmt_misc` from
+boot (observed on TheOracle, Ubuntu 26.04.1). The invariant now guards
+exactly what it was defending: `assert_chain_unstacked` rejects any
+stacked mountpoint on the resolved ancestry chain of each guarded path —
+every source path (via `validate_original_sources`) and the private
+scratch root (via `capture_topology`) — while stacks elsewhere in the
+table are tolerated. Structural parsing stays strict (unique namespace
+root, missing parents, escapes, parent cycles); the per-source
+at-point stacked check and nested/shadowing check are unchanged; the
+byte-identical mountinfo snapshot comparison
+(`assert_captured_topology`) is unchanged. Covered by four new unit
+tests (binfmt-style off-chain stack tolerated; stack at a source
+mountpoint rejected; stack on an ancestry chain rejected; stacked /tmp
+scratch chain rejected). DOCUMENTED DIVERGENCE from the retired Python
+helper, whose whole-table rejection is not preserved. The python supervisor is also spawned as a test peer by
 `mcp.rs:611`, `public_session_client(_e2e).rs`, `public_session_owner.rs:785`,
 `public_session_transport.rs:329` — those parity fixtures need a Rust
 peer before `public-session-supervisor.py` can be deleted.

@@ -334,6 +334,69 @@ fn original_source_topology_rejects_nested_mounts_before_binding() {
   drop(fixture);
 }
 
+/// A binfmt_misc-style automount stack under /proc — present from boot on
+/// stock systemd hosts — parses structurally and is tolerated by every
+/// guarded path chain elsewhere in the table.
+#[test]
+fn mountinfo_accepts_binfmt_style_stack_off_the_guarded_chains() {
+  let table = "1 99 8:1 / / rw - ext4 /dev/root rw\n\
+               10 1 0:23 / /proc/sys/fs/binfmt_misc rw - autofs systemd-1 rw\n\
+               11 10 0:24 / /proc/sys/fs/binfmt_misc rw - binfmt_misc binfmt_misc rw\n\
+               2 1 8:1 /nix/store/root /nix/store/root rw - ext4 /dev/store rw\n";
+  let mounts = parse_mountinfo(table).expect("binfmt-style stack parses structurally");
+  let mut sources = BTreeMap::new();
+  sources.insert("closure".to_string(), source("closure", 10, 2, "8:1", "nix/store/root"));
+  validate_original_sources(&sources, table).expect("off-chain stack is tolerated");
+  assert_chain_unstacked(
+    &mounts,
+    &parts("/tmp/sot-public-source-fds-1-1").expect("scratch parts"),
+    "private scratch root",
+  )
+  .expect("scratch chain is clean");
+}
+
+#[test]
+fn original_source_topology_rejects_stacked_mount_at_the_source_mountpoint() {
+  let mut sources = BTreeMap::new();
+  sources.insert("closure".to_string(), source("closure", 10, 2, "8:1", "nix/store/root"));
+  let stacked = "1 99 8:1 / / rw - ext4 /dev/root rw\n\
+                 2 1 8:1 /nix/store/root /nix/store/root rw - ext4 /dev/store rw\n\
+                 3 2 8:1 /nix/store/root /nix/store/root rw - ext4 /dev/store rw\n";
+  let error = validate_original_sources(&sources, stacked).expect_err("stacked at source point rejected");
+  assert!(error_text(&error).contains("stacked mount"));
+}
+
+#[test]
+fn original_source_topology_rejects_stacked_mountpoint_on_the_ancestry_chain() {
+  let mut sources = BTreeMap::new();
+  sources.insert("closure".to_string(), source("closure", 10, 22, "8:1", "var/store/root"));
+  let table = "1 99 8:1 / / rw - ext4 /dev/root rw\n\
+               20 1 8:1 /var /var rw - ext4 /dev/var rw\n\
+               21 20 8:1 /var /var rw - ext4 /dev/var rw\n\
+               22 21 8:1 /store /var/store rw - ext4 /dev/store rw\n";
+  let error = validate_original_sources(&sources, table).expect_err("stacked ancestry rejected");
+  assert!(
+    error_text(&error).contains("stacked mountpoint at /var"),
+    "unexpected error: {}",
+    error_text(&error)
+  );
+}
+
+#[test]
+fn scratch_chain_check_rejects_a_stacked_tmp_mountpoint() {
+  let table = "1 99 8:1 / / rw - ext4 /dev/root rw\n\
+               30 1 0:42 / /tmp rw - tmpfs tmpfs rw\n\
+               31 30 0:43 / /tmp rw - tmpfs tmpfs rw\n";
+  let mounts = parse_mountinfo(table).expect("stacked /tmp parses structurally");
+  let error = assert_chain_unstacked(
+    &mounts,
+    &parts("/tmp/sot-public-source-fds-1-1").expect("scratch parts"),
+    "private scratch root",
+  )
+  .expect_err("stacked scratch chain rejected");
+  assert!(error_text(&error).contains("stacked mountpoint at /tmp"));
+}
+
 #[test]
 fn original_ext4_root_mount_is_supported_without_nested_mounts() {
   let mut sources = BTreeMap::new();

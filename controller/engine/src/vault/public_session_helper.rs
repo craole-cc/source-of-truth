@@ -418,7 +418,12 @@ pub(super) fn is_at_or_below(path: &[String], root: &[String]) -> bool {
   path.len() >= root.len() && path[..root.len()] == *root
 }
 
-/// Parses and validates a full mount table.
+/// Parses and validates the structure of a full mount table.
+///
+/// Stacked mountpoints (two mounts claiming one point) are structurally
+/// tolerated here and rejected per guarded path chain by
+/// [`assert_chain_unstacked`] and [`validate_original_sources`]; see the
+/// divergence note on [`assert_chain_unstacked`].
 pub(super) fn parse_mountinfo(contents: &str) -> Result<BTreeMap<u64, Mount>> {
   let mut mounts: BTreeMap<u64, Mount> = BTreeMap::new();
   for (index, line) in contents.lines().enumerate() {
@@ -506,10 +511,8 @@ pub(super) fn parse_mountinfo(contents: &str) -> Result<BTreeMap<u64, Mount>> {
     let parent = mounts
       .get(&mount.parent_id)
       .ok_or_else(|| Error::message(format!("mount {} has a missing parent", mount.mount_id)))?;
-    if parent.mount_id == mount.mount_id || parent.point == mount.point {
-      return Err(Error::message(
-        "mount parent cycle or stacked mountpoint is unsupported",
-      ));
+    if parent.mount_id == mount.mount_id {
+      return Err(Error::message("mount parent cycle is unsupported"));
     }
     if !is_at_or_below(&mount.point, &parent.point) {
       return Err(Error::message(format!(
@@ -531,6 +534,41 @@ pub(super) fn parse_mountinfo(contents: &str) -> Result<BTreeMap<u64, Mount>> {
     }
   }
   Ok(mounts)
+}
+
+/// Fails closed when a stacked mountpoint lies on the resolved ancestry chain
+/// of `path`: every mount whose point is at or below `path` covers the path,
+/// and a mountpoint claimed by more than one mount on that chain makes path
+/// resolution ambiguous. Stacked mountpoints elsewhere in the table — for
+/// example systemd's binfmt_misc automount stack under /proc, present from
+/// boot on stock systemd hosts — cannot influence `path` and are
+/// deliberately tolerated.
+///
+/// This is a documented, user-approved divergence from the retired Python
+/// helper (2026-12-23): its whole-table rejection of stacked mountpoints
+/// prevented the public session pipeline from running on any stock systemd
+/// host while guarding nothing on the operated paths themselves.
+pub(super) fn assert_chain_unstacked(
+  mounts: &BTreeMap<u64, Mount>,
+  path: &[String],
+  label: &str,
+) -> Result<()> {
+  for mount in mounts.values() {
+    if !is_at_or_below(path, &mount.point) {
+      continue;
+    }
+    let claims = mounts
+      .values()
+      .filter(|candidate| candidate.point == mount.point)
+      .count();
+    if claims > 1 {
+      return Err(Error::message(format!(
+        "{label} path chain crosses a stacked mountpoint at /{}",
+        mount.point.join("/")
+      )));
+    }
+  }
+  Ok(())
 }
 
 /// Fails closed while any mount still carries shared propagation.
@@ -602,6 +640,7 @@ pub(super) fn validate_original_sources(sources: &BTreeMap<String, Source>, moun
         source.label
       )));
     }
+    assert_chain_unstacked(&mounts, &source.path, &source.label)?;
     if source.kind == "directory" {
       for candidate in mounts.values() {
         if candidate.mount_id != mount.mount_id && is_at_or_below(&candidate.point, &source.path) {
@@ -1939,6 +1978,11 @@ pub(super) fn capture_topology(
     let original_mountinfo =
       read_text_limited(Path::new("/proc/self/mountinfo"), MOUNTINFO_LIMIT, "original mountinfo")?;
     validate_original_sources(&original, &original_mountinfo)?;
+    assert_chain_unstacked(
+      &parse_mountinfo(&original_mountinfo)?,
+      &parts(&scratch_root.to_string_lossy())?,
+      "private scratch root",
+    )?;
     let labels: Vec<String> = original.keys().cloned().collect();
     for (index, label) in labels.iter().enumerate() {
       let source = original.get(label).expect("source");
