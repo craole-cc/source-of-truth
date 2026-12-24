@@ -219,7 +219,26 @@ Remaining of the "5 family + 3 bundled" retire list after this wave:
 `select-rules.py`, `select-skills.py`, `validate-skill-bundles.py` — all
 gated on the four cutovers above. Dormant python test fixtures
 (`tests/*.py`) that load them retire in the recorded tests wave, not
-before. The python supervisor is also spawned as a test peer by
+before. Test-infra notes from the C1 e2e provisioning (2026-12-23, TheOracle =
+aarch64 Ubuntu 26.04.1, Oracle Cloud ARM): pinned Nix outputs are now
+resolved per-architecture via `pinned_output()` in
+`tests/public-session-helper-guarded-probe.py` (a hardcoded
+`x86_64-linux` pin can never be realized on aarch64); the host grants
+mapped user namespaces to exactly the nix-store `unshare`/`bwrap`
+binaries via AppArmor profiles (`/etc/apparmor.d/sot-userns-*`,
+`flags=(unconfined)` + `userns,`) because
+`kernel.apparmor_restrict_unprivileged_userns=1` denies uid_map writes
+to unconfined processes and the whole public-session subsystem is built
+on `unshare --user --map-root-user`. `build/verify-public-archive.py`
+`compute_selection` now prefers a prebuilt
+`target/{debug,release}/public-files` binary (override: `SOT_PUBLIC_FILES`)
+over `cargo run` — the probe runs the verifier under a PATH without cargo,
+and a nested `cargo run` inside `cargo test` would block on the build
+directory lock. KNOWN STALE BRANCH for the tests wave:
+`tests/prepare-public-session-preparation-fixture.py` still references the
+deleted `build/prepare-public-generation.py` under the opt-in
+`APP_PHASE5_ARCHIVE_STAGER=1` branch (default off) — repoint to
+`build/prepare-public-generation.sh` or remove. The python supervisor is also spawned as a test peer by
 `mcp.rs:611`, `public_session_client(_e2e).rs`, `public_session_owner.rs:785`,
 `public_session_transport.rs:329` — those parity fixtures need a Rust
 peer before `public-session-supervisor.py` can be deleted.

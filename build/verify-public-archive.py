@@ -656,6 +656,39 @@ def read_selection(path: str) -> list[tuple[bytes, bytes]]:
     return pairs
 
 
+def selection_command(workspace: Path, git_repository: str, commit: str, prefix: str, pathlist: str) -> list[str]:
+    """The command that emits the flag-selected projection path pairs.
+
+    A prebuilt `public-files` binary is preferred: verification often runs
+    under a minimal PATH (probe fixtures) or from inside a running
+    `cargo test`, where a nested `cargo run` would block on the build
+    directory lock until its deadline. The cargo fallback keeps standalone
+    script usage working in a development shell.
+    """
+    arguments = [
+        "--repository", git_repository,
+        "--revision", commit,
+        "--vault-prefix", prefix,
+        "--public-area", "public",
+        "--pathlist", pathlist,
+    ]
+    override = os.environ.get("SOT_PUBLIC_FILES")
+    candidates = [Path(override)] if override else []
+    candidates += [
+        workspace / "target" / "debug" / "public-files",
+        workspace / "target" / "release" / "public-files",
+    ]
+    for candidate in candidates:
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return [str(candidate), *arguments]
+    return [
+        "cargo", "run", "--quiet",
+        "--manifest-path", str(workspace / "Cargo.toml"),
+        "-p", "content", "--bin", "public-files", "--",
+        *arguments,
+    ]
+
+
 def compute_selection(git_repository: str, commit: str, vault_path: str, deadline: float) -> list[tuple[bytes, bytes]]:
     """Ask the content crate for the flag-selected projection pairs."""
     workspace = Path(__file__).resolve().parent.parent
@@ -664,16 +697,7 @@ def compute_selection(git_repository: str, commit: str, vault_path: str, deadlin
     pathlist = handle.name
     handle.close()
     try:
-        command = [
-            "cargo", "run", "--quiet",
-            "--manifest-path", str(workspace / "Cargo.toml"),
-            "-p", "content", "--bin", "public-files", "--",
-            "--repository", git_repository,
-            "--revision", commit,
-            "--vault-prefix", prefix,
-            "--public-area", "public",
-            "--pathlist", pathlist,
-        ]
+        command = selection_command(workspace, git_repository, commit, prefix, pathlist)
         try:
             result = subprocess.run(
                 command,
