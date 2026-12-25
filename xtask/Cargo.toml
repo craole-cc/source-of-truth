@@ -72,6 +72,14 @@
   name = "manifest-tamper"
   path = "src/bin/manifest_tamper.rs"
 
+[[bin]]
+  name = "basic-memory-offline-mcp-probe"
+  path = "src/bin/basic_memory_offline_mcp_probe.rs"
+
+[[bin]]
+  name = "basic-memory-enumerated-closure-probe"
+  path = "src/bin/basic_memory_enumerated_closure_probe.rs"
+
 [dependencies]
   base64 = { workspace = true }
   clap = { version = "4", features = ["derive"] }

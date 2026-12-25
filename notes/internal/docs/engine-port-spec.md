@@ -590,6 +590,29 @@ peer before `public-session-supervisor.py` can be deleted.
       sessions. None of it is project-authored runtime logic. Historical
       comments and the design-patch archive still mention the retired
       scripts by name.
+    - The two Basic Memory prototype probes were converted from the
+      deleted Python suites to Rust xtask bins
+      (`basic-memory-offline-mcp-probe`,
+      `basic-memory-enumerated-closure-probe`, sharing
+      `basic_memory_probe/common.rs`: sandbox construction, bounded
+      capture, and a stdio JSON-RPC MCP client). They are built by Nix
+      (`build/basic-memory-probes.nix`, `cargoSetupHook` + vendored
+      `cargoHash`) rather than host cargo because the enumerated probe
+      re-execs itself inside the closure sandbox — its derivation joins
+      the enumerated closure (the exported
+      `public-broker-runtime-closure` is unchanged) — and the offline
+      probe's namespace child likewise re-execs the probe binary under
+      the read-only `/nix/store` bind instead of `python -c`. The former
+      `python -c` introspection snippets are gone; the pinned runtime
+      Python remains only as the subject executable (`--runtime-python`
+      locates the `basic-memory` CLI and anchors the omission test).
+      Sandbox-verified: both bins build, unit tests pass (MCP client
+      round-trip against a shell stub server, structured-results
+      extraction, marker shape), and the namespace-id hidden mode
+      matches the host inode values; the full probe runs are Nix checks
+      on the release host. The third former probe in
+      `fastembed-model-cache.nix` was dropped with the deletion wave and
+      is not recreated.
     - Two latent shell bugs were found and fixed while proving the gate:
       `build/serve.sh` signalled process groups with `kill -TERM -- -PGID`,
       which dash's builtin kill rejects ("Illegal number: -") and the

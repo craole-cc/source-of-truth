@@ -118,10 +118,16 @@
           inherit inputs pkgs lib;
         };
 
+        basic-memory-probes = import ./build/basic-memory-probes.nix {
+          inherit pkgs;
+          rust = tools.rust.package;
+        };
+
         basic-memory = import ./build/basic-memory-runtime-prototype.nix {
           inherit pkgs lib;
           basicMemorySource = inputs.basic-memory;
           fastembed = tools.fastembed.package;
+          probePackage = tools.basic-memory-probes.package;
           pyprojectNix = inputs.pyproject-nix;
           pyprojectBuildSystems = inputs.pyproject-build-systems;
           inherit (inputs) uv2nix;

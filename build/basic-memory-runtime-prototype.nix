@@ -3,6 +3,7 @@
   fastembed,
   lib,
   pkgs,
+  probePackage,
   pyprojectBuildSystems,
   pyprojectNix,
   uv2nix,
@@ -42,18 +43,26 @@
   runtimeClosure = pkgs.closureInfo {
     rootPaths = [package fastembed pkgs.bubblewrap];
   };
+  # The enumerated probe re-execs itself inside the sandbox to report
+  # namespace inodes, the visible store listing, and environment keys,
+  # so its own derivation joins the enumerated set (and its loader's
+  # closure comes with it). The exported runtimeClosure above stays
+  # probe-free: it describes the broker runtime, not the test harness.
+  enumeratedClosure = pkgs.closureInfo {
+    rootPaths = [package fastembed pkgs.bubblewrap probePackage];
+  };
   offlineMcpProbe = pkgs.writeShellScript "basic-memory-offline-mcp-probe" ''
-    exec ${package}/bin/python ${../tests/basic-memory-offline-mcp-probe.py} \
+    exec ${probePackage}/bin/basic-memory-offline-mcp-probe \
       --runtime-python ${package}/bin/python \
       --bubblewrap ${pkgs.bubblewrap}/bin/bwrap \
       --model-cache ${fastembed}
   '';
   enumeratedClosureProbe = pkgs.writeShellScript "basic-memory-enumerated-closure-probe" ''
-    exec ${package}/bin/python ${../tests/basic-memory-enumerated-closure-probe.py} \
+    exec ${probePackage}/bin/basic-memory-enumerated-closure-probe \
       --runtime-python ${package}/bin/python \
       --bubblewrap ${pkgs.bubblewrap}/bin/bwrap \
       --model-cache ${fastembed} \
-      --closure-paths ${runtimeClosure}/store-paths \
+      --closure-paths ${enumeratedClosure}/store-paths \
       --required-root ${package} \
       --required-root ${fastembed} \
       --required-root ${pkgs.bubblewrap}
