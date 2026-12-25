@@ -61,6 +61,7 @@ commands() {
   --rows)
     printf '.help | %s-help\t%s\n' "${_prefix}" 'Show the full project environment summary'
     printf '.serve | %s-serve\t%s\n' "${_prefix}" 'Start or restart the app and its services'
+    printf '.test | %s-test\t%s\n' "${_prefix}" 'Run the regression suites (exports and pushes results by default)'
     for _file in "${PRJ_SCRIPTS}"/*.sh; do
       [ -f "${_file}" ] || continue
       _description=$(commands --description "${_file}")
@@ -80,6 +81,8 @@ commands() {
         printf '%s\n' 'PRJ_ENV_QUIET=1; export PRJ_ENV_QUIET'
         printf '. "%s/env.sh"\n' "${PRJ_SCRIPTS}"
         printf '%s\n' 'help --print "$@"'
+      elif [ "${_target}" = test ]; then
+        printf '%s\n' 'exec cargo run -q --locked --manifest-path "${PRJ_ROOT}/Cargo.toml" -p xtask --bin run-tests -- "$@"'
       else
         # shellcheck disable=SC2016
         printf 'exec "$PRJ_SCRIPTS/%s.sh" "$@"\n' "${_target}"
@@ -104,6 +107,7 @@ commands() {
       _wrapper_name=${_wrapper##*/}
       case ${_wrapper_name} in
       .help | "${_prefix}-help") continue ;;
+      .test | "${_prefix}-test") continue ;;
       .serve | "${_prefix}-serve") _wrapper_name=web ;;
       .*) _wrapper_name=${_wrapper_name#.} ;;
       "${_prefix}"-*) _wrapper_name=${_wrapper_name#"${_prefix}"-} ;;
@@ -123,6 +127,8 @@ commands() {
     done
     commands --write "${PRJ_COMMANDS}/.serve" web || return 1
     commands --write "${PRJ_COMMANDS}/${_prefix}-serve" web || return 1
+    commands --write "${PRJ_COMMANDS}/.test" test || return 1
+    commands --write "${PRJ_COMMANDS}/${_prefix}-test" test || return 1
     for _file in "${PRJ_SCRIPTS}"/*.sh; do
       [ -f "${_file}" ] || continue
       _description=$(commands --description "${_file}")

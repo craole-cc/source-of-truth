@@ -51,7 +51,7 @@ shortcuts. Run `.help` to see the available commands and tool versions.
 - `nix fmt -- --fail-on-change`
 - `cargo run --quiet -p xtask --bin validate-vault --locked` (Markdown frontmatter schema validation)
 
-`.check` runs Rust tests, Clippy, formatting checks, and vault validation. `.test` runs the shell regression suites;
+`.check` runs Rust tests, Clippy, formatting checks, and vault validation. `.test` runs the regression suites;
 use `.test --all` to run those suites and Rust workspace tests. Run the commands relevant to your changes and include
 their results in your contribution.
 
@@ -76,7 +76,7 @@ generated from the scripts in `build/`.
 |---------|-------------|
 | `.help` | Show project metadata, tool versions, and available commands |
 | `.check` | Run Rust tests, Clippy, formatting checks, and vault validation |
-| `.test` | Run shell regression suites; accepts `--rust`, `--all`, and `--watch` |
+| `.test` | Run regression suites; accepts `--rust`, `--all`, and `--watch` |
 | `.fmt` / `.lint` / `.fix` | Format the project, run Clippy plus Nix checks, or apply Clippy fixes |
 | `.run` / `.serve` | Start or restart the unified app; `.run --watch` watches source files |
 | `.serve --stop` | Stop the running app and its managed NoteDiscovery process |

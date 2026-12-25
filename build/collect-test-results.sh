@@ -4,7 +4,7 @@
 #
 #   ./build/collect-test-results.sh [--gate]
 #
-# With --gate the full regression gate (build/test.sh --all: every tests/*.sh
+# With --gate the full regression gate (xtask run-tests --all: every registered
 # suite plus cargo test --workspace --locked) is also run and its per-suite
 # results are captured in the same report.
 #
@@ -25,7 +25,7 @@ for option in "$@"; do
     printf '%s\n' 'Usage: ./build/collect-test-results.sh [--gate] [--export | --no-export]' \
       'Collect engine test results with environment diagnostics, commit them, and' \
       'push so they can be analysed from any machine. --gate also runs the full' \
-      'regression gate (build/test.sh --all) and records its per-suite results.' \
+      'regression gate (xtask run-tests --all) and records its per-suite results.' \
       'Export and push are the default; --no-export only writes the report file.'
     exit 0
     ;;
@@ -157,19 +157,19 @@ if [ "$rc_a" -ne 0 ]; then
   rm -f "$raw_b"
 fi
 
-# -- Full regression gate (optional): build/test.sh --all -------------------
+# -- Full regression gate (optional): xtask run-tests --all -----------------
 rc_gate="skipped (use --gate)"
 if [ "$run_gate" = true ]; then
-  echo "run C: ./build/test.sh --all ..."
+  echo "run C: xtask run-tests --all ..."
   raw_gate="$results_dir/.raw-gate-$stamp.log"
-  if PRJ_ROOT="${PRJ_ROOT:-$PWD}" ./build/test.sh --all --no-export > "$raw_gate" 2>&1; then
+  if cargo run -q --locked --manifest-path "${PRJ_ROOT:-$PWD}/Cargo.toml" -p xtask --bin run-tests -- --all --no-export > "$raw_gate" 2>&1; then
     rc_gate=0
   else
     rc_gate=$?
   fi
   {
     echo
-    echo "## Run C: full regression gate (build/test.sh --all) -- rc=$rc_gate"
+    echo "## Run C: full regression gate (xtask run-tests --all) -- rc=$rc_gate"
     echo '```'
     grep -E ": passed$|: FAILED$|^test result:" "$raw_gate" | sed -n '1,150p'
     echo '```'

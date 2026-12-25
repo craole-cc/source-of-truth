@@ -256,7 +256,7 @@ there from `documentation/rules/` in Phase 5.
 | Command | What it does |
 |---------|--------------|
 | `.check` | Tests, lint, and formatting checks, including Markdown with rumdl |
-| `.test` | Shell regression suites (use local ports; separate from `nix flake check`) |
+| `.test` | Regression suites (use local ports; separate from `nix flake check`) |
 | `.test --rust` | Workspace tests |
 | `.test --all` | Both; add `--watch` to rerun on source changes |
 | `build/toolchain.sh describe` | Show the selected toolchain |
