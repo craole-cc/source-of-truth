@@ -96,14 +96,18 @@
           'config_path = Path(__file__).parent.parent / "config.yaml"' \
           'config_path = Path(os.environ.get("NOTEDISCOVERY_CONFIG", Path(__file__).parent.parent / "config.yaml"))'
 
-      if [ "$(grep -cF 'const targetFolder = this.inferredNewItemTargetFolder();' frontend/app.js)" != 1 ]; then
+      block_count=$(awk '$0 == "                const targetFolder = this.inferredNewItemTargetFolder();" {stage=1; next} stage == 1 && $0 == "                " {stage=2; next} stage == 2 && $0 == "                // If we have a target folder, create note in that folder" {count++; stage=0; next} {stage=0} END {print count+0}' frontend/app.js)
+      if [ "$block_count" != 1 ]; then
         printf '%s\n' 'expected exactly one NoteDiscovery template-placement patch site' >&2
         exit 1
       fi
-      substituteInPlace frontend/app.js \
-        --replace-fail \
-          "const targetFolder = this.inferredNewItemTargetFolder();" \
-          "const targetFolder = this.inferredNewItemTargetFolder() || 'memory';"
+      block=$(printf '                const targetFolder = this.inferredNewItemTargetFolder();\n                \n                // If we have a target folder, create note in that folder')
+      replacement=$(printf "                const targetFolder = this.inferredNewItemTargetFolder() || 'memory';\n                \n                // If we have a target folder, create note in that folder")
+      BLOCK="$block" REPLACEMENT="$replacement" perl -0777 -pi -e '
+        my $i = index($_, $ENV{BLOCK});
+        die "expected exactly one NoteDiscovery template-placement patch site\n" if $i < 0;
+        substr($_, $i, length($ENV{BLOCK})) = $ENV{REPLACEMENT};
+      ' frontend/app.js
 
     '';
 

@@ -580,8 +580,11 @@ peer before `public-session-supervisor.py` can be deleted.
       executing the app's own `vendor_assets.py`; its frontend-template
       patch and the Docker entrypoint's package lookup are shell,
       converted from inline python heredocs — the template patch keeps
-      the fail-closed exactly-one-site guard via `substituteInPlace`,
-      with the release-host Nix build as its verification);
+      the fail-closed exactly-one-block-site guard (an awk three-line
+      block count plus a first-occurrence splice; the patched call
+      substring also appears at a second, unrelated site upstream, so
+      a plain line count would be wrong), with the release-host Nix
+      build as its verification);
       `notes/server.rs` defaults `NOTEDISCOVERY_PYTHON` to `python3` for
       the same reason; `build/python.nix` is the pinned tiktoken
       contract for the rules-budget tokenizer check; and the
