@@ -89,6 +89,9 @@
     src = source;
     build-system = with base.pkgs; [setuptools wheel];
     inherit dependencies;
+    # The template-placement splice in postPatch is a perl one-liner;
+    # stdenv's patchPhase PATH has awk but not perl.
+    nativeBuildInputs = [pkgs.perl];
 
     postPatch = ''
       substituteInPlace backend/main.py \

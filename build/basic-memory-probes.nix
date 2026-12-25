@@ -8,14 +8,20 @@
   # than by host cargo because the enumerated-closure probe re-execs
   # itself inside its sandbox, so the binary — and its loader — must be
   # enumerated Nix store objects.
+  src = ../.;
   package = pkgs.stdenv.mkDerivation {
     pname = "basic-memory-probes";
     version = "0.1.0"; # tracks xtask/Cargo.toml
-    src = ../.;
+    inherit src;
     nativeBuildInputs = [rust pkgs.rustPlatform.cargoSetupHook];
-    # TODO: pin from the first host build (the mismatch error prints the
-    # correct hash to substitute for lib.fakeHash here).
-    cargoHash = pkgs.lib.fakeHash;
+    # TODO: pin `hash` from the first host build (the mismatch error
+    # prints the correct hash to substitute for lib.fakeHash here).
+    cargoDeps = (pkgs.fetchCargoVendor or pkgs.rustPlatform.fetchCargoVendor) {
+      pname = "basic-memory-probes";
+      version = "0.1.0";
+      inherit src;
+      hash = pkgs.lib.fakeHash;
+    };
     buildPhase = ''
       runHook preBuild
       cargo build --locked --offline --release -p xtask \
