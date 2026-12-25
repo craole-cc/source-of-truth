@@ -571,6 +571,40 @@ pub(super) fn assert_chain_unstacked(
   Ok(())
 }
 
+/// The private scratch root lives inside the tmpfs `prepare_tmpfs_scratch`
+/// just verified: its ancestry chain must be unstacked except at `/tmp`,
+/// where this helper's own overmount may legally stack over a host
+/// mountpoint (the approved 2026-12-24 divergence), provided the topmost
+/// `/tmp` mount is a tmpfs.
+pub(super) fn assert_scratch_chain(mounts: &BTreeMap<u64, Mount>, path: &[String]) -> Result<()> {
+  for mount in mounts.values() {
+    if mount.point == ["tmp"] || !is_at_or_below(path, &mount.point) {
+      continue;
+    }
+    let claims = mounts
+      .values()
+      .filter(|candidate| candidate.point == mount.point)
+      .count();
+    if claims > 1 {
+      return Err(Error::message(format!(
+        "private scratch root path chain crosses a stacked mountpoint at /{}",
+        mount.point.join("/")
+      )));
+    }
+  }
+  let mut tmp_claims: Vec<&Mount> = mounts
+    .values()
+    .filter(|mount| mount.point == ["tmp"])
+    .collect();
+  tmp_claims.sort_by_key(|mount| mount.mount_id);
+  if tmp_claims.last().map(|mount| mount.filesystem.as_str()) != Some("tmpfs") {
+    return Err(Error::message(
+      "private scratch root chain does not sit on the private tmpfs at /tmp",
+    ));
+  }
+  Ok(())
+}
+
 /// Fails closed while any mount still carries shared propagation.
 pub(super) fn assert_private_propagation(contents: &str) -> Result<()> {
   #[cfg(test)]
@@ -1805,7 +1839,21 @@ fn drain_stream(stream: &mut impl Read, sink: &mut Vec<u8>) -> Result<bool> {
   }
 }
 
-/// Overlays a private tmpfs scratch on the unmounted `/tmp` mountpoint.
+/// Overlays a private tmpfs scratch at `/tmp` inside the private mount
+/// namespace.
+///
+/// The tmpfs is mounted over `/tmp` regardless of whether the host had
+/// already mounted something there: the new mount stacks inside this private
+/// namespace, so the sandboxed server still never sees the host `/tmp`, and
+/// path resolution at `/tmp` is unambiguous because the topmost mount is
+/// verified to be exactly this tmpfs afterwards.
+///
+/// This is a documented, user-approved divergence from the retired Python
+/// helper (2026-12-24, same class as the `assert_chain_unstacked` note
+/// above): the Python helper required `/tmp` not to be a mountpoint at all,
+/// which rejected every stock Ubuntu 26.04 host where `/tmp` is mounted by
+/// default, while the operated-path guarantee — a private, single-owner
+/// scratch tmpfs whose topmost `/tmp` view is ours — is preserved exactly.
 pub(super) fn prepare_tmpfs_scratch(mount_executable: &Path) -> Result<()> {
   #[cfg(test)]
   if let Some(result) = hooks::prepare_tmpfs_scratch_override(mount_executable) {
@@ -1818,11 +1866,10 @@ pub(super) fn prepare_tmpfs_scratch(mount_executable: &Path) -> Result<()> {
     return Err(Error::message("private scratch mountpoint must be a real directory"));
   }
   let before = read_text_limited(Path::new("/proc/self/mountinfo"), MOUNTINFO_LIMIT, "mountinfo")?;
-  if parse_mountinfo(&before)?.values().any(|mount| mount.point == ["tmp"]) {
-    return Err(Error::message(
-      "private scratch layout requires /tmp not to be a mountpoint",
-    ));
-  }
+  let before_tmp_mounts = parse_mountinfo(&before)?
+    .values()
+    .filter(|mount| mount.point == ["tmp"])
+    .count();
   let argv = [
     mount_executable.to_string_lossy().into_owned(),
     "-t".to_string(),
@@ -1842,9 +1889,17 @@ pub(super) fn prepare_tmpfs_scratch(mount_executable: &Path) -> Result<()> {
   let after = read_text_limited(Path::new("/proc/self/mountinfo"), MOUNTINFO_LIMIT, "mountinfo")?;
   assert_private_propagation(&after)?;
   let after_mounts = parse_mountinfo(&after)?;
-  let tmp_mounts: Vec<&Mount> = after_mounts.values().filter(|mount| mount.point == ["tmp"]).collect();
-  if tmp_mounts.len() != 1 || tmp_mounts[0].filesystem != "tmpfs" {
-    return Err(Error::message("private scratch mount is not exactly one tmpfs at /tmp"));
+  let mut tmp_mounts: Vec<&Mount> = after_mounts.values().filter(|mount| mount.point == ["tmp"]).collect();
+  tmp_mounts.sort_by_key(|mount| mount.mount_id);
+  if tmp_mounts.len() != before_tmp_mounts + 1 {
+    return Err(Error::message(
+      "private scratch mount did not add exactly one mount at /tmp",
+    ));
+  }
+  if tmp_mounts.last().map(|mount| mount.filesystem.as_str()) != Some("tmpfs") {
+    return Err(Error::message(
+      "the topmost /tmp mount is not the private scratch tmpfs",
+    ));
   }
   Ok(())
 }
@@ -1978,10 +2033,9 @@ pub(super) fn capture_topology(
     let original_mountinfo =
       read_text_limited(Path::new("/proc/self/mountinfo"), MOUNTINFO_LIMIT, "original mountinfo")?;
     validate_original_sources(&original, &original_mountinfo)?;
-    assert_chain_unstacked(
+    assert_scratch_chain(
       &parse_mountinfo(&original_mountinfo)?,
       &parts(&scratch_root.to_string_lossy())?,
-      "private scratch root",
     )?;
     let labels: Vec<String> = original.keys().cloned().collect();
     for (index, label) in labels.iter().enumerate() {

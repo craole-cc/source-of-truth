@@ -407,6 +407,68 @@ fn original_ext4_root_mount_is_supported_without_nested_mounts() {
   validate_original_sources(&sources, root_mount).expect("root mount accepted");
 }
 
+/// The approved 2026-12-24 divergence: a host `/tmp` mountpoint (stock
+/// Ubuntu 26.04) is tolerated; the private tmpfs stacks over it and must end
+/// up topmost.
+#[test]
+fn tmpfs_scratch_stacks_over_a_host_tmp_mountpoint() {
+  let fixture = Fixture::new("tmpfs-stacked");
+  let before = "1 99 8:1 / / rw - ext4 /dev/root rw\n7 1 8:2 / /tmp rw - ext4 /dev/tmp rw\n".to_string();
+  let after = format!("{before}9 1 0:42 / /tmp rw - tmpfs tmpfs rw\n");
+  hooks::push_read_text(before);
+  hooks::push_read_text(after);
+  hooks::set_run_bounded(Box::new(move |_argv, _timeout, _fds| {
+    Ok((0, Vec::new(), Vec::new()))
+  }));
+  prepare_tmpfs_scratch(Path::new(&fixture.paths["mount_executable"])).expect("stacked tmpfs plan");
+}
+
+/// The topmost `/tmp` mount must be the private tmpfs; an unrelated mount
+/// appearing on top fails closed.
+#[test]
+fn tmpfs_scratch_rejects_a_topmost_tmp_that_is_not_tmpfs() {
+  let fixture = Fixture::new("tmpfs-not-topmost");
+  let before = "1 99 8:1 / / rw - ext4 /dev/root rw\n".to_string();
+  let after = format!("{before}2 1 8:2 / /tmp rw - ext4 /dev/tmp rw\n");
+  hooks::push_read_text(before);
+  hooks::push_read_text(after);
+  hooks::set_run_bounded(Box::new(move |_argv, _timeout, _fds| {
+    Ok((0, Vec::new(), Vec::new()))
+  }));
+  let error = prepare_tmpfs_scratch(Path::new(&fixture.paths["mount_executable"]))
+    .expect_err("non-tmpfs topmost rejected");
+  assert!(error_text(&error).contains("topmost /tmp mount"));
+}
+
+/// The scratch chain tolerates the helper's own `/tmp` stack but still
+/// rejects stacked mountpoints elsewhere on the chain and requires the
+/// topmost `/tmp` claim to be the private tmpfs.
+#[test]
+fn scratch_chain_accepts_the_private_tmp_stack_only() {
+  let stacked_ok = "1 99 8:1 / / rw - ext4 /dev/root rw\n\
+                    7 1 8:2 / /tmp rw - ext4 /dev/tmp rw\n\
+                    9 1 0:42 / /tmp rw - tmpfs tmpfs rw\n";
+  let mounts = parse_mountinfo(stacked_ok).expect("table parses");
+  assert_scratch_chain(&mounts, &["tmp".to_owned(), "sot-scratch".to_owned()])
+    .expect("private tmpfs atop the host tmp is accepted");
+  let wrong_top = "1 99 8:1 / / rw - ext4 /dev/root rw\n\
+                   7 1 8:2 / /tmp rw - ext4 /dev/tmp rw\n\
+                   9 1 0:42 / /tmp rw - tmpfs tmpfs rw\n\
+                   11 1 8:3 / /tmp rw - ext4 /dev/tmp2 rw\n";
+  let mounts = parse_mountinfo(wrong_top).expect("table parses");
+  let error = assert_scratch_chain(&mounts, &["tmp".to_owned(), "sot-scratch".to_owned()])
+    .expect_err("non-tmpfs topmost /tmp rejected");
+  assert!(error_text(&error).contains("private tmpfs at /tmp"));
+  let stacked_var = "1 99 8:1 / / rw - ext4 /dev/root rw\n\
+                      4 1 8:5 / /var rw - ext4 /dev/var1 rw\n\
+                      5 1 8:6 / /var rw - ext4 /dev/var2 rw\n\
+                      9 1 0:42 / /tmp rw - tmpfs tmpfs rw\n";
+  let mounts = parse_mountinfo(stacked_var).expect("table parses");
+  let error = assert_scratch_chain(&mounts, &["var".to_owned(), "scratch".to_owned()])
+    .expect_err("stacked non-tmp point on the chain rejected");
+  assert!(error_text(&error).contains("stacked mountpoint at /var"));
+}
+
 #[test]
 fn tmpfs_scratch_plan_uses_only_private_namespace_mount() {
   let fixture = Fixture::new("tmpfs-plan");

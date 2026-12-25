@@ -383,3 +383,24 @@ peer before `public-session-supervisor.py` can be deleted.
     `CARGO_MANIFEST_DIR/../..` path. The builder now canonicalizes the
     resource root before writing the fixture, matching the Python behavior
     and the preparation chain's canonical-path requirement.
+
+16. **Private tmpfs scratch invariant refined — user-approved divergence
+    (2026-12-24)** — the e2e chain on TheOracle had reached
+    `prepare_tmpfs_scratch`, which failed closed with "private scratch
+    layout requires /tmp not to be a mountpoint": stock Ubuntu 26.04 mounts
+    /tmp by default, so the retired Python helper's invariant rejected
+    unmodified hosts. Owner approved the refinement explicitly (same class
+    as the Option-2 divergence). The helper now mounts its private tmpfs
+    over /tmp regardless of whether the host had already mounted there —
+    the stacking is confined to the private mount namespace, the sandboxed
+    server still never sees the host /tmp, and the post-mount check pins
+    the operated-path guarantee exactly: exactly one new mount at /tmp and
+    the topmost /tmp claim must be this tmpfs (mount-id ordered). The
+    scratch-root chain check (`assert_scratch_chain`) correspondingly
+    tolerates the helper's own /tmp stack — only when the topmost /tmp
+    claim is the private tmpfs — while still rejecting stacked mountpoints
+    anywhere else on the chain. Regression tests pin: stacked host /tmp
+    accepted, non-tmpfs topmost /tmp rejected, stacked non-/tmp chain point
+    rejected. Note: the engine lib suite shows intermittent timing-sensitive
+    flakes in unrelated broker stream tests under parallel load (each
+    passes in isolation; full-suite runs are green).
