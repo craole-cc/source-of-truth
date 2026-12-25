@@ -1278,24 +1278,25 @@ mod tests {
     let upstream = generation.join("serve-mcp.sh");
     fs::write(
       &upstream,
-      r#"#!/usr/bin/env python3
-import json
-import sys
-
-for line in sys.stdin:
-    request = json.loads(line)
-    if "id" not in request:
-        continue
-    method = request["method"]
-    if method == "initialize":
-        result = {"protocolVersion": "2024-11-05"}
-    elif method == "tools/list":
-        result = {"tools": [{"name": "bm_search"}, {"name": "bm_read"}]}
-    elif request["params"]["name"] == "bm_search":
-        result = {"structuredContent": {"results": [{"path": "public/rules/example.md"}]}}
-    else:
-        result = {"content": [{"type": "text", "text": "Example rule."}]}
-    print(json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}), flush=True)
+      r#"#!/bin/sh
+while IFS= read -r line || [ -n "$line" ]; do
+  id=$(printf '%s' "$line" | grep -m 1 -o '"id":[0-9]*' | cut -d: -f2)
+  [ -n "$id" ] || continue
+  method=$(printf '%s' "$line" | grep -m 1 -o '"method":"[^"]*"' | cut -d'"' -f4)
+  case "$method" in
+    initialize) result='{"protocolVersion":"2024-11-05"}' ;;
+    tools/list) result='{"tools":[{"name":"bm_search"},{"name":"bm_read"}]}' ;;
+    *)
+      name=$(printf '%s' "$line" | grep -m 1 -o '"name":"[^"]*"' | cut -d'"' -f4)
+      if [ "$name" = bm_search ]; then
+        result='{"structuredContent":{"results":[{"path":"public/rules/example.md"}]}}'
+      else
+        result='{"content":[{"type":"text","text":"Example rule."}]}'
+      fi
+      ;;
+  esac
+  printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$result"
+done
 "#,
     )
     .expect("write isolated Basic Memory fixture");

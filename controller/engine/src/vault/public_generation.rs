@@ -944,10 +944,16 @@ mod tests {
   async fn bounded_runner_kills_exited_leader_group_when_descendant_holds_pipes() {
     let root = test_root();
     let ready = root.join("descendant.pid");
-    let script = format!(
-      "import pathlib, subprocess, sys; child=subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); stat=pathlib.Path(f'/proc/{{child.pid}}/stat').read_text().rsplit(') ', 1)[1].split(); pathlib.Path({ready:?}).write_text(f'{{child.pid}} {{stat[19]}}'); sys.exit(0)"
+    let script = concat!(
+      "sleep 30 &\n",
+      "child=$!\n",
+      "start=$(awk '{print $22}' \"/proc/$child/stat\")\n",
+      "printf '%s %s' \"$child\" \"$start\" > \"$SOT_FIXTURE_READY\"\n",
+      "exit 0\n",
     );
-    let result = run_bounded_command(python_command(&script), Duration::from_secs(2)).await;
+    let mut command = shell_command(script);
+    command.env("SOT_FIXTURE_READY", &ready);
+    let result = run_bounded_command(command, Duration::from_secs(2)).await;
     assert!(
       result.is_err_and(|error| error.to_string().contains("exceeded its process and pipe deadline")),
       "an exited leader with an inherited descendant pipe must hit the deadline"
@@ -960,9 +966,9 @@ mod tests {
 
   #[tokio::test]
   async fn bounded_runner_waits_for_leader_after_both_pipes_close() {
-    let script = "import os, time; os.close(1); os.close(2); time.sleep(0.1)";
+    let script = "exec 1>&- 2>&-\nsleep 0.1";
     let started = Instant::now();
-    let result = run_bounded_command(python_command(script), Duration::from_secs(2)).await;
+    let result = run_bounded_command(shell_command(script), Duration::from_secs(2)).await;
     let output = result.expect("a leader that closes pipes then exits successfully should pass");
     assert!(output.status.success());
     assert!(started.elapsed() >= Duration::from_millis(80));
@@ -971,11 +977,11 @@ mod tests {
   #[tokio::test]
   async fn bounded_runner_fails_immediately_on_output_overflow() {
     let script = format!(
-      "import sys, time; sys.stdout.write('x' * {}); sys.stdout.flush(); time.sleep(30)",
+      "head -c {} /dev/zero | tr '\\0' x\nsleep 30",
       MAX_VERIFIER_OUTPUT_BYTES + 1
     );
     let started = Instant::now();
-    let result = run_bounded_command(python_command(&script), Duration::from_secs(10)).await;
+    let result = run_bounded_command(shell_command(&script), Duration::from_secs(10)).await;
     assert!(result.is_err_and(|error| error.to_string().contains("exceeded its configured byte limit")));
     assert!(
       started.elapsed() < Duration::from_secs(3),
@@ -987,10 +993,16 @@ mod tests {
   async fn cancellation_kills_the_owned_process_group_and_pipe_reads() {
     let root = test_root();
     let ready = root.join("descendant.pid");
-    let script = format!(
-      "import pathlib, subprocess, sys, time; child=subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); stat=pathlib.Path(f'/proc/{{child.pid}}/stat').read_text().rsplit(') ', 1)[1].split(); pathlib.Path({ready:?}).write_text(f'{{child.pid}} {{stat[19]}}'); time.sleep(30)"
+    let script = concat!(
+      "sleep 30 &\n",
+      "child=$!\n",
+      "start=$(awk '{print $22}' \"/proc/$child/stat\")\n",
+      "printf '%s %s' \"$child\" \"$start\" > \"$SOT_FIXTURE_READY\"\n",
+      "sleep 30\n",
     );
-    let runner = spawn(run_bounded_command(python_command(&script), Duration::from_secs(10)));
+    let mut command = shell_command(script);
+    command.env("SOT_FIXTURE_READY", &ready);
+    let runner = spawn(run_bounded_command(command, Duration::from_secs(10)));
     let (pid, start_time) = wait_for_identity(&ready).await;
     runner.abort();
     let _ = runner.await;
@@ -999,12 +1011,12 @@ mod tests {
     fs::remove_dir(&root).expect("remove empty verifier runner test directory");
   }
 
-  fn python_command(script: &str) -> TokioCommand {
-    let python = env::split_paths(&configuration::external_os("PATH").expect("test PATH is set"))
-      .map(|directory| directory.join("python3"))
+  fn shell_command(script: &str) -> TokioCommand {
+    let sh = env::split_paths(&configuration::external_os("PATH").expect("test PATH is set"))
+      .map(|directory| directory.join("sh"))
       .find(|candidate| candidate.is_file())
-      .expect("python3 is available");
-    let mut command = TokioCommand::new(python);
+      .expect("sh is available");
+    let mut command = TokioCommand::new(sh);
     command.arg("-c").arg(script);
     command
   }

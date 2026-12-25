@@ -674,34 +674,32 @@ mod tests {
         .as_nanos()
     ));
     create_dir_all(&base).expect("create stalled reader fixture");
-    let launcher = base.join("stalled-reader.py");
+    let launcher = base.join("stalled-reader.sh");
     let pid_path = base.join("launcher.pid");
-    let script = r#"#!/usr/bin/env python3
-import json, os, sys, time
-pid_path = __PID_PATH__
-with open(pid_path, "w", encoding="utf-8") as output:
-    output.write(str(os.getpid()))
-for line in sys.stdin:
-    try:
-        request = json.loads(line)
-    except Exception:
-        continue
-    if "id" not in request:
-        continue
-    if request.get("method") == "initialize":
-        result = {"protocolVersion":"2024-11-05","capabilities":{},"serverInfo":{"name":"stalled-fixture","version":"1"}}
-    elif request.get("method") == "tools/list":
-        result = {"tools":[{"name":"bm_search"},{"name":"bm_read"}]}
-        print(json.dumps({"jsonrpc":"2.0","id":request["id"],"result":result}), flush=True)
-        break
-    else:
-        result = {}
-    print(json.dumps({"jsonrpc":"2.0","id":request["id"],"result":result}), flush=True)
-time.sleep(30)
+    let script = r#"#!/bin/sh
+printf '%s' "$$" > __PID_PATH__
+while IFS= read -r line || [ -n "$line" ]; do
+  id=$(printf '%s' "$line" | grep -m 1 -o '"id":[0-9]*' | cut -d: -f2)
+  [ -n "$id" ] || continue
+  method=$(printf '%s' "$line" | grep -m 1 -o '"method":"[^"]*"' | cut -d'"' -f4)
+  case "$method" in
+    initialize)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2024-11-05","capabilities":{},"serverInfo":{"name":"stalled-fixture","version":"1"}}}\n' "$id" ;;
+    tools/list)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"bm_search"},{"name":"bm_read"}]}}\n' "$id"
+      break ;;
+    *)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id" ;;
+  esac
+done
+sleep 30
 "#
     .replace(
       "__PID_PATH__",
-      &serde_json::to_string(pid_path.to_str().expect("fixture path is UTF-8")).expect("encode pid path"),
+      &format!(
+        "'{}'",
+        pid_path.to_str().expect("fixture path is UTF-8").replace('\'', "'\\''")
+      ),
     );
     write(&launcher, script).expect("write stalled reader launcher");
     set_permissions(&launcher, Permissions::from_mode(0o700)).expect("make launcher executable");

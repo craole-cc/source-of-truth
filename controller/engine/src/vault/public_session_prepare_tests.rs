@@ -66,15 +66,15 @@ fn wait_output(mut child: std::process::Child) -> std::process::Output {
   child.wait_with_output().expect("collect case output")
 }
 
-fn python3() -> PathBuf {
+fn shell() -> PathBuf {
   let path = std::env::var_os("PATH").expect("PATH");
   for directory in std::env::split_paths(&path) {
-    let candidate = directory.join("python3");
+    let candidate = directory.join("sh");
     if candidate.is_file() {
       return candidate;
     }
   }
-  panic!("python3 not found in PATH");
+  panic!("sh not found in PATH");
 }
 
 fn pid_alive(pid: i32) -> bool {
@@ -162,7 +162,7 @@ fn in_process_catalogs_scan_only_the_public_source_vault() {
 #[test]
 fn preparation_supervisor_resource_rejects_symlinks() {
   let root = temporary("symlink");
-  std::fs::write(root.join("target.py"), b"").expect("target");
+  std::fs::write(root.join("target.bin"), b"").expect("target");
   std::os::unix::fs::symlink(root.join("target.txt"), root.join("fixed-script.txt"))
     .expect("symlink");
   assert!(fixed_script(&root, "fixed-script.txt").is_err());
@@ -197,8 +197,8 @@ fn preparation_bin_staleness_uses_a_tolerance_window() {
 fn preparation_supervisor_attests_natural_failure_after_reaping() {
   if let Some(root) = fixture_mode("preparation_supervisor_attests_natural_failure_after_reaping") {
     hooks::set_child_command((
-      python3(),
-      vec![root.join("fake-preparation.py").to_string_lossy().into_owned()],
+      shell(),
+      vec![root.join("fake-preparation.sh").to_string_lossy().into_owned()],
     ));
     let code = match supervise_preparation("/unused", false) {
       Ok(code) => code,
@@ -211,8 +211,8 @@ fn preparation_supervisor_attests_natural_failure_after_reaping() {
   }
   let root = temporary("attests");
   std::fs::write(
-    root.join("fake-preparation.py"),
-    b"import sys\nprint('original failure', file=sys.stderr)\nsys.exit(7)\n",
+    root.join("fake-preparation.sh"),
+    b"#!/bin/sh\nprintf 'original failure\\n' >&2\nexit 7\n",
   )
   .expect("fake preparation");
   let output = wait_output(spawn_case("preparation_supervisor_attests_natural_failure_after_reaping", &root));
@@ -231,8 +231,8 @@ fn preparation_supervisor_attests_natural_failure_after_reaping() {
 fn preparation_supervisor_reaps_its_process_group_before_success() {
   if let Some(root) = fixture_mode("preparation_supervisor_reaps_its_process_group_before_success") {
     hooks::set_child_command((
-      python3(),
-      vec![root.join("fake-preparation.py").to_string_lossy().into_owned()],
+      shell(),
+      vec![root.join("fake-preparation.sh").to_string_lossy().into_owned()],
     ));
     let code = match supervise_preparation("/unused", false) {
       Ok(code) => code,
@@ -245,17 +245,10 @@ fn preparation_supervisor_reaps_its_process_group_before_success() {
   }
   let root = temporary("reaps");
   let ready = root.join("child.pid");
+  let ready_literal = format!("'{}'", ready.to_string_lossy().replace('\'', "'\\''"));
   std::fs::write(
-    root.join("fake-preparation.py"),
-    format!(
-      "import pathlib, subprocess, sys, time\n\
-       child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'],\n\
-       \x20                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n\
-       pathlib.Path({:?}).write_text(str(child.pid), encoding='ascii')\n\
-       time.sleep(0.5)\n",
-      ready.to_string_lossy().into_owned()
-    )
-    .as_bytes(),
+    root.join("fake-preparation.sh"),
+    format!("#!/bin/sh\nsleep 30 >/dev/null 2>&1 &\nprintf '%s' \"$!\" > {ready_literal}\nsleep 0.5\n"),
   )
   .expect("fake preparation");
   let mut owner = spawn_case("preparation_supervisor_reaps_its_process_group_before_success", &root);
@@ -290,8 +283,8 @@ fn preparation_supervisor_reaps_its_process_group_before_success() {
 fn preparation_supervisor_rejects_a_live_detached_descendant() {
   if let Some(root) = fixture_mode("preparation_supervisor_rejects_a_live_detached_descendant") {
     hooks::set_child_command((
-      python3(),
-      vec![root.join("fake-preparation.py").to_string_lossy().into_owned()],
+      shell(),
+      vec![root.join("fake-preparation.sh").to_string_lossy().into_owned()],
     ));
     let code = match supervise_preparation("/unused", false) {
       Ok(code) => code,
@@ -304,16 +297,12 @@ fn preparation_supervisor_rejects_a_live_detached_descendant() {
   }
   let root = temporary("detached");
   let ready = root.join("child.pid");
+  let ready_literal = format!("'{}'", ready.to_string_lossy().replace('\'', "'\\''"));
   std::fs::write(
-    root.join("fake-preparation.py"),
+    root.join("fake-preparation.sh"),
     format!(
-      "import pathlib, subprocess, sys\n\
-       child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'],\n\
-       \x20                        start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n\
-       pathlib.Path({:?}).write_text(str(child.pid), encoding='ascii')\n",
-      ready.to_string_lossy().into_owned()
-    )
-    .as_bytes(),
+      "#!/bin/sh\nexport SOT_FIXTURE_READY={ready_literal}\nsetsid sh -c 'printf %s \"$$\" > \"$SOT_FIXTURE_READY\"; exec sleep 30' >/dev/null 2>&1 &\n"
+    ),
   )
   .expect("fake preparation");
   let mut owner = spawn_case("preparation_supervisor_rejects_a_live_detached_descendant", &root);
@@ -493,19 +482,23 @@ fn verification_uses_the_explicit_archive_runtime() {
 #[test]
 fn bounded_runner_preserves_bind_fds_and_closes_execution_fd() {
   if let Some(root) = fixture_mode("bounded_runner_preserves_bind_fds_and_closes_execution_fd") {
-    let python = python3();
+    let shell = shell();
     std::fs::write(root.join("source.bin"), b"source bytes").expect("source bytes");
     let source = File::options().read(true).open(root.join("source.bin")).expect("source fd");
     let source_fd = source.as_raw_fd();
-    let executable = File::options().read(true).open(&python).expect("executable fd");
+    let executable = File::options().read(true).open(&shell).expect("executable fd");
     let executable_fd = executable.as_raw_fd();
-    let child = format!(
-      "import os; print(os.read({}, 32)); print(os.path.exists('/proc/self/fd/{}'))",
-      source_fd, executable_fd
-    );
-    let argv = vec![python.to_string_lossy().into_owned(), "-c".to_owned(), child];
+    let child_path = root.join("child.sh");
+    std::fs::write(
+      &child_path,
+      format!(
+        "cat <&{source_fd}\nprintf '\\n'\nif [ -e /proc/self/fd/{executable_fd} ]; then\n  echo true\nelse\n  echo false\nfi\n"
+      ),
+    )
+    .expect("child script");
+    let argv = vec![shell.to_string_lossy().into_owned(), child_path.to_string_lossy().into_owned()];
     match run_bounded(&argv, &BTreeMap::new(), 5.0, &[RawFdSafe(source_fd)], Some(RawFdSafe(executable_fd)), None, OUTPUT_LIMIT) {
-      Ok((0, stdout, stderr)) if stdout == b"b'source bytes'\nFalse\n" && stderr.is_empty() => {
+      Ok((0, stdout, stderr)) if stdout == b"source bytes\nfalse\n" && stderr.is_empty() => {
         std::process::exit(0);
       }
       other => {
@@ -538,18 +531,18 @@ fn manifest_reader_rejects_symlink_replacement() {
 /// SoT `test_bounded_runner_stops_on_output_overflow`.
 #[test]
 fn bounded_runner_stops_on_output_overflow() {
-  let python = python3().to_string_lossy().into_owned();
+  let shell = shell().to_string_lossy().into_owned();
   let mut env = BTreeMap::new();
   env.insert("PATH".to_owned(), std::env::var("PATH").unwrap_or_default());
-  let stdout_flood = vec![python.clone(), "-c".to_owned(), "print('x' * 140000)".to_owned()];
+  let stdout_flood = vec![shell.clone(), "-c".to_owned(), "head -c 140000 /dev/zero | tr '\\0' x".to_owned()];
   assert!(
     run_bounded(&stdout_flood, &env, 5.0, &[], None, None, OUTPUT_LIMIT).is_err(),
     "a single overflowing stream must fail closed"
   );
   let combined_flood = vec![
-    python,
+    shell,
     "-c".to_owned(),
-    "import sys; sys.stdout.write('x' * 70000); sys.stderr.write('y' * 70000)".to_owned(),
+    "head -c 70000 /dev/zero | tr '\\0' x; head -c 70000 /dev/zero | tr '\\0' y >&2".to_owned(),
   ];
   assert!(
     run_bounded(&combined_flood, &env, 5.0, &[], None, None, OUTPUT_LIMIT).is_err(),
@@ -562,19 +555,15 @@ fn bounded_runner_stops_on_output_overflow() {
 fn cancellation_stops_preparation_child_and_grandchild() {
   if let Some(root) = fixture_mode("cancellation_stops_preparation_child_and_grandchild") {
     let ready = root.join("ready");
-    let child = concat!(
-      "import os, subprocess, sys, time\n",
-      "descendant = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n",
-      "pending = sys.argv[1] + '.pending'\n",
-      "with open(pending, 'w', encoding='ascii') as ready:\n",
-      "    ready.write(f'{os.getpid()} {descendant.pid}')\n",
-      "os.replace(pending, sys.argv[1])\n",
-      "time.sleep(30)\n",
-    );
+    let child_path = root.join("child.sh");
+    std::fs::write(
+      &child_path,
+      "#!/bin/sh\npending=\"$1.pending\"\nsleep 30 &\ndescendant=$!\nprintf '%s %s' \"$$\" \"$descendant\" > \"$pending\"\nmv \"$pending\" \"$1\"\nsleep 30\n",
+    )
+    .expect("child script");
     let argv = vec![
-      python3().to_string_lossy().into_owned(),
-      "-c".to_owned(),
-      child.to_owned(),
+      shell().to_string_lossy().into_owned(),
+      child_path.to_string_lossy().into_owned(),
       ready.to_string_lossy().into_owned(),
     ];
     let _ = run_bounded(&argv, &BTreeMap::new(), 5.0, &[], None, None, OUTPUT_LIMIT);

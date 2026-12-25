@@ -2398,52 +2398,63 @@ mod tests {
       sidecar_uri:{"uri":response_uri,"text":String::from_utf8(sidecar_bytes).expect("sidecar is UTF-8")}
     });
     let fixture = json!({"selection":selection,"resources":resources});
-    let script = owner_materializer_broker_script(&fixture);
-    let broker_script = base.join("synthetic-owner-broker.py");
-    write(&broker_script, script).expect("write synthetic owner broker");
-    let launcher = base.join("synthetic-owner-broker");
-    write(
-      &launcher,
-      format!("#!/bin/sh\nexec python3 -I -B '{}'\n", broker_script.display()),
-    )
-    .expect("write synthetic owner broker launcher");
-    set_permissions(&launcher, Permissions::from_mode(0o700)).expect("make synthetic owner broker executable");
-    launcher
+    write_owner_materializer_broker(base, &fixture)
   }
 
-  fn owner_materializer_broker_script(fixture: &Value) -> String {
-    let encoded_fixture = serde_json::to_string(fixture).expect("encode fake broker fixture");
-    let encoded_fixture_literal = serde_json::to_string(&encoded_fixture).expect("quote fake broker fixture");
-    r#"#!/usr/bin/env python3
-import json, sys
-fixture = json.loads(__FIXTURE__)
-for line in sys.stdin:
-    try:
-        request = json.loads(line)
-    except Exception:
-        continue
-    if "id" not in request:
-        continue
-    method = request.get("method")
-    params = request.get("params", {})
-    if method == "initialize":
-        result = {"protocolVersion":"2024-11-05","capabilities":{"tools":{"listChanged":False},"resources":{"listChanged":False}},"serverInfo":{"name":"synthetic-owner-fixture","version":"1"}}
-    elif method == "tools/list":
-        result = {"tools":[{"name":"bm_search"},{"name":"bm_read"}]}
-    elif method == "tools/call" and params.get("name") == "owner_skill_bundles_select":
-        result = fixture["selection"]
-    elif method == "resources/read":
-        result = {"contents":[fixture["resources"][params.get("uri")]]} if params.get("uri") in fixture["resources"] else None
-    else:
-        result = None
-    response = {"jsonrpc":"2.0","id":request["id"]}
-    if result is None:
-        response["error"] = {"code":-32601,"message":"unsupported synthetic request"}
-    else:
-        response["result"] = result
-    print(json.dumps(response, separators=(",", ":")), flush=True)
+  fn write_owner_materializer_broker(base: &Path, fixture: &Value) -> PathBuf {
+    let quoted = |value: &str| format!("'{}'", value.replace('\'', "'\\''"));
+    let selection_path = base.join("synthetic-owner-selection.json");
+    write(
+      &selection_path,
+      serde_json::to_string(&fixture["selection"]).expect("encode synthetic selection"),
+    )
+    .expect("write synthetic selection fixture");
+    let mut arms = String::new();
+    if let Some(resources) = fixture["resources"].as_object() {
+      for (index, (uri, resource)) in resources.iter().enumerate() {
+        let response_path = base.join(format!("synthetic-owner-resource-{index}.json"));
+        write(
+          &response_path,
+          serde_json::to_string(&json!({"contents":[resource]})).expect("encode synthetic resource response"),
+        )
+        .expect("write synthetic resource fixture");
+        arms.push_str(&format!(
+          "        {}) result=$(cat {});;\n",
+          quoted(uri),
+          quoted(&response_path.to_string_lossy())
+        ));
+      }
+    }
+    let launcher = base.join("synthetic-owner-broker");
+    let script = r#"#!/bin/sh
+while IFS= read -r line || [ -n "$line" ]; do
+  id=$(printf '%s' "$line" | grep -m 1 -o '"id":[0-9]*' | cut -d: -f2)
+  [ -n "$id" ] || continue
+  method=$(printf '%s' "$line" | grep -m 1 -o '"method":"[^"]*"' | cut -d'"' -f4)
+  result=
+  case "$method" in
+    initialize) result='{"protocolVersion":"2024-11-05","capabilities":{"tools":{"listChanged":false},"resources":{"listChanged":false}},"serverInfo":{"name":"synthetic-owner-fixture","version":"1"}}' ;;
+    tools/list) result='{"tools":[{"name":"bm_search"},{"name":"bm_read"}]}' ;;
+    tools/call)
+      name=$(printf '%s' "$line" | grep -m 1 -o '"name":"[^"]*"' | cut -d'"' -f4)
+      if [ "$name" = owner_skill_bundles_select ]; then result=$(cat __SELECTION_PATH__); fi ;;
+    resources/read)
+      uri=$(printf '%s' "$line" | grep -m 1 -o '"uri":"[^"]*"' | cut -d'"' -f4)
+      case "$uri" in
+__RESOURCE_ARMS__      esac ;;
+  esac
+  if [ -n "$result" ]; then
+    printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$result"
+  else
+    printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"unsupported synthetic request"}}\n' "$id"
+  fi
+done
 "#
-    .replace("__FIXTURE__", &encoded_fixture_literal)
+    .replace("__SELECTION_PATH__", &quoted(&selection_path.to_string_lossy()))
+    .replace("__RESOURCE_ARMS__", &arms);
+    write(&launcher, script).expect("write synthetic owner broker");
+    set_permissions(&launcher, Permissions::from_mode(0o700)).expect("make synthetic owner broker executable");
+    launcher
   }
 
   #[test]
@@ -2549,67 +2560,92 @@ for line in sys.stdin:
         .as_nanos()
     ));
     create_dir_all(&base).expect("create slow launcher fixture");
-    let launcher = base.join("slow-launcher.py");
+    let launcher = base.join("slow-launcher.sh");
     let pid_path = base.join("launcher.pid");
     let calls_path = base.join("calls.log");
-    let script = r#"#!/usr/bin/env python3
-import hashlib, json, os, sys, time
-pid_path = __PID_PATH__
-calls_path = __CALLS_PATH__
-with open(pid_path, "w", encoding="utf-8") as output:
-    output.write(str(os.getpid()))
-name = "sample-bundle"
-commit = "c" * 40
-sot = {"id":"skill-sample-bundle","type":"skill","title":"Slow fixture","created":"2026-12-03","modified":"2026-12-03","author":"manual","source_tool":"manual","visibility":"public","lifecycle":"active","tags":[],"version":1,"status":"active","tools":[],"agents":[],"secrets":[]}
-meta_text = json.dumps(sot, separators=(",", ":"))
-root = ("---\nname: sample-bundle\ndescription: Slow synthetic fixture.\nmetadata:\n  sot: '" + meta_text + "'\n---\nRead the reference.\n").encode()
-root_uri = f"skill://{commit}/{name}/SKILL.md"
-resource_bytes = {root_uri:root}
-for index in range(20):
-    uri = f"skill://{commit}/{name}/references/guide-{index}.md"
-    resource_bytes[uri] = f"Synthetic reference {index}.\n".encode()
-manifest_resources = [{"uri":uri,"digest":"sha256:"+hashlib.sha256(data).hexdigest(),"size":len(data)} for uri, data in resource_bytes.items()]
-entry = {"uri":root_uri,"frontmatter":{"name":name,"description":"Slow synthetic fixture.","metadata":{"sot":meta_text}},"resources":manifest_resources}
-for line in sys.stdin:
-    try:
-        request = json.loads(line)
-    except Exception:
-        continue
-    if "id" not in request:
-        continue
-    method = request.get("method")
-    params = request.get("params", {})
-    with open(calls_path, "a", encoding="utf-8") as output:
-        output.write(method + "\n")
-    time.sleep(0.05)
-    if method == "initialize":
-        result = {"protocolVersion":"2024-11-05","capabilities":{"tools":{"listChanged":False},"resources":{"listChanged":False}},"serverInfo":{"name":"slow-fixture","version":"1"}}
-    elif method == "tools/list":
-        result = {"tools":[{"name":"bm_search"},{"name":"bm_read"}]}
-    elif method == "skills/list":
-        result = {"resultType":"complete","skills":[entry]}
-    elif method == "skills/get":
-        result = {"skill":entry} if params.get("uri") == root_uri else None
-    elif method == "resources/read":
-        resource_uri = params.get("uri")
-        result = {"contents":[{"uri":resource_uri,"text":resource_bytes[resource_uri].decode()}]} if resource_uri in resource_bytes else None
-    else:
-        result = None
-    response = {"jsonrpc":"2.0","id":request["id"]}
-    if result is None:
-        response["error"] = {"code":-32601,"message":"unsupported synthetic request"}
-    else:
-        response["result"] = result
-    print(json.dumps(response, separators=(",", ":")), flush=True)
-"#
-    .replace(
-      "__PID_PATH__",
-      &serde_json::to_string(pid_path.to_str().expect("fixture path is UTF-8")).expect("encode pid path"),
+    let quoted = |value: &str| format!("'{}'", value.replace('\'', "'\\''"));
+    let name = "sample-bundle";
+    let commit = "c".repeat(40);
+    let sot = json!({"id":"skill-sample-bundle","type":"skill","title":"Slow fixture","created":"2026-12-03","modified":"2026-12-03","author":"manual","source_tool":"manual","visibility":"public","lifecycle":"active","tags":[],"version":1,"status":"active","tools":[],"agents":[],"secrets":[]});
+    let meta_text = serde_json::to_string(&sot).expect("encode slow fixture metadata");
+    let root = format!(
+      "---\nname: {name}\ndescription: Slow synthetic fixture.\nmetadata:\n  sot: '{meta_text}'\n---\nRead the reference.\n"
     )
-    .replace(
-      "__CALLS_PATH__",
-      &serde_json::to_string(calls_path.to_str().expect("fixture path is UTF-8")).expect("encode call log path"),
-    );
+    .into_bytes();
+    let root_uri = format!("skill://{commit}/{name}/SKILL.md");
+    let mut resource_bytes: Vec<(String, Vec<u8>)> = vec![(root_uri.clone(), root)];
+    for index in 0..20 {
+      resource_bytes.push((
+        format!("skill://{commit}/{name}/references/guide-{index}.md"),
+        format!("Synthetic reference {index}.\n").into_bytes(),
+      ));
+    }
+    let manifest_resources: Vec<Value> = resource_bytes
+      .iter()
+      .map(|(uri, data)| json!({"uri": uri, "digest": digest(data), "size": data.len()}))
+      .collect();
+    let entry = json!({"uri": root_uri, "frontmatter": {"name": name, "description": "Slow synthetic fixture.", "metadata": {"sot": meta_text}}, "resources": manifest_resources});
+    let list_path = base.join("slow-skills-list.json");
+    write(
+      &list_path,
+      serde_json::to_string(&json!({"resultType":"complete","skills":[entry.clone()]})).expect("encode slow skills/list"),
+    )
+    .expect("write slow skills/list fixture");
+    let get_path = base.join("slow-skills-get.json");
+    write(
+      &get_path,
+      serde_json::to_string(&json!({"skill": entry})).expect("encode slow skills/get"),
+    )
+    .expect("write slow skills/get fixture");
+    let mut arms = String::new();
+    for (index, (uri, data)) in resource_bytes.iter().enumerate() {
+      let response_path = base.join(format!("slow-resource-{index}.json"));
+      let text = String::from_utf8(data.clone()).expect("slow fixture resource is UTF-8");
+      write(
+        &response_path,
+        serde_json::to_string(&json!({"contents":[{"uri": uri, "text": text}]})).expect("encode slow resource response"),
+      )
+      .expect("write slow resource fixture");
+      arms.push_str(&format!(
+        "        {}) result=$(cat {});;\n",
+        quoted(uri),
+        quoted(&response_path.to_string_lossy())
+      ));
+    }
+    let script = r#"#!/bin/sh
+printf '%s' "$$" > __PID_PATH__
+while IFS= read -r line || [ -n "$line" ]; do
+  id=$(printf '%s' "$line" | grep -m 1 -o '"id":[0-9]*' | cut -d: -f2)
+  [ -n "$id" ] || continue
+  method=$(printf '%s' "$line" | grep -m 1 -o '"method":"[^"]*"' | cut -d'"' -f4)
+  printf '%s\n' "$method" >> __CALLS_PATH__
+  sleep 0.05
+  result=
+  case "$method" in
+    initialize) result='{"protocolVersion":"2024-11-05","capabilities":{"tools":{"listChanged":false},"resources":{"listChanged":false}},"serverInfo":{"name":"slow-fixture","version":"1"}}' ;;
+    tools/list) result='{"tools":[{"name":"bm_search"},{"name":"bm_read"}]}' ;;
+    skills/list) result=$(cat __LIST_PATH__) ;;
+    skills/get)
+      uri=$(printf '%s' "$line" | grep -m 1 -o '"uri":"[^"]*"' | cut -d'"' -f4)
+      if [ "$uri" = __ROOT_URI__ ]; then result=$(cat __GET_PATH__); fi ;;
+    resources/read)
+      uri=$(printf '%s' "$line" | grep -m 1 -o '"uri":"[^"]*"' | cut -d'"' -f4)
+      case "$uri" in
+__RESOURCE_ARMS__      esac ;;
+  esac
+  if [ -n "$result" ]; then
+    printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$result"
+  else
+    printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"unsupported synthetic request"}}\n' "$id"
+  fi
+done
+"#
+    .replace("__PID_PATH__", &quoted(&pid_path.to_string_lossy()))
+    .replace("__CALLS_PATH__", &quoted(&calls_path.to_string_lossy()))
+    .replace("__LIST_PATH__", &quoted(&list_path.to_string_lossy()))
+    .replace("__GET_PATH__", &quoted(&get_path.to_string_lossy()))
+    .replace("__ROOT_URI__", &quoted(&root_uri))
+    .replace("__RESOURCE_ARMS__", &arms);
     write(&launcher, script).expect("write slow launcher");
     set_permissions(&launcher, Permissions::from_mode(0o700)).expect("make slow launcher executable");
 

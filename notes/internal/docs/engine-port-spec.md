@@ -555,14 +555,42 @@ peer before `public-session-supervisor.py` can be deleted.
       dropped its offline-probe app/check, which executed a deleted
       tests/ file; the `package`/`seed` derivations are untouched, so all
       pinned store paths keep their hashes.
-    - Remaining python3 traces, documented deliberately: (a) tiny inline
-      python3 stub *strings* inside three engine Rust test modules
-      (broker, connect, mcp) used as fake helper processes at test time —
-      they are Rust source, not Python files, and still require a python3
-      binary on the test host; (b) `build/notediscovery.sh` launches the
-      external NoteDiscovery application (NOTEDISCOVERY_PYTHON), which is
-      third-party software, not project code. Both are candidates for a
-      later cleanup pass.
+    - The inline python3 stub strings were then converted as well, on
+      the owner's explicit instruction ("NO python, not even inline"):
+      every fake-helper process in the engine and CLI test modules is
+      now a `/bin/sh` script — the JSON-lines MCP fixtures in broker,
+      connect, mcp, skills, and service; the stalled and slow launchers;
+      the CLI synthetic owner broker (its SHA-256 digests computed with
+      `sha256sum`, output diffed semantically against the retired
+      Python stub before cutover); and the public-generation /
+      preparation child fixtures via `sh -c` plus coreutils. The one
+      `python3 -c` timestamp restore became `File::set_times`. Two
+      stubs precompute their response payloads in Rust test code and
+      serve them from data files, so the shell only extracts fields by
+      first match (`grep -m 1 -o`). The engine lib suite remains 349
+      passed / 0 failed / 3 ignored and the CLI materializer test passes
+      against the shell broker. Stale user-facing text claiming the
+      validator "requires Python" was reworded: the validator is
+      in-process Rust, and its unavailable error now reports that the
+      validator did not complete.
+    - The python3 that remains is the external-application boundary,
+      deliberately: `build/notediscovery.sh`, `docker/Dockerfile` +
+      `docker/entrypoint.sh`, and `build/notediscovery.nix` run and
+      package the third-party NoteDiscovery Python app (including
+      executing the app's own `vendor_assets.py`, a heredoc that patches
+      one string in the app's frontend template, and an entrypoint that
+      asks the app's venv interpreter where its package is installed);
+      `notes/server.rs` defaults `NOTEDISCOVERY_PYTHON` to `python3` for
+      the same reason; `build/python.nix` is the pinned tiktoken
+      contract for the rules-budget tokenizer check; and the
+      public-session config's `runtime_python` field pins the
+      interpreter that runs the external basic-memory MCP server in live
+      sessions. None of it is project-authored runtime logic (the one
+      template-patch heredoc in `notediscovery.nix` is project-authored
+      text manipulation and a candidate for a `substituteInPlace`
+      conversion once a Nix environment can verify it). Historical
+      comments and the design-patch archive still mention the retired
+      scripts by name.
     - Two latent shell bugs were found and fixed while proving the gate:
       `build/serve.sh` signalled process groups with `kill -TERM -- -PGID`,
       which dash's builtin kill rejects ("Illegal number: -") and the

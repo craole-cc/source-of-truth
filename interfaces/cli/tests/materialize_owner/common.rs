@@ -24,7 +24,7 @@ impl SyntheticOwnerBroker {
     fs::create_dir(&output_root).expect("create isolated materialization parent");
     fs::set_permissions(&output_root, fs::Permissions::from_mode(0o700)).expect("secure output parent");
 
-    let launcher = root.join("synthetic-owner-broker.py");
+    let launcher = root.join("synthetic-owner-broker.sh");
     fs::write(&launcher, synthetic_owner_broker_script()).expect("write synthetic owner broker");
     fs::set_permissions(&launcher, fs::Permissions::from_mode(0o700)).expect("make synthetic broker executable");
 
@@ -49,71 +49,48 @@ impl Drop for SyntheticOwnerBroker {
 }
 
 const fn synthetic_owner_broker_script() -> &'static str {
-  r#"#!/usr/bin/env python3
-import hashlib
-import json
-import sys
-
-COMMIT = "cccccccccccccccccccccccccccccccccccccccc"
-SKILLS = {
-    "internal": ("staff-bundle", "Synthetic internal bundle body.\n", "Synthetic internal bundle sidecar.\n"),
-    "private": ("account-bundle", "Synthetic private bundle body.\n", "Synthetic private bundle sidecar.\n"),
-}
-resources = {}
-
-def selected_bundle(visibility):
-    name, body, sidecar = SKILLS[visibility]
-    metadata = json.dumps({
-        "id": "skill-" + name,
-        "visibility": visibility,
-        "lifecycle": "active",
-        "status": "active",
-    }, separators=(",", ":"))
-    frontmatter = {
-        "name": name,
-        "description": "Synthetic " + visibility + " bundle.",
-        "metadata": {"sot": metadata},
-    }
-    manifest = []
-    root = f"---\nname: {name}\ndescription: Synthetic {visibility} bundle.\nmetadata:\n  sot: '{metadata}'\n---\n\n{body}"
-    for path, text in (("SKILL.md", root), ("references/guide.md", sidecar)):
-        uri = f"owner-skill://{COMMIT}/{visibility}/{name}/{path}"
-        content = text.encode("utf-8")
-        resources[uri] = text
-        manifest.append({
-            "uri": uri,
-            "size": len(content),
-            "digest": "sha256:" + hashlib.sha256(content).hexdigest(),
-        })
-    return {
-        "structuredContent": {
-            "snapshot_commit": COMMIT,
-            "skills": [{
-                "id": "skill-" + name,
-                "uri": manifest[0]["uri"],
-                "frontmatter": frontmatter,
-                "resources": manifest,
-            }],
-        },
-    }
-
-for line in sys.stdin:
-    request = json.loads(line)
-    if "id" not in request:
-        continue
-    method = request.get("method")
-    if method == "initialize":
-        result = {"protocolVersion": "2024-11-05", "capabilities": {}, "serverInfo": {"name": "synthetic-owner", "version": "1"}}
-    elif method == "tools/list":
-        result = {"tools": [{"name": "bm_search"}, {"name": "bm_read"}]}
-    elif method == "tools/call":
-        arguments = request["params"]["arguments"]
-        result = selected_bundle(arguments["visibility"])
-    elif method == "resources/read":
-        uri = request["params"]["uri"]
-        result = {"contents": [{"uri": uri, "text": resources[uri]}]}
-    else:
-        result = {}
-    print(json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}), flush=True)
+  r#"#!/bin/sh
+commit=cccccccccccccccccccccccccccccccccccccccc
+text_internal_root='---\nname: staff-bundle\ndescription: Synthetic internal bundle.\nmetadata:\n  sot: '\''{\"id\":\"skill-staff-bundle\",\"visibility\":\"internal\",\"lifecycle\":\"active\",\"status\":\"active\"}'\''\n---\n\nSynthetic internal bundle body.\n'
+text_internal_sidecar='Synthetic internal bundle sidecar.\n'
+text_private_root='---\nname: account-bundle\ndescription: Synthetic private bundle.\nmetadata:\n  sot: '\''{\"id\":\"skill-account-bundle\",\"visibility\":\"private\",\"lifecycle\":\"active\",\"status\":\"active\"}'\''\n---\n\nSynthetic private bundle body.\n'
+text_private_sidecar='Synthetic private bundle sidecar.\n'
+while IFS= read -r line || [ -n "$line" ]; do
+  id=$(printf '%s' "$line" | grep -m 1 -o '"id":[0-9]*' | cut -d: -f2)
+  [ -n "$id" ] || continue
+  method=$(printf '%s' "$line" | grep -m 1 -o '"method":"[^"]*"' | cut -d'"' -f4)
+  case "$method" in
+    initialize)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2024-11-05","capabilities":{},"serverInfo":{"name":"synthetic-owner","version":"1"}}}\n' "$id" ;;
+    tools/list)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"bm_search"},{"name":"bm_read"}]}}\n' "$id" ;;
+    tools/call)
+      visibility=$(printf '%s' "$line" | grep -m 1 -o '"visibility":"[^"]*"' | cut -d'"' -f4)
+      case "$visibility" in
+        internal) name=staff-bundle; body='Synthetic internal bundle body.\n'; sidecar='Synthetic internal bundle sidecar.\n' ;;
+        private) name=account-bundle; body='Synthetic private bundle body.\n'; sidecar='Synthetic private bundle sidecar.\n' ;;
+        *) continue ;;
+      esac
+      metadata="{\"id\":\"skill-$name\",\"visibility\":\"$visibility\",\"lifecycle\":\"active\",\"status\":\"active\"}"
+      root=$(printf -- "---\nname: %s\ndescription: Synthetic %s bundle.\nmetadata:\n  sot: '%s'\n---\n\n%b" "$name" "$visibility" "$metadata" "$body"; printf x)
+      root=${root%x}
+      root_digest=$(printf '%s' "$root" | sha256sum | cut -d' ' -f1)
+      root_size=$(printf '%s' "$root" | wc -c | tr -d ' ')
+      sidecar_digest=$(printf '%b' "$sidecar" | sha256sum | cut -d' ' -f1)
+      sidecar_size=$(printf '%b' "$sidecar" | wc -c | tr -d ' ')
+      escaped_metadata=$(printf '%s' "$metadata" | sed 's/\\/\\\\/g; s/"/\\"/g')
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"structuredContent":{"snapshot_commit":"%s","skills":[{"id":"skill-%s","uri":"owner-skill://%s/%s/%s/SKILL.md","frontmatter":{"name":"%s","description":"Synthetic %s bundle.","metadata":{"sot":"%s"}},"resources":[{"uri":"owner-skill://%s/%s/%s/SKILL.md","size":%s,"digest":"sha256:%s"},{"uri":"owner-skill://%s/%s/%s/references/guide.md","size":%s,"digest":"sha256:%s"}]}]}}}\n' "$id" "$commit" "$name" "$commit" "$visibility" "$name" "$name" "$visibility" "$escaped_metadata" "$commit" "$visibility" "$name" "$root_size" "$root_digest" "$commit" "$visibility" "$name" "$sidecar_size" "$sidecar_digest" ;;
+    resources/read)
+      uri=$(printf '%s' "$line" | grep -m 1 -o '"uri":"[^"]*"' | cut -d'"' -f4)
+      case "$uri" in
+        "owner-skill://$commit/internal/staff-bundle/SKILL.md") text=$text_internal_root ;;
+        "owner-skill://$commit/internal/staff-bundle/references/guide.md") text=$text_internal_sidecar ;;
+        "owner-skill://$commit/private/account-bundle/SKILL.md") text=$text_private_root ;;
+        "owner-skill://$commit/private/account-bundle/references/guide.md") text=$text_private_sidecar ;;
+        *) continue ;;
+      esac
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"contents":[{"uri":"%s","text":"%s"}]}}\n' "$id" "$uri" "$text" ;;
+  esac
+done
 "#
 }

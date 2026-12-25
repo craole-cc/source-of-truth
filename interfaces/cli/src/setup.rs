@@ -136,7 +136,7 @@ async fn setup_interactive(
   if seed {
     let (added, skipped) = engine_seed_starter_vault(&outcome.path)?;
     info!("Starter entries: {added} added, {skipped} skipped.");
-    warn!("Vault validation has not run: the available validator requires Python.");
+    warn!("Vault validation has not run.");
   }
 
   let config_path = save_vault_config_with_retry(config, &name, &outcome, seed)?;

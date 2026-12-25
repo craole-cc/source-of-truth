@@ -411,7 +411,7 @@ impl VaultSearch for SetupService {
           .web_message()
         })?;
       Ok(format!(
-        "Starter entries installed: {added} added, {existing} existing paths kept. Existing files were not replaced. Vault validation has not run: the available validator requires Python."
+        "Starter entries installed: {added} added, {existing} existing paths kept. Existing files were not replaced. Vault validation has not run."
       ))
     })
   }
@@ -670,18 +670,14 @@ mod tests {
     // Same length, different content, original timestamps restored: only the content
     // fingerprint in the bound snapshot can detect this edit.
     std::fs::write(&notes, "n0tes\n").expect("note should be rewritten");
-    let status = Command::new("python3")
-      .args([
-        "-c",
-        "import os,sys; os.utime(sys.argv[1], ns=(int(sys.argv[2])*1_000_000_000+int(sys.argv[3]),)*2)",
-        "notes.txt",
-        &seconds.to_string(),
-        &nanos.to_string(),
-      ])
-      .current_dir(&repository)
-      .status()
-      .expect("python3 should run");
-    assert!(status.success());
+    let restored = SystemTime::UNIX_EPOCH + std::time::Duration::new(seconds as u64, nanos as u32);
+    let notes_file = std::fs::OpenOptions::new()
+      .write(true)
+      .open(&notes)
+      .expect("open notes to restore timestamps");
+    notes_file
+      .set_times(std::fs::FileTimes::new().set_accessed(restored).set_modified(restored))
+      .expect("restore notes timestamps");
 
     let error = service
       .setup(adoption_request(&repository))

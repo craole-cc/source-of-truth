@@ -548,7 +548,7 @@ async fn setup_response(outcome: VaultSetupOutcome, notes_available: bool) -> Re
                 <h1>"Vault ready"</h1>
                 <p>(message)</p>
                 <p>
-                    "Vault validation has not run: the available validator requires Python."
+                    "Vault validation has not run."
                 </p>
                 <a href=(ROUTE)>"Open your vault"</a>
             </main>

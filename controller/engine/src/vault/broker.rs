@@ -3876,7 +3876,9 @@ mod tests {
   async fn public_broker_deadline_bounds_a_slow_archive_verifier() {
     let fixture = verified_public_fixture();
     generate_fixture_manifest(&fixture).await;
-    let python = test_executable("python3");
+    // Never executed on this path (the deadline fires during verification);
+    // any existing executable satisfies the serving-path separation checks.
+    let runtime_python = test_executable("sh");
     let slow_git_directory = fixture.root.join("slow-git-bin");
     create_dir(&slow_git_directory).expect("create slow Git adapter directory");
     let slow_git = slow_git_directory.join("git");
@@ -3917,7 +3919,7 @@ mod tests {
       .expect("explicit verifier fixture"),
       serving: super::super::public_session_config::PublicServingRuntimePaths {
         resource_root: repository_root(),
-        runtime_python: python,
+        runtime_python,
         unshare: test_executable("unshare"),
         bubblewrap: test_executable("bwrap"),
         basic_memory: test_executable("git"),
@@ -6594,23 +6596,27 @@ mod tests {
     let (state_dir, launcher, source_path) = temp_snapshot();
     let source = b"---\r\nid: rule-example\r\n---\r\nExact source.\r\n";
     fs::write(&source_path, source).expect("write archived source");
-    let launcher_source = r#"#!/usr/bin/env python3
-import json, sys
-for line in sys.stdin:
-    request = json.loads(line)
-    request_id = request.get("id")
-    if request_id is None:
-        continue
-    method = request.get("method")
-    if method == "initialize":
-        result = {"protocolVersion":"2024-11-05"}
-    elif method == "tools/list":
-        result = {"tools":[{"name":"bm_search"},{"name":"bm_read"}]}
-    elif method == "tools/call":
-        result = {"content":[{"type":"text","text":json.dumps(request["params"]["arguments"], sort_keys=True)}]}
-    else:
-        result = {}
-    print(json.dumps({"jsonrpc":"2.0","id":request_id,"result":result}), flush=True)
+    let launcher_source = r#"#!/bin/sh
+while IFS= read -r line || [ -n "$line" ]; do
+  id=$(printf '%s' "$line" | grep -m 1 -o '"id":[0-9]*' | cut -d: -f2)
+  [ -n "$id" ] || continue
+  method=$(printf '%s' "$line" | grep -m 1 -o '"method":"[^"]*"' | cut -d'"' -f4)
+  case "$method" in
+    initialize) result='{"protocolVersion":"2024-11-05"}' ;;
+    tools/list) result='{"tools":[{"name":"bm_search"},{"name":"bm_read"}]}' ;;
+    tools/call)
+      rest=${line#*\"arguments\":}
+      case "$rest" in
+        *,\"name\":*) arguments=${rest%%,\"name\":*} ;;
+        *) arguments=${rest%\}\}} ;;
+      esac
+      escaped=$(printf '%s' "$arguments" | sed 's/\\/\\\\/g; s/"/\\"/g')
+      result=$(printf '{"content":[{"type":"text","text":"%s"}]}' "$escaped")
+      ;;
+    *) result='{}' ;;
+  esac
+  printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$result"
+done
 "#;
     fs::write(&launcher, launcher_source).expect("write isolated Basic Memory fixture");
     set_permissions(&launcher, Permissions::from_mode(0o700)).expect("make fixture launcher executable");
@@ -6858,64 +6864,58 @@ for line in sys.stdin:
     let (switch_pointer, switch_launcher, switch_marker, change_commit) = switch_on_first_tool_call.map_or_else(
       || {
         (
-          "None".to_owned(),
-          "None".to_owned(),
-          "None".to_owned(),
-          "None".to_owned(),
+          String::new(),
+          String::new(),
+          String::new(),
+          String::new(),
         )
       },
       |(pointer, next_launcher, marker, commit_path)| {
         (
-          serde_json::to_string(pointer.to_string_lossy().as_ref()).expect("encode pointer path"),
-          serde_json::to_string(next_launcher.to_string_lossy().as_ref()).expect("encode launcher path"),
-          serde_json::to_string(marker.to_string_lossy().as_ref()).expect("encode switch marker path"),
-          commit_path.map_or_else(
-            || "None".to_owned(),
-            |path| serde_json::to_string(path.to_string_lossy().as_ref()).expect("encode commit path"),
-          ),
+          pointer.to_string_lossy().into_owned(),
+          next_launcher.to_string_lossy().into_owned(),
+          marker.to_string_lossy().into_owned(),
+          commit_path.map_or_else(String::new, |path| path.to_string_lossy().into_owned()),
         )
       },
     );
+    let quoted = |value: &str| format!("'{}'", value.replace('\'', "'\\''"));
     let launcher = directory.join("serve-mcp.sh");
-    let source = r"#!/usr/bin/env python3
-import json, os, sys
-marker = __MARKER__
-switch_pointer = __SWITCH_POINTER__
-switch_launcher = __SWITCH_LAUNCHER__
-switch_marker = __SWITCH_MARKER__
-change_commit = __CHANGE_COMMIT__
-for line in sys.stdin:
-    request = json.loads(line)
-    request_id = request.get('id')
-    if request_id is None:
-        continue
-    method = request.get('method')
-    if method == 'initialize':
-        result = {'protocolVersion':'2024-11-05'}
-    elif method == 'tools/list':
-        result = {'tools':[{'name':'bm_search'},{'name':'bm_read'}]}
-    elif method == 'tools/call':
-        if switch_pointer and not os.path.exists(switch_marker):
-            temporary = switch_pointer + '.regression-tmp'
-            with open(temporary, 'w', encoding='utf-8') as pointer_file:
-                pointer_file.write(switch_launcher)
-            os.replace(temporary, switch_pointer)
-            with open(switch_marker, 'w', encoding='utf-8'):
-                pass
-            if change_commit:
-                with open(change_commit, 'w', encoding='utf-8') as commit_file:
-                    commit_file.write('f' * 40 + '\n')
-            sys.exit(0)
-        result = {'content':[{'type':'text','text':marker}]}
-    else:
-        result = {}
-    print(json.dumps({'jsonrpc':'2.0','id':request_id,'result':result}), flush=True)
-"
-    .replace("__MARKER__", &marker)
-    .replace("__SWITCH_POINTER__", &switch_pointer)
-    .replace("__SWITCH_LAUNCHER__", &switch_launcher)
-    .replace("__SWITCH_MARKER__", &switch_marker)
-    .replace("__CHANGE_COMMIT__", &change_commit);
+    let source = r#"#!/bin/sh
+marker_json=__MARKER_JSON__
+switch_pointer=__SWITCH_POINTER__
+switch_launcher=__SWITCH_LAUNCHER__
+switch_marker=__SWITCH_MARKER__
+change_commit=__CHANGE_COMMIT__
+while IFS= read -r line || [ -n "$line" ]; do
+  id=$(printf '%s' "$line" | grep -m 1 -o '"id":[0-9]*' | cut -d: -f2)
+  [ -n "$id" ] || continue
+  method=$(printf '%s' "$line" | grep -m 1 -o '"method":"[^"]*"' | cut -d'"' -f4)
+  case "$method" in
+    initialize) result='{"protocolVersion":"2024-11-05"}' ;;
+    tools/list) result='{"tools":[{"name":"bm_search"},{"name":"bm_read"}]}' ;;
+    tools/call)
+      if [ -n "$switch_pointer" ] && [ ! -e "$switch_marker" ]; then
+        printf '%s' "$switch_launcher" > "$switch_pointer.regression-tmp"
+        mv "$switch_pointer.regression-tmp" "$switch_pointer"
+        : > "$switch_marker"
+        if [ -n "$change_commit" ]; then
+          printf 'ffffffffffffffffffffffffffffffffffffffff\n' > "$change_commit"
+        fi
+        exit 0
+      fi
+      result="{\"content\":[{\"type\":\"text\",\"text\":$marker_json}]}"
+      ;;
+    *) result='{}' ;;
+  esac
+  printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$result"
+done
+"#
+    .replace("__MARKER_JSON__", &quoted(&marker))
+    .replace("__SWITCH_POINTER__", &quoted(&switch_pointer))
+    .replace("__SWITCH_LAUNCHER__", &quoted(&switch_launcher))
+    .replace("__SWITCH_MARKER__", &quoted(&switch_marker))
+    .replace("__CHANGE_COMMIT__", &quoted(&change_commit));
     fs::write(&launcher, source).expect("write synthetic MCP launcher");
     set_permissions(&launcher, Permissions::from_mode(0o700)).expect("make synthetic launcher executable");
     launcher

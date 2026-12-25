@@ -1557,30 +1557,26 @@ mod tests {
     let launcher = generation_dir.join("serve-mcp.sh");
     fs::write(&launcher, "synthetic launcher metadata").expect("write synthetic launcher metadata");
     let marker = serde_json::to_string(marker).expect("encode synthetic marker");
-    let source = r"import json, sys
-import json, sys
-marker = __MARKER__
-for line in sys.stdin:
-    request = json.loads(line)
-    request_id = request.get('id')
-    if request_id is None:
-        continue
-    method = request.get('method')
-    if method == 'initialize':
-        result = {'protocolVersion':'2024-11-05'}
-    elif method == 'tools/list':
-        result = {'tools':[{'name':'bm_search'},{'name':'bm_read'}]}
-    elif method == 'tools/call':
-        result = {'content':[{'type':'text','text':marker}]}
-    else:
-        result = {}
-    print(json.dumps({'jsonrpc':'2.0','id':request_id,'result':result}), flush=True)
-"
-    .replace("__MARKER__", &marker);
-    let mut command = Command::new("python3");
-    command.arg("-c").arg(source);
-    let session =
-      McpSession::connect_test_command(command).expect("connect synthetic MCP session through stable interpreter");
+    let source = r#"#!/bin/sh
+while IFS= read -r line || [ -n "$line" ]; do
+  id=$(printf '%s' "$line" | grep -m 1 -o '"id":[0-9]*' | cut -d: -f2)
+  [ -n "$id" ] || continue
+  method=$(printf '%s' "$line" | grep -m 1 -o '"method":"[^"]*"' | cut -d'"' -f4)
+  case "$method" in
+    initialize) result='{"protocolVersion":"2024-11-05"}' ;;
+    tools/list) result='{"tools":[{"name":"bm_search"},{"name":"bm_read"}]}' ;;
+    tools/call) result="{\"content\":[{\"type\":\"text\",\"text\":__MARKER__}]}" ;;
+    *) result='{}' ;;
+  esac
+  printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$result"
+done
+"#
+    .replace("__MARKER__", &marker.replace('"', "\\\""));
+    let session_command = generation_dir.join("synthetic-session.sh");
+    fs::write(&session_command, source).expect("write synthetic MCP session launcher");
+    set_permissions(&session_command, Permissions::from_mode(0o700)).expect("make synthetic session launcher executable");
+    let session = McpSession::connect_test_command(Command::new(&session_command))
+      .expect("connect synthetic MCP session through the fixture launcher");
     Prepared {
       launcher,
       commit,
@@ -1943,7 +1939,7 @@ for line in sys.stdin:
   }
 
   #[tokio::test]
-  #[ignore = "requires an isolated vault state dir; run with tests/owner-broker-live-probe.py"]
+  #[ignore = "requires an isolated vault state dir and PHASE5_CLI; live owner-broker probe"]
   async fn live_owner_broker_selects_and_reads_synthetic_internal_and_private_skills() {
     let state_dir = PathBuf::from(configuration::env_os("VAULT_STATE_DIR").expect("isolated state directory env"))
       .canonicalize()

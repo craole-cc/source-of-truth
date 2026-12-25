@@ -64,7 +64,7 @@ pub async fn main() -> Report<()> {
       let path = engine_selected_vault_path(&root, config.as_deref())?;
       let (added, skipped) = engine_seed_starter_vault(&path)?;
       info!("Starter entries: {added} added, {skipped} skipped.");
-      warn!("Vault validation has not run: the available validator requires Python.");
+      warn!("Vault validation has not run.");
     }
     #[cfg(target_os = "linux")]
     Some(Command::PublicBroker { path }) => crate::public_broker::serve(&path).await?,

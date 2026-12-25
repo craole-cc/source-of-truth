@@ -338,10 +338,10 @@ pub mod definitions {
       help("Correct the reported vault entries and run validation again.")
     )]
     VaultValidationFailed { detail: String },
-    #[error("Vault validation failed. Check that Python and the validator dependencies are available.")]
+    #[error("Vault validation failed. The validator did not complete.")]
     #[diagnostic(
       code(engine::vault_validation_unavailable),
-      help("Install Python and the validator dependencies, then retry.")
+      help("Retry validation; if the failure repeats, collect the validator diagnostics.")
     )]
     VaultValidationUnavailable,
     #[error("the OpenBot account must not be the root account")]
