@@ -103,6 +103,41 @@ const PUBLIC: &str = "---\nid: fact-public\ntype: fact\nvisibility: public\n---\
 const PRIVATE: &str = "---\nid: fact-private\ntype: fact\nvisibility: private\n---\nPrivate body.\n";
 const ABSENT: &str = "---\nid: fact-absent\ntype: fact\n---\nAbsent body.\n";
 
+const BUNDLE_SKILL: &str = "---\nname: synthetic-bundle\ndescription: A synthetic bundle.\nmetadata:\n  sot: '{\"id\":\"skill-synthetic-bundle\",\"type\":\"skill\",\"title\":\"Synthetic bundle\",\"created\":\"2026-12-03\",\"modified\":\"2026-12-03\",\"author\":\"manual\",\"source_tool\":\"manual\",\"visibility\":\"public\",\"lifecycle\":\"active\",\"tags\":[],\"version\":1,\"status\":\"active\",\"tools\":[],\"agents\":[\"pi\"],\"secrets\":[]}'\n---\nBundle body.\n";
+
+/// A schema-conformant bundle publishes from its documented placement and
+/// keeps its non-markdown resources through the all-public directory rule.
+#[test]
+fn selects_bundle_records_at_their_documented_placement() {
+  let fixture = Fixture::new(&[
+    ("vault/public/skills/synthetic-bundle/SKILL.md", BUNDLE_SKILL),
+    ("vault/public/skills/synthetic-bundle/reference.txt", "sidecar bytes"),
+    ("vault/private/secret.md", PRIVATE),
+  ]);
+  let selected = fixture.select("vault").expect("bundle selection succeeds");
+  assert_eq!(
+    selected,
+    vec![
+      "vault/public/skills/synthetic-bundle/SKILL.md".to_owned(),
+      "vault/public/skills/synthetic-bundle/reference.txt".to_owned(),
+    ]
+  );
+}
+
+/// A bundle record that declares public visibility outside its documented
+/// placement fails the whole selection closed instead of publishing.
+#[test]
+fn misplaced_bundle_records_fail_the_selection_closed() {
+  let fixture = Fixture::new(&[
+    ("vault/private/skills/synthetic-bundle/SKILL.md", BUNDLE_SKILL),
+  ]);
+  let error = fixture.select("vault").expect_err("misplaced bundle rejected");
+  assert!(
+    matches!(error, projection::Error::BundlePlacement { .. }),
+    "unexpected error: {error:?}"
+  );
+}
+
 #[test]
 fn selects_flagged_markdown_regardless_of_path() {
   let fixture = Fixture::new(&[

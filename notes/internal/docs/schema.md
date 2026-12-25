@@ -129,9 +129,12 @@ special files, unsafe, percent-encoded, or non-NFC path components, nested `SKIL
 collisions, more than 512 files, more than 16 MiB of total file data, paths deeper than 16 components, paths over
 1,024 UTF-8 bytes,
 frontmatter over 65,536 bytes, and scans over five seconds. Known credential patterns are checked in every file without
-printing matched content. The current `skills_select` selector still returns only standalone skill entries; bundle
-manifests and sidecar reads are not yet provided by the broker. This validation slice does not establish bundle
-delivery or validate arbitrary YAML forms beyond the documented subset.
+printing matched content. The public projection selects a bundle's `SKILL.md` by its
+`metadata.sot` record when the file sits exactly at `<visibility>/skills/<name>/SKILL.md`
+and the record's `visibility` agrees with the directory; a misplaced record fails the
+selection closed. The broker serves bundle manifests and sidecar reads from the verified
+public snapshot. This validation slice does not validate arbitrary YAML forms beyond the
+documented subset.
 
 ## Visibility
 

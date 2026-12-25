@@ -4,7 +4,11 @@
 //! Markdown files select by flag; non-markdown files (assets, sidecars)
 //! publish when their nearest directory-with-markdown subtree contains only
 //! public-flagged markdown, so bundles keep their resources without letting
-//! a mixed directory leak.
+//! a mixed directory leak. A bundle's `SKILL.md` carries its flag inside the
+//! `metadata.sot` JSON record (the Agent Skills frontmatter subset forbids a
+//! top-level `visibility`); such a record grants its visibility only from
+//! the documented `<visibility>/skills/<name>/SKILL.md` placement, and a
+//! misplaced record fails the selection closed.
 
 use {
   crate::frontmatter,
@@ -54,6 +58,16 @@ pub enum Error {
     #[source]
     source: frontmatter::Error,
   },
+  /// A bundle record's visibility does not match its placement.
+  #[error("{path}: metadata.sot type or visibility does not match bundle placement")]
+  #[diagnostic(
+    code(content::projection::bundle_placement),
+    help("Place bundle records at <visibility>/skills/<name>/SKILL.md with a matching visibility.")
+  )]
+  BundlePlacement {
+    /// Path of the offending entry.
+    path: String,
+  },
   /// A public entry lacks id or type.
   #[error("{path}: public entry must declare id and type")]
   #[diagnostic(code(content::projection::identity), help("Add id and type fields to the entry."))]
@@ -100,7 +114,7 @@ pub enum Error {
 /// or the selection exceeds its limits.
 pub fn public_paths(git: &Path, repository: &Path, revision: &str, vault_prefix: &str) -> Result<Vec<String>, Error> {
   Ok(
-    select_entries(git, repository, revision, vault_prefix)?
+    select_entries(git, repository, revision, vault_prefix, "public")?
       .into_iter()
       .map(|(_, path)| path)
       .collect(),
@@ -125,7 +139,7 @@ pub fn select(
 ) -> Result<Vec<Staged>, Error> {
   let area = normalize_area(public_area)?;
   let prefix = normalize_prefix(vault_prefix)?;
-  let entries = select_entries(git, repository, revision, &prefix)?;
+  let entries = select_entries(git, repository, revision, &prefix, &area)?;
   Ok(
     entries
       .into_iter()
@@ -171,7 +185,7 @@ pub fn materialize(
 ) -> Result<Vec<Staged>, Error> {
   let prefix = normalize_prefix(vault_prefix)?;
   let area = normalize_area(public_area)?;
-  let entries = select_entries(git, repository, revision, &prefix)?;
+  let entries = select_entries(git, repository, revision, &prefix, &area)?;
   let mut staged = Vec::with_capacity(entries.len());
   for (mode, path) in entries {
     let relative = staged_path(&path, &prefix, &area);
@@ -222,6 +236,7 @@ fn select_entries(
   repository: &Path,
   revision: &str,
   vault_prefix: &str,
+  public_area: &str,
 ) -> Result<Vec<(String, String)>, Error> {
   validate_revision(revision)?;
   let prefix = normalize_prefix(vault_prefix)?;
@@ -249,6 +264,14 @@ fn select_entries(
         api::Visibility::Public => {
           if entry.id.is_none() || entry.entry_type.is_none() {
             return Err(Error::Identity { path });
+          }
+          // A bundle record publishes only from its documented placement:
+          // the record's visibility must agree with the area directory, and
+          // the file must be exactly <area>/skills/<name>/SKILL.md. The
+          // grant itself still comes from the entry's visibility flag; the
+          // placement check only fails closed where they disagree.
+          if entry.from_bundle_record && !bundle_placement_matches(&path, vault_prefix, public_area) {
+            return Err(Error::BundlePlacement { path });
           }
           true
         }
@@ -386,6 +409,30 @@ fn normalize_prefix(vault_prefix: &str) -> Result<String, Error> {
     return Err(Error::VaultPrefix);
   }
   Ok(trimmed.to_owned())
+}
+
+/// True when `path` is exactly `<prefix>/<area>/skills/<name>/SKILL.md`
+/// with a single non-empty `<name>` component — the documented bundle
+/// placement for the given visibility area.
+fn bundle_placement_matches(path: &str, vault_prefix: &str, public_area: &str) -> bool {
+  let relative = if vault_prefix.is_empty() {
+    path
+  } else {
+    match path.strip_prefix(vault_prefix).and_then(|rest| rest.strip_prefix('/')) {
+      Some(rest) => rest,
+      None => return false,
+    }
+  };
+  let Some(rest) = relative.strip_prefix(public_area).and_then(|rest| rest.strip_prefix('/')) else {
+    return false;
+  };
+  let Some(name) = rest
+    .strip_prefix("skills/")
+    .and_then(|rest| rest.strip_suffix("/SKILL.md"))
+  else {
+    return false;
+  };
+  !name.is_empty() && !name.contains('/')
 }
 
 fn is_markdown(path: &str) -> bool {

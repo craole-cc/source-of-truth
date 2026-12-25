@@ -26,6 +26,9 @@ pub struct Entry {
   pub id: Option<String>,
   /// The entry type, when present and scalar.
   pub entry_type: Option<String>,
+  /// True when visibility and identity came from the bundle `metadata.sot`
+  /// record instead of top-level fields.
+  pub from_bundle_record: bool,
 }
 
 /// Frontmatter contract failures.
@@ -104,6 +107,20 @@ pub enum Error {
     help("Use private, internal, or public.")
   )]
   UnknownVisibility(String),
+  /// The bundle `metadata.sot` value is missing, not a string, or not JSON.
+  #[error("metadata.sot must be a single-quoted YAML string containing a JSON object")]
+  #[diagnostic(
+    code(content::frontmatter::invalid_sot),
+    help("Write the sot value as a single-quoted YAML string holding the JSON record.")
+  )]
+  InvalidSot,
+  /// The bundle `metadata.sot` record lacks string id, type, or visibility.
+  #[error("metadata.sot record must declare string id, type, and visibility fields")]
+  #[diagnostic(
+    code(content::frontmatter::sot_record),
+    help("Add string id, type, and visibility fields to the JSON record.")
+  )]
+  SotRecord,
 }
 
 /// Parse one entry's frontmatter.
@@ -164,12 +181,20 @@ fn walk(source: &str) -> Result<Entry, Error> {
     visibility: Visibility::default(),
     id: None,
     entry_type: None,
+    from_bundle_record: false,
   };
   let mut seen: HashSet<String> = HashSet::new();
   let mut pending: Option<String> = None;
   let mut depth = 0usize;
   let mut nodes = 0usize;
   let mut documents = 0usize;
+  let mut visibility_seen = false;
+  let mut name_seen = false;
+  let mut description_seen = false;
+  let mut metadata_count = 0usize;
+  let mut in_metadata = false;
+  let mut sot_pending = false;
+  let mut sot_text: Option<String> = None;
   let mut root_closed = false;
 
   for event in Parser::new_from_str(source) {
@@ -195,7 +220,22 @@ fn walk(source: &str) -> Result<Entry, Error> {
         if anchor != 0 || tag.is_some() {
           return Err(Error::UnsupportedConstruct("anchors and tags are unsupported"));
         }
-        scalar(&mut entry, &mut seen, &mut pending, depth, text.into_owned())?;
+        scalar(
+          &mut entry,
+          &mut seen,
+          &mut pending,
+          &mut WalkerCapture {
+            visibility: &mut visibility_seen,
+            name: &mut name_seen,
+            description: &mut description_seen,
+            metadata_count: &mut metadata_count,
+            in_metadata: &mut in_metadata,
+            sot_pending: &mut sot_pending,
+            sot_text: &mut sot_text,
+          },
+          depth,
+          text.into_owned(),
+        )?;
       }
       Event::SequenceStart(anchor, tag) => {
         nodes = count(nodes)?;
@@ -206,6 +246,9 @@ fn walk(source: &str) -> Result<Entry, Error> {
           return Err(Error::NotMapping);
         }
         collection_value(&mut pending)?;
+        if sot_pending {
+          return Err(Error::InvalidSot);
+        }
         depth += 1;
         if depth > MAX_YAML_DEPTH {
           return Err(Error::DepthLimit);
@@ -217,7 +260,14 @@ fn walk(source: &str) -> Result<Entry, Error> {
           return Err(Error::UnsupportedConstruct("anchors and tags are unsupported"));
         }
         if depth > 0 {
+          let metadata_map = depth == 1 && pending.as_deref() == Some("metadata");
           collection_value(&mut pending)?;
+          if sot_pending {
+            return Err(Error::InvalidSot);
+          }
+          if metadata_map {
+            in_metadata = true;
+          }
         }
         depth += 1;
         if depth > MAX_YAML_DEPTH {
@@ -229,8 +279,14 @@ fn walk(source: &str) -> Result<Entry, Error> {
           return Err(Error::NotMapping);
         }
         depth -= 1;
-        if depth == 1 && pending.is_some() {
-          return Err(Error::MissingValue(pending.take().unwrap_or_default()));
+        if depth == 2 {
+          sot_pending = false;
+        }
+        if depth == 1 {
+          in_metadata = false;
+          if pending.is_some() {
+            return Err(Error::MissingValue(pending.take().unwrap_or_default()));
+          }
         }
         if depth == 0 {
           if pending.is_some() {
@@ -244,18 +300,92 @@ fn walk(source: &str) -> Result<Entry, Error> {
   if !root_closed {
     return Err(Error::NotMapping);
   }
+  resolve_bundle_record(
+    &mut entry,
+    visibility_seen,
+    name_seen,
+    description_seen,
+    metadata_count,
+    sot_text,
+  )?;
   Ok(entry)
+}
+
+/// A bundle's `SKILL.md` carries its vault fields inside the `metadata.sot`
+/// JSON record instead of top-level frontmatter (schema.md: the Agent Skills
+/// subset forbids top-level `visibility`, and the sot record's required
+/// entry fields carry it). When — and only when — the file is shaped like an
+/// Agent Skills document (`name` and `description` present) with no
+/// top-level `visibility`, the record's `id`, `type`, and `visibility`
+/// become the entry's flag. A top-level `visibility` always wins and the
+/// record is then ignored entirely, preserving the historical note
+/// semantics; a sot value without the Agent Skills shape keeps the
+/// historical tolerance and stays private.
+fn resolve_bundle_record(
+  entry: &mut Entry,
+  visibility_seen: bool,
+  name_seen: bool,
+  description_seen: bool,
+  metadata_count: usize,
+  sot_text: Option<String>,
+) -> Result<(), Error> {
+  if visibility_seen || !name_seen || !description_seen {
+    return Ok(());
+  }
+  let Some(raw) = sot_text else {
+    return Ok(());
+  };
+  if metadata_count > 1 {
+    return Err(Error::DuplicateField("metadata".to_owned()));
+  }
+  let record = crate::bundles::json::parse(&raw).map_err(|_| Error::InvalidSot)?;
+  let (Some(id), Some(entry_type), Some(visibility_raw)) = (
+    record.get("id").and_then(|value| value.as_str()),
+    record.get("type").and_then(|value| value.as_str()),
+    record.get("visibility").and_then(|value| value.as_str()),
+  ) else {
+    return Err(Error::SotRecord);
+  };
+  entry.visibility =
+    Visibility::try_parse(visibility_raw).map_err(|_| Error::UnknownVisibility(visibility_raw.to_owned()))?;
+  entry.id = Some(id.to_owned());
+  entry.entry_type = Some(entry_type.to_owned());
+  entry.from_bundle_record = true;
+  Ok(())
+}
+
+/// State the walker collects for the bundle `metadata.sot` route.
+struct WalkerCapture<'a> {
+  visibility: &'a mut bool,
+  name: &'a mut bool,
+  description: &'a mut bool,
+  metadata_count: &'a mut usize,
+  in_metadata: &'a mut bool,
+  sot_pending: &'a mut bool,
+  sot_text: &'a mut Option<String>,
 }
 
 fn scalar(
   entry: &mut Entry,
   seen: &mut HashSet<String>,
   pending: &mut Option<String>,
+  capture: &mut WalkerCapture<'_>,
   depth: usize,
   text: String,
 ) -> Result<(), Error> {
   if depth == 0 {
     return Err(Error::NotMapping);
+  }
+  if depth == 2 && *capture.in_metadata {
+    // Only the `sot` scalar is meaningful inside the metadata mapping;
+    // everything else at this depth keeps the historical tolerance.
+    if *capture.sot_pending {
+      *capture.sot_text = Some(text);
+      *capture.sot_pending = false;
+    } else if text == "sot" {
+      *capture.sot_pending = true;
+    }
+    return Ok(());
   }
   if depth > 1 {
     return Ok(());
@@ -268,9 +398,20 @@ fn scalar(
       if matches!(text.as_str(), "visibility" | "id" | "type") && !seen.insert(text.clone()) {
         return Err(Error::DuplicateField(text));
       }
+      match text.as_str() {
+        "name" => *capture.name = true,
+        "description" => *capture.description = true,
+        "metadata" => *capture.metadata_count += 1,
+        _ => {}
+      }
       *pending = Some(text);
     }
-    Some(key) => record(entry, &key, &text)?,
+    Some(key) => {
+      if key == "visibility" {
+        *capture.visibility = true;
+      }
+      record(entry, &key, &text)?;
+    }
   }
   Ok(())
 }
@@ -363,6 +504,44 @@ mod tests {
   fn untracked_collection_values_are_fine() {
     let entry = parse("---\ntags: [a, b]\nscope:\n  languages: [rust]\n---\n").unwrap();
     assert_eq!(entry.visibility, Visibility::Private);
+  }
+
+  const BUNDLE_SKILL: &str = "---\nname: synthetic-bundle\ndescription: A synthetic bundle.\nmetadata:\n  sot: '{\"id\":\"skill-synthetic-bundle\",\"type\":\"skill\",\"title\":\"Synthetic bundle\",\"created\":\"2026-12-03\",\"modified\":\"2026-12-03\",\"author\":\"manual\",\"source_tool\":\"manual\",\"visibility\":\"public\",\"lifecycle\":\"active\",\"tags\":[],\"version\":1,\"status\":\"active\",\"tools\":[],\"agents\":[\"pi\"],\"secrets\":[]}'\n---\nBody.\n";
+
+  #[test]
+  fn bundle_record_supplies_visibility_and_identity() {
+    let entry = parse(BUNDLE_SKILL).unwrap();
+    assert_eq!(entry.visibility, Visibility::Public);
+    assert_eq!(entry.id.as_deref(), Some("skill-synthetic-bundle"));
+    assert_eq!(entry.entry_type.as_deref(), Some("skill"));
+    assert!(entry.from_bundle_record);
+  }
+
+  #[test]
+  fn top_level_visibility_wins_over_the_bundle_record() {
+    let source = "---\nname: synthetic-bundle\ndescription: A synthetic bundle.\nvisibility: private\nmetadata:\n  sot: '{\"id\":\"skill-synthetic-bundle\",\"type\":\"skill\",\"visibility\":\"public\"}'\n---\nBody.\n";
+    let entry = parse(source).unwrap();
+    assert_eq!(entry.visibility, Visibility::Private);
+    assert!(!entry.from_bundle_record);
+    assert!(entry.id.is_none());
+  }
+
+  #[test]
+  fn malformed_bundle_records_fail_closed_when_the_route_applies() {
+    let bad_json = "---\nname: b\ndescription: d\nmetadata:\n  sot: 'not json'\n---\n";
+    assert!(matches!(parse(bad_json), Err(Error::InvalidSot)));
+    let missing_fields = "---\nname: b\ndescription: d\nmetadata:\n  sot: '{\"id\":\"x\"}'\n---\n";
+    assert!(matches!(parse(missing_fields), Err(Error::SotRecord)));
+    let bad_visibility = "---\nname: b\ndescription: d\nmetadata:\n  sot: '{\"id\":\"x\",\"type\":\"skill\",\"visibility\":\"banana\"}'\n---\n";
+    assert!(matches!(parse(bad_visibility), Err(Error::UnknownVisibility(_))));
+  }
+
+  #[test]
+  fn sot_without_the_agent_skills_shape_stays_private() {
+    let no_name = "---\ndescription: d\nmetadata:\n  sot: '{\"id\":\"x\",\"type\":\"skill\",\"visibility\":\"public\"}'\n---\n";
+    let entry = parse(no_name).unwrap();
+    assert_eq!(entry.visibility, Visibility::Private);
+    assert!(!entry.from_bundle_record);
   }
 }
 

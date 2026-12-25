@@ -426,3 +426,37 @@ peer before `public-session-supervisor.py` can be deleted.
     vault copy inside the helper digest tests is deliberately untouched: it
     pins cross-codec tree digests and never meets the Agent Skills
     validator.
+
+18. **The projection selector now reads bundle `metadata.sot` records —
+    documented schema implemented, contradiction resolved (2026-12-24)** —
+    the TheOracle run exposed a genuine deadlock in the current system, not
+    a fixture bug: the archive projection selects Markdown by top-level
+    `visibility` flag (content/src/projection.rs), while the strict Agent
+    Skills validator rejects any bundle `SKILL.md` carrying top-level
+    `id`/`type`/`visibility` — and the prepare chain runs BOTH over the
+    same snapshot file, so no bundle content could ever satisfy both. The
+    legacy fixture (top-level flags everywhere, inherited from the retired
+    guarded probe) satisfied the projection and was rejected by the
+    validator the first time the Rust catalog step actually ran it. The
+    resolution implements what schema.md already documents: a bundle's
+    frontmatter is the Agent Skills subset with the vault fields inside the
+    `metadata.sot` JSON record, whose required entry fields include
+    `visibility`. `content::frontmatter` now parses that record when — and
+    only when — no top-level `visibility` is present and the file is
+    Agent-Skills shaped (`name` + `description` + `metadata.sot`); a
+    top-level flag always wins and historical note semantics are unchanged.
+    The projection grants record-derived visibility ONLY from the exact
+    documented placement `<area>/skills/<name>/SKILL.md` with the record's
+    visibility agreeing with the area; a misplaced record fails the whole
+    selection closed (new `BundlePlacement` error, same message as the
+    validator's placement check), and malformed records (bad JSON, missing
+    string id/type/visibility, unknown visibility value) fail closed when
+    the route applies. Security note, recorded deliberately: this grants no
+    new capability to any party — whoever can write a bundle record can
+    already write a top-level visibility flag — it narrows the record route
+    to one path-pinned shape and adds a loud misplacement failure where the
+    old code silently ignored sot. Gates: content crate green (93 lib, 10
+    projection, 43 validator, goldens), engine lib 347/0/3, supervisor
+    17/0, lifecycle/relay green, CLI clean. Also removed a stray 16 GiB
+    build target directory at the repository root (untracked, from a run
+    without the shared CARGO_TARGET_DIR) that had filled the sandbox disk.

@@ -12,7 +12,7 @@
 
 mod error;
 mod frontmatter;
-mod json;
+pub(crate) mod json;
 mod path;
 mod patterns;
 mod scan;
