@@ -17,7 +17,10 @@ git -C "${test_root}" init -q
 git -C "${test_root}" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 mkdir -p "${test_base}/runtime"
 cargo build --locked -p cli >/dev/null
+cargo build --locked -p xtask --bin serve-static >/dev/null
 app="${CARGO_TARGET_DIR:-${source_root}/target}/debug/cli"
+serve_static="${CARGO_TARGET_DIR:-${source_root}/target}/debug/serve-static"
+export SERVE_STATIC="${serve_static}"
 cat >"${test_base}/bin/notes-python" <<'SH'
 #!/bin/sh
 printf '%s\n' "${NOTES_DIR}" >>"${APP_TEST_NOTES_MARKER}"
@@ -31,9 +34,9 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 if [ "${APP_TEST_DELAY:-}" = 1 ]; then
-  exec python3 -c 'import http.server,sys,time; time.sleep(30); http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), http.server.SimpleHTTPRequestHandler).serve_forever()' "$port"
+  exec "${SERVE_STATIC}" --root . --port "${port}" --delay 30
 fi
-exec python3 -m http.server "$port" --bind 127.0.0.1
+exec "${SERVE_STATIC}" --root . --port "${port}"
 SH
 chmod +x "${test_base}/bin/notes-python"
 cat >"${test_base}/bin/xdg-open" <<'SH'
@@ -41,16 +44,11 @@ cat >"${test_base}/bin/xdg-open" <<'SH'
 set -eu
 target=$1
 if [ -f "${target}" ]; then
-  launch_url=$(python3 - "${target}" <<'PY'
-import re
-import sys
-with open(sys.argv[1], encoding="utf-8") as page:
-    match = re.search(r"url=(https?://[^'\"]+)", page.read())
-if match is None:
-    raise SystemExit("browser launch page did not contain a URL")
-print(match.group(1))
-PY
-)
+  launch_url=$(sed -n "s|.*url=\(http[s]*://[^'\"]*\).*|\1|p" "${target}" | head -n 1)
+  [ -n "${launch_url}" ] || {
+    printf '%s\n' 'browser launch page did not contain a URL' >&2
+    exit 1
+  }
 else
   launch_url=${target}
 fi
@@ -76,7 +74,7 @@ printf '%s\n' "${APP_VAULT_ROOT}" >>"${APP_TEST_MIRROR_MARKER}"
 exit 1
 SH
 chmod +x "${test_base}/mirror-helper.sh"
-web_port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
+web_port=$("${serve_static}" --pick-port)
 export PRJ_ROOT="${test_root}" PRJ_CACHE="${test_base}/cache" APP_STATE_DIR="${test_base}/state" APP_CONFIG_HOME="${test_base}/config-home" NOTEDISCOVERY_SRC="${test_base}/source" NOTEDISCOVERY_PYTHON="${test_base}/bin/notes-python" PORT="${web_port}"
 unset APP_VAULT_ROOT
 config_file="${test_base}/vault.toml"
@@ -238,11 +236,11 @@ printf '%s\n' 'browser opens without taking service ownership: passed'
 "${app}" --stop
 wait "${headless}" 2>/dev/null || :
 
-python3 -m http.server 8000 --bind 127.0.0.1 >"${test_base}/occupied.log" 2>&1 &
+"${serve_static}" --root . --port 8000 >"${test_base}/occupied.log" 2>&1 &
 occupier=$!
 # Either our listener or an existing listener occupies the default notes port.
 count=0
-until python3 -c 'import socket,sys; s=socket.socket(); sys.exit(s.connect_ex(("127.0.0.1",8000)) != 0)'; do
+until curl -fsS http://127.0.0.1:8000/ >/dev/null 2>&1; do
   count=$((count + 1))
   [ "${count}" -lt 100 ] || exit 1
   sleep 0.1
@@ -254,7 +252,7 @@ notes_url=$(awk -F= '$1 == "URL" {print substr($0,5)}' "${PRJ_CACHE}/run/notedis
 [ "${notes_url}" != 'http://127.0.0.1:8000/' ]
 curl -fsS "http://127.0.0.1:${web_port}/notes" | rg -F "src=\"${notes_url}\"" >/dev/null
 printf 'incremented notes URL: %s\n' "${notes_url}"
-second_port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
+second_port=$("${serve_static}" --pick-port)
 # A second start cannot overwrite the active instance's registry.
 if PORT="${second_port}" "${app}" >"${test_base}/second.log" 2>&1; then
   printf '%s\n' 'second application unexpectedly started' >&2
@@ -366,7 +364,7 @@ cat >"${test_root}/build/legacy.sh" <<'SH'
 PRJ_SCRIPTS="$PRJ_ROOT/build"
 export PRJ_SCRIPTS
 . "$PRJ_SCRIPTS/serve.sh"
-serve_run web "$PORT" "http://127.0.0.1:$PORT/" -- python3 -m http.server "$PORT" --bind 127.0.0.1
+serve_run web "$PORT" "http://127.0.0.1:$PORT/" -- "${SERVE_STATIC}" --root . --port "$PORT"
 SH
 sh "${test_root}/build/legacy.sh" >"${test_base}/legacy.log" 2>&1 &
 legacy=$!

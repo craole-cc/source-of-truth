@@ -92,16 +92,9 @@ mv "${vault}/internal/facts/untracked-fact.md" "${vault}/internal/memory/facts/u
 
 cmp "${original}/public-fact.md" "${vault}/public/memory/facts/public-fact.md"
 test ! -e "${vault}/public/memory/facts/../_templates/fact.md"
-python3 - "${vault}/public/memory/facts/public-fact.md" <<'PY'
-from pathlib import Path
-import sys
-
-path = Path(sys.argv[1])
-content = path.read_text(encoding="utf-8")
-old = "[Template](../_templates/fact.md)"
-assert content.count(old) == 1
-path.write_text(content.replace(old, "[Template](../../_templates/fact.md)"), encoding="utf-8")
-PY
+note_path="${vault}/public/memory/facts/public-fact.md"
+[ "$(grep -c -F '[Template](../_templates/fact.md)' "${note_path}")" -eq 1 ]
+sed -i 's|\[Template\](\.\./_templates/fact\.md)|[Template](../../_templates/fact.md)|' "${note_path}"
 rg -F '[Template](../../_templates/fact.md)' "${vault}/public/memory/facts/public-fact.md"
 test -f "${vault}/public/memory/facts/../../_templates/fact.md"
 cmp "${original}/internal-procedure.md" "${vault}/internal/memory/procedures/internal-procedure.md"

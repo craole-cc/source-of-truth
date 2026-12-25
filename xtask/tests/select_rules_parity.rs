@@ -1,5 +1,5 @@
 //! Parity ports of `tests/select_rules.py`, case for case. The Python suite
-//! drives `build/select-rules.py` module functions; these drive the Rust
+//! drove the retired `build/select-rules.py` module functions; these drive the Rust
 //! `select-rules` bin (the port). Test names mirror the Python names minus the
 //! `test_` prefix.
 

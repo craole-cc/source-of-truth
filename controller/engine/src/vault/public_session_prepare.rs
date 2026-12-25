@@ -20,9 +20,7 @@ use {
     io::{
       self,
       Read,
-      Seek,
-      SeekFrom,
-      Write,
+          Write,
     },
     os::fd::AsRawFd,
     process::Command,
@@ -386,7 +384,6 @@ pub(super) const MANIFEST_LIMIT: usize = 32 * 1024 * 1024;
 pub(super) const PREP_COMMAND_TIMEOUT: f64 = 240.0;
 pub(super) const VERIFY_TIMEOUT: f64 = 40.0;
 pub(super) const CATALOG_LIMIT: usize = 4_000_000;
-pub(super) const CATALOG_TIMEOUT: f64 = 10.0;
 
 /// Preserve the pinned Basic Memory runtime's default exclusions. Bundle
 /// files are served as verified resources, not indexed or rewritten as
@@ -779,141 +776,53 @@ pub(super) fn fixed_script(resource_root: &Path, relative: &str) -> PrepResult<P
   }
   Ok(path)
 }
-
-/// Capture one fixed selector resource into a sealed memfd without mounting
-/// the host checkout.
-pub(super) fn sealed_script(resource_root: &Path, name: &str) -> PrepResult<File> {
-  let path = fixed_script(resource_root, &format!("build/{name}"))?;
-  let content =
-    helper::read_bytes_limited(&path, 2_000_000, name, false, true)?;
-  let fd = syscalls::memfd_create(name).map_err(PrepError::Io)?;
-  let mut file = File::from(fd);
-  file.write_all(&content).map_err(|_| PrepError::message(format!("could not capture {name}")))?;
-  syscalls::seal_memfd(file.as_raw_fd()).map_err(|_| PrepError::message(format!("could not capture {name}")))?;
-  file.seek(SeekFrom::Start(0)).map_err(|_| PrepError::message(format!("could not capture {name}")))?;
-  Ok(file)
-}
-
 /// A borrowed raw descriptor handed to a child as part of the bind set.
 #[derive(Clone, Copy)]
 pub(super) struct RawFdSafe(pub(super) i32);
 
-/// Runs one selector with only the captured public source and the fixed
-/// runtime, producing a sealed catalog and its digest.
+/// Builds the three public catalogs in-process, writes them into the state
+/// directory, and returns their SHA-256 digests: the Rust successors of the
+/// sealed selector scripts retired from `build/`.
+///
+/// The vault root is the canonical public source path captured in the
+/// topology (`open_source` refuses symlinked or noncanonical paths, and
+/// same-user races are outside the documented threat model).
 pub(super) fn prepare_skill_catalog(
-  config: &BTreeMap<String, String>,
   paths: &BTreeMap<String, PathBuf>,
   sources: &BTreeMap<String, helper::Source>,
-  closure: &[PathBuf],
-  executable_fd: RawFdSafe,
-  environment: &BTreeMap<String, String>,
   state_dir: &Path,
 ) -> PrepResult<(String, String, String)> {
-  let names = ["select-skills.py", "validate-skill-bundles.py", "select-rules.py", "rule-projects.json"];
-  let mut scripts: Vec<File> = names
-    .iter()
-    .map(|name| sealed_script(&paths["resource_root"], name))
-    .collect::<PrepResult<Vec<_>>>()?;
-  let mut args = vec![
-    paths["bubblewrap"].to_string_lossy().into_owned(),
-    "--die-with-parent".to_owned(),
-    "--unshare-net".to_owned(),
-    "--unshare-pid".to_owned(),
-    "--new-session".to_owned(),
-    "--dir".to_owned(),
-    "/nix".to_owned(),
-    "--dir".to_owned(),
-    "/nix/store".to_owned(),
-    "--dir".to_owned(),
-    "/scripts".to_owned(),
-    "--ro-bind-fd".to_owned(),
-    sources["public source"].fd.to_string(),
-    "/workspace".to_owned(),
-  ];
-  for path in closure {
-    args.push("--ro-bind-fd".to_owned());
-    args.push(sources[&closure_source_key(path)].fd.to_string());
-    args.push(path.to_string_lossy().into_owned());
-  }
-  for (name, fd) in names.iter().zip(scripts.iter()) {
-    args.push("--ro-bind-data".to_owned());
-    args.push(fd.as_raw_fd().to_string());
-    args.push(format!("/scripts/{name}"));
-  }
-  args.extend(
-    [
-      "--tmpfs",
-      "/tmp",
-      "--proc",
-      "/proc",
-      "--dev",
-      "/dev",
-      "--chdir",
-      "/",
-      "--clearenv",
-      "--setenv",
-      "HOME",
-      "/tmp",
-      "--setenv",
-      "PYTHONDONTWRITEBYTECODE",
-      "1",
-      "--",
-    ]
-    .iter()
-    .map(|part| (*part).to_owned()),
-  );
-  args.push(config["runtime_python"].clone());
-  args.push("-I".to_owned());
-  args.push("-B".to_owned());
-  let mut descriptors = vec![RawFdSafe(sources["public source"].fd)];
-  descriptors.extend(scripts.iter().map(|fd| RawFdSafe(fd.as_raw_fd())));
-  descriptors.extend(
-    closure
-      .iter()
-      .map(|path| RawFdSafe(sources[&closure_source_key(path)].fd)),
-  );
+  let mut vault_root = PathBuf::from("/");
+  vault_root.extend(sources["public source"].path.iter());
+  let project_map = fixed_script(&paths["resource_root"], "build/rule-projects.json")?;
+  let skill_bytes = selectors::skills::select::catalog_bytes(&vault_root)
+    .map_err(|error| PrepError::message(format!("public skill catalog preparation failed: {error}")))?;
+  let bundle_bytes = content::bundles::public_records(&vault_root)
+    .map_err(|error| PrepError::message(format!("public bundle catalog preparation failed: {error}")))?
+    .into_bytes();
+  let rules_value = selectors::rules::select::run(&selectors::rules::select::Request {
+    vault: &vault_root,
+    map: &project_map,
+    project: None,
+    language: None,
+    source_path: None,
+    task: None,
+    limit: 1,
+    catalog: true,
+  })
+  .map_err(|error| PrepError::message(format!("public rule catalog preparation failed: {error}")))?;
+  let mut rule_bytes = serde_json::to_string_pretty(&rules_value)
+    .map_err(|error| PrepError::message(format!("public rule catalog encoding failed: {error}")))?
+    .into_bytes();
+  rule_bytes.push(b'\n');
   let mut digests = Vec::new();
-  for (name, command) in [
-    (
-      "skill-catalog.json",
-      &["/scripts/select-skills.py", "--vault-root", "/workspace", "--catalog"][..],
-    ),
-    (
-      "bundle-catalog.txt",
-      &["/scripts/validate-skill-bundles.py", "--public-records", "/workspace"][..],
-    ),
-    (
-      "rule-catalog.json",
-      &[
-        "/scripts/select-rules.py",
-        "--vault-root",
-        "/workspace",
-        "--catalog",
-        "--project-map",
-        "/scripts/rule-projects.json",
-      ][..],
-    ),
+  for (name, bytes) in [
+    ("skill-catalog.json", &skill_bytes),
+    ("bundle-catalog.txt", &bundle_bytes),
+    ("rule-catalog.json", &rule_bytes),
   ] {
-    for fd in scripts.iter_mut() {
-      fd.seek(SeekFrom::Start(0)).map_err(PrepError::Io)?;
-    }
-    let mut run_args = args.clone();
-    run_args.extend(command.iter().map(|part| (*part).to_owned()));
-    let (status, stdout, stderr) = run_bounded(
-      &run_args,
-      environment,
-      CATALOG_TIMEOUT,
-      &descriptors,
-      Some(executable_fd),
-      None,
-      CATALOG_LIMIT + 4096,
-    )?;
-    if status != 0 || stdout.len() > CATALOG_LIMIT {
-      let detail = String::from_utf8_lossy(&stderr);
-      return Err(PrepError::message(format!(
-        "public skill catalog preparation failed ({status}): {}",
-        &detail[..std::cmp::min(4096, detail.len())]
-      )));
+    if bytes.len() > CATALOG_LIMIT {
+      return Err(PrepError::message(format!("public {name} exceeds its byte limit")));
     }
     let output = File::options()
       .write(true)
@@ -921,8 +830,8 @@ pub(super) fn prepare_skill_catalog(
       .mode(0o600)
       .open(state_dir.join(name))
       .map_err(PrepError::Io)?;
-    (&output).write_all(&stdout).map_err(PrepError::Io)?;
-    digests.push(helper::hex_digest(&sha256_bytes(&stdout)));
+    (&output).write_all(bytes).map_err(PrepError::Io)?;
+    digests.push(helper::hex_digest(&sha256_bytes(bytes)));
   }
   Ok((digests[0].clone(), digests[1].clone(), digests[2].clone()))
 }
@@ -1345,8 +1254,7 @@ fn index(
       assert_closure_unchanged(&paths["closure_manifest"], closure_sha256, stage)?;
     }
     helper::assert_captured_topology(sources, mountinfo)?;
-    let catalogs =
-      prepare_skill_catalog(config, paths, sources, closure, executable_fd, &environment, state_dir);
+    let catalogs = prepare_skill_catalog(paths, sources, state_dir);
     assert_closure_unchanged(&paths["closure_manifest"], closure_sha256, "during skill catalog preparation")?;
     catalogs
   })();

@@ -12,7 +12,6 @@ cleanup() {
 trap cleanup EXIT HUP INT TERM
 script="$(dirname "$0")/../build/agent-mirror.sh"
 real_git=$(command -v git)
-real_python=$(command -v python3)
 fixture="${root}/external vault"
 vault_git_path=':(glob) dir/library tree'
 vault_git_pathspec=":(literal)${vault_git_path}"
@@ -67,16 +66,11 @@ if [ -n "${FAKE_GIT_RACE-}" ] && { [ "${archive}" = true ] || [ "${staged_race}"
   rewritten-blob)
     race_root=$(mktemp -d "$(dirname "${archive_path}")/race.XXXXXXXX")
     tar -xf "${archive_path}" -C "${race_root}"
-    python3 - "${race_root}/public/public canary.md" <<'PY'
-from pathlib import Path
-import sys
-
-path = Path(sys.argv[1])
-content = path.read_bytes()
-if b"$Format:%H$" not in content:
-  raise SystemExit("synthetic rewrite token is missing")
-path.write_bytes(content.replace(b"$Format:%H$", b"REWRITTEN_HASH"))
-PY
+    grep -q -F '$Format:%H$' "${race_root}/public/public canary.md" || {
+      printf '%s\n' 'synthetic rewrite token is missing' >&2
+      exit 1
+    }
+    sed -i 's|\$Format:%H\$|REWRITTEN_HASH|g' "${race_root}/public/public canary.md"
     tar -cf "${race_root}/replacement.tar" -C "${race_root}" public
     mv "${race_root}/replacement.tar" "${archive_path}"
     rm -rf "${race_root}"
@@ -90,7 +84,12 @@ PY
 fi
 EOF_GIT
 
-cat >"${fake_bin}/python3" <<'EOF_PYTHON'
+engine_dir=$(CDPATH='' cd "$(dirname "$0")/../controller/engine" && pwd -P)
+cargo build --quiet --locked --manifest-path "${engine_dir}/Cargo.toml" --bin public-verifier --bin public-verifier
+cargo build --quiet --locked --manifest-path "$(dirname "$0")/../xtask/Cargo.toml" --bin manifest-tamper
+real_verifier="${CARGO_TARGET_DIR:-${engine_dir}/target}/debug/public-verifier"
+manifest_tamper_bin="${CARGO_TARGET_DIR:-$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)/xtask/target}/debug/manifest-tamper"
+cat >"${fake_bin}/public-verifier" <<'EOF_VERIFIER'
 #!/bin/sh
 set -eu
 if [ "${FAKE_FAIL_PUBLIC_MANIFEST-}" = true ]; then
@@ -101,8 +100,8 @@ if [ "${FAKE_FAIL_PUBLIC_MANIFEST-}" = true ]; then
     fi
   done
 fi
-exec "${FAKE_REAL_PYTHON}" "$@"
-EOF_PYTHON
+exec "${FAKE_REAL_VERIFIER}" "$@"
+EOF_VERIFIER
 
 cat >"${fake_bin}/bwrap" <<'EOF_BWRAP'
 #!/bin/sh
@@ -171,7 +170,7 @@ if [ "${1-}" = project ] && [ "${2-}" = add ]; then
       printf '%s\n' 'Public-only mirror included a non-public directory' >&2
       exit 1
     }
-    [ "$(python3 -c 'import os, sys; print(sum(len(files) for _, _, files in os.walk(sys.argv[1])))' "${library}")" -eq 3 ] || {
+    [ "$(find "${library}" -type f | wc -l)" -eq 3 ] || {
       printf '%s\n' 'Public-only mirror included unexpected files' >&2
       exit 1
     }
@@ -184,7 +183,7 @@ if [ "${1-}" = project ] && [ "${2-}" = add ]; then
       printf '%s\n' 'Default mirror did not include the committed full vault' >&2
       exit 1
     }
-    [ "$(python3 -c 'import os, sys; print(sum(len(files) for _, _, files in os.walk(sys.argv[1])))' "${library}")" -eq 5 ] || {
+    [ "$(find "${library}" -type f | wc -l)" -eq 5 ] || {
       printf '%s\n' 'Default mirror included unexpected files' >&2
       exit 1
     }
@@ -207,20 +206,7 @@ if [ "${1-}" = project ] && [ "${2-}" = add ]; then
       printf '%s\n' 'replacement sentinel' >"${manifest}"
       ;;
     tamper)
-      python3 - "${manifest}" <<'PY_MANIFEST_TAMPER'
-import hashlib
-import json
-from pathlib import Path
-import sys
-
-path = Path(sys.argv[1])
-document = json.loads(path.read_bytes())
-payload = document["payload"]
-payload["commit"] = "0" * len(payload["commit"])
-canonical = lambda value: (json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
-document["sha256"] = hashlib.sha256(canonical(payload)).hexdigest()
-path.write_bytes(canonical(document))
-PY_MANIFEST_TAMPER
+      "${MANIFEST_TAMPER_BIN}" "${manifest}"
       ;;
     *)
       printf 'Unknown synthetic manifest mutation: %s\n' "${FAKE_MANIFEST_MUTATION}" >&2
@@ -230,7 +216,7 @@ PY_MANIFEST_TAMPER
   fi
 fi
 EOF_MEMORY
-chmod 0700 "${fake_bin}/git" "${fake_bin}/python3" "${fake_bin}/bwrap" "${fake_bin}/basic-memory"
+chmod 0700 "${fake_bin}/git" "${fake_bin}/public-verifier" "${fake_bin}/bwrap" "${fake_bin}/basic-memory"
 
 write_entry() {
   path=$1
@@ -254,7 +240,7 @@ write_entry() {
 }
 
 count_files() {
-  python3 -c 'import os, sys; print(sum(len(files) for _, _, files in os.walk(sys.argv[1])))' "$1"
+  find "$1" -type f | wc -l
 }
 
 git -C "${fixture}" init -q
@@ -278,7 +264,9 @@ export FAKE_MIRROR_LOG="${root}/mirror-paths"
 export FAKE_SERVE_LOG="${root}/serve-processes"
 export FAKE_BASIC_MEMORY="${fake_bin}/basic-memory"
 export FAKE_REAL_GIT="${real_git}"
-export FAKE_REAL_PYTHON="${real_python}"
+export FAKE_REAL_VERIFIER="${real_verifier}"
+export MANIFEST_TAMPER_BIN="${manifest_tamper_bin}"
+export SOT_PUBLIC_VERIFIER="${fake_bin}/public-verifier"
 
 run_mirror() {
   mode=$1
@@ -342,20 +330,33 @@ run_mirror() {
       manifest_path=${source_library%/source/library}/public-tree.manifest.json
       [ -f "${manifest_path}" ]
       rg -F 'Public manifest preparation evidence (not durable identity or authorization):' "${root}/output" >/dev/null
-      python3 - "${manifest_path}" "${initial_commit}" "${vault_git_path}" <<'PY_MANIFEST_ASSERT'
-import base64
-import json
-from pathlib import Path
-import sys
-
-document = json.loads(Path(sys.argv[1]).read_bytes())
-payload = document["payload"]
-if payload["commit"] != sys.argv[2] or payload["vault_path"] != sys.argv[3]:
-  raise SystemExit("public manifest did not retain the explicit Git inputs")
-paths = {base64.b64decode(entry["path_base64"]) for entry in payload["entries"]}
-if b"public canary.md" not in paths or any(path.startswith((b"internal/", b"private/")) for path in paths):
-  raise SystemExit("public manifest did not describe only the pinned public tree")
-PY_MANIFEST_ASSERT
+      manifest_commit=$(sed -n 's|.*"commit":"\([0-9a-f]*\)".*|\1|p' "${manifest_path}")
+      [ "${manifest_commit}" = "${initial_commit}" ] || {
+        printf '%s\n' 'public manifest did not retain the pinned commit' >&2
+        exit 1
+      }
+      case "$(cat "${manifest_path}")" in
+      *"\"vault_path\":\"${vault_git_path}\""*) ;;
+      *)
+        printf '%s\n' 'public manifest did not retain the explicit vault path' >&2
+        exit 1
+        ;;
+      esac
+      found_canary=false
+      for encoded_path in $(grep -o '"path_base64":"[^"]*"' "${manifest_path}" | sed 's|"path_base64":"\([^"]*\)"|\1|'); do
+        decoded_path=$(printf '%s' "${encoded_path}" | base64 -d)
+        [ "${decoded_path}" != 'public canary.md' ] || found_canary=true
+        case "${decoded_path}" in
+        internal/* | private/*)
+          printf '%s\n' 'public manifest described a non-public entry' >&2
+          exit 1
+          ;;
+        esac
+      done
+      [ "${found_canary}" = true ] || {
+        printf '%s\n' 'public manifest did not describe only the pinned public tree' >&2
+        exit 1
+      }
     fi
     if rg -l 'APP_PRIVATE_CANARY|APP_INTERNAL_CANARY' "${output_parent}" >/dev/null; then
       printf '%s\n' 'Public-only run directory contains a private marker' >&2

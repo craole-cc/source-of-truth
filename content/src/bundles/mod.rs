@@ -1,6 +1,5 @@
-//! Skill-bundle validation: the walk, scan, and CLI contract of
-//! `build/validate-skill-bundles.py` (kept until its public-session payload
-//! retires in Phase 3), running in-process.
+//! Skill-bundle validation: the walk, scan, and CLI contract of the retired
+//! `build/validate-skill-bundles.py`, now running in-process.
 //!
 //! Port parity notes, in addition to the per-module decisions:
 //! - `json.rs` keeps Python's JSON acceptance set except one documented edge:

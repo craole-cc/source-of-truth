@@ -1,5 +1,5 @@
 //! Parity ports of `tests/select_skills.py`, case for case. The Python suite
-//! drives `build/select-skills.py` module functions; these drive the Rust
+//! drove the retired `build/select-skills.py` module functions; these drive the Rust
 //! `select-skills` bin (the port) plus `validate-vault` for the "both parsers"
 //! cross-checks. Test names mirror the Python names one to one.
 

@@ -2,9 +2,9 @@
 //!
 //! This is the Rust port of the former `build/validate-vault.sh`: it walks the
 //! vault's Markdown entries, enforces the frontmatter contract, and runs the
-//! companion-body check in-process (`crate::companions`). The bundle validator
-//! (`validate-skill-bundles.py`) still runs as a subprocess until its Rust port
-//! cuts over; this module owns everything the shell script owned.
+//! companion-body check in-process (`crate::companions`), and the bundle
+//! validator in-process (`crate::bundles`); this module owns everything the
+//! former shell script owned.
 
 use {
   regex::Regex,

@@ -1,8 +1,8 @@
 //! Synthetic process roles for the public-session supervisor's process tests.
 //!
-//! The SoT suite scripts these roles as per-test Python snippets
-//! (`tests/test_public_session_supervisor.py`): a `fake-unshare` shim, a
-//! per-test `fake-helper.py`, and helpers spawned under `runtime_python`.
+//! The retired Python supervisor suite scripted these roles as per-test
+//! snippets: a `fake-unshare` shim, a per-test fake helper, and helpers
+//! spawned under a configured interpreter.
 //! This single binary plays every role so the Rust port keeps byte-level
 //! process parity without a Python fixture layer: tests hard-link (or copy)
 //! it under a role name and pass that path to the supervisor; the argv[0]

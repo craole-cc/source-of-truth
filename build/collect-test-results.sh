@@ -81,7 +81,7 @@ rm -f "$probe_dir/.sot-clock-a-$$" "$probe_dir/.sot-clock-b-$$"
   echo "clock stamps of two immediate touches:"
   echo "  $clock_a"
   echo "  $clock_b"
-  for tool in bwrap unshare git python3 nix; do
+  for tool in bwrap unshare git nix; do
     printf '%-9s %s\n' "$tool:" "$(command -v "$tool" 2>/dev/null || echo MISSING)"
   done
   echo '```'
@@ -90,89 +90,20 @@ rm -f "$probe_dir/.sot-clock-a-$$" "$probe_dir/.sot-clock-b-$$"
 # ── Syscall probe: replicate the exact opens the failing tests make ──────────
 {
   echo
-  echo "## Syscall probe (python3 os.open = open(2))"
+  echo "## Syscall probe (shell open(2))"
+  echo '```'
+  probe_dir="${TMPDIR:-/tmp}/sot-probe-$$"
+  mkdir -p "${probe_dir}/state_root" 2>/dev/null || true
+  if ( exec 3<"${probe_dir}/state_root" ) 2>/dev/null; then
+    echo "open(2) on a directory via exec 3<dir succeeds"
+  else
+    echo "open(2) on a directory via exec 3<dir FAILED"
+  fi
+  ls -ld "${probe_dir}/state_root" 2>&1 || true
+  rmdir "${probe_dir}/state_root" "${probe_dir}" 2>/dev/null || true
   echo '```'
 } >> "$report"
-python3 - >> "$report" 2>&1 <<'PYPROBE'
-import errno, os, stat, subprocess, sys
 
-print("python:", sys.version.split()[0])
-for name in ("O_PATH", "O_NOFOLLOW", "O_DIRECTORY", "O_CLOEXEC", "O_NONBLOCK"):
-    print(f"  {name} = {oct(getattr(os, name))} ({hex(getattr(os, name))})")
-
-base = os.environ.get("TMPDIR") or "/tmp"
-root = os.path.join(base, "sot-probe")
-os.makedirs(root, exist_ok=True)
-d = os.path.join(root, "state_root")
-os.makedirs(d, exist_ok=True)
-print(f"\nprobe dir: {d}")
-
-combos = [
-    ("O_RDONLY", os.O_RDONLY),
-    ("O_RDONLY|O_DIRECTORY|O_CLOEXEC", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC),
-    ("O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC),
-    ("O_RDONLY|O_PATH|O_NOFOLLOW", os.O_RDONLY | os.O_PATH | os.O_NOFOLLOW),
-    ("O_RDONLY|O_PATH|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC", os.O_RDONLY | os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC),
-]
-for name, flags in combos:
-    try:
-        fd = os.open(d, flags)
-        print(f"  dir  {name}: OK (fd={fd})")
-        os.close(fd)
-    except OSError as e:
-        print(f"  dir  {name}: errno {e.errno} ({errno.errorcode.get(e.errno)}) {e.strerror}")
-
-link = os.path.join(root, "alias")
-if not os.path.lexists(link):
-    os.symlink(d, link)
-try:
-    fd = os.open(link, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
-    print(f"  symlink O_NOFOLLOW: UNEXPECTEDLY OK (fd={fd})")
-    os.close(fd)
-except OSError as e:
-    print(f"  symlink O_NOFOLLOW: errno {e.errno} ({errno.errorcode.get(e.errno)}) — expected ELOOP(40)")
-
-stub = os.path.join(root, "empty-stub")
-with open(stub, "wb"):
-    pass
-os.chmod(stub, 0o700)
-try:
-    subprocess.run([stub], check=True)
-    print("  exec empty 0700 stub: UNEXPECTEDLY OK")
-except OSError as e:
-    print(f"  exec empty 0700 stub: errno {e.errno} ({errno.errorcode.get(e.errno)}) {e.strerror}")
-except subprocess.CalledProcessError as e:
-    print(f"  exec empty 0700 stub: ran but exited {e.returncode}")
-
-# Mount-id ancestry walk (mirrors the public verifier's ensure_output_parent_outside)
-def mount_id(fd):
-    with open(f"/proc/self/fdinfo/{fd}") as fh:
-        for line in fh:
-            if line.startswith("mnt_id:"):
-                return int(line.split(":", 1)[1].strip())
-    return None
-
-print(f"\nmount ancestry walk from {d}:")
-current = os.open(d, os.O_RDONLY | os.O_DIRECTORY)
-try:
-    while True:
-        st = os.fstat(current)
-        mid = mount_id(current)
-        print(f"  dev={st.st_dev} ino={st.st_ino} mnt_id={mid}")
-        parent = os.open(b"..", os.O_RDONLY | os.O_DIRECTORY, dir_fd=current)
-        pst = os.fstat(parent)
-        pmid = mount_id(parent)
-        if pmid != mid:
-            print(f"  -> BOUNDARY: parent mnt_id={pmid} differs (this is what the verifier rejects)")
-        if (pst.st_dev, pst.st_ino) == (st.st_dev, st.st_ino):
-            print("  -> reached root")
-            os.close(parent)
-            break
-        os.close(current)
-        current = parent
-finally:
-    os.close(current)
-PYPROBE
 echo '```' >> "$report"
 
 # ── Build (the broker tests resolve mcp-relay from the target dir) ───────────

@@ -513,3 +513,68 @@ peer before `public-session-supervisor.py` can be deleted.
     regression test writes a receipt and reads it back through the helper's
     strict reader, asserting exactly one trailing newline. This shared
     writer also serves the client fixture, so both e2e paths were affected.
+
+22. **All project Python deleted; catalog preparation in-process (2026-12-25)**
+    — executing the standing order to remove every local Python file and
+    every python3 invocation from build/ and tests/. What changed, in
+    security terms:
+
+    - `prepare_skill_catalog` no longer spawns three sealed interpreter
+      scripts (`select-skills.py`, `select-rules.py`,
+      `validate-skill-bundles.py`) through bwrap with a 30s
+      `CATALOG_TIMEOUT`. It now calls the Rust replacements **in-process**
+      over the same verified snapshot: `selectors::skills::select::catalog_bytes`,
+      `content::bundles::public_records`, and `selectors::rules::select::run`
+      with the fixed `build/rule-projects.json` map (still validated as a
+      canonical regular file under the resource root). This is strictly
+      stronger than the sealed-script design: the catalog code is compiled
+      into the already-verified binary instead of being interpreted from
+      disk at run time, and the same state files are created (create_new,
+      0600, catalog size limit, per-run SHA-256 pins computed fresh from
+      the produced bytes). Byte-parity was verified before cutover on a
+      synthetic vault: bundle records identical; skill and rule catalogs
+      differ only in JSON object key order (Python preserved insertion
+      order, serde_json sorts keys; all data values and array order are
+      identical, and no consumer compares historical bytes — digests are
+      per-run pins and serving already emitted Rust key order). Rust
+      output is canonical going forward.
+    - Every tracked `*.py` and `*.ipynb` is deleted (33 files: the five
+      build/ scripts, 28 tests/ suite files, the phase5 wrapper script,
+      and the unreferenced Kaggle notebook). `git ls-files '*.py' '*.ipynb'`
+      is empty.
+    - The shell suites were rewritten free of inline python3: new xtask
+      bins `serve-static` (static HTTP responder replacing the fixture
+      `python3 -m http.server`) and `manifest-tamper` (canonical-JSON
+      tamper for the mirror regression case); `sed`/`find` replacements
+      elsewhere; the agent-mirror manifest-failure injection now intercepts
+      the Rust `public-verifier` binary via `SOT_PUBLIC_VERIFIER` instead
+      of a fake python3 (the old injection had silently stopped working
+      when the verifier flipped to Rust — caught and repaired here).
+      The Python-vs-Rust bundle golden test was deleted (its Python
+      counterpart no longer exists). The fastembed model-cache Nix file
+      dropped its offline-probe app/check, which executed a deleted
+      tests/ file; the `package`/`seed` derivations are untouched, so all
+      pinned store paths keep their hashes.
+    - Remaining python3 traces, documented deliberately: (a) tiny inline
+      python3 stub *strings* inside three engine Rust test modules
+      (broker, connect, mcp) used as fake helper processes at test time —
+      they are Rust source, not Python files, and still require a python3
+      binary on the test host; (b) `build/notediscovery.sh` launches the
+      external NoteDiscovery application (NOTEDISCOVERY_PYTHON), which is
+      third-party software, not project code. Both are candidates for a
+      later cleanup pass.
+    - Two latent shell bugs were found and fixed while proving the gate:
+      `build/serve.sh` signalled process groups with `kill -TERM -- -PGID`,
+      which dash's builtin kill rejects ("Illegal number: -") and the
+      `|| :` swallowed — on any dash-/bin/sh host `serve_stop` silently
+      never killed a managed server, hanging the launcher and every suite
+      built on it; the portable form without `--` works under both dash
+      and bash. `tests/vault-commit.sh` copied its freshly built
+      `validate-vault` from `${source_dir}/target/` regardless of
+      `CARGO_TARGET_DIR`, so any environment that relocates the build
+      directory (including this sandbox's disk-fill guard) failed the
+      suite and re-created a repo-local `target/`; it now honors the
+      variable. Verification in the sandbox: 15 of 17 `tests/*.sh` suites
+      pass end-to-end; `check-rules-budget` and `dev-shell` require the
+      pinned Nix environment (tiktoken cache, nix eval) and can only be
+      exercised on the release host.

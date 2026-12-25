@@ -176,7 +176,7 @@ serve_cleanup() {
 serve_signal() {
   trap '' INT TERM
   if [ -n "${_run_child:-}" ]; then
-    kill -TERM -- "-${_run_child}" 2>/dev/null || :
+    kill -TERM "-${_run_child}" 2>/dev/null || :
     wait "${_run_child}" 2>/dev/null || :
   fi
   exit "$1"
@@ -232,7 +232,7 @@ serve_run() {
     :
   else
     rm -f "${_run_tmp}"
-    kill -TERM -- "-${_run_child}" 2>/dev/null || :
+    kill -TERM "-${_run_child}" 2>/dev/null || :
     wait "${_run_child}" 2>/dev/null || :
     return 1
   fi
@@ -265,7 +265,7 @@ serve_stop() {
     return 0
   fi
   # Both the group leader and, when present, the launcher were verified.
-  kill -TERM -- "-${_stop_group}" 2>/dev/null || :
+  kill -TERM "-${_stop_group}" 2>/dev/null || :
   if serve_matches "${_stop_pid}" "${SERVE_COMMAND}" "${SERVE_IDENTITY}"; then
     kill -TERM "${_stop_pid}" 2>/dev/null || :
   fi
@@ -275,7 +275,7 @@ serve_stop() {
     _stop_tries=$((_stop_tries + 1))
   done
   if serve_group_matches; then
-    kill -KILL -- "-${_stop_group}" 2>/dev/null || :
+    kill -KILL "-${_stop_group}" 2>/dev/null || :
   fi
   rm -f "${_stop_file}"
   printf 'stopped %s (pid %s)\n' "$1" "${_stop_pid}"

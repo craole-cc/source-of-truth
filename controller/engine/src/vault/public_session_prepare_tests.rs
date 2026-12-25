@@ -91,78 +91,70 @@ fn temporary(label: &str) -> PathBuf {
   root
 }
 
-/// SoT `test_catalog_uses_sealed_resources_and_only_public_source`.
+/// The in-process catalog build scans only the public source vault and
+/// writes the three state catalogs with their digests.
 #[test]
-fn catalog_uses_sealed_resources_and_only_public_source() {
+fn in_process_catalogs_scan_only_the_public_source_vault() {
   let root = temporary("catalog");
-  let source = root.join("source");
+  let vault = root.join("source");
   let state = root.join("state");
-  create_dir_all(&source).expect("source dir");
+  let resource_root = root.join("resources");
+  create_dir_all(vault.join("public/skills")).expect("public skills");
+  create_dir_all(vault.join("public/rules")).expect("public rules");
   create_dir_all(&state).expect("state dir");
-  let source_dir = File::options().read(true).open(&source).expect("source fd");
-  let source_fd = source_dir.as_raw_fd();
-  let resource_root = std::fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
-    .expect("repository root");
-  let mut config = BTreeMap::new();
-  config.insert("runtime_python".to_owned(), "/nix/store/runtime/bin/python".to_owned());
+  create_dir_all(resource_root.join("build")).expect("resources build");
+  std::fs::write(resource_root.join("build/rule-projects.json"), b"{}\n").expect("project map");
+  std::fs::write(
+    vault.join("public/skills/synthetic.md"),
+    b"---\nid: skill-synthetic\ntype: skill\ntitle: Synthetic Skill\ncreated: \"2026-12-03\"\nmodified: \"2026-12-03\"\nauthor: manual\nsource_tool: manual\nvisibility: public\nlifecycle: active\nstatus: active\ndescription: Synthetic fixture skill.\ntools: []\nagents: [pi]\nsecrets: []\nversion: 1\ntags: []\n---\n\nSynthetic skill body.\n",
+  )
+  .expect("skill note");
+  std::fs::write(
+    vault.join("public/rules/synthetic.md"),
+    b"---\nid: rule-synthetic\ntype: rule\ntitle: Synthetic Rule\ncreated: 2026-12-03\nmodified: 2026-12-03\nauthor: manual\nsource_tool: manual\nvisibility: public\nlifecycle: active\ntags: []\nversion: 1\nscope: {projects: [source-of-truth], languages: [rust]}\nsummary: Synthetic scoped rule.\n---\n\nSynthetic rule body.\n",
+  )
+  .expect("rule note");
+  let vault = std::fs::canonicalize(&vault).expect("canonical vault");
+  let vault_components: Vec<String> = vault
+    .components()
+    .filter_map(|component| match component {
+      std::path::Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
+      _ => None,
+    })
+    .collect();
   let mut paths = BTreeMap::new();
-  paths.insert("resource_root".to_owned(), resource_root.clone());
-  paths.insert("bubblewrap".to_owned(), PathBuf::from("/nix/store/bwrap/bin/bwrap"));
+  paths.insert("resource_root".to_owned(), std::fs::canonicalize(&resource_root).expect("canonical resources"));
   let mut sources = BTreeMap::new();
   sources.insert(
     "public source".to_owned(),
     helper::Source {
       label: "public source".to_owned(),
-      fd: source_fd,
+      fd: -1,
       keepalive: None,
       identity: (0, 0, 0),
       mount_id: 0,
       device: String::new(),
-      path: Vec::new(),
+      path: vault_components,
       mount: None,
       kind: "directory".to_owned(),
     },
   );
-  let seen = Rc::new(RefCell::new(Vec::<String>::new()));
-  let seen_hook = seen.clone();
-  hooks::set_run_bounded(Box::new(move |argv, _env, _timeout, pass_fds, _exec, _cwd, _limit| {
-    seen_hook.borrow_mut().extend(argv.iter().cloned());
-    assert!(argv.iter().any(|part| part == "--unshare-net"), "bwrap must lose the network");
-    assert!(argv.iter().any(|part| part == "--ro-bind-fd"), "bwrap must bind descriptors only");
-    for fd in &pass_fds[1..] {
-      let seals = syscalls::memfd_seals(fd.0).expect("read memfd seals");
-      assert_ne!(seals & 0x0008, 0, "selector resources must be sealed against writes");
-    }
-    let stdout = if argv.iter().any(|part| part == "--public-records") {
-      Vec::new()
-    } else {
-      b"[]\n".to_vec()
-    };
-    Ok((0, stdout, Vec::new()))
-  }));
-  let digests = prepare_skill_catalog(
-    &config,
-    &paths,
-    &sources,
-    &[],
-    RawFdSafe(123),
-    &BTreeMap::new(),
-    &state,
-  )
-  .expect("catalog fixtures");
+  let digests = prepare_skill_catalog(&paths, &sources, &state).expect("in-process catalogs");
   assert_eq!(digests.0.len(), 64);
   assert_eq!(digests.1.len(), 64);
   assert_eq!(digests.2.len(), 64);
-  assert_eq!(std::fs::read(state.join("skill-catalog.json")).expect("skill catalog"), b"[]\n");
-  assert_eq!(std::fs::read(state.join("bundle-catalog.txt")).expect("bundle catalog"), b"");
-  assert_eq!(std::fs::read(state.join("rule-catalog.json")).expect("rule catalog"), b"[]\n");
-  let seen = seen.borrow();
-  assert!(
-    !seen.iter().any(|part| part.contains(&resource_root.to_string_lossy().into_owned())),
-    "the host resource root must never appear in the child argv"
+  let skill_catalog: serde_json::Value =
+    serde_json::from_slice(&std::fs::read(state.join("skill-catalog.json")).expect("skill catalog"))
+      .expect("skill catalog is JSON");
+  assert_eq!(skill_catalog[0]["id"], "skill-synthetic");
+  assert_eq!(
+    std::fs::read(state.join("bundle-catalog.txt")).expect("bundle catalog"),
+    b""
   );
-  assert!(seen.iter().any(|part| part == "/workspace"), "the capture mounts at /workspace");
-  assert!(seen.iter().any(|part| part == "--catalog"), "selectors receive --catalog");
+  let rule_catalog: serde_json::Value =
+    serde_json::from_slice(&std::fs::read(state.join("rule-catalog.json")).expect("rule catalog"))
+      .expect("rule catalog is JSON");
+  assert_eq!(rule_catalog[0]["id"], "rule-synthetic");
   remove_dir_all(root).expect("remove fixture");
 }
 

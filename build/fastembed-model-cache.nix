@@ -77,28 +77,10 @@
     printf '%s' '${modelRevision}' > "$repository/refs/main"
     cp ${treeCache} "$repository/trees/${modelRevision}.json"
   '';
-  offlineProbe = pkgs.writeShellScript "fastembed-offline-model-probe" ''
-    exec ${pkgs.python3}/bin/python3 ${../tests/fastembed-offline-model-probe.py} \
-      --model-cache ${package} \
-      --runtime-python ${basicMemory}/bin/python \
-      --bubblewrap ${pkgs.bubblewrap}/bin/bwrap
-  '';
 in {
   inherit package;
   seed = pkgs.runCommand "app-fastembed-model-seed" {env.model_cache = package;} ''
     mkdir -p "$out"
     cp -RL "$model_cache/." "$out/"
   '';
-  apps = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-    fastembed-offline-model-prototype = {
-      type = "app";
-      program = "${offlineProbe}";
-    };
-  };
-  checks = lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-    fastembed-offline-model-prototype = pkgs.runCommand "fastembed-offline-model-prototype-check" {} ''
-      ${offlineProbe}
-      touch "$out"
-    '';
-  };
 }

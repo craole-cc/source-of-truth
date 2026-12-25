@@ -3,7 +3,7 @@
 set -eu
 
 scratch=$(mktemp -d)
-trap 'python3 -c "import shutil,sys; shutil.rmtree(sys.argv[1])" "${scratch}"' EXIT HUP INT TERM
+trap 'rm -rf "${scratch}"' EXIT HUP INT TERM
 mkdir -p "${scratch}/src" "${scratch}/config"
 cat >"${scratch}/Cargo.toml" <<'EOF'
 [package]
@@ -35,13 +35,7 @@ CLIPPY_CONF_DIR="${scratch}/config" cargo clippy --manifest-path "${scratch}/Car
     cat "${scratch}/output" >&2
     exit 1
   }
-python3 - "${scratch}/src/subject.rs" <<'PY'
-from pathlib import Path
-import sys
-
-path = Path(sys.argv[1])
-path.write_text(path.read_text().replace("-> FmtResult", "-> Result<(), std::fmt::Error>"))
-PY
+sed -i 's/-> FmtResult/-> Result<(), std::fmt::Error>/' "${scratch}/src/subject.rs"
 if CLIPPY_CONF_DIR="${scratch}/config" cargo clippy --manifest-path "${scratch}/Cargo.toml" \
   --offline --lib -- -D clippy::absolute_paths >"${scratch}/output" 2>&1; then
   printf '%s\n' 'Expected a qualified implementation type to be reported' >&2

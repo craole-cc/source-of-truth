@@ -13,7 +13,6 @@ use {
       PublicArchiveSpec,
       PublicVerifierRuntime,
       VerifiedPublicArchive,
-      run_bounded_public_process,
     },
     public_session_client::PublicMcpSession,
     public_session_config::{
@@ -230,24 +229,6 @@ async fn exercise_broker_fixture(root: &Path) {
     let tampered = fixture_tampered_exchange(&client_path, &fixture_path(&fixture, "manifest")).await?;
     let tampered_resource = fixture_tampered_resource_exchange(&client_path, &fixture).await?;
     let initial = fixture_exchange(&client_path, &fixture).await?;
-
-    if configuration::env_os("PHASE5_CLIENT_TRIALS").is_some() {
-      let mut trial = TokioCommand::new("python3");
-      trial
-        .arg(root.join("tests/phase5-client-trials.py"))
-        .arg(&client_path)
-        .arg(fixture_string(&fixture, "commit"));
-      let result = run_bounded_public_process(trial, Instant::now() + Duration::from_secs(750), b"")
-        .await
-        .map_err(|error| format!("run isolated client trials: {error}"))?;
-      println!("{}", String::from_utf8_lossy(&result.stdout));
-      if !result.status.success() {
-        return Err(format!(
-          "isolated client trial harness failed: {}",
-          String::from_utf8_lossy(&result.stderr)
-        ));
-      }
-    }
 
     reconnect_config.deadline = Instant::now() + Duration::from_secs(600);
     broker

@@ -1942,48 +1942,6 @@ for line in sys.stdin:
     .expect("owner materializer CLI worker completes")
   }
 
-  async fn run_live_pi_owner_skill_refresh(
-    cli: &Path,
-    launcher: &Path,
-    visibility: &str,
-    name: &str,
-  ) -> std::process::Output {
-    let cli = cli.to_path_buf();
-    let launcher = launcher.to_path_buf();
-    let visibility = visibility.to_owned();
-    let name = name.to_owned();
-    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-      .parent()
-      .expect("engine package is inside the repository")
-      .join("tests/phase5-pi-native-skill-refresh.py");
-    let pi = configuration::env_os("PHASE5_PI").expect("raw Pi executable env");
-    let model = configuration::env_os("PHASE5_MODEL");
-    tokio::task::spawn_blocking(move || {
-      let mut command = Command::new("timeout");
-      command
-        .args(["--signal=TERM", "--kill-after=3s", "300s", "python3", "-B"])
-        .arg(script)
-        .arg("--cli")
-        .arg(cli)
-        .arg("--launcher")
-        .arg(launcher)
-        .arg("--visibility")
-        .arg(visibility)
-        .arg("--skill")
-        .arg(name)
-        .env_clear()
-        .env("PATH", configuration::external_os("PATH").expect("test PATH"))
-        .env("LANG", "C.UTF-8")
-        .env(configuration::env_key("PHASE5_PI"), pi);
-      if let Some(model) = model {
-        command.env(configuration::env_key("PHASE5_MODEL"), model);
-      }
-      command.output().expect("run isolated Pi owner-skill refresh trial")
-    })
-    .await
-    .expect("isolated Pi refresh worker completes")
-  }
-
   #[tokio::test]
   #[ignore = "requires an isolated vault state dir; run with tests/owner-broker-live-probe.py"]
   async fn live_owner_broker_selects_and_reads_synthetic_internal_and_private_skills() {
@@ -2041,15 +1999,6 @@ for line in sys.stdin:
           "materialized {visibility} resource {relative} must preserve source bytes"
         );
       }
-    }
-    if configuration::env_os("PHASE5_PI_NATIVE_REFRESH").is_some() {
-      let refresh = run_live_pi_owner_skill_refresh(&cli, &client, "internal", "staff-bundle").await;
-      assert!(
-        refresh.status.success(),
-        "isolated Pi owner-skill refresh failed: {}\n{}",
-        String::from_utf8_lossy(&refresh.stdout),
-        String::from_utf8_lossy(&refresh.stderr)
-      );
     }
     drop(service);
     fs::remove_dir_all(root).expect("remove synthetic project");

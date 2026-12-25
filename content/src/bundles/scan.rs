@@ -1,4 +1,4 @@
-//! Bundle walk and scan orchestration, mirroring `validate-skill-bundles.py`.
+//! Bundle walk and scan orchestration, the Rust replacement for `validate-skill-bundles.py`.
 //!
 //! The walk is descriptor relative (`openat` with `O_NOFOLLOW`) like the
 //! Python original: symlinks and non-regular files fail closed, names must

@@ -64,6 +64,14 @@
   name = "port-check"
   path = "src/bin/port_check.rs"
 
+[[bin]]
+  name = "serve-static"
+  path = "src/bin/serve_static.rs"
+
+[[bin]]
+  name = "manifest-tamper"
+  path = "src/bin/manifest_tamper.rs"
+
 [dependencies]
   base64 = { workspace = true }
   clap = { version = "4", features = ["derive"] }

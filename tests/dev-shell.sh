@@ -19,19 +19,10 @@ EOF
 done
 
 system=$(nix eval --impure --raw --expr builtins.currentSystem)
-nix eval --json --apply 'x: { inherit (x) prj_dev_model_cache prj_dev_model_seed prj_dev_bwrap prj_dev_true; }' \
-  "${source_root}#devShells.${system}.core" >"${test_base}/env.json"
+nix eval --raw --apply 'x: builtins.concatStringsSep "\n" (builtins.attrValues (builtins.mapAttrs (k: v: "export ${k}=${builtins.toJSON v}") { inherit (x) prj_dev_model_cache prj_dev_model_seed prj_dev_bwrap prj_dev_true; })) + "\n"' \
+  "${source_root}#devShells.${system}.core" >"${test_base}/exports"
 nix eval --raw "${source_root}#devShells.${system}.core.shellHook" >"${test_base}/hook-body"
-python3 - "${test_base}/env.json" "${test_base}/hook-body" "${test_base}/hook" <<'PY'
-import json
-import shlex
-import sys
-from pathlib import Path
-
-variables = json.loads(Path(sys.argv[1]).read_text())
-prefix = "".join(f"export {key}={shlex.quote(value)}\n" for key, value in variables.items())
-Path(sys.argv[3]).write_text(prefix + Path(sys.argv[2]).read_text())
-PY
+cat "${test_base}/exports" "${test_base}/hook-body" >"${test_base}/hook"
 export PRJ_TEST_STARTS="${test_base}/starts" PRJ_TEST_HOOK="${test_base}/hook" PRJ_TEST_BASE="${test_base}"
 unset PRJ_DEV_INITIALIZED PRJ_DEV_SERVE
 
