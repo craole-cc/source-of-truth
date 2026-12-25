@@ -85,10 +85,14 @@ fi
 EOF_GIT
 
 engine_dir=$(CDPATH='' cd "$(dirname "$0")/../controller/engine" && pwd -P)
-cargo build --quiet --locked --manifest-path "${engine_dir}/Cargo.toml" --bin public-verifier --bin public-verifier
+cargo build --quiet --locked --manifest-path "${engine_dir}/Cargo.toml" --bin public-verifier
 cargo build --quiet --locked --manifest-path "$(dirname "$0")/../xtask/Cargo.toml" --bin manifest-tamper
-real_verifier="${CARGO_TARGET_DIR:-${engine_dir}/target}/debug/public-verifier"
-manifest_tamper_bin="${CARGO_TARGET_DIR:-$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)/xtask/target}/debug/manifest-tamper"
+target_dir="${CARGO_TARGET_DIR:-}"
+if [ -z "${target_dir}" ]; then
+  target_dir=$(cargo metadata --locked --no-deps --format-version 1 --manifest-path "${engine_dir}/Cargo.toml" | grep -m 1 -o '"target_directory":"[^"]*"' | cut -d'"' -f4)
+fi
+real_verifier="${target_dir}/debug/public-verifier"
+manifest_tamper_bin="${target_dir}/debug/manifest-tamper"
 cat >"${fake_bin}/public-verifier" <<'EOF_VERIFIER'
 #!/bin/sh
 set -eu
