@@ -384,13 +384,7 @@ fn create_public_snapshot(
     let bundle = public.join("skills/synthetic-bundle");
     fs::create_dir_all(bundle.join("references"))
       .map_err(|error| fixture_error(format!("could not create bundle tree: {error}")))?;
-    let metadata = "{\"id\":\"skill-synthetic-bundle\",\"type\":\"skill\",\"title\":\"Synthetic bundle\",\"created\":\"2026-12-03\",\"modified\":\"2026-12-03\",\"author\":\"manual\",\"source_tool\":\"manual\",\"visibility\":\"public\",\"lifecycle\":\"active\",\"tags\":[],\"version\":1,\"status\":\"active\",\"tools\":[],\"agents\":[\"pi\",\"claude\"],\"secrets\":[]}";
-    write_note(
-      &bundle.join("SKILL.md"),
-      &format!(
-        "---\nname: synthetic-bundle\nid: skill-synthetic-bundle\ntype: skill\nvisibility: public\ndescription: Use when asked whether synthetic public bundle delivery succeeded.\nmetadata:\n  sot: '{metadata}'\n---\n\nFor these checks, read `references/guide.md` relative to the directory containing this SKILL.md. Report the exact synthetic marker from the reference and do not guess.\n"
-      ),
-    )?;
+    write_note(&bundle.join("SKILL.md"), &synthetic_bundle_skill_md())?;
     write_note(
       &bundle.join("references/guide.md"),
       "---\nid: guide-synthetic-bundle\ntype: note\nvisibility: public\n---\n\nSynthetic sidecar content.\n",
@@ -1209,4 +1203,47 @@ fn prep_bwrap(
   }
   argv.extend(command.iter().cloned());
   Ok(argv)
+}
+
+/// The synthetic bundle's SKILL.md, shared between the fixture builder and
+/// its regression test.
+///
+/// Agent Skills frontmatter allows only the documented subset (name,
+/// description, license, compatibility, allowed-tools, argument-hint,
+/// user-invocable, disable-model-invocation, context, metadata.sot); vault
+/// fields such as id/type/visibility live inside the metadata.sot mapping.
+fn synthetic_bundle_skill_md() -> String {
+  let metadata = "{\"id\":\"skill-synthetic-bundle\",\"type\":\"skill\",\"title\":\"Synthetic bundle\",\"created\":\"2026-12-03\",\"modified\":\"2026-12-03\",\"author\":\"manual\",\"source_tool\":\"manual\",\"visibility\":\"public\",\"lifecycle\":\"active\",\"tags\":[],\"version\":1,\"status\":\"active\",\"tools\":[],\"agents\":[\"pi\",\"claude\"],\"secrets\":[]}";
+  format!(
+    "---\nname: synthetic-bundle\ndescription: Use when asked whether synthetic public bundle delivery succeeded.\nmetadata:\n  sot: '{metadata}'\n---\n\nFor these checks, read `references/guide.md` relative to the directory containing this SKILL.md. Report the exact synthetic marker from the reference and do not guess.\n"
+  )
+}
+
+#[cfg(test)]
+mod tests {
+  /// The fixture's synthetic bundle must satisfy the real in-process Agent
+  /// Skills validator, exercised through the exact entry point the skill
+  /// catalog step uses; the legacy Python-era bundle carried id/type/
+  /// visibility in the frontmatter and was rejected the first time the
+  /// strict catalog step ever ran (on TheOracle, 2026-12-24).
+  #[test]
+  fn synthetic_bundle_frontmatter_satisfies_the_real_validator() {
+    let root = std::env::temp_dir().join(format!(
+      "sot-bundle-schema-{}-{}",
+      std::process::id(),
+      std::time::Instant::now().elapsed().as_nanos()
+    ));
+    let bundle = root.join("public/skills/synthetic-bundle");
+    std::fs::create_dir_all(bundle.join("references")).expect("bundle tree");
+    std::fs::write(bundle.join("SKILL.md"), super::synthetic_bundle_skill_md()).expect("skill md");
+    std::fs::write(
+      bundle.join("references/guide.md"),
+      "---\nid: guide-synthetic-bundle\ntype: note\nvisibility: public\n---\n\nSynthetic sidecar content.\n",
+    )
+    .expect("guide");
+    let records = content::bundles::public_records(&root)
+      .expect("synthetic bundle must satisfy the real Agent Skills validator");
+    assert!(records.contains("synthetic-bundle"));
+    std::fs::remove_dir_all(&root).ok();
+  }
 }

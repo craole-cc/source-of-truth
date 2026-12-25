@@ -404,3 +404,25 @@ peer before `public-session-supervisor.py` can be deleted.
     rejected. Note: the engine lib suite shows intermittent timing-sensitive
     flakes in unrelated broker stream tests under parallel load (each
     passes in isolation; full-suite runs are green).
+
+17. **Synthetic fixture bundle now conforms to the Agent Skills schema
+    (2026-12-24)** — the first TheOracle run to reach the strict skill
+    catalog step failed with "unsupported Agent Skills frontmatter field:
+    id": the synthetic bundle's SKILL.md, inherited byte-for-byte from the
+    retired guarded-probe script, predated the bundle schema and carried
+    id/type/visibility in the frontmatter — which both the historical
+    Python validator and the in-process Rust validator have always
+    rejected. No earlier run had ever exposed this content to the strict
+    validator: the Python chain computed its own digests without bundle
+    validation, and every Rust-chain run until now died earlier (or was an
+    ignored sandbox test). The fixture bundle now writes the documented
+    Agent Skills subset (name, description, metadata.sot — vault fields
+    live inside the mapping, where they already were), and a regression
+    test runs the real `content::bundles::public_records` entry point over
+    the exact bundle content so this class fails in the sandbox, not on the
+    host. All three sealed selectors (select-skills, validate-skill-bundles
+    --public-records, select-rules --catalog) were verified green against
+    the full synthetic vault before shipping. The byte-identical legacy
+    vault copy inside the helper digest tests is deliberately untouched: it
+    pins cross-codec tree digests and never meets the Agent Skills
+    validator.
