@@ -782,6 +782,11 @@ fn build_preparation_fixture(
   let (closure, _closure_paths) =
     write_closure_manifest(&nix, &config_dir, &runtime, &model_cache, &bubblewrap)?;
   let config_path = config_dir.join("public-runtime.json");
+  // The Python builder stored `ROOT` resolved; preparation refuses a
+  // non-canonical resource root, so resolve it here too.
+  let resource_root = root
+    .canonicalize()
+    .map_err(|error| fixture_error(format!("resource root is not real: {error}")))?;
   let mut first = serde_json::Map::new();
   for (key, value) in [
     ("repository", string_path(&repository)),
@@ -790,7 +795,7 @@ fn build_preparation_fixture(
     ("manifest", string_path(&manifest)),
     ("commit", commit.clone()),
     ("state", string_path(&state)),
-    ("resource_root", string_path(root)),
+    ("resource_root", string_path(&resource_root)),
     ("runtime_python", string_path(&runtime_python)),
     ("git", string_path(&git)),
     ("unshare", string_path(&unshare)),

@@ -372,3 +372,14 @@ peer before `public-session-supervisor.py` can be deleted.
     in-process Rust selectors is next), the `agent-mirror.sh` ruamel
     content-contract gate, `prompt-cache-probe.py`, assorted probes and
     phase5 trials, and the Kaggle notebook.
+
+15. **Rust fixture builder confirmed on TheOracle; canonical resource root
+    porting bug fixed (2026-12-24)** — the first host run of the in-process
+    Rust fixture builder succeeded end-to-end on the aarch64 host (pinned
+    Nix outputs, namespace preflight role, synthetic vault + Git history,
+    Rust-verifier manifest writing, archive verification in 4.35s). The run
+    then failed with `resource root path must be canonical`: the Python
+    builder stored `ROOT` resolved while the port stored the raw
+    `CARGO_MANIFEST_DIR/../..` path. The builder now canonicalizes the
+    resource root before writing the fixture, matching the Python behavior
+    and the preparation chain's canonical-path requirement.
