@@ -1207,6 +1207,36 @@ fn index_verified_sources(
   outcome
 }
 
+/// Reads the closure manifest and returns `(hex digest, byte length, mtime)`.
+fn closure_fingerprint(path: &Path) -> PrepResult<(String, u64, (i64, i64))> {
+  use std::os::unix::fs::MetadataExt as _;
+  let bytes = helper::read_closure_manifest(path)?;
+  let metadata = std::fs::metadata(path).map_err(PrepError::Io)?;
+  Ok((
+    helper::hex_digest(&bytes),
+    bytes.len() as u64,
+    (metadata.mtime(), metadata.mtime_nsec()),
+  ))
+}
+
+/// Fails with a stage-specific diagnostic when the closure manifest bytes
+/// differ from the pinned digest.
+fn assert_closure_unchanged(path: &Path, closure_sha256: &str, stage: &str) -> PrepResult<()> {
+  let (digest, len, mtime) = closure_fingerprint(path)?;
+  if digest != closure_sha256 {
+    return Err(PrepError::message(format!(
+      "Nix closure manifest changed {stage} (path {}, pinned {}, now {} over {} bytes, mtime {}.{:09})",
+      path.display(),
+      closure_sha256,
+      digest,
+      len,
+      mtime.0,
+      mtime.1
+    )));
+  }
+  Ok(())
+}
+
 /// The bounded indexing core: state-root checks, home/config/cache layout,
 /// `.bmignore`, the two Basic Memory preparation commands, the sealed
 /// selector catalogs, and the post-index verifications.
@@ -1279,9 +1309,13 @@ fn index(
       .open(config_dir.join(".bmignore"))
       .map_err(PrepError::Io)?;
     (&ignore).write_all(INDEX_IGNORE).map_err(PrepError::Io)?;
-    for command in [
-      &["project", "add", "sot-public", "/workspace", "--default", "--no-wait", "--local"][..],
-      &["project", "index", "sot-public"][..],
+    assert_closure_unchanged(&paths["closure_manifest"], closure_sha256, "before Basic Memory project add")?;
+    for (stage, command) in [
+      (
+        "during Basic Memory project add",
+        &["project", "add", "sot-public", "/workspace", "--default", "--no-wait", "--local"][..],
+      ),
+      ("during Basic Memory project index", &["project", "index", "sot-public"][..]),
     ] {
       helper::assert_captured_topology(sources, mountinfo)?;
       let argv = helper::fixed_bwrap_argv(
@@ -1308,9 +1342,13 @@ fn index(
           &detail[..std::cmp::min(4096, detail.len())]
         )));
       }
+      assert_closure_unchanged(&paths["closure_manifest"], closure_sha256, stage)?;
     }
     helper::assert_captured_topology(sources, mountinfo)?;
-    prepare_skill_catalog(config, paths, sources, closure, executable_fd, &environment, state_dir)
+    let catalogs =
+      prepare_skill_catalog(config, paths, sources, closure, executable_fd, &environment, state_dir);
+    assert_closure_unchanged(&paths["closure_manifest"], closure_sha256, "during skill catalog preparation")?;
+    catalogs
   })();
   drop(executable);
   let (catalog_sha256, bundle_catalog_sha256, rule_catalog_sha256) = indexed?;
@@ -1318,14 +1356,12 @@ fn index(
   if helper::hex_digest(&sha256_bytes(&read_manifest(&paths["manifest"])?)) != manifest_sha256 {
     return Err(PrepError::message("public manifest changed during indexing"));
   }
+  assert_closure_unchanged(&paths["closure_manifest"], closure_sha256, "during index verification")?;
   run_verifier(config)?;
   if helper::hex_digest(&sha256_bytes(&read_manifest(&paths["manifest"])?)) != manifest_sha256 {
     return Err(PrepError::message("public manifest changed during post-index verification"));
   }
-  let closure_now = helper::read_closure_manifest(&paths["closure_manifest"])?;
-  if helper::hex_digest(&closure_now) != closure_sha256 {
-    return Err(PrepError::message("Nix closure manifest changed during index preparation"));
-  }
+  assert_closure_unchanged(&paths["closure_manifest"], closure_sha256, "during post-index verification")?;
   let generation = helper::generation_from_manifest(manifest_sha256)?;
   helper::assert_captured_topology(sources, mountinfo)?;
   let mirror_sha256 = helper::bound_tree_digest(

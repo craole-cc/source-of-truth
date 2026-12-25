@@ -460,3 +460,20 @@ peer before `public-session-supervisor.py` can be deleted.
     17/0, lifecycle/relay green, CLI clean. Also removed a stray 16 GiB
     build target directory at the repository root (untracked, from a run
     without the shared CARGO_TARGET_DIR) that had filled the sandbox disk.
+
+19. **Closure-manifest drift diagnostic, stage-instrumented (2026-12-24)** —
+    the TheOracle run cleared every earlier layer (fixture builder,
+    verification, catalogs including the now-conformant and now-projected
+    bundle, Basic Memory project add/index) and then failed with "Nix
+    closure manifest changed during index preparation": the store-paths
+    file's SHA-256 differs between the prepare chain's first read and its
+    post-index re-read. The file is written exactly once by the fixture
+    builder, the bwrap'd Basic Memory steps cannot see the config directory
+    (HOME=/state/home, BASIC_MEMORY_CONFIG_DIR=/state/config, only /workspace
+    and /state are bound), and the bounded reader is deterministic — so the
+    writer is not yet identified. The check is now instrumented with
+    per-stage fingerprints: the chain asserts the pinned digest before
+    project add, after each Basic Memory command, after skill-catalog
+    preparation, during index verification, and after the archive verifier,
+    and any mismatch reports the stage, both digests, the byte length, and
+    the file mtime, so the next host run names the mutating step exactly.
