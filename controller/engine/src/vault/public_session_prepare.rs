@@ -1059,11 +1059,9 @@ pub(super) fn write_state_receipt(
   ] {
     receipt.insert(key.to_owned(), Value::String(value.to_owned()));
   }
-  let encoded = [
-    helper::canonical_json(&Value::Object(receipt.into_iter().collect())).as_bytes(),
-    b"\n",
-  ]
-  .concat();
+  // `canonical_json` already terminates with exactly one newline, matching
+  // the historical `json.dumps(...) + "\n"` receipt bytes.
+  let encoded = helper::canonical_json(&Value::Object(receipt.into_iter().collect()));
   let file = File::options()
     .write(true)
     .create_new(true)
@@ -1071,7 +1069,7 @@ pub(super) fn write_state_receipt(
     .mode(0o600)
     .open(state_dir.join("sot-public-state.json"))
     .map_err(PrepError::Io)?;
-  (&file).write_all(&encoded).map_err(PrepError::Io)?;
+  (&file).write_all(encoded.as_bytes()).map_err(PrepError::Io)?;
   (&file).sync_all().map_err(PrepError::Io)?;
   File::open(state_dir).and_then(|directory| directory.sync_all()).map_err(PrepError::Io)?;
   Ok(())
@@ -1563,16 +1561,14 @@ pub(crate) fn run_main(argv: &[String]) -> PrepResult<i32> {
     "mountinfo",
   )?)?;
   let result = run_preparation(&config)?;
-  let mut encoded = helper::canonical_json(
-    &Value::Object(
-      result
-        .into_iter()
-        .map(|(key, value)| (key, Value::String(value)))
-        .collect(),
-    ),
-  )
+  // `canonical_json` already appends exactly one trailing newline.
+  let encoded = helper::canonical_json(&Value::Object(
+    result
+      .into_iter()
+      .map(|(key, value)| (key, Value::String(value)))
+      .collect(),
+  ))
   .into_bytes();
-  encoded.push(b'\n');
   if encoded.len() > OUTPUT_LIMIT {
     return Err(PrepError::message("preparation result exceeded its output limit"));
   }
@@ -1875,5 +1871,30 @@ mod closure_digest_tests {
     let message = format!("{error:?}");
     assert!(message.contains("changed in the regression test"), "{message}");
     std::fs::remove_file(&path).ok();
+  }
+}
+
+#[cfg(test)]
+mod state_receipt_round_trip_tests {
+  /// The receipt writer and the serving helper's reader must agree byte for
+  /// byte: the historical Python receipt was `json.dumps(...) + "\n"` with
+  /// exactly one trailing newline, and the Rust writer briefly appended a
+  /// second one, which the helper rejected as non-canonical on the first
+  /// host run that ever started a real session (2026-12-24, TheOracle).
+  #[test]
+  fn written_state_receipt_reads_back_as_canonical() {
+    let state_dir = std::env::temp_dir().join(format!(
+      "sot-receipt-round-trip-{}-{}",
+      std::process::id(),
+      std::time::Instant::now().elapsed().as_nanos()
+    ));
+    std::fs::create_dir(&state_dir).expect("state dir");
+    let digest = "a".repeat(64);
+    super::write_state_receipt(&state_dir, &digest, &digest, &digest, &digest).expect("write receipt");
+    let raw = std::fs::read(state_dir.join("sot-public-state.json")).expect("read raw");
+    assert_eq!(raw.iter().filter(|byte| **byte == b'\n').count(), 1, "exactly one trailing newline");
+    let document = super::helper::read_state_receipt(&state_dir).expect("helper accepts the receipt");
+    assert_eq!(document["schema"], serde_json::Value::String("sot-basic-memory-state-v2".to_owned()));
+    std::fs::remove_dir_all(&state_dir).ok();
   }
 }

@@ -495,3 +495,21 @@ peer before `public-session-supervisor.py` can be deleted.
     per-stage checks from §19 are kept (they are correct and cheap), and a
     regression test pins the fingerprint to the same SHA-256 the closure
     parser computes and proves a real content change is still detected.
+
+21. **State receipt canonical-JSON bug fixed; first real MCP session
+    reached (2026-12-24)** — the TheOracle run completed the ENTIRE
+    preparation chain for the first time: fixture builder, archive
+    verification, catalogs, Basic Memory project add/index, closure
+    checks, state receipt, config binding — and then failed at public MCP
+    session startup: the serving helper rejected the generation-bound
+    state receipt as "not canonical JSON". Cause: `canonical_json` already
+    terminates its output with exactly one newline (matching the
+    historical `json.dumps(...) + "\n"` receipt bytes), and the ported
+    `write_state_receipt` appended a second one, so the helper's strict
+    canonical re-encode never matched the file. The same double-newline
+    existed in the prepare bin's stdout result (benign there — the parser
+    tolerates trailing whitespace — but byte-parity is restored anyway).
+    Both sites now write exactly what Python wrote, and a round-trip
+    regression test writes a receipt and reads it back through the helper's
+    strict reader, asserting exactly one trailing newline. This shared
+    writer also serves the client fixture, so both e2e paths were affected.
