@@ -489,15 +489,19 @@ fn bounded_runner_preserves_bind_fds_and_closes_execution_fd() {
     let executable = File::options().read(true).open(&shell).expect("executable fd");
     let executable_fd = executable.as_raw_fd();
     let child_path = root.join("child.sh");
+    // Read via /proc/self/fd/N: dash rejects multi-digit <&N redirects, and
+    // the inherited descriptor number depends on the test process's open fds.
     std::fs::write(
       &child_path,
       format!(
-        "cat <&{source_fd}\nprintf '\\n'\nif [ -e /proc/self/fd/{executable_fd} ]; then\n  echo true\nelse\n  echo false\nfi\n"
+        "cat /proc/self/fd/{source_fd}\nprintf '\\n'\nif [ -e /proc/self/fd/{executable_fd} ]; then\n  echo true\nelse\n  echo false\nfi\n"
       ),
     )
     .expect("child script");
     let argv = vec![shell.to_string_lossy().into_owned(), child_path.to_string_lossy().into_owned()];
-    match run_bounded(&argv, &BTreeMap::new(), 5.0, &[RawFdSafe(source_fd)], Some(RawFdSafe(executable_fd)), None, OUTPUT_LIMIT) {
+    let mut child_env = BTreeMap::new();
+    child_env.insert("PATH".to_owned(), std::env::var("PATH").unwrap_or_default());
+    match run_bounded(&argv, &child_env, 5.0, &[RawFdSafe(source_fd)], Some(RawFdSafe(executable_fd)), None, OUTPUT_LIMIT) {
       Ok((0, stdout, stderr)) if stdout == b"source bytes\nfalse\n" && stderr.is_empty() => {
         std::process::exit(0);
       }
@@ -558,7 +562,7 @@ fn cancellation_stops_preparation_child_and_grandchild() {
     let child_path = root.join("child.sh");
     std::fs::write(
       &child_path,
-      "#!/bin/sh\npending=\"$1.pending\"\nsleep 30 &\ndescendant=$!\nprintf '%s %s' \"$$\" \"$descendant\" > \"$pending\"\nmv \"$pending\" \"$1\"\nsleep 30\n",
+      "#!/bin/sh\nsleep 30 &\ndescendant=$!\nprintf '%s %s' \"$$\" \"$descendant\" > \"$1\"\nsleep 30\n",
     )
     .expect("child script");
     let argv = vec![
@@ -566,7 +570,9 @@ fn cancellation_stops_preparation_child_and_grandchild() {
       child_path.to_string_lossy().into_owned(),
       ready.to_string_lossy().into_owned(),
     ];
-    let _ = run_bounded(&argv, &BTreeMap::new(), 5.0, &[], None, None, OUTPUT_LIMIT);
+    let mut child_env = BTreeMap::new();
+    child_env.insert("PATH".to_owned(), std::env::var("PATH").unwrap_or_default());
+    let _ = run_bounded(&argv, &child_env, 5.0, &[], None, None, OUTPUT_LIMIT);
     std::process::exit(1);
   }
   let root = temporary("cancel");
