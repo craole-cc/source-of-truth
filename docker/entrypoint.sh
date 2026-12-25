@@ -243,13 +243,18 @@ establish_environment() {
       commit -m "Initialize Docker sample vault"
   fi
 
-  NOTEDISCOVERY_SRC=$(
-    "${NOTEDISCOVERY_PYTHON}" - <<'PY'
-import backend
-from pathlib import Path
-print(Path(backend.__file__).resolve().parent.parent)
-PY
-  )
+  venv_root=$(dirname "$(dirname "${NOTEDISCOVERY_PYTHON}")")
+  NOTEDISCOVERY_SRC=""
+  for site_packages in "${venv_root}"/lib/python*/site-packages; do
+    if [ -d "${site_packages}/backend" ]; then
+      NOTEDISCOVERY_SRC="${site_packages}"
+      break
+    fi
+  done
+  if [ -z "${NOTEDISCOVERY_SRC}" ]; then
+    printf 'Docker: cannot locate the installed backend package under %s.\n' "${venv_root}" >&2
+    exit 1
+  fi
   export NOTEDISCOVERY_SRC NOTEDISCOVERY_PYTHON
   export APP_VAULT_ROOT APP_VAULT_STATE_DIR PRJ_CACHE
 }

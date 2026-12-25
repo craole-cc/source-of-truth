@@ -577,18 +577,17 @@ peer before `public-session-supervisor.py` can be deleted.
       deliberately: `build/notediscovery.sh`, `docker/Dockerfile` +
       `docker/entrypoint.sh`, and `build/notediscovery.nix` run and
       package the third-party NoteDiscovery Python app (including
-      executing the app's own `vendor_assets.py`, a heredoc that patches
-      one string in the app's frontend template, and an entrypoint that
-      asks the app's venv interpreter where its package is installed);
+      executing the app's own `vendor_assets.py`; its frontend-template
+      patch and the Docker entrypoint's package lookup are shell,
+      converted from inline python heredocs — the template patch keeps
+      the fail-closed exactly-one-site guard via `substituteInPlace`,
+      with the release-host Nix build as its verification);
       `notes/server.rs` defaults `NOTEDISCOVERY_PYTHON` to `python3` for
       the same reason; `build/python.nix` is the pinned tiktoken
       contract for the rules-budget tokenizer check; and the
       public-session config's `runtime_python` field pins the
       interpreter that runs the external basic-memory MCP server in live
-      sessions. None of it is project-authored runtime logic (the one
-      template-patch heredoc in `notediscovery.nix` is project-authored
-      text manipulation and a candidate for a `substituteInPlace`
-      conversion once a Nix environment can verify it). Historical
+      sessions. None of it is project-authored runtime logic. Historical
       comments and the design-patch archive still mention the retired
       scripts by name.
     - Two latent shell bugs were found and fixed while proving the gate:

@@ -96,25 +96,14 @@
           'config_path = Path(__file__).parent.parent / "config.yaml"' \
           'config_path = Path(os.environ.get("NOTEDISCOVERY_CONFIG", Path(__file__).parent.parent / "config.yaml"))'
 
-      python3 - <<'PY'
-      from pathlib import Path
-
-      frontend = Path("frontend/app.js")
-      source = frontend.read_text()
-      original = (
-          "                const targetFolder = this.inferredNewItemTargetFolder();\n"
-          "                \n"
-          "                // If we have a target folder, create note in that folder"
-      )
-      replacement = original.replace(
-          "this.inferredNewItemTargetFolder();",
-          "this.inferredNewItemTargetFolder() || 'memory';",
-          1,
-      )
-      if source.count(original) != 1:
-          raise SystemExit("expected exactly one NoteDiscovery template-placement patch site")
-      frontend.write_text(source.replace(original, replacement, 1))
-      PY
+      if [ "$(grep -cF 'const targetFolder = this.inferredNewItemTargetFolder();' frontend/app.js)" != 1 ]; then
+        printf '%s\n' 'expected exactly one NoteDiscovery template-placement patch site' >&2
+        exit 1
+      fi
+      substituteInPlace frontend/app.js \
+        --replace-fail \
+          "const targetFolder = this.inferredNewItemTargetFolder();" \
+          "const targetFolder = this.inferredNewItemTargetFolder() || 'memory';"
 
     '';
 
