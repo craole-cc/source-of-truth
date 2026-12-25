@@ -8,7 +8,7 @@
   # than by host cargo because the enumerated-closure probe re-execs
   # itself inside its sandbox, so the binary — and its loader — must be
   # enumerated Nix store objects.
-  package = pkgs.mkDerivation {
+  package = pkgs.stdenv.mkDerivation {
     pname = "basic-memory-probes";
     version = "0.1.0"; # tracks xtask/Cargo.toml
     src = ../.;
