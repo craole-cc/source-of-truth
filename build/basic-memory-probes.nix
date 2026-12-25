@@ -14,13 +14,15 @@
     version = "0.1.0"; # tracks xtask/Cargo.toml
     inherit src;
     nativeBuildInputs = [rust pkgs.rustPlatform.cargoSetupHook];
-    # TODO: pin `hash` from the first host build (the mismatch error
-    # prints the correct hash to substitute for lib.fakeHash here).
+    # Pinned vendor hash (fetchCargoVendor FOD). A dependency change
+    # breaks this by design; refresh with
+    # build/update-probe-vendor-hash.sh (or pin the `got:` hash from
+    # the mismatch error here).
     cargoDeps = (pkgs.fetchCargoVendor or pkgs.rustPlatform.fetchCargoVendor) {
       pname = "basic-memory-probes";
       version = "0.1.0";
       inherit src;
-      hash = pkgs.lib.fakeHash;
+      hash = "sha256-IZk7XH2PXltVVbM9B8aixTwscmaDqYZ00499P/e0w1k=";
     };
     buildPhase = ''
       runHook preBuild
