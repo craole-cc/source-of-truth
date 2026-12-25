@@ -477,3 +477,21 @@ peer before `public-session-supervisor.py` can be deleted.
     preparation, during index verification, and after the archive verifier,
     and any mismatch reports the stage, both digests, the byte length, and
     the file mtime, so the next host run names the mutating step exactly.
+
+20. **Root cause of the closure-manifest drift found: a digest bug in the
+    port, not host behavior (2026-12-24)** — the stage instrumentation added
+    in §19 paid off immediately: the TheOracle diagnostic printed the "now"
+    value as `2f6e69782f73746f72652f…`, which is the store-paths file
+    CONTENT hex-encoded (`/nix/store/…-annotated-doc-0.0.4`), not a
+    digest. The original post-index check compared
+    `hex_digest(raw_file_bytes)` against the SHA-256 that
+    `closure_from_bytes` pins — a comparison that is true for every file on
+    every host, so "Nix closure manifest changed during index preparation"
+    fired unconditionally the first time any run ever reached the line.
+    No run before 2026-12-24 had ever gotten that deep, which is why the
+    bug survived C1 and every earlier wave. The fingerprint helper now
+    hashes the content before hex-encoding it, matching every other digest
+    site in the file (all audited; no other raw-bytes misuse exists), the
+    per-stage checks from §19 are kept (they are correct and cheap), and a
+    regression test pins the fingerprint to the same SHA-256 the closure
+    parser computes and proves a real content change is still detected.

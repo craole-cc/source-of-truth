@@ -1207,13 +1207,15 @@ fn index_verified_sources(
   outcome
 }
 
-/// Reads the closure manifest and returns `(hex digest, byte length, mtime)`.
+/// Reads the closure manifest and returns `(sha-256 hex digest, byte length,
+/// mtime)`. The digest must match `closure_from_bytes`, which hashes the
+/// content before hex-encoding it.
 fn closure_fingerprint(path: &Path) -> PrepResult<(String, u64, (i64, i64))> {
   use std::os::unix::fs::MetadataExt as _;
   let bytes = helper::read_closure_manifest(path)?;
   let metadata = std::fs::metadata(path).map_err(PrepError::Io)?;
   Ok((
-    helper::hex_digest(&bytes),
+    helper::hex_digest(&sha256_bytes(&bytes)),
     bytes.len() as u64,
     (metadata.mtime(), metadata.mtime_nsec()),
   ))
@@ -1842,5 +1844,36 @@ mod tests {
     assert!(parse_result(bad.as_bytes()).is_err());
     let bad_closure = base.replace(&"f".repeat(64), &"F".repeat(64));
     assert!(parse_result(bad_closure.as_bytes()).is_err());
+  }
+}
+
+#[cfg(test)]
+mod closure_digest_tests {
+  /// The drift check must hash the manifest content exactly the way
+  /// `closure_from_bytes` does. The original port hex-encoded the raw file
+  /// bytes instead of their SHA-256, so the check failed unconditionally the
+  /// first time any host run ever reached it (2026-12-24, TheOracle).
+  #[test]
+  fn closure_fingerprint_hashes_content_and_detects_real_changes() {
+    let path = std::env::temp_dir().join(format!(
+      "sot-closure-fingerprint-{}-{}",
+      std::process::id(),
+      std::time::Instant::now().elapsed().as_nanos()
+    ));
+    std::fs::write(&path, b"/nix/store/abc-tool\n").expect("write manifest");
+    let (digest, len, _) = super::closure_fingerprint(&path).expect("fingerprint");
+    assert_eq!(len, 20);
+    // The fingerprint is the SHA-256 of the content, hex-encoded — exactly
+    // the digest `closure_from_bytes` pins (never the hex of the raw bytes).
+    let expected = super::helper::hex_digest(&super::sha256_bytes(b"/nix/store/abc-tool\n"));
+    assert_eq!(digest, expected);
+    super::assert_closure_unchanged(&path, &expected, "in the regression test")
+      .expect("unchanged file passes");
+    std::fs::write(&path, b"/nix/store/abc-toolX\n").expect("rewrite manifest");
+    let error = super::assert_closure_unchanged(&path, &expected, "in the regression test")
+      .expect_err("changed file fails");
+    let message = format!("{error:?}");
+    assert!(message.contains("changed in the regression test"), "{message}");
+    std::fs::remove_file(&path).ok();
   }
 }
