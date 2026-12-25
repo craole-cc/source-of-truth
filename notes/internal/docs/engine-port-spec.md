@@ -334,3 +334,41 @@ peer before `public-session-supervisor.py` can be deleted.
     17/0, CLI crate clean. Remaining Python: 40 tracked files (selectors,
     verifier/stager pair for agent-mirror.sh, fixture builders, probes,
     the Kaggle notebook) — deletion wave continues per #30.
+
+14. **C4 cutover: the archive verifier and fixture builders run in Rust
+    (2026-12-24, continuing the "get rid of all local python code" order)** —
+    `build/verify-public-archive.py`, `tests/prepare-public-session-
+    preparation-fixture.py`, `tests/prepare-public-session-client-
+    fixture.py`, `tests/public-session-helper-guarded-probe.py`,
+    `tests/basic-memory-owned-launch-probe.py`,
+    `tests/basic-memory-owned-topology-integration-probe.py`, and
+    `tests/verify-public-archive.sh` are DELETED (34 tracked Python files
+    remain). The archive verifier is now a Rust process: hidden route
+    `--public-verifier` (standalone `public-verifier` bin in the lib test
+    profile, same self-exec pattern as the rest of the pipeline) with an
+    argv contract 1:1 with the historical Python invocation, reading entry/
+    batch bodies from stdin. `PublicVerifierRuntime::explicit` dropped its
+    interpreter parameter — the resource root remains as the pinned fixed
+    code-resource binding (listener resources and the serving-config
+    cross-check still depend on it), never as a script location. The
+    broker's own test-side verifier runner, slow-verifier deadline case
+    (now a slow-git shell adapter), hanging-verifier process-group case
+    (now `sot-supervisor-fixtures` `verifier-hang`/`verifier-late-marker`
+    roles injected through a thread-local test hook), and its synthetic MCP
+    generation peer (role `mcp-generation`) are all Python-free. The
+    ignored e2e fixture builders were ported in-process as
+    `vault/public_session_fixture.rs`: same synthetic vault bytes, markers,
+    Git history, closure enumeration, namespace preflight (fixtures role
+    `namespace-preflight` under `unshare(1)`), Basic Memory preparation,
+    state receipt, and bound tree digests. The verifier-home isolation
+    invariant caught one porting bug during this wave (a test-installed MCP
+    role had polluted the isolated home; it now installs beside it).
+    `build/agent-mirror.sh` now resolves/builds the `public-verifier` engine
+    binary instead of `python3 verify-public-archive.py`. The preparation
+    config schema dropped `verifier_python` from both writer and strict
+    reader. Gates: engine lib 343/0/3, supervisor process tests 17/0,
+    lifecycle/relay green, CLI crate clean. Remaining Python: the three
+    bwrap'd selector scripts still sealed into preparation (C3 cut to
+    in-process Rust selectors is next), the `agent-mirror.sh` ruamel
+    content-contract gate, `prompt-cache-probe.py`, assorted probes and
+    phase5 trials, and the Kaggle notebook.

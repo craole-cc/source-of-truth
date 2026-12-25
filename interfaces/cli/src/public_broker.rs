@@ -14,7 +14,6 @@ struct PublicBrokerInput {
   mirror: PathBuf,
   manifest: PathBuf,
   broker_state: PathBuf,
-  verifier_python: PathBuf,
   verifier_home: PathBuf,
   git: PathBuf,
   resource_root: PathBuf,
@@ -67,7 +66,6 @@ impl PublicBrokerInput {
       self.manifest,
     )?;
     let verifier = PublicVerifierRuntime::explicit(
-      self.verifier_python,
       self.resource_root.clone(),
       self.git,
       self.verifier_home,

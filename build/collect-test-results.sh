@@ -144,7 +144,7 @@ except OSError as e:
 except subprocess.CalledProcessError as e:
     print(f"  exec empty 0700 stub: ran but exited {e.returncode}")
 
-# Mount-id ancestry walk (mirrors verify-public-archive.py's ensure_output_parent_outside)
+# Mount-id ancestry walk (mirrors the public verifier's ensure_output_parent_outside)
 def mount_id(fd):
     with open(f"/proc/self/fdinfo/{fd}") as fh:
         for line in fh:

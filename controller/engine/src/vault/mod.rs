@@ -39,6 +39,9 @@ mod public_session_owner;
 mod public_session_prepare;
 #[cfg(all(test, target_os = "linux"))]
 #[allow(dead_code)]
+mod public_session_fixture;
+#[cfg(all(test, target_os = "linux"))]
+#[allow(dead_code)]
 mod public_session_prepare_e2e;
 #[cfg(target_os = "linux")]
 #[allow(dead_code)]
@@ -101,6 +104,7 @@ export_module!(manual => pub use {
   public_session_owner::SUPERVISOR_ROUTE,
   public_session_prepare::{PREPARATION_ROUTE, preparation_main},
   public_session_supervisor::supervisor_main,
+  public_verifier::{VERIFIER_ROUTE, verifier_main},
   public_stager::stager_main as prepare_public_generation_main,
   service::VaultService,
   setup_service::SetupService,

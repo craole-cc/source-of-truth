@@ -36,7 +36,7 @@ async fn fresh_public_preparation_binds_verified_archive_and_serves_only_public_
   }
   let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
   let base = fixture_base("preparation");
-  let Some(fixture) = build_fixture(&base, &root, false).await else {
+  let Some(fixture) = build_fixture(&base, &root, false) else {
     return;
   };
   let path = |name: &str| -> PathBuf {
@@ -62,7 +62,6 @@ async fn fresh_public_preparation_binds_verified_archive_and_serves_only_public_
     )
     .expect("explicit public archive"),
     PublicVerifierRuntime::explicit(
-      path("verifier_python"),
       path("resource_root"),
       git,
       verifier_home,
@@ -189,7 +188,7 @@ async fn fresh_public_preparation_binds_verified_archive_and_serves_only_public_
 )]
 async fn exercise_broker_fixture(root: &Path) {
   let broker_base = fixture_base("broker");
-  let Some(fixture) = build_fixture(&broker_base, root, true).await else {
+  let Some(fixture) = build_fixture(&broker_base, root, true) else {
     return;
   };
   let refreshed_fixture = &fixture["refresh"];
@@ -322,7 +321,6 @@ fn fixture_broker_config(fixture: &Value, verifier_home: &Path) -> PublicMcpBrok
     )
     .expect("explicit public broker archive"),
     verifier: PublicVerifierRuntime::explicit(
-      broker_path("verifier_python"),
       broker_path("resource_root"),
       broker_path("git"),
       verifier_home.to_path_buf(),
@@ -512,51 +510,9 @@ fn fixture_base(label: &str) -> PathBuf {
   ))
 }
 
-async fn build_fixture(base: &Path, root: &Path, include_refresh: bool) -> Option<Value> {
+fn build_fixture(base: &Path, root: &Path, include_refresh: bool) -> Option<Value> {
   create_dir_all(base).expect("create test-owned fixture root");
-  let python = split_paths(&configuration::external_os("PATH").expect("PATH"))
-    .map(|directory| directory.join("python3"))
-    .find_map(|path| path.canonicalize().ok().filter(|path| path.is_file()))
-    .expect("find Python");
-  let output_path = base.join("inputs.json");
-  let mut command = TokioCommand::new(python);
-  command
-    .args(["-B", "-W", "error"])
-    .arg(root.join("tests/prepare-public-session-preparation-fixture.py"))
-    .arg("--base")
-    .arg(base)
-    .arg("--output")
-    .arg(&output_path);
-  if include_refresh {
-    command.arg("--include-refresh");
-  }
-  let output = run_bounded_public_process(command, Instant::now() + Duration::from_secs(180), &[])
-    .await
-    .unwrap_or_else(|error| {
-      panic!(
-        "fixture builder did not complete: {error}. Retained fixture at {}",
-        base.display()
-      )
-    });
-  if output.status.code() == Some(77) {
-    eprintln!(
-      "SKIP: {}{}",
-      String::from_utf8_lossy(&output.stdout),
-      String::from_utf8_lossy(&output.stderr)
-    );
-    remove_dir_all(base).expect("remove fixture after unsupported namespace preflight");
-    return None;
-  }
-  if !output.status.success() {
-    let detail = format!(
-      "fixture builder failed ({}): {}{}",
-      output.status,
-      String::from_utf8_lossy(&output.stdout),
-      String::from_utf8_lossy(&output.stderr)
-    );
-    panic!("{detail}. Retained fixture at {}", base.display());
-  }
-  Some(serde_json::from_slice(&read(&output_path).expect("read fixture inputs")).expect("parse fixture inputs"))
+  super::public_session_fixture::preparation_fixture(base, root, include_refresh)
 }
 
 fn fixture_path(fixture: &Value, name: &str) -> PathBuf {

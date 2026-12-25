@@ -21,6 +21,8 @@ export_module!(manual => pub use crate::vault::{
   stable_mcp_launcher,
   SUPERVISOR_ROUTE,
   supervisor_main,
+  VERIFIER_ROUTE,
+  verifier_main,
 };);
 
 /// How the local app presents itself when it starts.

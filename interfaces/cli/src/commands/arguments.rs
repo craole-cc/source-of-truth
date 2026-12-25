@@ -74,6 +74,15 @@ pub enum Command {
 
   /// Run the bounded public session preparation pipeline (internal).
   #[cfg(target_os = "linux")]
+  /// Run the Git-backed public archive verifier (internal).
+  #[cfg(target_os = "linux")]
+  #[command(long_flag = "public-verifier", hide = true)]
+  PublicVerifier {
+    /// Arguments forwarded to the verifier entry.
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    argv: Vec<String>,
+  },
+
   #[command(long_flag = "public-session-supervisor", hide = true)]
   PublicSessionSupervisor {
     /// Arguments forwarded to the supervisor entry.
@@ -261,6 +270,8 @@ const fn rejects_config(command: Option<&Command>) -> Option<&'static str> {
     Some(Command::PublicSessionPreparation { .. }) => Some("--public-session-preparation"),
     #[cfg(target_os = "linux")]
     Some(Command::PublicSessionSupervisor { .. }) => Some("--public-session-supervisor"),
+    #[cfg(target_os = "linux")]
+    Some(Command::PublicVerifier { .. }) => Some("--public-verifier"),
     #[cfg(target_os = "linux")]
     Some(Command::PublicSessionHelper { .. }) => Some("--public-session-helper"),
     _ => None,

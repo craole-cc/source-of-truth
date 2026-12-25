@@ -119,6 +119,10 @@ fn main() {
     "child-stderr-flood" => child_stderr_flood(),
     "child-sleep-forever" => sleep_forever(),
     "child-term-ignore-ready-sleep30" => child_term_ignore_ready_sleep30(),
+    "mcp-generation" => mcp_generation(),
+    "namespace-preflight" => namespace_preflight_role(),
+    "verifier-hang" => verifier_hang(),
+    "verifier-late-marker" => verifier_late_marker(),
     "helper-mcp-valid" => helper_mcp_valid(),
     "helper-mcp-bad-protocol" => helper_mcp_bad_protocol(),
     "helper-mcp-teardown" => helper_mcp_teardown(),
@@ -404,6 +408,114 @@ fn respond(value: &serde_json::Value) {
 
 fn sleep30() {
   std::thread::sleep(std::time::Duration::from_secs(30));
+}
+
+/// Runs inside `unshare --user --map-root-user --mount --propagation private`:
+/// proves the new namespaces differ from the passed parent descriptors, the
+/// uid/gid maps are the single-operator mapping, and the mount namespace is
+/// owned by the new user namespace (the probe's preflight snippet).
+fn namespace_preflight_role() {
+  use std::os::unix::{
+    fs::MetadataExt as _,
+    io::AsRawFd as _,
+  };
+  let args = user_args();
+  assert_eq!(args.len(), 4, "namespace-preflight needs mnt fd, user fd, uid, gid");
+  let mount_fd: i32 = args[0].parse().expect("mount fd");
+  let user_fd: i32 = args[1].parse().expect("user fd");
+  let operator_uid = &args[2];
+  let operator_gid = &args[3];
+  let new_mount = std::fs::File::open("/proc/self/ns/mnt").expect("own mount ns");
+  let new_user = std::fs::File::open("/proc/self/ns/user").expect("own user ns");
+  let parent_mount = std::fs::File::open(format!("/proc/self/fd/{mount_fd}")).expect("parent mount ns");
+  let parent_user = std::fs::File::open(format!("/proc/self/fd/{user_fd}")).expect("parent user ns");
+  assert_eq!(
+    syscalls::namespace_type(mount_fd).expect("parent mount ns type"),
+    syscalls::CLONE_NEWNS,
+    "parent mount ns type"
+  );
+  assert_eq!(
+    syscalls::namespace_type(user_fd).expect("parent user ns type"),
+    syscalls::CLONE_NEWUSER,
+    "parent user ns type"
+  );
+  let own_mount_meta = new_mount.metadata().expect("own mount stat");
+  let own_user_meta = new_user.metadata().expect("own user stat");
+  let parent_mount_meta = parent_mount.metadata().expect("parent mount stat");
+  let parent_user_meta = parent_user.metadata().expect("parent user stat");
+  assert_ne!(own_mount_meta.ino(), parent_mount_meta.ino(), "mount namespace must differ");
+  assert_ne!(own_user_meta.ino(), parent_user_meta.ino(), "user namespace must differ");
+  assert_eq!(syscalls::effective_uid(), 0, "mapped root inside the namespace");
+  let uid_map = std::fs::read_to_string("/proc/self/uid_map").expect("uid_map");
+  let gid_map = std::fs::read_to_string("/proc/self/gid_map").expect("gid_map");
+  let expected_uid: Vec<String> = vec!["0".to_owned(), operator_uid.clone(), "1".to_owned()];
+  let expected_gid: Vec<String> = vec!["0".to_owned(), operator_gid.clone(), "1".to_owned()];
+  assert_eq!(
+    uid_map.split_whitespace().collect::<Vec<_>>(),
+    expected_uid.iter().map(String::as_str).collect::<Vec<_>>(),
+    "uid map"
+  );
+  assert_eq!(
+    gid_map.split_whitespace().collect::<Vec<_>>(),
+    expected_gid.iter().map(String::as_str).collect::<Vec<_>>(),
+    "gid map"
+  );
+  let owner_fd = syscalls::namespace_owner_userns(new_mount.as_raw_fd())
+    .expect("own mount ns has an owner");
+  let owner_meta = std::fs::File::from(owner_fd).metadata().expect("owner stat");
+  assert_eq!(owner_meta.ino(), own_user_meta.ino(), "mount ns owned by new user ns");
+  write_stdout(b"NAMESPACE_PREFLIGHT_OK\n");
+}
+
+/// Stands in for a hanging archive verifier: spawns the late-marker child
+/// inside this process group and exits at once; the child inherits the
+/// pipes, so the runner must enforce its deadline and kill the whole group.
+/// argv[0] of the payload is the marker path (passed through the hook).
+fn verifier_hang() {
+  let args = user_args();
+  assert!(!args.is_empty(), "verifier-hang needs the marker path");
+  Command::new(sibling_role("verifier-late-marker"))
+    .arg(&args[0])
+    .spawn()
+    .expect("spawn late-marker descendant");
+}
+
+/// Sleeps briefly, then writes the marker: must never survive a bounded
+/// group kill.
+fn verifier_late_marker() {
+  let args = user_args();
+  let marker = PathBuf::from(args.first().expect("marker path argument"));
+  std::thread::sleep(std::time::Duration::from_millis(700));
+  std::fs::write(&marker, "late").expect("write late marker");
+}
+
+/// A bare stdio MCP peer (no helper contract): argv is `label calls_path`;
+/// tools/call records the label and answers with the private canary body.
+fn mcp_generation() {
+  let args = user_args();
+  assert_eq!(args.len(), 2, "mcp-generation needs label and calls path");
+  let label = args[0].clone();
+  let calls_path = PathBuf::from(&args[1]);
+  let mut stdin = io::stdin().lock();
+  while let Some(request) = read_json_line(&mut stdin) {
+    let Some(id) = request_id(&request) else { continue };
+    let method = request.get("method").and_then(|value| value.as_str()).unwrap_or_default();
+    let result = match method {
+      "initialize" => serde_json::json!({"protocolVersion": "2024-11-05"}),
+      "tools/list" => serde_json::json!({"tools": [{"name": "bm_search"}, {"name": "bm_read"}]}),
+      "tools/call" => {
+        let mut stream = std::fs::OpenOptions::new()
+          .create(true)
+          .append(true)
+          .open(&calls_path)
+          .expect("open calls record");
+        stream.write_all(format!("{label}\n").as_bytes()).expect("record call");
+        serde_json::json!({"content": [{"type": "text", "text": format!("PRIVATE MCP BODY {label}")}]})
+      }
+      _ => serde_json::json!({}),
+    };
+    respond(&serde_json::json!({"jsonrpc": "2.0", "id": id, "result": result}));
+  }
 }
 
 /// initialize/tools/list/tools/call responder for the client handshake and

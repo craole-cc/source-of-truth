@@ -112,7 +112,6 @@ impl PublicServingRuntime {
         "schema": "sot-public-session-preparation-v1",
         "resource_root": self.resource_root,
         "runtime_python": self.runtime_python,
-        "verifier_python": verifier.interpreter(),
         "verifier_home": verifier.home(),
         "verifier_timeout_seconds": verifier.timeout().as_secs_f64().to_string(),
         "git_executable": archive.git_executable(),

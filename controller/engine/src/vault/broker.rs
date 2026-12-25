@@ -845,7 +845,7 @@ pub struct PublicMcpBrokerConfig {
   pub broker_state_dir: PathBuf,
   /// Git repository, full commit, vault subtree, source tree, mirror, and manifest to verify.
   pub archive: super::public_generation::PublicArchiveSpec,
-  /// Explicit pinned verifier interpreter, resource root, Git executable, home, and timeout.
+  /// Explicit pinned verifier resource root, Git executable, home, and timeout.
   pub verifier: super::public_generation::PublicVerifierRuntime,
   /// Explicit pinned serving runtime and fresh configuration path.
   pub serving: super::public_session_config::PublicServingRuntimePaths,
@@ -1264,7 +1264,6 @@ fn validate_public_broker_state_separation(config: &PublicMcpBrokerConfig) -> St
     ("public source", config.archive.source_root()),
     ("public mirror", config.archive.mirror_root()),
     ("public manifest", config.archive.manifest_path()),
-    ("verifier interpreter", config.verifier.interpreter()),
     ("verifier resource root", config.verifier.resource_root()),
     ("Git executable", config.verifier.git_executable()),
     ("verifier home", config.verifier.home()),
@@ -3878,18 +3877,21 @@ mod tests {
     let fixture = verified_public_fixture();
     generate_fixture_manifest(&fixture).await;
     let python = test_executable("python3");
-    let slow_interpreter = fixture.root.join("slow-python");
-    let python_literal =
-      serde_json::to_string(python.to_str().expect("Python path is UTF-8")).expect("encode Python path");
+    let slow_git_directory = fixture.root.join("slow-git-bin");
+    create_dir(&slow_git_directory).expect("create slow Git adapter directory");
+    let slow_git = slow_git_directory.join("git");
+    let real_git_literal = fixture
+      .runtime
+      .git_executable
+      .to_str()
+      .expect("Git path is UTF-8")
+      .replace('\'', "'\\''");
     write(
-      &slow_interpreter,
-      format!(
-        "#!{}\nimport os,sys,time\ntime.sleep(1)\ntarget={python_literal}\nos.execv(target,[target,*sys.argv[1:]])\n",
-        python.display()
-      ),
+      &slow_git,
+      format!("#!/bin/sh\nsleep 1\nexec '{real_git_literal}' \"$@\"\n"),
     )
-    .expect("write bounded slow verifier adapter");
-    set_permissions(&slow_interpreter, Permissions::from_mode(0o700)).expect("make slow adapter executable");
+    .expect("write bounded slow Git adapter");
+    set_permissions(&slow_git, Permissions::from_mode(0o700)).expect("make slow Git adapter executable");
     let config_dir = fixture.root.join("operator config");
     create_dir_all(&config_dir).expect("create operator config directory");
     let public_memory_state = fixture.root.join("public memory state");
@@ -3907,9 +3909,8 @@ mod tests {
       )
       .expect("explicit archive fixture"),
       verifier: super::super::public_generation::PublicVerifierRuntime::explicit(
-        slow_interpreter,
         repository_root(),
-        fixture.runtime.git_executable.clone(),
+        slow_git,
         fixture.runtime.home.clone(),
         Duration::from_secs(5),
       )
@@ -3967,7 +3968,6 @@ mod tests {
 
   #[derive(Clone)]
   struct TrustedVerifierRuntime {
-    interpreter: PathBuf,
     resource_root: PathBuf,
     git_executable: PathBuf,
     home: PathBuf,
@@ -4158,7 +4158,6 @@ mod tests {
     )
     .map_err(|error| error.to_string())?;
     let runtime = super::super::public_generation::PublicVerifierRuntime::explicit(
-      runtime.interpreter.clone(),
       runtime.resource_root.clone(),
       runtime.git_executable.clone(),
       runtime.home.clone(),
@@ -4183,7 +4182,6 @@ mod tests {
       ("public source", inputs.source_root.as_path()),
       ("public mirror", inputs.mirror_root.as_path()),
       ("manifest", inputs.manifest.as_path()),
-      ("interpreter", runtime.interpreter.as_path()),
       ("trusted resource root", runtime.resource_root.as_path()),
       ("Git executable", runtime.git_executable.as_path()),
       ("runtime home", runtime.home.as_path()),
@@ -4210,7 +4208,6 @@ mod tests {
       ("public source", inputs.source_root.as_path(), true),
       ("public mirror", inputs.mirror_root.as_path(), true),
       ("manifest", inputs.manifest.as_path(), false),
-      ("interpreter", runtime.interpreter.as_path(), false),
       ("trusted resource root", runtime.resource_root.as_path(), true),
       ("Git executable", runtime.git_executable.as_path(), false),
       ("runtime home", runtime.home.as_path(), true),
@@ -4237,15 +4234,11 @@ mod tests {
       );
     }
     if !runtime
-      .interpreter
+      .git_executable
       .metadata()
       .is_ok_and(|metadata| metadata.permissions().mode() & 0o111 != 0)
-      || !runtime
-        .git_executable
-        .metadata()
-        .is_ok_and(|metadata| metadata.permissions().mode() & 0o111 != 0)
     {
-      return Err("trusted public interpreter and Git executable must be executable".into());
+      return Err("trusted public Git executable must be executable".into());
     }
     Ok(())
   }
@@ -4255,13 +4248,7 @@ mod tests {
     runtime: &TrustedVerifierRuntime,
     manifest_mode: &str,
   ) -> StdResult<VerifierOutput, String> {
-    let output = run_verifier_process(
-      inputs,
-      runtime,
-      manifest_mode,
-      &runtime.resource_root.join("build/verify-public-archive.py"),
-    )
-    .await?;
+    let output = run_verifier_process(inputs, runtime, manifest_mode).await?;
     if output.stdout.truncated || output.stderr.truncated {
       return Err("test verifier output exceeded its capture limit".into());
     }
@@ -4272,32 +4259,27 @@ mod tests {
     inputs: &TrustedPublicInputs,
     runtime: &TrustedVerifierRuntime,
     manifest_mode: &str,
-    verifier_script: &Path,
   ) -> StdResult<VerifierOutput, String> {
     if !matches!(manifest_mode, "--manifest-out" | "--verify-manifest") {
       return Err("unsupported public manifest verifier mode".into());
     }
-    if !verifier_script.is_absolute() {
-      return Err("trusted public verifier resource path must be absolute".into());
-    }
-    let verifier_metadata = fs::symlink_metadata(verifier_script)
-      .map_err(|error| format!("could not inspect trusted public verifier resource: {error}"))?;
-    if verifier_metadata.file_type().is_symlink() || !verifier_metadata.is_file() {
-      return Err("trusted public verifier resource must be a regular file".into());
-    }
+    let (verifier_program, verifier_prefix) =
+      super::super::public_generation::resolve_verifier_command()?;
     let git_directory = runtime
       .git_executable
       .parent()
       .ok_or_else(|| "trusted Git executable has no parent directory".to_owned())?;
-    let mut command = TokioCommand::new(&runtime.interpreter);
+    let mut command = TokioCommand::new(verifier_program);
     command
       .env_clear()
       .env("PATH", git_directory)
       .env("HOME", &runtime.home)
-      .env("PYTHONDONTWRITEBYTECODE", "1")
-      .env("PYTHONNOUSERSITE", "1")
+      .env("GIT_NO_REPLACE_OBJECTS", "1")
+      .env("GIT_TERMINAL_PROMPT", "0")
+      .env("GIT_NO_LAZY_FETCH", "1")
+      .env("GIT_ALLOW_PROTOCOL", "")
       .current_dir(&inputs.repository)
-      .arg(verifier_script)
+      .args(&verifier_prefix)
       .arg(&inputs.repository)
       .arg(&inputs.commit)
       .arg(&inputs.vault_path)
@@ -4477,7 +4459,6 @@ mod tests {
     let runtime_home = root.join("runtime-home");
     fs::create_dir_all(&runtime_home).expect("create isolated runtime home");
     let runtime = TrustedVerifierRuntime {
-      interpreter: test_executable("python3"),
       resource_root: repository_root(),
       git_executable: git,
       home: runtime_home,
@@ -4613,34 +4594,22 @@ mod tests {
   }
 
   fn synthetic_public_mcp_session(runtime: &TrustedVerifierRuntime, label: &str, calls_path: &Path) -> McpSession {
-    let script = r#"import json, pathlib, sys
-label, calls_path = sys.argv[1:]
-for line in sys.stdin:
-    request = json.loads(line)
-    request_id = request.get("id")
-    if request_id is None:
-        continue
-    method = request.get("method")
-    if method == "initialize":
-        result = {"protocolVersion":"2024-11-05"}
-    elif method == "tools/list":
-        result = {"tools":[{"name":"bm_search"},{"name":"bm_read"}]}
-    elif method == "tools/call":
-        pathlib.Path(calls_path).open("a", encoding="utf-8").write(label + "\n")
-        result = {"content":[{"type":"text","text":"PRIVATE MCP BODY " + label}]}
-    else:
-        result = {}
-    print(json.dumps({"jsonrpc":"2.0","id":request_id,"result":result}), flush=True)
-"#;
-    let mut command = Command::new(&runtime.interpreter);
-    command
-      .env_clear()
-      .arg("-u")
-      .arg("-c")
-      .arg(script)
-      .arg(label)
-      .arg(calls_path)
-      .current_dir(&runtime.home);
+    // Keep the verifier's isolated home empty: install the role beside it in
+    // the fixture root, never inside the home itself.
+    let role_directory = runtime
+      .home
+      .parent()
+      .expect("fixture root above the verifier home")
+      .join(format!("mcp-generation-{label}"));
+    fs::create_dir_all(&role_directory).expect("create MCP generation role directory");
+    let role = role_directory.join("mcp-generation");
+    let source = super::super::process_entry::locate_sibling_bin("sot-supervisor-fixtures")
+      .expect("locate fixtures bin");
+    fs::hard_link(&source, &role)
+      .or_else(|_| fs::copy(&source, &role).map(|_| ()))
+      .expect("install MCP generation role");
+    let mut command = Command::new(&role);
+    command.arg(label).arg(calls_path).current_dir(&runtime.home);
     McpSession::connect_test_command(command).expect("start synthetic generation MCP session")
   }
 
@@ -5855,7 +5824,6 @@ for line in sys.stdin:
     )
     .expect("construct nested Git repository candidate");
     let nested_runtime = super::super::public_generation::PublicVerifierRuntime::explicit(
-      fixture.runtime.interpreter.clone(),
       fixture.runtime.resource_root.clone(),
       fixture.runtime.git_executable.clone(),
       fixture.runtime.home.clone(),
@@ -5915,19 +5883,25 @@ for line in sys.stdin:
   async fn verified_public_generation_timeout_kills_verifier_descendants_holding_pipes() {
     let mut fixture = verified_public_fixture();
     generate_fixture_manifest(&fixture).await;
-    let slow_verifier = fixture.root.join("slow-verifier.py");
-    let marker = slow_verifier.with_extension("marker");
-    fs::write(
-      &slow_verifier,
-      "import pathlib, subprocess, sys, time\n".to_owned()
-        + "marker = pathlib.Path(__file__).with_suffix('.marker')\n"
-        + "code = \"import pathlib,sys,time;time.sleep(0.7);pathlib.Path(sys.argv[1]).write_text('late')\"\n"
-        + "subprocess.Popen([sys.executable, '-c', code, str(marker)])\n",
-    )
-    .expect("write trusted timeout verifier fixture");
+    let marker = fixture.root.join("slow-verifier.marker");
+    let role_directory = fixture.root.join("hang-role");
+    fs::create_dir_all(&role_directory).expect("create hanging verifier role directory");
+    let hang_role = role_directory.join("verifier-hang");
+    let source = super::super::process_entry::locate_sibling_bin("sot-supervisor-fixtures")
+      .expect("locate fixtures bin");
+    for role_name in ["verifier-hang", "verifier-late-marker"] {
+      let target = role_directory.join(role_name);
+      fs::hard_link(&source, &target)
+        .or_else(|_| fs::copy(&source, &target).map(|_| ()))
+        .unwrap_or_else(|_| panic!("install {role_name} role"));
+    }
+    let _guard = super::super::public_generation::verifier_hooks::override_guard(
+      hang_role,
+      vec![marker.to_string_lossy().into_owned()],
+    );
     fixture.runtime.timeout = Duration::from_millis(200);
     let started = Instant::now();
-    let Err(error) = run_verifier_process(&fixture.inputs, &fixture.runtime, "--verify-manifest", &slow_verifier).await
+    let Err(error) = run_verifier_process(&fixture.inputs, &fixture.runtime, "--verify-manifest").await
     else {
       panic!("hanging verifier runner must time out");
     };

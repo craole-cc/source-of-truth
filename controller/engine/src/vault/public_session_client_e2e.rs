@@ -158,53 +158,10 @@ fn public_mcp_session_uses_pinned_basic_memory_fixture() {
   ));
   create_dir_all(&base).expect("create fixture root");
   let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-  let builder = root.join("tests/prepare-public-session-client-fixture.py");
-  let python = split_paths(&configuration::external_os("PATH").expect("PATH"))
-    .map(|directory| directory.join("python3"))
-    .find_map(|path| path.canonicalize().ok().filter(|path| path.is_file()))
-    .expect("find Nix development Python");
-  let output_path = base.join("fixture-inputs.json");
-  let output = Command::new("timeout")
-    // The bounded preparation steps have a combined ceiling under 18 minutes; leave headroom so this guard does not
-    // normally interrupt a subprocess group while the Python fixture is responsible for its cleanup.
-    .args(["--kill-after=10s", "1200s"])
-    .arg(python)
-    .args(["-B", "-W", "error"])
-    .arg(builder)
-    .arg("--base")
-    .arg(&base)
-    .arg("--output")
-    .arg(&output_path)
-    .output()
-    .expect("run bounded public fixture preparation");
-  if output.status.code() == Some(77) {
-    eprintln!(
-      "SKIP: {}{}",
-      String::from_utf8_lossy(&output.stdout),
-      String::from_utf8_lossy(&output.stderr)
-    );
-    remove_dir_all(base).expect("remove fixture after unsupported namespace preflight");
+  let Some(fixture) = crate::vault::public_session_fixture::client_fixture(&base, &root) else {
+    remove_dir_all(&base).expect("remove fixture after unsupported namespace preflight");
     return;
-  }
-  if !output.status.success() {
-    let detail = format!(
-      "fixture preparation failed ({}): {}\n{}",
-      output.status,
-      String::from_utf8_lossy(&output.stdout),
-      String::from_utf8_lossy(&output.stderr)
-    );
-    if matches!(output.status.code(), Some(124 | 137)) {
-      eprintln!(
-        "preserving timed-out fixture for safe process cleanup: {}",
-        base.display()
-      );
-    } else {
-      remove_dir_all(&base).expect("remove fixture after preparation failure");
-    }
-    panic!("{detail}");
-  }
-  let fixture: Value =
-    serde_json::from_slice(&read(&output_path).expect("read fixture inputs")).expect("parse fixture inputs");
+  };
   let path = |name: &str| -> PathBuf {
     PathBuf::from(
       fixture

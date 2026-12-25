@@ -108,6 +108,28 @@ else
 fi
 
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+
+# The Git-backed public archive verifier is the Rust engine binary; build it
+# on demand the first time this script needs it (no Python interpreter).
+public_verifier_bin=${SOT_PUBLIC_VERIFIER:-}
+resolve_public_verifier() {
+  if [ -n "${public_verifier_bin}" ]; then
+    return 0
+  fi
+  engine_dir="${script_dir}/../controller/engine"
+  candidate="${CARGO_TARGET_DIR:-${engine_dir}/target}/debug/public-verifier"
+  if [ ! -x "${candidate}" ] || [ -n "$(find "${engine_dir}/src" -newer "${candidate}" -name '*.rs' -print -quit 2>/dev/null)" ]; then
+    (cd "${engine_dir}" && cargo build --locked -p engine --bin public-verifier >&2) || {
+      printf '%s\n' 'Error: could not build the public-verifier engine binary.' >&2
+      exit 1
+    }
+  fi
+  if [ ! -x "${candidate}" ]; then
+    printf '%s\n' "Error: public-verifier binary missing at ${candidate}." >&2
+    exit 1
+  fi
+  public_verifier_bin=${candidate}
+}
 repo=$(CDPATH='' cd -- "${script_dir}/.." && pwd -P)
 # Resolve through the same Rust configuration code as the application. The
 # toolchain lives in this checkout; fall back to the environment only when
@@ -360,8 +382,9 @@ fi
 mirror_library=${mirror}/library
 
 if [ "${public_only}" = true ]; then
+  resolve_public_verifier
   if [ "${public_manifest}" = true ]; then
-    if ! python3 "${script_dir}/verify-public-archive.py" \
+    if ! "${public_verifier_bin}" \
       "${vault_git}" "${snapshot}" "${vault_rel:-.}" "${source_library}" "${mirror_library}" \
       --public-paths "${run_root}/public-paths" \
       --manifest-out "${public_manifest_path}"; then
@@ -372,7 +395,7 @@ if [ "${public_only}" = true ]; then
     public_manifest_fd_open=true
     public_manifest_identity=$(stat -Lc '%d:%i' -- "/proc/$$/fd/9")
   else
-    python3 "${script_dir}/verify-public-archive.py" \
+    "${public_verifier_bin}" \
       "${vault_git}" "${snapshot}" "${vault_rel:-.}" "${source_library}" "${mirror_library}" \
       --public-paths "${run_root}/public-paths"
   fi
@@ -421,8 +444,9 @@ prepare_basic_memory serve config set auto_update false
 prepare_basic_memory serve config set index_changes false
 
 if [ "${public_only}" = true ]; then
+  resolve_public_verifier
   if [ "${public_manifest}" = true ]; then
-    if ! python3 "${script_dir}/verify-public-archive.py" \
+    if ! "${public_verifier_bin}" \
       "${vault_git}" "${snapshot}" "${vault_rel:-.}" "${source_library}" "${mirror_library}" \
       --public-paths "${run_root}/public-paths" \
       --prepared-shape --verify-manifest "${public_manifest_path}"; then
@@ -430,7 +454,7 @@ if [ "${public_only}" = true ]; then
       exit 1
     fi
   else
-    python3 "${script_dir}/verify-public-archive.py" \
+    "${public_verifier_bin}" \
       "${vault_git}" "${snapshot}" "${vault_rel:-.}" "${source_library}" "${mirror_library}" \
       --public-paths "${run_root}/public-paths" --prepared-shape
   fi

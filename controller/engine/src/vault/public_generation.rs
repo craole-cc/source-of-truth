@@ -113,10 +113,13 @@ impl PublicArchiveSpec {
 
 /// Explicitly selected runtime for the Git-backed public archive verifier.
 ///
-/// Runtime provenance is an operator responsibility. This verifier runtime is not a serving runtime.
+/// The verifier process itself is the running application binary re-entered
+/// through its hidden route (or the standalone verifier bin in tests); the
+/// resource root is the fixed code resource root pinned into the verified
+/// archive binding, never a script location. This verifier runtime is not a
+/// serving runtime.
 #[derive(Clone)]
 pub struct PublicVerifierRuntime {
-  interpreter: PathBuf,
   resource_root: PathBuf,
   git_executable: PathBuf,
   home: PathBuf,
@@ -129,14 +132,12 @@ impl PublicVerifierRuntime {
   /// # Errors
   /// Returns an error when a required executable or directory path is not absolute or the deadline is invalid.
   pub fn explicit(
-    interpreter: PathBuf,
     resource_root: PathBuf,
     git_executable: PathBuf,
     home: PathBuf,
     timeout: Duration,
   ) -> Result<Self> {
     for (label, path) in [
-      ("interpreter", interpreter.as_path()),
       ("resource root", resource_root.as_path()),
       ("Git executable", git_executable.as_path()),
       ("home", home.as_path()),
@@ -153,16 +154,11 @@ impl PublicVerifierRuntime {
       ));
     }
     Ok(Self {
-      interpreter,
       resource_root,
       git_executable,
       home,
       timeout,
     })
-  }
-
-  pub(super) fn interpreter(&self) -> &Path {
-    &self.interpreter
   }
 
   pub(super) fn resource_root(&self) -> &Path {
@@ -421,7 +417,6 @@ fn validate_inputs(spec: &PublicArchiveSpec, runtime: &PublicVerifierRuntime) ->
     ("public source", spec.source_root.as_path(), true),
     ("public mirror", spec.mirror_root.as_path(), true),
     ("manifest", spec.manifest.as_path(), false),
-    ("interpreter", runtime.interpreter.as_path(), false),
     ("resource root", runtime.resource_root.as_path(), true),
     ("Git executable", runtime.git_executable.as_path(), false),
     ("home", runtime.home.as_path(), true),
@@ -448,10 +443,7 @@ fn validate_inputs(spec: &PublicArchiveSpec, runtime: &PublicVerifierRuntime) ->
   {
     return Err(public_archive_error("explicit public verifier home must be empty"));
   }
-  for (label, path) in [
-    ("interpreter", runtime.interpreter.as_path()),
-    ("Git executable", runtime.git_executable.as_path()),
-  ] {
+  for (label, path) in [("Git executable", runtime.git_executable.as_path())] {
     let metadata = fs::symlink_metadata(path).map_err(|source| Error::File {
       context: "could not inspect explicit public verifier executable",
       path: path.to_path_buf(),
@@ -475,17 +467,6 @@ fn validate_inputs(spec: &PublicArchiveSpec, runtime: &PublicVerifierRuntime) ->
   if git_directory.as_os_str().as_bytes().contains(&b':') {
     return Err(public_archive_error(
       "explicit Git directory cannot contain a PATH separator",
-    ));
-  }
-  let verifier = runtime.resource_root.join("build/verify-public-archive.py");
-  let metadata = fs::symlink_metadata(&verifier).map_err(|source| Error::File {
-    context: "could not inspect trusted public verifier resource",
-    path: verifier.clone(),
-    source,
-  })?;
-  if metadata.file_type().is_symlink() || !metadata.is_file() {
-    return Err(public_archive_error(
-      "trusted public verifier resource must be a regular file",
     ));
   }
   Ok(())
@@ -514,6 +495,59 @@ pub fn write_public_pathfile(
   let path = std::env::temp_dir().join(format!("public-paths-{}-{short_commit}.bin", std::process::id()));
   std::fs::write(&path, stream).map_err(|error| format!("could not write the public pathlist: {error}"))?;
   Ok(path)
+}
+
+/// Test-only override for the verifier process command, so timeout and
+/// process-group semantics stay testable without a scriptable interpreter.
+///
+/// The override is thread-local: each `#[tokio::test]` drives a
+/// current-thread runtime on its own test thread, so parallel tests never
+/// observe another test's stand-in.
+#[cfg(test)]
+pub(super) mod verifier_hooks {
+  use std::cell::RefCell;
+
+  thread_local! {
+    static OVERRIDE: RefCell<Option<(std::path::PathBuf, Vec<String>)>> =
+      const { RefCell::new(None) };
+  }
+
+  /// Installs a verifier stand-in for one test and clears it on drop, even
+  /// when the test panics.
+  pub(in crate::vault) fn override_guard(
+    program: std::path::PathBuf,
+    prefix: Vec<String>,
+  ) -> OverrideGuard {
+    OVERRIDE.with(|slot| *slot.borrow_mut() = Some((program, prefix)));
+    OverrideGuard
+  }
+
+  pub(in crate::vault) struct OverrideGuard;
+
+  impl Drop for OverrideGuard {
+    fn drop(&mut self) {
+      OVERRIDE.with(|slot| *slot.borrow_mut() = None);
+    }
+  }
+
+  pub(super) fn override_command() -> Option<(std::path::PathBuf, Vec<String>)> {
+    OVERRIDE.with(|slot| slot.borrow().clone())
+  }
+}
+
+/// Resolves the verifier process: the running binary re-entered through its
+/// hidden route in the shipped app, the standalone verifier bin in tests, or
+/// a test-installed stand-in.
+pub(super) fn resolve_verifier_command() -> std::result::Result<(PathBuf, Vec<String>), String> {
+  #[cfg(test)]
+  if let Some(pair) = verifier_hooks::override_command() {
+    return Ok(pair);
+  }
+  super::process_entry::self_exec_entry(
+    "public-verifier",
+    super::public_verifier::VERIFIER_ROUTE,
+    None,
+  )
 }
 
 fn public_archive_error(detail: impl Into<String>) -> Error {
@@ -611,7 +645,9 @@ fn run_verifier<'a>(
       .git_executable
       .parent()
       .ok_or_else(|| public_archive_error("explicit Git executable has no parent directory"))?;
-    let mut command = TokioCommand::new(&runtime.interpreter);
+    let (verifier_program, verifier_prefix) =
+      resolve_verifier_command().map_err(public_archive_error)?;
+    let mut command = TokioCommand::new(verifier_program);
     command
       .env_clear()
       .env("PATH", git_directory)
@@ -620,10 +656,8 @@ fn run_verifier<'a>(
       .env("GIT_TERMINAL_PROMPT", "0")
       .env("GIT_NO_LAZY_FETCH", "1")
       .env("GIT_ALLOW_PROTOCOL", "")
-      .env("PYTHONDONTWRITEBYTECODE", "1")
-      .env("PYTHONNOUSERSITE", "1")
       .current_dir(&spec.repository)
-      .arg(runtime.resource_root.join("build/verify-public-archive.py"))
+      .args(&verifier_prefix)
       .arg(&spec.repository)
       .arg(&spec.commit)
       .arg(&spec.vault_path)

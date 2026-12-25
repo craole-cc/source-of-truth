@@ -1422,7 +1422,7 @@ pub(crate) fn manifest_payload(
 
 pub(crate) fn manifest_document(payload: &Json, max_bytes: u64) -> Result<Vec<u8>> {
   // The manifest sha256 covers the canonical payload INCLUDING its trailing
-  // newline, exactly like `canonical_json` in verify-public-archive.py and
+  // newline, exactly like `canonical_json` in the historical Python verifier and
   // the stager's public_manifest module.
   let digest = hex_encode(&Sha256::digest(canonical_json_document(payload).as_bytes()));
   let document = Json::Object(
@@ -3129,10 +3129,21 @@ pub(crate) fn verifier_main_with(argv: &[String], stdin: &mut dyn Read) -> i32 {
   }
 }
 
-/// Verifier entrypoint reading stdin from the process standard input.
+/// The hidden CLI route that re-enters the public archive verifier from the
+/// running app binary (the same self-exec pattern as
+/// `--public-session-preparation`).
+pub const VERIFIER_ROUTE: &str = "--public-verifier";
+
+/// Verifier entrypoint reading stdin from the process standard input. A
+/// leading route marker (inserted by self-exec parents) is stripped before
+/// the fixed argv contract is parsed.
 pub fn verifier_main(argv: &[String]) -> i32 {
+  let mut args = argv.to_vec();
+  if args.first().map(String::as_str) == Some(VERIFIER_ROUTE) {
+    args.remove(0);
+  }
   let mut stdin = std::io::stdin();
-  verifier_main_with(argv, &mut stdin)
+  verifier_main_with(&args, &mut stdin)
 }
 
 /// Read a bounded file body (manifests, markdown, stdin-adjacent buffers).

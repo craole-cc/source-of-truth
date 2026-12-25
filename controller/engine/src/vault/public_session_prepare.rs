@@ -397,7 +397,6 @@ const PREP_CONFIG_FIELDS: &[&str] = &[
   "schema",
   "resource_root",
   "runtime_python",
-  "verifier_python",
   "verifier_home",
   "verifier_timeout_seconds",
   "git_executable",
@@ -1102,7 +1101,6 @@ pub(super) fn run_preparation(config: &BTreeMap<String, String>) -> PrepResult<B
   }
   for key in [
     "runtime_python",
-    "verifier_python",
     "git_executable",
     "basic_memory",
     "bubblewrap",

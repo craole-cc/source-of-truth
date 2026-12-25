@@ -73,6 +73,10 @@ pub async fn main() -> Report<()> {
       std::process::exit(engine::app::mcp_relay_main(&path));
     }
     #[cfg(target_os = "linux")]
+    Some(Command::PublicVerifier { argv }) => {
+      std::process::exit(engine::app::verifier_main(&argv));
+    }
+    #[cfg(target_os = "linux")]
     Some(Command::PublicSessionSupervisor { argv }) => {
       std::process::exit(engine::app::supervisor_main(&argv));
     }
