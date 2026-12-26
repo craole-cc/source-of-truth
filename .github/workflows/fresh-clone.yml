@@ -28,6 +28,6 @@ jobs:
         env:
           HOME: ${{ runner.temp }}/fresh-home
         run: |
-          nix develop --command bash -c 'source build/env.sh && .check'
-          nix develop --command bash -c 'source build/env.sh && .test --all'
+          nix develop --command bash -c 'eval "$(cargo run -q --locked --manifest-path ./Cargo.toml -p xtask --bin dev-env)" && .check'
+          nix develop --command bash -c 'eval "$(cargo run -q --locked --manifest-path ./Cargo.toml -p xtask --bin dev-env)" && .test --all'
           nix flake check --no-write-lock-file

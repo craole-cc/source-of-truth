@@ -1,7 +1,7 @@
 #!/bin/sh
 #DOC Run the web app, optionally watching for changes.
 set -eu
-: "${PRJ_ROOT:?PRJ_ROOT is not set; source build/env.sh first}"
+: "${PRJ_ROOT:?PRJ_ROOT is not set; load the project environment first}"
 : "${PRJ_SCRIPTS:=${PRJ_BUILDIR:-${PRJ_ROOT}/build}}"
 export PRJ_SCRIPTS
 case ${1:-} in

@@ -2,7 +2,7 @@
 #DOC Check the Rust workspace and formatting.
 set -eu
 
-: "${PRJ_ROOT:?PRJ_ROOT is not set; source build/env.sh first}"
+: "${PRJ_ROOT:?PRJ_ROOT is not set; load the project environment first}"
 : "${PRJ_SCRIPTS:=${PRJ_BUILDIR:-${PRJ_ROOT}/build}}"
 
 cd "${PRJ_ROOT}"

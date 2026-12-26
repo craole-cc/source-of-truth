@@ -14,8 +14,8 @@ if [ -n "${prj_dev_bwrap}" ] &&
   /usr/bin/bwrap --ro-bind / / "${prj_dev_true}" >/dev/null 2>&1; then
   export PRJ_BWRAP=/usr/bin/bwrap
 fi
-if [ -f "${PWD}/build/env.sh" ]; then
-  . "${PWD}/build/env.sh"
+if [ -f "${PWD}/Cargo.toml" ]; then
+  eval "$(cargo run -q --locked --manifest-path "${PWD}/Cargo.toml" -p xtask --bin dev-env)"
   case ${PRJ_DEV_INITIALIZED:-} in
   "${PWD}") ;;
   *)

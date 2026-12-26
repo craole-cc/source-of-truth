@@ -85,6 +85,10 @@
   path = "src/bin/run_tests.rs"
 
 [[bin]]
+  name = "dev-env"
+  path = "src/bin/dev_env.rs"
+
+[[bin]]
   name = "check-error-exports-suite"
   path = "src/bin/check_error_exports_suite.rs"
 

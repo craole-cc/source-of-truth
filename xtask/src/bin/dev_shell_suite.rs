@@ -61,10 +61,7 @@ fn run_scenario(root: &Path, base: &Path) -> Result<()> {
   for checkout in ["first", "second"] {
     let build = base.join(checkout).join("build");
     create_dir_all(&build)?;
-    write_text(
-      &build.join("env.sh"),
-      "PRJ_SCRIPTS=\"$PWD/build\"\nexport PRJ_SCRIPTS\n",
-    )?;
+    write_text(&base.join(checkout).join("Cargo.toml"), "")?;
     write_text(
       &build.join("web.sh"),
       "#!/bin/sh\nprintf '%s\\n' \"$PWD\" >>\"$PRJ_TEST_STARTS\"\n",
@@ -101,6 +98,21 @@ fn run_scenario(root: &Path, base: &Path) -> Result<()> {
   let hook = base.join("hook");
   write_text(&hook, &format!("{exports}{hook_body}"))?;
 
+  // The hook's dev-env application runs through cargo; stub it so
+  // the hook only needs PRJ_SCRIPTS from the eval'd exports.
+  let stubbin = base.join("stubbin");
+  create_dir_all(&stubbin)?;
+  write_text(
+    &stubbin.join("cargo"),
+    "#!/bin/sh\nprintf '%s\\n' 'export PRJ_SCRIPTS=\"$PWD/build\"'\n",
+  )?;
+  #[cfg(unix)]
+  {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(stubbin.join("cargo"), fs::Permissions::from_mode(0o755))?;
+  }
+  let path_value = format!("{}:{}", s(&stubbin), std::env::var("PATH").unwrap_or_default());
+
   let starts = base.join("starts");
   let hook_value = s(&hook);
   let starts_value = s(&starts);
@@ -109,6 +121,7 @@ fn run_scenario(root: &Path, base: &Path) -> Result<()> {
     ("PRJ_TEST_STARTS", starts_value.as_str()),
     ("PRJ_TEST_HOOK", hook_value.as_str()),
     ("PRJ_TEST_BASE", base_value.as_str()),
+    ("PATH", path_value.as_str()),
   ];
   let unset = ["PRJ_DEV_INITIALIZED", "PRJ_DEV_SERVE"];
   let first = base.join("first");

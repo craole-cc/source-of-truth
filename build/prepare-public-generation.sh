@@ -2,7 +2,7 @@
 #DOC Stage and verify a public Git generation without starting Basic Memory.
 set -eu
 
-: "${PRJ_ROOT:?PRJ_ROOT is not set; source build/env.sh first}"
+: "${PRJ_ROOT:?PRJ_ROOT is not set; load the project environment first}"
 
 exec \
 	cargo run --quiet --locked \

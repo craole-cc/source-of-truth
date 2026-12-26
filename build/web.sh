@@ -1,7 +1,7 @@
 #!/bin/sh
 #DOC Open the local app in a browser or stop the unified application.
 set -eu
-: "${PRJ_ROOT:?PRJ_ROOT is not set; source build/env.sh first}"
+: "${PRJ_ROOT:?PRJ_ROOT is not set; load the project environment first}"
 cd "${PRJ_ROOT}"
 detach=0
 headless=0
