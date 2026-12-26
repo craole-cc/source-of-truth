@@ -246,7 +246,7 @@ fn helper_adopt_parent() {
   let args = user_args();
   let marker = marker_path(&args);
   let (mut reader, writer) = std::io::pipe().expect("create adoption pipe");
-  let mut child = syscalls::spawn_preexec(
+  let child = syscalls::spawn_preexec(
     Command::new(sibling_role("helper-adopt-orphan"))
       .arg(&marker)
       .stdin(Stdio::null())

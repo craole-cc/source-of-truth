@@ -144,10 +144,6 @@ fn pump(stream: impl Read + Send + 'static) -> Pump {
 }
 
 impl Pump {
-  fn snapshot(&self) -> Vec<u8> {
-    self.bytes.lock().expect("pump lock").clone()
-  }
-
   /// Reads a line the way `readline()` does: returns it and removes it from
   /// the buffer so later collection sees only the remaining bytes.
   fn wait_line(&self, seconds: f64) -> Vec<u8> {

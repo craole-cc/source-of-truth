@@ -1249,6 +1249,8 @@ fn hooked_metadata(file: &File) -> Result<std::fs::Metadata> {
 fn record_open(fd: RawFd) {
   #[cfg(test)]
   hooks::record_open(fd);
+  #[cfg(not(test))]
+  let _ = fd;
 }
 
 fn add_path(hasher: &mut Sha256, kind: u8, relative: &[u8], stamp: &Stamp) {

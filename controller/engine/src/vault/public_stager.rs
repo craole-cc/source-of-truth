@@ -7,20 +7,23 @@
 use {
   crate::vault::public_verifier::verifier_main_with,
   std::{
-    collections::HashSet,
-    ffi::OsStr,
     fs,
-    io::Read,
-    os::unix::ffi::OsStrExt as _,
-    path::{
-      Path,
-      PathBuf,
-    },
+    path::{Path, PathBuf},
   },
 };
 
+#[cfg(test)]
+use std::{
+  collections::HashSet,
+  ffi::OsStr,
+  os::unix::ffi::OsStrExt as _,
+};
+
+#[cfg(test)]
 pub(crate) const MAX_ARCHIVE_FILE_BYTES: u64 = 256 * 1024 * 1024;
+#[cfg(test)]
 pub(crate) const MAX_ARCHIVE_TOTAL_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+#[cfg(test)]
 pub(crate) const MAX_ARCHIVE_ENTRIES: usize = 100_000;
 
 #[derive(Debug)]
@@ -40,6 +43,7 @@ fn perr<T>(message: impl Into<String>) -> Result<T> {
 
 // ===== minimal POSIX tar reader (ustar + pax + GNU longname) =====
 
+#[cfg(test)]
 pub(crate) struct TarEntry {
   pub(crate) path: Vec<u8>,
   pub(crate) kind: u8,
@@ -47,6 +51,7 @@ pub(crate) struct TarEntry {
   pub(crate) data: Vec<u8>,
 }
 
+#[cfg(test)]
 pub(crate) fn read_tar_entries(archive: &[u8]) -> Result<Vec<TarEntry>> {
   let mut entries = Vec::new();
   let mut offset = 0usize;
@@ -132,6 +137,7 @@ pub(crate) fn read_tar_entries(archive: &[u8]) -> Result<Vec<TarEntry>> {
   Ok(entries)
 }
 
+#[cfg(test)]
 fn tar_string(bytes: &[u8]) -> Vec<u8> {
   bytes
     .split(|byte| *byte == 0)
@@ -140,6 +146,7 @@ fn tar_string(bytes: &[u8]) -> Vec<u8> {
     .to_vec()
 }
 
+#[cfg(test)]
 fn tar_octal(bytes: &[u8]) -> Result<u64> {
   let text = String::from_utf8_lossy(bytes);
   let text = text.trim_matches(|character| character == ' ' || character == '\0');
@@ -151,6 +158,7 @@ fn tar_octal(bytes: &[u8]) -> Result<u64> {
 
 // ===== archive extraction =====
 
+#[cfg(test)]
 pub(crate) fn extract_archive(
   archive: &[u8],
   source_root: &Path,

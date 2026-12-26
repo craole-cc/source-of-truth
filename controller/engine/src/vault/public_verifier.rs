@@ -17,18 +17,11 @@ use {
     collections::{
       BTreeMap,
       BTreeSet,
-      HashMap,
       HashSet,
     },
     ffi::OsStr,
     io::Read,
-    os::unix::{
-      ffi::OsStrExt as _,
-      fs::{
-        FileTypeExt as _,
-        MetadataExt as _,
-      },
-    },
+    os::unix::ffi::OsStrExt as _,
     path::Path,
     process::{
       Child,
@@ -95,10 +88,6 @@ impl Deadline {
     }
     Ok(left)
   }
-}
-
-pub(crate) fn remaining(deadline: &Deadline) -> Result<f64> {
-  deadline.remaining()
 }
 
 // ===== SHA-1 (git object hashing; sha2 provides SHA-256) =====
@@ -215,18 +204,6 @@ pub(crate) fn hex_encode(bytes: &[u8]) -> String {
   out
 }
 
-/// Git blob object id (`sha1("blob {size}\0" + bytes)`) and SHA-256 of the
-/// same envelope, as lowercase hex.
-pub(crate) fn hash_blob(data: &[u8]) -> (String, String) {
-  let mut envelope = format!("blob {}\0", data.len()).into_bytes();
-  envelope.extend_from_slice(data);
-  let mut sha1 = Sha1::new();
-  sha1.update(&envelope);
-  let sha1_hex = hex_encode(&sha1.finish());
-  let sha256_hex = hex_encode(&Sha256::digest(&envelope));
-  (sha1_hex, sha256_hex)
-}
-
 // ===== canonical JSON (Python json.dumps(ensure_ascii=True, sort_keys=True,
 // separators=(",", ":")) + "\n", plus a strict bounded parser) =====
 
@@ -262,9 +239,6 @@ impl Json {
     }
   }
 
-  pub(crate) fn is_float_like(&self) -> bool {
-    matches!(self, Json::Int(_)) && false
-  }
 }
 
 pub(crate) fn ensure_ascii_string(value: &str) -> String {
@@ -946,13 +920,6 @@ impl Limits {
   }
 }
 
-/// Lowercase hex hashes and byte size of one verified file.
-pub(crate) struct FileHashes {
-  pub(crate) size: u64,
-  pub(crate) sha1: String,
-  pub(crate) sha256: String,
-}
-
 /// One-pass bounded hashing with the git-blob envelope hashed first. The
 /// blob size comes from the pre-read stat; a byte count that disagrees at
 /// EOF is a concurrent-change failure.
@@ -1015,13 +982,6 @@ pub(crate) fn hash_stream(
 }
 
 // ===== git tree listing and synthesis =====
-
-pub(crate) struct TreeRecord {
-  pub(crate) mode: Vec<u8>,
-  pub(crate) kind: Vec<u8>,
-  pub(crate) object_id: Vec<u8>,
-  pub(crate) path: Vec<u8>,
-}
 
 pub(crate) type RecordMap = BTreeMap<Vec<u8>, (Vec<u8>, Vec<u8>, Vec<u8>)>;
 
@@ -1216,16 +1176,6 @@ pub(crate) fn selected_tree_id(
     tree_ids.insert(directory, id);
   }
   Ok(tree_ids)
-}
-
-pub(crate) fn parse_hex_oid(text: &str) -> Option<usize> {
-  if !(40..=64).contains(&text.len())
-    || text.len() % 2 != 0
-    || !text.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-  {
-    return None;
-  }
-  Some(text.len())
 }
 
 // ===== extracted-tree walking =====
@@ -1688,7 +1638,7 @@ pub(crate) fn read_manifest(path: &str, max_bytes: u64, deadline: &Deadline) -> 
     return fail("manifest exceeds the byte limit");
   }
   let mut data = Vec::new();
-  let mut cursor = try_clone_fd(&file_fd)?;
+  let cursor = try_clone_fd(&file_fd)?;
   loop {
     let room = (max_bytes as usize + 1).saturating_sub(data.len()).min(CHUNK_BYTES);
     if room == 0 {
@@ -1802,7 +1752,7 @@ pub(crate) struct ProtectedRoots {
 }
 
 /// Mount identity of an open directory. Tests may substitute a synthetic
-/// mapping through [`set_directory_mount_id`]; production reads
+/// mapping through `set_directory_mount_id`; production reads
 /// `/proc/self/fdinfo/<fd>` (Linux, required).
 pub(crate) fn directory_mount_id(fd: &rustix::fd::OwnedFd) -> Result<u64> {
   use rustix::fd::AsRawFd as _;
@@ -1838,6 +1788,7 @@ thread_local! {
 /// manifest outputs. Tests use this to pick fixture roots that can host
 /// manifest writes on machines whose default temp dir is a separate mount
 /// (for example tmpfs `/tmp`).
+#[cfg(test)]
 pub(crate) fn mount_uniform_ancestry(path: &[u8]) -> bool {
   let Ok(directory) = open_directory(path) else {
     return false;
@@ -1853,6 +1804,7 @@ pub(crate) fn mount_uniform_ancestry(path: &[u8]) -> bool {
 
 /// Install a synthetic mount-identity mapping for tests. Returns the prior
 /// hook so callers can restore it.
+#[cfg(test)]
 pub(crate) fn set_directory_mount_id(
   hook: Option<fn(&rustix::fd::OwnedFd) -> Result<u64>>,
 ) -> Option<fn(&rustix::fd::OwnedFd) -> Result<u64>> {
@@ -2048,7 +2000,7 @@ pub(crate) fn verify_root(
   let mut manifest_estimated_bytes: u64 = 0;
   let mut tree_ids: BTreeMap<Vec<u8>, Vec<u8>> = BTreeMap::new();
   let mut collected: Vec<ManifestEntry> = Vec::new();
-  let mut manifest_active = manifest_entries.is_some();
+  let manifest_active = manifest_entries.is_some();
   if manifest_active {
     let synthesis_entries: Vec<(Vec<u8>, Vec<u8>, Vec<u8>)> = selections
       .iter()
@@ -2149,7 +2101,6 @@ pub(crate) fn verify_root(
   };
   if let Some(target) = manifest_entries.as_deref_mut() {
     target.extend(collected);
-    manifest_active = false;
   }
   Ok(RootReport {
     files: expected_files,
@@ -2189,16 +2140,6 @@ fn is_markdown(path: &[u8]) -> bool {
     .map(|byte| byte.to_ascii_lowercase())
     .collect();
   lower.ends_with(b".md") || lower.ends_with(b".markdown")
-}
-
-fn open_shape_file(root: &[u8], path: &[u8]) -> Result<rustix::fd::OwnedFd> {
-  let components = relative_components(path)?;
-  let root_fd = open_directory(root)?;
-  let mut current = try_clone_fd(&root_fd)?;
-  for component in &components[..components.len() - 1] {
-    current = open_relative_no_message(&current, component)?;
-  }
-  open_relative_no_message(&current, &components[components.len() - 1])
 }
 
 pub(crate) fn verify_prepared_assets(
@@ -3146,32 +3087,3 @@ pub fn verifier_main(argv: &[String]) -> i32 {
   verifier_main_with(&args, &mut stdin)
 }
 
-/// Read a bounded file body (manifests, markdown, stdin-adjacent buffers).
-pub(crate) fn read_bounded(
-  fd: &rustix::fd::OwnedFd,
-  label: &str,
-  limit: u64,
-  changed_message: &str,
-) -> Result<Vec<u8>> {
-  use rustix::fd::AsFd as _;
-  let before = stable_stat(&fstat(fd)?);
-  let mut body = Vec::new();
-  let mut buffer = vec![0u8; CHUNK_BYTES];
-  loop {
-    let read = rustix::io::read(fd.as_fd(), &mut buffer).map_err(|error| {
-      VerifyError(format!("{label} changed or exceeded its byte limit while reading: {error}"))
-    })?;
-    if read == 0 {
-      break;
-    }
-    body.extend_from_slice(&buffer[..read]);
-    if (body.len() as u64) > limit {
-      return fail(format!("{label} exceeds the per-file byte limit"));
-    }
-  }
-  let after = stable_stat(&fstat(fd)?);
-  if before != after {
-    return fail(changed_message.to_string());
-  }
-  Ok(body)
-}
