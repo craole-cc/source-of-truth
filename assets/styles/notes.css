@@ -1,4 +1,5 @@
 .notes-page {
+	background: var(--bg-cream);
 	-webkit-font-smoothing: antialiased;
 	-moz-osx-font-smoothing: grayscale;
 }

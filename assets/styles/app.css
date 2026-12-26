@@ -17,14 +17,131 @@
 	font-synthesis: none;
 	scroll-behavior: smooth;
 }
+
+/* Design tokens (shared by all pages; formerly home.css section 1).
+   Palette/type/spacing/radii single source — see home.css header note. */
+/* ==========================================================================
+   1. Design tokens — the single source for palette, type, spacing, radii
+   ========================================================================== */
+:root {
+	--bg-cream: #faf7f2;
+	--bg-paper: #fffdf9;
+	--bg-sand: #f1ece3;
+	--bg-sage-wash: #eef6f4;
+	--ink-primary: #1c1917;
+	--ink-secondary: #57534e;
+	--ink-muted: #6b625c;
+	--border-warm: #e4ddd2;
+	--border-strong: #d4cabd;
+
+	--bg-deep: #17201e;
+	--bg-deep-card: #202b28;
+	--ink-on-deep: #f7f5f0;
+	--ink-on-deep-muted: #c6d1ce;
+	--border-deep: #31403c;
+
+	/* Brand teal, with a lighter variant for deep surfaces. */
+	--teal: #0e7490;
+	--teal-fill: #0f766e;
+	--teal-hover: #0a4c46;
+	--teal-soft: #e6f4f1;
+	--teal-border: #99d5cc;
+	--teal-on-deep: #67e8f9;
+
+	/* Amber is reserved for privacy, "ask first", margin notes, verification. */
+	--amber: #92400e;
+	--amber-accent: #92400e;
+	--amber-soft: #fef3c7;
+	--amber-border: #f5d078;
+
+	--font-display: "Space Grotesk", sans-serif;
+	--font-ui: "Space Grotesk", -apple-system, BlinkMacSystemFont, sans-serif;
+	--font-body: Inter, -apple-system, BlinkMacSystemFont, sans-serif;
+	--font-mono: Lilex, ui-monospace, monospace;
+
+	--container-max: 1160px;
+	--gutter: 18px;
+	--radius-sm: 8px;
+	--radius-md: 14px;
+	--radius-lg: 20px;
+	--shadow-desk:
+		0 18px 44px rgba(28, 25, 23, 0.08), 0 2px 8px rgba(28, 25, 23, 0.04);
+	--shadow-card:
+		0 12px 28px rgba(28, 25, 23, 0.1), 0 2px 6px rgba(28, 25, 23, 0.05);
+	--touch-min: 44px;
+	--hairline: 1px solid var(--border-warm);
+
+	/* Top bar surface. The dark values below are re-declared for
+	   prefers-color-scheme and for an explicit data-theme choice. */
+	--topbar-bg: var(--bg-cream);
+	--topbar-bg-translucent: rgba(250, 247, 242, 0.94);
+	--topbar-ink: var(--ink-primary);
+	--topbar-border: var(--border-warm);
+	--topbar-control-ink: var(--ink-secondary);
+	--topbar-hover-ink: #0c5e57;
+	--topbar-hover-bg: var(--teal-soft);
+	--topbar-divider: var(--border-strong);
+	--topbar-focus: #0c5e57;
+	--avatar-ring-bg: #efe9df;
+	--avatar-ring-border: var(--border-strong);
+	--avatar-ring-ink: var(--ink-secondary);
+	--avatar-ring-hover-ink: #0c5e57;
+	--avatar-ring-hover-border: #0c5e57;
+	--avatar-ring-hover-bg: var(--bg-paper);
+}
+
+/* Dark top bar: follows the system preference unless the theme switcher
+   pinned an explicit data-theme choice on <html>. */
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme="light"]) {
+		color-scheme: dark;
+		--topbar-bg: var(--bg-deep);
+		--topbar-bg-translucent: rgba(23, 32, 30, 0.94);
+		--topbar-ink: var(--ink-on-deep);
+		--topbar-border: var(--border-deep);
+		--topbar-control-ink: #c2cbc7;
+		--topbar-hover-ink: #5eead4;
+		--topbar-hover-bg: rgba(94, 234, 212, 0.08);
+		--topbar-divider: var(--border-deep);
+		--topbar-focus: #5eead4;
+		--avatar-ring-bg: var(--bg-deep-card);
+		--avatar-ring-border: var(--border-deep);
+		--avatar-ring-ink: #c2cbc7;
+		--avatar-ring-hover-ink: #5eead4;
+		--avatar-ring-hover-border: #5eead4;
+		--avatar-ring-hover-bg: var(--bg-deep);
+	}
+}
+
+html[data-theme="dark"] {
+	color-scheme: dark;
+	--topbar-bg: var(--bg-deep);
+	--topbar-bg-translucent: rgba(23, 32, 30, 0.94);
+	--topbar-ink: var(--ink-on-deep);
+	--topbar-border: var(--border-deep);
+	--topbar-control-ink: #c2cbc7;
+	--topbar-hover-ink: #5eead4;
+	--topbar-hover-bg: rgba(94, 234, 212, 0.08);
+	--topbar-divider: var(--border-deep);
+	--topbar-focus: #5eead4;
+	--avatar-ring-bg: var(--bg-deep-card);
+	--avatar-ring-border: var(--border-deep);
+	--avatar-ring-ink: #c2cbc7;
+	--avatar-ring-hover-ink: #5eead4;
+	--avatar-ring-hover-border: #5eead4;
+	--avatar-ring-hover-bg: var(--bg-deep);
+}
 * {
 	box-sizing: border-box;
 }
 body {
 	margin: 0;
 }
-a {
-	color: inherit;
+/* Layered: keeps Tailwind text-* utilities winning over this reset. */
+@layer base {
+	a {
+		color: inherit;
+	}
 }
 .brand,
 .footer-brand {
