@@ -124,6 +124,26 @@
   name = "vault-migration-suite"
   path = "src/bin/vault_migration_suite.rs"
 
+[[bin]]
+  name = "watch-suite"
+  path = "src/bin/watch_suite.rs"
+
+[[bin]]
+  name = "web-service-suite"
+  path = "src/bin/web_service_suite.rs"
+
+[[bin]]
+  name = "vault-commit-suite"
+  path = "src/bin/vault_commit_suite.rs"
+
+[[bin]]
+  name = "serve-suite"
+  path = "src/bin/serve_suite.rs"
+
+[[bin]]
+  name = "agent-mirror-suite"
+  path = "src/bin/agent_mirror_suite.rs"
+
 [dependencies]
   base64 = { workspace = true }
   clap = { version = "4", features = ["derive"] }

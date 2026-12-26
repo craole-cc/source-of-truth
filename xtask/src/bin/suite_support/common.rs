@@ -5,12 +5,16 @@
 use std::{
   env,
   fs,
-  io::Read,
+  io::{
+    Read,
+    Write,
+  },
   path::{
     Path,
     PathBuf,
   },
   process::{
+    Child,
     Command,
     ExitCode,
     Stdio,
@@ -219,6 +223,90 @@ pub fn assert_not_contains(haystack: &str, needle: &str, context: &str) -> Resul
     return Err(format!("{context}: expected output NOT to contain {needle:?}, got:\n{haystack}").into());
   }
   Ok(())
+}
+
+/// Lines of a UTF-8-lossy text file (the shell suites' `cat` + grep/awk).
+pub fn read_lines(path: &Path) -> Result<Vec<String>> {
+  let text = fs::read(path)?;
+  Ok(
+    String::from_utf8_lossy(&text)
+      .lines()
+      .map(|line| line.to_owned())
+      .collect(),
+  )
+}
+
+/// Number of newline bytes in a file (`wc -l`).
+pub fn line_count(path: &Path) -> Result<usize> {
+  let bytes = fs::read(path)?;
+  Ok(bytes.iter().filter(|byte| **byte == b'\n').count())
+}
+
+/// First line starting with `prefix`, with the prefix stripped
+/// (awk `'/^Prefix: / {sub(/^Prefix: /, ""); print; exit}'`).
+pub fn first_prefixed_value(text: &str, prefix: &str) -> Option<String> {
+  text
+    .lines()
+    .find_map(|line| line.strip_prefix(prefix).map(|rest| rest.to_owned()))
+}
+
+/// Value of the first `KEY=value` line in `text`
+/// (awk `-F= '$1 == "KEY" {print $2}'` / `substr($0, len+1)` forms).
+pub fn kv_first(text: &str, key: &str) -> Option<String> {
+  text.lines().find_map(|line| {
+    let (name, value) = line.split_once('=')?;
+    (name == key).then(|| value.to_owned())
+  })
+}
+
+/// Truncate-or-create a file (`: >file`).
+pub fn truncate_file(path: &Path) -> Result<()> {
+  fs::write(path, "")?;
+  Ok(())
+}
+
+/// Append text to a file (`printf '%s\n' … >>file`).
+pub fn append_text(path: &Path, text: &str) -> Result<()> {
+  let mut file = fs::OpenOptions::new().append(true).create(true).open(path)?;
+  file.write_all(text.as_bytes())?;
+  Ok(())
+}
+
+/// Spawn a detached-from-capture child whose stdout+stderr append to
+/// `log_path` (the shell suites' `cmd >log 2>&1 &`).
+pub fn spawn_logged(
+  argv: &[String],
+  cwd: Option<&Path>,
+  envs: &[(&str, &str)],
+  unset: &[&str],
+  log_path: &Path,
+) -> Result<Child> {
+  let program = argv.first().ok_or("empty command")?;
+  let log = fs::OpenOptions::new().create(true).append(true).open(log_path)?;
+  let log_stderr = log.try_clone()?;
+  let mut command = Command::new(program);
+  command
+    .args(&argv[1..])
+    .stdin(Stdio::null())
+    .stdout(Stdio::from(log))
+    .stderr(Stdio::from(log_stderr));
+  if let Some(cwd) = cwd {
+    command.current_dir(cwd);
+  }
+  for (key, value) in envs {
+    command.env(key, value);
+  }
+  for key in unset {
+    command.env_remove(key);
+  }
+  Ok(command.spawn()?)
+}
+
+/// Read a log file for a failure diagnostic (empty string if unreadable).
+pub fn log_text(path: &Path) -> String {
+  fs::read(path)
+    .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+    .unwrap_or_default()
 }
 
 /// Shared `main` tail for suite bins.

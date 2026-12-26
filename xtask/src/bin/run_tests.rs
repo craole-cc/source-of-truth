@@ -98,7 +98,6 @@ fn parse_options() -> Result<Options, u8> {
 fn suite_registry(root: &Path) -> Vec<(String, Vec<String>)> {
   let rp = root.to_string_lossy().into_owned();
   let manifest = format!("{rp}/Cargo.toml");
-  let script = |rel: &str| (rel.to_owned(), vec!["sh".to_owned(), format!("{rp}/{rel}")]);
   let cargo = |name: &str, args: &[&str]| {
     (
       name.to_owned(),
@@ -109,7 +108,21 @@ fn suite_registry(root: &Path) -> Vec<(String, Vec<String>)> {
     )
   };
   vec![
-    script("tests/agent-mirror.sh"),
+    cargo(
+      "tests/agent-mirror.sh",
+      &[
+        "cargo",
+        "run",
+        "-q",
+        "--locked",
+        "--manifest-path",
+        "{MANIFEST}",
+        "-p",
+        "xtask",
+        "--bin",
+        "agent-mirror-suite",
+      ],
+    ),
     cargo(
       "tests/check-error-exports.sh",
       &[
@@ -261,8 +274,36 @@ fn suite_registry(root: &Path) -> Vec<(String, Vec<String>)> {
         "public_mirror_content_contract",
       ],
     ),
-    script("tests/serve.sh"),
-    script("tests/vault-commit.sh"),
+    cargo(
+      "tests/serve.sh",
+      &[
+        "cargo",
+        "run",
+        "-q",
+        "--locked",
+        "--manifest-path",
+        "{MANIFEST}",
+        "-p",
+        "xtask",
+        "--bin",
+        "serve-suite",
+      ],
+    ),
+    cargo(
+      "tests/vault-commit.sh",
+      &[
+        "cargo",
+        "run",
+        "-q",
+        "--locked",
+        "--manifest-path",
+        "{MANIFEST}",
+        "-p",
+        "xtask",
+        "--bin",
+        "vault-commit-suite",
+      ],
+    ),
     cargo(
       "tests/vault-local-state-sandbox.sh",
       &[
@@ -293,8 +334,36 @@ fn suite_registry(root: &Path) -> Vec<(String, Vec<String>)> {
         "vault-migration-suite",
       ],
     ),
-    script("tests/watch.sh"),
-    script("tests/web-service.sh"),
+    cargo(
+      "tests/watch.sh",
+      &[
+        "cargo",
+        "run",
+        "-q",
+        "--locked",
+        "--manifest-path",
+        "{MANIFEST}",
+        "-p",
+        "xtask",
+        "--bin",
+        "watch-suite",
+      ],
+    ),
+    cargo(
+      "tests/web-service.sh",
+      &[
+        "cargo",
+        "run",
+        "-q",
+        "--locked",
+        "--manifest-path",
+        "{MANIFEST}",
+        "-p",
+        "xtask",
+        "--bin",
+        "web-service-suite",
+      ],
+    ),
   ]
 }
 
