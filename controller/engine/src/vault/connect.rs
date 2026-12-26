@@ -155,11 +155,12 @@ pub fn client_action(
 }
 
 pub(super) fn service_status(root: &Path) -> LocalServiceStatus {
-  let helper = root.join("build/web-service.sh");
-  if !helper.is_file() {
+  if !root.join("Cargo.toml").is_file() {
     return service_unsupported("The desktop autostart helper is not available in this checkout.");
   }
-  let result = Command::new(helper)
+  let result = Command::new("cargo")
+    .args(["run", "-q", "--locked", "-p", "xtask", "--bin", "web-service", "--"])
+    .current_dir(root)
     .env("PRJ_ROOT", root)
     .arg("status")
     .arg("--json")
@@ -212,12 +213,13 @@ pub(super) fn service_status(root: &Path) -> LocalServiceStatus {
 }
 
 pub(super) fn service_action(root: &Path, enable: bool) -> StdResult<String, String> {
-  let helper = root.join("build/web-service.sh");
-  if !helper.is_file() {
+  if !root.join("Cargo.toml").is_file() {
     return Err("The desktop autostart helper is not available in this checkout.".into());
   }
   let action = if enable { "enable" } else { "disable" };
-  let result = Command::new(helper)
+  let result = Command::new("cargo")
+    .args(["run", "-q", "--locked", "-p", "xtask", "--bin", "web-service", "--"])
+    .current_dir(root)
     .env("PRJ_ROOT", root)
     .arg(action)
     .output()

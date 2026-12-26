@@ -89,6 +89,18 @@
   path = "src/bin/dev_env.rs"
 
 [[bin]]
+  name = "serve"
+  path = "src/bin/serve.rs"
+
+[[bin]]
+  name = "web"
+  path = "src/bin/web.rs"
+
+[[bin]]
+  name = "web-service"
+  path = "src/bin/web_service.rs"
+
+[[bin]]
   name = "check-error-exports-suite"
   path = "src/bin/check_error_exports_suite.rs"
 

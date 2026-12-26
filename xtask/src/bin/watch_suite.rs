@@ -39,6 +39,11 @@ use {
 const FAKE_CARGO: &str = r#"#!/bin/sh
 mkdir -p "$PRJ_CACHE/run"
 case " $* " in
+  *" --bin web "*)
+    while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
+    [ $# -gt 0 ] && shift
+    exec "${APP_TEST_WEB_BIN}" "$@"
+    ;;
   *" --bin toolchain "*) printf '%s\n' "${PRJ_ROOT}/content"; exit 0 ;;
   *" --stop "*)
     [ ! -f "$PRJ_CACHE/run/web.env" ] ||
@@ -153,12 +158,17 @@ fn run_scenario(source_root: &Path, base: &Path) -> Result<()> {
   ] {
     create_dir_all(dir)?;
   }
-  for name in ["serve.sh", "web.sh", "notediscovery.sh", "watch.sh"] {
+  for name in ["web.sh", "notediscovery.sh", "watch.sh"] {
     fs::copy(source_root.join("build").join(name), scripts_dir.join(name))?;
   }
   fs::copy(
     source_root.join("build/toolchain.sh"),
     test_root.join("build/toolchain.sh"),
+  )?;
+  create_dir_all(&test_root.join("xtask/src/bin"))?;
+  fs::copy(
+    source_root.join("xtask/src/bin/serve.rs"),
+    test_root.join("xtask/src/bin/serve.rs"),
   )?;
   for name in ["Cargo.toml", "Cargo.lock"] {
     fs::copy(source_root.join(name), test_root.join(name))?;
@@ -183,6 +193,24 @@ fn run_scenario(source_root: &Path, base: &Path) -> Result<()> {
     "watch fixture build",
   )?;
   let fixture_bin = target_dir.join("debug").join("watch-test-fixture");
+  run_checked(
+    &[
+      "cargo".to_owned(),
+      "build".to_owned(),
+      "--quiet".to_owned(),
+      "--locked".to_owned(),
+      "--manifest-path".to_owned(),
+      s(&source_root.join("Cargo.toml")),
+      "-p".to_owned(),
+      "xtask".to_owned(),
+      "--bin".to_owned(),
+      "web".to_owned(),
+    ],
+    &[("CARGO_TARGET_DIR", s(&target_dir).as_str())],
+    &[],
+    "web bin build",
+  )?;
+  let web_bin = target_dir.join("debug").join("web");
 
   write_text(&test_root.join("controller/engine/test.rs"), "initial\n")?;
   write_text(&test_root.join("assets/styles/test.css"), "body { color: black; }\n")?;
@@ -204,6 +232,7 @@ fn run_scenario(source_root: &Path, base: &Path) -> Result<()> {
     ("APP_NOTES_URL".to_owned(), String::new()),
     ("PATH".to_owned(), path_value),
     ("WATCH_FIXTURE".to_owned(), s(&fixture_bin)),
+    ("APP_TEST_WEB_BIN".to_owned(), s(&web_bin)),
   ];
   let envs: Vec<(&str, &str)> = env_pairs
     .iter()

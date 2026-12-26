@@ -25,5 +25,5 @@ exec watchexec --restart --shell=none --stop-signal SIGTERM --stop-timeout 15s \
   --debounce 300ms --exts rs,toml,lock,css,js,sh \
   --watch controller --watch interfaces --watch configuration --watch macros --watch assets/styles \
   --watch Cargo.toml --watch Cargo.lock \
-  --watch "${PRJ_SCRIPTS}/web.sh" --watch "${PRJ_SCRIPTS}/serve.sh" --watch "${PRJ_SCRIPTS}/notediscovery.sh" \
+  --watch "${PRJ_SCRIPTS}/web.sh" --watch "${PRJ_ROOT}/xtask/src/bin/serve.rs" --watch "${PRJ_SCRIPTS}/notediscovery.sh" \
   -- "${PRJ_SCRIPTS}/web.sh" "$@"

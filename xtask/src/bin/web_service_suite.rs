@@ -1,5 +1,6 @@
 //! Port of `tests/web-service.sh`: exercises `build/web.sh
-//! --headless` and the systemd user-service helper with mocked
+//! --headless` (the Rust `web` bin via its shim) and the systemd
+//! user-service helper (the Rust `web-service` bin) with mocked
 //! `nix`/`cargo`/`systemctl` binaries, verifying the generated
 //! user unit, status JSON, refusal to replace a foreign unit, and
 //! refusal to follow a symlinked unit directory.
@@ -35,6 +36,16 @@ const MOCK_NIX: &str = "#!/bin/sh\nexit 0\n";
 const MOCK_CARGO: &str = r#"#!/bin/sh
 case " $* " in
   *' --bin toolchain '*) printf '%s\n' "${PRJ_ROOT}/content"; exit 0 ;;
+  *' --bin web-service '*)
+    while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
+    [ $# -gt 0 ] && shift
+    exec "${APP_TEST_WEB_SERVICE_BIN}" "$@"
+    ;;
+  *' --bin web '*)
+    while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
+    [ $# -gt 0 ] && shift
+    exec "${APP_TEST_WEB_BIN}" "$@"
+    ;;
 esac
 printf '%s\n' "$*" >"${TEST_CARGO_ARGS}"
 "#;
@@ -181,7 +192,7 @@ fn run_scenario(source_root: &Path, base: &Path) -> Result<()> {
   create_dir_all(&test_repo.join("build"))?;
   create_dir_all(&test_home)?;
   create_dir_all(&test_bin)?;
-  for name in ["web-service.sh", "web.sh", "toolchain.sh"] {
+  for name in ["web.sh", "toolchain.sh"] {
     fs::copy(source_root.join("build").join(name), test_repo.join("build").join(name))?;
   }
   make_executable(&test_home)?;
@@ -191,6 +202,30 @@ fn run_scenario(source_root: &Path, base: &Path) -> Result<()> {
     write_text(&mock, content)?;
     make_executable(&mock)?;
   }
+
+  for bin_name in ["web", "web-service"] {
+    run_checked(
+      &[
+        "cargo".to_owned(),
+        "build".to_owned(),
+        "--locked".to_owned(),
+        "-p".to_owned(),
+        "xtask".to_owned(),
+        "--bin".to_owned(),
+        bin_name.to_owned(),
+      ],
+      &[],
+      &[],
+      &format!("{bin_name} build"),
+    )?;
+  }
+  let target_dir = std::env::var("CARGO_TARGET_DIR")
+    .ok()
+    .filter(|value| !value.is_empty())
+    .map(PathBuf::from)
+    .unwrap_or_else(|| source_root.join("target"));
+  let web_bin = target_dir.join("debug/web");
+  let web_service_bin = target_dir.join("debug/web-service");
 
   let original_path = std::env::var("PATH").unwrap_or_default();
   let path_value = format!("{}:{original_path}", s(&test_bin));
@@ -203,6 +238,8 @@ fn run_scenario(source_root: &Path, base: &Path) -> Result<()> {
     ("TEST_STATE".to_owned(), s(&test_state)),
     ("TEST_CARGO_ARGS".to_owned(), s(&test_cargo_args)),
     ("PRJ_ROOT".to_owned(), s(&test_repo)),
+    ("APP_TEST_WEB_BIN".to_owned(), s(&web_bin)),
+    ("APP_TEST_WEB_SERVICE_BIN".to_owned(), s(&web_service_bin)),
   ];
   let envs: Vec<(&str, &str)> = env_pairs
     .iter()
@@ -210,14 +247,15 @@ fn run_scenario(source_root: &Path, base: &Path) -> Result<()> {
     .collect();
 
   let web_sh = test_repo.join("build/web.sh");
-  let web_service_sh = test_repo.join("build/web-service.sh");
   let run_web = |args: &[&str]| -> Result<common::Captured> {
     let mut argv = vec![s(&web_sh)];
     argv.extend(args.iter().map(|arg| (*arg).to_owned()));
     run(&argv, &envs, &[])
   };
   let run_service = |args: &[&str]| -> Result<common::Captured> {
-    let mut argv = vec![s(&web_service_sh)];
+    // `.serve --service ...` now flows web.sh shim -> `web` bin ->
+    // `web-service` bin (both delegated by the mock cargo).
+    let mut argv = vec![s(&web_sh), "--service".to_owned()];
     argv.extend(args.iter().map(|arg| (*arg).to_owned()));
     run(&argv, &envs, &[])
   };
@@ -356,7 +394,11 @@ fn run_scenario(source_root: &Path, base: &Path) -> Result<()> {
     .collect();
   let linked_value = s(&linked_config);
   linked_envs.push(("XDG_CONFIG_HOME", linked_value.as_str()));
-  let linked_run = run(&[s(&web_service_sh), "enable".to_owned()], &linked_envs, &[])?;
+  let linked_run = run(
+    &[s(&web_sh), "--service".to_owned(), "enable".to_owned()],
+    &linked_envs,
+    &[],
+  )?;
   if linked_run.status == 0 {
     return Err("the helper followed a symlinked user unit directory".into());
   }

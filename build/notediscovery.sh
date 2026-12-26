@@ -17,15 +17,22 @@ repo_root=$(CDPATH='' cd "${PRJ_ROOT}" && pwd -P) || fail "cannot resolve PRJ_RO
 : "${PRJ_SCRIPTS:=${PRJ_BUILDIR:-${repo_root}/build}}"
 PRJ_SCRIPTS=$(CDPATH='' cd "${PRJ_SCRIPTS}" && pwd -P) || fail 'cannot resolve PRJ_SCRIPTS'
 export PRJ_SCRIPTS
-# shellcheck disable=SC1091
-. "${PRJ_SCRIPTS}/serve.sh"
+# Server lifecycle lives in the Rust `serve` xtask binary; SERVE_BIN may
+# point at a prebuilt binary (used by the test suites).
+serve_cmd() {
+  if [ -n "${SERVE_BIN:-}" ]; then
+    "${SERVE_BIN}" "$@"
+  else
+    cargo run -q --locked --manifest-path "${repo_root}/Cargo.toml" -p xtask --bin serve -- "$@"
+  fi
+}
 case ${1:-} in
 --help)
   printf 'Usage: notediscovery.sh [--restart | --stop | --help]\n'
   exit 0
   ;;
 --stop)
-  serve_stop notediscovery
+  serve_cmd stop notediscovery
   exit 0
   ;;
 --restart) restart=1 ;;
@@ -46,12 +53,13 @@ SERVE_URL=''
 SERVE_PID=''
 # This predicate intentionally returns failure when no managed server is running.
 # shellcheck disable=SC2310
-if serve_running notediscovery; then
+if serve_running_assignments=$(serve_cmd running notediscovery); then
+  eval "${serve_running_assignments}"
   [ -r "/proc/${SERVE_GROUP}/environ" ] || fail 'cannot verify running notes service vault; stop it first'
   running_notes=$(tr '\000' '\n' <"/proc/${SERVE_GROUP}/environ" | awk 'index($0, "NOTES_DIR=") == 1 { print substr($0, 11); exit }')
   [ "${running_notes}" = "${notes_dir}" ] || fail 'running notes service uses a different vault; stop it first'
   if [ "${restart:-0}" = 1 ]; then
-    serve_stop notediscovery
+    serve_cmd stop notediscovery
   else
     printf 'already running: %s (pid %s)\n' "${SERVE_URL}" "${SERVE_PID}"
     exit 0
@@ -104,7 +112,7 @@ case "${bind_host}" in
 *) ;;
 esac
 
-port_number=$(serve_pick_port "${PORT:-8000}" "${PORT:-}")
+port_number=$(serve_cmd pick-port "${PORT:-8000}" "${PORT:-}")
 PORT=${port_number}
 export PORT
 
@@ -206,7 +214,7 @@ case "${bind_host}" in
 *:*) serve_host="[${bind_host}]" ;;
 *) serve_host=${bind_host} ;;
 esac
-serve_run notediscovery "${port_number}" "http://${serve_host}:${port_number}/" -- \
+serve_cmd run notediscovery "${port_number}" "http://${serve_host}:${port_number}/" -- \
   "${NOTEDISCOVERY_PYTHON}" -m uvicorn backend.main:app \
   --host "${bind_host}" \
   --port "${port_number}" \
