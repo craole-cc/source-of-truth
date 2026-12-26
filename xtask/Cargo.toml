@@ -92,6 +92,22 @@
   name = "check-rust-public-prelude-suite"
   path = "src/bin/check_rust_public_prelude_suite.rs"
 
+[[bin]]
+  name = "check-rules-budget-suite"
+  path = "src/bin/check_rules_budget_suite.rs"
+
+[[bin]]
+  name = "check-rust-entry-points-suite"
+  path = "src/bin/check_rust_entry_points_suite.rs"
+
+[[bin]]
+  name = "check-rust-path-review-suite"
+  path = "src/bin/check_rust_path_review_suite.rs"
+
+[[bin]]
+  name = "check-rust-proc-macro-suite"
+  path = "src/bin/check_rust_proc_macro_suite.rs"
+
 [dependencies]
   base64 = { workspace = true }
   clap = { version = "4", features = ["derive"] }
