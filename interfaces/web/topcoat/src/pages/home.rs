@@ -190,7 +190,7 @@ async fn render(notes_available: bool, private_session: bool) -> Response {
               <main id="main-content">
                   (home_hero(cx))
                   (home_principles_ribbon(cx))
-                  (home_old_way_section(cx))
+                  (home_access_section(cx))
                   (home_rooms_section(cx))
                   (home_anatomy_section(cx))
                   (home_route_section(cx))
@@ -744,33 +744,386 @@ fn icon_rotate_ccw<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
   })
 }
 
-fn home_old_way_section(cx: &Cx) -> Child<'_> {
+const ACCESS_DEFAULT_SEAT: &str = "public-notes";
+
+fn access_visible_for(seat: &str, visibility: &str, uncommitted: bool) -> (bool, &'static str) {
+  if seat == "public-notes" {
+    if uncommitted {
+      return (false, "Uncommitted working file — not in Public Notes.");
+    }
+    if visibility == "public" {
+      return (true, "Served publicly · read-only");
+    }
+    return (
+      false,
+      if visibility == "internal" {
+        "Internal entry — not served by Public Notes."
+      } else {
+        "Private entry — never served by Public Notes."
+      },
+    );
+  }
+  if seat == "git" {
+    if uncommitted {
+      return (false, "Not committed to Git yet — absent from HEAD.");
+    }
+    return (true, "Git access reads every committed folder.");
+  }
+  if seat == "broker" {
+    if uncommitted {
+      return (false, "Broker uses committed snapshot. Commit + Refresh index first.");
+    }
+    return (true, "Owner broker reads committed snapshot.");
+  }
+  if uncommitted {
+    (true, "In your working copy — local search sees it now.")
+  } else {
+    (true, "Visible in your local Vault Search session.")
+  }
+}
+
+fn access_tag_border(level: &str) -> &'static str {
+  match level {
+    "public" => "border-sot-north/40 text-sot-north",
+    "private" => "border-sot-gold/40 text-sot-gold",
+    _ => "border-paper/25 text-paper",
+  }
+}
+
+fn access_seat_icon<'a>(cx: &'a Cx, icon: &str, class: &'static str) -> Child<'a> {
+  match icon {
+    "globe" => icon_globe(cx, class),
+    "git-branch" => icon_git_branch(cx, class),
+    "bot" => icon_bot(cx, class),
+    _ => icon_monitor(cx, class),
+  }
+}
+
+fn access_data_json() -> String {
+  let mut parts: Vec<String> = Vec::new();
+  for card in &home_content::ACCESS_ROOM_CARDS {
+    parts.push(format!(
+      "{{\"id\":\"{}\",\"title\":\"{}\",\"body\":\"{}\",\"meta\":\"{}\",\"visibility\":\"{}\",\"folder\":\"{}\"}}",
+      anatomy_json_escape(card.id),
+      anatomy_json_escape(card.title),
+      anatomy_json_escape(card.body),
+      anatomy_json_escape(card.meta),
+      anatomy_json_escape(card.visibility),
+      anatomy_json_escape(card.folder),
+    ));
+  }
+  format!("[{}]", parts.join(","))
+}
+
+#[allow(clippy::too_many_lines)] // layout declaration; length tracks the design, not logic
+fn home_access_section(cx: &Cx) -> Child<'_> {
+  let data_json = access_data_json();
   Child::new(view! {
-      <section class="editorial-split band-cream" id="old-way">
-          <aside class="ledger-margin">
-              <span class="anchor-alias" id="model"></span>
-              <span class="ledger-num">"§ 02"</span>
-              <p class="ledger-note">(home_content::OLD_WAY_NOTE)</p>
-          </aside>
-          <div class="editorial-copy">
-              <p class="eyebrow">(home_content::SECTION_OLD_WAY_EYEBROW)</p>
-              <h2 class="display-editorial">(home_content::OLD_WAY_TITLE)</h2>
-              <p>(home_content::SECTION_OLD_WAY_COPY)</p>
-              <p class="semantic-example">
-                  (home_content::OLD_WAY_EXAMPLE_LABEL)
-                  (home_content::HERO_EXAMPLE)
-              </p>
-              <div class="punishment-lines" aria-hidden="true">
-                  for line in home_content::HOME_REPEAT_LINES {
-                      <p class="punishment-line">(line)</p>
-                  }
+      <section id="access" class="dark-surface survey-grid-dark reveal relative overflow-hidden bg-deep py-24 text-paper lg:py-32">
+          <div aria-hidden="true" class="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_82%_12%,rgba(14,116,144,0.18),transparent_48%)]"></div>
+          <div class="relative mx-auto max-w-[1320px] px-5 sm:px-8 lg:px-10">
+              <div class="grid grid-cols-1 items-end gap-8 lg:grid-cols-12">
+                  <div class="lg:col-span-8">
+                      <p class="font-mono text-[11px] uppercase tracking-[0.18em] text-sot-north">
+                          (home_content::ACCESS_EYEBROW)
+                      </p>
+                      <h2 class="mt-4 font-display text-[2.25rem] font-bold leading-[1.06] tracking-[-0.04em] text-paper sm:text-5xl lg:text-[3.4rem]">
+                          (home_content::ACCESS_TITLE_A){" "}
+                          <span class="font-serif font-normal italic tracking-[-0.01em] text-sot-north">
+                              (home_content::ACCESS_TITLE_B)
+                          </span>
+                      </h2>
+                  </div>
+                  <div class="lg:col-span-4">
+                      <p class="text-[15px] leading-relaxed text-paper/70">
+                          (home_content::ACCESS_INTRO_A){" "}
+                          <span class="text-paper">(home_content::ACCESS_INTRO_C)</span>{" "}
+                          (home_content::ACCESS_INTRO_B){" "}
+                          <span class="text-paper">(home_content::ACCESS_INTRO_D)</span><span>"."</span>
+                      </p>
+                  </div>
               </div>
-              <p class="tally-marks" aria-hidden="true">(home_content::OLD_WAY_TALLY)</p>
-              <p class="tally-caption" aria-hidden="true">
-                  (home_content::OLD_WAY_TALLY_CAPTION)
-              </p>
+              <div class="mt-12 rounded-[28px] border border-paper/12 bg-[#121b19]/80 p-4 shadow-2xl backdrop-blur sm:p-6 lg:p-8">
+                  <div class="flex flex-wrap items-center justify-between gap-2 pb-4">
+                      <p class="font-mono text-[10.5px] uppercase tracking-[0.16em] text-paper/55">
+                          (home_content::ACCESS_STEP1)
+                      </p>
+                      <p class="font-mono text-[10px] text-paper/40">
+                          (home_content::ACCESS_STEP1_META)
+                      </p>
+                  </div>
+                  <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                      for seat in &home_content::ACCESS_SEATS {
+                          (access_seat_button(cx, seat))
+                      }
+                  </div>
+                  <div class="mt-6 flex flex-col justify-between gap-4 rounded-2xl border border-paper/12 bg-paper/[0.03] p-4 lg:flex-row lg:items-center">
+                      <div class="flex items-start gap-3">
+                          (icon_file_plus(cx, "mt-0.5 h-4 w-4 shrink-0 text-sot-north"))
+                          <div>
+                              <p class="font-display text-[14px] font-semibold text-paper">
+                                  (home_content::ACCESS_STEP2)
+                              </p>
+                              <p id="access-draft-desc" class="mt-0.5 text-[12.5px] text-paper/60">
+                                  (home_content::ACCESS_DRAFT_NONE)
+                              </p>
+                          </div>
+                      </div>
+                      <div class="flex flex-wrap items-center gap-2">
+                          <button
+                              id="access-edit-btn"
+                              type="button"
+                              class="rounded-lg border border-paper/25 bg-paper/5 px-3.5 py-2 font-display text-[12.5px] font-semibold text-paper transition-colors hover:bg-paper/15"
+                          >
+                              (home_content::ACCESS_EDIT_LOCAL)
+                          </button>
+                          <button
+                              id="access-commit-btn"
+                              type="button"
+                              disabled=""
+                              class="cursor-not-allowed rounded-lg border border-sot-north/35 px-3.5 py-2 font-display text-[12.5px] font-semibold text-sot-north opacity-40 transition-colors"
+                          >
+                              (home_content::ACCESS_COMMIT_BTN)
+                          </button>
+                          <button
+                              id="access-reset-btn"
+                              type="button"
+                              hidden=""
+                              class="px-2 py-2 font-mono text-[11px] text-paper/60 underline underline-offset-4 hover:text-paper"
+                          >
+                              (home_content::ACCESS_RESET)
+                          </button>
+                          <span id="access-draft-state" hidden="">"none"</span>
+                      </div>
+                  </div>
+                  <div class="mt-6 grid grid-cols-1 gap-4 md:grid-cols-3">
+                      for room in home_content::ACCESS_ROOMS {
+                          (access_room(cx, room))
+                      }
+                  </div>
+                  (access_verdict(cx))
+                  <p class="mt-4 font-mono text-[10px] leading-relaxed text-paper/45">
+                      (home_content::ACCESS_FOOT_NOTE)
+                  </p>
+              </div>
+              <script id="access-data" type="application/json">(data_json)</script>
           </div>
       </section>
+  })
+}
+
+fn access_seat_button<'a>(cx: &'a Cx, seat: &'static home_content::AccessSeat) -> Child<'a> {
+  let active = seat.id == ACCESS_DEFAULT_SEAT;
+  let button_class = if active {
+    "flex items-start gap-3 rounded-2xl border border-cream bg-cream p-4 text-left text-ink shadow-[0_16px_34px_-18px_rgba(103,232,249,0.4)] transition-all"
+  } else {
+    "flex items-start gap-3 rounded-2xl border border-paper/12 bg-paper/[0.04] p-4 text-left text-paper transition-all hover:border-paper/30 hover:bg-paper/[0.08]"
+  };
+  let icon_wrap = if active {
+    if seat.id == "broker" || seat.id == "git" {
+      "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sot-amber text-white"
+    } else {
+      "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sot-teal text-white"
+    }
+  } else {
+    "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-paper/10 text-paper/85"
+  };
+  let sub_class = if active {
+    "mt-1 block font-mono text-[10px] leading-snug text-stone-ink"
+  } else {
+    "mt-1 block font-mono text-[10px] leading-snug text-paper/55"
+  };
+  Child::new(view! {
+      <button
+          type="button"
+          data-access-seat=(seat.id)
+          aria-pressed=(if active { "true" } else { "false" })
+          class=(button_class)
+      >
+          <span class=(icon_wrap)>(access_seat_icon(cx, seat.icon, "h-4 w-4"))</span>
+          <span class="min-w-0">
+              <span class="block font-display text-[15px] font-semibold leading-tight">(seat.label)</span>
+              <span class=(sub_class)>(seat.sub)</span>
+          </span>
+      </button>
+  })
+}
+
+fn access_room<'a>(cx: &'a Cx, room: (&'static str, &'static str, &'static str, &'static str)) -> Child<'a> {
+  let (level, title, path, caption) = room;
+  Child::new(view! {
+      <div class="rounded-2xl border border-paper/10 bg-deep/60 p-4">
+          <div class="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-paper/10 pb-3">
+              <span class=(format!("rounded-md border px-2 py-1 font-mono text-[10px] font-semibold tracking-wider {}", access_tag_border(level)))>
+                  (title)
+              </span>
+              <span class="font-mono text-[10.5px] text-paper/45">(path)</span>
+          </div>
+          <p class="mb-3 font-mono text-[10px] text-paper/40">(caption)</p>
+          <div class="space-y-3">
+              for card in home_content::ACCESS_ROOM_CARDS.iter().filter(|c| c.visibility == level) {
+                  (access_slip(cx, card))
+              }
+              if level == "internal" {
+                  (access_draft_slip(cx))
+              }
+          </div>
+      </div>
+  })
+}
+
+fn access_slip<'a>(cx: &'a Cx, card: &'static home_content::AccessRoomCard) -> Child<'a> {
+  let (visible, reason) = access_visible_for(ACCESS_DEFAULT_SEAT, card.visibility, false);
+  if visible {
+    Child::new(view! {
+        <div class="rounded-xl bg-cream p-3.5 text-ink shadow-[0_12px_26px_-14px_rgba(0,0,0,0.65)] ring-1 ring-sot-north/20 transition-all duration-300">
+            <div class="flex items-start justify-between gap-2">
+                <span class="font-display text-[14px] font-semibold leading-snug text-ink">(card.title)</span>
+                (icon_check_circle(cx, "h-3.5 w-3.5 shrink-0 text-sot-teal"))
+            </div>
+            <p class="mt-2 text-[13px] leading-snug text-ink/85">(card.body)</p>
+            <p class="mt-2.5 font-mono text-[9.5px] text-stone-ink">(card.meta)</p>
+            <p class="mt-1.5 border-t border-ink/10 pt-1.5 font-mono text-[9.5px] text-sot-teal">
+                (format!("✓ {reason}"))
+            </p>
+        </div>
+    })
+  } else {
+    Child::new(view! {
+        <div data-access-slip=(card.id) class="hatch-dim rounded-xl border border-paper/10 bg-paper/[0.03] p-3.5 text-paper/45 transition-all duration-300">
+            <div class="flex items-center justify-between gap-2">
+                <span class="truncate font-display text-[13.5px] font-medium text-paper/55">(card.title)</span>
+                (icon_lock(cx, "h-3.5 w-3.5 shrink-0 text-paper/40"))
+            </div>
+            <p aria-label=(home_content::ACCESS_NOT_RETURNED) class="mt-2 select-none font-mono text-[12px] tracking-[0.2em] text-paper/20">
+                "•••••••• •••• ••••••"
+            </p>
+            <p class="mt-2.5 flex items-start gap-1.5 font-mono text-[10px] leading-snug text-sot-gold/70">
+                (icon_eye_off(cx, "mt-0.5 h-3 w-3 shrink-0"))
+                <span>(reason)</span>
+            </p>
+        </div>
+    })
+  }
+}
+
+fn access_draft_slip<'a>(cx: &'a Cx) -> Child<'a> {
+  Child::new(view! {
+      <div id="access-draft-slip" hidden="" class="rounded-xl bg-cream p-3.5 text-ink shadow-[0_12px_26px_-14px_rgba(0,0,0,0.65)] ring-1 ring-sot-north/20 transition-all duration-300">
+          <div class="flex items-start justify-between gap-2">
+              <span class="font-display text-[14px] font-semibold leading-snug text-ink">
+                  (home_content::ACCESS_DRAFT_TITLE)
+              </span>
+              <span class="shrink-0 rounded bg-sot-teal/15 px-1.5 py-0.5 font-mono text-[8.5px] font-semibold text-sot-teal">
+                  (home_content::ACCESS_DRAFT_BADGE_C)
+              </span>
+          </div>
+          <p class="mt-2 text-[13px] leading-snug text-ink/85">(home_content::ACCESS_DRAFT_BODY)</p>
+          <p class="mt-2.5 font-mono text-[9.5px] text-stone-ink">(home_content::ACCESS_DRAFT_META)</p>
+          <p id="access-draft-reason" class="mt-1.5 border-t border-ink/10 pt-1.5 font-mono text-[9.5px] text-sot-teal">
+              " "
+          </p>
+      </div>
+  })
+}
+
+fn access_verdict<'a>(cx: &'a Cx) -> Child<'a> {
+  let seat = &home_content::ACCESS_SEATS[0];
+  Child::new(view! {
+      <div id="access-verdict" aria-live="polite" class="mt-6 rounded-2xl border border-sot-north/30 bg-sot-north/[0.07] p-4 sm:p-5">
+          <div class="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
+              <div class="flex items-start gap-3">
+                  <span id="access-verdict-icon">(icon_eye(cx, "mt-0.5 h-5 w-5 shrink-0 text-sot-north"))</span>
+                  <div>
+                      <p class="font-display text-[15px] font-semibold text-paper sm:text-base">
+                          (format!("{} {}", home_content::ACCESS_VIEWING_AS, seat.label))
+                      </p>
+                      <p id="access-verdict-text" class="mt-1 max-w-[85ch] text-[13.5px] leading-relaxed text-paper/80">
+                          (seat.verdict)
+                      </p>
+                      <p id="access-verdict-tools" hidden="" class="mt-2.5 font-mono text-[11px] leading-relaxed text-sot-north/90">
+                          (home_content::ACCESS_BROKER_TOOLS)
+                      </p>
+                  </div>
+              </div>
+              <div id="access-verdict-action" class="flex shrink-0 flex-wrap gap-2">
+                  <button
+                      type="button"
+                      data-inspect="L-15"
+                      class="inline-flex items-center gap-1.5 rounded-lg border border-paper/25 px-3.5 py-2 font-display text-[12px] font-medium text-paper hover:bg-paper/10"
+                  >
+                      (home_content::ACCESS_LEDGER_DETAILS)
+                  </button>
+              </div>
+          </div>
+      </div>
+  })
+}
+
+fn icon_bot<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <path d="M12 8V4H8"></path>
+          <rect x="4" y="8" width="16" height="12" rx="2"></rect>
+          <path d="M2 14h2"></path>
+          <path d="M20 14h2"></path>
+          <path d="M15 13v2"></path>
+          <path d="M9 13v2"></path>
+      </svg>
+  })
+}
+
+fn icon_eye<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 9.5-5.654 10.75 10.75 0 0 1 9.5 5.654 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-9.5 5.654 10.75 10.75 0 0 1-9.5-5.654Z"></path>
+          <circle cx="12" cy="12" r="3"></circle>
+      </svg>
+  })
+}
+
+fn icon_eye_off<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <path d="M10.733 5.076a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 9.5 5.652"></path>
+          <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 9.5-5.654 10.75 10.75 0 0 1 9.5-5.652Z"></path>
+          <path d="M9.88 9.88a3 3 0 0 1 4.24 4.24"></path>
+          <path d="M7.5 5.3a10.7 10.7 0 0 1 1.7-1.1"></path>
+          <path d="M2 2l20 20"></path>
+          <path d="M17.7 5.3a10.8 10.8 0 0 1 8.4 8.4"></path>
+      </svg>
+  })
+}
+
+fn icon_file_plus<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"></path>
+          <path d="M14 2v4a2 2 0 0 0 2 2h4"></path>
+          <path d="M9 15h6"></path>
+          <path d="M15 18h6"></path>
+          <path d="M9 12h6"></path>
+      </svg>
+  })
+}
+
+fn icon_globe<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <circle cx="12" cy="12" r="10"></circle>
+          <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path>
+          <path d="M2 12h20"></path>
+      </svg>
+  })
+}
+
+fn icon_monitor<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <rect x="2" y="3" width="20" height="18" rx="2"></rect>
+          <path d="M8 21h8"></path>
+          <path d="M12 18v3"></path>
+      </svg>
   })
 }
 

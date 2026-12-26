@@ -687,4 +687,150 @@ Do not publish this note to shared interfaces."##,
   pub const ANATOMY_FOOT_NOTE: &str =
     "Folder name matches visibility in these examples — but folders don’t lock out Git.";
   pub const ANATOMY_FOOT_CTA: &str = "Test that boundary ↓";
+
+  // Homepage redesign §02 access: seat simulator (adapted from
+  // .docs/design AccessSection.tsx). evaluateAccess truth table is
+  // implemented in Rust for the SSR default and mirrored in the
+  // home script for interactive switching.
+  pub struct AccessSeat {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub sub: &'static str,
+    pub icon: &'static str,
+    pub verdict: &'static str,
+  }
+
+  pub const ACCESS_SEATS: [AccessSeat; 4] = [
+    AccessSeat {
+      id: "public-notes",
+      label: "Public Notes",
+      sub: "Anonymous web reader",
+      icon: "globe",
+      verdict: "Public Notes (NoteDiscovery) serves public entries only. It does not filter a shared vault for different viewers — separate public entries are what it mounts.",
+    },
+    AccessSeat {
+      id: "git",
+      label: "Git collaborator",
+      sub: "Repository access",
+      icon: "git-branch",
+      verdict: "Repository access equals reading every committed folder — public, internal, and private. Collaborators who should not read the whole repo do not get repository access.",
+    },
+    AccessSeat {
+      id: "broker",
+      label: "Owner-broker client",
+      sub: "Codex · Pi · Hermes · MCP",
+      icon: "bot",
+      verdict: "The broker runs with the owner’s identity. Connected clients can read all committed entries, including private ones. Per-agent isolation is not available — connect only clients you trust.",
+    },
+    AccessSeat {
+      id: "local",
+      label: "Local Vault Search",
+      sub: "You in local app session",
+      icon: "monitor",
+      verdict: "Local Vault Search runs in your authenticated local session. It includes working-copy edits in search and saves Markdown body edits back to working files while preserving frontmatter.",
+    },
+  ];
+
+  pub struct AccessRoomCard {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub body: &'static str,
+    pub meta: &'static str,
+    pub visibility: &'static str,
+    pub folder: &'static str,
+  }
+
+  pub const ACCESS_ROOM_CARDS: [AccessRoomCard; 6] = [
+    AccessRoomCard {
+      id: "pub-notes",
+      title: "Team release notes",
+      body: "Public release calendar and changelog summary.",
+      meta: "type: fact · lifecycle: active",
+      visibility: "public",
+      folder: "notes/public/memory/",
+    },
+    AccessRoomCard {
+      id: "pub-skill",
+      title: "commit-messages",
+      body: "Imperative subject ≤ 72 chars. Explain why, not what.",
+      meta: "type: skill · status: active",
+      visibility: "public",
+      folder: "notes/public/skills/",
+    },
+    AccessRoomCard {
+      id: "int-arch",
+      title: "Architecture review",
+      body: "Broker socket layout, mirror preparation, and open gates.",
+      meta: "type: decision · visibility: internal",
+      visibility: "internal",
+      folder: "notes/internal/memory/decisions/",
+    },
+    AccessRoomCard {
+      id: "int-release",
+      title: "Release day",
+      body: "We ship on Tuesdays. Postgres, not Mongo.",
+      meta: "type: decision · visibility: internal",
+      visibility: "internal",
+      folder: "notes/internal/memory/decisions/",
+    },
+    AccessRoomCard {
+      id: "priv-rem",
+      title: "Personal reminder",
+      body: "Personal reminder: Thursday at 3pm.",
+      meta: "type: preference · visibility: private",
+      visibility: "private",
+      folder: "notes/private/memory/preferences/",
+    },
+    AccessRoomCard {
+      id: "priv-comp",
+      title: "Private companion skill",
+      body: "Sensitive runbook steps. Public skill names this ID only.",
+      meta: "type: skill · visibility: private",
+      visibility: "private",
+      folder: "notes/private/skills/",
+    },
+  ];
+
+  pub const ACCESS_EYEBROW: &str = "§ 02 · Right keys, right rooms";
+  pub const ACCESS_TITLE_A: &str = "A label describes visibility.";
+  pub const ACCESS_TITLE_B: &str = "It doesn’t hide a shared folder.";
+  pub const ACCESS_INTRO_A: &str =
+    "Pick who is reading. Then add an uncommitted edit to see the difference between";
+  pub const ACCESS_INTRO_B: &str = "and a";
+  pub const ACCESS_INTRO_C: &str = "your working tree";
+  pub const ACCESS_INTRO_D: &str = "committed snapshot";
+  pub const ACCESS_STEP1: &str = "Step 1 · Choose a reader";
+  pub const ACCESS_STEP1_META: &str = "Simulated · based on documented access planes";
+  pub const ACCESS_STEP2: &str = "Step 2 · Simulate a working-copy edit in internal/";
+  pub const ACCESS_DRAFT_NONE: &str =
+    "No extra draft exists yet. Click “Edit locally” to write an uncommitted Markdown file.";
+  pub const ACCESS_DRAFT_WORKING: &str =
+    "Saved to disk in notes/internal/, not committed. Watch who can read it right now.";
+  pub const ACCESS_DRAFT_COMMITTED: &str =
+    "Committed to Git and broker index refreshed. Now watch it still skip Public Notes.";
+  pub const ACCESS_EDIT_LOCAL: &str = "1. Edit locally";
+  pub const ACCESS_IN_WORKING: &str = "1 · In working copy";
+  pub const ACCESS_COMMIT_BTN: &str = "2. Commit + Refresh index";
+  pub const ACCESS_RESET: &str = "Reset";
+  pub const ACCESS_ROOMS: [(&str, &str, &str, &str); 3] = [
+    ("public", "PUBLIC", "notes/public/", "Eligible for Public Notes"),
+    ("internal", "INTERNAL", "notes/internal/", "Repo & team context"),
+    ("private", "PRIVATE · ASK FIRST", "notes/private/", "Never public-distributed"),
+  ];
+  pub const ACCESS_DRAFT_TITLE: &str = "Cutover runbook (new edit)";
+  pub const ACCESS_DRAFT_BODY: &str =
+    "Draft steps added in your local editor. Mentions internal cutover window.";
+  pub const ACCESS_DRAFT_META: &str = "visibility: internal";
+  pub const ACCESS_DRAFT_BADGE_W: &str = "UNCOMMITTED";
+  pub const ACCESS_DRAFT_BADGE_C: &str = "COMMITTED + INDEXED";
+  pub const ACCESS_VIEWING_AS: &str = "Viewing as:";
+  pub const ACCESS_BROKER_TOOLS: &str =
+    "tools: bm_search · bm_read · rules_select · skills_select · owner_skills_select";
+  pub const ACCESS_CHECK_ISOLATION: &str = "Check isolation evidence";
+  pub const ACCESS_LEDGER_DETAILS: &str = "Ledger details";
+  pub const ACCESS_FOOT_NOTE: &str =
+    "Illustrative cards, not live connections. Public Notes appears when configured; Vault Search and “Connect an app” live only inside your local app session.";
+  pub const ACCESS_NOT_ACCESSIBLE: &str = "Not accessible";
+  pub const ACCESS_READABLE: &str = "Readable";
+  pub const ACCESS_NOT_RETURNED: &str = "Content not returned to this reader";
 }
