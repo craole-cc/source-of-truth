@@ -774,3 +774,231 @@ html[data-theme="dark"] .site-footer {
 		display: inline;
 	}
 }
+
+/* ==========================================================================
+   Design motifs (homepage redesign): surveyor's grid, paper grain,
+   crosshairs, ledger ruling, marquee/reveal motion. Adapted from
+   .docs/design; inert unless a page uses the classes.
+   ========================================================================== */
+
+/* Surveyor's grid on cream */
+.survey-grid {
+	background-image:
+		linear-gradient(to right, rgba(28, 25, 23, 0.045) 1px, transparent 1px),
+		linear-gradient(to bottom, rgba(28, 25, 23, 0.045) 1px, transparent 1px),
+		linear-gradient(to right, rgba(28, 25, 23, 0.08) 1px, transparent 1px),
+		linear-gradient(to bottom, rgba(28, 25, 23, 0.08) 1px, transparent 1px);
+	background-size:
+		28px 28px,
+		28px 28px,
+		140px 140px,
+		140px 140px;
+}
+
+.survey-grid-dark {
+	background-image:
+		linear-gradient(to right, rgba(247, 245, 240, 0.035) 1px, transparent 1px),
+		linear-gradient(to bottom, rgba(247, 245, 240, 0.035) 1px, transparent 1px);
+	background-size: 32px 32px;
+}
+
+.paper-grain {
+	position: relative;
+}
+
+.paper-grain::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	opacity: 0.22;
+	mix-blend-mode: multiply;
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.06'/%3E%3C/svg%3E");
+}
+
+.crosshair {
+	position: absolute;
+	width: 13px;
+	height: 13px;
+	pointer-events: none;
+}
+
+.crosshair::before,
+.crosshair::after {
+	content: "";
+	position: absolute;
+	background: rgba(28, 25, 23, 0.28);
+}
+
+.crosshair::before {
+	left: 6px;
+	top: 0;
+	width: 1px;
+	height: 13px;
+}
+
+.crosshair::after {
+	top: 6px;
+	left: 0;
+	height: 1px;
+	width: 13px;
+}
+
+/* Ledger ruled rows */
+.ledger-ruled {
+	background-image: repeating-linear-gradient(
+		to bottom,
+		transparent 0px,
+		transparent 31px,
+		rgba(28, 25, 23, 0.03) 31px,
+		rgba(28, 25, 23, 0.03) 32px
+	);
+}
+
+/* Motion */
+@keyframes flow-dash {
+	to {
+		stroke-dashoffset: -36;
+	}
+}
+
+.animate-flow {
+	animation: flow-dash 1.6s linear infinite;
+}
+
+@keyframes marquee-x {
+	0% {
+		transform: translateX(0);
+	}
+	100% {
+		transform: translateX(-50%);
+	}
+}
+
+.marquee-track {
+	display: flex;
+	width: max-content;
+	animation: marquee-x 38s linear infinite;
+}
+
+.marquee-wrap:hover .marquee-track {
+	animation-play-state: paused;
+}
+
+@keyframes soft-pulse {
+	0%,
+	100% {
+		opacity: 1;
+		transform: scale(1);
+	}
+	50% {
+		opacity: 0.45;
+		transform: scale(0.85);
+	}
+}
+
+.animate-soft-pulse {
+	animation: soft-pulse 2.6s ease-in-out infinite;
+}
+
+@keyframes draw-line {
+	from {
+		stroke-dashoffset: 400;
+	}
+	to {
+		stroke-dashoffset: 0;
+	}
+}
+
+.animate-draw-line {
+	stroke-dasharray: 400;
+	animation: draw-line 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.needle-transition {
+	transition: transform 1.1s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.satellite-card {
+	transition:
+		transform 0.85s cubic-bezier(0.22, 1, 0.36, 1),
+		opacity 0.45s ease,
+		border-color 0.3s ease,
+		background-color 0.3s ease;
+}
+
+/* Reveal on scroll (driven by the shared home script) */
+.reveal {
+	opacity: 0;
+	transform: translateY(20px);
+	transition:
+		opacity 0.75s cubic-bezier(0.22, 1, 0.36, 1),
+		transform 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.reveal.is-visible {
+	opacity: 1;
+	transform: translateY(0);
+}
+
+/* Accordion grid transition */
+.accordion-grid {
+	display: grid;
+	grid-template-rows: 0fr;
+	transition: grid-template-rows 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.accordion-grid.open {
+	grid-template-rows: 1fr;
+}
+
+.accordion-inner {
+	overflow: hidden;
+}
+
+/* Subtle hatching for unavailable items */
+.hatch-dim {
+	background-image: repeating-linear-gradient(
+		-45deg,
+		rgba(247, 245, 240, 0.03),
+		rgba(247, 245, 240, 0.03) 6px,
+		transparent 6px,
+		transparent 12px
+	);
+}
+
+/* Code scrollbars */
+.code-scroll::-webkit-scrollbar {
+	width: 8px;
+	height: 8px;
+}
+
+.code-scroll::-webkit-scrollbar-track {
+	background: transparent;
+}
+
+.code-scroll::-webkit-scrollbar-thumb {
+	background: rgba(120, 113, 108, 0.35);
+	border-radius: 999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.marquee-track,
+	.animate-flow,
+	.animate-soft-pulse,
+	.animate-draw-line {
+		animation: none !important;
+	}
+
+	.reveal {
+		opacity: 1 !important;
+		transform: none !important;
+		transition: none !important;
+	}
+
+	.needle-transition,
+	.satellite-card,
+	.accordion-grid {
+		transition: none !important;
+	}
+}

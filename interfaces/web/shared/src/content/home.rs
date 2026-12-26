@@ -62,10 +62,10 @@ pub mod home {
   pub const FOOTER_MOBILE_LEGAL: &str = configuration::FOOTER_LEGAL_TAGLINE;
   pub const HERO_TAGLINE: &str = "Say it once.";
   pub const HERO_COPY: &str = "The memory layer for tools and teams.";
-  pub const HERO_PRIMARY_LINK: &str = "#status";
-  pub const HERO_PRIMARY_ACTION: &str = "Try it on your machine";
-  pub const HERO_SECONDARY_LINK: &str = "#old-way";
-  pub const HERO_SECONDARY_ACTION: &str = "See how it works";
+  pub const HERO_PRIMARY_LINK: &str = "#run";
+  pub const HERO_PRIMARY_ACTION: &str = "Run it locally";
+  pub const HERO_SECONDARY_LINK: &str = "#ledger-results";
+  pub const HERO_SECONDARY_ACTION: &str = "What’s real today?";
   pub const HERO_TOOLS: &str = "Works with Codex, Pi, Hermes, VS Code and more.";
   pub const HERO_CLOSING_ACTION: &str = "Try it on your machine";
   pub const HERO_DOCS_LABEL: &str = "Docs";
@@ -386,4 +386,59 @@ pub mod home {
   pub const NOTES_LINK: &str = "Public notes";
   pub const NOTES_TITLE: &str = "Public notes";
   pub const NOTES_BACK: &str = configuration::NOTES_BACK_LABEL;
+
+  // Homepage redesign (adapted from .docs/design): hero instrument + ribbon.
+  pub const HERO_BADGE: &str = "Rust-driven · Git-backed · MIT";
+  pub const HERO_BADGE_META: &str = "Early-stage, in active dev";
+  pub const HERO_SUB_1: &str = "The memory layer";
+  pub const HERO_SUB_2: &str = "for tools and teams.";
+  pub const HERO_LEAD_A: &str =
+    "Tell one app how you like things done, and the next one starts from zero. Source of Truth keeps what you’ve said in";
+  pub const HERO_LEAD_STRONG: &str = "plain Markdown files with YAML frontmatter in Git";
+  pub const HERO_LEAD_B: &str = "— where people, tools, and agents read from one record you own.";
+  pub const HERO_CLONE_CMD: &str = "git clone https://github.com/craole-cc/source-of-truth.git";
+  pub const HERO_COPY_LABEL: &str = "Copy git clone command";
+  pub const HERO_COPIED_LABEL: &str = "Copied git clone command";
+  pub const HERO_COPIED_LIVE: &str = "Copied git clone command to clipboard";
+  pub const HERO_INSPECT_INTRO: &str = "Three lines this homepage refuses to blur";
+  pub const HERO_INSPECT_WORKING: &str = "Working today";
+  pub const HERO_INSPECT_FIXTURE: &str = "Fixture-tested";
+  pub const HERO_INSPECT_NEXT: &str = "Next / not shipped";
+  pub const HERO_FIELD_LABEL: &str = "Field view 01";
+  pub const HERO_FIELD_TITLE: &str = "One record, many seats";
+  pub const HERO_MODE_GROUP_LABEL: &str = "Compare chat memory without and with SOT";
+  pub const HERO_MODE_ZERO: &str = "Every chat at zero";
+  pub const HERO_MODE_SOT: &str = "With SOT";
+  pub const HERO_SOURCE_FILE: &str = "release-day.md";
+  pub const HERO_SOURCE_BADGE: &str = "internal";
+  pub const HERO_SOURCE_META_1: &str = "type: decision";
+  pub const HERO_SOURCE_META_2: &str = "lifecycle: active";
+  pub const HERO_SOURCE_COMMITTED: &str = "Committed in Git";
+  pub const HERO_SOURCE_PATH: &str = "notes/internal/memory/decisions/";
+  pub const HERO_ZERO_LABEL: &str = "No shared file";
+  pub const HERO_ZERO_COMMITS: &str = "0 commits";
+  pub const HERO_ZERO_QUOTE: &str = "“I already told the other chat this.”";
+  pub const HERO_ZERO_BODY: &str =
+    "The decision exists in someone’s head or an old thread — nowhere your next tool reads.";
+  pub const HERO_ZERO_FOOT: &str = "context: chat history only · uncommitted";
+  pub const HERO_READONLY_LABEL: &str = "Read-only access";
+  pub const HERO_ISOLATED_LABEL: &str = "isolated";
+  pub const HERO_MOBILE_SOT: &str = "read-only · committed snapshot";
+  pub const HERO_MOBILE_ZERO: &str = "four separate chat histories";
+  pub const HERO_FOOT_BROKER: &str = "read-only broker";
+  pub const HERO_FOOT_PATH: &str = "notes/internal/memory/decisions/…";
+  pub const HERO_FOOT_WRITES: &str = "writes rejected";
+  pub const HERO_FOOT_ZERO: &str = "Same prompt, four chats — context repeated by hand.";
+  pub const HERO_FLIP_LABEL: &str = "Flip view";
+  pub const HERO_CAPTION: &str = "SYNTHETIC ILLUSTRATION — Tuesday/Postgres example from SOT’s homepage";
+  pub const HERO_CAPTION_META: &str = "Diagram · no live link";
+  pub const HOME_PRINCIPLES: [&str; 6] = [
+    "Files are authoritative",
+    "Git provides history",
+    "Tools are replaceable",
+    "Humans stay in control",
+    "No secrets in the vault",
+    "Start simple",
+  ];
+  pub const RIBBON_LABEL: &str = "Design principles from README.md";
 }

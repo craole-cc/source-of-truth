@@ -2505,3 +2505,37 @@ html[data-theme="dark"] {
 		--amber-accent: #f5d078;
 	}
 }
+
+/* ==========================================================================
+   Homepage redesign: hero instrument mode toggle. Both modes are
+   server-rendered; [data-mode] on #hero-instrument switches variants
+   (the home script owns the toggle). New sections use Tailwind
+   utilities from tailwind.css; this block covers only behavior CSS
+   utilities cannot express.
+   ========================================================================== */
+[data-mode="sot"] .zero-only,
+[data-mode="zero"] .sot-only {
+	display: none !important;
+}
+
+[data-mode="zero"] .needle-g {
+	transform: rotate(132deg);
+}
+
+[data-mode="zero"] .sightlines {
+	opacity: 0;
+}
+
+[data-mode="zero"] .satellite-card {
+	transform: translate(var(--scx, 0%), var(--scy, 0px)) rotate(var(--scr, 0deg));
+}
+
+[data-mode="sot"] .hero-mode-btn-sot {
+	background: #f7f5f0;
+	color: #17201e;
+}
+
+[data-mode="zero"] .hero-mode-btn-zero {
+	background: #f5d078;
+	color: #17201e;
+}

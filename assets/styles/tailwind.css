@@ -1,3 +1,27 @@
 @import "tailwindcss" source(none);
 
 @source "../../interfaces/web/topcoat/src";
+
+/* Design tokens (homepage redesign, adapted from .docs/design). These
+   mirror the palette already used by app.css/home.css custom properties
+   (--bg-cream, --ink-primary, --teal, ...) so Tailwind utilities and
+   hand-written classes agree. */
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: "Space Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Instrument Serif", Georgia, "Times New Roman", serif;
+  --font-mono: "Lilex", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-cream: #faf7f2;
+  --color-paper: #f7f5f0;
+  --color-sand: #efeae1;
+  --color-ink: #1c1917;
+  --color-stone-ink: #57534e;
+  --color-muted-ink: #78716c;
+  --color-deep: #17201e;
+  --color-deep-raised: #1e2c29;
+  --color-sot-teal: #0e7490;
+  --color-sot-north: #67e8f9;
+  --color-sot-amber: #92400e;
+  --color-sot-gold: #f5d078;
+}
