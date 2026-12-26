@@ -833,4 +833,411 @@ Do not publish this note to shared interfaces."##,
   pub const ACCESS_NOT_ACCESSIBLE: &str = "Not accessible";
   pub const ACCESS_READABLE: &str = "Readable";
   pub const ACCESS_NOT_RETURNED: &str = "Content not returned to this reader";
+
+  // Homepage redesign §03 pipeline (adapted from .docs/design
+  // PipelineSection.tsx): five steps, canonical vs derived, discard
+  // + rebuild simulation. Step visuals are Rust-rendered; the
+  // script re-renders detail text from this data.
+  pub struct PipelineStep {
+    pub num: &'static str,
+    pub short: &'static str,
+    pub label: &'static str,
+    pub derived: bool,
+    pub title: &'static str,
+    pub body: &'static str,
+    pub points: [&'static str; 3],
+    pub ledger_ref: &'static str,
+    pub ledger_label: &'static str,
+  }
+
+  pub const PIPELINE_STEPS: [PipelineStep; 5] = [
+    PipelineStep {
+      num: "01",
+      short: "Write",
+      label: "Original Markdown",
+      derived: false,
+      title: "You write a file — not a database row.",
+      body: "Each entry is a .md file with YAML frontmatter. People can already create and edit working files in local Vault Search, or write them in any editor.",
+      points: [
+        "Naming convention: YYYY-MM-DD-slug.md for dated entries (facts, decisions); slug.md for stable entries (procedures, projects).",
+        "Six memory types plus rule and skill entry types in the schema.",
+        "Working-copy files are not yet canonical commits.",
+      ],
+      ledger_ref: "L-01",
+      ledger_label: "Canonical store in ledger",
+    },
+    PipelineStep {
+      num: "02",
+      short: "Validate",
+      label: "Labels and fields",
+      derived: false,
+      title: "Schema validation runs in Rust.",
+      body: "`cargo run -p xtask --bin validate-vault` validates the selected vault in-process in Rust, following your configuration and APP_VAULT_ROOT / SOT_VAULT_ROOT precedence.",
+      points: [
+        "Enforces entry schema fields, visibility and lifecycle values, and rule/skill metadata shapes.",
+        "Flags known private-key and provider-token patterns, plus resolved-companion body/excerpt matches.",
+        "Cannot prove arbitrary names are not secrets or catch paraphrases — never put secrets in entries.",
+      ],
+      ledger_ref: "L-02",
+      ledger_label: "Validator scope in ledger",
+    },
+    PipelineStep {
+      num: "03",
+      short: "Commit",
+      label: "Git history",
+      derived: false,
+      title: "Git is the audit log — and the undo.",
+      body: "Canonical memory becomes durable when committed. The commit script validates and commits changed public notes from the vault’s own Git repository.",
+      points: [
+        "build/vault-commit.sh never pushes. Hosted setup also adds a remote without pushing content.",
+        "History is your rollback: revert a bad decision, compare diffs in plain text.",
+        "Broker reads use the committed snapshot — local working-copy edits don’t reach broker clients until committed and refreshed.",
+      ],
+      ledger_ref: "L-06",
+      ledger_label: "Commit workflow in ledger",
+    },
+    PipelineStep {
+      num: "04",
+      short: "Prepare",
+      label: "Derived mirror",
+      derived: true,
+      title: "Pristine source, separate writable mirror, read-only index.",
+      body: "Basic Memory adds permalinks during preparation. SOT prepares a mirror copy first, keeps a pristine archived source copy separate, and serves a read-only index — so canonical files stay unchanged.",
+      points: [
+        "Preparation may normalize the mirror copy (e.g. permalink, YAML layout); your notes/ files are not rewritten.",
+        "Mirror/index state lives outside the vault (e.g. under $XDG_STATE_HOME/sot/vault/).",
+        "Vault Search runs Basic Memory inside Bubblewrap on Linux.",
+      ],
+      ledger_ref: "L-12",
+      ledger_label: "Mirror trial evidence",
+    },
+    PipelineStep {
+      num: "05",
+      short: "Tools read",
+      label: "Read-only access",
+      derived: true,
+      title: "A stable launcher over an owner-only socket.",
+      body: "Connected tools go through the broker on a local Unix socket with read-only tools. Refresh index swaps the active mirror while the launcher path stays stable — clients don’t have to restart.",
+      points: [
+        "Owner route tools: bm_search, bm_read, rules_select, skills_select, owner_skills_select.",
+        "exact_source: true on rule/skill paths returns original UTF-8 bytes pinned to expected_snapshot_commit, with source_sha256.",
+        "Read-only is not per-agent isolation — broker runs with the owner’s identity.",
+      ],
+      ledger_ref: "L-04",
+      ledger_label: "Broker access in ledger",
+    },
+  ];
+
+  pub const PIPELINE_EYEBROW: &str = "§ 03 · From note to tool";
+  pub const PIPELINE_TITLE: &str = "A short route from source to search.";
+  pub const PIPELINE_INTRO_A: &str =
+    "The first three steps are canonical. The last two are";
+  pub const PIPELINE_INTRO_STRONG: &str = "derived";
+  pub const PIPELINE_INTRO_B: &str =
+    "— you can throw them away and build them again from Git. Try it.";
+  pub const PIPELINE_BAND_CANON: &str = "Canonical bedrock · files & Git history";
+  pub const PIPELINE_BAND_DERIVED: &str = "Derived surface · rebuildable";
+  pub const PIPELINE_BAND_AUTH: &str = "authoritative";
+  pub const PIPELINE_SRC_BEFORE: &str = "notes/ + Git commits";
+  pub const PIPELINE_SRC_OK: &str = "prepared mirror + read-only broker";
+  pub const PIPELINE_SRC_GONE: &str = "mirror/index absent";
+  pub const PIPELINE_DISCARD: &str = "Discard mirror & index (simulate)";
+  pub const PIPELINE_REBUILDING: &str = "Rebuilding from Git…";
+  pub const PIPELINE_REBUILD: &str = "Rebuild from Git commit";
+  pub const PIPELINE_OFFLINE_BADGE: &str =
+    "Derived layer offline · canonical layer intact";
+  pub const PIPELINE_OFFLINE_TITLE: &str = "Delete the mirror. Lose zero memories.";
+  pub const PIPELINE_OFFLINE_BODY_A: &str =
+    "Steps 04 and 05 read from derived copies of committed files. Because Markdown in";
+  pub const PIPELINE_OFFLINE_BODY_B: &str =
+    "and Git commits in steps 01–03 are untouched, rebuilding the mirror brings search and broker reads right back.";
+  pub const PIPELINE_OFFLINE_CTA: &str = "Rebuild mirror from Git";
+  pub const PIPELINE_REBUILDING_SHORT: &str = "Rebuilding…";
+  pub const PIPELINE_LOG_HEAD: &str = "# derived state · disposable";
+  pub const PIPELINE_LOG_NOTES: &str = "✓ notes/ — canonical .md on disk";
+  pub const PIPELINE_LOG_GIT: &str = "✓ .git/ — full commit history";
+  pub const PIPELINE_LOG_MIRROR: &str = "✕ mirror/ — discarded";
+  pub const PIPELINE_LOG_INDEX: &str = "✕ index db — discarded";
+  pub const PIPELINE_STEP_PREFIX: &str = "STEP";
+  pub const PIPELINE_DERIVED_BADGE: &str = "Derived · replaceable";
+  pub const PIPELINE_CANON_BADGE: &str = "Canonical";
+  pub const PIPELINE_GHOST_LABEL: &str = "Discarded · derived";
+  pub const PIPELINE_VIS0_HEAD: &str = "# layout under notes/";
+  pub const PIPELINE_VIS0_FOOT: &str = "Three visibility levels:";
+  pub const PIPELINE_VIS0_FOOT_B: &str =
+    ". Keep secrets out of all three.";
+  pub const PIPELINE_VIS1_HEAD: &str = "# real command (README.md)";
+  pub const PIPELINE_VIS1_CMD: &str = "$ cargo run -p xtask --bin validate-vault";
+  pub const PIPELINE_VIS1_A: &str = "  reading configured vault root…";
+  pub const PIPELINE_VIS1_B: &str = "  checking frontmatter schema & types…";
+  pub const PIPELINE_VIS1_OK: &str = "vault: N entries valid";
+  pub const PIPELINE_VIS1_NOTE: &str =
+    "“vault: N entries valid” is the documented success format from";
+  pub const PIPELINE_VIS1_NOTE_B: &str =
+    "in README.md — shown here with N because this demo runs no validator.";
+  pub const PIPELINE_VIS1_FILE: &str = "build/check.sh";
+  pub const PIPELINE_VIS2_HEAD: &str = "# commit helper (never pushes)";
+  pub const PIPELINE_VIS2_CMD: &str = "$ build/vault-commit.sh";
+  pub const PIPELINE_VIS2_A: &str = "validates changed public notes";
+  pub const PIPELINE_VIS2_B: &str = "creates a local Git commit";
+  pub const PIPELINE_VIS2_C: &str = "remote: untouched (no push)";
+  pub const PIPELINE_VIS3_SRC_SUB: &str = "Pristine archive · read-only";
+  pub const PIPELINE_VIS3_SRC_SHA: &str = "SHA-256 unchanged";
+  pub const PIPELINE_VIS3_MIR_SUB: &str = "Writable prep copy";
+  pub const PIPELINE_VIS3_MIR_NOTE: &str = "May be normalized by Basic Memory";
+  pub const PIPELINE_VIS4_HEAD: &str =
+    "# snapshot-pinned exact-source read (rules / skills)";
+  pub const PIPELINE_VIS4_CODE: &str =
+    "bm_read {\n  identifier: \"public/rules/rust/core.md\",\n  exact_source: true,\n  expected_snapshot_commit: \"<commit>\"\n}";
+  pub const PIPELINE_VIS4_RET: &str = "returns:";
+  pub const PIPELINE_VIS4_RET_A: &str = "content (original UTF-8 bytes)";
+  pub const PIPELINE_VIS4_RET_B: &str = "snapshot_commit · source_sha256";
+  pub const PIPELINE_VIS4_NOTE_A: &str =
+    "Client verifies the hash of returned bytes. Ordinary memory reads still use standard";
+  pub const PIPELINE_VIS4_NOTE_B: &str = " (Basic Memory).";
+
+  // Homepage redesign context types (adapted from .docs/design
+  // ContextTypes.tsx + data/vaultFiles.ts MEMORY_TYPES): memory
+  // chips, rules matcher demo, skills card, fine print.
+  pub struct MemoryTypeInfo {
+    pub type_name: &'static str,
+    pub definition: &'static str,
+    pub folder: &'static str,
+    pub snippet: &'static str,
+    pub real_id: &'static str,
+  }
+
+  pub const MEMORY_TYPE_INFOS: [MemoryTypeInfo; 6] = [
+    MemoryTypeInfo {
+      type_name: "fact",
+      definition: "A recorded assertion about the world.",
+      folder: "memory/facts/",
+      snippet: "[fact] Markdown files are plain text and can be compared with Git diffs.",
+      real_id: "fact-markdown-is-plain-text",
+    },
+    MemoryTypeInfo {
+      type_name: "preference",
+      definition: "A recorded choice or preferred way of working.",
+      folder: "memory/preferences/",
+      snippet: "[preference] Keep documentation terse and precise.",
+      real_id: "preference-terse-documentation",
+    },
+    MemoryTypeInfo {
+      type_name: "decision",
+      definition: "A choice made with its context and rationale.",
+      folder: "memory/decisions/",
+      snippet: "[decision] Use Markdown with YAML frontmatter for the vault.",
+      real_id: "decision-use-markdown-for-the-vault",
+    },
+    MemoryTypeInfo {
+      type_name: "project",
+      definition: "A body of work tracked as a project.",
+      folder: "memory/projects/",
+      snippet: "[project] SOT is a Git-backed Markdown vault for canonical knowledge.",
+      real_id: "project-source-of-truth",
+    },
+    MemoryTypeInfo {
+      type_name: "person",
+      definition: "A record about a person.",
+      folder: "memory/people/",
+      snippet: "[person] Rowan Example is a fictional collaborator used as an example.",
+      real_id: "person-example-collaborator",
+    },
+    MemoryTypeInfo {
+      type_name: "procedure",
+      definition: "Steps for carrying out a task.",
+      folder: "memory/procedures/",
+      snippet: "[procedure] Clone the repository to restore the vault files.",
+      real_id: "procedure-restore-the-vault",
+    },
+  ];
+
+  pub struct RuleSample {
+    pub id: &'static str,
+    pub summary: &'static str,
+    pub languages: &'static str,
+    pub paths: &'static str,
+    pub always: bool,
+    pub file: &'static str,
+  }
+
+  pub const RULE_SAMPLES: [RuleSample; 6] = [
+    RuleSample {
+      id: "rule-rust-core",
+      summary: "Load scoped rules for all Rust work.",
+      languages: "rust",
+      paths: "",
+      always: true,
+      file: "rust/core.md",
+    },
+    RuleSample {
+      id: "rule-rust-imports",
+      summary: "Route implementation imports through the crate prelude.",
+      languages: "rust",
+      paths: "",
+      always: false,
+      file: "rust/imports.md",
+    },
+    RuleSample {
+      id: "rule-nix-attrset-field-access",
+      summary: "Prefer attrset field access to camelCase variables.",
+      languages: "nix",
+      paths: "",
+      always: false,
+      file: "nix/attrset-field-access.md",
+    },
+    RuleSample {
+      id: "rule-nix-api",
+      summary: "Follow the Nix API data style.",
+      languages: "nix",
+      paths: "API/nix/**/*.nix",
+      always: false,
+      file: "nix/api.md",
+    },
+    RuleSample {
+      id: "rule-nix-libraries",
+      summary: "Follow the Nix library style.",
+      languages: "nix",
+      paths: "Libraries/nix/**/*.nix",
+      always: false,
+      file: "nix/libraries.md",
+    },
+    RuleSample {
+      id: "rule-shell-style",
+      summary: "Follow the shell scripting style guide.",
+      languages: "shell",
+      paths: "",
+      always: false,
+      file: "shell/style.md",
+    },
+  ];
+
+  pub struct SkillSample {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub version: u8,
+    pub status: &'static str,
+    pub path: &'static str,
+    pub description: &'static str,
+    pub lines: [&'static str; 3],
+    pub github_url: &'static str,
+  }
+
+  pub const SKILL_SAMPLES: [SkillSample; 2] = [
+    SkillSample {
+      id: "skill-commit-messages",
+      title: "commit-messages",
+      version: 1,
+      status: "active",
+      path: "notes/public/skills/commit-messages.md",
+      description: "Conventions for git commit messages. Use when creating or amending commits.",
+      lines: [
+        "Subject line: imperative mood (“Add feature”), max 72 characters, no trailing period.",
+        "Body: focus on why the change was made and its context, rather than restating the diff.",
+        "Security: never commit secrets, tokens, private keys, or generated credentials.",
+      ],
+      github_url: "https://github.com/craole-cc/source-of-truth/blob/main/notes/public/skills/commit-messages.md",
+    },
+    SkillSample {
+      id: "skill-sh-utils",
+      title: "sh-utils",
+      version: 1,
+      status: "active",
+      path: "notes/public/skills/sh-utils.md",
+      description: "Prefer modern CLI utilities (fd, rg, sd, bat, eza…) over find, grep, sed, cat… Use whenever searching or inspecting files.",
+      lines: [
+        "Prefer the modern tool when it is installed. If it is missing, fall back to the classic equivalent.",
+        "Do not install anything to make a command work.",
+        "Portability: scripts, CI steps, and Nix derivations should stick to POSIX tools unless already dependent.",
+      ],
+      github_url: "https://github.com/craole-cc/source-of-truth/blob/main/notes/public/skills/sh-utils.md",
+    },
+  ];
+
+  pub const CONTEXT_EYEBROW: &str = "Memory · Rules · Skills";
+  pub const CONTEXT_TITLE_A: &str = "Different jobs.";
+  pub const CONTEXT_TITLE_B: &str = "Different retrieval paths.";
+  pub const CONTEXT_INTRO: &str =
+    "Facts and decisions are searched. Standing rules attach to a matching scope. Skills are fetched on demand. All three live in the same Markdown vault — and Phase 5 still has open gates.";
+  pub const CONTEXT_MEM_KICKER: &str = "01 · REMEMBER";
+  pub const CONTEXT_MEM_TITLE: &str = "Facts and decisions";
+  pub const CONTEXT_MEM_BODY_A: &str = "Memory entries live under";
+  pub const CONTEXT_MEM_BODY_PATH: &str = "<visibility>/memory/";
+  pub const CONTEXT_MEM_BODY_B: &str = ". Tools retrieve them with search (";
+  pub const CONTEXT_MEM_BODY_C: &str = ", ";
+  pub const CONTEXT_MEM_BODY_D: &str = ").";
+  pub const CONTEXT_MEM_TOOLS: [&str; 2] = ["bm_search", "bm_read"];
+  pub const CONTEXT_MEM_VERBATIM: &str = "Verbatim body from SOT’s vault";
+  pub const CONTEXT_MEM_STORE: &str = "Store & schema in use";
+  pub const CONTEXT_MEM_LEDGER: &str = "Memory ledger →";
+  pub const CONTEXT_RULES_KICKER: &str = "02 · ALWAYS DO";
+  pub const CONTEXT_RULES_TITLE: &str = "Scoped standing rules";
+  pub const CONTEXT_RULES_BODY: &str =
+    "A rule applies for its scope — not by the agent’s whim. All declared dimensions must match; missing context doesn’t match a declared dimension.";
+  pub const CONTEXT_RULES_CTX_LABEL: &str = "Context supplied to rules_select";
+  pub const CONTEXT_RULES_NO_LANG: &str = "(no language)";
+  pub const CONTEXT_RULES_PATH_OPTS: [(&str, &str); 4] = [
+    ("API/nix/…/flake.nix", "API/nix/sub/flake.nix"),
+    ("Libraries/nix/api.nix", "Libraries/nix/api.nix"),
+    ("src/lib.rs", "src/lib.rs"),
+    ("(no path)", ""),
+  ];
+  pub const CONTEXT_RULES_MATCH_LABEL: &str = "Real repo rules matched:";
+  pub const CONTEXT_RULES_ALWAYS_BADGE: &str = "always";
+  pub const CONTEXT_RULES_CAP_TITLE: &str = "ALWAYS-ON SOURCE CAP";
+  pub const CONTEXT_RULES_CAP_GATE: &str = ".check gate";
+  pub const CONTEXT_RULES_CAP_A_LABEL: &str = "o200k_base tokens";
+  pub const CONTEXT_RULES_CAP_A_VAL: &str = "217 / 512";
+  pub const CONTEXT_RULES_CAP_B_LABEL: &str = "UTF-8 bytes";
+  pub const CONTEXT_RULES_CAP_B_VAL: &str = "854 / 2,048";
+  pub const CONTEXT_RULES_CAP_NOTE: &str =
+    "Combined cap on always-on sources only. Recorded passing Rust-core measurement, Dec 13, 2026 (ROADMAP.md).";
+  pub const CONTEXT_RULES_PHASE5: &str = "Phase 5 paused";
+  pub const CONTEXT_RULES_PAUSED: &str = "Why paused? →";
+  pub const CONTEXT_SKILLS_KICKER: &str = "03 · KNOW HOW";
+  pub const CONTEXT_SKILLS_TITLE: &str = "Skills on demand";
+  pub const CONTEXT_SKILLS_BODY_A: &str = "Things an agent does when relevant. Two real public skills ship in";
+  pub const CONTEXT_SKILLS_BODY_PATH: &str = "notes/public/skills/";
+  pub const CONTEXT_SKILLS_BODY_B: &str = ":";
+  pub const CONTEXT_SKILLS_WHEN: &str = "When to use:";
+  pub const CONTEXT_SKILLS_IDLE: &str =
+    "Press a broker action below to see what happens on a read-only skill call — including what SOT refuses to invent.";
+  pub const CONTEXT_SKILLS_SRC_HEAD: &str =
+    "skills_select → source (simulated preview)";
+  pub const CONTEXT_SKILLS_GH: &str = "Verbatim file on GitHub";
+  pub const CONTEXT_SKILLS_SECRETS_HEAD: &str = "NOT IMPLEMENTED";
+  pub const CONTEXT_SKILLS_SECRETS_A: &str =
+    "Runtime secret resolution is";
+  pub const CONTEXT_SKILLS_SECRETS_STRONG: &str = "not implemented";
+  pub const CONTEXT_SKILLS_SECRETS_B: &str =
+    ". The broker retrieves skill source — it does not resolve or inject secret values at runtime.";
+  pub const CONTEXT_SKILLS_SECRETS_META: &str =
+    "skill.secrets = names of env vars / store keys only";
+  pub const CONTEXT_SKILLS_READ_SRC: &str = "Read source";
+  pub const CONTEXT_SKILLS_RESOLVE: &str = "Resolve secrets";
+  pub const CONTEXT_SKILLS_OPEN: &str = "Cross-client acceptance open";
+  pub const CONTEXT_SKILLS_EVIDENCE: &str = "Skill evidence →";
+  pub const CONTEXT_FINE_SUMMARY: &str =
+    "Read the fine print — SOT writes its own limits down";
+  pub const CONTEXT_FINE_OPEN: &str = "Open +";
+  pub const CONTEXT_FINE_CLOSE: &str = "Close −";
+  pub const CONTEXT_FINE_1_TITLE: &str = "Companion references aren’t leak-proof.";
+  pub const CONTEXT_FINE_1_A: &str = "A public skill may name a private skill in";
+  pub const CONTEXT_FINE_1_CODE: &str = "companion:";
+  pub const CONTEXT_FINE_1_B: &str =
+    "without embedding it. Validation rejects exact full-body copies and reports ≥160-byte contiguous excerpts for review — shorter excerpts and paraphrases still need owner review.";
+  pub const CONTEXT_FINE_2_TITLE: &str = "Area filter & standalone scope.";
+  pub const CONTEXT_FINE_2_A: &str = "The owner route accepts an";
+  pub const CONTEXT_FINE_2_CODE_A: &str = "area";
+  pub const CONTEXT_FINE_2_B: &str = "filter (";
+  pub const CONTEXT_FINE_2_CODES: [&str; 3] = ["memory", "rules", "skills"];
+  pub const CONTEXT_FINE_2_C: &str =
+    "). skills_select selects active standalone skills; owner_skills_select handles one selected internal/private level.";
+  pub const CONTEXT_FINE_3_TITLE: &str = "Mechanical enforcement is partial.";
+  pub const CONTEXT_FINE_3_A: &str =
+    "can name formatters, linters, or validators. Coverage is incomplete today, and nested YAML shapes are only partly validated.";
+  pub const CONTEXT_FINE_3_CODE: &str = "enforced_by";
+  pub const CONTEXT_FINE_3_LINK: &str = "Read schema.md ↗";
+  pub const CONTEXT_FINE_3_URL: &str =
+    "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/schema.md";
 }

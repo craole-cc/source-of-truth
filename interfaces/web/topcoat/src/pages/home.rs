@@ -193,8 +193,8 @@ async fn render(notes_available: bool, private_session: bool) -> Response {
                   (home_access_section(cx))
                   (home_rooms_section(cx))
                   (home_anatomy_section(cx))
-                  (home_route_section(cx))
-                  (home_knowledge_section(cx))
+                  (home_pipeline_section(cx))
+                  (home_context_section(cx))
                   (home_connect_section(cx, private_session))
                   (home_proposal_section(cx))
                   (home_tools_section(cx))
@@ -1790,87 +1790,1130 @@ fn icon_shield_check<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
   })
 }
 
-fn home_route_section(cx: &Cx) -> Child<'_> {
+const PIPELINE_DEFAULT_STEP: usize = 0;
+
+fn pipeline_step_icon<'a>(cx: &'a Cx, index: usize, class: &'static str) -> Child<'a> {
+  match index {
+    1 => icon_wrench(cx, class),
+    2 => icon_git_commit(cx, class),
+    3 => icon_database(cx, class),
+    4 => icon_scan_search(cx, class),
+    _ => icon_file_edit(cx, class),
+  }
+}
+
+fn pipeline_data_json() -> String {
+  let mut parts: Vec<String> = Vec::new();
+  for step in &home_content::PIPELINE_STEPS {
+    let points: Vec<String> = step
+      .points
+      .iter()
+      .map(|point| format!("\"{}\"", anatomy_json_escape(point)))
+      .collect();
+    parts.push(format!(
+      "{{\"num\":\"{}\",\"short\":\"{}\",\"label\":\"{}\",\"derived\":{},\"title\":\"{}\",\"body\":\"{}\",\"points\":[{}],\"ledgerRef\":\"{}\",\"ledgerLabel\":\"{}\"}}",
+      anatomy_json_escape(step.num),
+      anatomy_json_escape(step.short),
+      anatomy_json_escape(step.label),
+      step.derived,
+      anatomy_json_escape(step.title),
+      anatomy_json_escape(step.body),
+      points.join(","),
+      anatomy_json_escape(step.ledger_ref),
+      anatomy_json_escape(step.ledger_label),
+    ));
+  }
+  format!("[{}]", parts.join(","))
+}
+
+#[allow(clippy::too_many_lines)] // layout declaration; length tracks the design, not logic
+fn home_pipeline_section(cx: &Cx) -> Child<'_> {
+  let data_json = pipeline_data_json();
   Child::new(view! {
-      <section
-          class="editorial-split editorial-split--reversed band-cream"
-          id="note-to-tool"
-      >
-          <aside class="ledger-margin">
-              <span class="anchor-alias" id="architecture"></span>
-              <span class="anchor-alias" id="workflow"></span>
-              <span class="ledger-num">"§ 05"</span>
-              <p class="ledger-note">(home_content::ROUTE_NOTE)</p>
-          </aside>
-          <div class="editorial-copy">
-              <p class="eyebrow">(home_content::SECTION_ROUTE_EYEBROW)</p>
-              <h2 class="display-editorial">(home_content::ROUTE_TITLE)</h2>
-              <p>(home_content::SECTION_ROUTE_COPY)</p>
-              <ol class="route-ledger" aria-label=(home_content::ROUTE_STATIONS_LABEL)>
-                  for (num, title, note, strength) in home_content::HOME_ROUTE_STATIONS {
-                      <li data-strength=(strength)>
-                          <span class="route-num">(num)</span>
-                          <span class="route-label">(title)</span>
-                          <span class="route-note">(note)</span>
-                      </li>
-                  }
-              </ol>
-              <details class="hood-drawer">
-                  <summary class="hood-tab">(home_content::HOOD_LABEL)</summary>
-                  <div class="hood-body">
-                      <p>(home_content::ROUTE_HOOD)</p>
-                      <p>(home_content::ROUTE_HOOD_BROKER)</p>
-                      <a class="hood-docs-link" href="/docs">
-                          (home_content::HOOD_DOCS_LINK)
-                      </a>
+      <section id="pipeline" class="reveal relative bg-cream py-24 lg:py-32">
+          <div class="mx-auto max-w-[1320px] px-5 sm:px-8 lg:px-10">
+              <div class="grid grid-cols-1 items-end gap-8 lg:grid-cols-12">
+                  <div class="lg:col-span-7">
+                      <p class="font-mono text-[11px] uppercase tracking-[0.18em] text-sot-teal">
+                          (home_content::PIPELINE_EYEBROW)
+                      </p>
+                      <h2 class="mt-3 font-display text-[2.4rem] font-bold leading-[1.04] tracking-[-0.04em] text-ink sm:text-5xl lg:text-[3.5rem]">
+                          (home_content::PIPELINE_TITLE)
+                      </h2>
                   </div>
-              </details>
+                  <div class="lg:col-span-5">
+                      <p class="text-[15.5px] leading-relaxed text-stone-ink">
+                          (home_content::PIPELINE_INTRO_A){" "}
+                          <strong class="font-semibold text-ink">(home_content::PIPELINE_INTRO_STRONG)</strong>{" "}
+                          (home_content::PIPELINE_INTRO_B)
+                      </p>
+                  </div>
+              </div>
+              <div class="mt-12 hidden grid-cols-5 gap-3 lg:grid">
+                  <div class="col-span-3 flex items-center justify-between rounded-xl bg-deep px-4 py-2 font-mono text-[10px] uppercase tracking-[0.16em] text-paper">
+                      <span>(home_content::PIPELINE_BAND_CANON)</span>
+                      <span class="inline-flex items-center gap-1 text-sot-north">
+                          (icon_lock(cx, "h-3 w-3"))
+                          (home_content::PIPELINE_BAND_AUTH)
+                      </span>
+                  </div>
+                  <div class="col-span-2 flex items-center justify-between rounded-xl border border-dashed border-sot-teal/40 bg-sot-teal/[0.06] px-4 py-2 font-mono text-[10px] uppercase tracking-[0.16em] text-sot-teal">
+                      <span>(home_content::PIPELINE_BAND_DERIVED)</span>
+                      (icon_refresh_cw(cx, "h-3 w-3"))
+                  </div>
+              </div>
+              <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:mt-3 lg:grid-cols-5 lg:gap-3">
+                  for (index, step) in home_content::PIPELINE_STEPS.iter().enumerate() {
+                      (pipeline_step_button(cx, index, step))
+                  }
+              </div>
+              <div class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-ink/10 bg-paper px-4 py-3">
+                  <div class="flex flex-wrap items-center gap-2 font-mono text-[11px] text-stone-ink">
+                      <span class="rounded bg-ink/5 px-2 py-1 text-ink">(home_content::PIPELINE_SRC_BEFORE)</span>
+                      (icon_arrow_right(cx, "h-3 w-3 text-sot-teal"))
+                      <span id="pipeline-src-state" class="rounded bg-sot-teal/10 px-2 py-1 text-sot-teal">
+                          (home_content::PIPELINE_SRC_OK)
+                      </span>
+                  </div>
+                  <div>
+                      <button
+                          id="pipeline-discard-btn"
+                          type="button"
+                          class="inline-flex items-center gap-2 rounded-lg border border-ink/20 bg-cream px-3.5 py-2 font-display text-[12.5px] font-semibold text-ink transition-colors hover:border-sot-amber hover:text-sot-amber"
+                      >
+                          (icon_trash(cx, "h-3.5 w-3.5"))
+                          (home_content::PIPELINE_DISCARD)
+                      </button>
+                      <button
+                          id="pipeline-rebuild-btn"
+                          type="button"
+                          hidden=""
+                          class="inline-flex items-center gap-2 rounded-lg bg-sot-teal px-4 py-2 font-display text-[12.5px] font-semibold text-white transition-colors hover:bg-deep disabled:opacity-75"
+                      >
+                          (icon_refresh_cw(cx, "h-3.5 w-3.5"))
+                          (home_content::PIPELINE_REBUILD)
+                      </button>
+                  </div>
+              </div>
+              <div class="mt-5 overflow-hidden rounded-3xl border border-ink/12 bg-paper shadow-sm">
+                  <div id="pipeline-offline" hidden="" class="grid grid-cols-1 items-center gap-8 p-6 sm:p-10 lg:grid-cols-12">
+                      <div class="lg:col-span-7">
+                          <span class="inline-block rounded-md border border-sot-amber/30 bg-sot-amber/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-sot-amber">
+                              (home_content::PIPELINE_OFFLINE_BADGE)
+                          </span>
+                          <h3 class="mt-4 font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">
+                              (home_content::PIPELINE_OFFLINE_TITLE)
+                          </h3>
+                          <p class="mt-3 max-w-[62ch] text-[15px] leading-relaxed text-stone-ink">
+                              (home_content::PIPELINE_OFFLINE_BODY_A){" "}
+                              <code class="font-mono text-[13px] text-ink">"notes/"</code>
+                              {" "}
+                              (home_content::PIPELINE_OFFLINE_BODY_B)
+                          </p>
+                          <button
+                              id="pipeline-rebuild-btn-2"
+                              type="button"
+                              class="mt-6 inline-flex items-center gap-2 rounded-full bg-deep px-5 py-3 font-display text-sm font-semibold text-paper transition-colors hover:bg-sot-teal disabled:opacity-75"
+                          >
+                              (icon_refresh_cw(cx, "h-4 w-4"))
+                              <span id="pipeline-rebuild-label-2">(home_content::PIPELINE_OFFLINE_CTA)</span>
+                          </button>
+                      </div>
+                      <div class="lg:col-span-5">
+                          <div class="rounded-2xl bg-deep p-5 font-mono text-[11.5px] leading-loose text-paper/85">
+                              <p class="text-paper/40">(home_content::PIPELINE_LOG_HEAD)</p>
+                              <p class="mt-1 text-sot-north">(home_content::PIPELINE_LOG_NOTES)</p>
+                              <p class="text-sot-north">(home_content::PIPELINE_LOG_GIT)</p>
+                              <p class="text-sot-gold">(home_content::PIPELINE_LOG_MIRROR)</p>
+                              <p class="text-sot-gold">(home_content::PIPELINE_LOG_INDEX)</p>
+                              <div id="pipeline-log" hidden="" class="mt-3 border-t border-paper/10 pt-2 text-paper/80">
+                                  <div id="pipeline-log-lines"></div>
+                                  <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-paper/10">
+                                      <div id="pipeline-progress" class="h-full bg-sot-north transition-all duration-500" style="width:8%"></div>
+                                  </div>
+                              </div>
+                          </div>
+                      </div>
+                  </div>
+                  <div id="pipeline-detail" class="grid grid-cols-1 items-start gap-8 p-6 sm:p-10 lg:grid-cols-12">
+                      (pipeline_detail(cx, PIPELINE_DEFAULT_STEP))
+                  </div>
+              </div>
+              <script id="pipeline-data" type="application/json">(data_json)</script>
           </div>
       </section>
   })
 }
 
-fn home_knowledge_section(cx: &Cx) -> Child<'_> {
+fn pipeline_step_button<'a>(cx: &'a Cx, index: usize, step: &'static home_content::PipelineStep) -> Child<'a> {
+  let selected = index == PIPELINE_DEFAULT_STEP;
+  let button_class = if step.derived {
+    "group relative flex flex-row items-center gap-4 rounded-2xl border border-sot-teal/25 bg-sot-teal/[0.04] p-4 text-left text-ink transition-all hover:border-sot-teal/60 lg:flex-col lg:items-stretch lg:p-5"
+  } else {
+    "group relative flex flex-row items-center gap-4 rounded-2xl border border-ink/15 bg-paper p-4 text-left text-ink transition-all hover:-translate-y-0.5 hover:border-ink/35 lg:flex-col lg:items-stretch lg:p-5"
+  };
+  let num_class = if step.derived {
+    "font-mono text-[11px] font-semibold text-sot-teal"
+  } else {
+    "font-mono text-[11px] font-semibold text-muted-ink"
+  };
+  let icon_class = if step.derived {
+    "h-4 w-4 text-sot-teal"
+  } else {
+    "h-4 w-4 text-stone-ink"
+  };
   Child::new(view! {
-      <section class="editorial-split band-sand" id="what-tools-learn">
-          <aside class="ledger-margin">
-              <span class="anchor-alias" id="knowledge"></span>
-              <span class="ledger-num">"§ 06"</span>
-              <p class="ledger-note">(home_content::KNOWING_NOTE)</p>
-          </aside>
-          <div class="editorial-copy">
-              <p class="eyebrow">(home_content::SECTION_KNOWING_EYEBROW)</p>
-              <h2 class="display-editorial">(home_content::KNOWING_TITLE)</h2>
-              <p>(home_content::SECTION_KNOWING_COPY)</p>
-              <div
-                  class="catalogue-fan"
-                  role="group"
-                  aria-label=(home_content::KNOWING_CATALOGUE_LABEL)
-              >
-                  for (title, subtitle, detail, number) in home_content::HOME_KNOWING {
-                      <article class="catalogue-drawer">
-                          <div class="catalogue-tab">
-                              <span>(title)</span>
-                              <span>(number)</span>
-                          </div>
-                          <div class="catalogue-body">
-                              <strong>(subtitle)</strong>
-                              <span>(detail)</span>
-                          </div>
-                      </article>
-                  }
+      <button
+          type="button"
+          data-pipeline-step=(step.num)
+          aria-pressed=(if selected { "true" } else { "false" })
+          class=(button_class)
+      >
+          <div class="flex items-center justify-between lg:w-full">
+              <span class=(num_class)>(step.num)</span>
+              (pipeline_step_icon(cx, index, icon_class))
+          </div>
+          <div class="min-w-0 lg:mt-4">
+              <span class="block font-display text-[17px] font-semibold tracking-tight text-ink lg:text-[19px]">
+                  (step.short)
+              </span>
+              <span class="mt-0.5 block text-[12px] text-stone-ink">
+                  (step.label)
+              </span>
+          </div>
+      </button>
+  })
+}
+
+fn pipeline_detail<'a>(cx: &'a Cx, index: usize) -> Child<'a> {
+  let step = &home_content::PIPELINE_STEPS[index];
+  let badge_class = if step.derived {
+    "rounded bg-sot-teal/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-sot-teal"
+  } else {
+    "rounded bg-ink px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-paper"
+  };
+  let badge = if step.derived {
+    home_content::PIPELINE_DERIVED_BADGE
+  } else {
+    home_content::PIPELINE_CANON_BADGE
+  };
+  Child::new(view! {
+      <div id="pipeline-detail-inner" class="contents">
+          <div class="lg:col-span-6">
+              <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-mono text-xs font-semibold text-sot-teal">
+                      (format!("{} {}", home_content::PIPELINE_STEP_PREFIX, step.num))
+                  </span>
+                  <span class=(badge_class)>(badge)</span>
               </div>
-              <details class="hood-drawer">
-                  <summary class="hood-tab">(home_content::HOOD_LABEL)</summary>
-                  <div class="hood-body">
-                      <p>(home_content::KNOWING_HOOD)</p>
-                      <a class="hood-docs-link" href="/docs">
-                          (home_content::HOOD_DOCS_LINK)
-                      </a>
+              <h3 class="mt-3 font-display text-[1.65rem] font-bold leading-tight tracking-tight text-ink sm:text-[1.9rem]">
+                  (step.title)
+              </h3>
+              <p class="mt-3 text-[15px] leading-relaxed text-stone-ink">(step.body)</p>
+              <ul class="mt-5 space-y-2.5">
+                  for point in step.points {
+                      <li class="flex items-start gap-2.5 text-[13.5px] leading-relaxed text-ink/85">
+                          (icon_check_circle(cx, "mt-0.5 h-4 w-4 shrink-0 text-sot-teal"))
+                          <span>(point)</span>
+                      </li>
+                  }
+              </ul>
+              <button
+                  type="button"
+                  data-inspect=(step.ledger_ref)
+                  class="mt-6 inline-flex items-center gap-1.5 font-display text-[13px] font-semibold text-sot-teal underline decoration-sot-teal/30 underline-offset-4 hover:text-ink"
+              >
+                  (format!("{} →", step.ledger_label))
+              </button>
+          </div>
+          <div class="lg:col-span-6">
+              (pipeline_visual(cx, index))
+          </div>
+      </div>
+  })
+}
+
+fn pipeline_visual<'a>(cx: &'a Cx, index: usize) -> Child<'a> {
+  match index {
+    0 => pipeline_visual_write(cx),
+    1 => pipeline_visual_validate(cx),
+    2 => pipeline_visual_commit(cx),
+    3 => pipeline_visual_prepare(cx),
+    _ => pipeline_visual_read(cx),
+  }
+}
+
+fn pipeline_visual_write<'a>(cx: &'a Cx) -> Child<'a> {
+  Child::new(view! {
+      <div class="overflow-hidden rounded-2xl bg-deep p-5 font-mono text-[11.5px] leading-relaxed text-paper/85 sm:p-6">
+          <p class="text-paper/40">(home_content::PIPELINE_VIS0_HEAD)</p>
+          <div class="mt-3 space-y-1.5">
+              <p class="text-sot-north">"notes/"</p>
+              <p class="pl-4 text-sot-north">"├── public/"</p>
+              <p class="pl-8 text-paper/60">"│   ├── memory/ · rules/ · skills/"</p>
+              <p class="pl-4 text-paper/85">"├── internal/"</p>
+              <p class="pl-8 text-sot-gold">"│   └── memory/decisions/…md"</p>
+              <p class="pl-4 text-paper/85">"└── private/"</p>
+              <p class="pl-8 text-paper/60">"    └── memory/ · rules/ · skills/"</p>
+          </div>
+          <div class="mt-4 rounded-xl bg-paper/[0.06] p-3 text-[10.5px] text-paper/65">
+              (home_content::PIPELINE_VIS0_FOOT)
+              {" "}
+              <span class="text-paper">"public,"</span>
+              {" "}
+              <span class="text-paper">"internal,"</span>
+              {" "}
+              <span class="text-paper">"private"</span>
+              (home_content::PIPELINE_VIS0_FOOT_B)
+          </div>
+      </div>
+  })
+}
+
+fn pipeline_visual_validate<'a>(cx: &'a Cx) -> Child<'a> {
+  Child::new(view! {
+      <div class="rounded-2xl bg-deep p-5 font-mono text-[11.5px] leading-loose text-paper/85 sm:p-6">
+          <p class="text-paper/40">(home_content::PIPELINE_VIS1_HEAD)</p>
+          <p class="mt-2 overflow-x-auto whitespace-nowrap text-sot-north">
+              (home_content::PIPELINE_VIS1_CMD)
+          </p>
+          <p class="text-paper/65">(home_content::PIPELINE_VIS1_A)</p>
+          <p class="text-paper/65">(home_content::PIPELINE_VIS1_B)</p>
+          <p class="mt-2 text-sot-north">(home_content::PIPELINE_VIS1_OK)</p>
+          <div class="mt-4 rounded-xl border border-sot-gold/25 bg-sot-gold/[0.08] p-3 font-sans text-[12px] leading-relaxed text-paper/80">
+              (home_content::PIPELINE_VIS1_NOTE){" "}
+              <code class="font-mono text-sot-gold">(home_content::PIPELINE_VIS1_FILE)</code>{" "}
+              (home_content::PIPELINE_VIS1_NOTE_B)
+          </div>
+      </div>
+  })
+}
+
+fn pipeline_visual_commit<'a>(cx: &'a Cx) -> Child<'a> {
+  Child::new(view! {
+      <div class="rounded-2xl bg-deep p-5 font-mono text-[11.5px] leading-loose text-paper/85 sm:p-6">
+          <p class="text-paper/40">(home_content::PIPELINE_VIS2_HEAD)</p>
+          <p class="mt-2 text-sot-north">(home_content::PIPELINE_VIS2_CMD)</p>
+          <div class="mt-3 space-y-2 border-l-2 border-sot-teal pl-4">
+              <p class="text-paper">(home_content::PIPELINE_VIS2_A)</p>
+              <p class="text-paper">(home_content::PIPELINE_VIS2_B)</p>
+              <p class="text-paper/55">(home_content::PIPELINE_VIS2_C)</p>
+          </div>
+          <div class="mt-4 flex flex-wrap gap-2 pt-1 font-sans text-[11px]">
+              <span class="rounded bg-sot-north/10 px-2 py-1 text-sot-north">"Audit log"</span>
+              <span class="rounded bg-sot-north/10 px-2 py-1 text-sot-north">"Plain-text diffs"</span>
+              <span class="rounded bg-sot-gold/15 px-2 py-1 text-sot-gold">"Undo with Git"</span>
+          </div>
+      </div>
+  })
+}
+
+fn pipeline_visual_prepare<'a>(cx: &'a Cx) -> Child<'a> {
+  Child::new(view! {
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div class="rounded-2xl border border-ink/15 bg-cream p-4">
+              <div class="flex items-center justify-between">
+                  <span class="font-mono text-xs font-bold text-ink">"source/"</span>
+                  (icon_lock(cx, "h-3.5 w-3.5 text-sot-teal"))
+              </div>
+              <p class="mt-1 font-mono text-[10px] uppercase tracking-wider text-sot-teal">
+                  (home_content::PIPELINE_VIS3_SRC_SUB)
+              </p>
+              <div class="mt-3 rounded-lg bg-paper p-3 font-mono text-[10.5px] leading-relaxed text-ink">
+                  "---"
+                  <br/>
+                  "id: decision-release-day"
+                  <br/>
+                  "type: decision"
+                  <br/>
+                  "---"
+                  <br/>
+                  "We ship on Tuesdays…"
+              </div>
+              <p class="mt-3 font-mono text-[10px] text-sot-teal">(home_content::PIPELINE_VIS3_SRC_SHA)</p>
+          </div>
+          <div class="rounded-2xl border border-dashed border-sot-teal/45 bg-sot-teal/[0.05] p-4">
+              <div class="flex items-center justify-between">
+                  <span class="font-mono text-xs font-bold text-ink">"mirror/"</span>
+                  (icon_refresh_cw(cx, "h-3.5 w-3.5 text-sot-teal"))
+              </div>
+              <p class="mt-1 font-mono text-[10px] uppercase tracking-wider text-stone-ink">
+                  (home_content::PIPELINE_VIS3_MIR_SUB)
+              </p>
+              <div class="mt-3 rounded-lg bg-paper p-3 font-mono text-[10.5px] leading-relaxed text-ink">
+                  "---"
+                  <br/>
+                  "id: decision-release-day"
+                  <br/>
+                  <span class="bg-sot-gold/25 text-sot-amber">"+ permalink: …"</span>
+                  <br/>
+                  "---"
+                  <br/>
+                  "We ship on Tuesdays…"
+              </div>
+              <p class="mt-3 font-mono text-[10px] text-stone-ink">(home_content::PIPELINE_VIS3_MIR_NOTE)</p>
+          </div>
+      </div>
+  })
+}
+
+fn pipeline_visual_read<'a>(cx: &'a Cx) -> Child<'a> {
+  Child::new(view! {
+      <div class="rounded-2xl bg-deep p-5 font-mono text-[11px] leading-relaxed text-paper/85 sm:p-6">
+          <p class="text-paper/40">(home_content::PIPELINE_VIS4_HEAD)</p>
+          <pre class="mt-3 overflow-x-auto font-mono text-[11px] leading-relaxed text-sot-north">(home_content::PIPELINE_VIS4_CODE)</pre>
+          <div class="mt-4 rounded-xl bg-paper/[0.06] p-3 text-[11px] text-paper/80">
+              <p class="text-paper">(home_content::PIPELINE_VIS4_RET)</p>
+              <p class="mt-1">(home_content::PIPELINE_VIS4_RET_A)</p>
+              <p>(home_content::PIPELINE_VIS4_RET_B)</p>
+          </div>
+          <p class="mt-3 font-sans text-[11.5px] leading-relaxed text-paper/55">
+              (home_content::PIPELINE_VIS4_NOTE_A){" "}
+              <code class="font-mono">"bm_read"</code>
+              (home_content::PIPELINE_VIS4_NOTE_B)
+          </p>
+      </div>
+  })
+}
+
+fn icon_database<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
+          <path d="M3 5v14a9 3 0 0 0 18 0V5"></path>
+          <path d="M3 12a9 3 0 0 0 18 0"></path>
+      </svg>
+  })
+}
+
+fn icon_file_edit<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"></path>
+          <path d="M14 2v4a2 2 0 0 0 2 2h4"></path>
+          <path d="M10 9H8"></path>
+          <path d="M16 13H8"></path>
+          <path d="M16 17H8"></path>
+      </svg>
+  })
+}
+
+fn icon_git_commit<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <circle cx="12" cy="12" r="3"></circle>
+          <line x1="3" x2="9" y1="12" y2="12"></line>
+          <line x1="15" x2="21" y1="12" y2="12"></line>
+      </svg>
+  })
+}
+
+fn icon_refresh_cw<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path>
+          <path d="M21 3v5h-5"></path>
+          <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path>
+          <path d="M3 21v5h5"></path>
+      </svg>
+  })
+}
+
+fn icon_scan_search<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <path d="M3 7V5a2 2 0 0 1 2-2h2"></path>
+          <path d="M17 3h2a2 2 0 0 1 2 2v2"></path>
+          <path d="M21 17v2a2 2 0 0 1-2 2h-2"></path>
+          <path d="M7 21H5a2 2 0 0 1-2-2v-2"></path>
+          <circle cx="12" cy="12" r="3"></circle>
+      </svg>
+  })
+}
+
+fn icon_trash<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <path d="M3 6h18"></path>
+          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path>
+          <path d="M8 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"></path>
+          <line x1="10" x2="10" y1="11" y2="16"></line>
+          <line x1="14" x2="14" y1="11" y2="16"></line>
+      </svg>
+  })
+}
+
+fn icon_wrench<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 0-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 0 7.94-7.94l-3.76 3.76z"></path>
+      </svg>
+  })
+}
+
+const CONTEXT_MEMORY_DEFAULT: usize = 2;
+const CONTEXT_LANG_DEFAULT: &str = "nix";
+const CONTEXT_PATH_DEFAULT_VALUE: &str = "API/nix/sub/flake.nix";
+
+fn glob_match(pattern: &str, value: &str) -> bool {
+  glob_match_from(pattern.as_bytes(), value.as_bytes())
+}
+
+fn glob_match_from(pattern: &[u8], value: &[u8]) -> bool {
+  if pattern.is_empty() {
+    return value.is_empty();
+  }
+  if pattern.len() >= 2 && pattern[0] == b'*' && pattern[1] == b'*' {
+    if pattern.len() >= 3 && pattern[2] == b'/' {
+      let rest = &pattern[3..];
+      if glob_match_from(rest, value) {
+        return true;
+      }
+      for split in 0..=value.len() {
+        if value.get(split) == Some(&b'/') && glob_match_from(rest, &value[split + 1..]) {
+          return true;
+        }
+      }
+      return false;
+    }
+    for split in 0..=value.len() {
+      if glob_match_from(&pattern[2..], &value[split..]) {
+        return true;
+      }
+    }
+    return false;
+  }
+  if pattern[0] == b'*' {
+    for split in 0..=value.len() {
+      if split > 0 && value.get(split - 1) == Some(&b'/') {
+        break;
+      }
+      if glob_match_from(&pattern[1..], &value[split..]) {
+        return true;
+      }
+    }
+    return false;
+  }
+  if value.is_empty() || value[0] != pattern[0] {
+    return false;
+  }
+  glob_match_from(&pattern[1..], &value[1..])
+}
+
+fn context_rule_match(rule: &home_content::RuleSample, lang: &str, path: &str) -> (bool, String) {
+  let mut reasons: Vec<String> = Vec::new();
+  if !rule.languages.is_empty() {
+    if lang.is_empty() {
+      reasons.push("language context missing".to_string());
+    } else if lang != rule.languages {
+      reasons.push(format!("needs languages: {}", rule.languages));
+    }
+  }
+  if !rule.paths.is_empty() {
+    if path.is_empty() {
+      reasons.push("path context missing".to_string());
+    } else if !glob_match(rule.paths, path) {
+      reasons.push(format!("path outside {}", rule.paths));
+    }
+  }
+  let matches = reasons.is_empty();
+  (matches, reasons.join(" · "))
+}
+
+fn context_data_json() -> String {
+  let mut rules: Vec<String> = Vec::new();
+  for rule in &home_content::RULE_SAMPLES {
+    rules.push(format!(
+      "{{\"id\":\"{}\",\"summary\":\"{}\",\"languages\":\"{}\",\"paths\":\"{}\",\"always\":{},\"file\":\"{}\"}}",
+      anatomy_json_escape(rule.id),
+      anatomy_json_escape(rule.summary),
+      anatomy_json_escape(rule.languages),
+      anatomy_json_escape(rule.paths),
+      rule.always,
+      anatomy_json_escape(rule.file),
+    ));
+  }
+  let mut skills: Vec<String> = Vec::new();
+  for skill in &home_content::SKILL_SAMPLES {
+    let lines: Vec<String> = skill
+      .lines
+      .iter()
+      .map(|line| format!("\"{}\"", anatomy_json_escape(line)))
+      .collect();
+    skills.push(format!(
+      "{{\"id\":\"{}\",\"title\":\"{}\",\"version\":{},\"status\":\"{}\",\"path\":\"{}\",\"description\":\"{}\",\"lines\":[{}],\"gh\":\"{}\"}}",
+      anatomy_json_escape(skill.id),
+      anatomy_json_escape(skill.title),
+      skill.version,
+      anatomy_json_escape(skill.status),
+      anatomy_json_escape(skill.path),
+      anatomy_json_escape(skill.description),
+      lines.join(","),
+      anatomy_json_escape(skill.github_url),
+    ));
+  }
+  format!("{{\"rules\":[{}],\"skills\":[{}]}}", rules.join(","), skills.join(","))
+}
+
+#[allow(clippy::too_many_lines)] // layout declaration; length tracks the design, not logic
+fn home_context_section(cx: &Cx) -> Child<'_> {
+  let data_json = context_data_json();
+  Child::new(view! {
+      <section id="context-types" class="reveal border-y border-ink/10 bg-[#f2eee6] py-24 lg:py-32">
+          <div class="mx-auto max-w-[1320px] px-5 sm:px-8 lg:px-10">
+              <div class="grid grid-cols-1 items-end gap-8 lg:grid-cols-12">
+                  <div class="lg:col-span-7">
+                      <p class="font-mono text-[11px] uppercase tracking-[0.18em] text-sot-teal">
+                          (home_content::CONTEXT_EYEBROW)
+                      </p>
+                      <h2 class="mt-3 font-display text-[2.4rem] font-bold leading-[1.05] tracking-[-0.04em] text-ink sm:text-5xl lg:text-[3.3rem]">
+                          <span class="block">(home_content::CONTEXT_TITLE_A)</span>
+                          <span class="block font-serif font-normal italic leading-[1.08] tracking-[-0.01em] text-sot-teal">
+                              (home_content::CONTEXT_TITLE_B)
+                          </span>
+                      </h2>
                   </div>
-              </details>
+                  <div class="lg:col-span-5">
+                      <p class="text-[15.5px] leading-relaxed text-stone-ink">
+                          (home_content::CONTEXT_INTRO)
+                      </p>
+                  </div>
+              </div>
+              <div class="mt-12 grid grid-cols-1 gap-6 lg:grid-cols-3">
+                  (context_memory_card(cx))
+                  (context_rules_card(cx))
+                  (context_skills_card(cx))
+              </div>
+              (context_fine_print(cx))
+              <script id="context-data" type="application/json">(data_json)</script>
           </div>
       </section>
+  })
+}
+
+fn context_memory_card<'a>(cx: &'a Cx) -> Child<'a> {
+  let mem = &home_content::MEMORY_TYPE_INFOS[CONTEXT_MEMORY_DEFAULT];
+  Child::new(view! {
+      <div class="flex flex-col overflow-hidden rounded-[24px] border border-ink/12 bg-paper shadow-sm">
+          <div class="h-1.5 bg-ink"></div>
+          <div class="flex flex-1 flex-col p-6">
+              <div class="flex items-center justify-between">
+                  <span class="font-mono text-[11px] font-semibold text-muted-ink">
+                      (home_content::CONTEXT_MEM_KICKER)
+                  </span>
+                  (icon_book_open(cx, "h-4 w-4 text-sot-teal"))
+              </div>
+              <h3 class="mt-3 font-display text-2xl font-bold tracking-tight text-ink">
+                  (home_content::CONTEXT_MEM_TITLE)
+              </h3>
+              <p class="mt-2 text-[13.5px] leading-relaxed text-stone-ink">
+                  (home_content::CONTEXT_MEM_BODY_A){" "}
+                  <code class="font-mono text-[12px] text-ink">(home_content::CONTEXT_MEM_BODY_PATH)</code>
+                  (home_content::CONTEXT_MEM_BODY_B)
+                  <code class="font-mono text-[12px]">"bm_search"</code>
+                  (home_content::CONTEXT_MEM_BODY_C)
+                  <code class="font-mono text-[12px]">"bm_read"</code>
+                  (home_content::CONTEXT_MEM_BODY_D)
+              </p>
+              <div class="mt-5 grid grid-cols-3 gap-1.5">
+                  for (index, item) in home_content::MEMORY_TYPE_INFOS.iter().enumerate() {
+                      (context_memory_chip(cx, item, index))
+                  }
+              </div>
+              <div id="context-mem-panel" class="mt-4 flex-1 rounded-2xl border border-ink/10 bg-cream p-4">
+                  <p id="context-mem-definition" class="text-[13px] font-medium text-ink">(mem.definition)</p>
+                  <p id="context-mem-folder" class="mt-1 font-mono text-[10.5px] text-sot-teal">
+                      (format!("folder: {}", mem.folder))
+                  </p>
+                  <div class="mt-3 border-t border-ink/10 pt-3">
+                      <p class="font-mono text-[9.5px] uppercase tracking-wider text-muted-ink">
+                          (home_content::CONTEXT_MEM_VERBATIM)
+                      </p>
+                      <p id="context-mem-snippet" class="mt-1.5 text-[12.5px] leading-relaxed text-ink/90">
+                          (format!("“{}”", mem.snippet))
+                      </p>
+                      <p id="context-mem-id" class="mt-1.5 truncate font-mono text-[9.5px] text-muted-ink" title=(mem.real_id)>
+                          (format!("id: {}", mem.real_id))
+                      </p>
+                  </div>
+              </div>
+              <div class="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-ink/10 pt-4">
+                  <span class="font-mono text-[10px] text-stone-ink">(home_content::CONTEXT_MEM_STORE)</span>
+                  <button
+                      type="button"
+                      data-inspect="category:memory"
+                      class="font-display text-[12px] font-semibold text-sot-teal hover:text-ink"
+                  >
+                      (home_content::CONTEXT_MEM_LEDGER)
+                  </button>
+              </div>
+          </div>
+      </div>
+  })
+}
+
+fn context_memory_chip<'a>(cx: &'a Cx, item: &'static home_content::MemoryTypeInfo, index: usize) -> Child<'a> {
+  let active = index == CONTEXT_MEMORY_DEFAULT;
+  let class = if active {
+    "rounded-lg bg-ink px-2 py-2 font-mono text-[11px] font-medium text-paper transition-colors"
+  } else {
+    "rounded-lg border border-ink/10 bg-cream px-2 py-2 font-mono text-[11px] font-medium text-stone-ink transition-colors hover:text-ink"
+  };
+  let _ = cx;
+  Child::new(view! {
+      <button
+          type="button"
+          data-context-memory=(format!("{}", index))
+          aria-pressed=(if active { "true" } else { "false" })
+          class=(class)
+      >
+          (item.type_name)
+      </button>
+  })
+}
+
+fn context_rules_card<'a>(cx: &'a Cx) -> Child<'a> {
+  let mut outcomes: Vec<(&home_content::RuleSample, bool, String)> = home_content::RULE_SAMPLES
+    .iter()
+    .map(|rule| {
+      let (matches, reason) = context_rule_match(rule, CONTEXT_LANG_DEFAULT, CONTEXT_PATH_DEFAULT_VALUE);
+      (rule, matches, reason)
+    })
+    .collect();
+  outcomes.sort_by(|a, b| b.1.cmp(&a.1));
+  let matched = outcomes.iter().filter(|(_, m, _)| *m).count();
+  Child::new(view! {
+      <div class="flex flex-col overflow-hidden rounded-[24px] border border-sot-teal/30 bg-paper shadow-sm ring-1 ring-sot-teal/10">
+          <div class="h-1.5 bg-sot-teal"></div>
+          <div class="flex flex-1 flex-col p-6">
+              <div class="flex items-center justify-between">
+                  <span class="font-mono text-[11px] font-semibold text-sot-teal">
+                      (home_content::CONTEXT_RULES_KICKER)
+                  </span>
+                  (icon_compass(cx, "h-4 w-4 text-sot-teal"))
+              </div>
+              <h3 class="mt-3 font-display text-2xl font-bold tracking-tight text-ink">
+                  (home_content::CONTEXT_RULES_TITLE)
+              </h3>
+              <p class="mt-2 text-[13.5px] leading-relaxed text-stone-ink">
+                  (home_content::CONTEXT_RULES_BODY)
+              </p>
+              <div class="mt-4 rounded-2xl border border-ink/10 bg-cream p-3.5">
+                  <p class="font-mono text-[9.5px] uppercase tracking-wider text-muted-ink">
+                      (home_content::CONTEXT_RULES_CTX_LABEL)
+                  </p>
+                  <div id="context-lang-group" class="mt-2 flex flex-wrap gap-1.5">
+                      (context_lang_chips(cx))
+                  </div>
+                  <div id="context-path-group" class="mt-2 flex flex-wrap gap-1.5">
+                      (context_path_chips(cx))
+                  </div>
+              </div>
+              <div class="mt-3 flex items-center justify-between font-mono text-[10.5px]">
+                  <span class="text-stone-ink">(home_content::CONTEXT_RULES_MATCH_LABEL)</span>
+                  <span id="context-rules-count" class="font-semibold text-sot-teal">
+                      (format!("{matched} / 6"))
+                  </span>
+              </div>
+              <div id="context-rules-list" class="code-scroll mt-2 max-h-[196px] space-y-1.5 overflow-auto pr-1">
+                  for (rule, ok, reason) in &outcomes {
+                      (context_rule_row(cx, rule, *ok, reason))
+                  }
+              </div>
+              <div class="mt-4 rounded-xl bg-deep p-3.5 text-paper">
+                  <div class="flex items-center justify-between font-mono text-[9.5px] text-paper/60">
+                      <span>(home_content::CONTEXT_RULES_CAP_TITLE)</span>
+                      <span class="text-sot-north">(home_content::CONTEXT_RULES_CAP_GATE)</span>
+                  </div>
+                  <div class="mt-2.5 space-y-2 font-mono text-[10px]">
+                      <div>
+                          <div class="flex justify-between">
+                              <span class="text-paper/80">(home_content::CONTEXT_RULES_CAP_A_LABEL)</span>
+                              <span class="text-sot-north">(home_content::CONTEXT_RULES_CAP_A_VAL)</span>
+                          </div>
+                          <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-paper/10">
+                              <div class="h-full w-[42.4%] rounded-full bg-sot-north"></div>
+                          </div>
+                      </div>
+                      <div>
+                          <div class="flex justify-between">
+                              <span class="text-paper/80">(home_content::CONTEXT_RULES_CAP_B_LABEL)</span>
+                              <span class="text-sot-north">(home_content::CONTEXT_RULES_CAP_B_VAL)</span>
+                          </div>
+                          <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-paper/10">
+                              <div class="h-full w-[41.7%] rounded-full bg-sot-north"></div>
+                          </div>
+                      </div>
+                  </div>
+                  <p class="mt-2 font-sans text-[10px] leading-snug text-paper/55">
+                      (home_content::CONTEXT_RULES_CAP_NOTE)
+                  </p>
+              </div>
+              <div class="mt-4 flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <span class="rounded bg-sot-amber/10 px-2 py-1 font-mono text-[9.5px] text-sot-amber">
+                      (home_content::CONTEXT_RULES_PHASE5)
+                  </span>
+                  <button
+                      type="button"
+                      data-inspect="L-23"
+                      class="font-display text-[12px] font-semibold text-sot-teal hover:text-ink"
+                  >
+                      (home_content::CONTEXT_RULES_PAUSED)
+                  </button>
+              </div>
+          </div>
+      </div>
+  })
+}
+
+fn context_lang_chips(cx: &Cx) -> Child<'_> {
+  Child::new(view! {
+      for value in ["rust", "nix", "shell", ""] {
+          (context_lang_chip(cx, value))
+      }
+  })
+}
+
+fn context_lang_chip<'a>(cx: &'a Cx, value: &'static str) -> Child<'a> {
+  let active = value == CONTEXT_LANG_DEFAULT;
+  let label = if value.is_empty() {
+    home_content::CONTEXT_RULES_NO_LANG
+  } else {
+    value
+  };
+  let class = if active {
+    "rounded-md bg-sot-teal px-2 py-1 font-mono text-[10.5px] text-white transition-colors"
+  } else {
+    "rounded-md bg-paper px-2 py-1 font-mono text-[10.5px] text-stone-ink transition-colors hover:text-ink"
+  };
+  let _ = cx;
+  Child::new(view! {
+      <button
+          type="button"
+          data-context-lang=(value)
+          aria-pressed=(if active { "true" } else { "false" })
+          class=(class)
+      >
+          (label)
+      </button>
+  })
+}
+
+fn context_path_chips<'a>(cx: &'a Cx) -> Child<'a> {
+  let _ = cx;
+  Child::new(view! {
+      for (label, value) in home_content::CONTEXT_RULES_PATH_OPTS {
+          (context_path_chip(cx, label, value))
+      }
+  })
+}
+
+fn context_path_chip<'a>(cx: &'a Cx, label: &'static str, value: &'static str) -> Child<'a> {
+  let active = value == CONTEXT_PATH_DEFAULT_VALUE;
+  let class = if active {
+    "rounded-md bg-ink px-2 py-1 font-mono text-[10px] text-paper transition-colors"
+  } else {
+    "rounded-md bg-paper px-2 py-1 font-mono text-[10px] text-stone-ink transition-colors hover:text-ink"
+  };
+  let _ = cx;
+  Child::new(view! {
+      <button
+          type="button"
+          data-context-path=(value)
+          aria-pressed=(if active { "true" } else { "false" })
+          class=(class)
+      >
+          (label)
+      </button>
+  })
+}
+
+fn context_rule_row<'a>(cx: &'a Cx, rule: &'a home_content::RuleSample, ok: bool, reason: &'a str) -> Child<'a> {
+  if ok {
+    Child::new(view! {
+        <div class="rounded-lg border border-sot-teal/30 bg-sot-teal/[0.07] px-2.5 py-2 text-left transition-opacity">
+            <div class="flex items-center justify-between gap-2">
+                <span class="font-mono text-[10px] font-semibold text-sot-teal">(rule.file)</span>
+                if rule.always {
+                    <span class="rounded bg-sot-teal/15 px-1 py-0.5 font-mono text-[8.5px] text-sot-teal">
+                        (home_content::CONTEXT_RULES_ALWAYS_BADGE)
+                    </span>
+                }
+            </div>
+            <p class="mt-0.5 text-[11.5px] leading-snug text-ink/90">(rule.summary)</p>
+        </div>
+    })
+  } else {
+    Child::new(view! {
+        <div class="rounded-lg border border-transparent bg-ink/[0.03] px-2.5 py-2 text-left opacity-55 transition-opacity">
+            <div class="flex items-center justify-between gap-2">
+                <span class="font-mono text-[10px] font-semibold text-stone-ink">(rule.file)</span>
+                if rule.always {
+                    <span class="rounded bg-sot-teal/15 px-1 py-0.5 font-mono text-[8.5px] text-sot-teal">
+                        (home_content::CONTEXT_RULES_ALWAYS_BADGE)
+                    </span>
+                }
+            </div>
+            <p class="mt-0.5 text-[11.5px] leading-snug text-ink/90">(reason)</p>
+        </div>
+    })
+  }
+}
+
+fn context_skills_card<'a>(cx: &'a Cx) -> Child<'a> {
+  let skill = &home_content::SKILL_SAMPLES[0];
+  Child::new(view! {
+      <div class="flex flex-col overflow-hidden rounded-[24px] border border-ink/12 bg-paper shadow-sm">
+          <div class="h-1.5 border-t-2 border-dashed border-sot-teal"></div>
+          <div class="flex flex-1 flex-col p-6">
+              <div class="flex items-center justify-between">
+                  <span class="font-mono text-[11px] font-semibold text-sot-teal">
+                      (home_content::CONTEXT_SKILLS_KICKER)
+                  </span>
+                  (icon_zap(cx, "h-4 w-4 text-sot-teal"))
+              </div>
+              <h3 class="mt-3 font-display text-2xl font-bold tracking-tight text-ink">
+                  (home_content::CONTEXT_SKILLS_TITLE)
+              </h3>
+              <p class="mt-2 text-[13.5px] leading-relaxed text-stone-ink">
+                  (home_content::CONTEXT_SKILLS_BODY_A){" "}
+                  <code class="font-mono text-[11.5px] text-ink">(home_content::CONTEXT_SKILLS_BODY_PATH)</code>
+                  (home_content::CONTEXT_SKILLS_BODY_B)
+              </p>
+              <div class="mt-4 grid grid-cols-2 gap-2">
+                  for skill_item in &home_content::SKILL_SAMPLES {
+                      (context_skill_button(cx, skill_item))
+                  }
+              </div>
+              <div class="mt-3 rounded-2xl border border-ink/10 bg-cream p-4">
+                  <p id="context-skill-path" class="font-mono text-[10px] leading-snug text-sot-teal">(skill.path)</p>
+                  <p class="mt-2 text-[12px] leading-snug text-stone-ink">
+                      <strong class="font-semibold text-ink">(home_content::CONTEXT_SKILLS_WHEN)</strong>
+                      {" "}
+                      <span id="context-skill-description">(skill.description)</span>
+                  </p>
+                  <div id="context-skill-idle" class="mt-3 border-t border-ink/10 pt-3 text-[12px] text-muted-ink">
+                      (home_content::CONTEXT_SKILLS_IDLE)
+                  </div>
+                  <div id="context-skill-source" hidden="" class="mt-3 rounded-xl border border-sot-teal/25 bg-sot-teal/[0.05] p-3">
+                      <p class="flex items-center gap-1.5 font-mono text-[10px] font-semibold text-sot-teal">
+                          (icon_check(cx, "h-3 w-3"))
+                          (home_content::CONTEXT_SKILLS_SRC_HEAD)
+                      </p>
+                      <ul id="context-skill-lines" class="mt-2 space-y-1.5 text-[12px] leading-snug text-ink/90">
+                          for line in skill.lines {
+                              <li class="flex gap-1.5">
+                                  <span class="text-sot-teal">"·"</span>
+                                  <span>(line)</span>
+                              </li>
+                          }
+                      </ul>
+                      <a
+                          id="context-skill-gh"
+                          href=(skill.github_url)
+                          target="_blank"
+                          rel="noreferrer"
+                          class="mt-2.5 inline-flex items-center gap-1 font-mono text-[10px] text-sot-teal underline underline-offset-2 hover:text-ink"
+                      >
+                          (home_content::CONTEXT_SKILLS_GH)
+                          (icon_arrow_up_right(cx, "h-3 w-3"))
+                      </a>
+                  </div>
+                  <div id="context-skill-secrets" hidden="" role="status" class="mt-3 rounded-xl border border-sot-amber/35 bg-sot-amber/[0.08] p-3">
+                      <p class="flex items-center gap-1.5 font-mono text-[10px] font-bold text-sot-amber">
+                          (icon_circle_slash(cx, "h-3.5 w-3.5"))
+                          (home_content::CONTEXT_SKILLS_SECRETS_HEAD)
+                      </p>
+                      <p class="mt-1.5 text-[12px] leading-relaxed text-ink/90">
+                          (home_content::CONTEXT_SKILLS_SECRETS_A){" "}
+                          <strong>(home_content::CONTEXT_SKILLS_SECRETS_STRONG)</strong>
+                          (home_content::CONTEXT_SKILLS_SECRETS_B)
+                      </p>
+                      <p class="mt-2 font-mono text-[10px] text-stone-ink">
+                          (home_content::CONTEXT_SKILLS_SECRETS_META)
+                      </p>
+                  </div>
+              </div>
+              <div class="mt-3 grid grid-cols-2 gap-2">
+                  <button
+                      id="context-skill-read-btn"
+                      type="button"
+                      aria-pressed="false"
+                      class="inline-flex items-center justify-center gap-1.5 rounded-xl bg-deep px-3 py-2.5 font-display text-[12px] font-semibold text-paper transition-colors hover:bg-sot-teal"
+                  >
+                      (icon_search(cx, "h-3.5 w-3.5"))
+                      (home_content::CONTEXT_SKILLS_READ_SRC)
+                  </button>
+                  <button
+                      id="context-skill-secrets-btn"
+                      type="button"
+                      aria-pressed="false"
+                      class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-ink/20 bg-cream px-3 py-2.5 font-display text-[12px] font-semibold text-ink transition-colors hover:border-sot-amber hover:text-sot-amber"
+                  >
+                      (icon_key_round(cx, "h-3.5 w-3.5"))
+                      (home_content::CONTEXT_SKILLS_RESOLVE)
+                  </button>
+              </div>
+              <div class="mt-auto flex flex-wrap items-center justify-between gap-2 pt-4">
+                  <span class="font-mono text-[10px] text-sot-amber">(home_content::CONTEXT_SKILLS_OPEN)</span>
+                  <button
+                      type="button"
+                      data-inspect="query:skill"
+                      class="font-display text-[12px] font-semibold text-sot-teal hover:text-ink"
+                  >
+                      (home_content::CONTEXT_SKILLS_EVIDENCE)
+                  </button>
+              </div>
+          </div>
+      </div>
+  })
+}
+
+fn context_skill_button<'a>(cx: &'a Cx, skill: &'static home_content::SkillSample) -> Child<'a> {
+  let active = skill.id == home_content::SKILL_SAMPLES[0].id;
+  let class = if active {
+    "rounded-xl bg-ink px-3 py-2.5 text-left font-mono text-[11.5px] font-semibold text-paper transition-colors"
+  } else {
+    "rounded-xl border border-ink/12 bg-cream px-3 py-2.5 text-left font-mono text-[11.5px] font-semibold text-ink transition-colors hover:bg-sand"
+  };
+  let sub_class = if active {
+    "mt-0.5 block font-mono text-[9.5px] font-normal text-sot-north"
+  } else {
+    "mt-0.5 block font-mono text-[9.5px] font-normal text-muted-ink"
+  };
+  let _ = cx;
+  Child::new(view! {
+      <button
+          type="button"
+          data-context-skill=(skill.id)
+          aria-pressed=(if active { "true" } else { "false" })
+          class=(class)
+      >
+          (skill.title)
+          <span class=(sub_class)>(format!("v{} · {}", skill.version, skill.status))</span>
+      </button>
+  })
+}
+
+fn context_fine_print<'a>(cx: &'a Cx) -> Child<'a> {
+  Child::new(view! {
+      <div class="mt-6 overflow-hidden rounded-2xl border border-ink/12 bg-paper">
+          <details class="group">
+              <summary class="flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 font-display text-[14px] font-semibold text-ink transition-colors hover:bg-ink/[0.03] sm:px-6">
+                  <span class="flex items-center gap-2.5">
+                      (icon_lock(cx, "h-4 w-4 text-sot-teal"))
+                      (home_content::CONTEXT_FINE_SUMMARY)
+                  </span>
+                  <span class="font-mono text-[11px] text-sot-teal group-open:hidden">(home_content::CONTEXT_FINE_OPEN)</span>
+                  <span class="hidden font-mono text-[11px] text-muted-ink group-open:inline group-open:text-sot-teal">(home_content::CONTEXT_FINE_CLOSE)</span>
+              </summary>
+              <div class="grid grid-cols-1 gap-6 border-t border-ink/10 px-5 py-5 text-[13px] leading-relaxed text-stone-ink sm:px-6 md:grid-cols-3">
+                  <div>
+                      <p class="font-semibold text-ink">(home_content::CONTEXT_FINE_1_TITLE)</p>
+                      <p class="mt-1.5">
+                          (home_content::CONTEXT_FINE_1_A){" "}
+                          <code class="font-mono text-[12px] text-ink">(home_content::CONTEXT_FINE_1_CODE)</code>{" "}
+                          (home_content::CONTEXT_FINE_1_B)
+                      </p>
+                  </div>
+                  <div>
+                      <p class="font-semibold text-ink">(home_content::CONTEXT_FINE_2_TITLE)</p>
+                      <p class="mt-1.5">
+                          (home_content::CONTEXT_FINE_2_A)
+                          {" "}
+                          <code class="font-mono text-[12px] text-ink">(home_content::CONTEXT_FINE_2_CODE_A)</code>
+                          {" "}
+                          (home_content::CONTEXT_FINE_2_B)
+                          <code class="font-mono text-[12px]">(home_content::CONTEXT_FINE_2_CODES[0])</code>
+                          <span>", "</span>
+                          <code class="font-mono text-[12px]">(home_content::CONTEXT_FINE_2_CODES[1])</code>
+                          <span>", "</span>
+                          <code class="font-mono text-[12px]">(home_content::CONTEXT_FINE_2_CODES[2])</code>
+                          (home_content::CONTEXT_FINE_2_C)
+                      </p>
+                  </div>
+                  <div>
+                      <p class="font-semibold text-ink">(home_content::CONTEXT_FINE_3_TITLE)</p>
+                      <p class="mt-1.5">
+                          <code class="font-mono text-[12px] text-ink">(home_content::CONTEXT_FINE_3_CODE)</code>{" "}
+                          (home_content::CONTEXT_FINE_3_A){" "}
+                          <a
+                              href=(home_content::CONTEXT_FINE_3_URL)
+                              target="_blank"
+                              rel="noreferrer"
+                              class="font-semibold text-sot-teal underline underline-offset-2"
+                          >
+                              (home_content::CONTEXT_FINE_3_LINK)
+                          </a>
+                      </p>
+                  </div>
+              </div>
+          </details>
+      </div>
+  })
+}
+
+fn icon_arrow_up_right<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <path d="M7 7h10v10"></path>
+          <path d="M7 17 17 7"></path>
+      </svg>
+  })
+}
+
+fn icon_book_open<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <path d="M12 7v14"></path>
+          <path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 0 8 0h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1Z"></path>
+      </svg>
+  })
+}
+
+fn icon_circle_slash<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <circle cx="12" cy="12" r="10"></circle>
+          <path d="m4.9 4.9 14.2 14.2"></path>
+      </svg>
+  })
+}
+
+fn icon_compass<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <circle cx="12" cy="12" r="10"></circle>
+          <path d="m16.24 7.76-2.12 6.36-6.36 2.12 2.12-6.36 6.36-2.12z"></path>
+      </svg>
+  })
+}
+
+fn icon_key_round<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"></path>
+          <circle cx="16.5" cy="7.5" r=".5"></circle>
+      </svg>
+  })
+}
+
+fn icon_search<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <path d="m21 21-4.3-4.3"></path>
+      </svg>
+  })
+}
+
+fn icon_zap<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <path d="M4 14a1 1 0 0 0 1 1h4"></path>
+          <path d="M13 15l-3-3"></path>
+          <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"></path>
+      </svg>
   })
 }
 
