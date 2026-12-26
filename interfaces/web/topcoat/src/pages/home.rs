@@ -180,6 +180,7 @@ async fn render(notes_available: bool, private_session: bool) -> Response {
               <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg">
               <link rel="stylesheet" href=(crate::pages::shared::ROUTE_STYLESHEET)>
               <link rel="stylesheet" href=(ROUTE_HOME_STYLESHEET)>
+              <link rel="stylesheet" href=(crate::pages::shared::ROUTE_TAILWIND)>
               <script src=(crate::pages::shared::ROUTE_THEME_SCRIPT)></script>
           </head>
           <body class="home-page" id="top">
