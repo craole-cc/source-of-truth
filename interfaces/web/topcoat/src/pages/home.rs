@@ -269,6 +269,8 @@ fn home_hero(cx: &Cx) -> Child<'_> {
                               id="hero-copy-btn"
                               type="button"
                               data-copy=(home_content::HERO_CLONE_CMD)
+                              data-copied-label=(home_content::HERO_COPIED_LABEL)
+                              data-live-text=(home_content::HERO_COPIED_LIVE)
                               title=(home_content::HERO_COPY_LABEL)
                               aria-label=(home_content::HERO_COPY_LABEL)
                               class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-ink/[0.06] text-ink transition-colors hover:bg-ink hover:text-paper"
@@ -796,6 +798,21 @@ fn access_seat_icon<'a>(cx: &'a Cx, icon: &str, class: &'static str) -> Child<'a
   }
 }
 
+fn access_seats_json() -> String {
+  let mut parts: Vec<String> = Vec::new();
+  for seat in &home_content::ACCESS_SEATS {
+    parts.push(format!(
+      "{{\"id\":\"{}\",\"label\":\"{}\",\"sub\":\"{}\",\"icon\":\"{}\",\"verdict\":\"{}\"}}",
+      anatomy_json_escape(seat.id),
+      anatomy_json_escape(seat.label),
+      anatomy_json_escape(seat.sub),
+      anatomy_json_escape(seat.icon),
+      anatomy_json_escape(seat.verdict),
+    ));
+  }
+  format!("[{}]", parts.join(","))
+}
+
 fn access_data_json() -> String {
   let mut parts: Vec<String> = Vec::new();
   for card in &home_content::ACCESS_ROOM_CARDS {
@@ -815,6 +832,7 @@ fn access_data_json() -> String {
 #[allow(clippy::too_many_lines)] // layout declaration; length tracks the design, not logic
 fn home_access_section(cx: &Cx) -> Child<'_> {
   let data_json = access_data_json();
+  let seats_json = access_seats_json();
   Child::new(view! {
       <section id="access" class="dark-surface survey-grid-dark reveal relative overflow-hidden bg-deep py-24 text-paper lg:py-32">
           <div aria-hidden="true" class="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_82%_12%,rgba(14,116,144,0.18),transparent_48%)]"></div>
@@ -904,6 +922,7 @@ fn home_access_section(cx: &Cx) -> Child<'_> {
                   </p>
               </div>
               <script id="access-data" type="application/json">(data_json)</script>
+              <script id="access-seats-data" type="application/json">(seats_json)</script>
           </div>
       </section>
   })
@@ -957,7 +976,7 @@ fn access_room<'a>(cx: &'a Cx, room: (&'static str, &'static str, &'static str, 
               <span class="font-mono text-[10.5px] text-paper/45">(path)</span>
           </div>
           <p class="mb-3 font-mono text-[10px] text-paper/40">(caption)</p>
-          <div class="space-y-3">
+          <div data-access-room=(level) class="space-y-3">
               for card in home_content::ACCESS_ROOM_CARDS.iter().filter(|c| c.visibility == level) {
                   (access_slip(cx, card))
               }
@@ -1894,7 +1913,9 @@ fn home_pipeline_section(cx: &Cx) -> Child<'_> {
                       </div>
                   </div>
                   <div id="pipeline-detail" class="grid grid-cols-1 items-start gap-8 p-6 sm:p-10 lg:grid-cols-12">
-                      (pipeline_detail(cx, PIPELINE_DEFAULT_STEP))
+                      for index in 0..5 {
+                          (pipeline_detail(cx, index))
+                      }
                   </div>
               </div>
               <script id="pipeline-data" type="application/json">(data_json)</script>
@@ -1928,14 +1949,14 @@ fn pipeline_step_button<'a>(cx: &'a Cx, index: usize, step: &'static home_conten
           class=(button_class)
       >
           <div class="flex items-center justify-between lg:w-full">
-              <span class=(num_class)>(step.num)</span>
+              <span data-pipeline-step-num="" class=(num_class)>(step.num)</span>
               (pipeline_step_icon(cx, index, icon_class))
           </div>
           <div class="min-w-0 lg:mt-4">
-              <span class="block font-display text-[17px] font-semibold tracking-tight text-ink lg:text-[19px]">
+              <span data-pipeline-step-title="" class="block font-display text-[17px] font-semibold tracking-tight text-ink lg:text-[19px]">
                   (step.short)
               </span>
-              <span class="mt-0.5 block text-[12px] text-stone-ink">
+              <span data-pipeline-step-label="" class="mt-0.5 block text-[12px] text-stone-ink">
                   (step.label)
               </span>
           </div>
@@ -1955,8 +1976,13 @@ fn pipeline_detail<'a>(cx: &'a Cx, index: usize) -> Child<'a> {
   } else {
     home_content::PIPELINE_CANON_BADGE
   };
+  let panel_class = if index == PIPELINE_DEFAULT_STEP {
+    "contents"
+  } else {
+    "hidden"
+  };
   Child::new(view! {
-      <div id="pipeline-detail-inner" class="contents">
+      <div data-pipeline-panel=(format!("{index}")) class=(panel_class)>
           <div class="lg:col-span-6">
               <div class="flex flex-wrap items-center gap-2">
                   <span class="font-mono text-xs font-semibold text-sot-teal">
@@ -2278,6 +2304,21 @@ fn context_rule_match(rule: &home_content::RuleSample, lang: &str, path: &str) -
   (matches, reasons.join(" · "))
 }
 
+fn context_memory_json() -> String {
+  let mut parts: Vec<String> = Vec::new();
+  for item in &home_content::MEMORY_TYPE_INFOS {
+    parts.push(format!(
+      "{{\"type\":\"{}\",\"definition\":\"{}\",\"folder\":\"{}\",\"snippet\":\"{}\",\"realId\":\"{}\"}}",
+      anatomy_json_escape(item.type_name),
+      anatomy_json_escape(item.definition),
+      anatomy_json_escape(item.folder),
+      anatomy_json_escape(item.snippet),
+      anatomy_json_escape(item.real_id),
+    ));
+  }
+  format!("[{}]", parts.join(","))
+}
+
 fn context_data_json() -> String {
   let mut rules: Vec<String> = Vec::new();
   for rule in &home_content::RULE_SAMPLES {
@@ -2316,6 +2357,7 @@ fn context_data_json() -> String {
 #[allow(clippy::too_many_lines)] // layout declaration; length tracks the design, not logic
 fn home_context_section(cx: &Cx) -> Child<'_> {
   let data_json = context_data_json();
+  let memory_json = context_memory_json();
   Child::new(view! {
       <section id="context-types" class="reveal border-y border-ink/10 bg-[#f2eee6] py-24 lg:py-32">
           <div class="mx-auto max-w-[1320px] px-5 sm:px-8 lg:px-10">
@@ -2344,6 +2386,7 @@ fn home_context_section(cx: &Cx) -> Child<'_> {
               </div>
               (context_fine_print(cx))
               <script id="context-data" type="application/json">(data_json)</script>
+              <script id="context-memory-data" type="application/json">(memory_json)</script>
           </div>
       </section>
   })
@@ -3584,6 +3627,8 @@ fn home_quickstart_section(cx: &Cx) -> Child<'_> {
                                       id="quickstart-copy-btn"
                                       type="button"
                                       data-copy=(default_tab.copy_value)
+                                      data-label-copy=(home_content::QUICKSTART_COPY)
+                                      data-label-copied=(home_content::QUICKSTART_COPIED)
                                       aria-live="polite"
                                       class="inline-flex items-center gap-2 rounded-full bg-sot-teal px-5 py-2.5 font-display text-[13px] font-semibold text-white transition-all hover:bg-sot-north hover:text-deep"
                                   >

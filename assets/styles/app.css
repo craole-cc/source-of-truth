@@ -928,7 +928,7 @@ html[data-theme="dark"] .site-footer {
 }
 
 /* Reveal on scroll (driven by the shared home script) */
-.reveal {
+.js .reveal {
 	opacity: 0;
 	transform: translateY(20px);
 	transition:
@@ -936,7 +936,7 @@ html[data-theme="dark"] .site-footer {
 		transform 0.75s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.reveal.is-visible {
+.js .reveal.is-visible {
 	opacity: 1;
 	transform: translateY(0);
 }

@@ -2539,3 +2539,149 @@ html[data-theme="dark"] {
 	background: #f5d078;
 	color: #17201e;
 }
+
+/* ==========================================================================
+   Homepage redesign: JS-driven state classes. The home script toggles
+   these semantic classes; keeping state visuals here (instead of
+   JS-only Tailwind strings) guarantees they exist in the stylesheet
+   Tailwind generates from Rust sources.
+   ========================================================================== */
+.ledger-highlight {
+	background: rgba(13, 148, 136, 0.1);
+	box-shadow: inset 0 0 0 2px #0d9488;
+}
+
+[data-ledger-lane].is-active {
+	border-left-color: #17201e;
+	border-right-color: #17201e;
+	border-bottom-color: #17201e;
+	background: #fffdf8;
+	box-shadow:
+		0 20px 44px -26px rgba(28, 25, 23, 0.45),
+		0 0 0 1px #17201e;
+}
+
+[data-pipeline-step].is-selected {
+	border-color: #17201e;
+	background: #17201e;
+	color: #f7f5f0;
+	box-shadow:
+		0 20px 40px -24px rgba(28, 25, 23, 0.6),
+		0 0 0 1px #17201e;
+}
+
+[data-pipeline-step].is-selected [data-pipeline-step-title] {
+	color: #f7f5f0;
+}
+
+[data-pipeline-step].is-ghost {
+	border-style: dashed;
+	border-color: rgba(23, 32, 30, 0.2);
+	background: rgba(238, 231, 220, 0.4);
+	opacity: 0.6;
+}
+
+#access-verdict.is-warn {
+	border-color: rgba(245, 208, 120, 0.4);
+	background: rgba(245, 208, 120, 0.1);
+}
+
+#access-verdict.is-public {
+	border-color: rgba(103, 232, 249, 0.3);
+	background: rgba(103, 232, 249, 0.07);
+}
+
+.verdict-btn-gold {
+	background: #f5d078;
+	color: #17201e;
+}
+
+.verdict-btn-gold:hover {
+	opacity: 0.9;
+}
+
+#access-edit-btn.is-working {
+	background: #f5d078;
+	color: #17201e;
+	border-color: transparent;
+}
+
+#pipeline-src-state.is-gone {
+	border: 1px dashed rgba(217, 164, 65, 0.4);
+	background: rgba(217, 164, 65, 0.06);
+	color: #b45309;
+}
+
+#quickstart-note.is-warning {
+	border: 1px solid rgba(245, 208, 120, 0.3);
+	background: rgba(245, 208, 120, 0.08);
+	color: #f5d078;
+}
+
+#quickstart-copy-btn.is-copied {
+	background: #67e8f9;
+	color: #17201e;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	html {
+		scroll-behavior: smooth;
+	}
+}
+
+[data-pipeline-step].is-selected [data-pipeline-step-num] {
+	color: #67e8f9;
+}
+
+[data-pipeline-step].is-selected [data-pipeline-step-label] {
+	color: rgba(247, 245, 240, 0.65);
+}
+
+[data-pipeline-step].is-selected svg {
+	color: #67e8f9;
+}
+
+/* Anatomy readout states (set by the home script) */
+.anatomy-readout-dirty {
+	border-color: rgba(217, 164, 65, 0.2);
+	background: rgba(217, 164, 65, 0.05);
+}
+
+.anatomy-readout-error {
+	border-color: rgba(127, 29, 29, 0.15);
+	background: #fdf1ee;
+}
+
+.anatomy-err-title {
+	color: #b42318;
+}
+
+.anatomy-err-body {
+	color: #7a271a;
+}
+
+.access-draft-badge-w {
+	background: rgba(217, 164, 65, 0.15);
+	color: #b45309;
+}
+
+#access-verdict.access-verdict-local {
+	border-color: rgba(247, 245, 240, 0.2);
+	background: rgba(247, 245, 240, 0.06);
+}
+
+@keyframes sot-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+#pipeline-rebuild-btn.is-spinning svg,
+#pipeline-rebuild-btn-2.is-spinning svg {
+	animation: sot-spin 1s linear infinite;
+}
+
+.quickstart-tab-gold {
+	background: #f5d078;
+	color: #17201e;
+}
