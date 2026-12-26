@@ -1,8 +1,8 @@
-# Test results — 20261226T002402Z
+# Test results — 20261226T020329Z
 
 ## Command
 
-`xtask run-tests --all` on TheOracle (head 127a374)
+`xtask run-tests --all` on TheOracle (head 5e62264)
 
 ## Summary (rc=0)
 
@@ -28,15 +28,15 @@ test result: ok. 46 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
 test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
-test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 93 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+test result: ok. 93 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
-test result: ok. 43 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
-test result: ok. 349 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 105.46s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+test result: ok. 43 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+test result: ok. 349 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 107.56s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
@@ -45,17 +45,17 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.38s
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.48s
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
@@ -64,10 +64,12 @@ test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.88s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.84s
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
@@ -81,11 +83,11 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
-test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
-test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.42s
-test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.44s
-test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.18s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.42s
+test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.08s
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
@@ -93,7 +95,7 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
@@ -307,8 +309,6 @@ warning: function `read_bounded` is never used
 3150 | pub(crate) fn read_bounded(
      |               ^^^^^^^^^^^^
 
-warning: `engine` (lib) generated 24 warnings (run `cargo fix --lib -p engine` to apply 3 suggestions)
-   Compiling cli v0.1.0 (/home/craole-cc/Projects/craole-cc/source-of-truth/interfaces/cli)
 warning: function `remaining` is never used
    --> controller/engine/src/vault/public_verifier.rs:100:15
     |
@@ -317,6 +317,8 @@ warning: function `remaining` is never used
     |
     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
 
+warning: `engine` (lib) generated 24 warnings (run `cargo fix --lib -p engine` to apply 3 suggestions)
+   Compiling cli v0.1.0 (/home/craole-cc/Projects/craole-cc/source-of-truth/interfaces/cli)
 warning: `engine` (lib test) generated 13 warnings (12 duplicates)
 warning: variable does not need to be mutable
    --> controller/engine/src/bin/sot-supervisor-fixtures.rs:249:11
@@ -328,7 +330,8 @@ warning: variable does not need to be mutable
     |
     = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
 
-warning: `engine` (bin "sot-supervisor-fixtures" test) generated 1 warning (run `cargo fix --bin "sot-supervisor-fixtures" -p engine --tests` to apply 1 suggestion)
+warning: `engine` (bin "sot-supervisor-fixtures") generated 1 warning (run `cargo fix --bin "sot-supervisor-fixtures" -p engine` to apply 1 suggestion)
+warning: `engine` (bin "sot-supervisor-fixtures" test) generated 1 warning (1 duplicate)
 warning: method `snapshot` is never used
    --> controller/engine/tests/public_session_supervisor.rs:147:6
     |
@@ -341,47 +344,46 @@ warning: method `snapshot` is never used
 
 warning: `engine` (test "public_session_supervisor") generated 1 warning
    Compiling xtask v0.1.0 (/home/craole-cc/Projects/craole-cc/source-of-truth/xtask)
-warning: `engine` (bin "sot-supervisor-fixtures") generated 1 warning (1 duplicate)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 00s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 15s
      Running unittests src/lib.rs (target/debug/build/api/a47c554676c2d029/out/api-a47c554676c2d029)
 
 running 46 tests
-test authz::tests::anonymous_reads_public_only_and_is_never_told_entries_exist ... ok
 test authz::tests::editors_write_internal_only ... ok
+test authz::tests::anonymous_reads_public_only_and_is_never_told_entries_exist ... ok
 test authz::tests::owners_do_everything ... ok
 test authz::tests::viewers_read_but_never_write ... ok
 test authz::tests::visibility_change_needs_write_on_both_sides ... ok
 test error::tests::codes_carry_their_wire_spelling_and_status ... ok
-test error::tests::codes_serialize_snake_case ... ok
 test guarded::tests::delete_gates_write_on_the_current_visibility ... ok
+test error::tests::codes_serialize_snake_case ... ok
 test guarded::tests::read_of_an_unreadable_entry_is_404_anonymous_and_403_authenticated ... ok
 test guarded::tests::refresh_is_admin_only_and_status_is_open ... ok
 test guarded::tests::save_gates_on_the_entries_current_visibility_not_the_drafts_claim ... ok
-test guarded::tests::save_of_a_missing_entry_gates_on_the_claimed_visibility ... ok
 test guarded::tests::search_post_filters_hits_by_read_scope ... ok
 test guarded::tests::visibility_change_gates_both_sides_before_delegating ... ok
+test guarded::tests::save_of_a_missing_entry_gates_on_the_claimed_visibility ... ok
 test http::tests::a_token_scoped_search_sees_only_what_its_grants_allow ... ok
 test http::tests::a_bearer_token_replaces_the_default_principal ... ok
-test http::tests::create_returns_201 ... ok
 test http::tests::an_absent_header_keeps_the_host_default_principal ... ok
+test http::tests::create_returns_201 ... ok
 test http::tests::read_entry_serves_200_then_304_for_the_same_revision ... ok
-test http::tests::credential_failures_answer_401_unauthorized ... ok
 test http::tests::read_missing_entry_is_a_404_envelope ... ok
+test http::tests::credential_failures_answer_401_unauthorized ... ok
 test http::tests::refresh_is_admin_gated ... ok
-test http::tests::status_reports_the_index_phase ... ok
 test http::tests::search_returns_gate_filtered_hits ... ok
+test http::tests::status_reports_the_index_phase ... ok
+test http::tests::visibility_patch_and_delete_flow ... ok
 test http::tests::update_requires_if_match_and_conflicts_on_a_stale_revision ... ok
 test http::tests::whoami_echoes_the_owner_scopes ... ok
 test principal::tests::scopes_display_orders_visibilities_open_first ... ok
 test principal::tests::scopes_parse_from_the_grammar ... ok
 test principal::tests::scopes_parse_rejects_an_unknown_visibility_with_the_term_in_the_message ... ok
-test http::tests::visibility_patch_and_delete_flow ... ok
 test principal::tests::scopes_reject_terms_outside_the_grammar ... ok
 test principal::tests::scopes_round_trip_through_display ... ok
 test tokens::tests::a_missing_store_reads_as_empty ... ok
 test tokens::tests::a_corrupt_store_stops_minting_but_verification_fails_closed ... ok
-test tokens::tests::mint_returns_an_opaque_that_verifies_to_the_token_principal ... ok
 test tokens::tests::list_reports_records_without_hashes ... ok
+test tokens::tests::mint_returns_an_opaque_that_verifies_to_the_token_principal ... ok
 test tokens::tests::the_secret_is_never_stored_in_plaintext ... ok
 test tokens::tests::timestamps_reconstruct_the_utc_calendar ... ok
 test tokens::tests::verification_fails_closed_on_malformed_unknown_and_revoked_tokens ... ok
@@ -401,32 +403,32 @@ running 32 tests
 test commands::arguments::tests::error_paths_share_the_same_type ... ok
 test commands::arguments::tests::accepts_config_before_or_after_command ... ok
 test commands::arguments::tests::help_is_reported_as_a_display_error ... ok
-test commands::arguments::tests::materialization_requires_both_paths_and_rejects_extra_arguments ... ok
 test commands::arguments::tests::mcp_install_parses_client_flags_and_print_mode ... ok
+test commands::arguments::tests::materialization_requires_both_paths_and_rejects_extra_arguments ... ok
 test commands::arguments::tests::mcp_subcommands_validate_their_arguments ... ok
 test commands::arguments::tests::no_arguments_runs_the_application ... ok
 test commands::arguments::tests::owner_materialization_requires_valid_visibility_and_paths ... ok
-test commands::arguments::tests::parses_owner_skill_materialization_arguments ... ok
 test commands::arguments::tests::parses_openbot_access_actions ... ok
 test commands::arguments::tests::parses_public_skill_materialization_arguments ... ok
+test commands::arguments::tests::parses_owner_skill_materialization_arguments ... ok
 test commands::arguments::tests::parses_public_skill_materialization_with_refresh ... ok
 test commands::arguments::tests::parses_tailscale_with_headless ... ok
 test commands::arguments::tests::parses_seed_options_and_rejects_conflicts ... ok
-test commands::arguments::tests::public_broker_requires_one_config_path ... ok
 test commands::arguments::tests::parses_token_subcommands ... ok
+test commands::arguments::tests::public_broker_requires_one_config_path ... ok
 test commands::arguments::tests::rejects_conflicting_repeated_and_unknown_options ... ok
-test commands::arguments::tests::rejects_missing_or_repeated_config ... ok
 test commands::arguments::tests::token_subcommands_accept_config ... ok
+test commands::arguments::tests::rejects_missing_or_repeated_config ... ok
 test error::tests::configuration_retry_failure_keeps_related_error_and_code ... ok
 test error::tests::incomplete_configuration_save_keeps_its_cause_and_code ... ok
 test error::tests::internal_prelude_preserves_error_types ... ok
 test commands::arguments::tests::token_subcommands_validate_their_arguments ... ok
-test public_broker::tests::configuration_rejects_symlinks_nonfiles_and_oversized_input ... ok
 test public_broker::tests::malformed_and_unexpected_configuration_is_rejected ... ok
 test setup::tests::adoption_preview_message_handles_an_empty_repository ... ok
 test setup::tests::adoption_preview_message_states_root_counts_and_backup ... ok
 test setup::tests::partial_save_failure_reports_repository_and_safe_recovery ... ok
 test setup::tests::setup_config_names_are_safe ... ok
+test public_broker::tests::configuration_rejects_symlinks_nonfiles_and_oversized_input ... ok
 test setup::tests::setup_never_prompts_for_headless_startup ... ok
 test setup::tests::setup_refuses_noninteractive_streams ... ok
 test setup::tests::setup_rejects_a_missing_or_unknown_choice ... ok
@@ -453,36 +455,36 @@ test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 running 1 test
 test cli_materializes_synthetic_internal_and_private_bundles ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
 
      Running unittests src/lib.rs (target/debug/build/configuration/cd3d1b796783b4ba/out/configuration-cd3d1b796783b4ba)
 
 running 23 tests
-test diagnostic_source::tests::duplicate_key_does_not_expose_key_in_parser_error ... ok
 test diagnostic_source::tests::masks_parser_input_without_changing_span ... ok
+test diagnostic_source::tests::duplicate_key_does_not_expose_key_in_parser_error ... ok
 test tests::public_notes_directory_uses_the_selected_vault_root ... ok
 test vault::tests::config_default_is_chosen ... ok
 test vault::tests::config_path_precedence ... ok
 test vault::tests::config_without_default_uses_default ... ok
-test tests::preserves_configuration_exports_and_generated_metadata ... ok
-test vault::tests::environment_wins_over_config ... ok
 test vault::tests::empty_environment_is_ignored ... ok
+test vault::tests::environment_wins_over_config ... ok
+test tests::preserves_configuration_exports_and_generated_metadata ... ok
 test vault::tests::expands_home ... ok
 test vault::tests::locates_vault_subdirectory ... ok
 test vault::tests::missing_explicit_config_is_an_error ... ok
 test vault::tests::no_config_uses_default ... ok
 test vault::tests::preserves_errors_from_git_startup_and_repository_output ... ok
 test vault::tests::preserves_path_prefix_mismatch_source ... ok
-test vault::tests::rejects_directory_outside_git ... ok
+test vault::tests::locates_repository_root ... ok
 test vault::tests::rejects_home_expansion_without_home ... ok
 test vault::tests::rejects_invalid_toml ... ok
 test vault::tests::rejects_missing_directory ... ok
 test vault::tests::rejects_relative_path ... ok
+test vault::tests::rejects_directory_outside_git ... ok
 test vault::tests::rejects_undefined_default ... ok
 test vault::tests::tokens_path_sits_beside_the_selected_config ... ok
-test vault::tests::locates_repository_root ... ok
 
-test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
 
      Running unittests ../build/toolchain.rs (target/debug/build/configuration/3941512a349e2832/out/toolchain-3941512a349e2832)
 
@@ -501,8 +503,8 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
      Running unittests src/lib.rs (target/debug/build/content/ada3213e813556a5/out/content-ada3213e813556a5)
 
 running 93 tests
-test bundles::frontmatter::tests::bare_cr_lines_and_metadata_placement ... ok
 test bundles::frontmatter::tests::accepts_crlf_and_rejects_unclosed_or_non_utf8_header ... ok
+test bundles::frontmatter::tests::bare_cr_lines_and_metadata_placement ... ok
 test bundles::frontmatter::tests::parses_required_metadata_and_checks_duplicates ... ok
 test bundles::frontmatter::tests::description_and_compatibility_limits_count_utf8_bytes ... ok
 test bundles::frontmatter::tests::scalar_forms_and_failures ... ok
@@ -514,15 +516,15 @@ test bundles::json::tests::schema_and_type_checks ... ok
 test bundles::json::tests::published_records_are_checked_completely ... ok
 test bundles::path::tests::accepts_ordinary_names ... ok
 test bundles::path::tests::rejects_encoded_attacks ... ok
-test bundles::path::tests::rejects_unsafe_raw_components ... ok
 test bundles::json::tests::value_shape_checks ... ok
-test bundles::scan::tests::open_child_rejects_fifo_without_blocking ... ok
+test bundles::path::tests::rejects_unsafe_raw_components ... ok
 test bundles::patterns::tests::full_match_anchors_both_ends ... ok
 test bundles::scan::tests::record_lines_keep_both_path_forms ... ok
 test bundles::scan::tests::sort_key_matches_surrogateescape_order ... ok
+test bundles::scan::tests::open_child_rejects_fifo_without_blocking ... ok
 test bundles::url::tests::valid_url_table ... ok
-test companions::checker::tests::bundle_sidecars_are_bounded_and_do_not_follow_symlinks ... ok
 test bundles::url::tests::valid_rfc3339_table ... ok
+test companions::checker::tests::bundle_sidecars_are_bounded_and_do_not_follow_symlinks ... ok
 test companions::checker::tests::closing_delimiter_may_end_one_byte_past_header_limit ... ok
 test companions::checker::tests::checks_full_excerpt_short_and_redaction ... ok
 test companions::checker::tests::full_match_returns_before_checking_later_sidecar_bytes ... ok
@@ -538,16 +540,15 @@ test diff3::tests::overlapping_edits_conflict ... ok
 test diff3::tests::pathological_inputs_fail_closed ... ok
 test diff3::tests::simultaneous_insertions_at_the_same_point_conflict_unless_identical ... ok
 test frontmatter::tests::bundle_record_supplies_visibility_and_identity ... ok
-test companions::checker::tests::entry_cli_and_file_count_limit ... ok
-test frontmatter::tests::malformed_bundle_records_fail_closed_when_the_route_applies ... ok
 test frontmatter::tests::collection_valued_visibility_fails ... ok
+test frontmatter::tests::malformed_bundle_records_fail_closed_when_the_route_applies ... ok
 test frontmatter::tests::missing_and_unterminated_fences_fail ... ok
 test frontmatter::tests::non_mapping_and_constructs_fail ... ok
 test frontmatter::tests::parses_visibility_identity_and_defaults ... ok
 test frontmatter::tests::quoted_visibility_parses ... ok
 test frontmatter::tests::sot_without_the_agent_skills_shape_stays_private ... ok
-test frontmatter::tests::unknown_visibility_is_an_error ... ok
 test frontmatter::tests::top_level_visibility_wins_over_the_bundle_record ... ok
+test frontmatter::tests::unknown_visibility_is_an_error ... ok
 test frontmatter::tests::untracked_collection_values_are_fine ... ok
 test markdown_contract::contract::tests::accepts_only_generated_permalink_and_layout_reformat ... ok
 test markdown_contract::contract::tests::body_normalization_preserves_whitespace_except_crlf_and_one_final_lf ... ok
@@ -560,8 +561,9 @@ test markdown_contract::contract::tests::rejects_typed_value_and_comment_changes
 test markdown_contract::contract::tests::separator_is_separate_from_body ... ok
 test markdown_contract::contract::tests::template_placeholders_classified_and_changed_templates_fail ... ok
 test markdown_contract::document::tests::encoding_and_frontmatter_shape_are_strict ... ok
-test markdown_contract::frontmatter::tests::alias_merge_tag_marker_non_string_key_and_float_are_rejected ... ok
 test markdown_contract::document::tests::separator_is_split_from_the_body ... ok
+test markdown_contract::frontmatter::tests::alias_merge_tag_marker_non_string_key_and_float_are_rejected ... ok
+test companions::checker::tests::entry_cli_and_file_count_limit ... ok
 test markdown_contract::frontmatter::tests::comments_are_rejected ... ok
 test markdown_contract::frontmatter::tests::duplicate_keys_are_rejected_at_every_depth ... ok
 test markdown_contract::frontmatter::tests::root_must_be_a_mapping ... ok
@@ -587,44 +589,44 @@ test working::tests::overlay_paths_are_limited_to_subdirectory_vault ... ok
 test working::tests::overlay_paths_list_top_level_vault ... ok
 test working::tests::reads_entry_from_subdirectory_vault ... ok
 test working::tests::rejects_directory_outside_git_repository ... ok
+test working::tests::overlay_paths_treat_pathspec_magic_in_vault_name_as_literal ... ok
 test working::tests::resolves_vault_at_repository_top ... ok
 test working::tests::resolves_vault_in_subdirectory ... ok
-test working::tests::overlay_paths_treat_pathspec_magic_in_vault_name_as_literal ... ok
 test working::tests::save_keeps_typed_filesystem_failure_and_conflict_separate ... ok
 test working::tests::set_visibility_needs_an_entry_and_a_fence ... ok
-test working::tests::stale_save_without_base_is_a_strict_conflict_carrying_both_sides ... ok
 test working::tests::set_visibility_rewrites_the_flag_under_compare_and_swap ... ok
+test working::tests::stale_save_without_base_is_a_strict_conflict_carrying_both_sides ... ok
 
-test result: ok. 93 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+test result: ok. 93 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
 
      Running unittests src/bin/public-files.rs (target/debug/build/content/ed362e037bad092e/out/public_files-ed362e037bad092e)
+     Running tests/projection.rs (target/debug/build/content/1febecc31cd42b8d/out/projection-1febecc31cd42b8d)
 
 running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/projection.rs (target/debug/build/content/1febecc31cd42b8d/out/projection-1febecc31cd42b8d)
 
 running 10 tests
 test assets_follow_their_directory_entry_set ... ok
 test empty_selection_is_ok_and_prefix_is_respected ... ok
 test contract_violations_fail_the_projection ... ok
-test materialize_strips_vault_and_area_and_keeps_exec_bits ... ok
 test misplaced_bundle_records_fail_the_selection_closed ... ok
+test materialize_strips_vault_and_area_and_keeps_exec_bits ... ok
 test mixed_directories_publish_no_assets ... ok
 test quoted_and_uppercase_markdown_count ... ok
 test selects_bundle_records_at_their_documented_placement ... ok
 test selects_flagged_markdown_regardless_of_path ... ok
 test symlinks_and_bad_revisions_fail_closed ... ok
 
-test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
 
      Running tests/validate_vault.rs (target/debug/build/content/72ac7c7ee005c245/out/validate_vault-72ac7c7ee005c245)
 
 running 43 tests
 test backup_folder_exclusion ... ok
-test bundle_control_path_rejected ... ok
 test absent_visibility_defaults_to_private ... ok
+test bundle_control_path_rejected ... ok
 test bundle_encoded_traversal_rejected ... ok
 test bundle_frontmatter_rejections ... ok
 test bundle_name_collision_with_standalone_skill ... ok
@@ -636,37 +638,37 @@ test bundle_size_limit ... ok
 test bundle_special_file_rejected ... ok
 test bundle_symlink_rejected ... ok
 test bundle_unicode_control_path_rejected ... ok
+test bundle_file_count_limit ... ok
 test companion_body_across_scan_chunk ... ok
 test companion_body_line_ending_normalization ... ok
-test bundle_file_count_limit ... ok
 test dangling_private_skills_symlink_fails ... ok
-test entry_at_notes_root_passes ... ok
 test companion_excerpt_across_scan_chunk ... ok
 test entry_directly_under_visibility_directory_passes ... ok
+test entry_at_notes_root_passes ... ok
 test internal_entry_in_public_directory_passes ... ok
 test hidden_markdown_is_validated ... ok
 test legacy_and_sidecar_skill_bundle_validation ... ok
 test invalid_optional_bundle_metadata_rejected ... ok
 test nonempty_skills_gitkeep_rejected ... ok
-test matching_directory_and_legacy_ids_pass ... ok
 test oversized_companion_body_fails_closed ... ok
+test matching_directory_and_legacy_ids_pass ... ok
 test private_companion_body_in_bundle_sidecar_rejected ... ok
 test private_companion_excerpt_in_bundle_sidecar_requires_review ... ok
-test private_entry_in_internal_directory_passes ... ok
 test public_entry_in_internal_directory_passes ... ok
+test private_entry_in_internal_directory_passes ... ok
 test public_symlinks_are_rejected ... ok
 test secret_pattern_in_body_fails_without_echo ... ok
 test short_companion_excerpt_below_threshold_passes ... ok
-test rule_scope_dialect ... ok
-test skill_outside_skills_directory_passes ... ok
-test skill_string_list_scalar_types ... ok
 test skill_companion_disclosure_and_metadata ... ok
+test skill_outside_skills_directory_passes ... ok
+test rule_scope_dialect ... ok
+test supported_optional_bundle_fields_pass ... ok
+test skill_string_list_scalar_types ... ok
 test template_exemption ... ok
 test unknown_visibility_fails_closed ... ok
-test supported_optional_bundle_fields_pass ... ok
 test unresolved_companion_in_public_only_vault_passes ... ok
 
-test result: ok. 43 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+test result: ok. 43 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
 
      Running unittests src/lib.rs (target/debug/build/engine/9b3032a4459e2ccb/out/engine-9b3032a4459e2ccb)
 
@@ -695,8 +697,8 @@ test vault::broker::tests::openbot_listener_checks_grant_for_each_connection_and
 test vault::broker::tests::oversized_skill_selection_blocks_listing_but_exact_reads_stay_bounded ... ok
 test vault::broker::tests::oversized_unicode_rule_selection_returns_an_error_without_partial_results ... ok
 test vault::broker::tests::owner_scope_keeps_the_full_tool_list_on_stdio_stream ... ok
-test vault::broker::tests::owner_skill_bundle_route_is_visibility_and_snapshot_bound ... ok
 test vault::broker::tests::exact_skill_selection_and_read_work_with_more_than_fifty_active_skills ... ok
+test vault::broker::tests::owner_skill_bundle_route_is_visibility_and_snapshot_bound ... ok
 test vault::broker::tests::owner_skill_selection_requires_active_visibility_and_snapshot_pin ... ok
 test vault::broker::tests::owner_skill_selection_with_version_selects_matching_version ... ok
 test vault::broker::tests::owner_skill_selection_with_version_without_id_rejected ... ok
@@ -720,19 +722,19 @@ test vault::broker::tests::public_skill_exact_read_requires_the_matching_snapsho
 test vault::broker::tests::public_rule_exact_read_is_pinned_and_manifest_verified ... ok
 test vault::broker::tests::public_skill_selection_rejects_nonempty_and_nonobject_arguments ... ok
 test vault::broker::tests::public_skill_selection_returns_public_summaries_only ... ok
-test vault::broker::tests::public_skill_materialization_publishes_verified_bundle_without_overwrite ... ok
 test vault::broker::tests::public_skill_selection_with_area_and_id_filter ... ok
 test vault::broker::tests::public_skill_selection_with_area_rules_selects_rules ... ok
+test vault::broker::tests::public_skill_materialization_publishes_verified_bundle_without_overwrite ... ok
 test vault::broker::tests::public_skill_selection_with_invalid_area_rejected ... ok
 test vault::broker::tests::public_skill_selection_with_invalid_version_rejected ... ok
+test vault::broker::tests::public_skill_selection_with_area_skills_matches_default ... ok
 test vault::broker::tests::public_skill_selection_with_version_does_not_match_other_version ... ok
-test vault::broker::tests::public_skill_selection_with_version_selects_matching_version ... ok
 test vault::broker::tests::public_skill_selection_with_version_without_id_rejected ... ok
 test vault::broker::tests::read_tools_are_pinned_to_the_prepared_project ... ok
-test vault::broker::tests::public_skill_selection_with_area_skills_matches_default ... ok
+test vault::broker::tests::public_skill_selection_with_version_selects_matching_version ... ok
 test vault::broker::tests::reconnect_fails_stale_when_the_pinned_snapshot_marker_changes ... ok
-test vault::broker::tests::reconnect_does_not_retarget_a_request_after_the_pointer_switches ... ok
 test vault::broker::tests::request_does_not_use_a_session_from_another_snapshot_generation ... ok
+test vault::broker::tests::reconnect_does_not_retarget_a_request_after_the_pointer_switches ... ok
 test vault::broker::tests::rule_selection_returns_summary_then_snapshot_pinned_source ... ok
 test vault::broker::tests::request_rejects_a_session_without_a_verified_generation_identity ... ok
 test vault::broker::tests::skill_protocol_lists_complete_legacy_and_bundle_manifests ... ok
@@ -744,8 +746,8 @@ test vault::broker::tests::skill_selection_validates_id_and_path_boundaries ... 
 test vault::broker::tests::skill_protocol_round_trips_through_generated_stdio_client_and_broker ... ok
 test vault::broker::tests::synthetic_public_skills_policy_persists_and_fails_closed_across_stdio_requests ... ok
 test vault::broker::tests::verified_public_generation_binds_git_manifest_and_a_dedicated_session ... ok
-test vault::broker::tests::verified_public_generation_checks_batched_captured_bytes ... ok
 test vault::broker::tests::verified_public_generation_rejects_missing_and_tampered_manifests_without_fallback ... ok
+test vault::broker::tests::verified_public_generation_checks_batched_captured_bytes ... ok
 test vault::broker::tests::verified_public_scope_persists_across_stream_reconnect_and_refresh ... ok
 test vault::connect::tests::codex_conflict_is_not_overwritten ... ok
 test vault::connect::tests::codex_toml_merge_preserves_comments_and_other_servers ... ok
@@ -766,8 +768,8 @@ test vault::connect::tests::toml_match_requires_the_exact_launcher_and_empty_arg
 test vault::connect::tests::vscode_entry_requires_the_explicit_stdio_type ... ok
 test vault::connect::tests::vscode_install_writes_the_workspace_portable_config ... ok
 test vault::connect::tests::vscode_status_reads_the_workspace_file_and_matches_a_custom_name ... ok
-test vault::broker::tests::verified_public_generation_timeout_kills_verifier_descendants_holding_pipes ... ok
 test vault::mcp::tests::mcp_request_write_deadline_handles_a_stalled_stdin_reader ... ok
+test vault::broker::tests::verified_public_generation_timeout_kills_verifier_descendants_holding_pipes ... ok
 test vault::openbot_grant::tests::grant_is_persistent_and_revocable ... ok
 test vault::openbot_grant::tests::malformed_or_public_grants_are_not_authorized ... ok
 test vault::openbot_grant::tests::symlink_grant_is_neither_read_nor_removed ... ok
@@ -881,8 +883,8 @@ test vault::public_session_supervisor::tests::stdio_fd_is_closed_when_post_open_
 test vault::public_session_transport::client_e2e::public_mcp_session_uses_pinned_basic_memory_fixture ... ignored, host integration: pinned Basic Memory/model and unprivileged user namespaces required
 test vault::public_session_transport::client_e2e::supervised_public_mcp_client_reads_public_canaries_without_private_fallback ... ok
 test vault::public_session_prepare::preparation_tests::preparation_supervisor_rejects_a_live_detached_descendant ... ok
-test vault::public_session_transport::tests::blocked_request_write_obeys_deadline ... ok
 test vault::public_session_transport::tests::aggregate_notification_bytes_cancel_the_transport ... ok
+test vault::public_session_transport::tests::blocked_request_write_obeys_deadline ... ok
 test vault::public_session_transport::tests::exact_request_limit_and_one_byte_over ... ok
 test vault::public_session_transport::tests::exchanges_matching_response_and_stops ... ok
 test vault::public_session_transport::tests::exact_response_limit_is_accepted ... ok
@@ -1027,7 +1029,7 @@ test vault::snapshot::tests::state_defaults_and_overrides ... ok
 test vault::validation::tests::validates_an_isolated_vault_and_reports_invalid_entries ... ok
 test vault::public_session_transport::tests::valid_error_envelope_is_returned ... ok
 
-test result: ok. 349 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 105.46s
+test result: ok. 349 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 107.56s
 
      Running unittests src/bin/mcp-relay.rs (target/debug/build/engine/b63566157f0e5d2b/out/mcp_relay-b63566157f0e5d2b)
 
@@ -1038,22 +1040,22 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
      Running unittests src/bin/prepare-public-generation.rs (target/debug/build/engine/ade61c47ae9eb37c/out/prepare_public_generation-ade61c47ae9eb37c)
 
 running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
      Running unittests src/bin/public-session-helper.rs (target/debug/build/engine/d90cda79ca4ab12b/out/public_session_helper-d90cda79ca4ab12b)
 
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 0 tests
 
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
      Running unittests src/bin/public-session-prepare.rs (target/debug/build/engine/9d66373b97ae21c8/out/public_session_prepare-9d66373b97ae21c8)
-running 0 tests
-
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-
 
 running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
      Running unittests src/bin/public-session-supervisor.rs (target/debug/build/engine/6ccd5313766fc286/out/public_session_supervisor-6ccd5313766fc286)
-
 
 running 0 tests
 
@@ -1064,8 +1066,8 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-     Running unittests src/bin/sot-supervisor-fixtures.rs (target/debug/build/engine/1974d42f2cdfefdc/out/sot_supervisor_fixtures-1974d42f2cdfefdc)
 
+     Running unittests src/bin/sot-supervisor-fixtures.rs (target/debug/build/engine/1974d42f2cdfefdc/out/sot_supervisor_fixtures-1974d42f2cdfefdc)
 
 running 0 tests
 
@@ -1100,16 +1102,16 @@ test stderr_is_drained_and_capture_is_capped ... ok
 test supervisor_signal_stops_its_owned_group ... ok
 test response_after_input_eof_can_exceed_five_seconds ... ok
 
-test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.38s
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.48s
 
      Running tests/relay_launcher.rs (target/debug/build/engine/59c44189dfb7b8ff/out/relay_launcher-59c44189dfb7b8ff)
 
 running 1 test
 test the_installed_launcher_relays_requests_end_to_end ... ok
+     Running unittests src/lib.rs (target/debug/build/macros/fd9e1f105af8b2d8/out/macros-fd9e1f105af8b2d8)
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running unittests src/lib.rs (target/debug/build/macros/fd9e1f105af8b2d8/out/macros-fd9e1f105af8b2d8)
 
 running 0 tests
 
@@ -1121,9 +1123,9 @@ running 2 tests
 test independent_internal_and_public_aliases_keep_the_same_type ... ok
 test native_module_hierarchy ... ok
 
+     Running tests/prelude.rs (target/debug/build/macros/7ba02ac216f280dd/out/prelude-7ba02ac216f280dd)
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/prelude.rs (target/debug/build/macros/7ba02ac216f280dd/out/prelude-7ba02ac216f280dd)
 
 running 2 tests
 test exposes_the_procedural_attribute ... ok
@@ -1134,26 +1136,26 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
      Running unittests src/lib.rs (target/debug/build/macros-proc/79641f45f8c84011/out/macros_proc-79641f45f8c84011)
 
 running 4 tests
-test module_definition::definition::tests::invalid_generated_alias_keeps_context_and_parser_diagnostic ... ok
 test tree::generate::tests::invalid_generated_module_alias_keeps_context_and_parser_diagnostic ... ok
-test tree::scan::tests::scanner_accepts_known_error_derives_and_rejects_unknown_derives ... ok
+test module_definition::definition::tests::invalid_generated_alias_keeps_context_and_parser_diagnostic ... ok
 test tree::generate::tests::rejects_internal_collisions_even_when_public_names_differ ... ok
+test tree::scan::tests::scanner_accepts_known_error_derives_and_rejects_unknown_derives ... ok
 
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
      Running tests/attributes.rs (target/debug/build/macros-proc/288baffeeebce4ee/out/attributes-288baffeeebce4ee)
 
 running 2 tests
-test suffix_and_unaffixed_exports_are_available ... ok
 test aliases_cover_item_kinds_and_affixes ... ok
+test suffix_and_unaffixed_exports_are_available ... ok
 
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
      Running unittests src/lib.rs (target/debug/build/selectors/686895d07b73bf47/out/selectors-686895d07b73bf47)
 
 running 5 tests
-test tests::generated_module_and_crate_paths_resolve ... ok
 test tests::filesystem_io_cause_is_available_through_error_source ... ok
+test tests::generated_module_and_crate_paths_resolve ... ok
 test tests::project_map_parse_cause_is_available_through_error_source ... ok
 test tests::rule_catalog_preserves_source_bytes ... ok
 test tests::skill_catalog_preserves_source_bytes ... ok
@@ -1163,18 +1165,18 @@ test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
      Running unittests src/lib.rs (target/debug/build/syscalls/e85786dcc2d3d391/out/syscalls-e85786dcc2d3d391)
 
 running 4 tests
-test tests::current_mount_owner_is_the_current_user_namespace ... ok
 test tests::current_namespaces_report_their_types ... ok
 test tests::inheritable_flags_round_trip ... ok
 test tests::regular_files_are_not_namespaces ... ok
+test tests::current_mount_owner_is_the_current_user_namespace ... ok
 
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
      Running unittests src/lib.rs (target/debug/build/web-shared/2a1b4cda8858f7c3/out/web_shared-2a1b4cda8858f7c3)
 
 running 5 tests
-test content::tests::nix_string_escapes_interpolation ... ok
 test content::tests::snippets_fall_back_to_the_placeholder_when_the_app_is_not_running ... ok
+test content::tests::nix_string_escapes_interpolation ... ok
 test content::tests::snippets_place_the_launcher_in_every_surface ... ok
 test tests::names_resolve ... ok
 test tests::vault_api_types_follow_the_export_hierarchy ... ok
@@ -1190,8 +1192,8 @@ test local::tests::fixed_container_credentials_require_loopback ... ok
 test local::tests::issuing_a_browser_bootstrap_requires_and_rotates_the_owner_token ... ok
 test local::tests::poisoned_bootstrap_lock_drops_secret_bearing_guard_from_error ... ok
 test local::tests::session_cookie_requires_the_exact_name_and_value ... ok
-test local::tests::bearer_carrying_api_requests_pass_the_page_gate ... ok
 test pages::layout::tests::browser_title_prefixes_each_page_title ... ok
+test local::tests::bearer_carrying_api_requests_pass_the_page_gate ... ok
 test pages::vault::tests::adoption_confirm_without_preview_is_refused_when_configured ... ok
 test pages::vault::tests::adoption_preview_and_confirm_work_when_configured ... ok
 test pages::vault::tests::adoption_preview_is_only_for_existing_repositories ... ok
@@ -1204,12 +1206,12 @@ test pages::vault::tests::openbot_grant_requires_explicit_confirmation ... ok
 test pages::vault::tests::starter_action_reports_the_result ... ok
 test pages::vault::tests::unconfirmed_adoption_is_refused_without_invocation ... ok
 test pages::vault::tests::unrelated_setup_error_is_shown_without_setup_form ... ok
-test pages::vault::tests::valid_setup_forms_are_mapped_and_submitted ... ok
-test pages::vault::tests::validation_action_reports_and_escapes_failure ... ok
-test pages::vault::tests::validation_action_reports_the_result ... ok
 test pages::vault::tests::local_router_serves_developer_pages ... ok
+test pages::vault::tests::validation_action_reports_and_escapes_failure ... ok
+test pages::vault::tests::valid_setup_forms_are_mapped_and_submitted ... ok
+test pages::vault::tests::validation_action_reports_the_result ... ok
 
-test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
 
      Running unittests src/main.rs (target/debug/build/web-topcoat/13be480c47719870/out/web_topcoat-13be480c47719870)
 
@@ -1237,8 +1239,8 @@ test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
      Running tests/view_exports.rs (target/debug/build/web-topcoat/60f3ed5ee8e59a26/out/view_exports-60f3ed5ee8e59a26)
 
 running 2 tests
-test view_hierarchy_exports_topcoat_definitions ... ok
 test view_hierarchy_preserves_shared_content_and_module_aliases ... ok
+test view_hierarchy_exports_topcoat_definitions ... ok
 
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
@@ -1263,10 +1265,10 @@ test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
      Running unittests src/bin/check_brand.rs (target/debug/build/xtask/f6158a3a426d8fb6/out/check_brand-f6158a3a426d8fb6)
 
 running 0 tests
+     Running unittests src/bin/check_error_exports.rs (target/debug/build/xtask/5c9fc088f4a5a620/out/check_error_exports-5c9fc088f4a5a620)
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running unittests src/bin/check_error_exports.rs (target/debug/build/xtask/5c9fc088f4a5a620/out/check_error_exports-5c9fc088f4a5a620)
 
 running 8 tests
 test checker::tests::expected_exports_and_private_helper ... ok
@@ -1280,20 +1282,26 @@ test checker::tests::cli_status_and_stderr ... ok
 
 test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
+     Running unittests src/bin/check_error_exports_suite.rs (target/debug/build/xtask/996e0eab207ff0d5/out/check_error_exports_suite-996e0eab207ff0d5)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
      Running unittests src/bin/check_rules_budget.rs (target/debug/build/xtask/b4558710810ee03a/out/check_rules_budget-b4558710810ee03a)
 
 running 2 tests
 test checker::tests::frontmatter_values ... ok
 test checker::tests::tokenizer_uses_pinned_nix_cache ... ok
 
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.88s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.84s
 
      Running unittests src/bin/check_rust_api.rs (target/debug/build/xtask/8741d721a56c3552/out/check_rust_api-8741d721a56c3552)
 
 running 3 tests
+test driver::tests::failures_continue_without_reusing_stale_json ... ok
 test driver::tests::metadata_failure_stops_before_commands ... ok
 test driver::tests::select_and_commands ... ok
-test driver::tests::failures_continue_without_reusing_stale_json ... ok
 
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
@@ -1320,6 +1328,12 @@ test checker::tests::grouped_import_and_order ... ok
 
 test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
+     Running unittests src/bin/check_rust_public_prelude_suite.rs (target/debug/build/xtask/13deb4a05a900726/out/check_rust_public_prelude_suite-13deb4a05a900726)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
      Running unittests src/bin/check_skill_companion_bodies.rs (target/debug/build/xtask/e3df318d2d8d397f/out/check_skill_companion_bodies-e3df318d2d8d397f)
 
 running 0 tests
@@ -1331,15 +1345,15 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 running 11 tests
 test tests::api_message_prefers_field_errors ... ok
 test tests::absent_pat_is_none ... ok
-test tests::finds_fine_grained_pat ... ok
+test tests::finds_classic_pat ... ok
 test tests::issue_payload_carries_fields ... ok
 test tests::merge_payload_is_squash ... ok
 test tests::parses_https_origin ... ok
 test tests::parses_ssh_origin ... ok
+test tests::finds_fine_grained_pat ... ok
 test tests::parses_ssh_scheme_origin ... ok
 test tests::rejects_non_github_origin ... ok
 test tests::splits_field_assignments ... ok
-test tests::finds_classic_pat ... ok
 
 test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
@@ -1359,25 +1373,25 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 running 0 tests
 
-     Running unittests src/bin/run_tests.rs (target/debug/build/xtask/adde043f0a9d1897/out/run_tests-adde043f0a9d1897)
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
+     Running unittests src/bin/run_tests.rs (target/debug/build/xtask/adde043f0a9d1897/out/run_tests-adde043f0a9d1897)
 
 running 4 tests
 test tests::failure_windows_cover_context ... ok
 test tests::registry_script_paths_exist ... ok
-test tests::utc_stamp_known_values ... ok
 test tests::summary_filter_matches_shell_grep ... ok
+test tests::utc_stamp_known_values ... ok
 
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
      Running unittests src/bin/select_rules.rs (target/debug/build/xtask/828fc96c3c0e1d5a/out/select_rules-828fc96c3c0e1d5a)
 
+     Running unittests src/bin/select_skills.rs (target/debug/build/xtask/cfe66de541cc3a2f/out/select_skills-cfe66de541cc3a2f)
 running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running unittests src/bin/select_skills.rs (target/debug/build/xtask/cfe66de541cc3a2f/out/select_skills-cfe66de541cc3a2f)
 
 running 0 tests
 
@@ -1407,7 +1421,7 @@ running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/companion_matcher.rs (target/debug/build/xtask/53023dcac80e1560/out/companion_matcher-53023dcac80e1560)
+     Running tests/companion_matcher.rs (target/debug/build/xtask/6589ce3130a54ce4/out/companion_matcher-6589ce3130a54ce4)
 
 running 4 tests
 test exact_match_across_chunks_and_line_endings ... ok
@@ -1417,31 +1431,31 @@ test excerpt_boundary_and_full_priority ... ok
 
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/public_mirror_content_contract.rs (target/debug/build/xtask/90f7414ded003e1a/out/public_mirror_content_contract-90f7414ded003e1a)
+     Running tests/public_mirror_content_contract.rs (target/debug/build/xtask/974fcb9dc0193d0d/out/public_mirror_content_contract-974fcb9dc0193d0d)
 
 running 2 tests
 test audit_reports_unsupported_paths_and_parse_errors ... ok
 test sample_vault_entries_are_fully_classified ... ok
 
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
 
-     Running tests/select_rules.rs (target/debug/build/xtask/8d073b8def93b421/out/select_rules-8d073b8def93b421)
+     Running tests/select_rules.rs (target/debug/build/xtask/5db56be317e59377/out/select_rules-5db56be317e59377)
 
 running 10 tests
 test catalog_captures_source_and_scope_without_decoding_body ... ok
 test block_scopes_and_globs_match ... ok
 test matches_explicit_dimensions_and_project_map ... ok
 test rejects_duplicate_frontmatter_and_invalid_block_scope_forms ... ok
-test catalog_enforces_source_limit ... ok
 test rejects_invalid_metadata_even_when_unmatched ... ok
-test rejects_symlinked_entries_and_directories ... ok
+test catalog_enforces_source_limit ... ok
 test rejects_secret_summary_and_bad_paths ... ok
+test rejects_symlinked_entries_and_directories ... ok
 test validates_project_map_and_frontmatter_bounds ... ok
 test rejects_tree_over_scan_limit_without_partial_results ... ok
 
-test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
 
-     Running tests/select_rules_parity.rs (target/debug/build/xtask/40a2cae8d5828aa4/out/select_rules_parity-40a2cae8d5828aa4)
+     Running tests/select_rules_parity.rs (target/debug/build/xtask/c96237b37fde38f0/out/select_rules_parity-c96237b37fde38f0)
 
 running 24 tests
 test block_lists_are_supported ... ok
@@ -1452,8 +1466,8 @@ test duplicate_top_level_scope_fails_closed ... ok
 test invalid_project_slug_fails_closed ... ok
 test current_macro_rule_scope_is_self_contained ... ok
 test legacy_path_rule_uses_explicit_project_map ... ok
-test malformed_block_scope_fails_closed ... ok
 test macro_rule_is_selected_for_mapped_project ... ok
+test malformed_block_scope_fails_closed ... ok
 test missing_context_does_not_match_scoped_dimensions ... ok
 test path_rule_without_project_restriction_is_generic ... ok
 test project_map_conflict_fails_closed ... ok
@@ -1469,9 +1483,9 @@ test selector_rejects_symlinked_rules_directory ... ok
 test single_star_does_not_cross_a_path_separator ... ok
 test public_catalog_bounds_aggregate_source_bytes ... ok
 
-test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.42s
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
 
-     Running tests/select_skills.rs (target/debug/build/xtask/706d9a51aececfbb/out/select_skills-706d9a51aececfbb)
+     Running tests/select_skills.rs (target/debug/build/xtask/3401ec2e931aaa46/out/select_skills-3401ec2e931aaa46)
 
 running 8 tests
 test catalog_includes_source_bytes ... ok
@@ -1483,9 +1497,9 @@ test selects_rules_area_and_rejects_wrong_prefix ... ok
 test unfiltered_listing_preserves_duplicate_ids_but_exact_selection_rejects_them ... ok
 test exact_selection_scans_all_entries_and_catalog_is_not_limited_to_fifty ... ok
 
-test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.44s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.42s
 
-     Running tests/select_skills_parity.rs (target/debug/build/xtask/63bdda1c4567fb2c/out/select_skills_parity-63bdda1c4567fb2c)
+     Running tests/select_skills_parity.rs (target/debug/build/xtask/477626154f3b49de/out/select_skills_parity-477626154f3b49de)
 
 running 45 tests
 test adjacent_double_quoted_list_strings_are_rejected_by_both_parsers ... ok
@@ -1534,9 +1548,9 @@ test yaml_hex_escapes_in_quoted_lists_match_validator ... ok
 test yaml_numeric_list_values_are_rejected_like_the_validator ... ok
 test exact_id_scans_all_entries_and_rejects_duplicate_matches ... ok
 
-test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.18s
+test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.08s
 
-     Running tests/validate_vault_cli.rs (target/debug/build/xtask/9c914e073c4e1b21/out/validate_vault_cli-9c914e073c4e1b21)
+     Running tests/validate_vault_cli.rs (target/debug/build/xtask/0ab9c8bc9471718d/out/validate_vault_cli-0ab9c8bc9471718d)
 
 running 4 tests
 test bad_arguments_exit_two ... ok
@@ -1587,12 +1601,12 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 running 6 tests
 test macros/procedural/src/module_definition/README.md - (line 29) - compile fail ... ok
 test macros/procedural/src/module_definition/README.md - (line 42) - compile fail ... ok
-test macros/procedural/src/module_definition/README.md - (line 16) - compile fail ... ok
 test macros/procedural/src/module_definition/README.md - (line 54) - compile fail ... ok
+test macros/procedural/src/module_definition/README.md - (line 16) - compile fail ... ok
 test macros/procedural/src/module_definition/README.md - (line 6) - compile fail ... ok
 test macros/procedural/src/module_definition/README.md - (line 63) - compile fail ... ok
 
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
 
    Doc-tests selectors
 
