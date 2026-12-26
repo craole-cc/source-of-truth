@@ -105,20 +105,24 @@ async fn public_homepage_links_to_public_resources_without_private_search() {
   assert!(html.contains("srcset=\"/images/lockup-stacked-on-dark.svg\""));
   assert!(html.contains("The memory layer for tools and teams."));
   assert!(!html.contains("href=\"/docs/connectors\""));
-  assert!(html.contains("id=\"example\""));
+  assert!(html.contains("id=\"anatomy\""));
+  assert!(html.contains("id=\"access\""));
+  assert!(html.contains("id=\"context-types\""));
+  assert!(html.contains("id=\"ledger\""));
+  assert!(html.contains("id=\"run\""));
   assert!(html.contains("Say it once."));
-  assert!(html.contains("Every conversation starts from zero."));
+  assert!(html.contains("Every chat at zero"));
   assert!(html.contains("NEXT · NOT SHIPPED"));
   assert!(html.contains("notes/internal/memory/decisions/"));
   assert!(!html.contains("If it speaks MCP, it can join."));
-  let route = html.split("id=\"note-to-tool\"").nth(1).expect("route section");
-  let route = route.split("</section>").next().expect("route section end");
-  assert!(route.contains("id=\"workflow\""));
+  let pipeline = html.split("id=\"pipeline\"").nth(1).expect("pipeline section");
+  let pipeline = pipeline.split("</section>").next().expect("pipeline section end");
+  assert!(pipeline.contains("data-pipeline-step=\"01\""));
   assert!(html.contains("class=\"nav-cluster\""));
   assert!(html.contains("class=\"topbar\""));
   assert!(html.contains("class=\"drawer-links\""));
   assert!(html.contains("href=\"/docs\""));
-  assert!(html.contains("href=\"/presentation.pdf\""));
+  assert!(html.contains("href=\"https://sot.craole.cc/presentation.pdf\""));
   assert!(!html.contains("href=\"/vault\""));
 }
 
