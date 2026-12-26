@@ -190,16 +190,13 @@ async fn render(notes_available: bool, private_session: bool) -> Response {
               <main id="main-content">
                   (home_hero(cx))
                   (home_principles_ribbon(cx))
-                  (home_access_section(cx))
-                  (home_rooms_section(cx))
                   (home_anatomy_section(cx))
+                  (home_access_section(cx))
                   (home_pipeline_section(cx))
                   (home_context_section(cx))
-                  (home_connect_section(cx, private_session))
                   (home_proposal_section(cx))
-                  (home_tools_section(cx))
-                  (home_status_section(cx))
-                  (home_closing_section(cx))
+                  (home_ledger_section(cx))
+                  (home_quickstart_section(cx))
               </main>
               (crate::pages::layout::site_footer(cx, notes_available, private_session))
               <script src=(ROUTE_HOME_NAV_SCRIPT) defer=""></script>
@@ -1127,44 +1124,6 @@ fn icon_monitor<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
   })
 }
 
-fn home_rooms_section(cx: &Cx) -> Child<'_> {
-  Child::new(view! {
-      <section class="editorial-split editorial-split--reversed band-sand" id="rooms">
-          <aside class="ledger-margin">
-              <span class="anchor-alias" id="example"></span>
-              <span class="anchor-alias" id="privacy"></span>
-              <span class="ledger-num">"§ 03"</span>
-              <p class="ledger-note">(home_content::ROOMS_NOTE)</p>
-          </aside>
-          <div class="editorial-copy">
-              <p class="eyebrow">(home_content::SECTION_ROOMS_EYEBROW)</p>
-              <h2 class="display-editorial">(home_content::ROOMS_TITLE)</h2>
-              <p>(home_content::SECTION_ROOMS_COPY)</p>
-              <p class="section-caption">(home_content::ROOMS_SECTION_LABEL)</p>
-              <div class="redaction-doc" aria-label=(home_content::ROOMS_FINE_PRINT)>
-                  for (label, example, note, stamp) in home_content::HOME_ROOMS_COLUMNS {
-                      <div class="redaction-col">
-                          <div class="redaction-col-head">
-                              <span class="redaction-viewer">(label)</span>
-                              if stamp == "ask-first" {
-                                  <span class="ink-stamp" data-status="ask-first">
-                                      (home_content::STAMP_ASK_FIRST)
-                                  </span>
-                              } else {
-                                  <span class="ink-stamp">(label)</span>
-                              }
-                          </div>
-                          <p class="redaction-line">(example)</p>
-                          <p>(note)</p>
-                      </div>
-                  }
-              </div>
-              <p class="fine-print">(home_content::ROOMS_FINE_PRINT)</p>
-          </div>
-      </section>
-  })
-}
-
 const ANATOMY_DEFAULT_KEY: &str = "release-day";
 
 fn anatomy_short_name(name: &str) -> &str {
@@ -1275,7 +1234,6 @@ fn anatomy_body_of(content: &str) -> String {
   content.trim().to_string()
 }
 
-#[allow(clippy::too_many_lines)] // layout declaration; length tracks the design, not logic
 fn home_anatomy_section(cx: &Cx) -> Child<'_> {
   let default_file = home_content::VAULT_FILE_SAMPLES
     .iter()
@@ -2917,192 +2875,954 @@ fn icon_zap<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
   })
 }
 
-fn home_connect_section(cx: &Cx, private_session: bool) -> Child<'_> {
+fn ledger_bucket_meta(bucket: &str) -> (&'static str, &'static str) {
+  for (key, label, definition) in &home_content::LEDGER_BUCKET_LABELS {
+    if *key == bucket {
+      return (label, definition);
+    }
+  }
+  ("", "")
+}
+
+fn ledger_category_label(category: &str) -> &'static str {
+  for (key, label) in &home_content::LEDGER_CATEGORY_LABELS {
+    if *key == category {
+      return label;
+    }
+  }
+  ""
+}
+
+fn ledger_demo(ref_: &str) -> Option<(&'static str, &'static str)> {
+  for (demo_ref, label, target) in &home_content::LEDGER_DEMOS {
+    if *demo_ref == ref_ {
+      return Some((label, target));
+    }
+  }
+  None
+}
+
+fn ledger_data_json() -> String {
+  let mut parts: Vec<String> = Vec::new();
+  for item in &home_content::LEDGER_ITEMS {
+    let keywords: Vec<String> = item
+      .keywords
+      .iter()
+      .map(|kw| format!("\"{}\"", anatomy_json_escape(kw)))
+      .collect();
+    let sources: Vec<String> = item
+      .sources
+      .iter()
+      .map(|(label, url)| {
+        format!(
+          "{{\"label\":\"{}\",\"url\":\"{}\"}}",
+          anatomy_json_escape(label),
+          anatomy_json_escape(url)
+        )
+      })
+      .collect();
+    parts.push(format!(
+      "{{\"ref\":\"{}\",\"bucket\":\"{}\",\"sublabel\":\"{}\",\"category\":\"{}\",\"title\":\"{}\",\"summary\":\"{}\",\"boundary\":\"{}\",\"keywords\":[{}],\"sources\":[{}]}}",
+      anatomy_json_escape(item.ref_),
+      anatomy_json_escape(item.bucket),
+      anatomy_json_escape(item.sublabel),
+      anatomy_json_escape(item.category),
+      anatomy_json_escape(item.title),
+      anatomy_json_escape(item.summary),
+      anatomy_json_escape(item.boundary),
+      keywords.join(","),
+      sources.join(","),
+    ));
+  }
+  format!("[{}]", parts.join(","))
+}
+
+fn ledger_demo_json() -> String {
+  let mut parts: Vec<String> = Vec::new();
+  for (demo_ref, label, target) in &home_content::LEDGER_DEMOS {
+    parts.push(format!(
+      "{{\"ref\":\"{}\",\"label\":\"{}\",\"target\":\"{}\"}}",
+      anatomy_json_escape(demo_ref),
+      anatomy_json_escape(label),
+      anatomy_json_escape(target),
+    ));
+  }
+  format!("[{}]", parts.join(","))
+}
+
+#[allow(clippy::too_many_lines)] // layout declaration; length tracks the design, not logic
+fn home_ledger_section(cx: &Cx) -> Child<'_> {
+  let data_json = ledger_data_json();
+  let demo_json = ledger_demo_json();
+  let total_count = home_content::LEDGER_ITEMS.len();
   Child::new(view! {
-      <section class="editorial-split editorial-split--reversed band-sage" id="connect">
-          <aside class="ledger-margin">
-              <span class="anchor-alias" id="broker"></span>
-              <span class="ledger-num">"§ 07"</span>
-              <p class="ledger-note">(home_content::CONNECT_NOTE)</p>
-          </aside>
-          <div class="editorial-copy">
-              <p class="eyebrow">(home_content::SECTION_CONNECT_EYEBROW)</p>
-              <h2 class="display-editorial">(home_content::CONNECT_TITLE)</h2>
-              <p>(home_content::SECTION_CONNECT_COPY)</p>
-              <div class="connect-panel">
-                  <div class="connect-panel-title">
-                      <span>(home_content::CONNECT_PANEL_EYEBROW)</span>
-                      <span class="ink-stamp">(home_content::STAMP_READ_ONLY)</span>
+      <section id="ledger" class="reveal bg-cream pb-24 lg:pb-32">
+          <div class="mx-auto max-w-[1320px] px-5 sm:px-8 lg:px-10">
+              <div class="border-t-2 border-ink pt-10">
+                  <div class="flex flex-wrap items-center justify-between gap-3">
+                      <p class="font-mono text-[11px] uppercase tracking-[0.18em] text-sot-teal">
+                          (home_content::LEDGER_EYEBROW)
+                      </p>
+                      <div class="flex flex-wrap items-center gap-2 font-mono text-[10px] text-muted-ink">
+                          <span class="rounded-full border border-ink/15 bg-paper px-2.5 py-1">
+                              (home_content::LEDGER_SNAP_A)
+                          </span>
+                          <span class="rounded-full border border-sot-teal/25 bg-sot-teal/[0.06] px-2.5 py-1 text-sot-teal">
+                              (home_content::LEDGER_SNAP_B)
+                          </span>
+                      </div>
                   </div>
-                  <div class="connect-clients">
-                      for (client, status) in home_content::HOME_CONNECT_CLIENTS {
-                          <div class="connect-client-row">
-                              <span>(client)</span>
-                              <span class="client-status">(status)</span>
-                          </div>
-                      }
-                  </div>
-                  <div class="connect-body">
-                      <p>(home_content::CONNECT_PANEL_NOTE)</p>
-                      if private_session {
-                          <a class="quiet-link" href=(vault_search_content::ROUTE)>
-                              (home_content::CONNECT_PANEL_LINK)
-                          </a>
-                      }
+                  <div class="mt-5 grid grid-cols-1 items-end gap-8 lg:grid-cols-12">
+                      <div class="lg:col-span-7">
+                          <h2 class="font-display text-[2.6rem] font-bold leading-[1.02] tracking-[-0.045em] text-ink sm:text-6xl lg:text-[4.3rem]">
+                              (home_content::LEDGER_TITLE_A){" "}
+                              <span class="block font-serif font-normal italic tracking-[-0.01em] text-sot-teal">
+                                  (home_content::LEDGER_TITLE_B)
+                              </span>
+                          </h2>
+                      </div>
+                      <div class="lg:col-span-5">
+                          <p class="text-[15.5px] leading-relaxed text-stone-ink">
+                              (home_content::LEDGER_INTRO_A){" "}
+                              <strong class="font-semibold text-ink">(home_content::LEDGER_INTRO_STRONG_A)</strong>{" "}
+                              (home_content::LEDGER_INTRO_B){" "}
+                              <strong class="font-semibold text-ink">(home_content::LEDGER_INTRO_STRONG_B)</strong>
+                              (home_content::LEDGER_INTRO_C)
+                          </p>
+                      </div>
                   </div>
               </div>
-              <p class="scope-note">(home_content::CONNECT_SCOPE)</p>
-              <details class="hood-drawer">
-                  <summary class="hood-tab">(home_content::HOOD_LABEL)</summary>
-                  <div class="hood-body">
-                      <p>(home_content::CONNECT_HOOD)</p>
-                      <a class="hood-docs-link" href="/docs">
-                          (home_content::HOOD_DOCS_LINK)
-                      </a>
-                  </div>
-              </details>
-          </div>
-      </section>
-  })
-}
-
-fn home_proposal_section(cx: &Cx) -> Child<'_> {
-  Child::new(view! {
-      <section class="editorial-split band-cream" id="propose">
-          <aside class="ledger-margin">
-              <span class="anchor-alias" id="proposals"></span>
-              <span class="ledger-num">"§ 08"</span>
-              <p class="ledger-note">(home_content::PROPOSAL_NOTE)</p>
-          </aside>
-          <div class="editorial-copy">
-              <p class="eyebrow">(home_content::SECTION_PROPOSAL_EYEBROW)</p>
-              <h2 class="display-editorial">(home_content::PROPOSAL_TITLE)</h2>
-              <p>(home_content::SECTION_PROPOSAL_COPY)</p>
-              <article class="proposal-slip">
-                  <span class="ink-stamp" data-status="next">
-                      (home_content::STAMP_NEXT)
-                  </span>
-                  <p class="proposal-source">(home_content::PROPOSAL_SLIP_SOURCE)</p>
-                  <h3>(home_content::PROPOSAL_SLIP_LABEL)</h3>
-                  <pre class="proposal-diff">(home_content::PROPOSAL_SLIP_DIFF)</pre>
-                  <div class="proposal-actions">
-                      for action in home_content::PROPOSAL_ACTIONS {
-                          <button type="button" disabled=(true)>(action)</button>
-                      }
-                  </div>
-                  <p>(home_content::PROPOSAL_SLIP_STATIC)</p>
-              </article>
-              <details class="hood-drawer">
-                  <summary class="hood-tab">(home_content::HOOD_LABEL)</summary>
-                  <div class="hood-body">
-                      <p>(home_content::PROPOSAL_HOOD)</p>
-                      <a class="hood-docs-link" href="/docs">
-                          (home_content::HOOD_DOCS_LINK)
-                      </a>
-                  </div>
-              </details>
-          </div>
-      </section>
-  })
-}
-
-fn home_tools_section(cx: &Cx) -> Child<'_> {
-  Child::new(view! {
-      <section class="editorial-split editorial-split--reversed band-sand" id="tools">
-          <aside class="ledger-margin">
-              <span class="ledger-num">"§ 09"</span>
-              <p class="ledger-note">(home_content::TOOLS_NOTE)</p>
-          </aside>
-          <div class="editorial-copy">
-              <p class="eyebrow">(home_content::SECTION_TOOLS_EYEBROW)</p>
-              <h2 class="display-editorial">(home_content::TOOLS_TITLE)</h2>
-              <p>(home_content::SECTION_TOOLS_COPY)</p>
-              <p class="section-caption">(home_content::TOOLS_TABLE_LABEL)</p>
-              <dl class="toc-list">
-                  for (label, value) in home_content::HOME_TOOL_ROWS {
-                      <div class="toc-row">
-                          <dt>(label)</dt>
-                          <dd>(value)</dd>
-                      </div>
-                  }
-              </dl>
-              <p class="section-invite">(home_content::TOOLS_INVITE)</p>
-              <p class="fine-print">(home_content::TOOLS_FINE_PRINT)</p>
-          </div>
-      </section>
-  })
-}
-
-fn home_status_section(cx: &Cx) -> Child<'_> {
-  Child::new(view! {
-      <section class="editorial-split band-cream" id="status">
-          <aside class="ledger-margin">
-              <span class="ledger-num">"§ 10"</span>
-              <p class="ledger-note">(home_content::STATUS_NOTE)</p>
-          </aside>
-          <div class="editorial-copy">
-              <p class="eyebrow">(home_content::SECTION_STATUS_EYEBROW)</p>
-              <h2 class="display-editorial">(home_content::STATUS_TITLE)</h2>
-              <p>(home_content::SECTION_STATUS_COPY)</p>
-              <div class="ledger-sheet">
-                  <div class="ledger-heading">
-                      <strong>(home_content::LEDGER_TITLE)</strong>
-                      <span>(home_content::LEDGER_DATE)</span>
-                  </div>
-                  <div class="ledger-group-title">(home_content::LEDGER_GROUP)</div>
-                  for (item, status, state) in home_content::HOME_LEDGER_ROWS {
-                      <div class="ledger-row">
-                          <span>(item)</span>
-                          <span class="ink-stamp" data-status=(state)>(status)</span>
-                      </div>
+              <div class="mt-10 grid grid-cols-1 gap-4 md:grid-cols-3">
+                  for lane in [("working", "border-t-sot-teal", "bg-sot-teal text-white"), ("fixture", "border-t-sot-amber", "bg-sot-amber text-white"), ("notshipped", "border-t-ink", "bg-ink text-paper")] {
+                      (ledger_lane(cx, lane.0, lane.1, lane.2))
                   }
               </div>
-              <p class="fine-print">(home_content::STATUS_FINE_PRINT)</p>
-          </div>
-      </section>
-  })
-}
-
-fn home_closing_section(cx: &Cx) -> Child<'_> {
-  Child::new(view! {
-      <section class="closing-editorial band-deep" id="resources">
-          <div class="closing-copy">
-              <span class="anchor-alias" id="closing"></span>
-              <p class="eyebrow">(home_content::CLOSING_EYEBROW)</p>
-              <h2 class="display-editorial">(home_content::CLOSING_HEADLINE)</h2>
-              <p>(home_content::SECTION_CLOSING_COPY)</p>
-              <div class="closing-commands">
-                  for (command, label) in home_content::HOME_COPY_COMMANDS {
-                      <div class="cmd-line-row">
-                          <code class="cmd-code">(command)</code>
+              <div class="mt-6 rounded-2xl border border-ink/12 bg-paper p-4 sm:p-5">
+                  <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                      <label class="relative flex min-w-0 flex-1 items-center">
+                          (icon_search(cx, "pointer-events-none absolute left-3.5 h-4 w-4 text-muted-ink"))
+                          <span class="sr-only">(home_content::LEDGER_SEARCH_LABEL)</span>
+                          <input
+                              id="ledger-search"
+                              type="search"
+                              placeholder=(home_content::LEDGER_SEARCH_PLACEHOLDER)
+                              class="w-full rounded-xl border border-ink/12 bg-cream py-2.5 pl-10 pr-4 text-[13.5px] text-ink placeholder:text-muted-ink/80 focus:border-sot-teal focus:outline-none"
+                           />
+                      </label>
+                      <div role="group" aria-label=(home_content::LEDGER_LANE_GROUP_LABEL) class="flex flex-wrap items-center gap-1 rounded-xl bg-cream p-1">
+                          for (key, label) in home_content::LEDGER_BUCKET_OPTS {
+                              (ledger_bucket_opt(cx, key, label))
+                          }
+                      </div>
+                  </div>
+                  <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
+                      <div class="flex flex-wrap gap-1.5">
+                          for (key, label) in home_content::LEDGER_CATEGORY_LABELS {
+                              (ledger_category_chip(cx, key, label))
+                          }
+                      </div>
+                      <div class="flex items-center gap-3 font-mono text-[11px]">
+                          <span class="text-muted-ink">
+                              <span id="ledger-shown-count">(format!("{total_count}"))</span>
+                              {" "}
+                              (home_content::LEDGER_SHOWN_OF)
+                              {" "}
+                              (format!("{total_count}"))
+                              {" "}
+                              (home_content::LEDGER_SHOWN)
+                          </span>
                           <button
+                              id="ledger-expand-btn"
                               type="button"
-                              class="cmd-copy-btn"
-                              data-copy=(command)
-                              aria-label=(label)
+                              class="text-sot-teal underline decoration-sot-teal/30 underline-offset-4 hover:text-ink"
                           >
-                              (home_content::COPY_BUTTON_LABEL)
+                              (home_content::LEDGER_EXPAND)
+                          </button>
+                          <button
+                              id="ledger-reset-btn"
+                              type="button"
+                              hidden=""
+                              class="inline-flex items-center gap-1 text-sot-amber hover:text-ink"
+                          >
+                              (icon_filter_x(cx, "h-3 w-3"))
+                              (home_content::LEDGER_RESET)
                           </button>
                       </div>
+                  </div>
+              </div>
+              <div class="hidden grid-cols-12 gap-4 border-b border-ink/20 px-4 pb-2 pt-6 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-ink lg:grid">
+                  <div class="col-span-1">(home_content::LEDGER_COL_REF)</div>
+                  <div class="col-span-3">(home_content::LEDGER_COL_TITLE)</div>
+                  <div class="col-span-2">(home_content::LEDGER_COL_CLASS)</div>
+                  <div class="col-span-6">(home_content::LEDGER_COL_SCOPE)</div>
+              </div>
+              <div id="ledger-results" class="scroll-mt-24 divide-y divide-ink/12 border-b border-ink/15">
+                  for item in &home_content::LEDGER_ITEMS {
+                      (ledger_row(cx, item))
+                  }
+                  <div id="ledger-empty" hidden="" class="py-16 text-center">
+                      <p class="font-display text-xl font-semibold text-ink">
+                          (home_content::LEDGER_EMPTY_TITLE)
+                      </p>
+                      <p class="mt-2 text-sm text-stone-ink">
+                          (home_content::LEDGER_EMPTY_A)
+                          {" "}
+                          (format!("{total_count}"))
+                          {" "}
+                          (home_content::LEDGER_EMPTY_B)
+                      </p>
+                      <button
+                          id="ledger-empty-reset"
+                          type="button"
+                          class="mt-5 rounded-full bg-deep px-5 py-2.5 font-display text-sm font-semibold text-paper hover:bg-sot-teal"
+                      >
+                          (home_content::LEDGER_EMPTY_CTA)
+                      </button>
+                  </div>
+              </div>
+              <div class="mt-8 grid grid-cols-1 gap-4 lg:grid-cols-12">
+                  (ledger_provenance(cx))
+                  <div class="rounded-2xl border border-ink/12 bg-paper p-5 lg:col-span-5">
+                      <p class="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-ink">
+                          (home_content::LEDGER_SOURCES_TITLE)
+                      </p>
+                      <div class="mt-3 flex flex-wrap gap-2">
+                          for (label, url) in [
+                              ("README.md", "https://github.com/craole-cc/source-of-truth/blob/main/README.md"),
+                              ("ROADMAP.md", "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md"),
+                              ("baseline.md", "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/baseline.md"),
+                              ("schema.md", "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/schema.md"),
+                              ("agent-access.md", "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/agent-access.md"),
+                              ("Live baseline page", "https://sot.craole.cc/"),
+                          ] {
+                              <a
+                                  href=(url)
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  class="inline-flex items-center gap-1.5 rounded-lg border border-ink/15 bg-cream px-3 py-1.5 font-mono text-[11px] text-ink transition-colors hover:border-sot-teal hover:text-sot-teal"
+                              >
+                                  (label)
+                                  (icon_external_link(cx, "h-3 w-3"))
+                              </a>
+                          }
+                      </div>
+                  </div>
+              </div>
+              <div class="dark-surface mt-8 overflow-hidden rounded-3xl bg-deep p-7 text-paper sm:p-10">
+                  <div class="grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
+                      <div class="lg:col-span-8">
+                          <p class="font-serif text-2xl italic leading-snug text-paper sm:text-[2rem]">
+                              (home_content::LEDGER_QUOTE)
+                          </p>
+                          <p class="mt-3 font-mono text-[10.5px] uppercase tracking-wider text-paper/50">
+                              (home_content::LEDGER_QUOTE_META)
+                          </p>
+                      </div>
+                      <div class="flex flex-wrap gap-2 lg:col-span-4 lg:justify-end">
+                          <button
+                              id="ledger-show-all"
+                              type="button"
+                              class="rounded-full bg-sot-north px-4 py-2.5 font-display text-[12.5px] font-semibold text-deep transition-opacity hover:opacity-90"
+                          >
+                              (home_content::LEDGER_SHOW_ALL)
+                              {" "}
+                              (format!("{total_count}"))
+                              {" "}
+                              (home_content::LEDGER_SHOW_ALL_B)
+                          </button>
+                          <a
+                              href="#run"
+                              class="inline-flex items-center gap-1.5 rounded-full border border-paper/25 px-4 py-2.5 font-display text-[12.5px] font-medium text-paper hover:bg-paper/10"
+                          >
+                              (home_content::LEDGER_RUN_YOURSELF)
+                              (icon_arrow_down_right(cx, "h-3.5 w-3.5"))
+                          </a>
+                      </div>
+                  </div>
+              </div>
+              <script id="ledger-data" type="application/json">(data_json)</script>
+              <script id="ledger-demo-data" type="application/json">(demo_json)</script>
+          </div>
+      </section>
+  })
+}
+
+fn ledger_lane<'a>(cx: &'a Cx, bucket: &'static str, accent: &'static str, badge: &'static str) -> Child<'a> {
+  let count = home_content::LEDGER_ITEMS.iter().filter(|i| i.bucket == bucket).count();
+  let (label, definition) = ledger_bucket_meta(bucket);
+  let line = match bucket {
+    "working" => home_content::LEDGER_LANE_LINE[0],
+    "fixture" => home_content::LEDGER_LANE_LINE[1],
+    _ => home_content::LEDGER_LANE_LINE[2],
+  };
+  let _ = cx;
+  Child::new(view! {
+      <button
+          type="button"
+          data-ledger-lane=(bucket)
+          aria-pressed="false"
+          class=(format!("group relative overflow-hidden rounded-2xl border border-t-4 border-x-ink/12 border-b-ink/12 bg-paper p-5 text-left transition-all hover:-translate-y-0.5 hover:border-x-ink/30 hover:border-b-ink/30 sm:p-6 {accent}"))
+      >
+          <div class="flex items-start justify-between">
+              <div>
+                  <span class="font-display text-5xl font-bold tracking-[-0.05em] text-ink">
+                      (format!("{count}"))
+                  </span>
+                  <span class="ml-1.5 font-mono text-xs text-muted-ink">(home_content::LEDGER_LANE_ENTRIES)</span>
+              </div>
+              <span class=(format!("rounded-full px-2.5 py-1 font-mono text-[9.5px] font-semibold uppercase tracking-wider opacity-80 {badge}"))>
+                  <span data-ledger-lane-badge="">(line)</span>
+              </span>
+          </div>
+          <h3 class="mt-3 font-display text-xl font-bold tracking-tight text-ink">(label)</h3>
+          <p class="mt-2 text-[13px] leading-relaxed text-stone-ink">(definition)</p>
+      </button>
+  })
+}
+
+fn ledger_bucket_opt<'a>(cx: &'a Cx, key: &'static str, label: &'static str) -> Child<'a> {
+  let active = key == "all";
+  let class = if active {
+    "rounded-lg bg-ink px-3 py-1.5 font-display text-[12px] font-semibold text-paper transition-colors"
+  } else {
+    "rounded-lg px-3 py-1.5 font-display text-[12px] font-semibold text-stone-ink transition-colors hover:text-ink"
+  };
+  let _ = cx;
+  Child::new(view! {
+      <button
+          type="button"
+          data-ledger-bucket=(key)
+          aria-pressed=(if active { "true" } else { "false" })
+          class=(class)
+      >
+          (label)
+      </button>
+  })
+}
+
+fn ledger_category_chip<'a>(cx: &'a Cx, key: &'static str, label: &'static str) -> Child<'a> {
+  let active = key == "all";
+  let class = if active {
+    "rounded-full bg-sot-teal px-3 py-1.5 font-display text-[12px] font-medium text-white transition-colors"
+  } else {
+    "rounded-full bg-ink/[0.04] px-3 py-1.5 font-display text-[12px] font-medium text-stone-ink transition-colors hover:bg-ink/10 hover:text-ink"
+  };
+  let _ = cx;
+  Child::new(view! {
+      <button
+          type="button"
+          data-ledger-category=(key)
+          aria-pressed=(if active { "true" } else { "false" })
+          class=(class)
+      >
+          (label)
+      </button>
+  })
+}
+
+fn ledger_row<'a>(cx: &'a Cx, item: &'static home_content::LedgerItem) -> Child<'a> {
+  let badge_style = match item.bucket {
+    "working" => "bg-sot-teal/12 text-sot-teal border-sot-teal/30",
+    "fixture" => "bg-sot-amber/10 text-sot-amber border-sot-amber/30",
+    _ => "bg-ink/[0.06] text-ink border-ink/20",
+  };
+  let dot_class = match item.bucket {
+    "working" => "h-2 w-2 shrink-0 rounded-full bg-sot-teal",
+    "fixture" => "h-2 w-2 shrink-0 rounded-full border border-sot-amber bg-sot-amber/35",
+    _ => "h-2 w-2 shrink-0 rounded-full border border-ink/70 bg-transparent",
+  };
+  let limit_border = match item.bucket {
+    "working" => "border-sot-teal/40",
+    "fixture" => "border-sot-amber/50",
+    _ => "border-ink/30",
+  };
+  let demo = ledger_demo(item.ref_);
+  let category_label = ledger_category_label(item.category);
+  let sources_count = item.sources.len();
+  Child::new(view! {
+      <article
+          data-ledger-ref=(item.ref_)
+          data-ledger-bucket=(item.bucket)
+          data-ledger-category=(item.category)
+          class="px-4 py-5 transition-colors duration-500 hover:bg-paper sm:px-5 lg:grid lg:grid-cols-12 lg:gap-4"
+      >
+          <div class="flex items-center justify-between lg:col-span-1 lg:block">
+              <span class="font-mono text-xs font-semibold text-muted-ink">(item.ref_)</span>
+              <span class="font-mono text-[10px] text-muted-ink lg:mt-2 lg:block">(category_label)</span>
+          </div>
+          <div class="mt-2 lg:col-span-3 lg:mt-0">
+              <h3 class="font-display text-[16px] font-semibold leading-snug tracking-tight text-ink">
+                  (item.title)
+              </h3>
+              <div class="mt-2 flex flex-wrap items-center gap-2 lg:hidden">
+                  <span class=(format!("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase tracking-wider {badge_style}"))>
+                      <span class=(dot_class)></span>
+                      (item.sublabel)
+                  </span>
+              </div>
+          </div>
+          <div class="hidden lg:col-span-2 lg:block">
+              <span class=(format!("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-center font-mono text-[9.5px] font-semibold leading-tight {badge_style}"))>
+                  <span class=(dot_class)></span>
+                  (item.sublabel)
+              </span>
+          </div>
+          <div class="mt-3 lg:col-span-6 lg:mt-0">
+              <p class="text-[13.5px] leading-relaxed text-ink/90">(item.summary)</p>
+              <div class=(format!("mt-2.5 border-l-2 pl-3 {limit_border}"))>
+                  <p class="text-[12.5px] leading-relaxed text-stone-ink">
+                      <strong class="font-semibold text-ink">(home_content::LEDGER_LINE_HERE)</strong>
+                      {" "}
+                      (item.boundary)
+                  </p>
+              </div>
+              <div class="mt-3 flex flex-wrap items-center gap-4">
+                  <button
+                      type="button"
+                      data-ledger-toggle=(item.ref_)
+                      aria-expanded="false"
+                      class="inline-flex items-center gap-1 font-mono text-[10.5px] font-medium text-sot-teal hover:text-ink"
+                  >
+                      (icon_chevron_down(cx, "h-3.5 w-3.5 transition-transform"))
+                      <span data-ledger-toggle-label="">
+                          (format!("{} ({sources_count})", home_content::LEDGER_SOURCES_LABEL))
+                      </span>
+                  </button>
+                  if let Some((_, target)) = demo {
+                      <a
+                          href=(format!("#{target}"))
+                          class="inline-flex items-center gap-1 font-mono text-[10.5px] text-stone-ink underline decoration-ink/20 underline-offset-4 hover:text-sot-teal"
+                      >
+                          (if target == "run" { home_content::LEDGER_DEMO_SEE_BELOW } else { home_content::LEDGER_DEMO_TRY_PAGE })
+                          (icon_arrow_up_right(cx, "h-3 w-3"))
+                      </a>
                   }
               </div>
-              <p class="fine-print">(home_content::CLOSING_FINE_PRINT)</p>
-              <div class="hero-actions">
-                  <a class="btn btn-primary" href="/docs">
-                      (home_content::CLOSING_ACTIONS[0].1)
-                  </a>
-                  <a
-                      class="btn btn-secondary"
-                      href="/presentation.pdf"
-                      download="presentation.pdf"
-                  >
-                      (home_content::CLOSING_ACTIONS[1].1)
-                  </a>
-                  <a class="quiet-link" href=(home_content::LICENSE_URL)>
-                      (home_content::LICENSE_NAME)
-                  </a>
+              <div data-ledger-sources=(item.ref_) class="accordion-grid">
+                  <div class="accordion-inner">
+                      <div class="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-ink/[0.035] p-3">
+                          for (label, url) in item.sources {
+                              <a
+                                  href=(url)
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  class="inline-flex items-center gap-1.5 rounded-md border border-ink/12 bg-cream px-2.5 py-1 font-mono text-[10.5px] text-ink transition-colors hover:border-sot-teal hover:text-sot-teal"
+                              >
+                                  (label)
+                                  (icon_external_link(cx, "h-3 w-3 text-muted-ink"))
+                              </a>
+                          }
+                          if let Some((demo_label, target)) = demo {
+                              <a
+                                  href=(format!("#{target}"))
+                                  class="ml-auto font-display text-[11.5px] font-semibold text-sot-teal hover:text-ink"
+                              >
+                                  (demo_label)
+                                  {" "}
+                                  (if target == "run" { "↓" } else { "↑" })
+                              </a>
+                          }
+                      </div>
+                  </div>
+              </div>
+          </div>
+      </article>
+  })
+}
+
+fn ledger_provenance<'a>(cx: &'a Cx) -> Child<'a> {
+  Child::new(view! {
+      <details class="group rounded-2xl border border-ink/12 bg-paper lg:col-span-7">
+          <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 font-display text-[14px] font-semibold text-ink hover:bg-ink/[0.03]">
+              <span class="flex items-center gap-2">
+                  (icon_info(cx, "h-4 w-4 text-sot-teal"))
+                  (home_content::LEDGER_PROV_SUMMARY)
+              </span>
+              (icon_chevron_down(cx, "h-4 w-4 text-muted-ink transition-transform group-open:rotate-180"))
+          </summary>
+          <div class="space-y-3 border-t border-ink/10 px-5 py-4 text-[13px] leading-relaxed text-stone-ink">
+              <p>
+                  <strong class="text-ink">(home_content::LEDGER_PROV_1_STRONG)</strong>
+                  {" "}
+                  (home_content::LEDGER_PROV_1)
+              </p>
+              <p>
+                  <strong class="text-ink">(home_content::LEDGER_PROV_2_STRONG)</strong>
+                  {" "}
+                  (home_content::LEDGER_PROV_2_A)
+                  {" "}
+                  <code class="font-mono text-xs">"SOT_VAULT_ROOT"</code>
+                  (home_content::LEDGER_PROV_2_B)
+              </p>
+              <p>(home_content::LEDGER_PROV_3)</p>
+          </div>
+      </details>
+  })
+}
+
+#[allow(clippy::too_many_lines)] // layout declaration; length tracks the design, not logic
+fn home_proposal_section(cx: &Cx) -> Child<'_> {
+  Child::new(view! {
+      <section id="proposal-mock" aria-labelledby="proposal-heading" class="reveal bg-cream pb-20 pt-16 lg:pb-24 lg:pt-20">
+          <div class="mx-auto max-w-[1320px] px-5 sm:px-8 lg:px-10">
+              <div class="overflow-hidden rounded-[28px] border border-ink/12 bg-sand/55">
+                  <div class="grid grid-cols-1 items-center lg:grid-cols-12">
+                      <div class="p-6 sm:p-10 lg:col-span-5">
+                          <span class="inline-flex items-center gap-2 rounded-full border border-sot-amber/30 bg-sot-amber/10 px-3 py-1 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-sot-amber">
+                              (home_content::PROPOSAL_BADGE)
+                          </span>
+                          <h3 id="proposal-heading" class="mt-4 font-display text-3xl font-bold leading-tight tracking-[-0.035em] text-ink sm:text-4xl">
+                              (home_content::PROPOSAL_TITLE_A)
+                              <br/>
+                              <span class="font-serif font-normal italic tracking-normal text-sot-teal">
+                                  (home_content::PROPOSAL_TITLE_B)
+                              </span>
+                          </h3>
+                          <p class="mt-4 text-[14.5px] leading-relaxed text-stone-ink">
+                              (home_content::PROPOSAL_BODY_A)
+                              {" "}
+                              <strong class="font-semibold text-ink">(home_content::PROPOSAL_BODY_STRONG)</strong>
+                              (home_content::PROPOSAL_BODY_B)
+                          </p>
+                          <div class="mt-6 flex flex-wrap items-center gap-4">
+                              <button
+                                  type="button"
+                                  data-inspect="L-17"
+                                  class="rounded-full bg-ink px-4 py-2.5 font-display text-[13px] font-semibold text-paper transition-colors hover:bg-sot-teal"
+                              >
+                                  (home_content::PROPOSAL_LEDGER_CTA)
+                              </button>
+                              <a
+                                  href="https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/agent-write-path.md"
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  class="inline-flex items-center gap-1 font-mono text-[11px] font-medium text-sot-teal underline decoration-sot-teal/30 underline-offset-4 hover:text-ink"
+                              >
+                                  (home_content::PROPOSAL_DESIGN_NOTE)
+                              </a>
+                          </div>
+                      </div>
+                      <div class="p-5 sm:p-8 lg:col-span-7 lg:pl-0">
+                          <div class="dark-surface overflow-hidden rounded-2xl bg-deep text-paper shadow-xl ring-1 ring-ink/20">
+                              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-paper/10 px-5 py-3.5">
+                                  <span class="inline-flex items-center gap-2 font-mono text-[11px] text-paper/75">
+                                      (icon_git_pull_request(cx, "h-4 w-4 text-sot-north"))
+                                      (home_content::PROPOSAL_MOCK_TITLE)
+                                  </span>
+                                  <span class="rounded bg-sot-gold/15 px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-wider text-sot-gold">
+                                      (home_content::PROPOSAL_MOCK_BADGE)
+                                  </span>
+                              </div>
+                              <div class="px-5 pt-4">
+                                  <p class="text-[13px] text-paper/80">
+                                      <strong class="font-semibold text-paper">(home_content::PROPOSAL_MOCK_SUGGEST_A)</strong>
+                                      {" "}
+                                      (home_content::PROPOSAL_MOCK_SUGGEST_B)
+                                  </p>
+                              </div>
+                              <div class="m-5 overflow-x-auto rounded-xl border border-paper/10 bg-[#101816] p-4 font-mono text-[11.5px] leading-relaxed sm:text-[12.5px]">
+                                  <p class="text-paper/40">(home_content::PROPOSAL_DIFF_A)</p>
+                                  <p class="text-paper/40">(home_content::PROPOSAL_DIFF_B)</p>
+                                  <p class="mt-2 text-paper/75">(home_content::PROPOSAL_DIFF_CTX)</p>
+                                  <p class="rounded bg-sot-north/10 px-1 text-sot-north">(home_content::PROPOSAL_DIFF_ADD)</p>
+                              </div>
+                              <div class="flex flex-wrap items-center justify-between gap-3 border-t border-paper/10 px-5 py-4">
+                                  <div class="flex items-center gap-2">
+                                      <button
+                                          type="button"
+                                          disabled=""
+                                          title=(home_content::PROPOSAL_NOT_LIVE_TITLE)
+                                          class="cursor-not-allowed rounded-lg bg-sot-teal/30 px-4 py-2 font-display text-[12px] font-semibold text-paper/45"
+                                      >
+                                          (home_content::PROPOSAL_APPROVE)
+                                      </button>
+                                      <button
+                                          type="button"
+                                          disabled=""
+                                          title=(home_content::PROPOSAL_NOT_LIVE_TITLE)
+                                          class="cursor-not-allowed rounded-lg border border-paper/10 px-4 py-2 font-display text-[12px] font-semibold text-paper/30"
+                                      >
+                                          (home_content::PROPOSAL_REJECT)
+                                      </button>
+                                  </div>
+                                  <span class="font-mono text-[10px] text-paper/50">
+                                      (home_content::PROPOSAL_NOT_LIVE)
+                                  </span>
+                              </div>
+                          </div>
+                      </div>
+                  </div>
               </div>
           </div>
       </section>
+  })
+}
+
+fn quickstart_data_json() -> String {
+  let mut parts: Vec<String> = Vec::new();
+  for tab in &home_content::QUICKSTART_TABS {
+    let lines: Vec<String> = tab
+      .lines
+      .iter()
+      .map(|line| {
+        format!(
+          "{{\"text\":\"{}\",\"comment\":{}}}",
+          anatomy_json_escape(line.text),
+          line.comment
+        )
+      })
+      .collect();
+    parts.push(format!(
+      "{{\"id\":\"{}\",\"label\":\"{}\",\"lines\":[{}],\"copyValue\":\"{}\",\"note\":\"{}\",\"warning\":{}}}",
+      anatomy_json_escape(tab.id),
+      anatomy_json_escape(tab.label),
+      lines.join(","),
+      anatomy_json_escape(tab.copy_value),
+      anatomy_json_escape(tab.note),
+      tab.warning,
+    ));
+  }
+  format!("[{}]", parts.join(","))
+}
+
+fn quickstart_display_line(line: &home_content::QuickStartLine) -> &str {
+  if line.comment {
+    line
+      .text
+      .strip_prefix("# ")
+      .unwrap_or(line.text.strip_prefix('#').unwrap_or(line.text))
+  } else {
+    line.text
+  }
+}
+
+#[allow(clippy::too_many_lines)] // layout declaration; length tracks the design, not logic
+fn home_quickstart_section(cx: &Cx) -> Child<'_> {
+  let data_json = quickstart_data_json();
+  let default_tab = &home_content::QUICKSTART_TABS[0];
+  Child::new(view! {
+      <section id="run" class="dark-surface survey-grid-dark reveal relative bg-deep text-paper">
+          <div aria-hidden="true" class="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_14%_18%,rgba(245,208,120,0.08),transparent_42%),radial-gradient(circle_at_88%_40%,rgba(103,232,249,0.08),transparent_45%)]"></div>
+          <div class="relative mx-auto max-w-[1320px] px-5 pt-24 sm:px-8 lg:px-10 lg:pt-32">
+              <p class="font-mono text-[11px] uppercase tracking-[0.18em] text-sot-north">
+                  (home_content::QUICKSTART_EYEBROW)
+              </p>
+              <div class="mt-6 grid grid-cols-1 items-start gap-12 lg:grid-cols-12 lg:gap-10">
+                  <div class="lg:col-span-5">
+                      <h2 class="font-serif text-[clamp(4rem,7vw,6.4rem)] italic leading-[0.95] text-sot-gold">
+                          (home_content::QUICKSTART_TITLE)
+                      </h2>
+                      <p class="mt-5 font-display text-xl font-medium tracking-tight text-paper sm:text-2xl">
+                          (home_content::QUICKSTART_SUB)
+                      </p>
+                      <p class="mt-5 max-w-[46ch] text-[15px] leading-relaxed text-paper/70">
+                          (home_content::QUICKSTART_BODY)
+                      </p>
+                      <div class="mt-8 grid grid-cols-2 gap-3">
+                          for (label, sub, url) in home_content::QUICKSTART_LINK_TILES {
+                              <a
+                                  href=(url)
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  class="group rounded-2xl border border-paper/12 bg-paper/[0.04] p-4 transition-all hover:border-sot-north/40 hover:bg-paper/[0.08]"
+                              >
+                                  <span class="flex items-center justify-between font-display text-[13.5px] font-semibold text-paper">
+                                      (label)
+                                      (icon_arrow_up_right(cx, "h-3.5 w-3.5 text-sot-north transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5"))
+                                  </span>
+                                  <span class="mt-1 block font-mono text-[10px] text-paper/50">(sub)</span>
+                              </a>
+                          }
+                      </div>
+                      <div class="mt-6 rounded-2xl border border-sot-gold/25 bg-sot-gold/[0.06] p-4">
+                          <p class="flex items-center gap-2 font-display text-[13.5px] font-semibold text-sot-gold">
+                              (icon_alert_triangle(cx, "h-4 w-4"))
+                              (home_content::QUICKSTART_LIMITS_TITLE)
+                          </p>
+                          <ul class="mt-2.5 space-y-2 text-[12.5px] leading-relaxed text-paper/75">
+                              <li>
+                                  <strong class="text-paper">(home_content::QUICKSTART_LIMIT_1_STRONG)</strong>
+                                  {" "}
+                                  (home_content::QUICKSTART_LIMIT_1)
+                              </li>
+                              <li>
+                                  <strong class="text-paper">(home_content::QUICKSTART_LIMIT_2_STRONG)</strong>
+                                  {" "}
+                                  (home_content::QUICKSTART_LIMIT_2)
+                              </li>
+                              <li>
+                                  (home_content::QUICKSTART_LIMIT_3_A)
+                                  {" "}
+                                  <code class="font-mono text-[11px] text-paper">(home_content::QUICKSTART_LIMIT_3_CODE)</code>
+                                  (home_content::QUICKSTART_LIMIT_3_B)
+                              </li>
+                          </ul>
+                      </div>
+                  </div>
+                  <div class="lg:col-span-7">
+                      <div class="overflow-hidden rounded-[24px] border border-paper/14 bg-[#0f1715] shadow-[0_40px_80px_-40px_rgba(0,0,0,0.8)]">
+                          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-paper/10 px-4 py-3 sm:px-6">
+                              <div class="flex items-center gap-2 font-mono text-[11px] text-paper/60">
+                                  (icon_terminal(cx, "h-3.5 w-3.5 text-sot-north"))
+                                  (home_content::QUICKSTART_TERMINAL)
+                              </div>
+                              <span class="font-mono text-[10px] text-paper/40">(home_content::QUICKSTART_COPY_HINT)</span>
+                          </div>
+                          <div role="tablist" aria-label=(home_content::QUICKSTART_TABLIST_LABEL) class="flex flex-wrap gap-1.5 border-b border-paper/10 bg-paper/[0.03] px-4 py-2.5 sm:px-6">
+                              for tab in &home_content::QUICKSTART_TABS {
+                                  (quickstart_tab_button(cx, tab))
+                              }
+                          </div>
+                          <div class="p-5 sm:p-7" role="tabpanel">
+                              <div id="quickstart-lines" class="space-y-2.5 font-mono text-[12px] leading-relaxed sm:text-[13.5px]">
+                                  for line in default_tab.lines {
+                                      (quickstart_line(cx, line))
+                                  }
+                              </div>
+                              <div class="mt-6 flex flex-wrap items-center justify-between gap-3">
+                                  <button
+                                      id="quickstart-copy-btn"
+                                      type="button"
+                                      data-copy=(default_tab.copy_value)
+                                      aria-live="polite"
+                                      class="inline-flex items-center gap-2 rounded-full bg-sot-teal px-5 py-2.5 font-display text-[13px] font-semibold text-white transition-all hover:bg-sot-north hover:text-deep"
+                                  >
+                                      <span class="copy-icon">(icon_copy(cx, "h-4 w-4"))</span>
+                                      <span class="check-icon" hidden="">(icon_check(cx, "h-4 w-4"))</span>
+                                      <span class="copy-label">(home_content::QUICKSTART_COPY)</span>
+                                  </button>
+                                  <a
+                                      href="https://github.com/craole-cc/source-of-truth"
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      class="inline-flex items-center gap-2 rounded-full border border-paper/20 px-4 py-2.5 font-display text-[12.5px] font-medium text-paper hover:bg-paper/10"
+                                  >
+                                      (icon_github(cx, "h-3.5 w-3.5"))
+                                      (home_content::QUICKSTART_OPEN_REPO)
+                                  </a>
+                              </div>
+                              <p id="quickstart-note" class="mt-5 rounded-xl bg-paper/[0.05] p-3.5 text-[12.5px] leading-relaxed text-paper/70">
+                                  (default_tab.note)
+                              </p>
+                          </div>
+                      </div>
+                      <div class="mt-5 rounded-[24px] border border-paper/12 bg-paper/[0.03] p-5 sm:p-6">
+                          <p class="font-mono text-[10.5px] uppercase tracking-[0.16em] text-sot-north">
+                              (home_content::QUICKSTART_LOCAL_TITLE)
+                          </p>
+                          <ol class="mt-3 space-y-2.5 text-[13px] leading-relaxed text-paper/80">
+                              <li class="flex gap-3">
+                                  <span class="font-mono text-xs text-sot-north">"01"</span>
+                                  <span>
+                                      (home_content::QUICKSTART_STEP_1_A)
+                                      {" "}
+                                      <strong class="text-paper">(home_content::QUICKSTART_STEP_1_STRONG)</strong>
+                                      {" "}
+                                      (home_content::QUICKSTART_STEP_1_B)
+                                      {" "}
+                                      <code class="font-mono text-xs text-paper">(home_content::QUICKSTART_STEP_1_CODE)</code>
+                                      {" "}
+                                      (home_content::QUICKSTART_STEP_1_C)
+                                  </span>
+                              </li>
+                              <li class="flex gap-3">
+                                  <span class="font-mono text-xs text-sot-north">"02"</span>
+                                  <span>(home_content::QUICKSTART_STEP_2)</span>
+                              </li>
+                              <li class="flex gap-3">
+                                  <span class="font-mono text-xs text-sot-north">"03"</span>
+                                  <span>
+                                      (home_content::QUICKSTART_STEP_3_A)
+                                      {" "}
+                                      <strong class="text-paper">(home_content::QUICKSTART_STEP_3_STRONG)</strong>
+                                      {" "}
+                                      (home_content::QUICKSTART_STEP_3_B)
+                                  </span>
+                              </li>
+                              <li class="flex gap-3">
+                                  <span class="font-mono text-xs text-sot-north">"04"</span>
+                                  <span>
+                                      (home_content::QUICKSTART_STEP_4_A)
+                                      {" "}
+                                      <strong class="text-paper">(home_content::QUICKSTART_STEP_4_STRONG)</strong>
+                                      (home_content::QUICKSTART_STEP_4_B)
+                                  </span>
+                              </li>
+                          </ol>
+                      </div>
+                  </div>
+              </div>
+              <div class="mt-16 border-t border-paper/12 py-10">
+                  <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+                      <div>
+                          <p class="font-mono text-[10.5px] uppercase tracking-[0.16em] text-paper/50">
+                              (home_content::QUICKSTART_EVIDENCE_EYEBROW)
+                          </p>
+                          <h3 class="mt-2 font-display text-2xl font-bold tracking-tight text-paper">
+                              (home_content::QUICKSTART_EVIDENCE_TITLE)
+                          </h3>
+                      </div>
+                      <a
+                          href="https://github.com/craole-cc/source-of-truth/issues"
+                          target="_blank"
+                          rel="noreferrer"
+                          class="inline-flex items-center gap-1.5 font-mono text-[11px] text-sot-north hover:text-paper"
+                      >
+                          (home_content::QUICKSTART_TRACK_ISSUES)
+                          (icon_external_link(cx, "h-3 w-3"))
+                      </a>
+                  </div>
+                  <div class="mt-5 flex flex-wrap gap-3">
+                      for (name, tag, ref_, strong) in home_content::CLIENT_EVIDENCE {
+                          (quickstart_evidence_button(cx, name, tag, ref_, strong))
+                      }
+                  </div>
+              </div>
+              <script id="quickstart-data" type="application/json">(data_json)</script>
+          </div>
+      </section>
+  })
+}
+
+fn quickstart_tab_button<'a>(cx: &'a Cx, tab: &'static home_content::QuickStartTab) -> Child<'a> {
+  let active = tab.id == "direnv";
+  let class = if active {
+    if tab.warning {
+      "rounded-lg bg-sot-gold px-3 py-2 font-display text-[12px] font-semibold text-deep transition-colors"
+    } else {
+      "rounded-lg bg-paper px-3 py-2 font-display text-[12px] font-semibold text-deep transition-colors"
+    }
+  } else {
+    "rounded-lg px-3 py-2 font-display text-[12px] font-semibold text-paper/65 transition-colors hover:bg-paper/[0.07] hover:text-paper"
+  };
+  let _ = cx;
+  Child::new(view! {
+      <button
+          type="button"
+          role="tab"
+          data-quickstart-tab=(tab.id)
+          aria-selected=(if active { "true" } else { "false" })
+          class=(class)
+      >
+          (tab.label)
+      </button>
+  })
+}
+
+fn quickstart_line<'a>(cx: &'a Cx, line: &'a home_content::QuickStartLine) -> Child<'a> {
+  let glyph = if line.comment { "#" } else { "$" };
+  let text_class = if line.comment {
+    "whitespace-nowrap text-paper/45"
+  } else {
+    "whitespace-nowrap text-paper"
+  };
+  let display = quickstart_display_line(line);
+  let _ = cx;
+  Child::new(view! {
+      <div class="flex items-start gap-3 overflow-x-auto">
+          <span class="select-none text-sot-north/60">(glyph)</span>
+          <span class=(text_class)>(display)</span>
+      </div>
+  })
+}
+
+fn quickstart_evidence_button<'a>(
+  cx: &'a Cx,
+  name: &'static str,
+  tag: &'static str,
+  ref_: &'static str,
+  strong: bool,
+) -> Child<'a> {
+  let button_class = if strong {
+    "group flex flex-col items-start rounded-2xl border border-sot-north/30 bg-sot-north/[0.06] px-4 py-3 text-left transition-all hover:-translate-y-0.5 hover:border-sot-north"
+  } else {
+    "group flex flex-col items-start rounded-2xl border border-sot-gold/30 bg-sot-gold/[0.05] px-4 py-3 text-left transition-all hover:-translate-y-0.5 hover:border-sot-gold"
+  };
+  let tag_class = if strong {
+    "mt-0.5 font-mono text-[10px] text-sot-north/85"
+  } else {
+    "mt-0.5 font-mono text-[10px] text-sot-gold/85"
+  };
+  let _ = cx;
+  Child::new(view! {
+      <button
+          type="button"
+          data-inspect=(ref_)
+          class=(button_class)
+      >
+          <span class="font-display text-[14px] font-semibold text-paper">(name)</span>
+          <span class=(tag_class)>
+              (format!("{tag} · {} ", home_content::QUICKSTART_SEE_LEDGER))
+          </span>
+      </button>
+  })
+}
+
+fn icon_arrow_down_right<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <path d="m7 7 10 10"></path>
+          <path d="M17 7v10H7"></path>
+      </svg>
+  })
+}
+
+fn icon_external_link<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <path d="M15 3h6v6"></path>
+          <path d="M10 14 21 3"></path>
+          <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+      </svg>
+  })
+}
+
+fn icon_filter_x<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <path d="M13 5a4 4 0 0 1 4 4v2"></path>
+          <path d="M3 3h18"></path>
+          <path d="m14.5 11.5-5 5"></path>
+          <path d="m9.5 11.5 5 5"></path>
+      </svg>
+  })
+}
+
+fn icon_github<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="currentColor" class=(class) aria-hidden="true">
+          <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"></path>
+      </svg>
+  })
+}
+
+fn icon_git_pull_request<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <circle cx="5" cy="6" r="3"></circle>
+          <path d="M5 9v12"></path>
+          <circle cx="19" cy="18" r="3"></circle>
+          <path d="m15 9-3-3 3-3"></path>
+          <path d="M12 6h5a2 2 0 0 1 2 2v7"></path>
+      </svg>
+  })
+}
+
+fn icon_info<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <circle cx="12" cy="12" r="10"></circle>
+          <path d="M12 16v-4"></path>
+          <path d="M12 8h.01"></path>
+      </svg>
+  })
+}
+
+fn icon_terminal<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <path d="m4 17 6-6-6-6"></path>
+          <path d="M12 19h8"></path>
+      </svg>
   })
 }

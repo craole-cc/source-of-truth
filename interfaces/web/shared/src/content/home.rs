@@ -216,10 +216,7 @@ pub mod home {
   ];
 
   pub const HOME_COPY_COMMANDS: [(&str, &str); 4] = [
-    (
-      configuration::CLONE_COMMAND,
-      "Copy clone command",
-    ),
+    (configuration::CLONE_COMMAND, "Copy clone command"),
     (configuration::CLONE_DIR, "Copy directory command"),
     ("direnv allow", "Copy direnv command"),
     (".web", "Copy app command"),
@@ -392,8 +389,7 @@ pub mod home {
   pub const HERO_BADGE_META: &str = "Early-stage, in active dev";
   pub const HERO_SUB_1: &str = "The memory layer";
   pub const HERO_SUB_2: &str = "for tools and teams.";
-  pub const HERO_LEAD_A: &str =
-    "Tell one app how you like things done, and the next one starts from zero. Source of Truth keeps what you’ve said in";
+  pub const HERO_LEAD_A: &str = "Tell one app how you like things done, and the next one starts from zero. Source of Truth keeps what you’ve said in";
   pub const HERO_LEAD_STRONG: &str = "plain Markdown files with YAML frontmatter in Git";
   pub const HERO_LEAD_B: &str = "— where people, tools, and agents read from one record you own.";
   pub const HERO_CLONE_CMD: &str = "git clone https://github.com/craole-cc/source-of-truth.git";
@@ -666,8 +662,7 @@ Do not publish this note to shared interfaces."##,
   pub const ANATOMY_BADGE_SYNTH: &str = "Synth";
   pub const ANATOMY_LIFECYCLE_TITLE: &str = "Lifecycle is a state machine, not a deletion.";
   pub const ANATOMY_LIFECYCLE_BODY_A: &str = "Lifecycle values:";
-  pub const ANATOMY_LIFECYCLE_BODY_B: &str =
-    ". Selectors filter inactive entries; history stays in Git.";
+  pub const ANATOMY_LIFECYCLE_BODY_B: &str = ". Selectors filter inactive entries; history stays in Git.";
   pub const ANATOMY_ORIGIN_SYNTH: &str = "Synthetic";
   pub const ANATOMY_VERIFY: &str = "Verify on GitHub";
   pub const ANATOMY_VIEW_GROUP_LABEL: &str = "View mode";
@@ -681,8 +676,7 @@ Do not publish this note to shared interfaces."##,
   pub const ANATOMY_VALID_META: &str = "Required fields · type rules · visibility · lifecycle";
   pub const ANATOMY_VALID_CHECKED: &str = "checked in browser";
   pub const ANATOMY_VALID_FOOT_A: &str = "Browser demonstration only. Real validation runs in-process in Rust:";
-  pub const ANATOMY_VALID_FOOT_B: &str =
-    ". Checks catch known patterns — never put secrets in the vault.";
+  pub const ANATOMY_VALID_FOOT_B: &str = ". Checks catch known patterns — never put secrets in the vault.";
   pub const ANATOMY_VALID_CMD: &str = "cargo run -p xtask --bin validate-vault";
   pub const ANATOMY_FOOT_NOTE: &str =
     "Folder name matches visibility in these examples — but folders don’t lock out Git.";
@@ -794,8 +788,7 @@ Do not publish this note to shared interfaces."##,
   pub const ACCESS_EYEBROW: &str = "§ 02 · Right keys, right rooms";
   pub const ACCESS_TITLE_A: &str = "A label describes visibility.";
   pub const ACCESS_TITLE_B: &str = "It doesn’t hide a shared folder.";
-  pub const ACCESS_INTRO_A: &str =
-    "Pick who is reading. Then add an uncommitted edit to see the difference between";
+  pub const ACCESS_INTRO_A: &str = "Pick who is reading. Then add an uncommitted edit to see the difference between";
   pub const ACCESS_INTRO_B: &str = "and a";
   pub const ACCESS_INTRO_C: &str = "your working tree";
   pub const ACCESS_INTRO_D: &str = "committed snapshot";
@@ -815,11 +808,15 @@ Do not publish this note to shared interfaces."##,
   pub const ACCESS_ROOMS: [(&str, &str, &str, &str); 3] = [
     ("public", "PUBLIC", "notes/public/", "Eligible for Public Notes"),
     ("internal", "INTERNAL", "notes/internal/", "Repo & team context"),
-    ("private", "PRIVATE · ASK FIRST", "notes/private/", "Never public-distributed"),
+    (
+      "private",
+      "PRIVATE · ASK FIRST",
+      "notes/private/",
+      "Never public-distributed",
+    ),
   ];
   pub const ACCESS_DRAFT_TITLE: &str = "Cutover runbook (new edit)";
-  pub const ACCESS_DRAFT_BODY: &str =
-    "Draft steps added in your local editor. Mentions internal cutover window.";
+  pub const ACCESS_DRAFT_BODY: &str = "Draft steps added in your local editor. Mentions internal cutover window.";
   pub const ACCESS_DRAFT_META: &str = "visibility: internal";
   pub const ACCESS_DRAFT_BADGE_W: &str = "UNCOMMITTED";
   pub const ACCESS_DRAFT_BADGE_C: &str = "COMMITTED + INDEXED";
@@ -828,8 +825,7 @@ Do not publish this note to shared interfaces."##,
     "tools: bm_search · bm_read · rules_select · skills_select · owner_skills_select";
   pub const ACCESS_CHECK_ISOLATION: &str = "Check isolation evidence";
   pub const ACCESS_LEDGER_DETAILS: &str = "Ledger details";
-  pub const ACCESS_FOOT_NOTE: &str =
-    "Illustrative cards, not live connections. Public Notes appears when configured; Vault Search and “Connect an app” live only inside your local app session.";
+  pub const ACCESS_FOOT_NOTE: &str = "Illustrative cards, not live connections. Public Notes appears when configured; Vault Search and “Connect an app” live only inside your local app session.";
   pub const ACCESS_NOT_ACCESSIBLE: &str = "Not accessible";
   pub const ACCESS_READABLE: &str = "Readable";
   pub const ACCESS_NOT_RETURNED: &str = "Content not returned to this reader";
@@ -930,11 +926,9 @@ Do not publish this note to shared interfaces."##,
 
   pub const PIPELINE_EYEBROW: &str = "§ 03 · From note to tool";
   pub const PIPELINE_TITLE: &str = "A short route from source to search.";
-  pub const PIPELINE_INTRO_A: &str =
-    "The first three steps are canonical. The last two are";
+  pub const PIPELINE_INTRO_A: &str = "The first three steps are canonical. The last two are";
   pub const PIPELINE_INTRO_STRONG: &str = "derived";
-  pub const PIPELINE_INTRO_B: &str =
-    "— you can throw them away and build them again from Git. Try it.";
+  pub const PIPELINE_INTRO_B: &str = "— you can throw them away and build them again from Git. Try it.";
   pub const PIPELINE_BAND_CANON: &str = "Canonical bedrock · files & Git history";
   pub const PIPELINE_BAND_DERIVED: &str = "Derived surface · rebuildable";
   pub const PIPELINE_BAND_AUTH: &str = "authoritative";
@@ -944,8 +938,7 @@ Do not publish this note to shared interfaces."##,
   pub const PIPELINE_DISCARD: &str = "Discard mirror & index (simulate)";
   pub const PIPELINE_REBUILDING: &str = "Rebuilding from Git…";
   pub const PIPELINE_REBUILD: &str = "Rebuild from Git commit";
-  pub const PIPELINE_OFFLINE_BADGE: &str =
-    "Derived layer offline · canonical layer intact";
+  pub const PIPELINE_OFFLINE_BADGE: &str = "Derived layer offline · canonical layer intact";
   pub const PIPELINE_OFFLINE_TITLE: &str = "Delete the mirror. Lose zero memories.";
   pub const PIPELINE_OFFLINE_BODY_A: &str =
     "Steps 04 and 05 read from derived copies of committed files. Because Markdown in";
@@ -964,17 +957,14 @@ Do not publish this note to shared interfaces."##,
   pub const PIPELINE_GHOST_LABEL: &str = "Discarded · derived";
   pub const PIPELINE_VIS0_HEAD: &str = "# layout under notes/";
   pub const PIPELINE_VIS0_FOOT: &str = "Three visibility levels:";
-  pub const PIPELINE_VIS0_FOOT_B: &str =
-    ". Keep secrets out of all three.";
+  pub const PIPELINE_VIS0_FOOT_B: &str = ". Keep secrets out of all three.";
   pub const PIPELINE_VIS1_HEAD: &str = "# real command (README.md)";
   pub const PIPELINE_VIS1_CMD: &str = "$ cargo run -p xtask --bin validate-vault";
   pub const PIPELINE_VIS1_A: &str = "  reading configured vault root…";
   pub const PIPELINE_VIS1_B: &str = "  checking frontmatter schema & types…";
   pub const PIPELINE_VIS1_OK: &str = "vault: N entries valid";
-  pub const PIPELINE_VIS1_NOTE: &str =
-    "“vault: N entries valid” is the documented success format from";
-  pub const PIPELINE_VIS1_NOTE_B: &str =
-    "in README.md — shown here with N because this demo runs no validator.";
+  pub const PIPELINE_VIS1_NOTE: &str = "“vault: N entries valid” is the documented success format from";
+  pub const PIPELINE_VIS1_NOTE_B: &str = "in README.md — shown here with N because this demo runs no validator.";
   pub const PIPELINE_VIS1_FILE: &str = "build/check.sh";
   pub const PIPELINE_VIS2_HEAD: &str = "# commit helper (never pushes)";
   pub const PIPELINE_VIS2_CMD: &str = "$ build/vault-commit.sh";
@@ -985,10 +975,8 @@ Do not publish this note to shared interfaces."##,
   pub const PIPELINE_VIS3_SRC_SHA: &str = "SHA-256 unchanged";
   pub const PIPELINE_VIS3_MIR_SUB: &str = "Writable prep copy";
   pub const PIPELINE_VIS3_MIR_NOTE: &str = "May be normalized by Basic Memory";
-  pub const PIPELINE_VIS4_HEAD: &str =
-    "# snapshot-pinned exact-source read (rules / skills)";
-  pub const PIPELINE_VIS4_CODE: &str =
-    "bm_read {\n  identifier: \"public/rules/rust/core.md\",\n  exact_source: true,\n  expected_snapshot_commit: \"<commit>\"\n}";
+  pub const PIPELINE_VIS4_HEAD: &str = "# snapshot-pinned exact-source read (rules / skills)";
+  pub const PIPELINE_VIS4_CODE: &str = "bm_read {\n  identifier: \"public/rules/rust/core.md\",\n  exact_source: true,\n  expected_snapshot_commit: \"<commit>\"\n}";
   pub const PIPELINE_VIS4_RET: &str = "returns:";
   pub const PIPELINE_VIS4_RET_A: &str = "content (original UTF-8 bytes)";
   pub const PIPELINE_VIS4_RET_B: &str = "snapshot_commit · source_sha256";
@@ -1157,8 +1145,7 @@ Do not publish this note to shared interfaces."##,
   pub const CONTEXT_EYEBROW: &str = "Memory · Rules · Skills";
   pub const CONTEXT_TITLE_A: &str = "Different jobs.";
   pub const CONTEXT_TITLE_B: &str = "Different retrieval paths.";
-  pub const CONTEXT_INTRO: &str =
-    "Facts and decisions are searched. Standing rules attach to a matching scope. Skills are fetched on demand. All three live in the same Markdown vault — and Phase 5 still has open gates.";
+  pub const CONTEXT_INTRO: &str = "Facts and decisions are searched. Standing rules attach to a matching scope. Skills are fetched on demand. All three live in the same Markdown vault — and Phase 5 still has open gates.";
   pub const CONTEXT_MEM_KICKER: &str = "01 · REMEMBER";
   pub const CONTEXT_MEM_TITLE: &str = "Facts and decisions";
   pub const CONTEXT_MEM_BODY_A: &str = "Memory entries live under";
@@ -1172,8 +1159,7 @@ Do not publish this note to shared interfaces."##,
   pub const CONTEXT_MEM_LEDGER: &str = "Memory ledger →";
   pub const CONTEXT_RULES_KICKER: &str = "02 · ALWAYS DO";
   pub const CONTEXT_RULES_TITLE: &str = "Scoped standing rules";
-  pub const CONTEXT_RULES_BODY: &str =
-    "A rule applies for its scope — not by the agent’s whim. All declared dimensions must match; missing context doesn’t match a declared dimension.";
+  pub const CONTEXT_RULES_BODY: &str = "A rule applies for its scope — not by the agent’s whim. All declared dimensions must match; missing context doesn’t match a declared dimension.";
   pub const CONTEXT_RULES_CTX_LABEL: &str = "Context supplied to rules_select";
   pub const CONTEXT_RULES_NO_LANG: &str = "(no language)";
   pub const CONTEXT_RULES_PATH_OPTS: [(&str, &str); 4] = [
@@ -1202,42 +1188,1003 @@ Do not publish this note to shared interfaces."##,
   pub const CONTEXT_SKILLS_WHEN: &str = "When to use:";
   pub const CONTEXT_SKILLS_IDLE: &str =
     "Press a broker action below to see what happens on a read-only skill call — including what SOT refuses to invent.";
-  pub const CONTEXT_SKILLS_SRC_HEAD: &str =
-    "skills_select → source (simulated preview)";
+  pub const CONTEXT_SKILLS_SRC_HEAD: &str = "skills_select → source (simulated preview)";
   pub const CONTEXT_SKILLS_GH: &str = "Verbatim file on GitHub";
   pub const CONTEXT_SKILLS_SECRETS_HEAD: &str = "NOT IMPLEMENTED";
-  pub const CONTEXT_SKILLS_SECRETS_A: &str =
-    "Runtime secret resolution is";
+  pub const CONTEXT_SKILLS_SECRETS_A: &str = "Runtime secret resolution is";
   pub const CONTEXT_SKILLS_SECRETS_STRONG: &str = "not implemented";
   pub const CONTEXT_SKILLS_SECRETS_B: &str =
     ". The broker retrieves skill source — it does not resolve or inject secret values at runtime.";
-  pub const CONTEXT_SKILLS_SECRETS_META: &str =
-    "skill.secrets = names of env vars / store keys only";
+  pub const CONTEXT_SKILLS_SECRETS_META: &str = "skill.secrets = names of env vars / store keys only";
   pub const CONTEXT_SKILLS_READ_SRC: &str = "Read source";
   pub const CONTEXT_SKILLS_RESOLVE: &str = "Resolve secrets";
   pub const CONTEXT_SKILLS_OPEN: &str = "Cross-client acceptance open";
   pub const CONTEXT_SKILLS_EVIDENCE: &str = "Skill evidence →";
-  pub const CONTEXT_FINE_SUMMARY: &str =
-    "Read the fine print — SOT writes its own limits down";
+  pub const CONTEXT_FINE_SUMMARY: &str = "Read the fine print — SOT writes its own limits down";
   pub const CONTEXT_FINE_OPEN: &str = "Open +";
   pub const CONTEXT_FINE_CLOSE: &str = "Close −";
   pub const CONTEXT_FINE_1_TITLE: &str = "Companion references aren’t leak-proof.";
   pub const CONTEXT_FINE_1_A: &str = "A public skill may name a private skill in";
   pub const CONTEXT_FINE_1_CODE: &str = "companion:";
-  pub const CONTEXT_FINE_1_B: &str =
-    "without embedding it. Validation rejects exact full-body copies and reports ≥160-byte contiguous excerpts for review — shorter excerpts and paraphrases still need owner review.";
+  pub const CONTEXT_FINE_1_B: &str = "without embedding it. Validation rejects exact full-body copies and reports ≥160-byte contiguous excerpts for review — shorter excerpts and paraphrases still need owner review.";
   pub const CONTEXT_FINE_2_TITLE: &str = "Area filter & standalone scope.";
   pub const CONTEXT_FINE_2_A: &str = "The owner route accepts an";
   pub const CONTEXT_FINE_2_CODE_A: &str = "area";
   pub const CONTEXT_FINE_2_B: &str = "filter (";
   pub const CONTEXT_FINE_2_CODES: [&str; 3] = ["memory", "rules", "skills"];
-  pub const CONTEXT_FINE_2_C: &str =
-    "). skills_select selects active standalone skills; owner_skills_select handles one selected internal/private level.";
+  pub const CONTEXT_FINE_2_C: &str = "). skills_select selects active standalone skills; owner_skills_select handles one selected internal/private level.";
   pub const CONTEXT_FINE_3_TITLE: &str = "Mechanical enforcement is partial.";
-  pub const CONTEXT_FINE_3_A: &str =
-    "can name formatters, linters, or validators. Coverage is incomplete today, and nested YAML shapes are only partly validated.";
+  pub const CONTEXT_FINE_3_A: &str = "can name formatters, linters, or validators. Coverage is incomplete today, and nested YAML shapes are only partly validated.";
   pub const CONTEXT_FINE_3_CODE: &str = "enforced_by";
   pub const CONTEXT_FINE_3_LINK: &str = "Read schema.md ↗";
   pub const CONTEXT_FINE_3_URL: &str =
     "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/schema.md";
+
+  // Homepage redesign §04 ledger (adapted from .docs/design
+  // data/ledger.ts): honest-status evidence rows. Extracted
+  // verbatim; SOURCES references resolved to (label, url).
+  pub struct LedgerItem {
+    pub ref_: &'static str,
+    pub bucket: &'static str,
+    pub sublabel: &'static str,
+    pub category: &'static str,
+    pub title: &'static str,
+    pub summary: &'static str,
+    pub boundary: &'static str,
+    pub keywords: &'static [&'static str],
+    pub sources: &'static [(&'static str, &'static str)],
+  }
+
+  pub const LEDGER_ITEMS: [LedgerItem; 27] = [
+    LedgerItem {
+      ref_: "L-01",
+      bucket: "working",
+      sublabel: "CANONICAL STORE",
+      category: "memory",
+      title: "Plain Markdown + YAML frontmatter in Git",
+      summary: "Markdown files are the canonical store (sample vault in notes/, external vault selectable via SOT_VAULT_ROOT or config). Everything else is derived.",
+      boundary: "Repository access = reading every committed folder (public, internal, private); labels don’t redact a clone. Indexes and web views are derived and replaceable.",
+      keywords: &[
+        "markdown",
+        "git",
+        "vault",
+        "yaml",
+        "frontmatter",
+        "notes",
+        "SOT_VAULT_ROOT",
+        "MIT",
+      ],
+      sources: &[
+        (
+          "README.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/README.md",
+        ),
+        (
+          "schema.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/schema.md",
+        ),
+      ],
+    },
+    LedgerItem {
+      ref_: "L-02",
+      bucket: "working",
+      sublabel: "IN-PROCESS RUST",
+      category: "memory",
+      title: "Rust schema & entry validator",
+      summary: "`cargo run -p xtask --bin validate-vault` validates frontmatter schema in-process in Rust — required fields, types, lifecycle states, and documented rule/skill shapes.",
+      boundary: "Checks supported schema shapes and known credential patterns — not arbitrary YAML and not every secret. Never put secrets in entries at any visibility.",
+      keywords: &["rust", "validator", "schema", "validate-vault", "xtask", "secrets"],
+      sources: &[
+        (
+          "README.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/README.md",
+        ),
+        (
+          "schema.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/schema.md",
+        ),
+      ],
+    },
+    LedgerItem {
+      ref_: "L-03",
+      bucket: "working",
+      sublabel: "LOCAL WORKFLOW",
+      category: "memory",
+      title: "Local Vault Search & browser editing",
+      summary: "Local app (default http://127.0.0.1:4261) opens Vault Search in the browser. Search includes working-copy Markdown edits; Save updates the working file and preserves frontmatter.",
+      boundary: "Broker clients read a prepared snapshot of committed files — commit and Refresh index to move committed changes to them. Actual connections are managed inside local Vault Search, not on the public homepage.",
+      keywords: &[
+        "vault search",
+        "browser",
+        "edit",
+        "working copy",
+        "frontmatter",
+        "127.0.0.1",
+        "topcoat",
+      ],
+      sources: &[
+        (
+          "agent-access.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/agent-access.md",
+        ),
+        (
+          "README.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/README.md",
+        ),
+        ("Developer Docs", "https://sot.craole.cc/docs"),
+      ],
+    },
+    LedgerItem {
+      ref_: "L-04",
+      bucket: "working",
+      sublabel: "READ-ONLY SURFACE",
+      category: "access",
+      title: "Read-only owner broker & write rejection",
+      summary: "Owner-vault broker on a local Unix socket exposes bm_search, bm_read, rules_select, skills_select, and owner_skills_select. Write calls such as bm_write are rejected.",
+      boundary: "Read-only ≠ isolated per agent. The broker runs as the owning user and can read committed entries across visibility levels. File modes (0600/0700) are accidental-write guards, not boundaries against the same OS user or root.",
+      keywords: &["broker", "mcp", "bm_search", "bm_read", "read-only", "socket", "owner"],
+      sources: &[
+        (
+          "agent-access.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/agent-access.md",
+        ),
+        (
+          "baseline.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/baseline.md",
+        ),
+      ],
+    },
+    LedgerItem {
+      ref_: "L-05",
+      bucket: "working",
+      sublabel: "SCHEMA DEFINED",
+      category: "rules",
+      title: "6 memory types + rule & skill entry types",
+      summary: "Memory types: fact, preference, decision, project, person, procedure. Rule and skill types are also in schema.md and the validator, arranged visibility-first (public, internal, private → memory, rules, skills).",
+      boundary: "Lifecycle values are draft, active, superseded, and expired. Schema support exists; full Phase 5 acceptance is a separate, paused milestone (see L-23).",
+      keywords: &[
+        "types",
+        "fact",
+        "decision",
+        "preference",
+        "rule",
+        "skill",
+        "lifecycle",
+        "visibility",
+      ],
+      sources: &[
+        (
+          "schema.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/schema.md",
+        ),
+        (
+          "ROADMAP.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+        ),
+      ],
+    },
+    LedgerItem {
+      ref_: "L-06",
+      bucket: "working",
+      sublabel: "HISTORY & UNDO",
+      category: "memory",
+      title: "Git audit log, undo & public-note commit script",
+      summary: "Every committed change is a Git commit. build/vault-commit.sh validates and commits changed public notes in the selected vault’s own Git repository.",
+      boundary: "vault-commit.sh never pushes. A public entry may point to a private entry by ID, never embed it — and committing a file locally does not make it public.",
+      keywords: &["git", "commit", "vault-commit", "history", "undo", "public"],
+      sources: &[
+        (
+          "README.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/README.md",
+        ),
+        (
+          "schema.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/schema.md",
+        ),
+      ],
+    },
+    LedgerItem {
+      ref_: "L-07",
+      bucket: "working",
+      sublabel: "BUDGET ENFORCED IN .check",
+      category: "rules",
+      title: "Real rule & skill entries + always-on budget check",
+      summary: "The sample vault ships scoped Rust rules, Nix/shell rules, and skills (e.g. commit-messages, sh-utils). build/check-rules-budget.sh wired into .check enforces the always-on source budget.",
+      boundary: "Budget applies to always-on sources combined — not the entire prompt or model context. Having files and a budget gate in the repo is separate from cross-client delivery acceptance.",
+      keywords: &[
+        "rules",
+        "skills",
+        "budget",
+        "512",
+        "2048",
+        "tokens",
+        "rust",
+        "nix",
+        "shell",
+        "commit-messages",
+      ],
+      sources: &[
+        (
+          "ROADMAP.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+        ),
+        (
+          "README.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/README.md",
+        ),
+      ],
+    },
+    LedgerItem {
+      ref_: "L-08",
+      bucket: "fixture",
+      sublabel: "FIXTURE VERIFIED",
+      category: "access",
+      title: "Codex read-only search & read",
+      summary: "In an isolated session against a synthetic vault, Codex searched and read entries through the broker — and read updated content after a commit and snapshot refresh in the same session.",
+      boundary: "Synthetic fixture evidence with a specific configuration. Does not establish broad production acceptance, per-agent isolation, or a fresh-machine pass.",
+      keywords: &["codex", "client", "synthetic", "fixture", "refresh"],
+      sources: &[
+        (
+          "baseline.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/baseline.md",
+        ),
+        ("Live baseline page", "https://sot.craole.cc/"),
+      ],
+    },
+    LedgerItem {
+      ref_: "L-09",
+      bucket: "fixture",
+      sublabel: "FIXTURE VERIFIED",
+      category: "access",
+      title: "Pi read-only search & read after refresh",
+      summary: "Isolated Pi (1.6.0 in the recorded trial) called bm_search and bm_read for a synthetic note and retrieved updated generation-two content after refresh without restarting the session.",
+      boundary: "Verified for that client version, fixture vault, and refresh case. Synthetic trials do not establish broad or permanent compatibility.",
+      keywords: &["pi", "client", "synthetic", "fixture", "refresh"],
+      sources: &[(
+        "baseline.md",
+        "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/baseline.md",
+      )],
+    },
+    LedgerItem {
+      ref_: "L-10",
+      bucket: "fixture",
+      sublabel: "FIXTURE VERIFIED",
+      category: "access",
+      title: "Hermes read-only search & read after refresh",
+      summary: "Hermes (0.23.0 in the recorded trial) searched and read a synthetic canary before and after an in-place broker refresh. Earlier local-model attempts made no tool calls before a configured-model trial ran.",
+      boundary: "Evidence is specific to the tested model setup and disposable profiles. The repo’s baseline deliberately keeps that distinction in writing.",
+      keywords: &["hermes", "client", "synthetic", "fixture", "model"],
+      sources: &[(
+        "baseline.md",
+        "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/baseline.md",
+      )],
+    },
+    LedgerItem {
+      ref_: "L-11",
+      bucket: "fixture",
+      sublabel: "PARTIAL · ACCEPTANCE OPEN",
+      category: "access",
+      title: "VS Code Copilot Agent chat — isolated synthetic read",
+      summary: "In an isolated VS Code 1.147.0 profile, Copilot Agent chat searched and read a synthetic entry, then reported an updated marker after broker refresh in the same chat.",
+      boundary: "Broader connector acceptance remains open. The screenshot did not itself show the scrolled tool-output body; that detail rested on owner confirmation. exact_source is rejected for ordinary memory entries by design.",
+      keywords: &["vscode", "vs code", "copilot", "editor", "acceptance", "open"],
+      sources: &[
+        (
+          "baseline.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/baseline.md",
+        ),
+        ("Live baseline page", "https://sot.craole.cc/"),
+      ],
+    },
+    LedgerItem {
+      ref_: "L-12",
+      bucket: "fixture",
+      sublabel: "FIXTURE VERIFIED",
+      category: "memory",
+      title: "Read-only Basic Memory mirror & public-only mode",
+      summary: "Basic Memory normalized permalinks on a writable mirror copy while original fixture files stayed byte-identical; a separate read-only index served searches without changing prepared checksums. Public-only mode excluded synthetic private canaries in run state.",
+      boundary: "Standalone helper trial on disposable vaults with Bubblewrap on Linux. Point-in-time checks do not establish immutable snapshots against same-user processes or host-secret isolation.",
+      keywords: &[
+        "basic memory",
+        "mirror",
+        "permalink",
+        "bubblewrap",
+        "sha256",
+        "checksum",
+        "public-only",
+      ],
+      sources: &[
+        (
+          "baseline.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/baseline.md",
+        ),
+        (
+          "agent-access.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/agent-access.md",
+        ),
+      ],
+    },
+    LedgerItem {
+      ref_: "L-13",
+      bucket: "fixture",
+      sublabel: "ISOLATED TRIALS",
+      category: "rules",
+      title: "Scoped rule selection & ninth worker trial",
+      summary: "Pi and isolated Claude selected and read a synthetic Rust rule via rules_select and snapshot-pinned exact-source reads. A ninth isolated worker trial wrote a Rust crate matching checks and review with zero human corrections.",
+      boundary: "Trials one through eight failed on specific compilation, Clippy, error-export, import, prelude, or test deviations (all recorded in baseline.md). One passing isolated run is not universal enforcement.",
+      keywords: &[
+        "rules",
+        "scope",
+        "rust",
+        "worker",
+        "ninth",
+        "rules_select",
+        "exact_source",
+        "clippy",
+      ],
+      sources: &[
+        (
+          "ROADMAP.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+        ),
+        (
+          "baseline.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/baseline.md",
+        ),
+      ],
+    },
+    LedgerItem {
+      ref_: "L-14",
+      bucket: "fixture",
+      sublabel: "ACCEPTANCE OPEN",
+      category: "rules",
+      title: "Skills broker paths & public-boundary trials",
+      summary: "Rust broker tests and selector tests cover skills_select, owner_skills_select, area filters (memory, rules, skills), version filtering, and snapshot-pinned reads. Pi and isolated Claude retrieved a synthetic public skill in isolated fixtures.",
+      boundary: "Cross-client skill acceptance remains open. Client activation and refresh across apps are not established, and broker skill reads do not inject secret values.",
+      keywords: &["skills", "skills_select", "companion", "version", "acceptance", "open"],
+      sources: &[
+        (
+          "agent-access.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/agent-access.md",
+        ),
+        (
+          "ROADMAP.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+        ),
+        ("Live baseline page", "https://sot.craole.cc/"),
+      ],
+    },
+    LedgerItem {
+      ref_: "L-15",
+      bucket: "fixture",
+      sublabel: "FIXTURE & HOSTED TRIALS",
+      category: "platform",
+      title: "Guided vault setup, cloning & external roots",
+      summary: "Guided terminal and missing-vault web flows support local creation, cloning, existing-repo selection/adoption, and private GitHub or GitLab creation. External-root checks and Setup A/B/C acceptance are recorded in baseline.md.",
+      boundary: "Setup adds a remote but never pushes content. Setup A/B/C acceptance used disposable/synthetic repos. Per ROADMAP, owner CCKI adoption used the CLI flow (Dec 11) and a later uncommitted build validated 21 entries cleanly (Dec 13) — not the browser flow.",
+      keywords: &[
+        "setup",
+        "github",
+        "gitlab",
+        "clone",
+        "provisioning",
+        "external",
+        "SOT_VAULT_ROOT",
+      ],
+      sources: &[
+        (
+          "README.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/README.md",
+        ),
+        (
+          "baseline.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/baseline.md",
+        ),
+      ],
+    },
+    LedgerItem {
+      ref_: "L-16",
+      bucket: "fixture",
+      sublabel: "ISOLATED FIXTURES",
+      category: "platform",
+      title: "Browser edit flows & HTTP 409 conflict guard",
+      summary: "Isolated development-browser runs passed template creation, edit, save, validate, refresh, and watch reload. A loopback test confirmed a stale base_hash save returns HTTP 409 and leaves newer bytes unchanged.",
+      boundary: "One deliberate conflict does not measure real-world conflict frequency. Separate human collaborator browser trial and HTTP 409 frequency observation are deferred to Phase 16.",
+      keywords: &[
+        "browser",
+        "409",
+        "conflict",
+        "base_hash",
+        "collaborator",
+        "notediscovery",
+      ],
+      sources: &[
+        (
+          "baseline.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/baseline.md",
+        ),
+        (
+          "ROADMAP.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+        ),
+      ],
+    },
+    LedgerItem {
+      ref_: "L-17",
+      bucket: "notshipped",
+      sublabel: "NEXT · NOT SHIPPED",
+      category: "future",
+      title: "Agent write proposals & human merge flow",
+      summary: "Phase 8 plans propose_note, propose_edit, branch/worktree isolation, schema-checked diffs, and human approve / reject / edit review. A threat-model design note exists.",
+      boundary: "Not shipped. Proposal controls shown anywhere on a website are illustrations only. Agents have read-only broker tools today; people edit working files in local Vault Search.",
+      keywords: &[
+        "write",
+        "propose",
+        "proposal",
+        "merge",
+        "branch",
+        "phase 8",
+        "next",
+        "not shipped",
+      ],
+      sources: &[
+        (
+          "ROADMAP.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+        ),
+        ("Live baseline page", "https://sot.craole.cc/"),
+      ],
+    },
+    LedgerItem {
+      ref_: "L-18",
+      bucket: "notshipped",
+      sublabel: "PLANNED · PHASE 7",
+      category: "future",
+      title: "Checkpoint layer (write-ahead intent & outcome)",
+      summary: "Planned lifecycle checkpoints, write-ahead records before each action, idempotency keys, ambiguous-step verification, and human approval pauses for side-effecting steps.",
+      boundary: "Not shipped. ROADMAP keeps checkpoint work behind resumed Phase 5 completion; the runner — not the model — is meant to write checkpoints when built.",
+      keywords: &[
+        "checkpoint",
+        "idempotency",
+        "crash",
+        "phase 7",
+        "approval",
+        "not shipped",
+      ],
+      sources: &[(
+        "ROADMAP.md",
+        "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+      )],
+    },
+    LedgerItem {
+      ref_: "L-19",
+      bucket: "notshipped",
+      sublabel: "PLANNED · PHASE 9",
+      category: "future",
+      title: "Task & session operational store",
+      summary: "Planned mutable task queue and append-only session transcript in a libsql database outside the vault, with only reviewed summaries promoted back into Git entries.",
+      boundary: "Not shipped. Conversation transcripts and operational task state do not belong in the canonical Markdown vault today.",
+      keywords: &["tasks", "sessions", "libsql", "queue", "transcript", "phase 9"],
+      sources: &[
+        (
+          "ROADMAP.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+        ),
+        (
+          "schema.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/schema.md",
+        ),
+      ],
+    },
+    LedgerItem {
+      ref_: "L-20",
+      bucket: "notshipped",
+      sublabel: "PLANNED · PHASES 10–11",
+      category: "future",
+      title: "Durable runner, triggers, budgets & tool registry",
+      summary: "Planned worker leases, heartbeats, resume at first unfinished checkpoint, cron/event triggers, token and spend limits, side-effect declarations, and run/cost observability.",
+      boundary: "Not shipped. SOT today is a shared memory layer for humans and tools — not a background job runner hosting agent swarms.",
+      keywords: &[
+        "runner",
+        "worker",
+        "leases",
+        "triggers",
+        "budget",
+        "observability",
+        "swarm",
+      ],
+      sources: &[(
+        "ROADMAP.md",
+        "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+      )],
+    },
+    LedgerItem {
+      ref_: "L-21",
+      bucket: "notshipped",
+      sublabel: "NOT SHIPPED · PER-AGENT ISOLATION",
+      category: "access",
+      title: "Hosted deployment, per-agent identities & credentials",
+      summary: "Phase 12 plans NixOS server deployment, per-agent credentials and scopes, revocable tokens, TLS/reverse-proxy rules, and backup/restore tests. ROADMAP also notes an API/token track merged to main through PR #18 (Dec 15).",
+      boundary: "Per-agent isolation and general server deployment are not established today — the owner broker still runs as its owner. ROADMAP’s Dec 15 note also lists public-router auth, sessions, rate limiting, and TLS as next, with checks #22/#23 open on main.",
+      keywords: &[
+        "identity",
+        "isolation",
+        "hosted",
+        "server",
+        "nixos",
+        "tokens",
+        "tls",
+        "multi-user",
+        "private",
+      ],
+      sources: &[
+        (
+          "ROADMAP.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+        ),
+        ("Issue #22", "https://github.com/craole-cc/source-of-truth/issues/22"),
+        (
+          "agent-access.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/agent-access.md",
+        ),
+      ],
+    },
+    LedgerItem {
+      ref_: "L-22",
+      bucket: "notshipped",
+      sublabel: "OPEN GATE · PHASE 4",
+      category: "platform",
+      title: "Full fresh-machine acceptance & Known-Good State",
+      summary: "An isolated fresh clone with an empty HOME passed checks using the host Nix store and PATH. Full install-from-scratch verification in a fresh VM or container remains the deferred Phase 4 gate.",
+      boundary: "Still open. ROADMAP’s Known-Good State section explicitly reads “Unknown until the verified evidence is summarized here” and warns not to imply the fresh-machine gate passed.",
+      keywords: &[
+        "fresh machine",
+        "vm",
+        "gate",
+        "phase 4",
+        "known-good",
+        "open",
+        "portability",
+      ],
+      sources: &[
+        (
+          "ROADMAP.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+        ),
+        (
+          "baseline.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/baseline.md",
+        ),
+      ],
+    },
+    LedgerItem {
+      ref_: "L-23",
+      bucket: "notshipped",
+      sublabel: "PAUSED · PHASE 5",
+      category: "rules",
+      title: "Phase 5 completion & mechanical rule enforcement",
+      summary: "Phase 5 (Rules & Skills) is paused by owner direction while Phase 6 vault-root decoupling is prioritized. Mechanical enforcement via rustfmt, clippy, and validators is only partly implemented.",
+      boundary: "Paused, not absent — layout, schemas, selectors, and budget checks exist (L-05, L-07, L-13). But remaining safety, enforcement, and client-acceptance boxes are unchecked and Phase 5 must resume before Phase 7.",
+      keywords: &["paused", "phase 5", "enforced_by", "clippy", "rustfmt", "mechanical"],
+      sources: &[(
+        "ROADMAP.md",
+        "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+      )],
+    },
+    LedgerItem {
+      ref_: "L-24",
+      bucket: "notshipped",
+      sublabel: "DEFERRED · PHASE 16",
+      category: "access",
+      title: "Cursor MCP re-verification",
+      summary: "Cursor listed tools in an earlier historical trial, but was not installed in the later audit environment. The owner deferred re-verification to Phase 16.",
+      boundary: "Not currently verified. MCP support in an app alone does not establish compatibility or acceptance with SOT — each client’s evidence is tracked separately.",
+      keywords: &["cursor", "deferred", "mcp", "client"],
+      sources: &[
+        (
+          "baseline.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/baseline.md",
+        ),
+        (
+          "ROADMAP.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+        ),
+        ("Live baseline page", "https://sot.craole.cc/"),
+      ],
+    },
+    LedgerItem {
+      ref_: "L-25",
+      bucket: "notshipped",
+      sublabel: "EXPERIMENTAL",
+      category: "platform",
+      title: "Docker workflow & non-Linux desktop support",
+      summary: "Experimental Docker Compose runs two services on loopback ports (4261 public, 4262 intended private). Vault Search sandboxing needs Linux user namespaces and /dev/fuse (Bubblewrap).",
+      boundary: "Image startup, private access, Vault Search, and persistence still need end-to-end verification. Private Vault Search is unavailable on Docker Desktop, Windows, and macOS. Linux is the primary target.",
+      keywords: &[
+        "docker",
+        "compose",
+        "windows",
+        "macos",
+        "desktop",
+        "linux",
+        "experimental",
+        "bubblewrap",
+        "fuse",
+      ],
+      sources: &[(
+        "README.md",
+        "https://github.com/craole-cc/source-of-truth/blob/main/README.md",
+      )],
+    },
+    LedgerItem {
+      ref_: "L-26",
+      bucket: "notshipped",
+      sublabel: "NOT IMPLEMENTED",
+      category: "rules",
+      title: "Runtime secret resolution for skills",
+      summary: "Skill frontmatter secrets: lists secret-store keys or environment variable names only (for example SMTP_TOKEN). The broker retrieves skill source and metadata.",
+      boundary: "Runtime secret resolution and injection are not implemented. A skill names a secret; it never holds the value. sops-nix is named as a design direction, not a running broker feature.",
+      keywords: &["secrets", "tokens", "sops-nix", "environment", "keys", "credentials"],
+      sources: &[
+        (
+          "schema.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/schema.md",
+        ),
+        (
+          "skills.md",
+          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/skills.md",
+        ),
+      ],
+    },
+    LedgerItem {
+      ref_: "L-27",
+      bucket: "notshipped",
+      sublabel: "PLANNED · PHASES 13–16",
+      category: "future",
+      title: "One-way publishing, own models & agent swarms",
+      summary: "Later phases cover publishing public/ with reviewed_by gates (Phase 13), optional bring-your-own-model routing (Phase 14), and future agent/swarm/harness definitions (Phase 15).",
+      boundary: "Planned or future — not shipped. Comments on documents, simultaneous multi-user editing, multi-tenant accounts, and skill marketplaces are deferred.",
+      keywords: &[
+        "publish",
+        "google docs",
+        "models",
+        "ollama",
+        "swarm",
+        "marketplace",
+        "future",
+        "collaboration",
+      ],
+      sources: &[(
+        "ROADMAP.md",
+        "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+      )],
+    },
+  ];
+
+  pub const LEDGER_BUCKET_LABELS: [(&str, &str, &str); 3] = [
+    (
+      "working",
+      "Working today",
+      "Exists in the repo and local workflow now. Scope is stated plainly — local use is not multi-tenant isolation.",
+    ),
+    (
+      "fixture",
+      "Synthetic / fixture-tested",
+      "Verified on specific synthetic vaults, isolated profiles, or client trials. Evidence for that test — not universal acceptance.",
+    ),
+    (
+      "notshipped",
+      "Next, open & not shipped",
+      "Roadmap phases not built yet, paused or deferred gates, and experimental paths that have not passed verification.",
+    ),
+  ];
+
+  pub const LEDGER_CATEGORY_LABELS: [(&str, &str); 6] = [
+    ("all", "All topics"),
+    ("memory", "Memory & Git"),
+    ("access", "Access & clients"),
+    ("rules", "Rules & skills"),
+    ("platform", "Platform & setup"),
+    ("future", "Roadmap & ops"),
+  ];
+
+  pub const LEDGER_DEMOS: [(&str, &str, &str); 12] = [
+    ("L-01", "Browse files in the vault explorer", "anatomy"),
+    ("L-02", "Try the browser schema demo", "anatomy"),
+    ("L-03", "Simulate working copy vs committed", "access"),
+    ("L-04", "Test the owner-broker seat", "access"),
+    ("L-05", "Inspect rule & skill entries", "anatomy"),
+    ("L-07", "Try the rule scope matcher", "context-types"),
+    ("L-14", "Try the skills broker demo", "context-types"),
+    ("L-17", "See the static proposal mockup", "proposal-mock"),
+    ("L-21", "Simulate who can read private", "access"),
+    ("L-23", "Try rule scopes & budget", "context-types"),
+    ("L-25", "Jump to Docker quick start", "run"),
+    ("L-26", "Test “Resolve secrets” button", "context-types"),
+  ];
+
+  // Homepage redesign §04 ledger chromecopy (adapted from
+  // .docs/design LedgerSection.tsx).
+  pub const LEDGER_EYEBROW: &str = "§ 04 · Honest status";
+  pub const LEDGER_SNAP_A: &str = "Baseline snapshot · Dec 3, 2026";
+  pub const LEDGER_SNAP_B: &str = "Plus cited main notes · Dec 11–20";
+  pub const LEDGER_TITLE_A: &str = "Working software,";
+  pub const LEDGER_TITLE_B: &str = "with open gates.";
+  pub const LEDGER_INTRO_A: &str = "Evidence reflects the recorded baseline and follow-up trials — not vibes, not “it compiled.” Every row below states";
+  pub const LEDGER_INTRO_STRONG_A: &str = "what exists";
+  pub const LEDGER_INTRO_B: &str = "and";
+  pub const LEDGER_INTRO_STRONG_B: &str = "where the claim stops";
+  pub const LEDGER_INTRO_C: &str = ".";
+  pub const LEDGER_LANE_ENTRIES: &str = "entries";
+  pub const LEDGER_LANE_FILTERED: &str = "Filtered · click to clear";
+  pub const LEDGER_LANE_LINE: [&str; 3] = ["Line 01", "Line 02", "Line 03"];
+  pub const LEDGER_SEARCH_PLACEHOLDER: &str =
+    "Search the ledger — try “Cursor”, “Docker”, “write proposals”, “secrets”, “Codex”…";
+  pub const LEDGER_SEARCH_LABEL: &str = "Search the status ledger";
+  pub const LEDGER_LANE_GROUP_LABEL: &str = "Filter by ledger line";
+  pub const LEDGER_BUCKET_OPTS: [(&str, &str); 4] = [
+    ("all", "All"),
+    ("working", "Working"),
+    ("fixture", "Fixture"),
+    ("notshipped", "Not shipped"),
+  ];
+  pub const LEDGER_SHOWN_OF: &str = "of";
+  pub const LEDGER_SHOWN: &str = "shown";
+  pub const LEDGER_EXPAND: &str = "Expand links";
+  pub const LEDGER_COLLAPSE: &str = "Collapse links";
+  pub const LEDGER_RESET: &str = "Reset";
+  pub const LEDGER_COL_REF: &str = "Ref";
+  pub const LEDGER_COL_TITLE: &str = "Capability / claim";
+  pub const LEDGER_COL_CLASS: &str = "Evidence class";
+  pub const LEDGER_COL_SCOPE: &str = "Scope & explicit boundary";
+  pub const LEDGER_EMPTY_TITLE: &str = "No ledger rows match that filter.";
+  pub const LEDGER_EMPTY_A: &str = "Try a broader term, or reset to see all";
+  pub const LEDGER_EMPTY_B: &str = "entries.";
+  pub const LEDGER_EMPTY_CTA: &str = "Reset filters";
+  pub const LEDGER_PROV_SUMMARY: &str = "Why are dates mixed (Dec 3 vs Dec 11–20)? Here’s the provenance.";
+  pub const LEDGER_PROV_1_STRONG: &str = "Dec 3, 2026:";
+  pub const LEDGER_PROV_1: &str = "the live homepage’s “Project ledger” snapshot uses that evidence date for its client statuses (Codex, Pi, and Hermes synthetic search/read; VS Code isolated synthetic read with broader acceptance open; fresh-machine still open; Cursor deferred).";
+  pub const LEDGER_PROV_2_STRONG: &str = "Dec 11–20, 2026:";
+  pub const LEDGER_PROV_2_A: &str =
+    "on GitHub main, README, schema, and ROADMAP record later work — Phase 6 external vault roots and";
+  pub const LEDGER_PROV_2_B: &str = ", the in-process Rust xtask validator, sample vault in notes/, rule/skill selectors and budget checks (with Phase 5 still paused overall), and the Dec 15 implementation-track note (PR #18 merged; auth/sessions/rate limiting next; #22/#23 open).";
+  pub const LEDGER_PROV_3: &str = "Where those sources differ in emphasis, this ledger labels the narrower claim and shows its limit rather than smoothing the difference over.";
+  pub const LEDGER_SOURCES_TITLE: &str = "Primary sources — read them yourself";
+  pub const LEDGER_QUOTE: &str =
+    "“Synthetic access tests do not establish broad client acceptance, per-agent isolation, or production readiness.”";
+  pub const LEDGER_QUOTE_META: &str = "The standing caveat from SOT’s own project ledger";
+  pub const LEDGER_SHOW_ALL: &str = "Show all";
+  pub const LEDGER_SHOW_ALL_B: &str = "rows";
+  pub const LEDGER_RUN_YOURSELF: &str = "Run it yourself";
+  pub const LEDGER_LINE_HERE: &str = "Line drawn here:";
+  pub const LEDGER_HIDE_SOURCES: &str = "Hide sources";
+  pub const LEDGER_SOURCES_LABEL: &str = "Sources";
+  pub const LEDGER_DEMO_SEE_BELOW: &str = "See below ↓";
+  pub const LEDGER_DEMO_TRY_PAGE: &str = "Try it on page ↑";
+
+  // Homepage redesign proposal banner (adapted from
+  // .docs/design ProposalBanner.tsx).
+  pub const PROPOSAL_BADGE: &str = "Next · Not shipped";
+  pub const PROPOSAL_TITLE_A: &str = "Tools propose.";
+  pub const PROPOSAL_TITLE_B: &str = "You decide.";
+  pub const PROPOSAL_BODY_A: &str = "“Agents propose changes; they do not rewrite the vault directly” is a core design principle. The workflow to make agent proposals real is";
+  pub const PROPOSAL_BODY_STRONG: &str = "Phase 8 — not shipped";
+  pub const PROPOSAL_BODY_B: &str =
+    ". Today agents have read-only broker tools; people edit working files in local Vault Search.";
+  pub const PROPOSAL_LEDGER_CTA: &str = "Phase 8 ledger entry";
+  pub const PROPOSAL_DESIGN_NOTE: &str = "Design note exists ↗";
+  pub const PROPOSAL_MOCK_TITLE: &str = "proposal/rollbacks-approval · illustration";
+  pub const PROPOSAL_MOCK_BADGE: &str = "Static mockup";
+  pub const PROPOSAL_MOCK_SUGGEST_A: &str = "Suggested change from Pi:";
+  pub const PROPOSAL_MOCK_SUGGEST_B: &str = "add “Rollbacks need approval”";
+  pub const PROPOSAL_DIFF_A: &str = "--- notes/internal/memory/decisions/release-policy.md";
+  pub const PROPOSAL_DIFF_B: &str = "+++ proposal branch (never canonical directly)";
+  pub const PROPOSAL_DIFF_CTX: &str = " We ship on Tuesdays. Postgres, not Mongo.";
+  pub const PROPOSAL_DIFF_ADD: &str = "+ Rollbacks need human approval.";
+  pub const PROPOSAL_APPROVE: &str = "Approve (not live)";
+  pub const PROPOSAL_REJECT: &str = "Reject";
+  pub const PROPOSAL_NOT_LIVE: &str = "Proposal controls are not live.";
+  pub const PROPOSAL_NOT_LIVE_TITLE: &str = "Illustration only — agent write proposals are not shipped";
+
+  // Homepage redesign §05 quick start (adapted from
+  // .docs/design QuickStart.tsx).
+  pub struct QuickStartLine {
+    pub text: &'static str,
+    pub comment: bool,
+  }
+
+  pub struct QuickStartTab {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub lines: &'static [QuickStartLine],
+    pub copy_value: &'static str,
+    pub note: &'static str,
+    pub warning: bool,
+  }
+
+  pub const QUICKSTART_TABS: [QuickStartTab; 4] = [
+    QuickStartTab {
+      id: "direnv",
+      label: "direnv (live site)",
+      lines: &[
+        QuickStartLine {
+          text: "git clone https://github.com/craole-cc/source-of-truth.git",
+          comment: false,
+        },
+        QuickStartLine {
+          text: "cd source-of-truth",
+          comment: false,
+        },
+        QuickStartLine {
+          text: "direnv allow",
+          comment: false,
+        },
+        QuickStartLine {
+          text: "# or: nix develop",
+          comment: true,
+        },
+        QuickStartLine {
+          text: ".web",
+          comment: false,
+        },
+      ],
+      copy_value: "git clone https://github.com/craole-cc/source-of-truth.git\ncd source-of-truth\ndirenv allow\n.web",
+      note: "From sot.craole.cc: use direnv allow when direnv is installed, or nix develop to enter the flake. .web opens a browser on first use.",
+      warning: false,
+    },
+    QuickStartTab {
+      id: "nix",
+      label: "nix develop + .serve",
+      lines: &[
+        QuickStartLine {
+          text: "git clone https://github.com/craole-cc/source-of-truth.git",
+          comment: false,
+        },
+        QuickStartLine {
+          text: "cd source-of-truth",
+          comment: false,
+        },
+        QuickStartLine {
+          text: "nix develop",
+          comment: false,
+        },
+        QuickStartLine {
+          text: ".serve",
+          comment: false,
+        },
+        QuickStartLine {
+          text: "# .help lists project shortcuts",
+          comment: true,
+        },
+      ],
+      copy_value: "git clone https://github.com/craole-cc/source-of-truth.git\ncd source-of-truth\nnix develop\n.serve",
+      note: "From README.md (Development): nix develop loads the pinned shell. .serve starts/restarts the app and opens a browser on first use.",
+      warning: false,
+    },
+    QuickStartTab {
+      id: "validate",
+      label: "Validate & commit",
+      lines: &[
+        QuickStartLine {
+          text: "# In-process Rust validator",
+          comment: true,
+        },
+        QuickStartLine {
+          text: "cargo run -p xtask --bin validate-vault",
+          comment: false,
+        },
+        QuickStartLine {
+          text: "# Validates + commits changed public notes (no push)",
+          comment: true,
+        },
+        QuickStartLine {
+          text: "build/vault-commit.sh",
+          comment: false,
+        },
+        QuickStartLine {
+          text: "SOT_VAULT_ROOT=/path/to/vault .serve",
+          comment: false,
+        },
+      ],
+      copy_value: "cargo run -p xtask --bin validate-vault\nbuild/vault-commit.sh",
+      note: "Point SOT_VAULT_ROOT (or config) at an external vault root — standalone or nested inside another repository.",
+      warning: false,
+    },
+    QuickStartTab {
+      id: "docker",
+      label: "Docker · experimental",
+      lines: &[
+        QuickStartLine {
+          text: "# Linux Docker Engine + Compose plugin",
+          comment: true,
+        },
+        QuickStartLine {
+          text: "docker compose up --build",
+          comment: false,
+        },
+        QuickStartLine {
+          text: "# Public Notes: http://127.0.0.1:4261/",
+          comment: true,
+        },
+        QuickStartLine {
+          text: "# Private URL: printed in startup logs (expires 90s)",
+          comment: true,
+        },
+      ],
+      copy_value: "docker compose up --build",
+      note: "Experimental. Never run standard and bubblewrap services at the same time. Never run `docker compose down -v` — it deletes vault, index, and model volumes.",
+      warning: true,
+    },
+  ];
+
+  pub const CLIENT_EVIDENCE: [(&str, &str, &str, bool); 5] = [
+    ("Codex", "synthetic search/read", "L-08", true),
+    ("Pi", "synthetic search/read", "L-09", true),
+    ("Hermes", "synthetic search/read", "L-10", true),
+    (
+      "VS Code Copilot Agent chat",
+      "isolated synthetic read · acceptance open",
+      "L-11",
+      false,
+    ),
+    ("Cursor", "re-verification deferred", "L-24", false),
+  ];
+
+  pub const QUICKSTART_LINK_TILES: [(&str, &str, &str); 4] = [
+    ("Developer Docs", "sot.craole.cc/docs", "https://sot.craole.cc/docs"),
+    (
+      "Agent Access doc",
+      "Broker lifecycle & clients",
+      "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/agent-access.md",
+    ),
+    (
+      "Discussions",
+      "Ask, share, propose",
+      "https://github.com/craole-cc/source-of-truth/discussions",
+    ),
+    (
+      "Presentation PDF",
+      "Architecture slides",
+      "https://sot.craole.cc/presentation.pdf",
+    ),
+  ];
+
+  pub const QUICKSTART_EYEBROW: &str = "§ 05 · Start here";
+  pub const QUICKSTART_TITLE: &str = "Say it once.";
+  pub const QUICKSTART_SUB: &str = "The memory layer for tools and teams.";
+  pub const QUICKSTART_BODY: &str = "Linux is the primary target. Install Nix with flakes enabled, clone the repo, enter the development environment, and open the local app. MIT licensed — no paywall on the vault.";
+  pub const QUICKSTART_LIMITS_TITLE: &str = "Platform limits, stated up front";
+  pub const QUICKSTART_LIMIT_1_STRONG: &str = "Docker is experimental.";
+  pub const QUICKSTART_LIMIT_1: &str =
+    "Image startup, private access, Vault Search, and persistence still need end-to-end verification.";
+  pub const QUICKSTART_LIMIT_2_STRONG: &str = "Docker Desktop / Windows / macOS:";
+  pub const QUICKSTART_LIMIT_2: &str = "private Vault Search is unavailable (nested user namespace and mount operations aren’t supported there). Public Notes on 4261 may still work.";
+  pub const QUICKSTART_LIMIT_3_STRONG: &str = "Linux Bubblewrap:";
+  pub const QUICKSTART_LIMIT_3_A: &str = "Vault Search sandboxing requires kernel user namespaces and an accessible";
+  pub const QUICKSTART_LIMIT_3_CODE: &str = "/dev/fuse";
+  pub const QUICKSTART_LIMIT_3_B: &str = ".";
+  pub const QUICKSTART_TERMINAL: &str = "source-of-truth · local shell";
+  pub const QUICKSTART_COPY_HINT: &str = "Copy & run locally";
+  pub const QUICKSTART_TABLIST_LABEL: &str = "Quick start path";
+  pub const QUICKSTART_COPY: &str = "Copy commands";
+  pub const QUICKSTART_COPIED: &str = "Copied to clipboard";
+  pub const QUICKSTART_OPEN_REPO: &str = "Open repository";
+  pub const QUICKSTART_LOCAL_TITLE: &str = "Inside the local app";
+  pub const QUICKSTART_STEP_1_A: &str = "Choose";
+  pub const QUICKSTART_STEP_1_STRONG: &str = "Vault Search";
+  pub const QUICKSTART_STEP_1_B: &str = "in the browser (default";
+  pub const QUICKSTART_STEP_1_CODE: &str = "127.0.0.1:4261";
+  pub const QUICKSTART_STEP_1_C: &str = "— next port if busy).";
+  pub const QUICKSTART_STEP_2: &str = "Configure or create a local, cloned, or private GitHub/GitLab vault in the setup flow — or point at an existing Git vault.";
+  pub const QUICKSTART_STEP_3_A: &str = "Add or edit notes, commit them, and press";
+  pub const QUICKSTART_STEP_3_STRONG: &str = "Refresh index";
+  pub const QUICKSTART_STEP_3_B: &str = "so broker clients read the new snapshot.";
+  pub const QUICKSTART_STEP_4_A: &str = "Open";
+  pub const QUICKSTART_STEP_4_STRONG: &str = "Connect an app";
+  pub const QUICKSTART_STEP_4_B: &str =
+    ", review the owner access grant, connect a supported client, and verify the connection.";
+  pub const QUICKSTART_EVIDENCE_EYEBROW: &str = "Who’s at the table · separate evidence per client";
+  pub const QUICKSTART_EVIDENCE_TITLE: &str = "One protocol, many seats. No blanket compatibility claim.";
+  pub const QUICKSTART_TRACK_ISSUES: &str = "Track open issues on GitHub";
+  pub const QUICKSTART_SEE_LEDGER: &str = "see ledger ↗";
 }
