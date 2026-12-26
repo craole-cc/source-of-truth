@@ -108,6 +108,22 @@
   name = "check-rust-proc-macro-suite"
   path = "src/bin/check_rust_proc_macro_suite.rs"
 
+[[bin]]
+  name = "environment-suite"
+  path = "src/bin/environment_suite.rs"
+
+[[bin]]
+  name = "vault-local-state-sandbox-suite"
+  path = "src/bin/vault_local_state_sandbox_suite.rs"
+
+[[bin]]
+  name = "dev-shell-suite"
+  path = "src/bin/dev_shell_suite.rs"
+
+[[bin]]
+  name = "vault-migration-suite"
+  path = "src/bin/vault_migration_suite.rs"
+
 [dependencies]
   base64 = { workspace = true }
   clap = { version = "4", features = ["derive"] }

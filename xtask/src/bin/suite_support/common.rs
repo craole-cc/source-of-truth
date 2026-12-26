@@ -76,6 +76,15 @@ fn drain_pipe<R: Read + Send + 'static>(mut pipe: R) -> mpsc::Receiver<Vec<u8>> 
 /// Run a command capturing both streams, with explicit env overrides
 /// and removals layered over the inherited environment.
 pub fn run(argv: &[String], envs: &[(&str, &str)], unset: &[&str]) -> Result<Captured> {
+  run_inner(argv, None, envs, unset)
+}
+
+/// [`run`] with an explicit working directory (the shell suites' `cd`).
+pub fn run_in_dir(argv: &[String], cwd: &Path, envs: &[(&str, &str)], unset: &[&str]) -> Result<Captured> {
+  run_inner(argv, Some(cwd), envs, unset)
+}
+
+fn run_inner(argv: &[String], cwd: Option<&Path>, envs: &[(&str, &str)], unset: &[&str]) -> Result<Captured> {
   let program = argv.first().ok_or("empty command")?;
   let mut command = Command::new(program);
   command
@@ -83,6 +92,9 @@ pub fn run(argv: &[String], envs: &[(&str, &str)], unset: &[&str]) -> Result<Cap
     .stdin(Stdio::null())
     .stdout(Stdio::piped())
     .stderr(Stdio::piped());
+  if let Some(cwd) = cwd {
+    command.current_dir(cwd);
+  }
   for (key, value) in envs {
     command.env(key, value);
   }
@@ -106,7 +118,28 @@ pub fn run(argv: &[String], envs: &[(&str, &str)], unset: &[&str]) -> Result<Cap
 
 /// [`run`] requiring exit status 0; failures carry command + streams.
 pub fn run_checked(argv: &[String], envs: &[(&str, &str)], unset: &[&str], label: &str) -> Result<Captured> {
-  let captured = run(argv, envs, unset)?;
+  run_checked_inner(argv, None, envs, unset, label)
+}
+
+/// [`run_checked`] with an explicit working directory.
+pub fn run_checked_in_dir(
+  argv: &[String],
+  cwd: &Path,
+  envs: &[(&str, &str)],
+  unset: &[&str],
+  label: &str,
+) -> Result<Captured> {
+  run_checked_inner(argv, Some(cwd), envs, unset, label)
+}
+
+fn run_checked_inner(
+  argv: &[String],
+  cwd: Option<&Path>,
+  envs: &[(&str, &str)],
+  unset: &[&str],
+  label: &str,
+) -> Result<Captured> {
+  let captured = run_inner(argv, cwd, envs, unset)?;
   if captured.status != 0 {
     return Err(
       format!(
@@ -152,6 +185,26 @@ pub fn cargo_test_bin_argv(root: &Path, bin: &str) -> Vec<String> {
     "--bin".to_owned(),
     bin.to_owned(),
   ]
+}
+
+/// Recursively collect files named `filename` under `root`, sorted by
+/// path (the shell suites' `find … -name` with deterministic order).
+pub fn find_files(root: &Path, filename: &str) -> Result<Vec<PathBuf>> {
+  let mut found = Vec::new();
+  let mut stack = vec![root.to_path_buf()];
+  while let Some(dir) = stack.pop() {
+    for entry in fs::read_dir(&dir)? {
+      let entry = entry?;
+      let path = entry.path();
+      if path.is_dir() {
+        stack.push(path);
+      } else if path.file_name().is_some_and(|name| name == filename) {
+        found.push(path);
+      }
+    }
+  }
+  found.sort();
+  Ok(found)
 }
 
 pub fn assert_contains(haystack: &str, needle: &str, context: &str) -> Result<()> {
