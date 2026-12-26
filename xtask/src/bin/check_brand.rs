@@ -28,6 +28,10 @@ const FORBIDDEN: &[&str] = &[
 const LEGACY: &[&str] = &[
   "sot-backup",
   "sot-docker-content-migration",
+  "sot-vault-search-",
+  "Managed by Source of Truth",
+  "Source of Truth private Vault Search",
+  "Source of Truth (",
   "source-of-truth-docker-content-migration",
   ".local/state/source-of-truth",
   "sot-fixtures",

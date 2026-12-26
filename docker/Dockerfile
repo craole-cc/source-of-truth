@@ -9,7 +9,7 @@ RUN rustup toolchain install nightly-2026-11-25 --profile minimal --component ru
 
 WORKDIR /src
 COPY . /src
-RUN cargo build --release --locked -p cli
+RUN cargo build --release --locked -p cli -p xtask --bin docker-entrypoint
 
 FROM docker.io/library/python:3.13-slim-bookworm AS runtime
 
@@ -37,8 +37,7 @@ COPY --from=build /src/target/release/cli /usr/local/bin/app
 COPY --from=build /src/build /app/build
 COPY --from=build /src/notes /seed/notes
 
-COPY docker/entrypoint.sh /usr/local/bin/docker-entrypoint
-RUN chmod 0755 /usr/local/bin/docker-entrypoint
+COPY --from=build /src/target/release/docker-entrypoint /usr/local/bin/docker-entrypoint
 
 ENV APP_DOCKER=1 \
   APP_SERVER_PORT=4261 \

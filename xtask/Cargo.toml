@@ -101,6 +101,10 @@
   path = "src/bin/web_service.rs"
 
 [[bin]]
+  name = "docker-entrypoint"
+  path = "src/bin/docker_entrypoint.rs"
+
+[[bin]]
   name = "check-error-exports-suite"
   path = "src/bin/check_error_exports_suite.rs"
 
