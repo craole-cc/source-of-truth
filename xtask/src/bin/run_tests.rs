@@ -110,12 +110,40 @@ fn suite_registry(root: &Path) -> Vec<(String, Vec<String>)> {
   };
   vec![
     script("tests/agent-mirror.sh"),
-    script("tests/check-error-exports.sh"),
+    cargo(
+      "tests/check-error-exports.sh",
+      &[
+        "cargo",
+        "run",
+        "-q",
+        "--locked",
+        "--manifest-path",
+        "{MANIFEST}",
+        "-p",
+        "xtask",
+        "--bin",
+        "check-error-exports-suite",
+      ],
+    ),
     script("tests/check-rules-budget.sh"),
     script("tests/check-rust-entry-points.sh"),
     script("tests/check-rust-path-review.sh"),
     script("tests/check-rust-proc-macro.sh"),
-    script("tests/check-rust-public-prelude.sh"),
+    cargo(
+      "tests/check-rust-public-prelude.sh",
+      &[
+        "cargo",
+        "run",
+        "-q",
+        "--locked",
+        "--manifest-path",
+        "{MANIFEST}",
+        "-p",
+        "xtask",
+        "--bin",
+        "check-rust-public-prelude-suite",
+      ],
+    ),
     script("tests/dev-shell.sh"),
     script("tests/environment.sh"),
     cargo(

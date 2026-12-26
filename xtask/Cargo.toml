@@ -84,6 +84,14 @@
   name = "run-tests"
   path = "src/bin/run_tests.rs"
 
+[[bin]]
+  name = "check-error-exports-suite"
+  path = "src/bin/check_error_exports_suite.rs"
+
+[[bin]]
+  name = "check-rust-public-prelude-suite"
+  path = "src/bin/check_rust_public_prelude_suite.rs"
+
 [dependencies]
   base64 = { workspace = true }
   clap = { version = "4", features = ["derive"] }
