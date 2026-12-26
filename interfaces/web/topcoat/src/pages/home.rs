@@ -192,7 +192,7 @@ async fn render(notes_available: bool, private_session: bool) -> Response {
                   (home_principles_ribbon(cx))
                   (home_old_way_section(cx))
                   (home_rooms_section(cx))
-                  (home_specimen_section(cx))
+                  (home_anatomy_section(cx))
                   (home_route_section(cx))
                   (home_knowledge_section(cx))
                   (home_connect_section(cx, private_session))
@@ -812,44 +812,628 @@ fn home_rooms_section(cx: &Cx) -> Child<'_> {
   })
 }
 
-fn home_specimen_section(cx: &Cx) -> Child<'_> {
+const ANATOMY_DEFAULT_KEY: &str = "release-day";
+
+fn anatomy_short_name(name: &str) -> &str {
+  if name.len() >= 11
+    && name.as_bytes()[4] == b'-'
+    && name.as_bytes()[7] == b'-'
+    && name.as_bytes()[..4].iter().all(|b| b.is_ascii_digit())
+    && name.as_bytes()[5..7].iter().all(|b| b.is_ascii_digit())
+    && name.as_bytes()[8..10].iter().all(|b| b.is_ascii_digit())
+  {
+    return &name[11..];
+  }
+  name
+}
+
+fn anatomy_group_accent(group: &str) -> &'static str {
+  match group {
+    "public" => "text-sot-teal",
+    "private" => "text-sot-amber",
+    _ => "text-ink",
+  }
+}
+
+fn anatomy_json_escape(value: &str) -> String {
+  let mut out = String::with_capacity(value.len());
+  for ch in value.chars() {
+    match ch {
+      '"' => out.push_str("\\\""),
+      '\\' => out.push_str("\\\\"),
+      '\n' => out.push_str("\\n"),
+      '\r' => out.push_str("\\r"),
+      '\t' => out.push_str("\\t"),
+      '<' => out.push_str("\\u003c"),
+      '>' => out.push_str("\\u003e"),
+      '&' => out.push_str("\\u0026"),
+      c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+      c => out.push(c),
+    }
+  }
+  out
+}
+
+fn anatomy_data_json() -> String {
+  let mut parts: Vec<String> = Vec::new();
+  for file in &home_content::VAULT_FILE_SAMPLES {
+    parts.push(format!(
+      "{{\"key\":\"{}\",\"path\":\"{}\",\"name\":\"{}\",\"group\":\"{}\",\"subpath\":\"{}\",\"visibility\":\"{}\",\"origin\":\"{}\",\"originLabel\":\"{}\",\"blurb\":\"{}\",\"githubUrl\":\"{}\",\"content\":\"{}\"}}",
+      anatomy_json_escape(file.key),
+      anatomy_json_escape(file.path),
+      anatomy_json_escape(file.name),
+      anatomy_json_escape(file.group),
+      anatomy_json_escape(file.subpath),
+      anatomy_json_escape(file.visibility),
+      anatomy_json_escape(if file.synthetic { "synthetic" } else { "repository" }),
+      anatomy_json_escape(file.origin_label),
+      anatomy_json_escape(file.blurb),
+      anatomy_json_escape(file.github_url),
+      anatomy_json_escape(file.content),
+    ));
+  }
+  format!("[{}]", parts.join(","))
+}
+
+fn anatomy_field(content: &str, key: &str) -> Option<String> {
+  let lines: Vec<&str> = content.lines().collect();
+  if lines.first().map(|l| l.trim()) != Some("---") {
+    return None;
+  }
+  for line in &lines[1..] {
+    if line.trim() == "---" {
+      break;
+    }
+    if line.starts_with(|c: char| c.is_whitespace()) {
+      continue;
+    }
+    if let Some((name, value)) = line.split_once(':') {
+      if name.trim() == key {
+        return Some(anatomy_unquote(value.trim()));
+      }
+    }
+  }
+  None
+}
+
+fn anatomy_unquote(value: &str) -> String {
+  let trimmed = value.trim();
+  if trimmed.len() >= 2
+    && ((trimmed.starts_with('"') && trimmed.ends_with('"')) || (trimmed.starts_with('\'') && trimmed.ends_with('\'')))
+  {
+    trimmed[1..trimmed.len() - 1].to_string()
+  } else {
+    trimmed.to_string()
+  }
+}
+
+fn anatomy_body_of(content: &str) -> String {
+  let lines: Vec<&str> = content.lines().collect();
+  if lines.first().map(|l| l.trim()) == Some("---") {
+    for (i, line) in lines.iter().enumerate().skip(1) {
+      if line.trim() == "---" {
+        if let Some(slice) = lines.get(i + 1..) {
+          return slice.join("\n").trim().to_string();
+        }
+        return String::new();
+      }
+    }
+  }
+  content.trim().to_string()
+}
+
+#[allow(clippy::too_many_lines)] // layout declaration; length tracks the design, not logic
+fn home_anatomy_section(cx: &Cx) -> Child<'_> {
+  let default_file = home_content::VAULT_FILE_SAMPLES
+    .iter()
+    .find(|f| f.key == ANATOMY_DEFAULT_KEY)
+    .unwrap_or(&home_content::VAULT_FILE_SAMPLES[0]);
+  let data_json = anatomy_data_json();
+  let groups: [&str; 3] = ["public", "internal", "private"];
   Child::new(view! {
-      <section class="editorial-split band-sage" id="note-close">
-          <aside class="ledger-margin">
-              <span class="anchor-alias" id="specimen"></span>
-              <span class="ledger-num">"§ 04"</span>
-              <p class="ledger-note">(home_content::SPECIMEN_NOTE)</p>
-          </aside>
-          <div class="editorial-copy">
-              <p class="eyebrow">(home_content::SECTION_SPECIMEN_EYEBROW)</p>
-              <h2 class="display-editorial">(home_content::SPECIMEN_TITLE)</h2>
-              <p>(home_content::SECTION_SPECIMEN_COPY)</p>
-              <div class="specimen-plate">
-                  <article class="specimen-card">
-                      <span class="ink-stamp">(home_content::STAMP_SYNTHETIC)</span>
-                      <p class="specimen-card-quote">(home_content::HERO_EXAMPLE)</p>
-                  </article>
-                  <dl class="specimen-annotations">
-                      for (key, value) in home_content::SPECIMEN_ROWS {
-                          <div class="specimen-row">
-                              <dt class="specimen-key">(key)</dt>
-                              <dd class="specimen-val">(value)</dd>
-                          </div>
-                      }
-                  </dl>
-              </div>
-              <details class="hood-drawer">
-                  <summary class="hood-tab">(home_content::HOOD_LABEL)</summary>
-                  <div class="hood-body">
-                      <pre class="cmd-code">(home_content::SPECIMEN_EXAMPLE)</pre>
-                      <p>(home_content::SPECIMEN_HOOD)</p>
-                      <a class="hood-docs-link" href="/docs">
-                          (home_content::HOOD_DOCS_LINK)
-                      </a>
+      <section id="anatomy" class="reveal relative bg-cream py-24 lg:py-32">
+          <div class="mx-auto max-w-[1320px] px-5 sm:px-8 lg:px-10">
+              <div class="grid grid-cols-1 items-end gap-8 lg:grid-cols-12">
+                  <div class="lg:col-span-7">
+                      <p class="font-mono text-[11px] uppercase tracking-[0.18em] text-sot-teal">
+                          (home_content::ANATOMY_EYEBROW)
+                      </p>
+                      <h2 class="mt-3 font-display text-[2.4rem] font-bold leading-[1.04] tracking-[-0.04em] text-ink sm:text-5xl lg:text-[3.5rem]">
+                          (home_content::ANATOMY_TITLE)
+                      </h2>
                   </div>
-              </details>
+                  <div class="lg:col-span-5">
+                      <p class="text-[15.5px] leading-relaxed text-stone-ink">
+                          (home_content::ANATOMY_INTRO_A){" "}
+                          <strong class="font-semibold text-ink">(home_content::ANATOMY_INTRO_STRONG)</strong>{" "}
+                          (home_content::ANATOMY_INTRO_B)
+                      </p>
+                  </div>
+              </div>
+              <div class="mt-12 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:gap-7">
+                  <div class="lg:col-span-4">
+                      <div class="overflow-hidden rounded-2xl border border-ink/12 bg-paper shadow-sm">
+                          <div class="flex items-center justify-between border-b border-ink/10 bg-[#f1ede4] px-4 py-3.5">
+                              <div class="flex items-center gap-2 font-mono text-[12px] font-semibold text-ink">
+                                  (icon_folder_open(cx, "h-4 w-4 text-sot-teal"))
+                                  "notes/"
+                              </div>
+                              <span class="rounded border border-ink/15 bg-cream px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-wider text-stone-ink">
+                                  (home_content::ANATOMY_TREE_BADGE)
+                              </span>
+                          </div>
+                          <div class="space-y-3 p-3 sm:p-4">
+                              for group in groups {
+                                  (anatomy_group_block(cx, group))
+                              }
+                          </div>
+                          <div class="border-t border-ink/10 px-4 py-3 font-mono text-[10px] leading-relaxed text-muted-ink">
+                              <span class="mr-3 inline-flex items-center gap-1.5">
+                                  <span class="h-2 w-2 rounded-full bg-sot-teal"></span>
+                                  (home_content::ANATOMY_LEGEND_REPO)
+                              </span>
+                              <span class="inline-flex items-center gap-1.5">
+                                  <span class="h-2 w-2 rounded-full border border-sot-amber"></span>
+                                  (home_content::ANATOMY_LEGEND_SYNTH)
+                              </span>
+                          </div>
+                      </div>
+                      <div class="mt-4 rounded-2xl border border-ink/10 bg-paper/70 p-4">
+                          <p class="font-display text-[14px] font-semibold text-ink">
+                              (home_content::ANATOMY_LIFECYCLE_TITLE)
+                          </p>
+                          <p class="mt-1.5 text-[13px] leading-relaxed text-stone-ink">
+                              (home_content::ANATOMY_LIFECYCLE_BODY_A){" "}
+                              <code class="font-mono text-[12px] text-ink">"draft"</code>
+                              <span>", "</span>
+                              <code class="font-mono text-[12px] text-ink">"active"</code>
+                              <span>", "</span>
+                              <code class="font-mono text-[12px] text-ink">"superseded"</code>
+                              <span>", "</span>
+                              <code class="font-mono text-[12px] text-ink">"expired"</code>
+                              (home_content::ANATOMY_LIFECYCLE_BODY_B)
+                          </p>
+                      </div>
+                  </div>
+                  <div class="lg:col-span-8">
+                      <div class="overflow-hidden rounded-2xl border border-ink/15 bg-paper shadow-[0_28px_70px_-44px_rgba(28,25,23,0.4)]">
+                          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-ink/10 bg-[#efeae1] px-4 py-3 sm:px-5">
+                              <code id="anatomy-path" class="break-all font-mono text-[11.5px] text-ink sm:text-[12px]">
+                                  (default_file.path)
+                              </code>
+                              <div id="anatomy-origin" class="flex items-center gap-2">
+                                  <span class="rounded-md border border-sot-amber/30 bg-sot-amber/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-sot-amber">
+                                      (home_content::ANATOMY_ORIGIN_SYNTH)
+                                  </span>
+                              </div>
+                          </div>
+                          <div id="anatomy-blurb" class="border-b border-ink/8 bg-cream/60 px-4 py-2.5 text-[12.5px] leading-relaxed text-stone-ink sm:px-5">
+                              (default_file.blurb)
+                          </div>
+                          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-ink/10 px-4 py-3 sm:px-5">
+                              <div role="group" aria-label=(home_content::ANATOMY_VIEW_GROUP_LABEL) class="inline-flex rounded-lg border border-ink/12 bg-cream p-0.5">
+                                  <button id="anatomy-view-raw" type="button" aria-pressed="true" class="rounded-md bg-deep px-3 py-1.5 font-display text-[12px] font-medium text-paper transition-colors">
+                                      (home_content::ANATOMY_VIEW_RAW)
+                                  </button>
+                                  <button id="anatomy-view-rendered" type="button" aria-pressed="false" class="rounded-md px-3 py-1.5 font-display text-[12px] font-medium text-stone-ink transition-colors hover:text-ink">
+                                      (home_content::ANATOMY_VIEW_RENDERED)
+                                  </button>
+                              </div>
+                              <div class="flex flex-wrap items-center gap-2">
+                                  <button id="anatomy-inject" type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-ink/15 bg-cream px-3 py-1.5 font-display text-[12px] font-medium text-stone-ink transition-colors hover:border-sot-amber/50 hover:text-sot-amber">
+                                      (icon_alert_triangle(cx, "h-3.5 w-3.5"))
+                                      (home_content::ANATOMY_INJECT)
+                                  </button>
+                                  <button id="anatomy-reset" type="button" hidden="" class="inline-flex items-center gap-1 rounded-lg border border-ink/15 px-2.5 py-1.5 font-display text-[12px] font-medium text-ink hover:bg-ink/5">
+                                      (icon_rotate_ccw(cx, "h-3 w-3"))
+                                      (home_content::ANATOMY_RESET)
+                                  </button>
+                                  <button id="anatomy-validate" type="button" class="inline-flex items-center gap-1.5 rounded-lg bg-sot-teal px-3.5 py-1.5 font-display text-[12px] font-semibold text-white transition-colors hover:bg-deep">
+                                      (icon_shield_check(cx, "h-3.5 w-3.5"))
+                                      (home_content::ANATOMY_VALIDATE)
+                                  </button>
+                              </div>
+                          </div>
+                          <div id="anatomy-raw" class="relative bg-deep">
+                              <textarea
+                                  id="anatomy-textarea"
+                                  spellcheck="false"
+                                  aria-label=(format!("Raw Markdown editor for {}", default_file.name))
+                                  class="code-scroll block h-[390px] w-full resize-none bg-transparent p-4 font-mono text-[11.5px] leading-[1.8] text-paper/90 focus:outline-none sm:p-5 sm:text-[12.5px]"
+                              >(default_file.content)</textarea>
+                              <div class="pointer-events-none absolute bottom-2.5 right-3 rounded bg-paper/10 px-2 py-0.5 font-mono text-[9.5px] text-paper/60 backdrop-blur-sm">
+                                  (home_content::ANATOMY_EDITOR_BADGE)
+                              </div>
+                          </div>
+                          <div id="anatomy-rendered" hidden="" class="paper-grain h-[390px] overflow-auto bg-cream p-5 sm:p-7">
+                              (anatomy_rendered_default(cx, default_file))
+                          </div>
+                          <div id="anatomy-readout" aria-live="polite" class="border-t border-sot-teal/20 bg-sot-teal/[0.05] px-4 py-4 sm:px-5">
+                              <div class="flex flex-wrap items-start justify-between gap-3">
+                                  <div>
+                                      <p class="flex items-center gap-2 font-display text-[13.5px] font-semibold text-sot-teal">
+                                          (icon_check_circle(cx, "h-4 w-4"))
+                                          (home_content::ANATOMY_VALID_TITLE)
+                                      </p>
+                                      <p class="mt-1 font-mono text-[11px] text-stone-ink">
+                                          (home_content::ANATOMY_VALID_META)
+                                      </p>
+                                  </div>
+                                  <span class="inline-flex items-center gap-1 font-mono text-[10px] text-muted-ink">
+                                      (icon_check(cx, "h-3 w-3"))
+                                      (home_content::ANATOMY_VALID_CHECKED)
+                                  </span>
+                              </div>
+                              (anatomy_valid_footer(cx))
+                          </div>
+                      </div>
+                      <div class="mt-4 flex flex-wrap items-center justify-between gap-3 px-1 text-[12px] text-stone-ink">
+                          <p class="flex items-center gap-2">
+                              (icon_file_text(cx, "h-3.5 w-3.5 text-sot-teal"))
+                              (home_content::ANATOMY_FOOT_NOTE)
+                          </p>
+                          <a href="#access" class="font-display font-semibold text-sot-teal underline decoration-sot-teal/30 underline-offset-4 hover:text-ink">
+                              (home_content::ANATOMY_FOOT_CTA)
+                          </a>
+                      </div>
+                  </div>
+              </div>
+              <script id="anatomy-data" type="application/json">(data_json)</script>
           </div>
       </section>
+  })
+}
+
+fn anatomy_group_block<'a>(cx: &'a Cx, group: &'static str) -> Child<'a> {
+  let caption = home_content::ANATOMY_GROUPS
+    .iter()
+    .find(|(name, _)| *name == group)
+    .map(|(_, label)| *label)
+    .unwrap_or("");
+  let accent = anatomy_group_accent(group);
+  Child::new(view! {
+      <div>
+          <button
+              type="button"
+              data-anatomy-group=(group)
+              aria-expanded="true"
+              class="flex w-full items-center justify-between rounded-lg px-2 py-2 text-left transition-colors hover:bg-ink/[0.04]"
+          >
+              <span class=(format!("flex items-center gap-1.5 font-mono text-[12px] font-semibold {accent}"))>
+                  (icon_chevron_down(cx, "h-3.5 w-3.5"))
+                  (icon_folder(cx, "h-3.5 w-3.5"))
+                  (format!("{group}/"))
+              </span>
+              <span class="font-mono text-[9.5px] uppercase tracking-wider text-muted-ink">(caption)</span>
+          </button>
+          <div data-anatomy-files=(group) class="ml-3 mt-1 space-y-1 border-l border-ink/10 pl-3">
+              for file in home_content::VAULT_FILE_SAMPLES.iter().filter(|f| f.group == group) {
+                  (anatomy_file_button(cx, file))
+              }
+          </div>
+      </div>
+  })
+}
+
+fn anatomy_file_button<'a>(cx: &'a Cx, file: &'static home_content::VaultFileSample) -> Child<'a> {
+  let selected = file.key == ANATOMY_DEFAULT_KEY;
+  let button_class = if selected {
+    "group flex w-full items-center justify-between gap-2 rounded-lg bg-ink px-2.5 py-2 text-left text-paper shadow-sm transition-all"
+  } else {
+    "group flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-stone-ink transition-all hover:bg-ink/[0.05] hover:text-ink"
+  };
+  let dot_class = if file.synthetic {
+    if selected {
+      "h-2 w-2 shrink-0 rounded-full border border-sot-gold bg-transparent"
+    } else {
+      "h-2 w-2 shrink-0 rounded-full border border-sot-amber bg-transparent"
+    }
+  } else if selected {
+    "h-2 w-2 shrink-0 rounded-full bg-sot-north"
+  } else {
+    "h-2 w-2 shrink-0 rounded-full bg-sot-teal"
+  };
+  let name_class = if selected {
+    "block truncate font-mono text-[11.5px] text-paper"
+  } else {
+    "block truncate font-mono text-[11.5px] text-ink"
+  };
+  let sub_class = if selected {
+    "block font-mono text-[9.5px] text-paper/60"
+  } else {
+    "block font-mono text-[9.5px] text-muted-ink"
+  };
+  let badge_class = if file.synthetic {
+    if selected {
+      "shrink-0 rounded bg-sot-gold/20 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-sot-gold"
+    } else {
+      "shrink-0 rounded bg-sot-amber/10 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-sot-amber"
+    }
+  } else if selected {
+    "shrink-0 rounded bg-sot-north/15 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-sot-north"
+  } else {
+    "shrink-0 rounded bg-sot-teal/10 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-sot-teal"
+  };
+  let badge = if file.synthetic {
+    home_content::ANATOMY_BADGE_SYNTH
+  } else {
+    home_content::ANATOMY_BADGE_REPO
+  };
+  let title = format!("{}\n{}", file.path, file.origin_label);
+  let short = anatomy_short_name(file.name);
+  Child::new(view! {
+      <button
+          type="button"
+          data-anatomy-file=(file.key)
+          aria-pressed=(if selected { "true" } else { "false" })
+          title=(title)
+          class=(button_class)
+      >
+          <span class="flex min-w-0 items-center gap-2">
+              <span class=(dot_class)></span>
+              <span class="min-w-0">
+                  <span class=(name_class)>(short)</span>
+                  <span class=(sub_class)>(file.subpath)</span>
+              </span>
+          </span>
+          <span class=(badge_class)>(badge)</span>
+      </button>
+  })
+}
+
+fn anatomy_rendered_default<'a>(cx: &'a Cx, file: &home_content::VaultFileSample) -> Child<'a> {
+  let title = anatomy_field(file.content, "title").unwrap_or_else(|| "Untitled entry".to_string());
+  let id = anatomy_field(file.content, "id").unwrap_or_else(|| "missing".to_string());
+  let type_label = anatomy_field(file.content, "type").unwrap_or_else(|| "entry".to_string());
+  let visibility = anatomy_field(file.content, "visibility").unwrap_or_else(|| "—".to_string());
+  let lifecycle = anatomy_field(file.content, "lifecycle").unwrap_or_else(|| "—".to_string());
+  let vis_dot = match visibility.as_str() {
+    "public" => "bg-sot-teal",
+    "internal" => "bg-ink",
+    _ => "bg-sot-amber",
+  };
+  let author = anatomy_field(file.content, "author").unwrap_or_else(|| "—".to_string());
+  let source_tool = anatomy_field(file.content, "source_tool").unwrap_or_else(|| "—".to_string());
+  let written_by = format!("{author} ({source_tool})");
+  let created = anatomy_field(file.content, "created").unwrap_or_else(|| "—".to_string());
+  let modified = anatomy_field(file.content, "modified").unwrap_or_else(|| "—".to_string());
+  let created_modified = format!("{created} / {modified}");
+  let tags_raw = anatomy_field(file.content, "tags").unwrap_or_else(|| "[]".to_string());
+  let tags_clean = tags_raw.replace(['[', ']'], "");
+  let tags_value = if tags_clean.trim().is_empty() {
+    "none".to_string()
+  } else {
+    tags_clean.trim().to_string()
+  };
+  let summary = anatomy_field(file.content, "summary");
+  let body = anatomy_body_of(file.content);
+  Child::new(view! {
+      <div id="anatomy-preview">
+          <div class="flex flex-wrap items-center gap-2">
+              <span class="rounded bg-sot-teal/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-sot-teal">
+                  (type_label.as_str())
+              </span>
+              <span class="inline-flex items-center gap-1.5 rounded bg-ink/5 px-2 py-0.5 font-mono text-[10px] text-ink">
+                  <span class=(format!("h-1.5 w-1.5 rounded-full {vis_dot}"))></span>
+                  (visibility.as_str())
+              </span>
+              <span class="rounded border border-ink/10 px-2 py-0.5 font-mono text-[10px] text-stone-ink">
+                  (lifecycle.as_str())
+              </span>
+          </div>
+          <h3 class="mt-4 font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">
+              (title.as_str())
+          </h3>
+          <p class="mt-1 font-mono text-[11px] text-muted-ink">
+              (format!("id: {id}"))
+          </p>
+          <div class="mt-5 grid grid-cols-2 gap-3 rounded-xl border border-ink/10 bg-paper p-3.5 sm:grid-cols-3">
+              <div>
+                  <p class="font-mono text-[9.5px] uppercase tracking-wider text-muted-ink">"Written by"</p>
+                  <p class="mt-1 font-mono text-[11px] leading-snug text-ink">(written_by)</p>
+              </div>
+              <div>
+                  <p class="font-mono text-[9.5px] uppercase tracking-wider text-muted-ink">"Created / modified"</p>
+                  <p class="mt-2 font-mono text-[11px] leading-snug text-ink">(created_modified)</p>
+              </div>
+              <div>
+                  <p class="font-mono text-[9.5px] uppercase tracking-wider text-muted-ink">"Tags"</p>
+                  <p class="mt-2 font-mono text-[11px] leading-snug text-ink">(tags_value)</p>
+              </div>
+          </div>
+          if let Some(summary_text) = &summary {
+              <p class="mt-4 rounded-lg border-l-2 border-sot-teal bg-sot-teal/[0.05] px-3 py-2 text-[13px] font-medium text-ink">
+                  (summary_text.as_str())
+              </p>
+          }
+          <div class="mt-4 space-y-1.5 text-[14px] leading-relaxed text-ink/90">
+              (anatomy_preview_body(cx, &body))
+          </div>
+      </div>
+  })
+}
+
+fn anatomy_preview_body<'a>(cx: &'a Cx, body: &'a str) -> Child<'a> {
+  if body.trim().is_empty() {
+    Child::new(view! {
+        <div class="h-2"></div>
+    })
+  } else {
+    Child::new(view! {
+        for line in body.lines() {
+            (anatomy_preview_line(cx, line))
+        }
+    })
+  }
+}
+
+fn anatomy_preview_line<'a>(cx: &'a Cx, line: &'a str) -> Child<'a> {
+  let trimmed = line.trim();
+  if trimmed.is_empty() {
+    Child::new(view! {
+        <div class="h-2"></div>
+    })
+  } else if let Some(rest) = trimmed.strip_prefix("# ") {
+    Child::new(view! {
+        <h4 class="pt-1 font-display text-lg font-semibold text-ink">(rest)</h4>
+    })
+  } else if let Some(rest) = trimmed.strip_prefix("- ") {
+    Child::new(view! {
+        <div class="flex gap-2.5 pl-1">
+            <span class="text-sot-teal">"•"</span>
+            <span>(anatomy_inline(cx, rest))</span>
+        </div>
+    })
+  } else {
+    Child::new(view! {
+        <p>(anatomy_inline(cx, trimmed))</p>
+    })
+  }
+}
+
+fn anatomy_inline<'a>(cx: &'a Cx, text: &'a str) -> Child<'a> {
+  let parts = anatomy_inline_parts(text);
+  Child::new(view! {
+      for part in &parts {
+          (anatomy_inline_token(cx, part))
+      }
+  })
+}
+
+fn anatomy_inline_token<'a>(cx: &'a Cx, part: &'a AnatomyInlinePart) -> Child<'a> {
+  match part {
+    AnatomyInlinePart::Strong(inner) => Child::new(view! {
+        <strong class="font-semibold text-ink">(inner.as_str())</strong>
+    }),
+    AnatomyInlinePart::Code(inner) => Child::new(view! {
+        <code class="rounded bg-ink/[0.07] px-1 py-0.5 font-mono text-[0.85em] text-ink">(inner.as_str())</code>
+    }),
+    AnatomyInlinePart::Wiki(inner) => Child::new(view! {
+        <span class="rounded bg-sot-teal/10 px-1.5 py-0.5 font-mono text-[0.8em] text-sot-teal">(format!("[[{inner}]]"))</span>
+    }),
+    AnatomyInlinePart::Text(inner) => Child::new(view! {
+        <span>(inner.as_str())</span>
+    }),
+  }
+}
+
+enum AnatomyInlinePart {
+  Strong(String),
+  Code(String),
+  Wiki(String),
+  Text(String),
+}
+
+fn anatomy_inline_parts(text: &str) -> Vec<AnatomyInlinePart> {
+  let mut parts = Vec::new();
+  let mut rest = text;
+  while !rest.is_empty() {
+    let strong_at = rest.find("**");
+    let code_at = rest.find('`');
+    let wiki_at = rest.find("[[");
+    let next = [strong_at, code_at, wiki_at].into_iter().flatten().min();
+    let Some(pos) = next else {
+      parts.push(AnatomyInlinePart::Text(rest.to_string()));
+      break;
+    };
+    if pos > 0 {
+      parts.push(AnatomyInlinePart::Text(rest[..pos].to_string()));
+    }
+    let tail = &rest[pos..];
+    let handled = if let Some(end) = tail[2..].find("**").map(|e| e + 2) {
+      if tail.starts_with("**") {
+        parts.push(AnatomyInlinePart::Strong(tail[2..end].to_string()));
+        Some(end + 2)
+      } else {
+        None
+      }
+    } else if tail.starts_with("[[") {
+      if let Some(end) = tail[2..].find("]]").map(|e| e + 2) {
+        parts.push(AnatomyInlinePart::Wiki(tail[2..end].to_string()));
+        Some(end + 2)
+      } else {
+        None
+      }
+    } else if tail.starts_with('`') {
+      if let Some(end) = tail[1..].find('`').map(|e| e + 1) {
+        parts.push(AnatomyInlinePart::Code(tail[1..end].to_string()));
+        Some(end + 1)
+      } else {
+        None
+      }
+    } else {
+      None
+    };
+    match handled {
+      Some(advance) => rest = &tail[advance..],
+      None => {
+        parts.push(AnatomyInlinePart::Text(tail.to_string()));
+        break;
+      }
+    }
+  }
+  parts
+}
+
+fn anatomy_valid_footer<'a>(cx: &'a Cx) -> Child<'a> {
+  Child::new(view! {
+      <p class="mt-2.5 border-t border-ink/[0.06] pt-2.5 font-mono text-[10px] leading-relaxed text-muted-ink">
+          (home_content::ANATOMY_VALID_FOOT_A){" "}
+          <code class="text-ink">(home_content::ANATOMY_VALID_CMD)</code>
+          (home_content::ANATOMY_VALID_FOOT_B)
+      </p>
+  })
+}
+
+fn icon_alert_triangle<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <path d="m10.29 3.86 8.2 14.14a2 2 0 0 1-1.72 3H7.23a2 2 0 0 1-1.72-3l8.2-14.14a2 2 0 0 1 3.58 0Z"></path>
+          <path d="M12 9v4"></path>
+          <path d="M12 17h.01"></path>
+      </svg>
+  })
+}
+
+fn icon_check_circle<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <path d="M21.801 10A10 10 0 1 1 17 3.335"></path>
+          <circle cx="12" cy="12" r="10"></circle>
+          <path d="m9 12 5 4 2-2"></path>
+      </svg>
+  })
+}
+
+fn icon_chevron_down<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <path d="m6 9 6 6 6-6"></path>
+      </svg>
+  })
+}
+
+fn icon_folder<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"></path>
+      </svg>
+  })
+}
+
+fn icon_folder_open<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"></path>
+      </svg>
+  })
+}
+
+fn icon_shield_check<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
+  Child::new(view! {
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class=(class) aria-hidden="true">
+          <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path>
+      </svg>
   })
 }
 

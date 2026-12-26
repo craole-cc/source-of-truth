@@ -441,4 +441,250 @@ pub mod home {
     "Start simple",
   ];
   pub const RIBBON_LABEL: &str = "Design principles from README.md";
+
+  // Homepage redesign §01 anatomy: demo vault files (adapted from
+  // .docs/design data/vaultFiles.ts; four verbatim repository files,
+  // two explicitly synthetic site examples).
+  pub struct VaultFileSample {
+    pub key: &'static str,
+    pub path: &'static str,
+    pub name: &'static str,
+    pub group: &'static str,
+    pub subpath: &'static str,
+    pub visibility: &'static str,
+    pub synthetic: bool,
+    pub origin_label: &'static str,
+    pub blurb: &'static str,
+    pub github_url: &'static str,
+    pub content: &'static str,
+  }
+
+  pub const VAULT_FILE_SAMPLES: [VaultFileSample; 6] = [
+    VaultFileSample {
+      key: "rust-core",
+      path: "notes/public/rules/rust/core.md",
+      name: "core.md",
+      group: "public",
+      subpath: "rules/rust/",
+      visibility: "public",
+      synthetic: false,
+      origin_label: "Real file in repository",
+      blurb: "The always-on Rust rule core. Notice scope.languages, always: true, version, and summaries pointing to other rule IDs.",
+      github_url: "https://github.com/craole-cc/source-of-truth/blob/main/notes/public/rules/rust/core.md",
+      content: r##"---
+id: rule-rust-core
+type: rule
+title: Rust Core Rules
+created: 2026-12-01
+modified: 2026-12-15
+author: manual
+source_tool: codex
+visibility: public
+lifecycle: active
+tags: [rust, rules]
+scope: {languages: [rust]}
+summary: Load scoped rules for all Rust work.
+always: true
+version: 4
+---
+
+Keep entry points focused on orchestration: rule-rust-entry-points.
+
+Rule IDs identify entries. Search for each ID and use the matching result's path when reading through the broker.
+
+Use one typed error module: rule-rust-error-module.
+
+Carry causes, codes, and source spans in errors: rule-rust-diagnostics.
+
+Route imports through the crate prelude: rule-rust-imports.
+
+Keep scoped preludes and contextual exports: rule-rust-preludes."##,
+    },
+    VaultFileSample {
+      key: "skill-commit",
+      path: "notes/public/skills/commit-messages.md",
+      name: "commit-messages.md",
+      group: "public",
+      subpath: "skills/",
+      visibility: "public",
+      synthetic: false,
+      origin_label: "Real file in repository",
+      blurb: "A public skill fetched on demand. Its secrets list is empty, and status is active rather than draft or deprecated.",
+      github_url: "https://github.com/craole-cc/source-of-truth/blob/main/notes/public/skills/commit-messages.md",
+      content: r##"---
+id: "skill-commit-messages"
+type: "skill"
+title: "commit-messages"
+created: "2026-12-03"
+modified: "2026-12-06"
+author: "manual"
+source_tool: "manual"
+visibility: "public"
+lifecycle: "active"
+tags: []
+description: "Conventions for git commit messages. Use when creating or amending commits."
+tools: []
+agents: []
+secrets: []
+version: 1
+status: "active"
+---
+
+# Commit messages
+
+- **Subject line:** Use the imperative mood ("Add feature" not "Added feature"), maximum 72 characters, no trailing period.
+- **Body:** Focus on _why_ the change was made and the context, rather than summarising what the diff shows.
+- **Granularity:** Keep commits atomic (one logical change per commit).
+- **Security:** Never commit secrets, tokens, private keys, or generated credentials."##,
+    },
+    VaultFileSample {
+      key: "decision-markdown",
+      path: "notes/internal/memory/decisions/2026-11-28-use-markdown-for-the-vault.md",
+      name: "2026-11-28-use-markdown-for-the-vault.md",
+      group: "internal",
+      subpath: "memory/decisions/",
+      visibility: "internal",
+      synthetic: false,
+      origin_label: "Real dogfooded file",
+      blurb: "SOT’s own recorded decision to use Markdown and Git — stored as a decision entry inside notes/internal/memory/decisions/.",
+      github_url: "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/memory/decisions/2026-11-28-use-markdown-for-the-vault.md",
+      content: r##"---
+id: decision-use-markdown-for-the-vault
+type: decision
+title: Use Markdown for the vault
+created: 2026-11-28
+modified: 2026-11-28
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [storage, architecture]
+---
+
+- [decision] Use Markdown with YAML frontmatter for the vault.
+- [decision] Keep files as the single source of truth and use Git for history.
+- relates_to [[2026-11-28-source-of-truth]]"##,
+    },
+    VaultFileSample {
+      key: "preference-terse",
+      path: "notes/internal/memory/preferences/2026-11-28-terse-documentation.md",
+      name: "2026-11-28-terse-documentation.md",
+      group: "internal",
+      subpath: "memory/preferences/",
+      visibility: "internal",
+      synthetic: false,
+      origin_label: "Real dogfooded file",
+      blurb: "A recorded working preference, not a hard rule. Rules carry scope and enforcement metadata; preferences record how you like things done.",
+      github_url: "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/memory/preferences/2026-11-28-terse-documentation.md",
+      content: r##"---
+id: preference-terse-documentation
+type: preference
+title: Terse documentation
+created: 2026-11-28
+modified: 2026-11-28
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [documentation]
+---
+
+- [preference] Keep documentation terse and precise.
+- relates_to [[2026-11-28-use-markdown-for-the-vault]]"##,
+    },
+    VaultFileSample {
+      key: "release-day",
+      path: "notes/internal/memory/decisions/release-day.md",
+      name: "release-day.md",
+      group: "internal",
+      subpath: "memory/decisions/",
+      visibility: "internal",
+      synthetic: true,
+      origin_label: "Synthetic · live-site example",
+      blurb: "The fictional release decision from SOT’s existing homepage. Kept verbatim and explicitly labeled synthetic — like SOT labels its own examples.",
+      github_url: "",
+      content: r##"---
+id: decision-release-day
+type: decision
+title: Release day
+created: 2026-12-03
+modified: 2026-12-03
+author: manual
+source_tool: manual
+visibility: internal
+lifecycle: active
+tags: [release, database]
+---
+
+We ship on Tuesdays. Postgres, not Mongo."##,
+    },
+    VaultFileSample {
+      key: "private-reminder",
+      path: "notes/private/memory/preferences/personal-reminder.md",
+      name: "personal-reminder.md",
+      group: "private",
+      subpath: "memory/preferences/",
+      visibility: "private",
+      synthetic: true,
+      origin_label: "Synthetic · fixture",
+      blurb: "An illustrative private entry. Git collaborators and owner-broker clients can still read committed private files in their planes — Public Notes does not serve them.",
+      github_url: "",
+      content: r##"---
+id: preference-personal-reminder
+type: preference
+title: Personal reminder
+created: 2026-12-03
+modified: 2026-12-03
+author: manual
+source_tool: manual
+visibility: private
+lifecycle: active
+tags: [schedule]
+---
+
+Personal reminder: Thursday at 3pm.
+Do not publish this note to shared interfaces."##,
+    },
+  ];
+
+  pub const ANATOMY_EYEBROW: &str = "§ 01 · A note, up close";
+  pub const ANATOMY_TITLE: &str = "Plain Markdown carries the context.";
+  pub const ANATOMY_INTRO_A: &str =
+    "Open any entry in a terminal, diff it in Git, or hand it to a tool. Four files below are";
+  pub const ANATOMY_INTRO_STRONG: &str = "verbatim from SOT’s own vault";
+  pub const ANATOMY_INTRO_B: &str =
+    "on GitHub; the other two are the existing site’s examples, explicitly marked synthetic.";
+  pub const ANATOMY_GROUPS: [(&str, &str); 3] = [
+    ("public", "world-readable notes"),
+    ("internal", "team / repo"),
+    ("private", "owner plane"),
+  ];
+  pub const ANATOMY_TREE_BADGE: &str = "Sample vault";
+  pub const ANATOMY_LEGEND_REPO: &str = "Verbatim on main";
+  pub const ANATOMY_LEGEND_SYNTH: &str = "Synthetic";
+  pub const ANATOMY_BADGE_REPO: &str = "Repo";
+  pub const ANATOMY_BADGE_SYNTH: &str = "Synth";
+  pub const ANATOMY_LIFECYCLE_TITLE: &str = "Lifecycle is a state machine, not a deletion.";
+  pub const ANATOMY_LIFECYCLE_BODY_A: &str = "Lifecycle values:";
+  pub const ANATOMY_LIFECYCLE_BODY_B: &str =
+    ". Selectors filter inactive entries; history stays in Git.";
+  pub const ANATOMY_ORIGIN_SYNTH: &str = "Synthetic";
+  pub const ANATOMY_VERIFY: &str = "Verify on GitHub";
+  pub const ANATOMY_VIEW_GROUP_LABEL: &str = "View mode";
+  pub const ANATOMY_VIEW_RAW: &str = "Raw Markdown";
+  pub const ANATOMY_VIEW_RENDERED: &str = "Rendered note";
+  pub const ANATOMY_INJECT: &str = "Inject error";
+  pub const ANATOMY_RESET: &str = "Reset";
+  pub const ANATOMY_VALIDATE: &str = "Validate";
+  pub const ANATOMY_EDITOR_BADGE: &str = "Editable demo · frontmatter + body";
+  pub const ANATOMY_VALID_TITLE: &str = "Demo schema check passed — 0 issues";
+  pub const ANATOMY_VALID_META: &str = "Required fields · type rules · visibility · lifecycle";
+  pub const ANATOMY_VALID_CHECKED: &str = "checked in browser";
+  pub const ANATOMY_VALID_FOOT_A: &str = "Browser demonstration only. Real validation runs in-process in Rust:";
+  pub const ANATOMY_VALID_FOOT_B: &str =
+    ". Checks catch known patterns — never put secrets in the vault.";
+  pub const ANATOMY_VALID_CMD: &str = "cargo run -p xtask --bin validate-vault";
+  pub const ANATOMY_FOOT_NOTE: &str =
+    "Folder name matches visibility in these examples — but folders don’t lock out Git.";
+  pub const ANATOMY_FOOT_CTA: &str = "Test that boundary ↓";
 }
