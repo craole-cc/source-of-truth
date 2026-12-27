@@ -5,6 +5,8 @@
 //! between the blank line after the closing fence (the separator) and the
 //! body that follows it.
 
+#[allow(unused_imports)]
+use crate::__internal::prelude::*;
 use super::{
   common::{
     Error,

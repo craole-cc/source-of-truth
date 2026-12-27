@@ -5,6 +5,8 @@
 //! non-string keys, and node, depth, and byte limits fail closed instead of
 //! being resolved away by the parser.
 
+#[allow(unused_imports)]
+use crate::__internal::prelude::*;
 use {
   super::{
     common::{

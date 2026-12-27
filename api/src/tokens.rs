@@ -8,6 +8,8 @@
 //! [`TokenError::Corrupt`] while [`TokenStore::verify`] simply returns
 //! `None`.
 
+#[allow(unused_imports)]
+use crate::__internal::prelude::*;
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use {

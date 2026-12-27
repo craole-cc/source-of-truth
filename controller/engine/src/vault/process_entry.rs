@@ -8,6 +8,8 @@
 //! relinks the test executable on every change but never rebuilds bin targets,
 //! and an older bin would silently exercise outdated engine code.
 
+#[allow(unused_imports)]
+use crate::__internal::prelude::*;
 use std::path::PathBuf;
 
 /// The program and fixed argv prefix that re-enter this pipeline process.

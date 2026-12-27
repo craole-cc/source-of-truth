@@ -2,8 +2,6 @@
 
 use crate::__internal::prelude::*;
 
-export_module!(error::core);
-
 /// A command-line operation result.
 pub type Result<T> = StdResult<T, Error>;
 

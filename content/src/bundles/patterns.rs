@@ -3,7 +3,7 @@
 //! Python uses `re.fullmatch`, so every check here anchors at both ends. Every
 //! pattern is a compile-time constant, which lets the cache hand out guarded
 //! compiled expressions and keep the scan cheap.
-use std::collections::BTreeMap;
+use crate::__internal::prelude::*;
 use std::sync::{LazyLock, Mutex};
 
 use regex::Regex;

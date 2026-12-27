@@ -7,9 +7,9 @@
 //! documents that are not a single mapping — mirroring the strict stance of
 //! the public mirror content contract (comments and directives included).
 
+use crate::__internal::prelude::*;
 use {
   api::Visibility,
-  std::collections::HashSet,
 };
 
 /// Maximum frontmatter size accepted from an entry (256 KiB).

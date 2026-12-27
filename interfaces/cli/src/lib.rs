@@ -2,12 +2,31 @@ pub mod __internal {
   pub mod prelude {
     pub(crate) use macros::export_module;
     export_module!(crate, internal);
+    pub(crate) use engine::prelude::{
+      engine_configuration_resolved_workspace_root as engine_workspace_root,
+      engine_vault_setup_config_probe_vault_setup as engine_probe_vault_setup,
+      engine_vault_setup_config_save_vault_config_with_seed as engine_save_vault_config_with_seed,
+      engine_vault_setup_config_selected_vault_path as engine_selected_vault_path,
+      engine_vault_setup_config_validate_vault_config_name as engine_validate_vault_config_name,
+      engine_vault_setup_config_vault_seed_default as engine_vault_seed_default,
+      engine_vault_setup_operations_normalize_vault_setup_path as engine_normalize_vault_setup_path,
+      engine_vault_setup_operations_preview_vault_adoption_with_snapshot as engine_preview_vault_adoption_with_snapshot,
+      engine_vault_setup_operations_setup_vault as engine_setup_vault,
+      engine_vault_setup_operations_validate_vault_config_outside as engine_validate_vault_config_outside,
+      engine_vault_skillsapi_materialize_owner_skill_bundle_with_refresh as engine_materialize_owner_skill_bundle_with_refresh,
+      engine_vault_skillsapi_materialize_skill_bundle_with_refresh as engine_materialize_skill_bundle_with_refresh,
+    };
     pub use {
       crate::error::{
         Error,
         Report,
         Result,
-        *,
+      },
+      crate::error::prelude::{
+        CliError,
+        CliReport,
+        CliResult,
+        CliVaultError,
       },
       dirs::home_dir,
       miette::{
@@ -105,7 +124,7 @@ macros::export_tree! {
   root = "src/lib.rs",
   prefix = "",
   merge = true,
-  overrides { error(prefix = "") { core(prefix = "cli", internal_prefix = ""), vault(prefix = "cli_vault", internal_prefix = "vault") } }
+  overrides {}
 }
 
 mod commands;
@@ -116,6 +135,13 @@ mod setup;
 
 pub mod prelude {
   crate::__internal::prelude::export_module!(crate, public);
+  pub use crate::error::prelude::{
+    CliError,
+    CliReport,
+    CliResult,
+    CliVaultError,
+  };
+  pub use crate::error::vault::Error as VaultError;
 }
 
 pub use {

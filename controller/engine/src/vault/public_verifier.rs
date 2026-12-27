@@ -7,6 +7,8 @@
 //! cursor for stdin. Paths travel as raw bytes ([`Vec<u8>`]) to match the
 //! verifier's arbitrary-Unicode path handling.
 
+#[allow(unused_imports)]
+use crate::__internal::prelude::*;
 use {
   content::markdown_contract,
   sha2::{

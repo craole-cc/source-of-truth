@@ -5,6 +5,9 @@
 // links resolve through `configuration::REPOSITORY_URL` so the repository
 // location stays derived from workspace metadata.
 
+#[allow(unused_imports)]
+use crate::__internal::prelude::*;
+
 #[macros::prelude(prefix = "ledger")]
 pub mod ledger {
   #[derive(Clone, Copy, PartialEq, Eq)]

@@ -3,6 +3,8 @@
 //! The url crate accepts a different set than Python, so the split, the port
 //! probe and the calendar checks are hand written. Python 3.13's `.port`
 //! rejects underscored ports, so the digits-only port check matches it.
+#[allow(unused_imports)]
+use crate::__internal::prelude::*;
 use super::patterns::{full_match, URL_SCHEME};
 
 const RFC3339: &str = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})\z";

@@ -1,10 +1,4 @@
-const MAX_QUERY_BYTES: usize = 512;
-const MAX_PATH_BYTES: usize = 1024;
-const MAX_RESULTS: usize = 50;
-const MAX_ENTRY_BYTES: usize = 2_000_000;
-const MAX_SELECTION_RESULT_BYTES: usize = 8_192;
-
-use crate::__internal::prelude::*;
+use crate::__internal::prelude::export_module;
 
 mod broker;
 mod connect;
@@ -13,6 +7,7 @@ mod mcp;
 mod openbot_grant;
 #[cfg(target_os = "linux")]
 mod openbot_management;
+mod limits;
 mod public_generation;
 mod public_manifest;
 mod public_stager;
@@ -56,20 +51,22 @@ mod service;
 pub mod setup;
 mod setup_service;
 mod skills;
-mod skills_api;
+mod skillsapi;
 mod snapshot;
 mod starter_manifest;
 mod validation;
 
-/// Install the embedded starter set without replacing existing entries.
-///
-/// # Errors
-/// Returns an error when the vault cannot be inspected or an entry cannot be installed safely.
-pub fn seed_starter_vault(path: &Path) -> Result<(usize, usize)> {
-  seed::install(path)
-}
+pub(crate) use limits::{
+  MAX_ENTRY_BYTES,
+  MAX_PATH_BYTES,
+  MAX_QUERY_BYTES,
+  MAX_RESULTS,
+  MAX_SELECTION_RESULT_BYTES,
+};
 
-pub use skills_api::{
+pub use seed::seed_starter_vault;
+
+pub use skillsapi::{
   OwnerSkillVisibility,
   materialize_owner_skill_bundle,
   materialize_owner_skill_bundle_with_refresh,

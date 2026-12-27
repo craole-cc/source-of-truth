@@ -5,12 +5,11 @@
 //! envelope is `{ "error": { code, message } }` with the stable
 //! [`ErrorCode`] spellings.
 
+use crate::__internal::prelude::*;
 use {
   crate::{
-    ApiError,
     Draft,
     EntryId,
-    ErrorCode,
     Guarded,
     Hit,
     Principal,
@@ -18,7 +17,6 @@ use {
     Revision,
     Status,
     Store,
-    Visibility,
     tokens::TokenStore,
   },
   axum::{

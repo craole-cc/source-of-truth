@@ -336,3 +336,11 @@ mod tests {
     std::fs::remove_dir_all(root).unwrap();
   }
 }
+
+/// Install the embedded starter set without replacing existing entries.
+///
+/// # Errors
+/// Returns an error when the vault cannot be inspected or an entry cannot be installed safely.
+pub fn seed_starter_vault(path: &Path) -> Result<(usize, usize)> {
+  install(path)
+}

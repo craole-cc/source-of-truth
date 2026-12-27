@@ -6,6 +6,7 @@
 //! decorates a [`store::Store`] so consumers never hold the raw store.
 
 pub mod authz;
+pub mod codes;
 pub mod entry;
 pub mod error;
 pub mod guarded;
@@ -17,12 +18,34 @@ pub mod store;
 pub mod tokens;
 pub mod visibility;
 
+/// Names used to implement the api crate.
+pub mod __internal {
+  /// Shared imports for implementation modules.
+  pub mod prelude {
+    pub use crate::{
+      codes::ErrorCode,
+      error::Error as ApiError,
+      visibility::Visibility,
+    };
+    pub use std::result::Result as StdResult;
+  }
+}
+
+/// Public, context-qualified aliases for the api surface.
+pub mod prelude {
+  pub use crate::{
+    codes::ErrorCode as ApiErrorCode,
+    error::Error as ApiError,
+  };
+}
+
 pub use {
   authz::{
     Action,
     gate,
     gate_visibility_change,
   },
+  codes::ErrorCode,
   entry::{
     Draft,
     Entry,
@@ -32,8 +55,9 @@ pub use {
     Revision,
   },
   error::{
-    ApiError,
-    ErrorCode,
+    Error,
+    Report,
+    Result,
   },
   guarded::Guarded,
   principal::{
@@ -52,4 +76,9 @@ pub use {
     UnknownVisibility,
     Visibility,
   },
+};
+
+pub use {
+  crate::__internal::prelude as _prelude,
+  prelude::*,
 };

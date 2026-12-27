@@ -7,6 +7,7 @@
 //! code points), so the emitted problems and records keep the original
 //! sequence.
 
+use crate::__internal::prelude::*;
 use {
   super::{
     error::{
@@ -33,7 +34,6 @@ use {
     statat,
   },
   std::{
-    collections::BTreeMap,
     ffi::OsStr,
     fs::File,
     io::{
@@ -42,10 +42,6 @@ use {
       Write,
     },
     os::unix::ffi::OsStrExt,
-    path::{
-      Path,
-      PathBuf,
-    },
     process::ExitCode,
     sync::LazyLock,
     time::{

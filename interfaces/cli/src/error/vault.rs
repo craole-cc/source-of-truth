@@ -2,7 +2,20 @@
 
 use crate::__internal::prelude::*;
 
-export_module!(error::vault);
+/// Contextual alias for the vault error type.
+pub mod prelude {
+  #[allow(unused_imports)]
+  pub use super::Error as CliVaultError;
+}
+
+/// Internal alias used by the error module's tests.
+pub mod __internal {
+  /// Vault error under its plain module name.
+  pub mod prelude {
+    #[allow(unused_imports)]
+    pub use super::super::Error as VaultError;
+  }
+}
 
 /// Failures after a vault repository has been created.
 #[derive(Debug, miette::Diagnostic, thiserror::Error)]

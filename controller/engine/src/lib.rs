@@ -424,32 +424,18 @@ pub mod prelude {
   export_module!(crate, public);
   pub use {
     crate::{
-      app::{
-        OpenMode as EngineOpenMode,
-        is_running,
-        open,
-        open_headless,
-        open_with_browser,
-        restart,
-        run,
-        stop,
-      },
+      app::OpenMode as EngineOpenMode,
       error::{
-        Error,
-        Report,
-        Result,
-        prelude::{
-          EngineErrorError,
-          EngineErrorReport,
-          EngineErrorResult,
-        },
+        Error as EngineErrorError,
+        Report as EngineErrorReport,
+        Result as EngineErrorResult,
       },
       vault::{
         OwnerSkillVisibility as EngineOwnerSkillVisibility,
-        materialize_owner_skill_bundle as engine_materialize_owner_skill_bundle,
-        materialize_owner_skill_bundle_with_refresh as engine_materialize_owner_skill_bundle_with_refresh,
-        materialize_skill_bundle as engine_materialize_skill_bundle,
-        materialize_skill_bundle_with_refresh as engine_materialize_skill_bundle_with_refresh,
+        materialize_owner_skill_bundle as engine_vault_skillsapi_materialize_owner_skill_bundle,
+        materialize_owner_skill_bundle_with_refresh as engine_vault_skillsapi_materialize_owner_skill_bundle_with_refresh,
+        materialize_skill_bundle as engine_vault_skillsapi_materialize_skill_bundle,
+        materialize_skill_bundle_with_refresh as engine_vault_skillsapi_materialize_skill_bundle_with_refresh,
         seed_starter_vault as engine_seed_starter_vault,
         setup::{
           VaultAdoptionPreview as EngineVaultAdoptionPreview,
@@ -457,22 +443,28 @@ pub mod prelude {
           VaultSetupRequest as EngineVaultSetupRequest,
           VaultSetupSource as EngineVaultSetupSource,
           VaultSetupState as EngineVaultSetupState,
-          normalize_vault_setup_path as engine_normalize_vault_setup_path,
-          preview_vault_adoption as engine_preview_vault_adoption,
-          preview_vault_adoption_with_snapshot as engine_preview_vault_adoption_with_snapshot,
-          probe_vault_setup as engine_probe_vault_setup,
-          save_vault_config as engine_save_vault_config,
-          save_vault_config_with_seed as engine_save_vault_config_with_seed,
-          selected_vault_path as engine_selected_vault_path,
-          setup_vault as engine_setup_vault,
-          validate_vault_config_name as engine_validate_vault_config_name,
-          validate_vault_config_outside as engine_validate_vault_config_outside,
-          vault_seed_default as engine_vault_seed_default,
+          normalize_vault_setup_path as engine_vault_setup_operations_normalize_vault_setup_path,
+          preview_vault_adoption as engine_vault_setup_operations_preview_vault_adoption,
+          preview_vault_adoption_with_snapshot as engine_vault_setup_operations_preview_vault_adoption_with_snapshot,
+          probe_vault_setup as engine_vault_setup_config_probe_vault_setup,
+          save_vault_config as engine_vault_setup_config_save_vault_config,
+          save_vault_config_with_seed as engine_vault_setup_config_save_vault_config_with_seed,
+          selected_vault_path as engine_vault_setup_config_selected_vault_path,
+          setup_vault as engine_vault_setup_operations_setup_vault,
+          validate_vault_config_name as engine_vault_setup_config_validate_vault_config_name,
+          validate_vault_config_outside as engine_vault_setup_operations_validate_vault_config_outside,
+          vault_seed_default as engine_vault_setup_config_vault_seed_default,
         },
       },
     },
-    configuration::workspace_root as engine_workspace_root,
+    configuration::workspace_root as engine_configuration_resolved_workspace_root,
   };
 }
 
 pub use prelude::*;
+
+pub use crate::error::{
+  Error,
+  Report,
+  Result,
+};

@@ -4,6 +4,8 @@
 //! [`crate::vault::public_verifier`]; `extract_archive` unpacks a public
 //! snapshot archive into fresh source and mirror roots.
 
+#[allow(unused_imports)]
+use crate::__internal::prelude::*;
 use {
   crate::vault::public_verifier::verifier_main_with,
   std::{

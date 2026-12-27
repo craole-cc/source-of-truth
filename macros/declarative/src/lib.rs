@@ -4,14 +4,10 @@ pub use macros_proc::{
   prelude,
 };
 
-/// Install the exports declared by `export_tree!` for the current crate.
-#[macro_export]
-#[allow(clippy::crate_in_macro_def)] // The generated macro belongs to the calling crate.
-macro_rules! export_module {
-  ($($tokens:tt)*) => {
-    crate::__export_module! { $($tokens)* }
-  };
-}
+mod export_definition;
+
+/// Errors of the macros crate.
+pub mod error;
 
 pub mod __internal {
   pub mod prelude {
@@ -25,7 +21,7 @@ pub mod __internal {
 pub mod prelude {
   pub use crate::{
     debug,
-    error,
+    error_log,
     export_module,
     export_tree,
     info,
@@ -33,3 +29,6 @@ pub mod prelude {
     warn,
   };
 }
+
+#[allow(unused_imports)]
+pub use prelude::*;

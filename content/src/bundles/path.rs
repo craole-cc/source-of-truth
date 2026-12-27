@@ -6,6 +6,8 @@
 //! categories Cc, Cf, Zl and Zp only — spaces (Zs) are allowed — so the
 //! category checks below mirror exactly that policy.
 
+#[allow(unused_imports)]
+use crate::__internal::prelude::*;
 use super::error::{
   Error,
   Result,

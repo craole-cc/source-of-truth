@@ -9,6 +9,7 @@
 //! authorization on every request, and connection failures retry until the
 //! per-frame reply deadline (default 600 seconds).
 
+use crate::__internal::prelude::*;
 use {
   super::broker::MAX_REQUEST_BYTES,
   serde_json::{Value, from_slice, to_vec},
@@ -30,7 +31,7 @@ const REPLY_CHUNK_BYTES: usize = 65536;
 const RETRY_PAUSE: Duration = Duration::from_millis(200);
 
 /// The installed launcher body: interpreter shebang, then the socket path as raw bytes.
-pub(crate) fn launcher_bytes(interpreter: &Path, socket: &Path) -> Result<Vec<u8>, String> {
+pub(crate) fn launcher_bytes(interpreter: &Path, socket: &Path) -> StdResult<Vec<u8>, String> {
   let interpreter = interpreter.as_os_str().as_encoded_bytes();
   if interpreter
     .iter()
@@ -47,7 +48,7 @@ pub(crate) fn launcher_bytes(interpreter: &Path, socket: &Path) -> Result<Vec<u8
 }
 
 /// The broker socket path an installed launcher file binds to.
-pub(crate) fn launcher_socket(launcher: &Path) -> Result<PathBuf, String> {
+pub(crate) fn launcher_socket(launcher: &Path) -> StdResult<PathBuf, String> {
   let bytes = fs::read(launcher).map_err(|error| format!("read the MCP launcher: {error}"))?;
   let split = bytes
     .iter()
@@ -58,14 +59,14 @@ pub(crate) fn launcher_socket(launcher: &Path) -> Result<PathBuf, String> {
 
 /// The executable the generated launcher shebang delegates to: the running app binary.
 #[cfg(not(test))]
-pub(crate) fn relay_interpreter() -> Result<PathBuf, String> {
+pub(crate) fn relay_interpreter() -> StdResult<PathBuf, String> {
   std::env::current_exe().map_err(|error| format!("resolve the app executable: {error}"))
 }
 
 /// In the engine test profile the harness binary cannot serve the relay; delegate to
 /// the `mcp-relay` bin cargo builds alongside the tests instead.
 #[cfg(test)]
-pub(crate) fn relay_interpreter() -> Result<PathBuf, String> {
+pub(crate) fn relay_interpreter() -> StdResult<PathBuf, String> {
   if let Some(path) = option_env!("CARGO_BIN_EXE_mcp-relay") {
     return Ok(PathBuf::from(path));
   }
@@ -80,7 +81,7 @@ pub(crate) fn relay_interpreter() -> Result<PathBuf, String> {
 
 /// The bytes to forward for one stdin frame: JSON objects carrying an `id` only,
 /// re-encoded with the bearer credential when the installer provided one.
-fn framed_request(frame: &[u8], token: Option<&str>) -> Result<Option<Vec<u8>>, String> {
+fn framed_request(frame: &[u8], token: Option<&str>) -> StdResult<Option<Vec<u8>>, String> {
   let Ok(Value::Object(mut request)) = from_slice::<Value>(frame) else {
     return Ok(None);
   };
@@ -104,7 +105,7 @@ fn framed_request(frame: &[u8], token: Option<&str>) -> Result<Option<Vec<u8>>, 
 }
 
 /// One request/reply round trip over the broker socket.
-fn exchange(socket: &Path, request: &[u8]) -> Result<Vec<u8>, String> {
+fn exchange(socket: &Path, request: &[u8]) -> StdResult<Vec<u8>, String> {
   let mut stream =
     std::os::unix::net::UnixStream::connect(socket).map_err(|error| error.to_string())?;
   stream.write_all(request).map_err(|error| error.to_string())?;
@@ -138,7 +139,7 @@ pub(crate) fn run(
   timeout: f64,
   input: &mut impl BufRead,
   output: &mut impl Write,
-) -> Result<(), String> {
+) -> StdResult<(), String> {
   loop {
     let mut frame = Vec::new();
     input

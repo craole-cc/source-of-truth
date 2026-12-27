@@ -2,7 +2,7 @@ use {
   miette::Diagnostic,
   cli::{
     CliError,
-    error::vault::Error as VaultError,
+    VaultError,
   },
   std::path::PathBuf,
 };
@@ -35,10 +35,10 @@ fn vault_errors_convert_to_the_cli_error() {
 
 #[test]
 fn grouped_error_is_available_through_preludes_and_module_paths() {
-  let _: Option<cli::error::VaultError> = None::<cli::error::vault::Error>;
-  let _: Option<cli::error::vault::prelude::CliVaultError> = None::<cli::error::VaultError>;
-  let _: Option<cli::error::prelude::CliVaultError> = None::<cli::prelude::CliVaultError>;
-  let _: Option<cli::CliVaultError> = None::<cli::error::VaultError>;
+  let _: Option<cli::VaultError> = None::<cli::prelude::VaultError>;
+  let _: Option<cli::__internal::prelude::CliVaultError> = None::<cli::VaultError>;
+  let _: Option<cli::prelude::CliVaultError> = None::<cli::VaultError>;
+  let _: Option<cli::CliVaultError> = None::<cli::VaultError>;
   let _: Option<cli::CliError> = None::<cli::error::Error>;
   let _: Option<cli::CliResult<()>> = None::<cli::error::Result<()>>;
   let _: Option<cli::CliReport<()>> = None::<cli::error::Report<()>>;

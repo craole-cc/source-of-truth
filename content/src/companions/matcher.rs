@@ -1,5 +1,5 @@
 //! Bounded streaming comparison of normalized public and private companion text.
-use std::collections::HashMap;
+use crate::__internal::prelude::*;
 
 const MIN_EXCERPT_BYTES: usize = 160;
 

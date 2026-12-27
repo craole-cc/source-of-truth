@@ -1,5 +1,7 @@
 //! The visibility contract of §2.1: three strict levels, default private.
 
+#[allow(unused_imports)]
+use crate::__internal::prelude::*;
 use serde::{
   Deserialize,
   Serialize,

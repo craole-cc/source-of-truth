@@ -1,9 +1,6 @@
 //! Typed failures for the public mirror content contract.
 
-use std::{
-  io,
-  path::PathBuf,
-};
+use crate::__internal::prelude::*;
 
 /// Result of a contract operation.
 pub type Result<T> = std::result::Result<T, Error>;

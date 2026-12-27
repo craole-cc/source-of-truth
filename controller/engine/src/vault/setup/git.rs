@@ -1,11 +1,9 @@
+use crate::__internal::prelude::*;
 #[cfg(target_os = "linux")]
 use std::os::fd::AsRawFd;
-use {
-  crate::__internal::prelude::*,
-  rustix::fs::{
-    mkdirat,
-    openat,
-  },
+use rustix::fs::{
+  mkdirat,
+  openat,
 };
 
 pub(in crate::vault::setup) fn absolute_target(path: &Path) -> Result<PathBuf> {

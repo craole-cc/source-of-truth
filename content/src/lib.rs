@@ -25,6 +25,9 @@ pub mod companions;
 /// Three-way (diff3) merge for save reconciliation (§3.6).
 #[allow(missing_docs)]
 pub mod diff3;
+/// Crate-wide error type grouping each submodule's failures.
+#[allow(missing_docs)]
+pub mod error;
 /// Frontmatter contract: strict parsing down to the publication fields.
 #[allow(missing_docs)]
 pub mod frontmatter;
@@ -46,6 +49,20 @@ pub mod __internal {
   /// Shared imports and generated contextual exports for implementation modules.
   pub mod prelude {
     macros::export_module!(crate, internal);
+    pub use std::{
+      collections::{
+        BTreeMap,
+        HashMap,
+        HashSet,
+      },
+      fmt,
+      io,
+      path::{
+        Path,
+        PathBuf,
+      },
+      result::Result as StdResult,
+    };
   }
 }
 

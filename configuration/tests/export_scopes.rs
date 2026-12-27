@@ -26,8 +26,6 @@ fn resolved_values_follow_the_module_hierarchy() {
 #[test]
 fn errors_and_generated_constants_follow_the_module_hierarchy() {
   let _: Option<configuration::error::Error> = None;
-  let _: Option<configuration::error::__internal::prelude::Error> = None;
-  let _: Option<configuration::error::prelude::ErrorError> = None;
   let _: Option<configuration::__internal::prelude::ErrorError> = None;
   let _: Option<configuration::prelude::ConfigurationErrorError> = None;
   let _: Option<configuration::ConfigurationErrorError> = None;

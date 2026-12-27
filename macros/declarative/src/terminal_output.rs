@@ -40,7 +40,7 @@ macro_rules! warn {
 }
 
 #[macro_export]
-macro_rules! error {
+macro_rules! error_log {
   ($($arg:tt)*) => {{
     $crate::__internal::prelude::ensure_subscriber();
     $crate::__internal::prelude::tracing::error!($($arg)*);

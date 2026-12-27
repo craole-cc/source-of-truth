@@ -1,13 +1,11 @@
 //! Who is calling: principals, scopes, and collaborator roles (§3.2, §5.1).
 
-use {
-  crate::visibility::Visibility,
-  serde::{
-    Deserialize,
-    Serialize,
-  },
-  std::collections::BTreeSet,
+use crate::__internal::prelude::*;
+use serde::{
+  Deserialize,
+  Serialize,
 };
+use std::collections::BTreeSet;
 
 /// Credential class of a [`Principal`].
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]

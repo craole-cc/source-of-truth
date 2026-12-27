@@ -6,16 +6,12 @@
 //! validator in-process (`crate::bundles`); this module owns everything the
 //! former shell script owned.
 
+use crate::__internal::prelude::*;
 use {
   regex::Regex,
   std::{
-    collections::HashMap,
     fmt::Write as _,
     fs,
-    path::{
-      Path,
-      PathBuf,
-    },
     sync::{
       Mutex,
       OnceLock,

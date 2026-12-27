@@ -1,4 +1,5 @@
 //! Read skill records and safely compare public content with private companions.
+use crate::__internal::prelude::*;
 use {
   super::{
     error::{
@@ -21,7 +22,6 @@ use {
     statat,
   },
   std::{
-    collections::HashMap,
     fs::{
       self,
       File,
@@ -38,7 +38,6 @@ use {
       ffi::OsStrExt,
       fs::OpenOptionsExt,
     },
-    path::Path,
     process::ExitCode,
   },
 };

@@ -1,9 +1,5 @@
 //! Errors raised by bundle validation.
-use std::{
-  fmt,
-  io,
-  result::Result as StdResult,
-};
+use crate::__internal::prelude::*;
 
 // The CLI returns ExitCode because callers consume exact plain messages.
 pub type Result<T> = StdResult<T, Error>;

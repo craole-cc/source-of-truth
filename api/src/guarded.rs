@@ -8,6 +8,7 @@
 //! - delete gates `Write` on the entry's current visibility (§3.7);
 //! - refresh gates `Admin`.
 
+use crate::__internal::prelude::*;
 use {
   crate::{
     authz::{
@@ -22,10 +23,6 @@ use {
       Hit,
       Query,
       Revision,
-    },
-    error::{
-      ApiError,
-      ErrorCode,
     },
     principal::Principal,
     store::{
@@ -145,7 +142,7 @@ mod tests {
   use {
     super::*,
     crate::{
-      error::ErrorCode,
+      codes::ErrorCode,
       principal::Role,
       store::Phase,
     },

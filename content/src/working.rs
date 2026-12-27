@@ -8,6 +8,7 @@
 //! `openat2(BENEATH | NO_SYMLINKS)` traversal, `O_NOFOLLOW` reads, and
 //! an exchange-rename save that re-verifies before publishing.
 
+use crate::__internal::prelude::*;
 use {
   crate::{
     diff3,
@@ -28,7 +29,6 @@ use {
     Sha256,
   },
   std::{
-    collections::HashSet,
     fmt::Write as _,
     fs::{
       File,
@@ -39,11 +39,7 @@ use {
       Write as _,
     },
     os::unix::fs::PermissionsExt,
-    path::{
-      Component,
-      Path,
-      PathBuf,
-    },
+    path::Component,
     process::{
       Command,
       ExitStatus,

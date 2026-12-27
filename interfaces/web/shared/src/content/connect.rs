@@ -1,6 +1,7 @@
 // §4.2 configuration snippets — one implementation shared by the Connect
 // page and `cli mcp install --print`. (Included into `content`, so no `//!`.)
 
+use crate::__internal::prelude::*;
 use configuration::{
   MCP_SERVER_JSON_ID,
   MCP_SERVER_TOML_ID,

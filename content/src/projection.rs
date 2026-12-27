@@ -10,11 +10,10 @@
 //! the documented `<visibility>/skills/<name>/SKILL.md` placement, and a
 //! misplaced record fails the selection closed.
 
+use crate::__internal::prelude::*;
 use {
   crate::frontmatter,
   std::{
-    collections::BTreeMap,
-    path::Path,
     process::Command,
   },
 };

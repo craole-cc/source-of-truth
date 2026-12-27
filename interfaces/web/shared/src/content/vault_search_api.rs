@@ -1,3 +1,4 @@
+#[allow(unused_imports)]
 use crate::__internal::prelude::*;
 
 pub use api::VaultFuture;

@@ -5,6 +5,8 @@
 //! dates and timestamps become `Date`/`DateTime`, and plain floats are
 //! rejected as unsupported scalar types.
 
+#[allow(unused_imports)]
+use crate::__internal::prelude::*;
 use super::common::{
   Error,
   Result,

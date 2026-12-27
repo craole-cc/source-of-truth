@@ -5,6 +5,7 @@
 //! limited to CRLF-to-LF normalization and one trailing LF, and every
 //! source permalink in a snapshot must be classifiable and unique.
 
+use crate::__internal::prelude::*;
 use {
   super::{
     common::{
@@ -16,13 +17,6 @@ use {
     value::{
       TypedValue,
       typed_equal,
-    },
-  },
-  std::{
-    collections::BTreeMap,
-    path::{
-      Path,
-      PathBuf,
     },
   },
 };

@@ -7,6 +7,8 @@
 //! current namespace descriptors and passes them to the existing fixed-argv
 //! helper. It does not invoke a shell.
 
+#[allow(unused_imports)]
+use crate::__internal::prelude::*;
 use std::{
   fmt,
   fs::File,

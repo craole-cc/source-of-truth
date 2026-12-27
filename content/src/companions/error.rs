@@ -1,9 +1,5 @@
 //! Failures inspecting bounded skill content.
-use std::{
-  io,
-  path::PathBuf,
-  result::Result as StdResult,
-};
+use crate::__internal::prelude::*;
 // ExitCode preserves the caller's plain output contract instead of a Report boundary.
 pub type Result<T> = StdResult<T, Error>;
 #[derive(Debug, thiserror::Error, miette::Diagnostic)]

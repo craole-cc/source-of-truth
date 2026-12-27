@@ -4,6 +4,8 @@
 //! integers and turns lone surrogates into errors. This parser reproduces those
 //! decisions so the reported message stays identical, and it rejects duplicate
 //! keys at every nesting depth like the object_pairs_hook it mirrors.
+#[allow(unused_imports)]
+use crate::__internal::prelude::*;
 use {
   super::{
     error::{
