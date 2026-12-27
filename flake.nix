@@ -183,7 +183,6 @@
           rust = mk rust;
           notediscovery = mk notediscovery;
           topcoat-cli = mk rust.topcoat;
-          public-mirror-contract-python = python.contract;
           inherit (pkgs) alejandra biome pkg-config rumdl shellcheck shfmt statix tombi treefmt typos uv;
         }
         // optionalAttrs isLinux {
