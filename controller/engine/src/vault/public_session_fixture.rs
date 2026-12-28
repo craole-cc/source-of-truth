@@ -9,7 +9,7 @@
 //! Git command run, marker string, and digest input is byte-for-byte the
 //! contract those scripts produced, so the Rust preparation chain, helper
 //! launch, and verifier consume identical fixtures. The namespace preflight
-//! runs the `namespace-preflight` role of `sot-supervisor-fixtures` under
+//! runs the `namespace-preflight` role of `supervisor-fixtures` under
 //! `unshare(1)` instead of a Python snippet.
 
 use {
@@ -236,7 +236,7 @@ fn namespace_preflight(
   fs::create_dir_all(&role_directory)
     .map_err(|error| fixture_error(format!("could not create role directory: {error}")))?;
   let role = role_directory.join("namespace-preflight");
-  let source = super::process_entry::locate_sibling_bin("sot-supervisor-fixtures")?;
+  let source = super::process_entry::locate_sibling_bin("supervisor-fixtures")?;
   fs::hard_link(&source, &role)
     .or_else(|_| fs::copy(&source, &role).map(|_| ()))
     .map_err(|error| fixture_error(format!("could not install preflight role: {error}")))?;
@@ -375,7 +375,7 @@ fn create_public_snapshot(
   if include_skill {
     write_note(
       &public.join("rules/synthetic.md"),
-      "---\nid: rule-synthetic\ntype: rule\ntitle: Synthetic Rule\ncreated: 2026-12-03\nmodified: 2026-12-03\nauthor: manual\nsource_tool: manual\nvisibility: public\nlifecycle: active\ntags: []\nversion: 1\nscope: {projects: [source-of-truth], languages: [rust]}\nsummary: Synthetic scoped rule.\n---\n\nSynthetic rule body.\n",
+      "---\nid: rule-synthetic\ntype: rule\ntitle: Synthetic Rule\ncreated: 2026-12-03\nmodified: 2026-12-03\nauthor: manual\nsource_tool: manual\nvisibility: public\nlifecycle: active\ntags: []\nversion: 1\nscope: {projects: [sample-project], languages: [rust]}\nsummary: Synthetic scoped rule.\n---\n\nSynthetic rule body.\n",
     )?;
     write_note(
       &public.join("skills/synthetic.md"),
@@ -1229,7 +1229,7 @@ mod tests {
   #[test]
   fn synthetic_bundle_frontmatter_satisfies_the_real_validator() {
     let root = std::env::temp_dir().join(format!(
-      "sot-bundle-schema-{}-{}",
+      "bundle-schema-{}-{}",
       std::process::id(),
       std::time::Instant::now().elapsed().as_nanos()
     ));

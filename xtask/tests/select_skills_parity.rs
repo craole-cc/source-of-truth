@@ -601,7 +601,7 @@ fn yaml_numeric_list_values_are_rejected_like_the_validator() {
 // 22 --------------------------------------------------------------------------
 
 #[test]
-fn tags_publications_and_optional_sot_fields_are_preserved() {
+fn tags_publications_and_optional_sample_fields_are_preserved() {
   let vault = temp_vault("optional-fields");
   write_skill(
     &vault,

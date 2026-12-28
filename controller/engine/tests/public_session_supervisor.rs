@@ -1,7 +1,7 @@
 //! Process-level ports of `tests/test_public_session_supervisor.py`.
 //!
 //! Each case drives the real `public-session-supervisor` binary with the
-//! `sot-supervisor-fixtures` roles standing in for the SoT suite's
+//! `supervisor-fixtures` roles standing in for the SoT suite's
 //! `fake-unshare.py`, `fake-helper.py`, and wrapper scripts. Signal, timing,
 //! exit-code, and stream assertions follow the Python cases exactly.
 
@@ -80,7 +80,7 @@ impl Fixture {
     let config = root.join("config.json");
     std::fs::write(&config, "{}\n").expect("write fixture config");
     std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o600)).expect("secure config");
-    let fixture_bin = PathBuf::from(env!("CARGO_BIN_EXE_sot-supervisor-fixtures"));
+    let fixture_bin = PathBuf::from(env!("CARGO_BIN_EXE_supervisor-fixtures"));
     for role in ROLES {
       std::fs::hard_link(&fixture_bin, root.join(role))
         .or_else(|_| std::fs::copy(&fixture_bin, root.join(role)).map(|_| ()))

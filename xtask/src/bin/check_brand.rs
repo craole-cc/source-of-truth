@@ -6,6 +6,7 @@
 //! every other hit fails the run. `content/`, `documentation/`, and `notes/` are
 //! not scanned until P1 (content prose and historical documents keep the brand).
 use std::{
+  env,
   fs,
   path::{
     Path,
@@ -23,10 +24,17 @@ const FORBIDDEN: &[&str] = &[
   "source_of_truth",
 ];
 
-/// Lines carrying these substrings are legacy compatibility references
-/// (pre-rebrand state that the product still recognizes) and only warn.
+/// Lines carrying these substrings are legacy compatibility references —
+/// persisted-data contracts (schema ids, on-disk generation directory
+/// names, generation-bound digest domains written into state receipts)
+/// and pre-rebrand state the product still recognizes — and only warn.
+/// Contract tokens are spelled through this list only: they must not
+/// spread, and removals land with the matching data migrations.
 const LEGACY: &[&str] = &[
   "sot-backup",
+  "sot-basic-memory-state-v2",
+  "sot-{}-v1",
+  "source-of-truth-memory.",
   "sot-docker-content-migration",
   "sot-vault-search-",
   "Managed by Source of Truth",
@@ -85,10 +93,14 @@ fn path_text(path: &Path) -> String {
 }
 
 fn main() -> ExitCode {
-  let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-    .parent()
-    .expect("xtask lives in a workspace")
-    .to_path_buf();
+  // Optional first argument overrides the scan root (the check-brand suite
+  // points it at fixture trees); the workspace root is the default.
+  let root = env::args_os().nth(1).map(PathBuf::from).unwrap_or_else(|| {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+      .parent()
+      .expect("xtask lives in a workspace")
+      .to_path_buf()
+  });
 
   println!("check-brand: scanning surfaces for legacy brand tokens");
   for surface in SCAN {

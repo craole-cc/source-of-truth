@@ -359,7 +359,7 @@ impl McpClient {
       json!({
         "protocolVersion": "2024-11-05",
         "capabilities": {},
-        "clientInfo": {"name": "source-of-truth-basic-memory-probe", "version": "0.1.0"}
+        "clientInfo": {"name": "basic-memory-probe", "version": "0.1.0"}
       }),
     )?;
     self.send(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))?;

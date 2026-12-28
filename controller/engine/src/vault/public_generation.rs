@@ -948,11 +948,11 @@ mod tests {
       "sleep 30 &\n",
       "child=$!\n",
       "start=$(awk '{print $22}' \"/proc/$child/stat\")\n",
-      "printf '%s %s' \"$child\" \"$start\" > \"$SOT_FIXTURE_READY\"\n",
+      "printf '%s %s' \"$child\" \"$start\" > \"$FIXTURE_READY\"\n",
       "exit 0\n",
     );
     let mut command = shell_command(script);
-    command.env("SOT_FIXTURE_READY", &ready);
+    command.env("FIXTURE_READY", &ready);
     let result = run_bounded_command(command, Duration::from_secs(2)).await;
     assert!(
       result.is_err_and(|error| error.to_string().contains("exceeded its process and pipe deadline")),
@@ -997,11 +997,11 @@ mod tests {
       "sleep 30 &\n",
       "child=$!\n",
       "start=$(awk '{print $22}' \"/proc/$child/stat\")\n",
-      "printf '%s %s' \"$child\" \"$start\" > \"$SOT_FIXTURE_READY\"\n",
+      "printf '%s %s' \"$child\" \"$start\" > \"$FIXTURE_READY\"\n",
       "sleep 30\n",
     );
     let mut command = shell_command(script);
-    command.env("SOT_FIXTURE_READY", &ready);
+    command.env("FIXTURE_READY", &ready);
     let runner = spawn(run_bounded_command(command, Duration::from_secs(10)));
     let (pid, start_time) = wait_for_identity(&ready).await;
     runner.abort();

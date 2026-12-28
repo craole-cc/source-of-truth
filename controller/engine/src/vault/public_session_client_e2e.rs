@@ -47,7 +47,7 @@ pub fn fixture() -> (SupervisorInputs, PathBuf, PathBuf) {
   }))
   .expect("encode fixture configuration");
   write(&config, config_bytes).expect("write fixture configuration");
-  let fixtures = crate::vault::process_entry::locate_sibling_bin("sot-supervisor-fixtures")
+  let fixtures = crate::vault::process_entry::locate_sibling_bin("supervisor-fixtures")
     .expect("locate fixtures bin");
   let install = |name: &str| {
     let target = base.join(name);

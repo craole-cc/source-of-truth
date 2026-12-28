@@ -111,7 +111,7 @@ script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 
 # The Git-backed public archive verifier is the Rust engine binary; build it
 # on demand the first time this script needs it (no Python interpreter).
-public_verifier_bin=${SOT_PUBLIC_VERIFIER:-}
+public_verifier_bin=${PUBLIC_VERIFIER:-}
 resolve_public_verifier() {
   if [ -n "${public_verifier_bin}" ]; then
     return 0

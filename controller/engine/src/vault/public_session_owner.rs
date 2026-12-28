@@ -872,14 +872,14 @@ mod tests {
       .expect("locate supervisor bin")
   }
 
-  /// Installs a `sot-supervisor-fixtures` role beside this test's temp dir.
+  /// Installs a `supervisor-fixtures` role beside this test's temp dir.
   fn fixture_role(role: &str) -> PathBuf {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let directory = temp_dir().join(format!("owner-role-{}-{serial}", id()));
     create_dir(&directory).expect("create role directory");
     let target = directory.join(role);
-    let source = super::super::process_entry::locate_sibling_bin("sot-supervisor-fixtures")
+    let source = super::super::process_entry::locate_sibling_bin("supervisor-fixtures")
       .expect("locate fixtures bin");
     std::fs::hard_link(&source, &target)
       .or_else(|_| std::fs::copy(&source, &target).map(|_| ()))

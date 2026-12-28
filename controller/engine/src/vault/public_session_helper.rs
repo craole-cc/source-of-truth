@@ -2019,7 +2019,7 @@ pub(super) fn capture_topology(
   let mut original: BTreeMap<String, Source> = BTreeMap::new();
   let mut bound: BTreeMap<String, Source> = BTreeMap::new();
   let scratch_root = Path::new("/tmp").join(format!(
-    "sot-public-source-fds-{}-{}",
+    "public-source-fds-{}-{}",
     std::process::id(),
     Instant::now().elapsed().as_nanos()
   ));

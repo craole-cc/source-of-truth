@@ -2408,7 +2408,7 @@ html[data-theme="dark"] {
    utilities cannot express.
    ========================================================================== */
 [data-mode="sot"] .zero-only,
-[data-mode="zero"] .sot-only {
+[data-mode="zero"] .app-only {
 	display: none !important;
 }
 

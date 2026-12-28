@@ -18,6 +18,9 @@ pub mod home {
     "/../../../documentation/presentation/presentation.pdf"
   ));
   pub const REPOSITORY_URL: &str = configuration::REPOSITORY_URL;
+  pub const REPOSITORY_ISSUES_URL: &str = concat!(env!("CFG_REPOSITORY_URL"), "/issues");
+  pub const AGENT_WRITE_PATH_URL: &str =
+    concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/agent-write-path.md");
   pub const LICENSE_URL: &str = configuration::LICENSE_URL;
   pub const LICENSE_NAME: &str = "MIT License";
 
@@ -389,10 +392,10 @@ pub mod home {
   pub const HERO_BADGE_META: &str = "Early-stage, in active dev";
   pub const HERO_SUB_1: &str = "The memory layer";
   pub const HERO_SUB_2: &str = "for tools and teams.";
-  pub const HERO_LEAD_A: &str = "Tell one app how you like things done, and the next one starts from zero. Source of Truth keeps what you’ve said in";
+  pub const HERO_LEAD_A: &str = concat!("Tell one app how you like things done, and the next one starts from zero. ", env!("CFG_BRAND_NAME"), " keeps what you’ve said in");
   pub const HERO_LEAD_STRONG: &str = "plain Markdown files with YAML frontmatter in Git";
   pub const HERO_LEAD_B: &str = "— where people, tools, and agents read from one record you own.";
-  pub const HERO_CLONE_CMD: &str = "git clone https://github.com/craole-cc/source-of-truth.git";
+  pub const HERO_CLONE_CMD: &str = concat!("git clone ", env!("CFG_REPOSITORY_URL"), ".git");
   pub const HERO_COPY_LABEL: &str = "Copy git clone command";
   pub const HERO_COPIED_LABEL: &str = "Copied git clone command";
   pub const HERO_COPIED_LIVE: &str = "Copied git clone command to clipboard";
@@ -402,9 +405,9 @@ pub mod home {
   pub const HERO_INSPECT_NEXT: &str = "Next / not shipped";
   pub const HERO_FIELD_LABEL: &str = "Field view 01";
   pub const HERO_FIELD_TITLE: &str = "One record, many seats";
-  pub const HERO_MODE_GROUP_LABEL: &str = "Compare chat memory without and with SOT";
+  pub const HERO_MODE_GROUP_LABEL: &str = concat!("Compare chat memory without and with ", env!("CFG_BRAND_SHORT"));
   pub const HERO_MODE_ZERO: &str = "Every chat at zero";
-  pub const HERO_MODE_SOT: &str = "With SOT";
+  pub const HERO_MODE_APP: &str = concat!("With ", env!("CFG_BRAND_SHORT"));
   pub const HERO_SOURCE_FILE: &str = "release-day.md";
   pub const HERO_SOURCE_BADGE: &str = "internal";
   pub const HERO_SOURCE_META_1: &str = "type: decision";
@@ -419,14 +422,14 @@ pub mod home {
   pub const HERO_ZERO_FOOT: &str = "context: chat history only · uncommitted";
   pub const HERO_READONLY_LABEL: &str = "Read-only access";
   pub const HERO_ISOLATED_LABEL: &str = "isolated";
-  pub const HERO_MOBILE_SOT: &str = "read-only · committed snapshot";
+  pub const HERO_MOBILE_APP: &str = "read-only · committed snapshot";
   pub const HERO_MOBILE_ZERO: &str = "four separate chat histories";
   pub const HERO_FOOT_BROKER: &str = "read-only broker";
   pub const HERO_FOOT_PATH: &str = "notes/internal/memory/decisions/…";
   pub const HERO_FOOT_WRITES: &str = "writes rejected";
   pub const HERO_FOOT_ZERO: &str = "Same prompt, four chats — context repeated by hand.";
   pub const HERO_FLIP_LABEL: &str = "Flip view";
-  pub const HERO_CAPTION: &str = "SYNTHETIC ILLUSTRATION — Tuesday/Postgres example from SOT’s homepage";
+  pub const HERO_CAPTION: &str = concat!("SYNTHETIC ILLUSTRATION — Tuesday/Postgres example from ", env!("CFG_BRAND_SHORT"), "’s homepage");
   pub const HERO_CAPTION_META: &str = "Diagram · no live link";
   pub const HOME_PRINCIPLES: [&str; 6] = [
     "Files are authoritative",
@@ -466,7 +469,7 @@ pub mod home {
       synthetic: false,
       origin_label: "Real file in repository",
       blurb: "The always-on Rust rule core. Notice scope.languages, always: true, version, and summaries pointing to other rule IDs.",
-      github_url: "https://github.com/craole-cc/source-of-truth/blob/main/notes/public/rules/rust/core.md",
+      github_url: concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/public/rules/rust/core.md"),
       content: r##"---
 id: rule-rust-core
 type: rule
@@ -506,7 +509,7 @@ Keep scoped preludes and contextual exports: rule-rust-preludes."##,
       synthetic: false,
       origin_label: "Real file in repository",
       blurb: "A public skill fetched on demand. Its secrets list is empty, and status is active rather than draft or deprecated.",
-      github_url: "https://github.com/craole-cc/source-of-truth/blob/main/notes/public/skills/commit-messages.md",
+      github_url: concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/public/skills/commit-messages.md"),
       content: r##"---
 id: "skill-commit-messages"
 type: "skill"
@@ -542,9 +545,9 @@ status: "active"
       visibility: "internal",
       synthetic: false,
       origin_label: "Real dogfooded file",
-      blurb: "SOT’s own recorded decision to use Markdown and Git — stored as a decision entry inside notes/internal/memory/decisions/.",
-      github_url: "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/memory/decisions/2026-11-28-use-markdown-for-the-vault.md",
-      content: r##"---
+      blurb: concat!(env!("CFG_BRAND_SHORT"), "’s own recorded decision to use Markdown and Git — stored as a decision entry inside notes/internal/memory/decisions/."),
+      github_url: concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/memory/decisions/2026-11-28-use-markdown-for-the-vault.md"),
+      content: concat!(r##"---
 id: decision-use-markdown-for-the-vault
 type: decision
 title: Use Markdown for the vault
@@ -559,7 +562,7 @@ tags: [storage, architecture]
 
 - [decision] Use Markdown with YAML frontmatter for the vault.
 - [decision] Keep files as the single source of truth and use Git for history.
-- relates_to [[2026-11-28-source-of-truth]]"##,
+- relates_to [[2026-11-28-"##, env!("CFG_BRAND_SLUG"), r##"]]"##),
     },
     VaultFileSample {
       key: "preference-terse",
@@ -571,7 +574,7 @@ tags: [storage, architecture]
       synthetic: false,
       origin_label: "Real dogfooded file",
       blurb: "A recorded working preference, not a hard rule. Rules carry scope and enforcement metadata; preferences record how you like things done.",
-      github_url: "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/memory/preferences/2026-11-28-terse-documentation.md",
+      github_url: concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/memory/preferences/2026-11-28-terse-documentation.md"),
       content: r##"---
 id: preference-terse-documentation
 type: preference
@@ -597,7 +600,7 @@ tags: [documentation]
       visibility: "internal",
       synthetic: true,
       origin_label: "Synthetic · live-site example",
-      blurb: "The fictional release decision from SOT’s existing homepage. Kept verbatim and explicitly labeled synthetic — like SOT labels its own examples.",
+      blurb: concat!("The fictional release decision from ", env!("CFG_BRAND_SHORT"), "’s existing homepage. Kept verbatim and explicitly labeled synthetic — like ", env!("CFG_BRAND_SHORT"), " labels its own examples."),
       github_url: "",
       content: r##"---
 id: decision-release-day
@@ -647,7 +650,7 @@ Do not publish this note to shared interfaces."##,
   pub const ANATOMY_TITLE: &str = "Plain Markdown carries the context.";
   pub const ANATOMY_INTRO_A: &str =
     "Open any entry in a terminal, diff it in Git, or hand it to a tool. Four files below are";
-  pub const ANATOMY_INTRO_STRONG: &str = "verbatim from SOT’s own vault";
+  pub const ANATOMY_INTRO_STRONG: &str = concat!("verbatim from ", env!("CFG_BRAND_SHORT"), "’s own vault");
   pub const ANATOMY_INTRO_B: &str =
     "on GitHub; the other two are the existing site’s examples, explicitly marked synthetic.";
   pub const ANATOMY_GROUPS: [(&str, &str); 3] = [
@@ -868,7 +871,7 @@ Do not publish this note to shared interfaces."##,
       label: "Labels and fields",
       derived: false,
       title: "Schema validation runs in Rust.",
-      body: "`cargo run -p xtask --bin validate-vault` validates the selected vault in-process in Rust, following your configuration and APP_VAULT_ROOT / SOT_VAULT_ROOT precedence.",
+      body: "`cargo run -p xtask --bin validate-vault` validates the selected vault in-process in Rust, following your configuration and APP_VAULT_ROOT / VAULT_ROOT precedence.",
       points: [
         "Enforces entry schema fields, visibility and lifecycle values, and rule/skill metadata shapes.",
         "Flags known private-key and provider-token patterns, plus resolved-companion body/excerpt matches.",
@@ -898,7 +901,7 @@ Do not publish this note to shared interfaces."##,
       label: "Derived mirror",
       derived: true,
       title: "Pristine source, separate writable mirror, read-only index.",
-      body: "Basic Memory adds permalinks during preparation. SOT prepares a mirror copy first, keeps a pristine archived source copy separate, and serves a read-only index — so canonical files stay unchanged.",
+      body: concat!("Basic Memory adds permalinks during preparation. ", env!("CFG_BRAND_SHORT"), " prepares a mirror copy first, keeps a pristine archived source copy separate, and serves a read-only index — so canonical files stay unchanged."),
       points: [
         "Preparation may normalize the mirror copy (e.g. permalink, YAML layout); your notes/ files are not rewritten.",
         "Mirror/index state lives outside the vault (e.g. under $XDG_STATE_HOME/sot/vault/).",
@@ -1021,8 +1024,8 @@ Do not publish this note to shared interfaces."##,
       type_name: "project",
       definition: "A body of work tracked as a project.",
       folder: "memory/projects/",
-      snippet: "[project] SOT is a Git-backed Markdown vault for canonical knowledge.",
-      real_id: "project-source-of-truth",
+      snippet: concat!("[project] ", env!("CFG_BRAND_SHORT"), " is a Git-backed Markdown vault for canonical knowledge."),
+      real_id: concat!("project-", env!("CFG_BRAND_SLUG")),
     },
     MemoryTypeInfo {
       type_name: "person",
@@ -1124,7 +1127,7 @@ Do not publish this note to shared interfaces."##,
         "Body: focus on why the change was made and its context, rather than restating the diff.",
         "Security: never commit secrets, tokens, private keys, or generated credentials.",
       ],
-      github_url: "https://github.com/craole-cc/source-of-truth/blob/main/notes/public/skills/commit-messages.md",
+      github_url: concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/public/skills/commit-messages.md"),
     },
     SkillSample {
       id: "skill-sh-utils",
@@ -1138,7 +1141,7 @@ Do not publish this note to shared interfaces."##,
         "Do not install anything to make a command work.",
         "Portability: scripts, CI steps, and Nix derivations should stick to POSIX tools unless already dependent.",
       ],
-      github_url: "https://github.com/craole-cc/source-of-truth/blob/main/notes/public/skills/sh-utils.md",
+      github_url: concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/public/skills/sh-utils.md"),
     },
   ];
 
@@ -1154,7 +1157,7 @@ Do not publish this note to shared interfaces."##,
   pub const CONTEXT_MEM_BODY_C: &str = ", ";
   pub const CONTEXT_MEM_BODY_D: &str = ").";
   pub const CONTEXT_MEM_TOOLS: [&str; 2] = ["bm_search", "bm_read"];
-  pub const CONTEXT_MEM_VERBATIM: &str = "Verbatim body from SOT’s vault";
+  pub const CONTEXT_MEM_VERBATIM: &str = concat!("Verbatim body from ", env!("CFG_BRAND_SHORT"), "’s vault");
   pub const CONTEXT_MEM_STORE: &str = "Store & schema in use";
   pub const CONTEXT_MEM_LEDGER: &str = "Memory ledger →";
   pub const CONTEXT_RULES_KICKER: &str = "02 · ALWAYS DO";
@@ -1187,7 +1190,7 @@ Do not publish this note to shared interfaces."##,
   pub const CONTEXT_SKILLS_BODY_B: &str = ":";
   pub const CONTEXT_SKILLS_WHEN: &str = "When to use:";
   pub const CONTEXT_SKILLS_IDLE: &str =
-    "Press a broker action below to see what happens on a read-only skill call — including what SOT refuses to invent.";
+    concat!("Press a broker action below to see what happens on a read-only skill call — including what ", env!("CFG_BRAND_SHORT"), " refuses to invent.");
   pub const CONTEXT_SKILLS_SRC_HEAD: &str = "skills_select → source (simulated preview)";
   pub const CONTEXT_SKILLS_GH: &str = "Verbatim file on GitHub";
   pub const CONTEXT_SKILLS_SECRETS_HEAD: &str = "NOT IMPLEMENTED";
@@ -1200,7 +1203,7 @@ Do not publish this note to shared interfaces."##,
   pub const CONTEXT_SKILLS_RESOLVE: &str = "Resolve secrets";
   pub const CONTEXT_SKILLS_OPEN: &str = "Cross-client acceptance open";
   pub const CONTEXT_SKILLS_EVIDENCE: &str = "Skill evidence →";
-  pub const CONTEXT_FINE_SUMMARY: &str = "Read the fine print — SOT writes its own limits down";
+  pub const CONTEXT_FINE_SUMMARY: &str = concat!("Read the fine print — ", env!("CFG_BRAND_SHORT"), " writes its own limits down");
   pub const CONTEXT_FINE_OPEN: &str = "Open +";
   pub const CONTEXT_FINE_CLOSE: &str = "Close −";
   pub const CONTEXT_FINE_1_TITLE: &str = "Companion references aren’t leak-proof.";
@@ -1218,7 +1221,7 @@ Do not publish this note to shared interfaces."##,
   pub const CONTEXT_FINE_3_CODE: &str = "enforced_by";
   pub const CONTEXT_FINE_3_LINK: &str = "Read schema.md ↗";
   pub const CONTEXT_FINE_3_URL: &str =
-    "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/schema.md";
+    concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/schema.md");
 
   // Homepage redesign §04 ledger (adapted from .docs/design
   // data/ledger.ts): honest-status evidence rows. Extracted
@@ -1242,7 +1245,7 @@ Do not publish this note to shared interfaces."##,
       sublabel: "CANONICAL STORE",
       category: "memory",
       title: "Plain Markdown + YAML frontmatter in Git",
-      summary: "Markdown files are the canonical store (sample vault in notes/, external vault selectable via SOT_VAULT_ROOT or config). Everything else is derived.",
+      summary: "Markdown files are the canonical store (sample vault in notes/, external vault selectable via VAULT_ROOT or config). Everything else is derived.",
       boundary: "Repository access = reading every committed folder (public, internal, private); labels don’t redact a clone. Indexes and web views are derived and replaceable.",
       keywords: &[
         "markdown",
@@ -1251,17 +1254,17 @@ Do not publish this note to shared interfaces."##,
         "yaml",
         "frontmatter",
         "notes",
-        "SOT_VAULT_ROOT",
+        "VAULT_ROOT",
         "MIT",
       ],
       sources: &[
         (
           "README.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/README.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/README.md"),
         ),
         (
           "schema.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/schema.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/schema.md"),
         ),
       ],
     },
@@ -1277,11 +1280,11 @@ Do not publish this note to shared interfaces."##,
       sources: &[
         (
           "README.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/README.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/README.md"),
         ),
         (
           "schema.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/schema.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/schema.md"),
         ),
       ],
     },
@@ -1305,11 +1308,11 @@ Do not publish this note to shared interfaces."##,
       sources: &[
         (
           "agent-access.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/agent-access.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/agent-access.md"),
         ),
         (
           "README.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/README.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/README.md"),
         ),
         ("Developer Docs", "https://sot.craole.cc/docs"),
       ],
@@ -1326,11 +1329,11 @@ Do not publish this note to shared interfaces."##,
       sources: &[
         (
           "agent-access.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/agent-access.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/agent-access.md"),
         ),
         (
           "baseline.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/baseline.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/baseline.md"),
         ),
       ],
     },
@@ -1355,11 +1358,11 @@ Do not publish this note to shared interfaces."##,
       sources: &[
         (
           "schema.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/schema.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/schema.md"),
         ),
         (
           "ROADMAP.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/ROADMAP.md"),
         ),
       ],
     },
@@ -1375,11 +1378,11 @@ Do not publish this note to shared interfaces."##,
       sources: &[
         (
           "README.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/README.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/README.md"),
         ),
         (
           "schema.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/schema.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/schema.md"),
         ),
       ],
     },
@@ -1406,11 +1409,11 @@ Do not publish this note to shared interfaces."##,
       sources: &[
         (
           "ROADMAP.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/ROADMAP.md"),
         ),
         (
           "README.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/README.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/README.md"),
         ),
       ],
     },
@@ -1426,7 +1429,7 @@ Do not publish this note to shared interfaces."##,
       sources: &[
         (
           "baseline.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/baseline.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/baseline.md"),
         ),
         ("Live baseline page", "https://sot.craole.cc/"),
       ],
@@ -1442,7 +1445,7 @@ Do not publish this note to shared interfaces."##,
       keywords: &["pi", "client", "synthetic", "fixture", "refresh"],
       sources: &[(
         "baseline.md",
-        "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/baseline.md",
+        concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/baseline.md"),
       )],
     },
     LedgerItem {
@@ -1456,7 +1459,7 @@ Do not publish this note to shared interfaces."##,
       keywords: &["hermes", "client", "synthetic", "fixture", "model"],
       sources: &[(
         "baseline.md",
-        "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/baseline.md",
+        concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/baseline.md"),
       )],
     },
     LedgerItem {
@@ -1471,7 +1474,7 @@ Do not publish this note to shared interfaces."##,
       sources: &[
         (
           "baseline.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/baseline.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/baseline.md"),
         ),
         ("Live baseline page", "https://sot.craole.cc/"),
       ],
@@ -1496,11 +1499,11 @@ Do not publish this note to shared interfaces."##,
       sources: &[
         (
           "baseline.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/baseline.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/baseline.md"),
         ),
         (
           "agent-access.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/agent-access.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/agent-access.md"),
         ),
       ],
     },
@@ -1525,11 +1528,11 @@ Do not publish this note to shared interfaces."##,
       sources: &[
         (
           "ROADMAP.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/ROADMAP.md"),
         ),
         (
           "baseline.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/baseline.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/baseline.md"),
         ),
       ],
     },
@@ -1545,11 +1548,11 @@ Do not publish this note to shared interfaces."##,
       sources: &[
         (
           "agent-access.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/agent-access.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/agent-access.md"),
         ),
         (
           "ROADMAP.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/ROADMAP.md"),
         ),
         ("Live baseline page", "https://sot.craole.cc/"),
       ],
@@ -1569,16 +1572,16 @@ Do not publish this note to shared interfaces."##,
         "clone",
         "provisioning",
         "external",
-        "SOT_VAULT_ROOT",
+        "VAULT_ROOT",
       ],
       sources: &[
         (
           "README.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/README.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/README.md"),
         ),
         (
           "baseline.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/baseline.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/baseline.md"),
         ),
       ],
     },
@@ -1601,11 +1604,11 @@ Do not publish this note to shared interfaces."##,
       sources: &[
         (
           "baseline.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/baseline.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/baseline.md"),
         ),
         (
           "ROADMAP.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/ROADMAP.md"),
         ),
       ],
     },
@@ -1630,7 +1633,7 @@ Do not publish this note to shared interfaces."##,
       sources: &[
         (
           "ROADMAP.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/ROADMAP.md"),
         ),
         ("Live baseline page", "https://sot.craole.cc/"),
       ],
@@ -1653,7 +1656,7 @@ Do not publish this note to shared interfaces."##,
       ],
       sources: &[(
         "ROADMAP.md",
-        "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+        concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/ROADMAP.md"),
       )],
     },
     LedgerItem {
@@ -1668,11 +1671,11 @@ Do not publish this note to shared interfaces."##,
       sources: &[
         (
           "ROADMAP.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/ROADMAP.md"),
         ),
         (
           "schema.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/schema.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/schema.md"),
         ),
       ],
     },
@@ -1683,7 +1686,7 @@ Do not publish this note to shared interfaces."##,
       category: "future",
       title: "Durable runner, triggers, budgets & tool registry",
       summary: "Planned worker leases, heartbeats, resume at first unfinished checkpoint, cron/event triggers, token and spend limits, side-effect declarations, and run/cost observability.",
-      boundary: "Not shipped. SOT today is a shared memory layer for humans and tools — not a background job runner hosting agent swarms.",
+      boundary: concat!("Not shipped. ", env!("CFG_BRAND_SHORT"), " today is a shared memory layer for humans and tools — not a background job runner hosting agent swarms."),
       keywords: &[
         "runner",
         "worker",
@@ -1695,7 +1698,7 @@ Do not publish this note to shared interfaces."##,
       ],
       sources: &[(
         "ROADMAP.md",
-        "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+        concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/ROADMAP.md"),
       )],
     },
     LedgerItem {
@@ -1720,12 +1723,12 @@ Do not publish this note to shared interfaces."##,
       sources: &[
         (
           "ROADMAP.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/ROADMAP.md"),
         ),
-        ("Issue #22", "https://github.com/craole-cc/source-of-truth/issues/22"),
+        ("Issue #22", concat!(env!("CFG_REPOSITORY_URL"), "/issues/22")),
         (
           "agent-access.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/agent-access.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/agent-access.md"),
         ),
       ],
     },
@@ -1749,11 +1752,11 @@ Do not publish this note to shared interfaces."##,
       sources: &[
         (
           "ROADMAP.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/ROADMAP.md"),
         ),
         (
           "baseline.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/baseline.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/baseline.md"),
         ),
       ],
     },
@@ -1768,7 +1771,7 @@ Do not publish this note to shared interfaces."##,
       keywords: &["paused", "phase 5", "enforced_by", "clippy", "rustfmt", "mechanical"],
       sources: &[(
         "ROADMAP.md",
-        "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+        concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/ROADMAP.md"),
       )],
     },
     LedgerItem {
@@ -1778,16 +1781,16 @@ Do not publish this note to shared interfaces."##,
       category: "access",
       title: "Cursor MCP re-verification",
       summary: "Cursor listed tools in an earlier historical trial, but was not installed in the later audit environment. The owner deferred re-verification to Phase 16.",
-      boundary: "Not currently verified. MCP support in an app alone does not establish compatibility or acceptance with SOT — each client’s evidence is tracked separately.",
+      boundary: concat!("Not currently verified. MCP support in an app alone does not establish compatibility or acceptance with ", env!("CFG_BRAND_SHORT"), " — each client’s evidence is tracked separately."),
       keywords: &["cursor", "deferred", "mcp", "client"],
       sources: &[
         (
           "baseline.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/baseline.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/baseline.md"),
         ),
         (
           "ROADMAP.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/ROADMAP.md"),
         ),
         ("Live baseline page", "https://sot.craole.cc/"),
       ],
@@ -1813,7 +1816,7 @@ Do not publish this note to shared interfaces."##,
       ],
       sources: &[(
         "README.md",
-        "https://github.com/craole-cc/source-of-truth/blob/main/README.md",
+        concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/README.md"),
       )],
     },
     LedgerItem {
@@ -1828,11 +1831,11 @@ Do not publish this note to shared interfaces."##,
       sources: &[
         (
           "schema.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/schema.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/schema.md"),
         ),
         (
           "skills.md",
-          "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/skills.md",
+          concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/skills.md"),
         ),
       ],
     },
@@ -1856,7 +1859,7 @@ Do not publish this note to shared interfaces."##,
       ],
       sources: &[(
         "ROADMAP.md",
-        "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md",
+        concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/ROADMAP.md"),
       )],
     },
   ];
@@ -1950,9 +1953,26 @@ Do not publish this note to shared interfaces."##,
   pub const LEDGER_PROV_2_B: &str = ", the in-process Rust xtask validator, sample vault in notes/, rule/skill selectors and budget checks (with Phase 5 still paused overall), and the Dec 15 implementation-track note (PR #18 merged; auth/sessions/rate limiting next; #22/#23 open).";
   pub const LEDGER_PROV_3: &str = "Where those sources differ in emphasis, this ledger labels the narrower claim and shows its limit rather than smoothing the difference over.";
   pub const LEDGER_SOURCES_TITLE: &str = "Primary sources — read them yourself";
+  pub const LEDGER_SOURCE_LINKS: [(&str, &str); 6] = [
+    ("README.md", concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/README.md")),
+    ("ROADMAP.md", concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/ROADMAP.md")),
+    (
+      "baseline.md",
+      concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/baseline.md"),
+    ),
+    (
+      "schema.md",
+      concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/schema.md"),
+    ),
+    (
+      "agent-access.md",
+      concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/agent-access.md"),
+    ),
+    ("Live baseline page", "https://sot.craole.cc/"),
+  ];
   pub const LEDGER_QUOTE: &str =
     "“Synthetic access tests do not establish broad client acceptance, per-agent isolation, or production readiness.”";
-  pub const LEDGER_QUOTE_META: &str = "The standing caveat from SOT’s own project ledger";
+  pub const LEDGER_QUOTE_META: &str = concat!("The standing caveat from ", env!("CFG_BRAND_SHORT"), "’s own project ledger");
   pub const LEDGER_SHOW_ALL: &str = "Show all";
   pub const LEDGER_SHOW_ALL_B: &str = "rows";
   pub const LEDGER_RUN_YOURSELF: &str = "Run it yourself";
@@ -2008,11 +2028,11 @@ Do not publish this note to shared interfaces."##,
       label: "direnv (live site)",
       lines: &[
         QuickStartLine {
-          text: "git clone https://github.com/craole-cc/source-of-truth.git",
+          text: HERO_CLONE_CMD,
           comment: false,
         },
         QuickStartLine {
-          text: "cd source-of-truth",
+          text: concat!("cd ", env!("CFG_BRAND_SLUG")),
           comment: false,
         },
         QuickStartLine {
@@ -2028,7 +2048,7 @@ Do not publish this note to shared interfaces."##,
           comment: false,
         },
       ],
-      copy_value: "git clone https://github.com/craole-cc/source-of-truth.git\ncd source-of-truth\ndirenv allow\n.web",
+      copy_value: concat!("git clone ", env!("CFG_REPOSITORY_URL"), ".git\ncd ", env!("CFG_BRAND_SLUG"), "\ndirenv allow\n.web"),
       note: "From sot.craole.cc: use direnv allow when direnv is installed, or nix develop to enter the flake. .web opens a browser on first use.",
       warning: false,
     },
@@ -2037,11 +2057,11 @@ Do not publish this note to shared interfaces."##,
       label: "nix develop + .serve",
       lines: &[
         QuickStartLine {
-          text: "git clone https://github.com/craole-cc/source-of-truth.git",
+          text: HERO_CLONE_CMD,
           comment: false,
         },
         QuickStartLine {
-          text: "cd source-of-truth",
+          text: concat!("cd ", env!("CFG_BRAND_SLUG")),
           comment: false,
         },
         QuickStartLine {
@@ -2057,7 +2077,7 @@ Do not publish this note to shared interfaces."##,
           comment: true,
         },
       ],
-      copy_value: "git clone https://github.com/craole-cc/source-of-truth.git\ncd source-of-truth\nnix develop\n.serve",
+      copy_value: concat!("git clone ", env!("CFG_REPOSITORY_URL"), ".git\ncd ", env!("CFG_BRAND_SLUG"), "\nnix develop\n.serve"),
       note: "From README.md (Development): nix develop loads the pinned shell. .serve starts/restarts the app and opens a browser on first use.",
       warning: false,
     },
@@ -2082,12 +2102,12 @@ Do not publish this note to shared interfaces."##,
           comment: false,
         },
         QuickStartLine {
-          text: "SOT_VAULT_ROOT=/path/to/vault .serve",
+          text: "VAULT_ROOT=/path/to/vault .serve",
           comment: false,
         },
       ],
       copy_value: "cargo run -p xtask --bin validate-vault\nbuild/vault-commit.sh",
-      note: "Point SOT_VAULT_ROOT (or config) at an external vault root — standalone or nested inside another repository.",
+      note: "Point VAULT_ROOT (or config) at an external vault root — standalone or nested inside another repository.",
       warning: false,
     },
     QuickStartTab {
@@ -2135,12 +2155,12 @@ Do not publish this note to shared interfaces."##,
     (
       "Agent Access doc",
       "Broker lifecycle & clients",
-      "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/agent-access.md",
+      concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/docs/agent-access.md"),
     ),
     (
       "Discussions",
       "Ask, share, propose",
-      "https://github.com/craole-cc/source-of-truth/discussions",
+      concat!(env!("CFG_REPOSITORY_URL"), "/discussions"),
     ),
     (
       "Presentation PDF",
@@ -2163,7 +2183,7 @@ Do not publish this note to shared interfaces."##,
   pub const QUICKSTART_LIMIT_3_A: &str = "Vault Search sandboxing requires kernel user namespaces and an accessible";
   pub const QUICKSTART_LIMIT_3_CODE: &str = "/dev/fuse";
   pub const QUICKSTART_LIMIT_3_B: &str = ".";
-  pub const QUICKSTART_TERMINAL: &str = "source-of-truth · local shell";
+  pub const QUICKSTART_TERMINAL: &str = concat!(env!("CFG_BRAND_SLUG"), " · local shell");
   pub const QUICKSTART_COPY_HINT: &str = "Copy & run locally";
   pub const QUICKSTART_TABLIST_LABEL: &str = "Quick start path";
   pub const QUICKSTART_COPY: &str = "Copy commands";

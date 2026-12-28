@@ -124,6 +124,21 @@ fn suite_registry(root: &Path) -> Vec<(String, Vec<String>)> {
       ],
     ),
     cargo(
+      "tests/check-brand.sh",
+      &[
+        "cargo",
+        "run",
+        "-q",
+        "--locked",
+        "--manifest-path",
+        "{MANIFEST}",
+        "-p",
+        "xtask",
+        "--bin",
+        "check-brand-suite",
+      ],
+    ),
+    cargo(
       "tests/check-error-exports.sh",
       &[
         "cargo",

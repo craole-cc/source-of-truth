@@ -304,7 +304,7 @@ mod tests {
       SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos()
     ));
     create_dir(&base).expect("create transport fixture");
-    let fixtures = crate::vault::process_entry::locate_sibling_bin("sot-supervisor-fixtures")
+    let fixtures = crate::vault::process_entry::locate_sibling_bin("supervisor-fixtures")
       .expect("locate fixtures bin");
     let install = |name: &str| {
       let target = base.join(name);

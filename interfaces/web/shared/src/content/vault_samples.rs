@@ -141,8 +141,8 @@ status: "active"
       visibility: VisibilityLevel::Internal,
       origin: VaultOrigin::Repository,
       origin_label: "Real dogfooded file",
-      blurb: "SOT’s own recorded decision to use Markdown and Git — stored as a decision entry inside notes/internal/memory/decisions/.",
-      content: r#"---
+      blurb: concat!(env!("CFG_BRAND_SHORT"), "’s own recorded decision to use Markdown and Git — stored as a decision entry inside notes/internal/memory/decisions/."),
+      content: concat!(r#"---
 id: decision-use-markdown-for-the-vault
 type: decision
 title: Use Markdown for the vault
@@ -157,7 +157,7 @@ tags: [storage, architecture]
 
 - [decision] Use Markdown with YAML frontmatter for the vault.
 - [decision] Keep files as the single source of truth and use Git for history.
-- relates_to [[2026-11-28-source-of-truth]]"#,
+- relates_to [[2026-11-28-"#, env!("CFG_BRAND_SLUG"), r#"]]"#),
     },
     VaultFile {
       key: "preference-terse",
@@ -194,7 +194,7 @@ tags: [documentation]
       visibility: VisibilityLevel::Internal,
       origin: VaultOrigin::Synthetic,
       origin_label: "Synthetic · live-site example",
-      blurb: "The fictional release decision from SOT’s existing homepage. Kept verbatim and explicitly labeled synthetic — like SOT labels its own examples.",
+      blurb: concat!("The fictional release decision from ", env!("CFG_BRAND_SHORT"), "’s existing homepage. Kept verbatim and explicitly labeled synthetic — like ", env!("CFG_BRAND_SHORT"), " labels its own examples."),
       content: r#"---
 id: decision-release-day
 type: decision
@@ -264,8 +264,8 @@ Do not publish this note to shared interfaces."#,
       kind: "project",
       definition: "A body of work tracked as a project.",
       folder: "memory/projects/",
-      real_snippet: "[project] SOT is a Git-backed Markdown vault for canonical knowledge.",
-      real_id: "project-source-of-truth",
+      real_snippet: concat!("[project] ", env!("CFG_BRAND_SHORT"), " is a Git-backed Markdown vault for canonical knowledge."),
+      real_id: concat!("project-", env!("CFG_BRAND_SLUG")),
     },
     MemoryTypeInfo {
       kind: "person",

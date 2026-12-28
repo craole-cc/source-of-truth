@@ -1,7 +1,7 @@
 //! In-process and fixture ports of `tests/test_public_session_prepare.py`.
 //!
 //! Subprocess cases mirror the committed lease-test pattern: the same test
-//! function doubles as a child fixture when `SOT_PREPARE_CASE` names it, and
+//! function doubles as a child fixture when `PREPARE_CASE` names it, and
 //! the parent mode spawns `current_exe --exact <name>` to isolate subreaper,
 //! group-kill, and single-threaded handoff semantics.
 
@@ -14,8 +14,8 @@ use {
   },
 };
 
-const CASE_ENV: &str = "SOT_PREPARE_CASE";
-const CASE_ROOT_ENV: &str = "SOT_PREPARE_CASE_ROOT";
+const CASE_ENV: &str = "PREPARE_CASE";
+const CASE_ROOT_ENV: &str = "PREPARE_CASE_ROOT";
 
 fn fixture_mode(marker: &str) -> Option<PathBuf> {
   let active = configuration::env_os(CASE_ENV)?;
@@ -111,7 +111,7 @@ fn in_process_catalogs_scan_only_the_public_source_vault() {
   .expect("skill note");
   std::fs::write(
     vault.join("public/rules/synthetic.md"),
-    b"---\nid: rule-synthetic\ntype: rule\ntitle: Synthetic Rule\ncreated: 2026-12-03\nmodified: 2026-12-03\nauthor: manual\nsource_tool: manual\nvisibility: public\nlifecycle: active\ntags: []\nversion: 1\nscope: {projects: [source-of-truth], languages: [rust]}\nsummary: Synthetic scoped rule.\n---\n\nSynthetic rule body.\n",
+    b"---\nid: rule-synthetic\ntype: rule\ntitle: Synthetic Rule\ncreated: 2026-12-03\nmodified: 2026-12-03\nauthor: manual\nsource_tool: manual\nvisibility: public\nlifecycle: active\ntags: []\nversion: 1\nscope: {projects: [sample-project], languages: [rust]}\nsummary: Synthetic scoped rule.\n---\n\nSynthetic rule body.\n",
   )
   .expect("rule note");
   let vault = std::fs::canonicalize(&vault).expect("canonical vault");
@@ -301,7 +301,7 @@ fn preparation_supervisor_rejects_a_live_detached_descendant() {
   std::fs::write(
     root.join("fake-preparation.sh"),
     format!(
-      "#!/bin/sh\nexport SOT_FIXTURE_READY={ready_literal}\nsetsid sh -c 'printf %s \"$$\" > \"$SOT_FIXTURE_READY\"; exec sleep 30' >/dev/null 2>&1 &\n"
+      "#!/bin/sh\nexport FIXTURE_READY={ready_literal}\nsetsid sh -c 'printf %s \"$$\" > \"$FIXTURE_READY\"; exec sleep 30' >/dev/null 2>&1 &\n"
     ),
   )
   .expect("fake preparation");

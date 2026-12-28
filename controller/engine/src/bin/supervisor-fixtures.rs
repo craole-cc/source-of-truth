@@ -139,7 +139,7 @@ fn main() {
     "helper-exact-8mb-response" => helper_exact_8mb_response(),
     "wrapper-parent" => wrapper_parent(),
     other => {
-      eprintln!("sot-supervisor-fixtures: unknown role {other:?}");
+      eprintln!("supervisor-fixtures: unknown role {other:?}");
       process::exit(70);
     }
   }
@@ -805,7 +805,7 @@ fn assert_helper_contract() {
     match std::fs::metadata(format!("/proc/self/fd/{fd}")) {
       Ok(metadata) if metadata.mode() != 0 => {}
       result => {
-        eprintln!("sot-supervisor-fixtures: {flag} fd {fd} is not live: {result:?}");
+        eprintln!("supervisor-fixtures: {flag} fd {fd} is not live: {result:?}");
         process::exit(1);
       }
     }

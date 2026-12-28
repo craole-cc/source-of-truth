@@ -43,10 +43,10 @@ use {
   },
 };
 
-const PROJECT_NAME: &str = "sot-enumerated-closure-fixture";
+const PROJECT_NAME: &str = "enumerated-closure-fixture";
 const PUBLIC_NOTE: &str = "synthetic-public-note.md";
 const PRIVATE_NOTE: &str = "private-canary.md";
-const PRINT_SANDBOX_VIEW: &str = "--sot-print-sandbox-view";
+const PRINT_SANDBOX_VIEW: &str = "--print-sandbox-view";
 
 struct Arguments {
   runtime_python: PathBuf,

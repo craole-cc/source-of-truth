@@ -349,7 +349,7 @@ fn mountinfo_accepts_binfmt_style_stack_off_the_guarded_chains() {
   validate_original_sources(&sources, table).expect("off-chain stack is tolerated");
   assert_chain_unstacked(
     &mounts,
-    &parts("/tmp/sot-public-source-fds-1-1").expect("scratch parts"),
+    &parts("/tmp/public-source-fds-1-1").expect("scratch parts"),
     "private scratch root",
   )
   .expect("scratch chain is clean");
@@ -390,7 +390,7 @@ fn scratch_chain_check_rejects_a_stacked_tmp_mountpoint() {
   let mounts = parse_mountinfo(table).expect("stacked /tmp parses structurally");
   let error = assert_chain_unstacked(
     &mounts,
-    &parts("/tmp/sot-public-source-fds-1-1").expect("scratch parts"),
+    &parts("/tmp/public-source-fds-1-1").expect("scratch parts"),
     "private scratch root",
   )
   .expect_err("stacked scratch chain rejected");
@@ -449,14 +449,14 @@ fn scratch_chain_accepts_the_private_tmp_stack_only() {
                     7 1 8:2 / /tmp rw - ext4 /dev/tmp rw\n\
                     9 1 0:42 / /tmp rw - tmpfs tmpfs rw\n";
   let mounts = parse_mountinfo(stacked_ok).expect("table parses");
-  assert_scratch_chain(&mounts, &["tmp".to_owned(), "sot-scratch".to_owned()])
+  assert_scratch_chain(&mounts, &["tmp".to_owned(), "scratch".to_owned()])
     .expect("private tmpfs atop the host tmp is accepted");
   let wrong_top = "1 99 8:1 / / rw - ext4 /dev/root rw\n\
                    7 1 8:2 / /tmp rw - ext4 /dev/tmp rw\n\
                    9 1 0:42 / /tmp rw - tmpfs tmpfs rw\n\
                    11 1 8:3 / /tmp rw - ext4 /dev/tmp2 rw\n";
   let mounts = parse_mountinfo(wrong_top).expect("table parses");
-  let error = assert_scratch_chain(&mounts, &["tmp".to_owned(), "sot-scratch".to_owned()])
+  let error = assert_scratch_chain(&mounts, &["tmp".to_owned(), "scratch".to_owned()])
     .expect_err("non-tmpfs topmost /tmp rejected");
   assert!(error_text(&error).contains("private tmpfs at /tmp"));
   let stacked_var = "1 99 8:1 / / rw - ext4 /dev/root rw\n\
@@ -1203,7 +1203,7 @@ fn create_public_snapshot(
     std::fs::create_dir(&rules).expect("public rules");
     std::fs::write(
       rules.join("synthetic.md"),
-      "---\nid: rule-synthetic\ntype: rule\ntitle: Synthetic Rule\ncreated: 2026-12-03\nmodified: 2026-12-03\nauthor: manual\nsource_tool: manual\nvisibility: public\nlifecycle: active\ntags: []\nversion: 1\nscope: {projects: [source-of-truth], languages: [rust]}\nsummary: Synthetic scoped rule.\n---\n\nSynthetic rule body.\n",
+      "---\nid: rule-synthetic\ntype: rule\ntitle: Synthetic Rule\ncreated: 2026-12-03\nmodified: 2026-12-03\nauthor: manual\nsource_tool: manual\nvisibility: public\nlifecycle: active\ntags: []\nversion: 1\nscope: {projects: [sample-project], languages: [rust]}\nsummary: Synthetic scoped rule.\n---\n\nSynthetic rule body.\n",
     )
     .expect("synthetic rule");
     let skills = public.join("skills");

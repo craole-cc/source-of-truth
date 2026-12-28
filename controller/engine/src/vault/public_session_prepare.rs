@@ -1760,7 +1760,7 @@ mod closure_digest_tests {
   #[test]
   fn closure_fingerprint_hashes_content_and_detects_real_changes() {
     let path = std::env::temp_dir().join(format!(
-      "sot-closure-fingerprint-{}-{}",
+      "closure-fingerprint-{}-{}",
       std::process::id(),
       std::time::Instant::now().elapsed().as_nanos()
     ));
@@ -1792,7 +1792,7 @@ mod state_receipt_round_trip_tests {
   #[test]
   fn written_state_receipt_reads_back_as_canonical() {
     let state_dir = std::env::temp_dir().join(format!(
-      "sot-receipt-round-trip-{}-{}",
+      "receipt-round-trip-{}-{}",
       std::process::id(),
       std::time::Instant::now().elapsed().as_nanos()
     ));

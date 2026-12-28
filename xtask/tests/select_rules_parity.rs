@@ -156,7 +156,7 @@ fn public_catalog_captures_scope_and_all_note_bytes() {
       .replace("lifecycle: active", "lifecycle: deprecated"),
   )
   .expect("deactivate");
-  let map = write_map("mapped", "{\"rule-fixture\": \"source-of-truth\"}");
+  let map = write_map("mapped", "{\"rule-fixture\": \"sample-project\"}");
   let catalog = pick(&vault, &["--project-map", map.to_str().expect("map"), "--catalog"]);
   assert_eq!(catalog.as_array().expect("array").len(), 2);
   let active = catalog
@@ -170,7 +170,7 @@ fn public_catalog_captures_scope_and_all_note_bytes() {
     fs::read(&rule).expect("rule bytes")
   );
   assert_eq!(active["scope"]["paths"], serde_json::json!(["src/**/*.rs"]));
-  assert_eq!(active["mapped_project"], "source-of-truth");
+  assert_eq!(active["mapped_project"], "sample-project");
   assert!(catalog.as_array().unwrap().iter().any(|item| item["active"] == false));
   fs::remove_dir_all(&vault).ok();
   fs::remove_file(&map).ok();
@@ -244,7 +244,7 @@ fn project_scoped_path_rule_requires_exact_project() {
   write_rule(
     &vault,
     "private",
-    "{languages: [rust], paths: [macros/**/*.rs], projects: [source-of-truth]}",
+    "{languages: [rust], paths: [macros/**/*.rs], projects: [sample-project]}",
   );
   let map = write_map("exact", "{}");
   let selected = pick(
@@ -253,7 +253,7 @@ fn project_scoped_path_rule_requires_exact_project() {
       "--project-map",
       map.to_str().expect("map"),
       "--project",
-      "source-of-truth",
+      "sample-project",
       "--language",
       "rust",
       "--path",
@@ -306,14 +306,14 @@ fn path_rule_without_project_restriction_is_generic() {
 fn legacy_path_rule_uses_explicit_project_map() {
   let vault = temp_vault("legacy-map");
   write_rule(&vault, "legacy", "{languages: [rust], paths: [macros/**/*.rs]}");
-  let map = write_map("legacy", "{\"rule-legacy\": \"source-of-truth\"}");
+  let map = write_map("legacy", "{\"rule-legacy\": \"sample-project\"}");
   let selected = pick(
     &vault,
     &[
       "--project-map",
       map.to_str().expect("map"),
       "--project",
-      "source-of-truth",
+      "sample-project",
       "--language",
       "rust",
       "--path",
@@ -370,15 +370,15 @@ fn project_map_conflict_fails_closed() {
 #[test]
 fn project_map_narrows_a_multi_project_scope() {
   let vault = temp_vault("map-narrows");
-  write_rule(&vault, "mapped", "{projects: [source-of-truth, other-project]}");
-  let map = write_map("narrows", "{\"rule-mapped\": \"source-of-truth\"}");
+  write_rule(&vault, "mapped", "{projects: [sample-project, other-project]}");
+  let map = write_map("narrows", "{\"rule-mapped\": \"sample-project\"}");
   let mapped = pick(
     &vault,
     &[
       "--project-map",
       map.to_str().expect("map"),
       "--project",
-      "source-of-truth",
+      "sample-project",
     ],
   );
   let other = pick(
@@ -431,7 +431,7 @@ fn block_lists_are_supported() {
     &entry,
     fs::read_to_string(&entry).unwrap().replace(
       "scope: {}",
-      "scope:\n  languages:\n    - rust\n  projects:\n    - source-of-truth",
+      "scope:\n  languages:\n    - rust\n  projects:\n    - sample-project",
     ),
   )
   .expect("block scope");
@@ -442,7 +442,7 @@ fn block_lists_are_supported() {
       "--project-map",
       map.to_str().expect("map"),
       "--project",
-      "source-of-truth",
+      "sample-project",
       "--language",
       "rust",
     ],
@@ -458,10 +458,10 @@ fn blank_lines_preserve_block_scope_and_list_items() {
   write_rule(
     &vault,
     "spaced",
-    "\n  languages: [rust]\n\n  projects:\n    - source-of-truth\n\n    - another-project",
+    "\n  languages: [rust]\n\n  projects:\n    - sample-project\n\n    - another-project",
   );
   let map = write_map("spaced", "{}");
-  for project in ["source-of-truth", "another-project"] {
+  for project in ["sample-project", "another-project"] {
     let selected = pick(
       &vault,
       &[
@@ -497,7 +497,7 @@ fn duplicate_top_level_scope_fails_closed() {
   write_rule(
     &vault,
     "duplicate",
-    "{languages: [rust]}\nscope: {projects: [source-of-truth]}",
+    "{languages: [rust]}\nscope: {projects: [sample-project]}",
   );
   let map = write_map("dup", "{}");
   fails(
@@ -551,7 +551,7 @@ fn commas_in_block_list_items_are_literal() {
 
 #[test]
 fn malformed_block_scope_fails_closed() {
-  for scope in ["", "\n projects: [source-of-truth]"] {
+  for scope in ["", "\n projects: [sample-project]"] {
     let vault = temp_vault("bad-scope");
     write_rule(&vault, "invalid", scope);
     let map = write_map("bad-scope", "{}");
@@ -583,7 +583,7 @@ fn invalid_project_slug_fails_closed() {
       "--project-map",
       map.to_str().expect("map"),
       "--project",
-      "source-of-truth",
+      "sample-project",
     ],
     "lowercase",
   );
@@ -691,7 +691,7 @@ fn current_macro_rule_scope_is_self_contained() {
       "--project-map",
       map.to_str().expect("map"),
       "--project",
-      "source-of-truth",
+      "source-of-truth", // check-brand allowlist: real slug from the repo vault's own rule scope
       "--language",
       "rust",
       "--path",
@@ -726,7 +726,7 @@ fn macro_rule_is_selected_for_mapped_project() {
       "--project-map",
       map.to_str().expect("map"),
       "--project",
-      "source-of-truth",
+      "source-of-truth", // check-brand allowlist: real slug from the repo vault's own rule scope
       "--language",
       "rust",
       "--path",

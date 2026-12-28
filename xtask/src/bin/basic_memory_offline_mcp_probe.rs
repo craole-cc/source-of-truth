@@ -40,10 +40,10 @@ use {
   },
 };
 
-const PROJECT_NAME: &str = "sot-offline-fixture";
+const PROJECT_NAME: &str = "offline-fixture";
 const PUBLIC_NOTE: &str = "synthetic-public-note.md";
 const PRIVATE_NOTE: &str = "private-canary.md";
-const PRINT_NAMESPACE_IDS: &str = "--sot-print-namespace-ids";
+const PRINT_NAMESPACE_IDS: &str = "--print-namespace-ids";
 
 struct Arguments {
   runtime_python: PathBuf,

@@ -707,7 +707,7 @@ fn run_scenario(source_root: &Path, root_base: &Path) -> Result<()> {
     ("FAKE_REAL_GIT".to_owned(), s(&real_git)),
     ("FAKE_REAL_VERIFIER".to_owned(), s(&real_verifier)),
     ("MANIFEST_TAMPER_BIN".to_owned(), s(&manifest_tamper_bin)),
-    ("SOT_PUBLIC_VERIFIER".to_owned(), s(&fake_bin.join("public-verifier"))),
+    ("PUBLIC_VERIFIER".to_owned(), s(&fake_bin.join("public-verifier"))),
   ];
 
   let ctx = Ctx {

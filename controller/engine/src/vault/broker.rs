@@ -4605,7 +4605,7 @@ mod tests {
       .join(format!("mcp-generation-{label}"));
     fs::create_dir_all(&role_directory).expect("create MCP generation role directory");
     let role = role_directory.join("mcp-generation");
-    let source = super::super::process_entry::locate_sibling_bin("sot-supervisor-fixtures")
+    let source = super::super::process_entry::locate_sibling_bin("supervisor-fixtures")
       .expect("locate fixtures bin");
     fs::hard_link(&source, &role)
       .or_else(|_| fs::copy(&source, &role).map(|_| ()))
@@ -5889,7 +5889,7 @@ mod tests {
     let role_directory = fixture.root.join("hang-role");
     fs::create_dir_all(&role_directory).expect("create hanging verifier role directory");
     let hang_role = role_directory.join("verifier-hang");
-    let source = super::super::process_entry::locate_sibling_bin("sot-supervisor-fixtures")
+    let source = super::super::process_entry::locate_sibling_bin("supervisor-fixtures")
       .expect("locate fixtures bin");
     for role_name in ["verifier-hang", "verifier-late-marker"] {
       let target = role_directory.join(role_name);

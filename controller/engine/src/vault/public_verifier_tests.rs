@@ -58,7 +58,7 @@ pub(crate) fn test_temp_root() -> PathBuf {
 impl Fixture {
   fn new() -> Self {
     let root = test_temp_root().join(format!(
-      "sot-verifier-test-{}-{:?}",
+      "verifier-test-{}-{:?}",
       std::process::id(),
       std::thread::current().id()
     ));

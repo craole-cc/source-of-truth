@@ -515,7 +515,7 @@
 						return `<code class="rounded bg-ink/[0.07] px-1 py-0.5 font-mono text-[0.85em] text-ink">${escapeHtml(part.slice(1, -1))}</code>`;
 					}
 					if (part.startsWith("[[") && part.endsWith("]]")) {
-						return `<span class="rounded bg-sot-teal/10 px-1.5 py-0.5 font-mono text-[0.8em] text-sot-teal">${escapeHtml(part)}</span>`;
+						return `<span class="rounded bg-brand-teal/10 px-1.5 py-0.5 font-mono text-[0.8em] text-brand-teal">${escapeHtml(part)}</span>`;
 					}
 					return `<span>${escapeHtml(part)}</span>`;
 				})
@@ -523,9 +523,9 @@
 		};
 
 		const visDotClass = (vis) => {
-			if (vis === "public") return "bg-sot-teal";
+			if (vis === "public") return "bg-brand-teal";
 			if (vis === "internal") return "bg-ink";
-			return "bg-sot-amber";
+			return "bg-brand-amber";
 		};
 
 		const previewHtml = (markdown) => {
@@ -541,7 +541,7 @@
 				(fields.tags ? unquote(fields.tags) : "[]").replace(/[\[\]]/g, "") || "none",
 			);
 			const summary = fields.summary
-				? `<p class="mt-4 rounded-lg border-l-2 border-sot-teal bg-sot-teal/[0.05] px-3 py-2 text-[13px] font-medium text-ink">${escapeHtml(unquote(fields.summary))}</p>`
+				? `<p class="mt-4 rounded-lg border-l-2 border-brand-teal bg-brand-teal/[0.05] px-3 py-2 text-[13px] font-medium text-ink">${escapeHtml(unquote(fields.summary))}</p>`
 				: "";
 			const bodyHtml = body
 				.split("\n")
@@ -552,13 +552,13 @@
 						return `<h4 class="pt-1 font-display text-lg font-semibold text-ink">${escapeHtml(t.slice(2))}</h4>`;
 					}
 					if (t.startsWith("- ")) {
-						return `<div class="flex gap-2.5 pl-1"><span class="text-sot-teal">•</span><span>${renderInlineHtml(t.slice(2))}</span></div>`;
+						return `<div class="flex gap-2.5 pl-1"><span class="text-brand-teal">•</span><span>${renderInlineHtml(t.slice(2))}</span></div>`;
 					}
 					return `<p>${renderInlineHtml(t)}</p>`;
 				})
 				.join("");
 			return `<div class="flex flex-wrap items-center gap-2">
-				<span class="rounded bg-sot-teal/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-sot-teal">${typeLabel}</span>
+				<span class="rounded bg-brand-teal/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-brand-teal">${typeLabel}</span>
 				<span class="inline-flex items-center gap-1.5 rounded bg-ink/5 px-2 py-0.5 font-mono text-[10px] text-ink"><span class="h-1.5 w-1.5 rounded-full ${visDotClass(visibility)}"></span>${escapeHtml(visibility)}</span>
 				<span class="rounded border border-ink/10 px-2 py-0.5 font-mono text-[10px] text-stone-ink">${lifecycle}</span>
 			</div>
@@ -606,19 +606,19 @@
 			if (dirty) {
 				readout.className = `${base} anatomy-readout-dirty`;
 				readout.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-2">
-					<p class="flex items-center gap-2 font-display text-[13px] font-medium text-sot-amber">${ICONS.alertTriangle} Unsaved edits in demo buffer — press Validate to re-check.</p>
+					<p class="flex items-center gap-2 font-display text-[13px] font-medium text-brand-amber">${ICONS.alertTriangle} Unsaved edits in demo buffer — press Validate to re-check.</p>
 					<button type="button" data-anatomy-discard class="font-mono text-[11px] text-stone-ink underline underline-offset-4 hover:text-ink">Discard demo edits</button>
 				</div>${READOUT_FOOTER}`;
 				return;
 			}
 			if (result.errors.length === 0) {
-				readout.className = `${base} border-sot-teal/20 bg-sot-teal/[0.05]`;
+				readout.className = `${base} border-brand-teal/20 bg-brand-teal/[0.05]`;
 				const typeName = unquote(result.fields.type || "");
 				const metaSuffix =
 					typeName === "skill" || typeName === "rule" ? ` · ${escapeHtml(typeName)} fields` : "";
 				readout.innerHTML = `<div class="flex flex-wrap items-start justify-between gap-3">
 					<div>
-						<p class="flex items-center gap-2 font-display text-[13.5px] font-semibold text-sot-teal">${ICONS.checkCircle} Demo schema check passed — 0 issues</p>
+						<p class="flex items-center gap-2 font-display text-[13.5px] font-semibold text-brand-teal">${ICONS.checkCircle} Demo schema check passed — 0 issues</p>
 						<p class="mt-1 font-mono text-[11px] text-stone-ink">Required fields · type rules · visibility · lifecycle${metaSuffix}</p>
 					</div>
 					<span class="inline-flex items-center gap-1 font-mono text-[10px] text-muted-ink">${ICONS.check} checked in browser</span>
@@ -651,11 +651,11 @@
 				: "group flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-stone-ink transition-all hover:bg-ink/[0.05] hover:text-ink";
 			const dot = file.origin === "synthetic"
 				? isSelected
-					? "h-2 w-2 shrink-0 rounded-full border border-sot-gold bg-transparent"
-					: "h-2 w-2 shrink-0 rounded-full border border-sot-amber bg-transparent"
+					? "h-2 w-2 shrink-0 rounded-full border border-brand-gold bg-transparent"
+					: "h-2 w-2 shrink-0 rounded-full border border-brand-amber bg-transparent"
 				: isSelected
-					? "h-2 w-2 shrink-0 rounded-full bg-sot-north"
-					: "h-2 w-2 shrink-0 rounded-full bg-sot-teal";
+					? "h-2 w-2 shrink-0 rounded-full bg-brand-north"
+					: "h-2 w-2 shrink-0 rounded-full bg-brand-teal";
 			const name = isSelected
 				? "block truncate font-mono text-[11.5px] text-paper"
 				: "block truncate font-mono text-[11.5px] text-ink";
@@ -664,11 +664,11 @@
 				: "block font-mono text-[9.5px] text-muted-ink";
 			const badge = file.origin === "synthetic"
 				? isSelected
-					? "shrink-0 rounded bg-sot-gold/20 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-sot-gold"
-					: "shrink-0 rounded bg-sot-amber/10 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-sot-amber"
+					? "shrink-0 rounded bg-brand-gold/20 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-brand-gold"
+					: "shrink-0 rounded bg-brand-amber/10 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-brand-amber"
 				: isSelected
-					? "shrink-0 rounded bg-sot-north/15 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-sot-north"
-					: "shrink-0 rounded bg-sot-teal/10 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-sot-teal";
+					? "shrink-0 rounded bg-brand-north/15 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-brand-north"
+					: "shrink-0 rounded bg-brand-teal/10 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-brand-teal";
 			return { button, dot, name, sub, badge };
 		};
 
@@ -698,9 +698,9 @@
 			if (!anatomyOrigin) return;
 			if (selected.origin === "synthetic") {
 				anatomyOrigin.innerHTML =
-					'<span class="rounded-md border border-sot-amber/30 bg-sot-amber/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-sot-amber">Synthetic</span>';
+					'<span class="rounded-md border border-brand-amber/30 bg-brand-amber/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-brand-amber">Synthetic</span>';
 			} else {
-				anatomyOrigin.innerHTML = `<a href="${escapeHtml(selected.githubUrl)}" target="_blank" rel="noreferrer" class="inline-flex items-center gap-1.5 rounded-md border border-sot-teal/30 bg-sot-teal/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-sot-teal transition-colors hover:bg-sot-teal hover:text-white">Verify on GitHub ${ICONS.externalLink}</a>`;
+				anatomyOrigin.innerHTML = `<a href="${escapeHtml(selected.githubUrl)}" target="_blank" rel="noreferrer" class="inline-flex items-center gap-1.5 rounded-md border border-brand-teal/30 bg-brand-teal/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-brand-teal transition-colors hover:bg-brand-teal hover:text-white">Verify on GitHub ${ICONS.externalLink}</a>`;
 			}
 		};
 
@@ -877,7 +877,7 @@
 		};
 
 		const checkCircleTeal =
-			'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-3.5 w-3.5 shrink-0 text-sot-teal" aria-label="Readable"><path d="M21.801 10A10 10 0 1 1 17 3.335"></path><circle cx="12" cy="12" r="10"></circle><path d="m9 12 5 4 2-2"></path></svg>';
+			'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-3.5 w-3.5 shrink-0 text-brand-teal" aria-label="Readable"><path d="M21.801 10A10 10 0 1 1 17 3.335"></path><circle cx="12" cy="12" r="10"></circle><path d="m9 12 5 4 2-2"></path></svg>';
 
 		let seat = "public-notes";
 		let draftState = "none";
@@ -892,22 +892,22 @@
 						${ICONS.lock}
 					</div>
 					<p aria-label="Content not returned to this reader" class="mt-2 select-none font-mono text-[12px] tracking-[0.2em] text-paper/20">•••••••• •••• ••••••</p>
-					<p class="mt-2.5 flex items-start gap-1.5 font-mono text-[10px] leading-snug text-sot-gold/70">${ICONS.eyeOff}<span>${escapeHtml(access.reason)}</span></p>
+					<p class="mt-2.5 flex items-start gap-1.5 font-mono text-[10px] leading-snug text-brand-gold/70">${ICONS.eyeOff}<span>${escapeHtml(access.reason)}</span></p>
 				</div>`;
 			}
 			const badge = draftBadge
 				? draftBadge === "UNCOMMITTED"
 					? `<span class="access-draft-badge-w shrink-0 rounded px-1.5 py-0.5 font-mono text-[8.5px] font-semibold">UNCOMMITTED</span>`
-					: `<span class="shrink-0 rounded bg-sot-teal/15 px-1.5 py-0.5 font-mono text-[8.5px] font-semibold text-sot-teal">COMMITTED + INDEXED</span>`
+					: `<span class="shrink-0 rounded bg-brand-teal/15 px-1.5 py-0.5 font-mono text-[8.5px] font-semibold text-brand-teal">COMMITTED + INDEXED</span>`
 				: checkCircleTeal;
-			return `<div class="rounded-xl bg-cream p-3.5 text-ink shadow-[0_12px_26px_-14px_rgba(0,0,0,0.65)] ring-1 ring-sot-north/20 transition-all duration-300">
+			return `<div class="rounded-xl bg-cream p-3.5 text-ink shadow-[0_12px_26px_-14px_rgba(0,0,0,0.65)] ring-1 ring-brand-north/20 transition-all duration-300">
 				<div class="flex items-start justify-between gap-2">
 					<span class="font-display text-[14px] font-semibold leading-snug text-ink">${escapeHtml(title)}</span>
 					${badge}
 				</div>
 				<p class="mt-2 text-[13px] leading-snug text-ink/85">${escapeHtml(body)}</p>
 				<p class="mt-2.5 font-mono text-[9.5px] text-stone-ink">${escapeHtml(meta)}</p>
-				<p class="mt-1.5 border-t border-ink/10 pt-1.5 font-mono text-[9.5px] text-sot-teal">✓ ${escapeHtml(access.reason)}</p>
+				<p class="mt-1.5 border-t border-ink/10 pt-1.5 font-mono text-[9.5px] text-brand-teal">✓ ${escapeHtml(access.reason)}</p>
 			</div>`;
 		};
 
@@ -942,8 +942,8 @@
 				btn.setAttribute("aria-pressed", String(active));
 				const wrap = active
 					? s.id === "broker" || s.id === "git"
-						? "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sot-amber text-white"
-						: "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sot-teal text-white"
+						? "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-amber text-white"
+						: "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-teal text-white"
 					: "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-paper/10 text-paper/85";
 				const sub = active
 					? "mt-1 block font-mono text-[10px] leading-snug text-stone-ink"
@@ -981,25 +981,25 @@
 				if (draftState === "working") {
 					commitBtn.disabled = false;
 					commitBtn.className =
-						"rounded-lg border border-sot-north/35 px-3.5 py-2 font-display text-[12.5px] font-semibold text-sot-north transition-colors hover:bg-sot-north hover:text-deep";
+						"rounded-lg border border-brand-north/35 px-3.5 py-2 font-display text-[12.5px] font-semibold text-brand-north transition-colors hover:bg-brand-north hover:text-deep";
 				} else if (draftState === "committed") {
 					commitBtn.disabled = true;
 					commitBtn.className =
-						"rounded-lg bg-sot-teal px-3.5 py-2 font-display text-[12.5px] font-semibold text-white transition-colors";
+						"rounded-lg bg-brand-teal px-3.5 py-2 font-display text-[12.5px] font-semibold text-white transition-colors";
 				} else {
 					commitBtn.disabled = true;
 					commitBtn.className =
-						"cursor-not-allowed rounded-lg border border-sot-north/35 px-3.5 py-2 font-display text-[12.5px] font-semibold text-sot-north opacity-40 transition-colors";
+						"cursor-not-allowed rounded-lg border border-brand-north/35 px-3.5 py-2 font-display text-[12.5px] font-semibold text-brand-north opacity-40 transition-colors";
 				}
 			}
 			if (resetBtn) resetBtn.hidden = draftState === "none";
 		};
 
 		const VERDICT_ICONS = {
-			warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="mt-0.5 h-5 w-5 shrink-0 text-sot-gold" aria-hidden="true"><path d="m10.29 3.86 8.2 14.14a2 2 0 0 1-1.72 3H7.23a2 2 0 0 1-1.72-3l8.2-14.14a2 2 0 0 1 3.58 0Z"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg>',
-			eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="mt-0.5 h-5 w-5 shrink-0 text-sot-north" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 9.5-5.654 10.75 10.75 0 0 1 9.5 5.654 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-9.5 5.654 10.75 10.75 0 0 1-9.5-5.654Z"></path><circle cx="12" cy="12" r="3"></circle></svg>',
+			warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="mt-0.5 h-5 w-5 shrink-0 text-brand-gold" aria-hidden="true"><path d="m10.29 3.86 8.2 14.14a2 2 0 0 1-1.72 3H7.23a2 2 0 0 1-1.72-3l8.2-14.14a2 2 0 0 1 3.58 0Z"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg>',
+			eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="mt-0.5 h-5 w-5 shrink-0 text-brand-north" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 9.5-5.654 10.75 10.75 0 0 1 9.5 5.654 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-9.5 5.654 10.75 10.75 0 0 1-9.5-5.654Z"></path><circle cx="12" cy="12" r="3"></circle></svg>',
 			check:
-				'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="mt-0.5 h-5 w-5 shrink-0 text-sot-north" aria-hidden="true"><path d="M21.801 10A10 10 0 1 1 17 3.335"></path><circle cx="12" cy="12" r="10"></circle><path d="m9 12 5 4 2-2"></path></svg>',
+				'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="mt-0.5 h-5 w-5 shrink-0 text-brand-north" aria-hidden="true"><path d="M21.801 10A10 10 0 1 1 17 3.335"></path><circle cx="12" cy="12" r="10"></circle><path d="m9 12 5 4 2-2"></path></svg>',
 			shield:
 				'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-3.5 w-3.5" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path></svg>',
 		};
@@ -1252,11 +1252,11 @@
 		const ruleRowHtml = (outcome) => {
 			const { rule, matches, reason } = outcome;
 			const alwaysBadge = rule.always
-				? '<span class="rounded bg-sot-teal/15 px-1 py-0.5 font-mono text-[8.5px] text-sot-teal">always</span>'
+				? '<span class="rounded bg-brand-teal/15 px-1 py-0.5 font-mono text-[8.5px] text-brand-teal">always</span>'
 				: "";
 			if (matches) {
-				return `<div class="rounded-lg border border-sot-teal/30 bg-sot-teal/[0.07] px-2.5 py-2 text-left transition-opacity">
-					<div class="flex items-center justify-between gap-2"><span class="font-mono text-[10px] font-semibold text-sot-teal">${escapeHtml(rule.file)}</span>${alwaysBadge}</div>
+				return `<div class="rounded-lg border border-brand-teal/30 bg-brand-teal/[0.07] px-2.5 py-2 text-left transition-opacity">
+					<div class="flex items-center justify-between gap-2"><span class="font-mono text-[10px] font-semibold text-brand-teal">${escapeHtml(rule.file)}</span>${alwaysBadge}</div>
 					<p class="mt-0.5 text-[11.5px] leading-snug text-ink/90">${escapeHtml(rule.summary)}</p>
 				</div>`;
 			}
@@ -1276,7 +1276,7 @@
 			$$("[data-context-lang]").forEach((btn) => {
 				const active = (btn.dataset.contextLang || "") === ctxLang;
 				btn.className = active
-					? "rounded-md bg-sot-teal px-2 py-1 font-mono text-[10.5px] text-white transition-colors"
+					? "rounded-md bg-brand-teal px-2 py-1 font-mono text-[10.5px] text-white transition-colors"
 					: "rounded-md bg-paper px-2 py-1 font-mono text-[10.5px] text-stone-ink transition-colors hover:text-ink";
 				btn.setAttribute("aria-pressed", String(active));
 			});
@@ -1358,7 +1358,7 @@
 				skillLinesEl.innerHTML = skill.lines
 					.map(
 						(line) =>
-							`<li class="flex gap-1.5"><span class="text-sot-teal">·</span><span>${escapeHtml(line)}</span></li>`,
+							`<li class="flex gap-1.5"><span class="text-brand-teal">·</span><span>${escapeHtml(line)}</span></li>`,
 					)
 					.join("");
 			}
@@ -1375,22 +1375,22 @@
 				const sub = btn.querySelector("span");
 				if (sub) {
 					sub.className = active
-						? "mt-0.5 block font-mono text-[9.5px] font-normal text-sot-north"
+						? "mt-0.5 block font-mono text-[9.5px] font-normal text-brand-north"
 						: "mt-0.5 block font-mono text-[9.5px] font-normal text-muted-ink";
 				}
 			});
 			if (skillReadBtn) {
 				skillReadBtn.className =
 					skillAction === "source"
-						? "inline-flex items-center justify-center gap-1.5 rounded-xl bg-sot-teal px-3 py-2.5 font-display text-[12px] font-semibold text-white transition-colors"
-						: "inline-flex items-center justify-center gap-1.5 rounded-xl bg-deep px-3 py-2.5 font-display text-[12px] font-semibold text-paper transition-colors hover:bg-sot-teal";
+						? "inline-flex items-center justify-center gap-1.5 rounded-xl bg-brand-teal px-3 py-2.5 font-display text-[12px] font-semibold text-white transition-colors"
+						: "inline-flex items-center justify-center gap-1.5 rounded-xl bg-deep px-3 py-2.5 font-display text-[12px] font-semibold text-paper transition-colors hover:bg-brand-teal";
 				skillReadBtn.setAttribute("aria-pressed", String(skillAction === "source"));
 			}
 			if (skillSecretsBtn) {
 				skillSecretsBtn.className =
 					skillAction === "secrets"
-						? "inline-flex items-center justify-center gap-1.5 rounded-xl border border-sot-amber bg-sot-amber px-3 py-2.5 font-display text-[12px] font-semibold text-white transition-colors"
-						: "inline-flex items-center justify-center gap-1.5 rounded-xl border border-ink/20 bg-cream px-3 py-2.5 font-display text-[12px] font-semibold text-ink transition-colors hover:border-sot-amber hover:text-sot-amber";
+						? "inline-flex items-center justify-center gap-1.5 rounded-xl border border-brand-amber bg-brand-amber px-3 py-2.5 font-display text-[12px] font-semibold text-white transition-colors"
+						: "inline-flex items-center justify-center gap-1.5 rounded-xl border border-ink/20 bg-cream px-3 py-2.5 font-display text-[12px] font-semibold text-ink transition-colors hover:border-brand-amber hover:text-brand-amber";
 				skillSecretsBtn.setAttribute("aria-pressed", String(skillAction === "secrets"));
 			}
 		};
@@ -1514,7 +1514,7 @@
 			$$("button[data-ledger-category]").forEach((btn) => {
 				const active = btn.dataset.ledgerCategory === ledgerCategory;
 				btn.className = active
-					? "rounded-full bg-sot-teal px-3 py-1.5 font-display text-[12px] font-medium text-white transition-colors"
+					? "rounded-full bg-brand-teal px-3 py-1.5 font-display text-[12px] font-medium text-white transition-colors"
 					: "rounded-full bg-ink/[0.04] px-3 py-1.5 font-display text-[12px] font-medium text-stone-ink transition-colors hover:bg-ink/10 hover:text-ink";
 				btn.setAttribute("aria-pressed", String(active));
 			});
@@ -1658,7 +1658,7 @@
 						const cls = line.comment
 							? "whitespace-nowrap text-paper/45"
 							: "whitespace-nowrap text-paper";
-						return `<div class="flex items-start gap-3 overflow-x-auto"><span class="select-none text-sot-north/60">${glyph}</span><span class="${cls}">${escapeHtml(text)}</span></div>`;
+						return `<div class="flex items-start gap-3 overflow-x-auto"><span class="select-none text-brand-north/60">${glyph}</span><span class="${cls}">${escapeHtml(text)}</span></div>`;
 					})
 					.join("");
 			}

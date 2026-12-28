@@ -226,8 +226,8 @@ fn home_hero(cx: &Cx) -> Child<'_> {
               <div class="grid grid-cols-1 items-center gap-12 lg:grid-cols-12 lg:gap-10">
                   <div class="lg:col-span-5">
                       <div class="flex flex-wrap items-center gap-2.5">
-                          <span class="inline-flex items-center gap-2 rounded-full border border-sot-teal/25 bg-sot-teal/[0.07] px-3 py-1.5 font-mono text-[10.5px] font-medium uppercase tracking-[0.12em] text-sot-teal">
-                              <span class="animate-soft-pulse h-1.5 w-1.5 rounded-full bg-sot-teal"></span>
+                          <span class="inline-flex items-center gap-2 rounded-full border border-brand-teal/25 bg-brand-teal/[0.07] px-3 py-1.5 font-mono text-[10.5px] font-medium uppercase tracking-[0.12em] text-brand-teal">
+                              <span class="animate-soft-pulse h-1.5 w-1.5 rounded-full bg-brand-teal"></span>
                               (home_content::HERO_BADGE)
                           </span>
                           <span class="font-mono text-[10.5px] uppercase tracking-wider text-muted-ink">
@@ -237,7 +237,7 @@ fn home_hero(cx: &Cx) -> Child<'_> {
                       <h1 class="mt-6 font-display text-[clamp(3.25rem,5.55vw,5.45rem)] font-bold leading-[0.98] tracking-[-0.055em] text-ink">
                           (home_content::HERO_TAGLINE)
                       </h1>
-                      <p class="mt-4 font-serif text-[clamp(2rem,2.85vw,2.7rem)] italic leading-[1.06] text-sot-amber">
+                      <p class="mt-4 font-serif text-[clamp(2rem,2.85vw,2.7rem)] italic leading-[1.06] text-brand-amber">
                           <span class="block">(home_content::HERO_SUB_1)</span>
                           <span class="block">(home_content::HERO_SUB_2)</span>
                       </p>
@@ -249,7 +249,7 @@ fn home_hero(cx: &Cx) -> Child<'_> {
                       <div class="mt-8 flex flex-wrap items-center gap-3">
                           <a
                               href=(home_content::HERO_PRIMARY_LINK)
-                              class="group inline-flex items-center gap-2.5 rounded-full bg-deep px-6 py-3.5 font-display text-[15px] font-semibold text-paper shadow-[0_14px_30px_-14px_rgba(23,32,30,0.55)] transition-all hover:-translate-y-0.5 hover:bg-sot-teal"
+                              class="group inline-flex items-center gap-2.5 rounded-full bg-deep px-6 py-3.5 font-display text-[15px] font-semibold text-paper shadow-[0_14px_30px_-14px_rgba(23,32,30,0.55)] transition-all hover:-translate-y-0.5 hover:bg-brand-teal"
                           >
                               (home_content::HERO_PRIMARY_ACTION)
                               (icon_arrow_right(cx, "h-4 w-4 transition-transform group-hover:translate-x-1"))
@@ -263,7 +263,7 @@ fn home_hero(cx: &Cx) -> Child<'_> {
                       </div>
                       <div class="mt-5 flex max-w-full items-center gap-2 rounded-xl border border-ink/12 bg-paper/95 p-2 pl-3.5 shadow-sm">
                           <code class="min-w-0 flex-1 truncate font-mono text-[10.5px] text-ink" title=(home_content::HERO_CLONE_CMD)>
-                              <span class="mr-1.5 text-sot-teal">"$"</span>
+                              <span class="mr-1.5 text-brand-teal">"$"</span>
                               (home_content::HERO_CLONE_CMD)
                           </code>
                           <button
@@ -289,7 +289,7 @@ fn home_hero(cx: &Cx) -> Child<'_> {
                               <button
                                   type="button"
                                   data-inspect="working"
-                                  class="group inline-flex items-center gap-2 rounded-full border border-sot-teal/30 bg-sot-teal/[0.06] px-3 py-1.5 font-display text-[12px] font-medium text-sot-teal transition-all hover:bg-sot-teal hover:text-white"
+                                  class="group inline-flex items-center gap-2 rounded-full border border-brand-teal/30 bg-brand-teal/[0.06] px-3 py-1.5 font-display text-[12px] font-medium text-brand-teal transition-all hover:bg-brand-teal hover:text-white"
                               >
                                   <span class="h-2 w-2 rounded-full bg-current"></span>
                                   (home_content::HERO_INSPECT_WORKING)
@@ -297,7 +297,7 @@ fn home_hero(cx: &Cx) -> Child<'_> {
                               <button
                                   type="button"
                                   data-inspect="fixture"
-                                  class="inline-flex items-center gap-2 rounded-full border border-sot-amber/30 bg-sot-amber/[0.06] px-3 py-1.5 font-display text-[12px] font-medium text-sot-amber transition-all hover:bg-sot-amber hover:text-white"
+                                  class="inline-flex items-center gap-2 rounded-full border border-brand-amber/30 bg-brand-amber/[0.06] px-3 py-1.5 font-display text-[12px] font-medium text-brand-amber transition-all hover:bg-brand-amber hover:text-white"
                               >
                                   <span class="h-2 w-2 rounded-full border border-current bg-current/40"></span>
                                   (home_content::HERO_INSPECT_FIXTURE)
@@ -413,7 +413,7 @@ fn hero_instrument(cx: &Cx) -> Child<'_> {
       >
           <div class="flex flex-wrap items-center justify-between gap-3 border-b border-paper/10 px-4 py-3.5 sm:px-6">
               <div class="flex items-center gap-2.5">
-                  <span class="flex h-6 w-6 items-center justify-center rounded-full border border-sot-north/30 font-mono text-[10px] text-sot-north">
+                  <span class="flex h-6 w-6 items-center justify-center rounded-full border border-brand-north/30 font-mono text-[10px] text-brand-north">
                       "§"
                   </span>
                   <div>
@@ -444,7 +444,7 @@ fn hero_instrument(cx: &Cx) -> Child<'_> {
                       aria-pressed="true"
                       class="hero-mode-btn-sot rounded-full px-3 py-1.5 font-display text-[12px] font-medium text-paper/70 transition-colors hover:text-paper"
                   >
-                      (home_content::HERO_MODE_SOT)
+                      (home_content::HERO_MODE_APP)
                   </button>
               </div>
           </div>
@@ -485,7 +485,7 @@ fn hero_instrument(cx: &Cx) -> Child<'_> {
                   </div>
                   for (index, seat) in TOOL_SEATS.iter().enumerate() {
                       <div
-                          class="satellite-card hero-seat absolute left-[48%] right-[3%] z-10 h-[96px] rounded-xl border border-sot-north/25 bg-[#1c2b28] px-3.5 py-2.5"
+                          class="satellite-card hero-seat absolute left-[48%] right-[3%] z-10 h-[96px] rounded-xl border border-brand-north/25 bg-[#1c2b28] px-3.5 py-2.5"
                           style=(format!("top:{}px; --scx:{}%; --scy:{}px; --scr:{}deg", seat.top, seat.scatter_x, seat.scatter_y, seat.scatter_rot))
                       >
                           (hero_tool_inner(cx, seat, index))
@@ -496,16 +496,16 @@ fn hero_instrument(cx: &Cx) -> Child<'_> {
           <div class="survey-grid-dark space-y-3 p-4 sm:p-5 lg:hidden">
               (hero_source_card(cx, true))
               <div class="flex items-center justify-center gap-2 py-1 font-mono text-[9.5px] uppercase tracking-[0.14em] text-paper/50">
-                  <span class="sot-only h-px w-8 bg-sot-north/60"></span>
+                  <span class="app-only h-px w-8 bg-brand-north/60"></span>
                   <span class="zero-only h-px w-8 bg-paper/15"></span>
-                  <span class="sot-only">(home_content::HERO_MOBILE_SOT)</span>
+                  <span class="app-only">(home_content::HERO_MOBILE_APP)</span>
                   <span class="zero-only">(home_content::HERO_MOBILE_ZERO)</span>
-                  <span class="sot-only h-px w-8 bg-sot-north/60"></span>
+                  <span class="app-only h-px w-8 bg-brand-north/60"></span>
                   <span class="zero-only h-px w-8 bg-paper/15"></span>
               </div>
               <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   for (index, seat) in TOOL_SEATS.iter().enumerate() {
-                      <div class="rounded-xl border border-sot-north/25 bg-[#1c2b28] p-3 transition-colors duration-500">
+                      <div class="rounded-xl border border-brand-north/25 bg-[#1c2b28] p-3 transition-colors duration-500">
                           (hero_tool_inner(cx, seat, index))
                       </div>
                   }
@@ -513,19 +513,19 @@ fn hero_instrument(cx: &Cx) -> Child<'_> {
           </div>
           <div class="flex flex-wrap items-center justify-between gap-3 border-t border-paper/10 bg-[#111917] px-4 py-3.5 sm:px-6">
               <div class="min-w-0 font-mono text-[10.5px] leading-relaxed text-paper/65">
-                  <span class="sot-only flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span class="text-sot-north">(home_content::HERO_FOOT_BROKER)</span>
+                  <span class="app-only flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span class="text-brand-north">(home_content::HERO_FOOT_BROKER)</span>
                       <span class="text-paper/40">"→"</span>
                       <span class="text-paper/85">(home_content::HERO_FOOT_PATH)</span>
                       <span class="hidden rounded bg-paper/10 px-1.5 py-0.5 text-[9.5px] text-paper/70 sm:inline">(home_content::HERO_FOOT_WRITES)</span>
                   </span>
-                  <span class="zero-only text-sot-gold/85">(home_content::HERO_FOOT_ZERO)</span>
+                  <span class="zero-only text-brand-gold/85">(home_content::HERO_FOOT_ZERO)</span>
               </div>
               <div class="flex items-center gap-3">
                   <button
                       type="button"
                       data-hero-flip=""
-                      class="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-paper/70 transition-colors hover:text-sot-north"
+                      class="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-paper/70 transition-colors hover:text-brand-north"
                   >
                       (icon_rotate_ccw(cx, "h-3 w-3"))
                       (home_content::HERO_FLIP_LABEL)
@@ -545,14 +545,14 @@ fn hero_source_card(cx: &Cx, compact: bool) -> Child<'_> {
   };
   Child::new(view! {
       <div>
-          <div class="sot-only relative z-20 flex flex-col justify-between rounded-2xl bg-cream p-4 text-ink shadow-[0_24px_48px_-18px_rgba(0,0,0,0.5)] ring-1 ring-cream transition-all duration-500" style=(height_class)>
+          <div class="app-only relative z-20 flex flex-col justify-between rounded-2xl bg-cream p-4 text-ink shadow-[0_24px_48px_-18px_rgba(0,0,0,0.5)] ring-1 ring-cream transition-all duration-500" style=(height_class)>
               <div>
                   <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
-                      <span class="inline-flex items-center gap-1.5 whitespace-nowrap font-mono text-[10px] font-medium uppercase tracking-wider text-sot-teal">
+                      <span class="inline-flex items-center gap-1.5 whitespace-nowrap font-mono text-[10px] font-medium uppercase tracking-wider text-brand-teal">
                           (icon_file_text(cx, "h-3.5 w-3.5 shrink-0"))
                           (home_content::HERO_SOURCE_FILE)
                       </span>
-                      <span class="rounded border border-sot-teal/25 bg-sot-teal/8 px-1.5 py-0.5 font-mono text-[9px] text-sot-teal">
+                      <span class="rounded border border-brand-teal/25 bg-brand-teal/8 px-1.5 py-0.5 font-mono text-[9px] text-brand-teal">
                           (home_content::HERO_SOURCE_BADGE)
                       </span>
                   </div>
@@ -565,7 +565,7 @@ fn hero_source_card(cx: &Cx, compact: bool) -> Child<'_> {
                   </div>
               </div>
               <div class="mt-3 pt-2">
-                  <div class="flex items-center gap-1.5 font-mono text-[10px] font-medium text-sot-teal">
+                  <div class="flex items-center gap-1.5 font-mono text-[10px] font-medium text-brand-teal">
                       (icon_git_branch(cx, "h-3.5 w-3.5"))
                       (home_content::HERO_SOURCE_COMMITTED)
                   </div>
@@ -576,10 +576,10 @@ fn hero_source_card(cx: &Cx, compact: bool) -> Child<'_> {
                   }
               </div>
           </div>
-          <div class="zero-only relative z-20 flex flex-col justify-between rounded-2xl border border-dashed border-sot-gold/30 bg-[#1b2825] p-4 text-paper/90 shadow-xl transition-all duration-500" style=(height_class)>
+          <div class="zero-only relative z-20 flex flex-col justify-between rounded-2xl border border-dashed border-brand-gold/30 bg-[#1b2825] p-4 text-paper/90 shadow-xl transition-all duration-500" style=(height_class)>
               <div>
                   <div class="flex items-center justify-between gap-2">
-                      <span class="font-mono text-[10px] uppercase tracking-widest text-sot-gold">
+                      <span class="font-mono text-[10px] uppercase tracking-widest text-brand-gold">
                           (home_content::HERO_ZERO_LABEL)
                       </span>
                       <span class="font-mono text-[10px] text-paper/40">(home_content::HERO_ZERO_COMMITS)</span>
@@ -605,8 +605,8 @@ fn hero_tool_inner<'a>(cx: &'a Cx, seat: &'static ToolSeat, index: usize) -> Chi
           <div>
               <div class="flex items-center justify-between gap-2">
                   <div class="flex items-center gap-2">
-                      <span class="sot-only h-2 w-2 shrink-0 rounded-full bg-sot-north"></span>
-                      <span class="zero-only h-2 w-2 shrink-0 rounded-full bg-sot-gold/80"></span>
+                      <span class="app-only h-2 w-2 shrink-0 rounded-full bg-brand-north"></span>
+                      <span class="zero-only h-2 w-2 shrink-0 rounded-full bg-brand-gold/80"></span>
                       <span class="font-display text-[13.5px] font-semibold tracking-tight text-paper">
                           (seat.name)
                       </span>
@@ -614,20 +614,20 @@ fn hero_tool_inner<'a>(cx: &'a Cx, seat: &'static ToolSeat, index: usize) -> Chi
                           (seat.role)
                       </span>
                   </div>
-                  <span class="sot-only shrink-0 text-sot-north/80" aria-label=(home_content::HERO_READONLY_LABEL)>
+                  <span class="app-only shrink-0 text-brand-north/80" aria-label=(home_content::HERO_READONLY_LABEL)>
                       (icon_lock(cx, "h-3 w-3"))
                   </span>
-                  <span class="zero-only shrink-0 font-mono text-[8.5px] uppercase tracking-wider text-sot-gold/80">
+                  <span class="zero-only shrink-0 font-mono text-[8.5px] uppercase tracking-wider text-brand-gold/80">
                       (home_content::HERO_ISOLATED_LABEL)
                   </span>
               </div>
               <p class="mt-1.5 text-[11.5px] leading-snug sm:text-[12px]">
-                  <span class="sot-only text-paper/90">(seat.aligned_answer)</span>
-                  <span class="zero-only text-sot-gold">(seat.zero_answer)</span>
+                  <span class="app-only text-paper/90">(seat.aligned_answer)</span>
+                  <span class="zero-only text-brand-gold">(seat.zero_answer)</span>
               </p>
           </div>
           <div class="mt-1 flex items-center justify-between font-mono text-[9px] text-paper/55">
-              <span class="sot-only">(seat.aligned_tool)</span>
+              <span class="app-only">(seat.aligned_tool)</span>
               <span class="zero-only">(seat.zero_tag)</span>
               <span class="hidden xl:inline">(format!("0{}", index + 1))</span>
           </div>
@@ -655,7 +655,7 @@ fn ribbon_half<'a>(cx: &'a Cx, hidden: bool) -> Child<'a> {
                 for principle in home_content::HOME_PRINCIPLES {
                     <span class="flex items-center font-display text-[12px] font-semibold uppercase tracking-[0.16em] text-ink/80">
                         <span class="px-6">(principle)</span>
-                        <span class="text-[10px] text-sot-teal" aria-hidden="true">"▲"</span>
+                        <span class="text-[10px] text-brand-teal" aria-hidden="true">"▲"</span>
                     </span>
                 }
             }
@@ -668,7 +668,7 @@ fn ribbon_half<'a>(cx: &'a Cx, hidden: bool) -> Child<'a> {
                 for principle in home_content::HOME_PRINCIPLES {
                     <span class="flex items-center font-display text-[12px] font-semibold uppercase tracking-[0.16em] text-ink/80">
                         <span class="px-6">(principle)</span>
-                        <span class="text-[10px] text-sot-teal" aria-hidden="true">"▲"</span>
+                        <span class="text-[10px] text-brand-teal" aria-hidden="true">"▲"</span>
                     </span>
                 }
             }
@@ -784,8 +784,8 @@ fn access_visible_for(seat: &str, visibility: &str, uncommitted: bool) -> (bool,
 
 fn access_tag_border(level: &str) -> &'static str {
   match level {
-    "public" => "border-sot-north/40 text-sot-north",
-    "private" => "border-sot-gold/40 text-sot-gold",
+    "public" => "border-brand-north/40 text-brand-north",
+    "private" => "border-brand-gold/40 text-brand-gold",
     _ => "border-paper/25 text-paper",
   }
 }
@@ -840,12 +840,12 @@ fn home_access_section(cx: &Cx) -> Child<'_> {
           <div class="relative mx-auto max-w-[1320px] px-5 sm:px-8 lg:px-10">
               <div class="grid grid-cols-1 items-end gap-8 lg:grid-cols-12">
                   <div class="lg:col-span-8">
-                      <p class="font-mono text-[11px] uppercase tracking-[0.18em] text-sot-north">
+                      <p class="font-mono text-[11px] uppercase tracking-[0.18em] text-brand-north">
                           (home_content::ACCESS_EYEBROW)
                       </p>
                       <h2 class="mt-4 font-display text-[2.25rem] font-bold leading-[1.06] tracking-[-0.04em] text-paper sm:text-5xl lg:text-[3.4rem]">
                           (home_content::ACCESS_TITLE_A){" "}
-                          <span class="font-serif font-normal italic tracking-[-0.01em] text-sot-north">
+                          <span class="font-serif font-normal italic tracking-[-0.01em] text-brand-north">
                               (home_content::ACCESS_TITLE_B)
                           </span>
                       </h2>
@@ -875,7 +875,7 @@ fn home_access_section(cx: &Cx) -> Child<'_> {
                   </div>
                   <div class="mt-6 flex flex-col justify-between gap-4 rounded-2xl border border-paper/12 bg-paper/[0.03] p-4 lg:flex-row lg:items-center">
                       <div class="flex items-start gap-3">
-                          (icon_file_plus(cx, "mt-0.5 h-4 w-4 shrink-0 text-sot-north"))
+                          (icon_file_plus(cx, "mt-0.5 h-4 w-4 shrink-0 text-brand-north"))
                           <div>
                               <p class="font-display text-[14px] font-semibold text-paper">
                                   (home_content::ACCESS_STEP2)
@@ -897,7 +897,7 @@ fn home_access_section(cx: &Cx) -> Child<'_> {
                               id="access-commit-btn"
                               type="button"
                               disabled=""
-                              class="cursor-not-allowed rounded-lg border border-sot-north/35 px-3.5 py-2 font-display text-[12.5px] font-semibold text-sot-north opacity-40 transition-colors"
+                              class="cursor-not-allowed rounded-lg border border-brand-north/35 px-3.5 py-2 font-display text-[12.5px] font-semibold text-brand-north opacity-40 transition-colors"
                           >
                               (home_content::ACCESS_COMMIT_BTN)
                           </button>
@@ -938,9 +938,9 @@ fn access_seat_button<'a>(cx: &'a Cx, seat: &'static home_content::AccessSeat) -
   };
   let icon_wrap = if active {
     if seat.id == "broker" || seat.id == "git" {
-      "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sot-amber text-white"
+      "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-amber text-white"
     } else {
-      "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sot-teal text-white"
+      "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-teal text-white"
     }
   } else {
     "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-paper/10 text-paper/85"
@@ -993,14 +993,14 @@ fn access_slip<'a>(cx: &'a Cx, card: &'static home_content::AccessRoomCard) -> C
   let (visible, reason) = access_visible_for(ACCESS_DEFAULT_SEAT, card.visibility, false);
   if visible {
     Child::new(view! {
-        <div class="rounded-xl bg-cream p-3.5 text-ink shadow-[0_12px_26px_-14px_rgba(0,0,0,0.65)] ring-1 ring-sot-north/20 transition-all duration-300">
+        <div class="rounded-xl bg-cream p-3.5 text-ink shadow-[0_12px_26px_-14px_rgba(0,0,0,0.65)] ring-1 ring-brand-north/20 transition-all duration-300">
             <div class="flex items-start justify-between gap-2">
                 <span class="font-display text-[14px] font-semibold leading-snug text-ink">(card.title)</span>
-                (icon_check_circle(cx, "h-3.5 w-3.5 shrink-0 text-sot-teal"))
+                (icon_check_circle(cx, "h-3.5 w-3.5 shrink-0 text-brand-teal"))
             </div>
             <p class="mt-2 text-[13px] leading-snug text-ink/85">(card.body)</p>
             <p class="mt-2.5 font-mono text-[9.5px] text-stone-ink">(card.meta)</p>
-            <p class="mt-1.5 border-t border-ink/10 pt-1.5 font-mono text-[9.5px] text-sot-teal">
+            <p class="mt-1.5 border-t border-ink/10 pt-1.5 font-mono text-[9.5px] text-brand-teal">
                 (format!("✓ {reason}"))
             </p>
         </div>
@@ -1015,7 +1015,7 @@ fn access_slip<'a>(cx: &'a Cx, card: &'static home_content::AccessRoomCard) -> C
             <p aria-label=(home_content::ACCESS_NOT_RETURNED) class="mt-2 select-none font-mono text-[12px] tracking-[0.2em] text-paper/20">
                 "•••••••• •••• ••••••"
             </p>
-            <p class="mt-2.5 flex items-start gap-1.5 font-mono text-[10px] leading-snug text-sot-gold/70">
+            <p class="mt-2.5 flex items-start gap-1.5 font-mono text-[10px] leading-snug text-brand-gold/70">
                 (icon_eye_off(cx, "mt-0.5 h-3 w-3 shrink-0"))
                 <span>(reason)</span>
             </p>
@@ -1026,18 +1026,18 @@ fn access_slip<'a>(cx: &'a Cx, card: &'static home_content::AccessRoomCard) -> C
 
 fn access_draft_slip<'a>(cx: &'a Cx) -> Child<'a> {
   Child::new(view! {
-      <div id="access-draft-slip" hidden="" class="rounded-xl bg-cream p-3.5 text-ink shadow-[0_12px_26px_-14px_rgba(0,0,0,0.65)] ring-1 ring-sot-north/20 transition-all duration-300">
+      <div id="access-draft-slip" hidden="" class="rounded-xl bg-cream p-3.5 text-ink shadow-[0_12px_26px_-14px_rgba(0,0,0,0.65)] ring-1 ring-brand-north/20 transition-all duration-300">
           <div class="flex items-start justify-between gap-2">
               <span class="font-display text-[14px] font-semibold leading-snug text-ink">
                   (home_content::ACCESS_DRAFT_TITLE)
               </span>
-              <span class="shrink-0 rounded bg-sot-teal/15 px-1.5 py-0.5 font-mono text-[8.5px] font-semibold text-sot-teal">
+              <span class="shrink-0 rounded bg-brand-teal/15 px-1.5 py-0.5 font-mono text-[8.5px] font-semibold text-brand-teal">
                   (home_content::ACCESS_DRAFT_BADGE_C)
               </span>
           </div>
           <p class="mt-2 text-[13px] leading-snug text-ink/85">(home_content::ACCESS_DRAFT_BODY)</p>
           <p class="mt-2.5 font-mono text-[9.5px] text-stone-ink">(home_content::ACCESS_DRAFT_META)</p>
-          <p id="access-draft-reason" class="mt-1.5 border-t border-ink/10 pt-1.5 font-mono text-[9.5px] text-sot-teal">
+          <p id="access-draft-reason" class="mt-1.5 border-t border-ink/10 pt-1.5 font-mono text-[9.5px] text-brand-teal">
               " "
           </p>
       </div>
@@ -1047,10 +1047,10 @@ fn access_draft_slip<'a>(cx: &'a Cx) -> Child<'a> {
 fn access_verdict<'a>(cx: &'a Cx) -> Child<'a> {
   let seat = &home_content::ACCESS_SEATS[0];
   Child::new(view! {
-      <div id="access-verdict" aria-live="polite" class="mt-6 rounded-2xl border border-sot-north/30 bg-sot-north/[0.07] p-4 sm:p-5">
+      <div id="access-verdict" aria-live="polite" class="mt-6 rounded-2xl border border-brand-north/30 bg-brand-north/[0.07] p-4 sm:p-5">
           <div class="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
               <div class="flex items-start gap-3">
-                  <span id="access-verdict-icon">(icon_eye(cx, "mt-0.5 h-5 w-5 shrink-0 text-sot-north"))</span>
+                  <span id="access-verdict-icon">(icon_eye(cx, "mt-0.5 h-5 w-5 shrink-0 text-brand-north"))</span>
                   <div>
                       <p class="font-display text-[15px] font-semibold text-paper sm:text-base">
                           (format!("{} {}", home_content::ACCESS_VIEWING_AS, seat.label))
@@ -1058,7 +1058,7 @@ fn access_verdict<'a>(cx: &'a Cx) -> Child<'a> {
                       <p id="access-verdict-text" class="mt-1 max-w-[85ch] text-[13.5px] leading-relaxed text-paper/80">
                           (seat.verdict)
                       </p>
-                      <p id="access-verdict-tools" hidden="" class="mt-2.5 font-mono text-[11px] leading-relaxed text-sot-north/90">
+                      <p id="access-verdict-tools" hidden="" class="mt-2.5 font-mono text-[11px] leading-relaxed text-brand-north/90">
                           (home_content::ACCESS_BROKER_TOOLS)
                       </p>
                   </div>
@@ -1161,8 +1161,8 @@ fn anatomy_short_name(name: &str) -> &str {
 
 fn anatomy_group_accent(group: &str) -> &'static str {
   match group {
-    "public" => "text-sot-teal",
-    "private" => "text-sot-amber",
+    "public" => "text-brand-teal",
+    "private" => "text-brand-amber",
     _ => "text-ink",
   }
 }
@@ -1266,7 +1266,7 @@ fn home_anatomy_section(cx: &Cx) -> Child<'_> {
           <div class="mx-auto max-w-[1320px] px-5 sm:px-8 lg:px-10">
               <div class="grid grid-cols-1 items-end gap-8 lg:grid-cols-12">
                   <div class="lg:col-span-7">
-                      <p class="font-mono text-[11px] uppercase tracking-[0.18em] text-sot-teal">
+                      <p class="font-mono text-[11px] uppercase tracking-[0.18em] text-brand-teal">
                           (home_content::ANATOMY_EYEBROW)
                       </p>
                       <h2 class="mt-3 font-display text-[2.4rem] font-bold leading-[1.04] tracking-[-0.04em] text-ink sm:text-5xl lg:text-[3.5rem]">
@@ -1286,7 +1286,7 @@ fn home_anatomy_section(cx: &Cx) -> Child<'_> {
                       <div class="overflow-hidden rounded-2xl border border-ink/12 bg-paper shadow-sm">
                           <div class="flex items-center justify-between border-b border-ink/10 bg-[#f1ede4] px-4 py-3.5">
                               <div class="flex items-center gap-2 font-mono text-[12px] font-semibold text-ink">
-                                  (icon_folder_open(cx, "h-4 w-4 text-sot-teal"))
+                                  (icon_folder_open(cx, "h-4 w-4 text-brand-teal"))
                                   "notes/"
                               </div>
                               <span class="rounded border border-ink/15 bg-cream px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-wider text-stone-ink">
@@ -1300,11 +1300,11 @@ fn home_anatomy_section(cx: &Cx) -> Child<'_> {
                           </div>
                           <div class="border-t border-ink/10 px-4 py-3 font-mono text-[10px] leading-relaxed text-muted-ink">
                               <span class="mr-3 inline-flex items-center gap-1.5">
-                                  <span class="h-2 w-2 rounded-full bg-sot-teal"></span>
+                                  <span class="h-2 w-2 rounded-full bg-brand-teal"></span>
                                   (home_content::ANATOMY_LEGEND_REPO)
                               </span>
                               <span class="inline-flex items-center gap-1.5">
-                                  <span class="h-2 w-2 rounded-full border border-sot-amber"></span>
+                                  <span class="h-2 w-2 rounded-full border border-brand-amber"></span>
                                   (home_content::ANATOMY_LEGEND_SYNTH)
                               </span>
                           </div>
@@ -1333,7 +1333,7 @@ fn home_anatomy_section(cx: &Cx) -> Child<'_> {
                                   (default_file.path)
                               </code>
                               <div id="anatomy-origin" class="flex items-center gap-2">
-                                  <span class="rounded-md border border-sot-amber/30 bg-sot-amber/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-sot-amber">
+                                  <span class="rounded-md border border-brand-amber/30 bg-brand-amber/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-brand-amber">
                                       (home_content::ANATOMY_ORIGIN_SYNTH)
                                   </span>
                               </div>
@@ -1351,7 +1351,7 @@ fn home_anatomy_section(cx: &Cx) -> Child<'_> {
                                   </button>
                               </div>
                               <div class="flex flex-wrap items-center gap-2">
-                                  <button id="anatomy-inject" type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-ink/15 bg-cream px-3 py-1.5 font-display text-[12px] font-medium text-stone-ink transition-colors hover:border-sot-amber/50 hover:text-sot-amber">
+                                  <button id="anatomy-inject" type="button" class="inline-flex items-center gap-1.5 rounded-lg border border-ink/15 bg-cream px-3 py-1.5 font-display text-[12px] font-medium text-stone-ink transition-colors hover:border-brand-amber/50 hover:text-brand-amber">
                                       (icon_alert_triangle(cx, "h-3.5 w-3.5"))
                                       (home_content::ANATOMY_INJECT)
                                   </button>
@@ -1359,7 +1359,7 @@ fn home_anatomy_section(cx: &Cx) -> Child<'_> {
                                       (icon_rotate_ccw(cx, "h-3 w-3"))
                                       (home_content::ANATOMY_RESET)
                                   </button>
-                                  <button id="anatomy-validate" type="button" class="inline-flex items-center gap-1.5 rounded-lg bg-sot-teal px-3.5 py-1.5 font-display text-[12px] font-semibold text-white transition-colors hover:bg-deep">
+                                  <button id="anatomy-validate" type="button" class="inline-flex items-center gap-1.5 rounded-lg bg-brand-teal px-3.5 py-1.5 font-display text-[12px] font-semibold text-white transition-colors hover:bg-deep">
                                       (icon_shield_check(cx, "h-3.5 w-3.5"))
                                       (home_content::ANATOMY_VALIDATE)
                                   </button>
@@ -1379,10 +1379,10 @@ fn home_anatomy_section(cx: &Cx) -> Child<'_> {
                           <div id="anatomy-rendered" hidden="" class="paper-grain h-[390px] overflow-auto bg-cream p-5 sm:p-7">
                               (anatomy_rendered_default(cx, default_file))
                           </div>
-                          <div id="anatomy-readout" aria-live="polite" class="border-t border-sot-teal/20 bg-sot-teal/[0.05] px-4 py-4 sm:px-5">
+                          <div id="anatomy-readout" aria-live="polite" class="border-t border-brand-teal/20 bg-brand-teal/[0.05] px-4 py-4 sm:px-5">
                               <div class="flex flex-wrap items-start justify-between gap-3">
                                   <div>
-                                      <p class="flex items-center gap-2 font-display text-[13.5px] font-semibold text-sot-teal">
+                                      <p class="flex items-center gap-2 font-display text-[13.5px] font-semibold text-brand-teal">
                                           (icon_check_circle(cx, "h-4 w-4"))
                                           (home_content::ANATOMY_VALID_TITLE)
                                       </p>
@@ -1400,10 +1400,10 @@ fn home_anatomy_section(cx: &Cx) -> Child<'_> {
                       </div>
                       <div class="mt-4 flex flex-wrap items-center justify-between gap-3 px-1 text-[12px] text-stone-ink">
                           <p class="flex items-center gap-2">
-                              (icon_file_text(cx, "h-3.5 w-3.5 text-sot-teal"))
+                              (icon_file_text(cx, "h-3.5 w-3.5 text-brand-teal"))
                               (home_content::ANATOMY_FOOT_NOTE)
                           </p>
-                          <a href="#access" class="font-display font-semibold text-sot-teal underline decoration-sot-teal/30 underline-offset-4 hover:text-ink">
+                          <a href="#access" class="font-display font-semibold text-brand-teal underline decoration-brand-teal/30 underline-offset-4 hover:text-ink">
                               (home_content::ANATOMY_FOOT_CTA)
                           </a>
                       </div>
@@ -1455,14 +1455,14 @@ fn anatomy_file_button<'a>(cx: &'a Cx, file: &'static home_content::VaultFileSam
   };
   let dot_class = if file.synthetic {
     if selected {
-      "h-2 w-2 shrink-0 rounded-full border border-sot-gold bg-transparent"
+      "h-2 w-2 shrink-0 rounded-full border border-brand-gold bg-transparent"
     } else {
-      "h-2 w-2 shrink-0 rounded-full border border-sot-amber bg-transparent"
+      "h-2 w-2 shrink-0 rounded-full border border-brand-amber bg-transparent"
     }
   } else if selected {
-    "h-2 w-2 shrink-0 rounded-full bg-sot-north"
+    "h-2 w-2 shrink-0 rounded-full bg-brand-north"
   } else {
-    "h-2 w-2 shrink-0 rounded-full bg-sot-teal"
+    "h-2 w-2 shrink-0 rounded-full bg-brand-teal"
   };
   let name_class = if selected {
     "block truncate font-mono text-[11.5px] text-paper"
@@ -1476,14 +1476,14 @@ fn anatomy_file_button<'a>(cx: &'a Cx, file: &'static home_content::VaultFileSam
   };
   let badge_class = if file.synthetic {
     if selected {
-      "shrink-0 rounded bg-sot-gold/20 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-sot-gold"
+      "shrink-0 rounded bg-brand-gold/20 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-brand-gold"
     } else {
-      "shrink-0 rounded bg-sot-amber/10 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-sot-amber"
+      "shrink-0 rounded bg-brand-amber/10 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-brand-amber"
     }
   } else if selected {
-    "shrink-0 rounded bg-sot-north/15 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-sot-north"
+    "shrink-0 rounded bg-brand-north/15 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-brand-north"
   } else {
-    "shrink-0 rounded bg-sot-teal/10 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-sot-teal"
+    "shrink-0 rounded bg-brand-teal/10 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-brand-teal"
   };
   let badge = if file.synthetic {
     home_content::ANATOMY_BADGE_SYNTH
@@ -1519,9 +1519,9 @@ fn anatomy_rendered_default<'a>(cx: &'a Cx, file: &home_content::VaultFileSample
   let visibility = anatomy_field(file.content, "visibility").unwrap_or_else(|| "—".to_string());
   let lifecycle = anatomy_field(file.content, "lifecycle").unwrap_or_else(|| "—".to_string());
   let vis_dot = match visibility.as_str() {
-    "public" => "bg-sot-teal",
+    "public" => "bg-brand-teal",
     "internal" => "bg-ink",
-    _ => "bg-sot-amber",
+    _ => "bg-brand-amber",
   };
   let author = anatomy_field(file.content, "author").unwrap_or_else(|| "—".to_string());
   let source_tool = anatomy_field(file.content, "source_tool").unwrap_or_else(|| "—".to_string());
@@ -1541,7 +1541,7 @@ fn anatomy_rendered_default<'a>(cx: &'a Cx, file: &home_content::VaultFileSample
   Child::new(view! {
       <div id="anatomy-preview">
           <div class="flex flex-wrap items-center gap-2">
-              <span class="rounded bg-sot-teal/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-sot-teal">
+              <span class="rounded bg-brand-teal/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-brand-teal">
                   (type_label.as_str())
               </span>
               <span class="inline-flex items-center gap-1.5 rounded bg-ink/5 px-2 py-0.5 font-mono text-[10px] text-ink">
@@ -1573,7 +1573,7 @@ fn anatomy_rendered_default<'a>(cx: &'a Cx, file: &home_content::VaultFileSample
               </div>
           </div>
           if let Some(summary_text) = &summary {
-              <p class="mt-4 rounded-lg border-l-2 border-sot-teal bg-sot-teal/[0.05] px-3 py-2 text-[13px] font-medium text-ink">
+              <p class="mt-4 rounded-lg border-l-2 border-brand-teal bg-brand-teal/[0.05] px-3 py-2 text-[13px] font-medium text-ink">
                   (summary_text.as_str())
               </p>
           }
@@ -1611,7 +1611,7 @@ fn anatomy_preview_line<'a>(cx: &'a Cx, line: &'a str) -> Child<'a> {
   } else if let Some(rest) = trimmed.strip_prefix("- ") {
     Child::new(view! {
         <div class="flex gap-2.5 pl-1">
-            <span class="text-sot-teal">"•"</span>
+            <span class="text-brand-teal">"•"</span>
             <span>(anatomy_inline(cx, rest))</span>
         </div>
     })
@@ -1640,7 +1640,7 @@ fn anatomy_inline_token<'a>(cx: &'a Cx, part: &'a AnatomyInlinePart) -> Child<'a
         <code class="rounded bg-ink/[0.07] px-1 py-0.5 font-mono text-[0.85em] text-ink">(inner.as_str())</code>
     }),
     AnatomyInlinePart::Wiki(inner) => Child::new(view! {
-        <span class="rounded bg-sot-teal/10 px-1.5 py-0.5 font-mono text-[0.8em] text-sot-teal">(format!("[[{inner}]]"))</span>
+        <span class="rounded bg-brand-teal/10 px-1.5 py-0.5 font-mono text-[0.8em] text-brand-teal">(format!("[[{inner}]]"))</span>
     }),
     AnatomyInlinePart::Text(inner) => Child::new(view! {
         <span>(inner.as_str())</span>
@@ -1812,7 +1812,7 @@ fn home_pipeline_section(cx: &Cx) -> Child<'_> {
           <div class="mx-auto max-w-[1320px] px-5 sm:px-8 lg:px-10">
               <div class="grid grid-cols-1 items-end gap-8 lg:grid-cols-12">
                   <div class="lg:col-span-7">
-                      <p class="font-mono text-[11px] uppercase tracking-[0.18em] text-sot-teal">
+                      <p class="font-mono text-[11px] uppercase tracking-[0.18em] text-brand-teal">
                           (home_content::PIPELINE_EYEBROW)
                       </p>
                       <h2 class="mt-3 font-display text-[2.4rem] font-bold leading-[1.04] tracking-[-0.04em] text-ink sm:text-5xl lg:text-[3.5rem]">
@@ -1830,12 +1830,12 @@ fn home_pipeline_section(cx: &Cx) -> Child<'_> {
               <div class="mt-12 hidden grid-cols-5 gap-3 lg:grid">
                   <div class="col-span-3 flex items-center justify-between rounded-xl bg-deep px-4 py-2 font-mono text-[10px] uppercase tracking-[0.16em] text-paper">
                       <span>(home_content::PIPELINE_BAND_CANON)</span>
-                      <span class="inline-flex items-center gap-1 text-sot-north">
+                      <span class="inline-flex items-center gap-1 text-brand-north">
                           (icon_lock(cx, "h-3 w-3"))
                           (home_content::PIPELINE_BAND_AUTH)
                       </span>
                   </div>
-                  <div class="col-span-2 flex items-center justify-between rounded-xl border border-dashed border-sot-teal/40 bg-sot-teal/[0.06] px-4 py-2 font-mono text-[10px] uppercase tracking-[0.16em] text-sot-teal">
+                  <div class="col-span-2 flex items-center justify-between rounded-xl border border-dashed border-brand-teal/40 bg-brand-teal/[0.06] px-4 py-2 font-mono text-[10px] uppercase tracking-[0.16em] text-brand-teal">
                       <span>(home_content::PIPELINE_BAND_DERIVED)</span>
                       (icon_refresh_cw(cx, "h-3 w-3"))
                   </div>
@@ -1848,8 +1848,8 @@ fn home_pipeline_section(cx: &Cx) -> Child<'_> {
               <div class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-ink/10 bg-paper px-4 py-3">
                   <div class="flex flex-wrap items-center gap-2 font-mono text-[11px] text-stone-ink">
                       <span class="rounded bg-ink/5 px-2 py-1 text-ink">(home_content::PIPELINE_SRC_BEFORE)</span>
-                      (icon_arrow_right(cx, "h-3 w-3 text-sot-teal"))
-                      <span id="pipeline-src-state" class="rounded bg-sot-teal/10 px-2 py-1 text-sot-teal">
+                      (icon_arrow_right(cx, "h-3 w-3 text-brand-teal"))
+                      <span id="pipeline-src-state" class="rounded bg-brand-teal/10 px-2 py-1 text-brand-teal">
                           (home_content::PIPELINE_SRC_OK)
                       </span>
                   </div>
@@ -1857,7 +1857,7 @@ fn home_pipeline_section(cx: &Cx) -> Child<'_> {
                       <button
                           id="pipeline-discard-btn"
                           type="button"
-                          class="inline-flex items-center gap-2 rounded-lg border border-ink/20 bg-cream px-3.5 py-2 font-display text-[12.5px] font-semibold text-ink transition-colors hover:border-sot-amber hover:text-sot-amber"
+                          class="inline-flex items-center gap-2 rounded-lg border border-ink/20 bg-cream px-3.5 py-2 font-display text-[12.5px] font-semibold text-ink transition-colors hover:border-brand-amber hover:text-brand-amber"
                       >
                           (icon_trash(cx, "h-3.5 w-3.5"))
                           (home_content::PIPELINE_DISCARD)
@@ -1866,7 +1866,7 @@ fn home_pipeline_section(cx: &Cx) -> Child<'_> {
                           id="pipeline-rebuild-btn"
                           type="button"
                           hidden=""
-                          class="inline-flex items-center gap-2 rounded-lg bg-sot-teal px-4 py-2 font-display text-[12.5px] font-semibold text-white transition-colors hover:bg-deep disabled:opacity-75"
+                          class="inline-flex items-center gap-2 rounded-lg bg-brand-teal px-4 py-2 font-display text-[12.5px] font-semibold text-white transition-colors hover:bg-deep disabled:opacity-75"
                       >
                           (icon_refresh_cw(cx, "h-3.5 w-3.5"))
                           (home_content::PIPELINE_REBUILD)
@@ -1876,7 +1876,7 @@ fn home_pipeline_section(cx: &Cx) -> Child<'_> {
               <div class="mt-5 overflow-hidden rounded-3xl border border-ink/12 bg-paper shadow-sm">
                   <div id="pipeline-offline" hidden="" class="grid grid-cols-1 items-center gap-8 p-6 sm:p-10 lg:grid-cols-12">
                       <div class="lg:col-span-7">
-                          <span class="inline-block rounded-md border border-sot-amber/30 bg-sot-amber/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-sot-amber">
+                          <span class="inline-block rounded-md border border-brand-amber/30 bg-brand-amber/10 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-brand-amber">
                               (home_content::PIPELINE_OFFLINE_BADGE)
                           </span>
                           <h3 class="mt-4 font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">
@@ -1891,7 +1891,7 @@ fn home_pipeline_section(cx: &Cx) -> Child<'_> {
                           <button
                               id="pipeline-rebuild-btn-2"
                               type="button"
-                              class="mt-6 inline-flex items-center gap-2 rounded-full bg-deep px-5 py-3 font-display text-sm font-semibold text-paper transition-colors hover:bg-sot-teal disabled:opacity-75"
+                              class="mt-6 inline-flex items-center gap-2 rounded-full bg-deep px-5 py-3 font-display text-sm font-semibold text-paper transition-colors hover:bg-brand-teal disabled:opacity-75"
                           >
                               (icon_refresh_cw(cx, "h-4 w-4"))
                               <span id="pipeline-rebuild-label-2">(home_content::PIPELINE_OFFLINE_CTA)</span>
@@ -1900,14 +1900,14 @@ fn home_pipeline_section(cx: &Cx) -> Child<'_> {
                       <div class="lg:col-span-5">
                           <div class="rounded-2xl bg-deep p-5 font-mono text-[11.5px] leading-loose text-paper/85">
                               <p class="text-paper/40">(home_content::PIPELINE_LOG_HEAD)</p>
-                              <p class="mt-1 text-sot-north">(home_content::PIPELINE_LOG_NOTES)</p>
-                              <p class="text-sot-north">(home_content::PIPELINE_LOG_GIT)</p>
-                              <p class="text-sot-gold">(home_content::PIPELINE_LOG_MIRROR)</p>
-                              <p class="text-sot-gold">(home_content::PIPELINE_LOG_INDEX)</p>
+                              <p class="mt-1 text-brand-north">(home_content::PIPELINE_LOG_NOTES)</p>
+                              <p class="text-brand-north">(home_content::PIPELINE_LOG_GIT)</p>
+                              <p class="text-brand-gold">(home_content::PIPELINE_LOG_MIRROR)</p>
+                              <p class="text-brand-gold">(home_content::PIPELINE_LOG_INDEX)</p>
                               <div id="pipeline-log" hidden="" class="mt-3 border-t border-paper/10 pt-2 text-paper/80">
                                   <div id="pipeline-log-lines"></div>
                                   <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-paper/10">
-                                      <div id="pipeline-progress" class="h-full bg-sot-north transition-all duration-500" style="width:8%"></div>
+                                      <div id="pipeline-progress" class="h-full bg-brand-north transition-all duration-500" style="width:8%"></div>
                                   </div>
                               </div>
                           </div>
@@ -1928,17 +1928,17 @@ fn home_pipeline_section(cx: &Cx) -> Child<'_> {
 fn pipeline_step_button<'a>(cx: &'a Cx, index: usize, step: &'static home_content::PipelineStep) -> Child<'a> {
   let selected = index == PIPELINE_DEFAULT_STEP;
   let button_class = if step.derived {
-    "group relative flex flex-row items-center gap-4 rounded-2xl border border-sot-teal/25 bg-sot-teal/[0.04] p-4 text-left text-ink transition-all hover:border-sot-teal/60 lg:flex-col lg:items-stretch lg:p-5"
+    "group relative flex flex-row items-center gap-4 rounded-2xl border border-brand-teal/25 bg-brand-teal/[0.04] p-4 text-left text-ink transition-all hover:border-brand-teal/60 lg:flex-col lg:items-stretch lg:p-5"
   } else {
     "group relative flex flex-row items-center gap-4 rounded-2xl border border-ink/15 bg-paper p-4 text-left text-ink transition-all hover:-translate-y-0.5 hover:border-ink/35 lg:flex-col lg:items-stretch lg:p-5"
   };
   let num_class = if step.derived {
-    "font-mono text-[11px] font-semibold text-sot-teal"
+    "font-mono text-[11px] font-semibold text-brand-teal"
   } else {
     "font-mono text-[11px] font-semibold text-muted-ink"
   };
   let icon_class = if step.derived {
-    "h-4 w-4 text-sot-teal"
+    "h-4 w-4 text-brand-teal"
   } else {
     "h-4 w-4 text-stone-ink"
   };
@@ -1968,7 +1968,7 @@ fn pipeline_step_button<'a>(cx: &'a Cx, index: usize, step: &'static home_conten
 fn pipeline_detail<'a>(cx: &'a Cx, index: usize) -> Child<'a> {
   let step = &home_content::PIPELINE_STEPS[index];
   let badge_class = if step.derived {
-    "rounded bg-sot-teal/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-sot-teal"
+    "rounded bg-brand-teal/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-brand-teal"
   } else {
     "rounded bg-ink px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-paper"
   };
@@ -1986,7 +1986,7 @@ fn pipeline_detail<'a>(cx: &'a Cx, index: usize) -> Child<'a> {
       <div data-pipeline-panel=(format!("{index}")) class=(panel_class)>
           <div class="lg:col-span-6">
               <div class="flex flex-wrap items-center gap-2">
-                  <span class="font-mono text-xs font-semibold text-sot-teal">
+                  <span class="font-mono text-xs font-semibold text-brand-teal">
                       (format!("{} {}", home_content::PIPELINE_STEP_PREFIX, step.num))
                   </span>
                   <span class=(badge_class)>(badge)</span>
@@ -1998,7 +1998,7 @@ fn pipeline_detail<'a>(cx: &'a Cx, index: usize) -> Child<'a> {
               <ul class="mt-5 space-y-2.5">
                   for point in step.points {
                       <li class="flex items-start gap-2.5 text-[13.5px] leading-relaxed text-ink/85">
-                          (icon_check_circle(cx, "mt-0.5 h-4 w-4 shrink-0 text-sot-teal"))
+                          (icon_check_circle(cx, "mt-0.5 h-4 w-4 shrink-0 text-brand-teal"))
                           <span>(point)</span>
                       </li>
                   }
@@ -2006,7 +2006,7 @@ fn pipeline_detail<'a>(cx: &'a Cx, index: usize) -> Child<'a> {
               <button
                   type="button"
                   data-inspect=(step.ledger_ref)
-                  class="mt-6 inline-flex items-center gap-1.5 font-display text-[13px] font-semibold text-sot-teal underline decoration-sot-teal/30 underline-offset-4 hover:text-ink"
+                  class="mt-6 inline-flex items-center gap-1.5 font-display text-[13px] font-semibold text-brand-teal underline decoration-brand-teal/30 underline-offset-4 hover:text-ink"
               >
                   (format!("{} →", step.ledger_label))
               </button>
@@ -2033,11 +2033,11 @@ fn pipeline_visual_write<'a>(cx: &'a Cx) -> Child<'a> {
       <div class="overflow-hidden rounded-2xl bg-deep p-5 font-mono text-[11.5px] leading-relaxed text-paper/85 sm:p-6">
           <p class="text-paper/40">(home_content::PIPELINE_VIS0_HEAD)</p>
           <div class="mt-3 space-y-1.5">
-              <p class="text-sot-north">"notes/"</p>
-              <p class="pl-4 text-sot-north">"├── public/"</p>
+              <p class="text-brand-north">"notes/"</p>
+              <p class="pl-4 text-brand-north">"├── public/"</p>
               <p class="pl-8 text-paper/60">"│   ├── memory/ · rules/ · skills/"</p>
               <p class="pl-4 text-paper/85">"├── internal/"</p>
-              <p class="pl-8 text-sot-gold">"│   └── memory/decisions/…md"</p>
+              <p class="pl-8 text-brand-gold">"│   └── memory/decisions/…md"</p>
               <p class="pl-4 text-paper/85">"└── private/"</p>
               <p class="pl-8 text-paper/60">"    └── memory/ · rules/ · skills/"</p>
           </div>
@@ -2059,15 +2059,15 @@ fn pipeline_visual_validate<'a>(cx: &'a Cx) -> Child<'a> {
   Child::new(view! {
       <div class="rounded-2xl bg-deep p-5 font-mono text-[11.5px] leading-loose text-paper/85 sm:p-6">
           <p class="text-paper/40">(home_content::PIPELINE_VIS1_HEAD)</p>
-          <p class="mt-2 overflow-x-auto whitespace-nowrap text-sot-north">
+          <p class="mt-2 overflow-x-auto whitespace-nowrap text-brand-north">
               (home_content::PIPELINE_VIS1_CMD)
           </p>
           <p class="text-paper/65">(home_content::PIPELINE_VIS1_A)</p>
           <p class="text-paper/65">(home_content::PIPELINE_VIS1_B)</p>
-          <p class="mt-2 text-sot-north">(home_content::PIPELINE_VIS1_OK)</p>
-          <div class="mt-4 rounded-xl border border-sot-gold/25 bg-sot-gold/[0.08] p-3 font-sans text-[12px] leading-relaxed text-paper/80">
+          <p class="mt-2 text-brand-north">(home_content::PIPELINE_VIS1_OK)</p>
+          <div class="mt-4 rounded-xl border border-brand-gold/25 bg-brand-gold/[0.08] p-3 font-sans text-[12px] leading-relaxed text-paper/80">
               (home_content::PIPELINE_VIS1_NOTE){" "}
-              <code class="font-mono text-sot-gold">(home_content::PIPELINE_VIS1_FILE)</code>{" "}
+              <code class="font-mono text-brand-gold">(home_content::PIPELINE_VIS1_FILE)</code>{" "}
               (home_content::PIPELINE_VIS1_NOTE_B)
           </div>
       </div>
@@ -2078,16 +2078,16 @@ fn pipeline_visual_commit<'a>(cx: &'a Cx) -> Child<'a> {
   Child::new(view! {
       <div class="rounded-2xl bg-deep p-5 font-mono text-[11.5px] leading-loose text-paper/85 sm:p-6">
           <p class="text-paper/40">(home_content::PIPELINE_VIS2_HEAD)</p>
-          <p class="mt-2 text-sot-north">(home_content::PIPELINE_VIS2_CMD)</p>
-          <div class="mt-3 space-y-2 border-l-2 border-sot-teal pl-4">
+          <p class="mt-2 text-brand-north">(home_content::PIPELINE_VIS2_CMD)</p>
+          <div class="mt-3 space-y-2 border-l-2 border-brand-teal pl-4">
               <p class="text-paper">(home_content::PIPELINE_VIS2_A)</p>
               <p class="text-paper">(home_content::PIPELINE_VIS2_B)</p>
               <p class="text-paper/55">(home_content::PIPELINE_VIS2_C)</p>
           </div>
           <div class="mt-4 flex flex-wrap gap-2 pt-1 font-sans text-[11px]">
-              <span class="rounded bg-sot-north/10 px-2 py-1 text-sot-north">"Audit log"</span>
-              <span class="rounded bg-sot-north/10 px-2 py-1 text-sot-north">"Plain-text diffs"</span>
-              <span class="rounded bg-sot-gold/15 px-2 py-1 text-sot-gold">"Undo with Git"</span>
+              <span class="rounded bg-brand-north/10 px-2 py-1 text-brand-north">"Audit log"</span>
+              <span class="rounded bg-brand-north/10 px-2 py-1 text-brand-north">"Plain-text diffs"</span>
+              <span class="rounded bg-brand-gold/15 px-2 py-1 text-brand-gold">"Undo with Git"</span>
           </div>
       </div>
   })
@@ -2099,9 +2099,9 @@ fn pipeline_visual_prepare<'a>(cx: &'a Cx) -> Child<'a> {
           <div class="rounded-2xl border border-ink/15 bg-cream p-4">
               <div class="flex items-center justify-between">
                   <span class="font-mono text-xs font-bold text-ink">"source/"</span>
-                  (icon_lock(cx, "h-3.5 w-3.5 text-sot-teal"))
+                  (icon_lock(cx, "h-3.5 w-3.5 text-brand-teal"))
               </div>
-              <p class="mt-1 font-mono text-[10px] uppercase tracking-wider text-sot-teal">
+              <p class="mt-1 font-mono text-[10px] uppercase tracking-wider text-brand-teal">
                   (home_content::PIPELINE_VIS3_SRC_SUB)
               </p>
               <div class="mt-3 rounded-lg bg-paper p-3 font-mono text-[10.5px] leading-relaxed text-ink">
@@ -2115,12 +2115,12 @@ fn pipeline_visual_prepare<'a>(cx: &'a Cx) -> Child<'a> {
                   <br/>
                   "We ship on Tuesdays…"
               </div>
-              <p class="mt-3 font-mono text-[10px] text-sot-teal">(home_content::PIPELINE_VIS3_SRC_SHA)</p>
+              <p class="mt-3 font-mono text-[10px] text-brand-teal">(home_content::PIPELINE_VIS3_SRC_SHA)</p>
           </div>
-          <div class="rounded-2xl border border-dashed border-sot-teal/45 bg-sot-teal/[0.05] p-4">
+          <div class="rounded-2xl border border-dashed border-brand-teal/45 bg-brand-teal/[0.05] p-4">
               <div class="flex items-center justify-between">
                   <span class="font-mono text-xs font-bold text-ink">"mirror/"</span>
-                  (icon_refresh_cw(cx, "h-3.5 w-3.5 text-sot-teal"))
+                  (icon_refresh_cw(cx, "h-3.5 w-3.5 text-brand-teal"))
               </div>
               <p class="mt-1 font-mono text-[10px] uppercase tracking-wider text-stone-ink">
                   (home_content::PIPELINE_VIS3_MIR_SUB)
@@ -2130,7 +2130,7 @@ fn pipeline_visual_prepare<'a>(cx: &'a Cx) -> Child<'a> {
                   <br/>
                   "id: decision-release-day"
                   <br/>
-                  <span class="bg-sot-gold/25 text-sot-amber">"+ permalink: …"</span>
+                  <span class="bg-brand-gold/25 text-brand-amber">"+ permalink: …"</span>
                   <br/>
                   "---"
                   <br/>
@@ -2146,7 +2146,7 @@ fn pipeline_visual_read<'a>(cx: &'a Cx) -> Child<'a> {
   Child::new(view! {
       <div class="rounded-2xl bg-deep p-5 font-mono text-[11px] leading-relaxed text-paper/85 sm:p-6">
           <p class="text-paper/40">(home_content::PIPELINE_VIS4_HEAD)</p>
-          <pre class="mt-3 overflow-x-auto font-mono text-[11px] leading-relaxed text-sot-north">(home_content::PIPELINE_VIS4_CODE)</pre>
+          <pre class="mt-3 overflow-x-auto font-mono text-[11px] leading-relaxed text-brand-north">(home_content::PIPELINE_VIS4_CODE)</pre>
           <div class="mt-4 rounded-xl bg-paper/[0.06] p-3 text-[11px] text-paper/80">
               <p class="text-paper">(home_content::PIPELINE_VIS4_RET)</p>
               <p class="mt-1">(home_content::PIPELINE_VIS4_RET_A)</p>
@@ -2364,12 +2364,12 @@ fn home_context_section(cx: &Cx) -> Child<'_> {
           <div class="mx-auto max-w-[1320px] px-5 sm:px-8 lg:px-10">
               <div class="grid grid-cols-1 items-end gap-8 lg:grid-cols-12">
                   <div class="lg:col-span-7">
-                      <p class="font-mono text-[11px] uppercase tracking-[0.18em] text-sot-teal">
+                      <p class="font-mono text-[11px] uppercase tracking-[0.18em] text-brand-teal">
                           (home_content::CONTEXT_EYEBROW)
                       </p>
                       <h2 class="mt-3 font-display text-[2.4rem] font-bold leading-[1.05] tracking-[-0.04em] text-ink sm:text-5xl lg:text-[3.3rem]">
                           <span class="block">(home_content::CONTEXT_TITLE_A)</span>
-                          <span class="block font-serif font-normal italic leading-[1.08] tracking-[-0.01em] text-sot-teal">
+                          <span class="block font-serif font-normal italic leading-[1.08] tracking-[-0.01em] text-brand-teal">
                               (home_content::CONTEXT_TITLE_B)
                           </span>
                       </h2>
@@ -2403,7 +2403,7 @@ fn context_memory_card<'a>(cx: &'a Cx) -> Child<'a> {
                   <span class="font-mono text-[11px] font-semibold text-muted-ink">
                       (home_content::CONTEXT_MEM_KICKER)
                   </span>
-                  (icon_book_open(cx, "h-4 w-4 text-sot-teal"))
+                  (icon_book_open(cx, "h-4 w-4 text-brand-teal"))
               </div>
               <h3 class="mt-3 font-display text-2xl font-bold tracking-tight text-ink">
                   (home_content::CONTEXT_MEM_TITLE)
@@ -2424,7 +2424,7 @@ fn context_memory_card<'a>(cx: &'a Cx) -> Child<'a> {
               </div>
               <div id="context-mem-panel" class="mt-4 flex-1 rounded-2xl border border-ink/10 bg-cream p-4">
                   <p id="context-mem-definition" class="text-[13px] font-medium text-ink">(mem.definition)</p>
-                  <p id="context-mem-folder" class="mt-1 font-mono text-[10.5px] text-sot-teal">
+                  <p id="context-mem-folder" class="mt-1 font-mono text-[10.5px] text-brand-teal">
                       (format!("folder: {}", mem.folder))
                   </p>
                   <div class="mt-3 border-t border-ink/10 pt-3">
@@ -2444,7 +2444,7 @@ fn context_memory_card<'a>(cx: &'a Cx) -> Child<'a> {
                   <button
                       type="button"
                       data-inspect="category:memory"
-                      class="font-display text-[12px] font-semibold text-sot-teal hover:text-ink"
+                      class="font-display text-[12px] font-semibold text-brand-teal hover:text-ink"
                   >
                       (home_content::CONTEXT_MEM_LEDGER)
                   </button>
@@ -2485,14 +2485,14 @@ fn context_rules_card<'a>(cx: &'a Cx) -> Child<'a> {
   outcomes.sort_by(|a, b| b.1.cmp(&a.1));
   let matched = outcomes.iter().filter(|(_, m, _)| *m).count();
   Child::new(view! {
-      <div class="flex flex-col overflow-hidden rounded-[24px] border border-sot-teal/30 bg-paper shadow-sm ring-1 ring-sot-teal/10">
-          <div class="h-1.5 bg-sot-teal"></div>
+      <div class="flex flex-col overflow-hidden rounded-[24px] border border-brand-teal/30 bg-paper shadow-sm ring-1 ring-brand-teal/10">
+          <div class="h-1.5 bg-brand-teal"></div>
           <div class="flex flex-1 flex-col p-6">
               <div class="flex items-center justify-between">
-                  <span class="font-mono text-[11px] font-semibold text-sot-teal">
+                  <span class="font-mono text-[11px] font-semibold text-brand-teal">
                       (home_content::CONTEXT_RULES_KICKER)
                   </span>
-                  (icon_compass(cx, "h-4 w-4 text-sot-teal"))
+                  (icon_compass(cx, "h-4 w-4 text-brand-teal"))
               </div>
               <h3 class="mt-3 font-display text-2xl font-bold tracking-tight text-ink">
                   (home_content::CONTEXT_RULES_TITLE)
@@ -2513,7 +2513,7 @@ fn context_rules_card<'a>(cx: &'a Cx) -> Child<'a> {
               </div>
               <div class="mt-3 flex items-center justify-between font-mono text-[10.5px]">
                   <span class="text-stone-ink">(home_content::CONTEXT_RULES_MATCH_LABEL)</span>
-                  <span id="context-rules-count" class="font-semibold text-sot-teal">
+                  <span id="context-rules-count" class="font-semibold text-brand-teal">
                       (format!("{matched} / 6"))
                   </span>
               </div>
@@ -2525,25 +2525,25 @@ fn context_rules_card<'a>(cx: &'a Cx) -> Child<'a> {
               <div class="mt-4 rounded-xl bg-deep p-3.5 text-paper">
                   <div class="flex items-center justify-between font-mono text-[9.5px] text-paper/60">
                       <span>(home_content::CONTEXT_RULES_CAP_TITLE)</span>
-                      <span class="text-sot-north">(home_content::CONTEXT_RULES_CAP_GATE)</span>
+                      <span class="text-brand-north">(home_content::CONTEXT_RULES_CAP_GATE)</span>
                   </div>
                   <div class="mt-2.5 space-y-2 font-mono text-[10px]">
                       <div>
                           <div class="flex justify-between">
                               <span class="text-paper/80">(home_content::CONTEXT_RULES_CAP_A_LABEL)</span>
-                              <span class="text-sot-north">(home_content::CONTEXT_RULES_CAP_A_VAL)</span>
+                              <span class="text-brand-north">(home_content::CONTEXT_RULES_CAP_A_VAL)</span>
                           </div>
                           <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-paper/10">
-                              <div class="h-full w-[42.4%] rounded-full bg-sot-north"></div>
+                              <div class="h-full w-[42.4%] rounded-full bg-brand-north"></div>
                           </div>
                       </div>
                       <div>
                           <div class="flex justify-between">
                               <span class="text-paper/80">(home_content::CONTEXT_RULES_CAP_B_LABEL)</span>
-                              <span class="text-sot-north">(home_content::CONTEXT_RULES_CAP_B_VAL)</span>
+                              <span class="text-brand-north">(home_content::CONTEXT_RULES_CAP_B_VAL)</span>
                           </div>
                           <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-paper/10">
-                              <div class="h-full w-[41.7%] rounded-full bg-sot-north"></div>
+                              <div class="h-full w-[41.7%] rounded-full bg-brand-north"></div>
                           </div>
                       </div>
                   </div>
@@ -2552,13 +2552,13 @@ fn context_rules_card<'a>(cx: &'a Cx) -> Child<'a> {
                   </p>
               </div>
               <div class="mt-4 flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <span class="rounded bg-sot-amber/10 px-2 py-1 font-mono text-[9.5px] text-sot-amber">
+                  <span class="rounded bg-brand-amber/10 px-2 py-1 font-mono text-[9.5px] text-brand-amber">
                       (home_content::CONTEXT_RULES_PHASE5)
                   </span>
                   <button
                       type="button"
                       data-inspect="L-23"
-                      class="font-display text-[12px] font-semibold text-sot-teal hover:text-ink"
+                      class="font-display text-[12px] font-semibold text-brand-teal hover:text-ink"
                   >
                       (home_content::CONTEXT_RULES_PAUSED)
                   </button>
@@ -2584,7 +2584,7 @@ fn context_lang_chip<'a>(cx: &'a Cx, value: &'static str) -> Child<'a> {
     value
   };
   let class = if active {
-    "rounded-md bg-sot-teal px-2 py-1 font-mono text-[10.5px] text-white transition-colors"
+    "rounded-md bg-brand-teal px-2 py-1 font-mono text-[10.5px] text-white transition-colors"
   } else {
     "rounded-md bg-paper px-2 py-1 font-mono text-[10.5px] text-stone-ink transition-colors hover:text-ink"
   };
@@ -2633,11 +2633,11 @@ fn context_path_chip<'a>(cx: &'a Cx, label: &'static str, value: &'static str) -
 fn context_rule_row<'a>(cx: &'a Cx, rule: &'a home_content::RuleSample, ok: bool, reason: &'a str) -> Child<'a> {
   if ok {
     Child::new(view! {
-        <div class="rounded-lg border border-sot-teal/30 bg-sot-teal/[0.07] px-2.5 py-2 text-left transition-opacity">
+        <div class="rounded-lg border border-brand-teal/30 bg-brand-teal/[0.07] px-2.5 py-2 text-left transition-opacity">
             <div class="flex items-center justify-between gap-2">
-                <span class="font-mono text-[10px] font-semibold text-sot-teal">(rule.file)</span>
+                <span class="font-mono text-[10px] font-semibold text-brand-teal">(rule.file)</span>
                 if rule.always {
-                    <span class="rounded bg-sot-teal/15 px-1 py-0.5 font-mono text-[8.5px] text-sot-teal">
+                    <span class="rounded bg-brand-teal/15 px-1 py-0.5 font-mono text-[8.5px] text-brand-teal">
                         (home_content::CONTEXT_RULES_ALWAYS_BADGE)
                     </span>
                 }
@@ -2651,7 +2651,7 @@ fn context_rule_row<'a>(cx: &'a Cx, rule: &'a home_content::RuleSample, ok: bool
             <div class="flex items-center justify-between gap-2">
                 <span class="font-mono text-[10px] font-semibold text-stone-ink">(rule.file)</span>
                 if rule.always {
-                    <span class="rounded bg-sot-teal/15 px-1 py-0.5 font-mono text-[8.5px] text-sot-teal">
+                    <span class="rounded bg-brand-teal/15 px-1 py-0.5 font-mono text-[8.5px] text-brand-teal">
                         (home_content::CONTEXT_RULES_ALWAYS_BADGE)
                     </span>
                 }
@@ -2666,13 +2666,13 @@ fn context_skills_card<'a>(cx: &'a Cx) -> Child<'a> {
   let skill = &home_content::SKILL_SAMPLES[0];
   Child::new(view! {
       <div class="flex flex-col overflow-hidden rounded-[24px] border border-ink/12 bg-paper shadow-sm">
-          <div class="h-1.5 border-t-2 border-dashed border-sot-teal"></div>
+          <div class="h-1.5 border-t-2 border-dashed border-brand-teal"></div>
           <div class="flex flex-1 flex-col p-6">
               <div class="flex items-center justify-between">
-                  <span class="font-mono text-[11px] font-semibold text-sot-teal">
+                  <span class="font-mono text-[11px] font-semibold text-brand-teal">
                       (home_content::CONTEXT_SKILLS_KICKER)
                   </span>
-                  (icon_zap(cx, "h-4 w-4 text-sot-teal"))
+                  (icon_zap(cx, "h-4 w-4 text-brand-teal"))
               </div>
               <h3 class="mt-3 font-display text-2xl font-bold tracking-tight text-ink">
                   (home_content::CONTEXT_SKILLS_TITLE)
@@ -2688,7 +2688,7 @@ fn context_skills_card<'a>(cx: &'a Cx) -> Child<'a> {
                   }
               </div>
               <div class="mt-3 rounded-2xl border border-ink/10 bg-cream p-4">
-                  <p id="context-skill-path" class="font-mono text-[10px] leading-snug text-sot-teal">(skill.path)</p>
+                  <p id="context-skill-path" class="font-mono text-[10px] leading-snug text-brand-teal">(skill.path)</p>
                   <p class="mt-2 text-[12px] leading-snug text-stone-ink">
                       <strong class="font-semibold text-ink">(home_content::CONTEXT_SKILLS_WHEN)</strong>
                       {" "}
@@ -2697,15 +2697,15 @@ fn context_skills_card<'a>(cx: &'a Cx) -> Child<'a> {
                   <div id="context-skill-idle" class="mt-3 border-t border-ink/10 pt-3 text-[12px] text-muted-ink">
                       (home_content::CONTEXT_SKILLS_IDLE)
                   </div>
-                  <div id="context-skill-source" hidden="" class="mt-3 rounded-xl border border-sot-teal/25 bg-sot-teal/[0.05] p-3">
-                      <p class="flex items-center gap-1.5 font-mono text-[10px] font-semibold text-sot-teal">
+                  <div id="context-skill-source" hidden="" class="mt-3 rounded-xl border border-brand-teal/25 bg-brand-teal/[0.05] p-3">
+                      <p class="flex items-center gap-1.5 font-mono text-[10px] font-semibold text-brand-teal">
                           (icon_check(cx, "h-3 w-3"))
                           (home_content::CONTEXT_SKILLS_SRC_HEAD)
                       </p>
                       <ul id="context-skill-lines" class="mt-2 space-y-1.5 text-[12px] leading-snug text-ink/90">
                           for line in skill.lines {
                               <li class="flex gap-1.5">
-                                  <span class="text-sot-teal">"·"</span>
+                                  <span class="text-brand-teal">"·"</span>
                                   <span>(line)</span>
                               </li>
                           }
@@ -2715,14 +2715,14 @@ fn context_skills_card<'a>(cx: &'a Cx) -> Child<'a> {
                           href=(skill.github_url)
                           target="_blank"
                           rel="noreferrer"
-                          class="mt-2.5 inline-flex items-center gap-1 font-mono text-[10px] text-sot-teal underline underline-offset-2 hover:text-ink"
+                          class="mt-2.5 inline-flex items-center gap-1 font-mono text-[10px] text-brand-teal underline underline-offset-2 hover:text-ink"
                       >
                           (home_content::CONTEXT_SKILLS_GH)
                           (icon_arrow_up_right(cx, "h-3 w-3"))
                       </a>
                   </div>
-                  <div id="context-skill-secrets" hidden="" role="status" class="mt-3 rounded-xl border border-sot-amber/35 bg-sot-amber/[0.08] p-3">
-                      <p class="flex items-center gap-1.5 font-mono text-[10px] font-bold text-sot-amber">
+                  <div id="context-skill-secrets" hidden="" role="status" class="mt-3 rounded-xl border border-brand-amber/35 bg-brand-amber/[0.08] p-3">
+                      <p class="flex items-center gap-1.5 font-mono text-[10px] font-bold text-brand-amber">
                           (icon_circle_slash(cx, "h-3.5 w-3.5"))
                           (home_content::CONTEXT_SKILLS_SECRETS_HEAD)
                       </p>
@@ -2741,7 +2741,7 @@ fn context_skills_card<'a>(cx: &'a Cx) -> Child<'a> {
                       id="context-skill-read-btn"
                       type="button"
                       aria-pressed="false"
-                      class="inline-flex items-center justify-center gap-1.5 rounded-xl bg-deep px-3 py-2.5 font-display text-[12px] font-semibold text-paper transition-colors hover:bg-sot-teal"
+                      class="inline-flex items-center justify-center gap-1.5 rounded-xl bg-deep px-3 py-2.5 font-display text-[12px] font-semibold text-paper transition-colors hover:bg-brand-teal"
                   >
                       (icon_search(cx, "h-3.5 w-3.5"))
                       (home_content::CONTEXT_SKILLS_READ_SRC)
@@ -2750,18 +2750,18 @@ fn context_skills_card<'a>(cx: &'a Cx) -> Child<'a> {
                       id="context-skill-secrets-btn"
                       type="button"
                       aria-pressed="false"
-                      class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-ink/20 bg-cream px-3 py-2.5 font-display text-[12px] font-semibold text-ink transition-colors hover:border-sot-amber hover:text-sot-amber"
+                      class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-ink/20 bg-cream px-3 py-2.5 font-display text-[12px] font-semibold text-ink transition-colors hover:border-brand-amber hover:text-brand-amber"
                   >
                       (icon_key_round(cx, "h-3.5 w-3.5"))
                       (home_content::CONTEXT_SKILLS_RESOLVE)
                   </button>
               </div>
               <div class="mt-auto flex flex-wrap items-center justify-between gap-2 pt-4">
-                  <span class="font-mono text-[10px] text-sot-amber">(home_content::CONTEXT_SKILLS_OPEN)</span>
+                  <span class="font-mono text-[10px] text-brand-amber">(home_content::CONTEXT_SKILLS_OPEN)</span>
                   <button
                       type="button"
                       data-inspect="query:skill"
-                      class="font-display text-[12px] font-semibold text-sot-teal hover:text-ink"
+                      class="font-display text-[12px] font-semibold text-brand-teal hover:text-ink"
                   >
                       (home_content::CONTEXT_SKILLS_EVIDENCE)
                   </button>
@@ -2779,7 +2779,7 @@ fn context_skill_button<'a>(cx: &'a Cx, skill: &'static home_content::SkillSampl
     "rounded-xl border border-ink/12 bg-cream px-3 py-2.5 text-left font-mono text-[11.5px] font-semibold text-ink transition-colors hover:bg-sand"
   };
   let sub_class = if active {
-    "mt-0.5 block font-mono text-[9.5px] font-normal text-sot-north"
+    "mt-0.5 block font-mono text-[9.5px] font-normal text-brand-north"
   } else {
     "mt-0.5 block font-mono text-[9.5px] font-normal text-muted-ink"
   };
@@ -2803,11 +2803,11 @@ fn context_fine_print<'a>(cx: &'a Cx) -> Child<'a> {
           <details class="group">
               <summary class="flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 font-display text-[14px] font-semibold text-ink transition-colors hover:bg-ink/[0.03] sm:px-6">
                   <span class="flex items-center gap-2.5">
-                      (icon_lock(cx, "h-4 w-4 text-sot-teal"))
+                      (icon_lock(cx, "h-4 w-4 text-brand-teal"))
                       (home_content::CONTEXT_FINE_SUMMARY)
                   </span>
-                  <span class="font-mono text-[11px] text-sot-teal group-open:hidden">(home_content::CONTEXT_FINE_OPEN)</span>
-                  <span class="hidden font-mono text-[11px] text-muted-ink group-open:inline group-open:text-sot-teal">(home_content::CONTEXT_FINE_CLOSE)</span>
+                  <span class="font-mono text-[11px] text-brand-teal group-open:hidden">(home_content::CONTEXT_FINE_OPEN)</span>
+                  <span class="hidden font-mono text-[11px] text-muted-ink group-open:inline group-open:text-brand-teal">(home_content::CONTEXT_FINE_CLOSE)</span>
               </summary>
               <div class="grid grid-cols-1 gap-6 border-t border-ink/10 px-5 py-5 text-[13px] leading-relaxed text-stone-ink sm:px-6 md:grid-cols-3">
                   <div>
@@ -2843,7 +2843,7 @@ fn context_fine_print<'a>(cx: &'a Cx) -> Child<'a> {
                               href=(home_content::CONTEXT_FINE_3_URL)
                               target="_blank"
                               rel="noreferrer"
-                              class="font-semibold text-sot-teal underline underline-offset-2"
+                              class="font-semibold text-brand-teal underline underline-offset-2"
                           >
                               (home_content::CONTEXT_FINE_3_LINK)
                           </a>
@@ -3004,14 +3004,14 @@ fn home_ledger_section(cx: &Cx) -> Child<'_> {
           <div class="mx-auto max-w-[1320px] px-5 sm:px-8 lg:px-10">
               <div class="border-t-2 border-ink pt-10">
                   <div class="flex flex-wrap items-center justify-between gap-3">
-                      <p class="font-mono text-[11px] uppercase tracking-[0.18em] text-sot-teal">
+                      <p class="font-mono text-[11px] uppercase tracking-[0.18em] text-brand-teal">
                           (home_content::LEDGER_EYEBROW)
                       </p>
                       <div class="flex flex-wrap items-center gap-2 font-mono text-[10px] text-muted-ink">
                           <span class="rounded-full border border-ink/15 bg-paper px-2.5 py-1">
                               (home_content::LEDGER_SNAP_A)
                           </span>
-                          <span class="rounded-full border border-sot-teal/25 bg-sot-teal/[0.06] px-2.5 py-1 text-sot-teal">
+                          <span class="rounded-full border border-brand-teal/25 bg-brand-teal/[0.06] px-2.5 py-1 text-brand-teal">
                               (home_content::LEDGER_SNAP_B)
                           </span>
                       </div>
@@ -3020,7 +3020,7 @@ fn home_ledger_section(cx: &Cx) -> Child<'_> {
                       <div class="lg:col-span-7">
                           <h2 class="font-display text-[2.6rem] font-bold leading-[1.02] tracking-[-0.045em] text-ink sm:text-6xl lg:text-[4.3rem]">
                               (home_content::LEDGER_TITLE_A){" "}
-                              <span class="block font-serif font-normal italic tracking-[-0.01em] text-sot-teal">
+                              <span class="block font-serif font-normal italic tracking-[-0.01em] text-brand-teal">
                                   (home_content::LEDGER_TITLE_B)
                               </span>
                           </h2>
@@ -3037,7 +3037,7 @@ fn home_ledger_section(cx: &Cx) -> Child<'_> {
                   </div>
               </div>
               <div class="mt-10 grid grid-cols-1 gap-4 md:grid-cols-3">
-                  for lane in [("working", "border-t-sot-teal", "bg-sot-teal text-white"), ("fixture", "border-t-sot-amber", "bg-sot-amber text-white"), ("notshipped", "border-t-ink", "bg-ink text-paper")] {
+                  for lane in [("working", "border-t-brand-teal", "bg-brand-teal text-white"), ("fixture", "border-t-brand-amber", "bg-brand-amber text-white"), ("notshipped", "border-t-ink", "bg-ink text-paper")] {
                       (ledger_lane(cx, lane.0, lane.1, lane.2))
                   }
               </div>
@@ -3050,7 +3050,7 @@ fn home_ledger_section(cx: &Cx) -> Child<'_> {
                               id="ledger-search"
                               type="search"
                               placeholder=(home_content::LEDGER_SEARCH_PLACEHOLDER)
-                              class="w-full rounded-xl border border-ink/12 bg-cream py-2.5 pl-10 pr-4 text-[13.5px] text-ink placeholder:text-muted-ink/80 focus:border-sot-teal focus:outline-none"
+                              class="w-full rounded-xl border border-ink/12 bg-cream py-2.5 pl-10 pr-4 text-[13.5px] text-ink placeholder:text-muted-ink/80 focus:border-brand-teal focus:outline-none"
                            />
                       </label>
                       <div role="group" aria-label=(home_content::LEDGER_LANE_GROUP_LABEL) class="flex flex-wrap items-center gap-1 rounded-xl bg-cream p-1">
@@ -3078,7 +3078,7 @@ fn home_ledger_section(cx: &Cx) -> Child<'_> {
                           <button
                               id="ledger-expand-btn"
                               type="button"
-                              class="text-sot-teal underline decoration-sot-teal/30 underline-offset-4 hover:text-ink"
+                              class="text-brand-teal underline decoration-brand-teal/30 underline-offset-4 hover:text-ink"
                           >
                               (home_content::LEDGER_EXPAND)
                           </button>
@@ -3086,7 +3086,7 @@ fn home_ledger_section(cx: &Cx) -> Child<'_> {
                               id="ledger-reset-btn"
                               type="button"
                               hidden=""
-                              class="inline-flex items-center gap-1 text-sot-amber hover:text-ink"
+                              class="inline-flex items-center gap-1 text-brand-amber hover:text-ink"
                           >
                               (icon_filter_x(cx, "h-3 w-3"))
                               (home_content::LEDGER_RESET)
@@ -3118,7 +3118,7 @@ fn home_ledger_section(cx: &Cx) -> Child<'_> {
                       <button
                           id="ledger-empty-reset"
                           type="button"
-                          class="mt-5 rounded-full bg-deep px-5 py-2.5 font-display text-sm font-semibold text-paper hover:bg-sot-teal"
+                          class="mt-5 rounded-full bg-deep px-5 py-2.5 font-display text-sm font-semibold text-paper hover:bg-brand-teal"
                       >
                           (home_content::LEDGER_EMPTY_CTA)
                       </button>
@@ -3131,19 +3131,12 @@ fn home_ledger_section(cx: &Cx) -> Child<'_> {
                           (home_content::LEDGER_SOURCES_TITLE)
                       </p>
                       <div class="mt-3 flex flex-wrap gap-2">
-                          for (label, url) in [
-                              ("README.md", "https://github.com/craole-cc/source-of-truth/blob/main/README.md"),
-                              ("ROADMAP.md", "https://github.com/craole-cc/source-of-truth/blob/main/ROADMAP.md"),
-                              ("baseline.md", "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/baseline.md"),
-                              ("schema.md", "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/schema.md"),
-                              ("agent-access.md", "https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/agent-access.md"),
-                              ("Live baseline page", "https://sot.craole.cc/"),
-                          ] {
+                          for (label, url) in home_content::LEDGER_SOURCE_LINKS {
                               <a
                                   href=(url)
                                   target="_blank"
                                   rel="noreferrer"
-                                  class="inline-flex items-center gap-1.5 rounded-lg border border-ink/15 bg-cream px-3 py-1.5 font-mono text-[11px] text-ink transition-colors hover:border-sot-teal hover:text-sot-teal"
+                                  class="inline-flex items-center gap-1.5 rounded-lg border border-ink/15 bg-cream px-3 py-1.5 font-mono text-[11px] text-ink transition-colors hover:border-brand-teal hover:text-brand-teal"
                               >
                                   (label)
                                   (icon_external_link(cx, "h-3 w-3"))
@@ -3166,7 +3159,7 @@ fn home_ledger_section(cx: &Cx) -> Child<'_> {
                           <button
                               id="ledger-show-all"
                               type="button"
-                              class="rounded-full bg-sot-north px-4 py-2.5 font-display text-[12.5px] font-semibold text-deep transition-opacity hover:opacity-90"
+                              class="rounded-full bg-brand-north px-4 py-2.5 font-display text-[12.5px] font-semibold text-deep transition-opacity hover:opacity-90"
                           >
                               (home_content::LEDGER_SHOW_ALL)
                               {" "}
@@ -3247,7 +3240,7 @@ fn ledger_bucket_opt<'a>(cx: &'a Cx, key: &'static str, label: &'static str) -> 
 fn ledger_category_chip<'a>(cx: &'a Cx, key: &'static str, label: &'static str) -> Child<'a> {
   let active = key == "all";
   let class = if active {
-    "rounded-full bg-sot-teal px-3 py-1.5 font-display text-[12px] font-medium text-white transition-colors"
+    "rounded-full bg-brand-teal px-3 py-1.5 font-display text-[12px] font-medium text-white transition-colors"
   } else {
     "rounded-full bg-ink/[0.04] px-3 py-1.5 font-display text-[12px] font-medium text-stone-ink transition-colors hover:bg-ink/10 hover:text-ink"
   };
@@ -3266,18 +3259,18 @@ fn ledger_category_chip<'a>(cx: &'a Cx, key: &'static str, label: &'static str) 
 
 fn ledger_row<'a>(cx: &'a Cx, item: &'static home_content::LedgerItem) -> Child<'a> {
   let badge_style = match item.bucket {
-    "working" => "bg-sot-teal/12 text-sot-teal border-sot-teal/30",
-    "fixture" => "bg-sot-amber/10 text-sot-amber border-sot-amber/30",
+    "working" => "bg-brand-teal/12 text-brand-teal border-brand-teal/30",
+    "fixture" => "bg-brand-amber/10 text-brand-amber border-brand-amber/30",
     _ => "bg-ink/[0.06] text-ink border-ink/20",
   };
   let dot_class = match item.bucket {
-    "working" => "h-2 w-2 shrink-0 rounded-full bg-sot-teal",
-    "fixture" => "h-2 w-2 shrink-0 rounded-full border border-sot-amber bg-sot-amber/35",
+    "working" => "h-2 w-2 shrink-0 rounded-full bg-brand-teal",
+    "fixture" => "h-2 w-2 shrink-0 rounded-full border border-brand-amber bg-brand-amber/35",
     _ => "h-2 w-2 shrink-0 rounded-full border border-ink/70 bg-transparent",
   };
   let limit_border = match item.bucket {
-    "working" => "border-sot-teal/40",
-    "fixture" => "border-sot-amber/50",
+    "working" => "border-brand-teal/40",
+    "fixture" => "border-brand-amber/50",
     _ => "border-ink/30",
   };
   let demo = ledger_demo(item.ref_);
@@ -3325,7 +3318,7 @@ fn ledger_row<'a>(cx: &'a Cx, item: &'static home_content::LedgerItem) -> Child<
                       type="button"
                       data-ledger-toggle=(item.ref_)
                       aria-expanded="false"
-                      class="inline-flex items-center gap-1 font-mono text-[10.5px] font-medium text-sot-teal hover:text-ink"
+                      class="inline-flex items-center gap-1 font-mono text-[10.5px] font-medium text-brand-teal hover:text-ink"
                   >
                       (icon_chevron_down(cx, "h-3.5 w-3.5 transition-transform"))
                       <span data-ledger-toggle-label="">
@@ -3335,7 +3328,7 @@ fn ledger_row<'a>(cx: &'a Cx, item: &'static home_content::LedgerItem) -> Child<
                   if let Some((_, target)) = demo {
                       <a
                           href=(format!("#{target}"))
-                          class="inline-flex items-center gap-1 font-mono text-[10.5px] text-stone-ink underline decoration-ink/20 underline-offset-4 hover:text-sot-teal"
+                          class="inline-flex items-center gap-1 font-mono text-[10.5px] text-stone-ink underline decoration-ink/20 underline-offset-4 hover:text-brand-teal"
                       >
                           (if target == "run" { home_content::LEDGER_DEMO_SEE_BELOW } else { home_content::LEDGER_DEMO_TRY_PAGE })
                           (icon_arrow_up_right(cx, "h-3 w-3"))
@@ -3350,7 +3343,7 @@ fn ledger_row<'a>(cx: &'a Cx, item: &'static home_content::LedgerItem) -> Child<
                                   href=(url)
                                   target="_blank"
                                   rel="noreferrer"
-                                  class="inline-flex items-center gap-1.5 rounded-md border border-ink/12 bg-cream px-2.5 py-1 font-mono text-[10.5px] text-ink transition-colors hover:border-sot-teal hover:text-sot-teal"
+                                  class="inline-flex items-center gap-1.5 rounded-md border border-ink/12 bg-cream px-2.5 py-1 font-mono text-[10.5px] text-ink transition-colors hover:border-brand-teal hover:text-brand-teal"
                               >
                                   (label)
                                   (icon_external_link(cx, "h-3 w-3 text-muted-ink"))
@@ -3359,7 +3352,7 @@ fn ledger_row<'a>(cx: &'a Cx, item: &'static home_content::LedgerItem) -> Child<
                           if let Some((demo_label, target)) = demo {
                               <a
                                   href=(format!("#{target}"))
-                                  class="ml-auto font-display text-[11.5px] font-semibold text-sot-teal hover:text-ink"
+                                  class="ml-auto font-display text-[11.5px] font-semibold text-brand-teal hover:text-ink"
                               >
                                   (demo_label)
                                   {" "}
@@ -3379,7 +3372,7 @@ fn ledger_provenance<'a>(cx: &'a Cx) -> Child<'a> {
       <details class="group rounded-2xl border border-ink/12 bg-paper lg:col-span-7">
           <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 font-display text-[14px] font-semibold text-ink hover:bg-ink/[0.03]">
               <span class="flex items-center gap-2">
-                  (icon_info(cx, "h-4 w-4 text-sot-teal"))
+                  (icon_info(cx, "h-4 w-4 text-brand-teal"))
                   (home_content::LEDGER_PROV_SUMMARY)
               </span>
               (icon_chevron_down(cx, "h-4 w-4 text-muted-ink transition-transform group-open:rotate-180"))
@@ -3395,7 +3388,7 @@ fn ledger_provenance<'a>(cx: &'a Cx) -> Child<'a> {
                   {" "}
                   (home_content::LEDGER_PROV_2_A)
                   {" "}
-                  <code class="font-mono text-xs">"SOT_VAULT_ROOT"</code>
+                  <code class="font-mono text-xs">"VAULT_ROOT"</code>
                   (home_content::LEDGER_PROV_2_B)
               </p>
               <p>(home_content::LEDGER_PROV_3)</p>
@@ -3412,13 +3405,13 @@ fn home_proposal_section(cx: &Cx) -> Child<'_> {
               <div class="overflow-hidden rounded-[28px] border border-ink/12 bg-sand/55">
                   <div class="grid grid-cols-1 items-center lg:grid-cols-12">
                       <div class="p-6 sm:p-10 lg:col-span-5">
-                          <span class="inline-flex items-center gap-2 rounded-full border border-sot-amber/30 bg-sot-amber/10 px-3 py-1 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-sot-amber">
+                          <span class="inline-flex items-center gap-2 rounded-full border border-brand-amber/30 bg-brand-amber/10 px-3 py-1 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-brand-amber">
                               (home_content::PROPOSAL_BADGE)
                           </span>
                           <h3 id="proposal-heading" class="mt-4 font-display text-3xl font-bold leading-tight tracking-[-0.035em] text-ink sm:text-4xl">
                               (home_content::PROPOSAL_TITLE_A)
                               <br/>
-                              <span class="font-serif font-normal italic tracking-normal text-sot-teal">
+                              <span class="font-serif font-normal italic tracking-normal text-brand-teal">
                                   (home_content::PROPOSAL_TITLE_B)
                               </span>
                           </h3>
@@ -3432,15 +3425,15 @@ fn home_proposal_section(cx: &Cx) -> Child<'_> {
                               <button
                                   type="button"
                                   data-inspect="L-17"
-                                  class="rounded-full bg-ink px-4 py-2.5 font-display text-[13px] font-semibold text-paper transition-colors hover:bg-sot-teal"
+                                  class="rounded-full bg-ink px-4 py-2.5 font-display text-[13px] font-semibold text-paper transition-colors hover:bg-brand-teal"
                               >
                                   (home_content::PROPOSAL_LEDGER_CTA)
                               </button>
                               <a
-                                  href="https://github.com/craole-cc/source-of-truth/blob/main/notes/internal/docs/agent-write-path.md"
+                                  href=(home_content::AGENT_WRITE_PATH_URL)
                                   target="_blank"
                                   rel="noreferrer"
-                                  class="inline-flex items-center gap-1 font-mono text-[11px] font-medium text-sot-teal underline decoration-sot-teal/30 underline-offset-4 hover:text-ink"
+                                  class="inline-flex items-center gap-1 font-mono text-[11px] font-medium text-brand-teal underline decoration-brand-teal/30 underline-offset-4 hover:text-ink"
                               >
                                   (home_content::PROPOSAL_DESIGN_NOTE)
                               </a>
@@ -3450,10 +3443,10 @@ fn home_proposal_section(cx: &Cx) -> Child<'_> {
                           <div class="dark-surface overflow-hidden rounded-2xl bg-deep text-paper shadow-xl ring-1 ring-ink/20">
                               <div class="flex flex-wrap items-center justify-between gap-2 border-b border-paper/10 px-5 py-3.5">
                                   <span class="inline-flex items-center gap-2 font-mono text-[11px] text-paper/75">
-                                      (icon_git_pull_request(cx, "h-4 w-4 text-sot-north"))
+                                      (icon_git_pull_request(cx, "h-4 w-4 text-brand-north"))
                                       (home_content::PROPOSAL_MOCK_TITLE)
                                   </span>
-                                  <span class="rounded bg-sot-gold/15 px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-wider text-sot-gold">
+                                  <span class="rounded bg-brand-gold/15 px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-wider text-brand-gold">
                                       (home_content::PROPOSAL_MOCK_BADGE)
                                   </span>
                               </div>
@@ -3468,7 +3461,7 @@ fn home_proposal_section(cx: &Cx) -> Child<'_> {
                                   <p class="text-paper/40">(home_content::PROPOSAL_DIFF_A)</p>
                                   <p class="text-paper/40">(home_content::PROPOSAL_DIFF_B)</p>
                                   <p class="mt-2 text-paper/75">(home_content::PROPOSAL_DIFF_CTX)</p>
-                                  <p class="rounded bg-sot-north/10 px-1 text-sot-north">(home_content::PROPOSAL_DIFF_ADD)</p>
+                                  <p class="rounded bg-brand-north/10 px-1 text-brand-north">(home_content::PROPOSAL_DIFF_ADD)</p>
                               </div>
                               <div class="flex flex-wrap items-center justify-between gap-3 border-t border-paper/10 px-5 py-4">
                                   <div class="flex items-center gap-2">
@@ -3476,7 +3469,7 @@ fn home_proposal_section(cx: &Cx) -> Child<'_> {
                                           type="button"
                                           disabled=""
                                           title=(home_content::PROPOSAL_NOT_LIVE_TITLE)
-                                          class="cursor-not-allowed rounded-lg bg-sot-teal/30 px-4 py-2 font-display text-[12px] font-semibold text-paper/45"
+                                          class="cursor-not-allowed rounded-lg bg-brand-teal/30 px-4 py-2 font-display text-[12px] font-semibold text-paper/45"
                                       >
                                           (home_content::PROPOSAL_APPROVE)
                                       </button>
@@ -3548,12 +3541,12 @@ fn home_quickstart_section(cx: &Cx) -> Child<'_> {
       <section id="run" class="dark-surface survey-grid-dark reveal relative bg-deep text-paper">
           <div aria-hidden="true" class="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_14%_18%,rgba(245,208,120,0.08),transparent_42%),radial-gradient(circle_at_88%_40%,rgba(103,232,249,0.08),transparent_45%)]"></div>
           <div class="relative mx-auto max-w-[1320px] px-5 pt-24 sm:px-8 lg:px-10 lg:pt-32">
-              <p class="font-mono text-[11px] uppercase tracking-[0.18em] text-sot-north">
+              <p class="font-mono text-[11px] uppercase tracking-[0.18em] text-brand-north">
                   (home_content::QUICKSTART_EYEBROW)
               </p>
               <div class="mt-6 grid grid-cols-1 items-start gap-12 lg:grid-cols-12 lg:gap-10">
                   <div class="lg:col-span-5">
-                      <h2 class="font-serif text-[clamp(4rem,7vw,6.4rem)] italic leading-[0.95] text-sot-gold">
+                      <h2 class="font-serif text-[clamp(4rem,7vw,6.4rem)] italic leading-[0.95] text-brand-gold">
                           (home_content::QUICKSTART_TITLE)
                       </h2>
                       <p class="mt-5 font-display text-xl font-medium tracking-tight text-paper sm:text-2xl">
@@ -3568,18 +3561,18 @@ fn home_quickstart_section(cx: &Cx) -> Child<'_> {
                                   href=(url)
                                   target="_blank"
                                   rel="noreferrer"
-                                  class="group rounded-2xl border border-paper/12 bg-paper/[0.04] p-4 transition-all hover:border-sot-north/40 hover:bg-paper/[0.08]"
+                                  class="group rounded-2xl border border-paper/12 bg-paper/[0.04] p-4 transition-all hover:border-brand-north/40 hover:bg-paper/[0.08]"
                               >
                                   <span class="flex items-center justify-between font-display text-[13.5px] font-semibold text-paper">
                                       (label)
-                                      (icon_arrow_up_right(cx, "h-3.5 w-3.5 text-sot-north transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5"))
+                                      (icon_arrow_up_right(cx, "h-3.5 w-3.5 text-brand-north transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5"))
                                   </span>
                                   <span class="mt-1 block font-mono text-[10px] text-paper/50">(sub)</span>
                               </a>
                           }
                       </div>
-                      <div class="mt-6 rounded-2xl border border-sot-gold/25 bg-sot-gold/[0.06] p-4">
-                          <p class="flex items-center gap-2 font-display text-[13.5px] font-semibold text-sot-gold">
+                      <div class="mt-6 rounded-2xl border border-brand-gold/25 bg-brand-gold/[0.06] p-4">
+                          <p class="flex items-center gap-2 font-display text-[13.5px] font-semibold text-brand-gold">
                               (icon_alert_triangle(cx, "h-4 w-4"))
                               (home_content::QUICKSTART_LIMITS_TITLE)
                           </p>
@@ -3607,7 +3600,7 @@ fn home_quickstart_section(cx: &Cx) -> Child<'_> {
                       <div class="overflow-hidden rounded-[24px] border border-paper/14 bg-[#0f1715] shadow-[0_40px_80px_-40px_rgba(0,0,0,0.8)]">
                           <div class="flex flex-wrap items-center justify-between gap-3 border-b border-paper/10 px-4 py-3 sm:px-6">
                               <div class="flex items-center gap-2 font-mono text-[11px] text-paper/60">
-                                  (icon_terminal(cx, "h-3.5 w-3.5 text-sot-north"))
+                                  (icon_terminal(cx, "h-3.5 w-3.5 text-brand-north"))
                                   (home_content::QUICKSTART_TERMINAL)
                               </div>
                               <span class="font-mono text-[10px] text-paper/40">(home_content::QUICKSTART_COPY_HINT)</span>
@@ -3631,14 +3624,14 @@ fn home_quickstart_section(cx: &Cx) -> Child<'_> {
                                       data-label-copy=(home_content::QUICKSTART_COPY)
                                       data-label-copied=(home_content::QUICKSTART_COPIED)
                                       aria-live="polite"
-                                      class="inline-flex items-center gap-2 rounded-full bg-sot-teal px-5 py-2.5 font-display text-[13px] font-semibold text-white transition-all hover:bg-sot-north hover:text-deep"
+                                      class="inline-flex items-center gap-2 rounded-full bg-brand-teal px-5 py-2.5 font-display text-[13px] font-semibold text-white transition-all hover:bg-brand-north hover:text-deep"
                                   >
                                       <span class="copy-icon">(icon_copy(cx, "h-4 w-4"))</span>
                                       <span class="check-icon" hidden="">(icon_check(cx, "h-4 w-4"))</span>
                                       <span class="copy-label">(home_content::QUICKSTART_COPY)</span>
                                   </button>
                                   <a
-                                      href="https://github.com/craole-cc/source-of-truth"
+                                      href=(home_content::REPOSITORY_URL)
                                       target="_blank"
                                       rel="noreferrer"
                                       class="inline-flex items-center gap-2 rounded-full border border-paper/20 px-4 py-2.5 font-display text-[12.5px] font-medium text-paper hover:bg-paper/10"
@@ -3653,12 +3646,12 @@ fn home_quickstart_section(cx: &Cx) -> Child<'_> {
                           </div>
                       </div>
                       <div class="mt-5 rounded-[24px] border border-paper/12 bg-paper/[0.03] p-5 sm:p-6">
-                          <p class="font-mono text-[10.5px] uppercase tracking-[0.16em] text-sot-north">
+                          <p class="font-mono text-[10.5px] uppercase tracking-[0.16em] text-brand-north">
                               (home_content::QUICKSTART_LOCAL_TITLE)
                           </p>
                           <ol class="mt-3 space-y-2.5 text-[13px] leading-relaxed text-paper/80">
                               <li class="flex gap-3">
-                                  <span class="font-mono text-xs text-sot-north">"01"</span>
+                                  <span class="font-mono text-xs text-brand-north">"01"</span>
                                   <span>
                                       (home_content::QUICKSTART_STEP_1_A)
                                       {" "}
@@ -3672,11 +3665,11 @@ fn home_quickstart_section(cx: &Cx) -> Child<'_> {
                                   </span>
                               </li>
                               <li class="flex gap-3">
-                                  <span class="font-mono text-xs text-sot-north">"02"</span>
+                                  <span class="font-mono text-xs text-brand-north">"02"</span>
                                   <span>(home_content::QUICKSTART_STEP_2)</span>
                               </li>
                               <li class="flex gap-3">
-                                  <span class="font-mono text-xs text-sot-north">"03"</span>
+                                  <span class="font-mono text-xs text-brand-north">"03"</span>
                                   <span>
                                       (home_content::QUICKSTART_STEP_3_A)
                                       {" "}
@@ -3686,7 +3679,7 @@ fn home_quickstart_section(cx: &Cx) -> Child<'_> {
                                   </span>
                               </li>
                               <li class="flex gap-3">
-                                  <span class="font-mono text-xs text-sot-north">"04"</span>
+                                  <span class="font-mono text-xs text-brand-north">"04"</span>
                                   <span>
                                       (home_content::QUICKSTART_STEP_4_A)
                                       {" "}
@@ -3709,10 +3702,10 @@ fn home_quickstart_section(cx: &Cx) -> Child<'_> {
                           </h3>
                       </div>
                       <a
-                          href="https://github.com/craole-cc/source-of-truth/issues"
+                          href=(home_content::REPOSITORY_ISSUES_URL)
                           target="_blank"
                           rel="noreferrer"
-                          class="inline-flex items-center gap-1.5 font-mono text-[11px] text-sot-north hover:text-paper"
+                          class="inline-flex items-center gap-1.5 font-mono text-[11px] text-brand-north hover:text-paper"
                       >
                           (home_content::QUICKSTART_TRACK_ISSUES)
                           (icon_external_link(cx, "h-3 w-3"))
@@ -3734,7 +3727,7 @@ fn quickstart_tab_button<'a>(cx: &'a Cx, tab: &'static home_content::QuickStartT
   let active = tab.id == "direnv";
   let class = if active {
     if tab.warning {
-      "rounded-lg bg-sot-gold px-3 py-2 font-display text-[12px] font-semibold text-deep transition-colors"
+      "rounded-lg bg-brand-gold px-3 py-2 font-display text-[12px] font-semibold text-deep transition-colors"
     } else {
       "rounded-lg bg-paper px-3 py-2 font-display text-[12px] font-semibold text-deep transition-colors"
     }
@@ -3766,7 +3759,7 @@ fn quickstart_line<'a>(cx: &'a Cx, line: &'a home_content::QuickStartLine) -> Ch
   let _ = cx;
   Child::new(view! {
       <div class="flex items-start gap-3 overflow-x-auto">
-          <span class="select-none text-sot-north/60">(glyph)</span>
+          <span class="select-none text-brand-north/60">(glyph)</span>
           <span class=(text_class)>(display)</span>
       </div>
   })
@@ -3780,14 +3773,14 @@ fn quickstart_evidence_button<'a>(
   strong: bool,
 ) -> Child<'a> {
   let button_class = if strong {
-    "group flex flex-col items-start rounded-2xl border border-sot-north/30 bg-sot-north/[0.06] px-4 py-3 text-left transition-all hover:-translate-y-0.5 hover:border-sot-north"
+    "group flex flex-col items-start rounded-2xl border border-brand-north/30 bg-brand-north/[0.06] px-4 py-3 text-left transition-all hover:-translate-y-0.5 hover:border-brand-north"
   } else {
-    "group flex flex-col items-start rounded-2xl border border-sot-gold/30 bg-sot-gold/[0.05] px-4 py-3 text-left transition-all hover:-translate-y-0.5 hover:border-sot-gold"
+    "group flex flex-col items-start rounded-2xl border border-brand-gold/30 bg-brand-gold/[0.05] px-4 py-3 text-left transition-all hover:-translate-y-0.5 hover:border-brand-gold"
   };
   let tag_class = if strong {
-    "mt-0.5 font-mono text-[10px] text-sot-north/85"
+    "mt-0.5 font-mono text-[10px] text-brand-north/85"
   } else {
-    "mt-0.5 font-mono text-[10px] text-sot-gold/85"
+    "mt-0.5 font-mono text-[10px] text-brand-gold/85"
   };
   let _ = cx;
   Child::new(view! {

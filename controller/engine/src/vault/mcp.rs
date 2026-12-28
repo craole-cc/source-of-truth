@@ -586,7 +586,7 @@ mod tests {
     create_dir(&base).expect("exclusively create supervisor fixture");
     let config = base.join("config.json");
     write(&config, "{}\n").expect("write synthetic config");
-    let fixtures = crate::vault::process_entry::locate_sibling_bin("sot-supervisor-fixtures")
+    let fixtures = crate::vault::process_entry::locate_sibling_bin("supervisor-fixtures")
       .expect("locate fixtures bin");
     let install = |role: &str| {
       let target = base.join(role);
