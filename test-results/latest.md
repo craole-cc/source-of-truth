@@ -1,4 +1,4 @@
-# Engine test results — 20261228T171735Z
+# Engine test results — 20261228T190403Z
 
 ## Environment
 ```
@@ -6,9 +6,9 @@ hostname:  TheOracle
 uname:     Linux TheOracle 7.0.0-1017-oracle #21-Ubuntu SMP PREEMPT Fri Nov 13 03:06:21 UTC 2026 aarch64 GNU/Linux
 rustc:     rustc 1.102.0-nightly (739adecd4 2026-11-24)
 cargo:     cargo 1.102.0-nightly (ae8f06eb4 2026-11-21)
-git head:  d309c40
+git head:  2929460
 git status:
-?? test-results/20261228T171735Z.md
+?? test-results/20261228T190403Z.md
 git index health (owner:group mode path):
   craole-cc:craole-cc 775 .git
   craole-cc:craole-cc 664 .git/index
@@ -16,12 +16,12 @@ git index health (owner:group mode path):
 TMPDIR:    [/tmp/nix-shell.ahKqkr/nix-shell.nawTTf]
 temp dir:  /tmp/nix-shell.ahKqkr/nix-shell.nawTTf
 Filesystem     Type  1K-blocks    Used Available Use% Mounted on
-tmpfs          tmpfs   6105336 1383624   4721712  23% /tmp
+tmpfs          tmpfs   6105336 1441368   4663968  24% /tmp
 mount opts: findmnt unavailable
 exec probe in temp dir: OK (exec-probe-ok)
 clock stamps of two immediate touches:
-  2026-12-28 17:17:35.631927213 +0000
-  2026-12-28 17:17:35.631927213 +0000
+  2026-12-28 19:04:03.269709887 +0000
+  2026-12-28 19:04:03.269709887 +0000
 bwrap:    /nix/store/2fy5vmnvn28vwi8y8ppypgwn350y1ixa-bubblewrap-0.13.1/bin/bwrap
 unshare:  /nix/store/m23bhbr38k1fhh3q2lwd27p7qa3kxvd1-util-linux-2.42.4-bin/bin/unshare
 git:      /nix/store/vbkvb88ygr02zxmgzpgjn4bg66kn214b-git-2.56.1/bin/git
@@ -31,19 +31,20 @@ nix:      /nix/var/nix/profiles/default/bin/nix
 ## Syscall probe (shell open(2))
 ```
 open(2) on a directory via exec 3<dir succeeds
-drwxr-xr-x 2 craole-cc craole-cc 40 Dec 28 17:17 /tmp/nix-shell.ahKqkr/nix-shell.nawTTf/sot-probe-752959/state_root
+drwxr-xr-x 2 craole-cc craole-cc 40 Dec 28 19:04 /tmp/nix-shell.ahKqkr/nix-shell.nawTTf/sot-probe-878604/state_root
 ```
 ```
 
 ## Build (cargo build -p engine --bins)
 ```
-   Compiling rustls v0.23.46
    Compiling ring v0.17.14
-   Compiling rustls-webpki v0.103.17
-   Compiling macros v0.1.0 (/home/craole-cc/Projects/craole-cc/source-of-truth/macros/declarative)
+   Compiling macros-proc v0.1.0 (/home/craole-cc/Projects/craole-cc/source-of-truth/macros/procedural)
    Compiling configuration v0.1.0 (/home/craole-cc/Projects/craole-cc/source-of-truth/configuration)
-   Compiling api v0.1.0 (/home/craole-cc/Projects/craole-cc/source-of-truth/api)
+   Compiling macros v0.1.0 (/home/craole-cc/Projects/craole-cc/source-of-truth/macros/declarative)
+   Compiling rustls v0.23.46
+   Compiling rustls-webpki v0.103.17
    Compiling ureq v3.5.2
+   Compiling api v0.1.0 (/home/craole-cc/Projects/craole-cc/source-of-truth/api)
    Compiling topcoat-tailwind v0.12.1
    Compiling topcoat v0.12.1
    Compiling web-shared v0.1.0 (/home/craole-cc/Projects/craole-cc/source-of-truth/interfaces/web/shared)
@@ -55,12 +56,12 @@ drwxr-xr-x 2 craole-cc craole-cc 40 Dec 28 17:17 /tmp/nix-shell.ahKqkr/nix-shell
    Compiling selectors v0.1.0 (/home/craole-cc/Projects/craole-cc/source-of-truth/controller/selectors)
    Compiling syscalls v0.1.0 (/home/craole-cc/Projects/craole-cc/source-of-truth/controller/syscalls)
    Compiling engine v0.1.0 (/home/craole-cc/Projects/craole-cc/source-of-truth/controller/engine)
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 02s
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 46.67s
 ```
 
 ## Run A summary (rc=0, TMPDIR=/tmp/nix-shell.ahKqkr/nix-shell.nawTTf)
 ```
-test result: ok. 349 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 105.66s
+test result: ok. 349 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 104.79s
 
 ```
 
@@ -88,19 +89,19 @@ tests/vault-local-state-sandbox.sh: passed
 tests/vault-migration.sh: passed
 tests/watch.sh: passed
 tests/web-service.sh: passed
-test result: ok. 46 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
-test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 46 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
-test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.48s
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 93 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+test result: ok. 93 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.54s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
-test result: ok. 43 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
-test result: ok. 349 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 106.27s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+test result: ok. 43 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+test result: ok. 349 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 112.03s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
@@ -109,36 +110,36 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.47s
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.69s
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.86s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.02s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
@@ -165,20 +166,20 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
-test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
-test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
-test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.40s
-test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.43s
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.64s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.76s
+test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.60s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
@@ -188,7 +189,7 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 ## Run A full output
 ```
    Compiling engine v0.1.0 (/home/craole-cc/Projects/craole-cc/source-of-truth/controller/engine)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 28.67s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 22.65s
      Running unittests src/lib.rs (target/debug/build/engine/0dd3b9406d791e55/out/engine-0dd3b9406d791e55)
 
 running 352 tests
@@ -215,14 +216,14 @@ test vault::broker::tests::nested_rust_rules_are_scoped_and_read_from_the_select
 test vault::broker::tests::openbot_listener_checks_grant_for_each_connection_and_after_restart ... ok
 test vault::broker::tests::oversized_skill_selection_blocks_listing_but_exact_reads_stay_bounded ... ok
 test vault::broker::tests::oversized_unicode_rule_selection_returns_an_error_without_partial_results ... ok
-test vault::broker::tests::exact_skill_selection_and_read_work_with_more_than_fifty_active_skills ... ok
 test vault::broker::tests::owner_scope_keeps_the_full_tool_list_on_stdio_stream ... ok
 test vault::broker::tests::owner_skill_bundle_route_is_visibility_and_snapshot_bound ... ok
 test vault::broker::tests::owner_skill_materialization_requires_explicit_visibility_and_keeps_public_default_unchanged ... ok
 test vault::broker::tests::owner_skill_selection_requires_active_visibility_and_snapshot_pin ... ok
+test vault::broker::tests::owner_skill_selection_with_version_selects_matching_version ... ok
 test vault::broker::tests::owner_skill_selection_with_version_without_id_rejected ... ok
 test vault::broker::tests::owner_socket_requests_are_token_gated_like_the_http_api ... ok
-test vault::broker::tests::owner_skill_selection_with_version_selects_matching_version ... ok
+test vault::broker::tests::exact_skill_selection_and_read_work_with_more_than_fifty_active_skills ... ok
 test vault::broker::tests::public_and_owner_socket_names_are_distinct ... ok
 test vault::broker::tests::public_broker_accept_loop_has_a_fixed_concurrency_limit ... ok
 test vault::broker::tests::public_broker_deadline_bounds_a_slow_archive_verifier ... ok
@@ -232,8 +233,8 @@ test vault::broker::tests::public_broker_shutdown_reaps_child_after_server_task_
 test vault::broker::tests::public_exact_source_response_rejects_unbound_payloads_and_metadata ... ok
 test vault::broker::tests::public_broker_shutdown_reports_an_accept_error_after_reaping ... ok
 test vault::broker::tests::public_replacement_preserves_the_generation_when_reaping_is_unconfirmed ... ok
-test vault::broker::tests::public_replacement_waits_only_until_the_in_flight_request_deadline ... ok
 test vault::broker::tests::public_mcp_stream_sanitizes_basic_memory_public_paths ... ok
+test vault::broker::tests::public_replacement_waits_only_until_the_in_flight_request_deadline ... ok
 test vault::broker::tests::public_search_rebuilds_results_from_verified_source_paths_only ... ok
 test vault::broker::tests::public_session_slot_rejects_stale_epochs_and_retains_unconfirmed_cleanup ... ok
 test vault::broker::tests::public_skill_exact_read_rejects_inactive_and_mismatched_skills ... ok
@@ -243,16 +244,16 @@ test vault::broker::tests::public_skill_selection_rejects_nonempty_and_nonobject
 test vault::broker::tests::public_skill_selection_returns_public_summaries_only ... ok
 test vault::broker::tests::public_skill_selection_with_area_and_id_filter ... ok
 test vault::broker::tests::public_skill_selection_with_area_rules_selects_rules ... ok
-test vault::broker::tests::public_skill_selection_with_area_skills_matches_default ... ok
+test vault::broker::tests::public_skill_materialization_publishes_verified_bundle_without_overwrite ... ok
 test vault::broker::tests::public_skill_selection_with_invalid_area_rejected ... ok
 test vault::broker::tests::public_skill_selection_with_invalid_version_rejected ... ok
+test vault::broker::tests::public_skill_selection_with_area_skills_matches_default ... ok
 test vault::broker::tests::public_skill_selection_with_version_does_not_match_other_version ... ok
-test vault::broker::tests::public_skill_selection_with_version_selects_matching_version ... ok
 test vault::broker::tests::public_skill_selection_with_version_without_id_rejected ... ok
 test vault::broker::tests::read_tools_are_pinned_to_the_prepared_project ... ok
-test vault::broker::tests::reconnect_does_not_retarget_a_request_after_the_pointer_switches ... ok
+test vault::broker::tests::public_skill_selection_with_version_selects_matching_version ... ok
 test vault::broker::tests::reconnect_fails_stale_when_the_pinned_snapshot_marker_changes ... ok
-test vault::broker::tests::public_skill_materialization_publishes_verified_bundle_without_overwrite ... ok
+test vault::broker::tests::reconnect_does_not_retarget_a_request_after_the_pointer_switches ... ok
 test vault::broker::tests::request_does_not_use_a_session_from_another_snapshot_generation ... ok
 test vault::broker::tests::rule_selection_returns_summary_then_snapshot_pinned_source ... ok
 test vault::broker::tests::request_rejects_a_session_without_a_verified_generation_identity ... ok
@@ -290,16 +291,16 @@ test vault::connect::tests::vscode_status_reads_the_workspace_file_and_matches_a
 test vault::mcp::tests::mcp_request_write_deadline_handles_a_stalled_stdin_reader ... ok
 test vault::broker::tests::verified_public_generation_timeout_kills_verifier_descendants_holding_pipes ... ok
 test vault::openbot_grant::tests::grant_is_persistent_and_revocable ... ok
-test vault::mcp::tests::public_supervisor_stops_when_its_rust_spawning_thread_exits ... ok
 test vault::openbot_grant::tests::malformed_or_public_grants_are_not_authorized ... ok
 test vault::openbot_grant::tests::symlink_grant_is_neither_read_nor_removed ... ok
-test vault::openbot_management::tests::identifies_only_the_expected_server ... ok
 test vault::openbot_management::tests::authentication_file_must_be_private_and_not_a_symlink ... ok
-test vault::openbot_management::tests::rejects_host_without_mcp_management_capability ... ok
-test vault::openbot_management::tests::rejects_relative_launchers_and_conflicting_entries ... ok
-test vault::openbot_management::tests::verifies_existing_server_and_reports_failed_probe ... ok
-test vault::public_generation::tests::bounded_runner_does_not_spawn_after_deadline ... ok
+test vault::openbot_management::tests::identifies_only_the_expected_server ... ok
+test vault::mcp::tests::public_supervisor_stops_when_its_rust_spawning_thread_exits ... ok
 test vault::openbot_management::tests::installs_verifies_and_removes_server ... ok
+test vault::openbot_management::tests::rejects_relative_launchers_and_conflicting_entries ... ok
+test vault::openbot_management::tests::rejects_host_without_mcp_management_capability ... ok
+test vault::public_generation::tests::bounded_runner_does_not_spawn_after_deadline ... ok
+test vault::openbot_management::tests::verifies_existing_server_and_reports_failed_probe ... ok
 test vault::public_generation::tests::bounded_runner_fails_immediately_on_output_overflow ... ok
 test vault::public_generation::tests::bounded_runner_preserves_spawn_error_source ... ok
 test vault::public_generation::tests::bounded_runner_waits_for_leader_after_both_pipes_close ... ok
@@ -402,8 +403,8 @@ test vault::public_session_supervisor::tests::stdio_fd_is_closed_when_post_open_
 test vault::public_session_transport::client_e2e::public_mcp_session_uses_pinned_basic_memory_fixture ... ignored, host integration: pinned Basic Memory/model and unprivileged user namespaces required
 test vault::public_session_transport::client_e2e::supervised_public_mcp_client_reads_public_canaries_without_private_fallback ... ok
 test vault::public_session_prepare::preparation_tests::preparation_supervisor_rejects_a_live_detached_descendant ... ok
-test vault::public_session_transport::tests::blocked_request_write_obeys_deadline ... ok
 test vault::public_session_transport::tests::aggregate_notification_bytes_cancel_the_transport ... ok
+test vault::public_session_transport::tests::blocked_request_write_obeys_deadline ... ok
 test vault::public_session_transport::tests::exact_request_limit_and_one_byte_over ... ok
 test vault::public_session_transport::tests::exchanges_matching_response_and_stops ... ok
 test vault::public_session_transport::tests::exact_response_limit_is_accepted ... ok
@@ -548,6 +549,6 @@ test vault::snapshot::tests::state_defaults_and_overrides ... ok
 test vault::validation::tests::validates_an_isolated_vault_and_reports_invalid_entries ... ok
 test vault::public_session_transport::tests::valid_error_envelope_is_returned ... ok
 
-test result: ok. 349 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 105.66s
+test result: ok. 349 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 104.79s
 
 ```
