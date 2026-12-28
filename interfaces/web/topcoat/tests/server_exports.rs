@@ -191,10 +191,7 @@ async fn footer_links_follow_available_routes() {
   let mut previous = 0;
   for (href, label) in [
     (configuration::REPOSITORY_URL, "GitHub"),
-    (
-      configuration::FOOTER_DISCUSSIONS_URL,
-      "Discussions",
-    ),
+    (configuration::FOOTER_DISCUSSIONS_URL, "Discussions"),
     (configuration::FOOTER_ISSUES_URL, "Report an issue"),
   ] {
     let item = contact_links[previous..].find(&format!("href=\"{href}\"")).unwrap() + previous;

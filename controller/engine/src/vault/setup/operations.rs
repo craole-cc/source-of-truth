@@ -1,13 +1,15 @@
-use crate::__internal::prelude::*;
-use super::{
-  git,
-  model::{
-    VaultAdoptionPreview,
-    VaultSetupOutcome,
-    VaultSetupRequest,
-    VaultSetupSource,
+use {
+  super::{
+    git,
+    model::{
+      VaultAdoptionPreview,
+      VaultSetupOutcome,
+      VaultSetupRequest,
+      VaultSetupSource,
+    },
+    provider,
   },
-  provider,
+  crate::__internal::prelude::*,
 };
 
 /// Previews adopting the existing Git repository at `path`, changing nothing.
@@ -386,7 +388,10 @@ mod tests {
     assert!(ensure_selected_path_matches(&root, None, &selected_path).is_ok());
     let error = ensure_selected_path_matches(&root, Some("other-vault"), &selected_path)
       .expect_err("a conflicting override should be refused");
-    assert!(error.to_string().contains(&configuration::env_key("VAULT_ROOT")), "{error}");
+    assert!(
+      error.to_string().contains(&configuration::env_key("VAULT_ROOT")),
+      "{error}"
+    );
   }
 
   #[test]

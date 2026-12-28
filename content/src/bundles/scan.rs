@@ -7,7 +7,6 @@
 //! code points), so the emitted problems and records keep the original
 //! sequence.
 
-use crate::__internal::prelude::*;
 use {
   super::{
     error::{
@@ -19,10 +18,11 @@ use {
     json,
     path::safe_component,
     patterns::{
-      full_match,
       SKILL_NAME,
+      full_match,
     },
   },
+  crate::__internal::prelude::*,
   regex::bytes::Regex,
   rustix::fs::{
     AtFlags,
@@ -82,7 +82,13 @@ pub struct Record {
 impl Record {
   /// The legacy records-file line with the absolute SKILL.md path.
   pub fn tsv_absolute(&self) -> String {
-    format!("{}\tskill\t{}\t{}\t{}\n", self.id, self.visibility, self.companion, self.skill_path.display())
+    format!(
+      "{}\tskill\t{}\t{}\t{}\n",
+      self.id,
+      self.visibility,
+      self.companion,
+      self.skill_path.display()
+    )
   }
 
   /// The `--public-records` / `--owner-records` line with the vault-relative path.
@@ -92,7 +98,10 @@ impl Record {
       .strip_prefix(vault)
       .map(|path| path.to_string_lossy().replace('\\', "/"))
       .unwrap_or_else(|_| self.skill_path.to_string_lossy().into_owned());
-    format!("{}\tskill\t{}\t{}\t{}\n", self.id, self.visibility, self.companion, relative)
+    format!(
+      "{}\tskill\t{}\t{}\t{}\n",
+      self.id, self.visibility, self.companion, relative
+    )
   }
 }
 
@@ -111,7 +120,9 @@ pub fn scan(vault: &Path, visibilities: &[&str]) -> (Vec<Record>, Vec<String>) {
       Ok(info) => info,
       Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
       Err(_) => {
-        problems.push(format!("{visibility}/skills: skills directory could not be inspected safely"));
+        problems.push(format!(
+          "{visibility}/skills: skills directory could not be inspected safely"
+        ));
         continue;
       }
     };
@@ -122,13 +133,21 @@ pub fn scan(vault: &Path, visibilities: &[&str]) -> (Vec<Record>, Vec<String>) {
     let skills = match open_relative_directory(vault, &[visibility, "skills"]) {
       Ok(file) => file,
       Err(_) => {
-        problems.push(format!("{visibility}/skills: skills directory could not be opened safely"));
+        problems.push(format!(
+          "{visibility}/skills: skills directory could not be opened safely"
+        ));
         continue;
       }
     };
     // Any unsafe name or unreadable entry aborts this listing as one problem,
     // like Python's try around the whole directory loop.
-    let classified = classify_listings(&skills, visibility, &mut existing_names, &mut bundle_candidates, &mut problems);
+    let classified = classify_listings(
+      &skills,
+      visibility,
+      &mut existing_names,
+      &mut bundle_candidates,
+      &mut problems,
+    );
     if classified.is_err() {
       problems.push(format!("{visibility}/skills: directory contains an unsafe path"));
     }
@@ -137,7 +156,9 @@ pub fn scan(vault: &Path, visibilities: &[&str]) -> (Vec<Record>, Vec<String>) {
   for (visibility, name) in bundle_candidates {
     let display = format!("{visibility}/skills/{name}");
     if !full_match(SKILL_NAME, &name) || name.chars().count() > 64 || name.contains("--") {
-      problems.push(format!("{display}: bundle directory name is not a valid Agent Skills name"));
+      problems.push(format!(
+        "{display}: bundle directory name is not a valid Agent Skills name"
+      ));
       continue;
     }
     if existing_names.contains(&name) {
@@ -178,7 +199,13 @@ pub fn scan(vault: &Path, visibilities: &[&str]) -> (Vec<Record>, Vec<String>) {
 fn python_sort_key(name: &[u8]) -> Vec<u32> {
   name
     .iter()
-    .map(|&byte| if byte < 0x80 { u32::from(byte) } else { 0xDC00 + u32::from(byte) })
+    .map(|&byte| {
+      if byte < 0x80 {
+        u32::from(byte)
+      } else {
+        0xDC00 + u32::from(byte)
+      }
+    })
     .collect()
 }
 
@@ -208,9 +235,7 @@ fn classify_listings(
     let name_str = std::str::from_utf8(&raw).map_err(|_| Error::invalid("bundle path is not valid UTF-8"))?;
     safe_component(&raw)?;
     let stat = statat(skills, OsStr::from_bytes(&raw), AtFlags::SYMLINK_NOFOLLOW)
-      .map_err(|source| Error::Io {
-        source: source.into(),
-      })?;
+      .map_err(|source| Error::Io { source: source.into() })?;
     let kind = FileType::from_raw_mode(stat.st_mode);
     if name_str == ".gitkeep" && kind == FileType::RegularFile && stat.st_size == 0 {
       continue;
@@ -224,7 +249,9 @@ fn classify_listings(
       continue;
     }
     if kind != FileType::Directory {
-      problems.push(format!("{visibility}/skills/{name_str}: expected a skill bundle directory"));
+      problems.push(format!(
+        "{visibility}/skills/{name_str}: expected a skill bundle directory"
+      ));
       continue;
     }
     bundle_candidates.push((visibility.to_owned(), name_str.to_owned()));
@@ -240,9 +267,7 @@ fn open_relative_directory(root: &Path, parts: &[&str]) -> Result<File> {
     Mode::empty(),
   )
   .map(File::from)
-  .map_err(|source| Error::Io {
-    source: source.into(),
-  })?;
+  .map_err(|source| Error::Io { source: source.into() })?;
   let mut current = file;
   for part in parts {
     current = open_child(&current, OsStr::new(part), true)?;
@@ -251,7 +276,9 @@ fn open_relative_directory(root: &Path, parts: &[&str]) -> Result<File> {
 }
 
 fn open_child(directory: &File, name: &OsStr, directory_child: bool) -> Result<File> {
-  let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC
+  let flags = OFlags::RDONLY
+    | OFlags::NOFOLLOW
+    | OFlags::CLOEXEC
     | if directory_child {
       OFlags::DIRECTORY
     } else {
@@ -289,7 +316,9 @@ fn read_whole_file(directory: &File, name: &str, limit: usize) -> Result<Vec<u8>
   let mut remaining = limit + 1;
   while remaining > 0 {
     let window = remaining.min(buffer.len());
-    let chunk = file.read(&mut buffer[..window]).map_err(|source| Error::Io { source })?;
+    let chunk = file
+      .read(&mut buffer[..window])
+      .map_err(|source| Error::Io { source })?;
     if chunk == 0 {
       break;
     }
@@ -303,7 +332,15 @@ fn list_bundle(root: &File, start: Instant) -> Result<Vec<(String, Vec<String>)>
   let mut files: Vec<(String, Vec<String>)> = Vec::new();
   let mut total_size = 0_u64;
   let mut normalized_paths: Vec<String> = Vec::new();
-  walk_bundle(root, root, &[], start, &mut files, &mut total_size, &mut normalized_paths)?;
+  walk_bundle(
+    root,
+    root,
+    &[],
+    start,
+    &mut files,
+    &mut total_size,
+    &mut normalized_paths,
+  )?;
   Ok(files)
 }
 
@@ -361,12 +398,18 @@ fn walk_bundle(
       return Err(Error::invalid("bundle exceeds the 512-file limit"));
     }
     let string_parts: Vec<&str> = parts.iter().map(String::as_str).collect();
-    let content = read_file(root, &string_parts, usize::try_from(MAX_BUNDLE_BYTES - *total_size).unwrap_or(usize::MAX))?;
+    let content = read_file(
+      root,
+      &string_parts,
+      usize::try_from(MAX_BUNDLE_BYTES - *total_size).unwrap_or(usize::MAX),
+    )?;
     if content.len() as u64 != size {
       return Err(Error::invalid("bundle file changed during validation"));
     }
     if SECRET_PATTERNS.iter().any(|pattern| pattern.is_match(&content)) {
-      return Err(Error::invalid(format!("{relative}: possible private key or provider token")));
+      return Err(Error::invalid(format!(
+        "{relative}: possible private key or provider token"
+      )));
     }
     *total_size += content.len() as u64;
     files.push((relative, parts));
@@ -385,9 +428,15 @@ fn scan_bundle(
     return Err(Error::invalid("bundle requires one root SKILL.md"));
   }
   if files.iter().any(|(path, _)| path.ends_with("/SKILL.md")) {
-    return Err(Error::invalid("nested SKILL.md files are not supported in this validation slice"));
+    return Err(Error::invalid(
+      "nested SKILL.md files are not supported in this validation slice",
+    ));
   }
-  let skill_content = read_whole_file(root, "SKILL.md", usize::try_from(MAX_BUNDLE_BYTES).unwrap_or(usize::MAX))?;
+  let skill_content = read_whole_file(
+    root,
+    "SKILL.md",
+    usize::try_from(MAX_BUNDLE_BYTES).unwrap_or(usize::MAX),
+  )?;
   let frontmatter_fields = frontmatter::parse(&skill_content)?;
   if frontmatter_fields.get("name").map(String::as_str) != Some(name) {
     return Err(Error::invalid("SKILL.md name must match its directory"));
@@ -478,7 +527,13 @@ pub fn run_code(args: impl IntoIterator<Item = std::ffi::OsString>, out: &mut im
   let argument = |index: usize| args.get(index).and_then(|value| value.to_str());
 
   if args.len() == 2 && argument(0) == Some("--public-records") {
-    return records_mode(Path::new(&args[1]), "public", "public bundle validation failed", out, err);
+    return records_mode(
+      Path::new(&args[1]),
+      "public",
+      "public bundle validation failed",
+      out,
+      err,
+    );
   }
   if args.len() == 3 && argument(0) == Some("--owner-records") {
     let visibility = argument(1).unwrap_or_default();
@@ -486,7 +541,13 @@ pub fn run_code(args: impl IntoIterator<Item = std::ffi::OsString>, out: &mut im
       let _ = writeln!(err, "owner bundle visibility must be internal or private");
       return 2;
     }
-    return records_mode(Path::new(&args[2]), visibility, "owner bundle validation failed", out, err);
+    return records_mode(
+      Path::new(&args[2]),
+      visibility,
+      "owner bundle validation failed",
+      out,
+      err,
+    );
   }
   if args.len() != 2 {
     let _ = writeln!(
@@ -515,7 +576,11 @@ pub fn run_code(args: impl IntoIterator<Item = std::ffi::OsString>, out: &mut im
     text.push_str(&record.tsv_absolute());
   }
   if let Err(error) = std::fs::write(output, text) {
-    let _ = writeln!(out, "skill bundle validation failed: {}", os_error_message(&error, output));
+    let _ = writeln!(
+      out,
+      "skill bundle validation failed: {}",
+      os_error_message(&error, output)
+    );
     return 0;
   }
   for problem in &problems {
@@ -557,7 +622,10 @@ mod tests {
       companion: String::new(),
       skill_path: PathBuf::from("/vault/public/skills/demo/SKILL.md"),
     };
-    assert_eq!(record.tsv_absolute(), "skill-demo\tskill\tpublic\t\t/vault/public/skills/demo/SKILL.md\n");
+    assert_eq!(
+      record.tsv_absolute(),
+      "skill-demo\tskill\tpublic\t\t/vault/public/skills/demo/SKILL.md\n"
+    );
     assert_eq!(
       record.tsv_relative(Path::new("/vault")),
       "skill-demo\tskill\tpublic\t\tpublic/skills/demo/SKILL.md\n"
@@ -579,7 +647,10 @@ mod tests {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir(&dir).expect("temp dir");
     let fifo = dir.join("race");
-    let created = std::process::Command::new("mkfifo").arg(&fifo).status().expect("mkfifo runs");
+    let created = std::process::Command::new("mkfifo")
+      .arg(&fifo)
+      .status()
+      .expect("mkfifo runs");
     assert!(created.success(), "fifo is created");
     let parent = File::open(&dir).expect("open temp dir");
     let error = open_child(&parent, OsStr::new("race"), false).expect_err("fifo must fail closed");

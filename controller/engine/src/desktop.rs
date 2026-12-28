@@ -172,7 +172,10 @@ fn container_local_session() -> Result<Option<(Ipv4Addr, u16)>> {
     .unwrap_or_else(|| Ipv4Addr::LOCALHOST.to_string())
     .parse::<Ipv4Addr>()
     .map_err(|error| {
-      Error::InvalidVaultSetup(format!("{} must be 127.0.0.1 in Docker mode: {error}", configuration::env_key("LOCAL_ADDRESS")))
+      Error::InvalidVaultSetup(format!(
+        "{} must be 127.0.0.1 in Docker mode: {error}",
+        configuration::env_key("LOCAL_ADDRESS")
+      ))
     })?;
   if address != Ipv4Addr::LOCALHOST {
     return Err(Error::InvalidDockerLocalAddress);
@@ -183,7 +186,8 @@ fn container_local_session() -> Result<Option<(Ipv4Addr, u16)>> {
     .parse::<u16>()
     .map_err(|error| {
       Error::InvalidVaultSetup(format!(
-        "{} must be a valid non-zero port in Docker mode: {error}", configuration::env_key("LOCAL_PORT")
+        "{} must be a valid non-zero port in Docker mode: {error}",
+        configuration::env_key("LOCAL_PORT")
       ))
     })?;
   if port == 0 {
@@ -201,7 +205,11 @@ fn session_directory(root: &Path, run_dir: &Path) -> Result<PathBuf> {
   let mut identity = DefaultHasher::new();
   root.canonicalize()?.hash(&mut identity);
   run_dir.canonicalize()?.hash(&mut identity);
-  let directory = runtime.join(format!("{}-session-{uid}-{:016x}", configuration::APP_SLUG, identity.finish()));
+  let directory = runtime.join(format!(
+    "{}-session-{uid}-{:016x}",
+    configuration::APP_SLUG,
+    identity.finish()
+  ));
   match DirBuilder::new().mode(0o700).create(&directory) {
     Ok(()) => (),
     Err(error) if error.kind() == ErrorKind::AlreadyExists => (),
@@ -264,7 +272,8 @@ impl Desktop {
       file,
       "<!doctype html><meta charset=utf-8><meta name=referrer content=no-referrer>\
        <meta http-equiv=refresh content='0;url={url}'><title>{name}</title>\
-       <a href='{url}' rel=noreferrer>Open {name}</a>", name = configuration::APP_NAME
+       <a href='{url}' rel=noreferrer>Open {name}</a>",
+      name = configuration::APP_NAME
     )?;
     drop(file);
     launch.opener = Some(
@@ -290,9 +299,9 @@ impl Desktop {
       let status = opener.wait().await?;
       if !status.success() {
         return Err(Error::BrowserLaunchFailed(format!(
-        "could not open {} in the browser ({status})",
-        configuration::APP_NAME
-      )));
+          "could not open {} in the browser ({status})",
+          configuration::APP_NAME
+        )));
       }
     }
     pending().await

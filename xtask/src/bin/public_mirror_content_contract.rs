@@ -5,11 +5,12 @@
 //! is the test-side replacement; the public archive runtime still calls
 //! the Python verifier until its caller is ported separately.
 
-use content::markdown_contract as contract;
-use content::markdown_contract::Error as ContractError;
-
 use {
   clap::Parser,
+  content::{
+    markdown_contract as contract,
+    markdown_contract::Error as ContractError,
+  },
   std::{
     fmt,
     path::PathBuf,

@@ -167,8 +167,7 @@ impl Sha1 {
       ]);
     }
     for index in 16..80 {
-      words[index] =
-        (words[index - 3] ^ words[index - 8] ^ words[index - 14] ^ words[index - 16]).rotate_left(1);
+      words[index] = (words[index - 3] ^ words[index - 8] ^ words[index - 14] ^ words[index - 16]).rotate_left(1);
     }
     let [mut a, mut b, mut c, mut d, mut e] = self.state;
     for (index, word) in words.iter().enumerate() {
@@ -240,7 +239,6 @@ impl Json {
       _ => None,
     }
   }
-
 }
 
 pub(crate) fn ensure_ascii_string(value: &str) -> String {
@@ -325,11 +323,7 @@ pub(crate) fn canonical_json_document(value: &Json) -> String {
 pub(crate) fn parse_json_strict(data: &[u8]) -> Result<Json> {
   let text = match std::str::from_utf8(data) {
     Ok(text) => text,
-    Err(error) => {
-      return fail(format!(
-        "manifest is not valid bounded JSON: {error}"
-      ))
-    }
+    Err(error) => return fail(format!("manifest is not valid bounded JSON: {error}")),
   };
   let mut parser = JsonParser {
     bytes: text.as_bytes(),
@@ -500,44 +494,27 @@ impl JsonParser<'_> {
                   self.expect(b'u')?;
                   let low = self.parse_hex4()?;
                   if !(0xdc00..=0xdfff).contains(&low) {
-                    return fail(
-                      "manifest is not valid bounded JSON: invalid surrogate pair",
-                    );
+                    return fail("manifest is not valid bounded JSON: invalid surrogate pair");
                   }
-                  let combined =
-                    0x10000 + ((code - 0xd800) << 10) + (low - 0xdc00);
+                  let combined = 0x10000 + ((code - 0xd800) << 10) + (low - 0xdc00);
                   out.push(char::from_u32(combined).ok_or_else(|| {
-                    VerifyError(
-                      "manifest is not valid bounded JSON: invalid surrogate pair"
-                        .to_string(),
-                    )
+                    VerifyError("manifest is not valid bounded JSON: invalid surrogate pair".to_string())
                   })?);
                 } else {
-                  return fail(
-                    "manifest is not valid bounded JSON: invalid surrogate pair",
-                  );
+                  return fail("manifest is not valid bounded JSON: invalid surrogate pair");
                 }
               } else if (0xdc00..=0xdfff).contains(&code) {
-                return fail(
-                  "manifest is not valid bounded JSON: invalid surrogate pair",
-                );
+                return fail("manifest is not valid bounded JSON: invalid surrogate pair");
               } else {
                 out.push(char::from_u32(code).ok_or_else(|| {
-                  VerifyError(
-                    "manifest is not valid bounded JSON: invalid unicode escape"
-                      .to_string(),
-                  )
+                  VerifyError("manifest is not valid bounded JSON: invalid unicode escape".to_string())
                 })?);
               }
             }
-            _ => {
-              return fail("manifest is not valid bounded JSON: invalid escape")
-            }
+            _ => return fail("manifest is not valid bounded JSON: invalid escape"),
           }
         }
-        Some(byte) if byte < 0x20 => {
-          return fail("manifest is not valid bounded JSON: control character")
-        }
+        Some(byte) if byte < 0x20 => return fail("manifest is not valid bounded JSON: control character"),
         Some(_) => {
           // decode one UTF-8 scalar directly from the byte slice
           let start = self.position;
@@ -679,9 +656,10 @@ fn wait_with_deadline(child: &mut Child, deadline: &Deadline, what: &str) -> Res
   let limit = deadline.remaining()?;
   let started = Instant::now();
   loop {
-    if child.try_wait().map_err(|error| {
-      VerifyError(format!("Git verification command failed: {error}"))
-    })?.is_some()
+    if child
+      .try_wait()
+      .map_err(|error| VerifyError(format!("Git verification command failed: {error}")))?
+      .is_some()
     {
       return Ok(());
     }
@@ -691,20 +669,14 @@ fn wait_with_deadline(child: &mut Child, deadline: &Deadline, what: &str) -> Res
       return match what {
         "tree listing" => fail("Git tree listing exceeded the verification time limit"),
         "selection helper" => fail("public selection helper exceeded the time limit"),
-        _ => fail(format!(
-          "Git exceeded the verification time limit: {what}"
-        )),
+        _ => fail(format!("Git exceeded the verification time limit: {what}")),
       };
     }
     std::thread::sleep(Duration::from_millis(2));
   }
 }
 
-pub(crate) fn git_output(
-  repository: &str,
-  arguments: &[&str],
-  deadline: &Deadline,
-) -> Result<Vec<u8>> {
+pub(crate) fn git_output(repository: &str, arguments: &[&str], deadline: &Deadline) -> Result<Vec<u8>> {
   let mut command = Command::new("git");
   command.arg("-C").arg(repository);
   command.args(arguments);
@@ -745,10 +717,7 @@ pub(crate) fn relative_components(path: &[u8]) -> Result<Vec<Vec<u8>>> {
   if path.is_empty() || path.starts_with(b"/") || path.contains(&0) || path.len() > MAX_PATH_BYTES {
     return fail("Git tree contains an invalid or overlong relative path");
   }
-  let components: Vec<Vec<u8>> = path
-    .split(|byte| *byte == b'/')
-    .map(<[u8]>::to_vec)
-    .collect();
+  let components: Vec<Vec<u8>> = path.split(|byte| *byte == b'/').map(<[u8]>::to_vec).collect();
   if components
     .iter()
     .any(|component| component.is_empty() || component == b"." || component == b"..")
@@ -794,9 +763,8 @@ pub(crate) fn open_directory(path: &[u8]) -> Result<rustix::fd::OwnedFd> {
       String::from_utf8_lossy(path)
     ));
   }
-  let root = std::fs::File::open("/").map_err(|error| {
-    VerifyError(format!("could not open manifest output mount identity: {error}"))
-  })?;
+  let root = std::fs::File::open("/")
+    .map_err(|error| VerifyError(format!("could not open manifest output mount identity: {error}")))?;
   let mut current = rustix::fd::OwnedFd::from(root);
   for component in path.split(|byte| *byte == b'/').filter(|part| !part.is_empty()) {
     current = open_relative(&current, component)?;
@@ -804,18 +772,10 @@ pub(crate) fn open_directory(path: &[u8]) -> Result<rustix::fd::OwnedFd> {
   Ok(current)
 }
 
-pub(crate) fn open_relative(
-  directory: &rustix::fd::OwnedFd,
-  component: &[u8],
-) -> Result<rustix::fd::OwnedFd> {
+pub(crate) fn open_relative(directory: &rustix::fd::OwnedFd, component: &[u8]) -> Result<rustix::fd::OwnedFd> {
   use rustix::fs::Mode;
   let name = OsStr::from_bytes(component);
-  match rustix::fs::openat(
-    directory,
-    name,
-    directory_flags(),
-    Mode::empty(),
-  ) {
+  match rustix::fs::openat(directory, name, directory_flags(), Mode::empty()) {
     Ok(fd) => Ok(rustix::fd::OwnedFd::from(fd)),
     Err(error) => fail(format!(
       "could not open manifest {}: {error}",
@@ -842,10 +802,7 @@ fn try_clone_fd(fd: &rustix::fd::OwnedFd) -> Result<rustix::fd::OwnedFd> {
   Ok(rustix::fd::OwnedFd::from(duplicated))
 }
 
-fn open_relative_no_message(
-  directory: &rustix::fd::OwnedFd,
-  component: &[u8],
-) -> Result<rustix::fd::OwnedFd> {
+fn open_relative_no_message(directory: &rustix::fd::OwnedFd, component: &[u8]) -> Result<rustix::fd::OwnedFd> {
   use rustix::fs::Mode;
   let name = OsStr::from_bytes(component);
   match rustix::fs::openat(directory, name, directory_flags(), Mode::empty()) {
@@ -856,8 +813,7 @@ fn open_relative_no_message(
 
 fn fstat(fd: &rustix::fd::OwnedFd) -> Result<rustix::fs::Stat> {
   use rustix::fd::AsFd as _;
-  rustix::fs::fstat(fd.as_fd())
-    .map_err(|error| VerifyError(format!("could not open manifest output: {error}")))
+  rustix::fs::fstat(fd.as_fd()).map_err(|error| VerifyError(format!("could not open manifest output: {error}")))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -905,12 +861,7 @@ pub(crate) struct Limits {
 }
 
 impl Limits {
-  pub(crate) fn new(
-    max_entries: u64,
-    max_file_bytes: u64,
-    max_total_bytes: u64,
-    max_manifest_bytes: u64,
-  ) -> Self {
+  pub(crate) fn new(max_entries: u64, max_file_bytes: u64, max_total_bytes: u64, max_manifest_bytes: u64) -> Self {
     Self {
       entries: 0,
       total_bytes: 0,
@@ -951,7 +902,9 @@ pub(crate) fn hash_stream(
   let mut buffer = vec![0u8; CHUNK_BYTES];
   loop {
     let read = rustix::io::read(fd.as_fd(), &mut buffer).map_err(|error| {
-      VerifyError(format!("{label} changed or exceeded its byte limit while reading: {error}"))
+      VerifyError(format!(
+        "{label} changed or exceeded its byte limit while reading: {error}"
+      ))
     })?;
     if read == 0 {
       break;
@@ -987,12 +940,7 @@ pub(crate) fn hash_stream(
 
 pub(crate) type RecordMap = BTreeMap<Vec<u8>, (Vec<u8>, Vec<u8>, Vec<u8>)>;
 
-pub(crate) fn git_records(
-  repository: &str,
-  commit: &str,
-  paths: &[Vec<u8>],
-  deadline: &Deadline,
-) -> Result<RecordMap> {
+pub(crate) fn git_records(repository: &str, commit: &str, paths: &[Vec<u8>], deadline: &Deadline) -> Result<RecordMap> {
   let mut records: RecordMap = BTreeMap::new();
   for chunk in paths.chunks(512) {
     let mut arguments: Vec<String> = vec![
@@ -1070,7 +1018,10 @@ pub(crate) fn selected_tree_id(
       Some(index) => (path[..index].to_vec(), path[index + 1..].to_vec()),
       None => (Vec::new(), path.clone()),
     };
-    files.entry(parent).or_default().push((name, mode.clone(), object_id.clone()));
+    files
+      .entry(parent)
+      .or_default()
+      .push((name, mode.clone(), object_id.clone()));
     let parts: Vec<&[u8]> = path.split(|byte| *byte == b'/').collect();
     for index in 0..parts.len().saturating_sub(1) {
       let mut prefix = Vec::new();
@@ -1154,9 +1105,9 @@ pub(crate) fn selected_tree_id(
     {
       use std::io::Write as _;
       if let Some(stdin) = child.stdin.as_mut() {
-        stdin.write_all(&payload).map_err(|error| {
-          VerifyError(format!("could not synthesize the public tree id: {error}"))
-        })?;
+        stdin
+          .write_all(&payload)
+          .map_err(|error| VerifyError(format!("could not synthesize the public tree id: {error}")))?;
       }
     }
     drop(child.stdin.take());
@@ -1213,9 +1164,7 @@ pub(crate) fn count_tree_entries(
       } else if mode_is_file(metadata.st_mode) && metadata.st_nlink == 1 {
         file_count += 1;
       } else {
-        return fail(
-          "extracted public tree contains a symlink, hard link, or non-regular entry",
-        );
+        return fail("extracted public tree contains a symlink, hard link, or non-regular entry");
       }
     }
     for (child_fd, child_depth) in children {
@@ -1232,9 +1181,7 @@ fn read_directory(directory_fd: &rustix::fd::OwnedFd) -> Result<Vec<Vec<u8>>> {
   let iterator = rustix::fs::Dir::read_from(directory_fd.as_fd())
     .map_err(|error| VerifyError(format!("could not open manifest output: {error}")))?;
   for entry in iterator {
-    let entry = entry.map_err(|error| {
-      VerifyError(format!("could not open manifest output: {error}"))
-    })?;
+    let entry = entry.map_err(|error| VerifyError(format!("could not open manifest output: {error}")))?;
     let name = entry.file_name().to_bytes().to_vec();
     if name == b"." || name == b".." {
       continue;
@@ -1253,12 +1200,7 @@ fn stat_at(directory_fd: &rustix::fd::OwnedFd, name: &[u8]) -> Result<rustix::fs
 
 pub(crate) type Shape = BTreeSet<(Vec<u8>, Vec<u8>)>;
 
-pub(crate) fn tree_shape(
-  root: &[u8],
-  max_entries: u64,
-  path_budget: &mut u64,
-  deadline: &Deadline,
-) -> Result<Shape> {
+pub(crate) fn tree_shape(root: &[u8], max_entries: u64, path_budget: &mut u64, deadline: &Deadline) -> Result<Shape> {
   let root_fd = open_directory(root)?;
   let mut shape: Shape = BTreeSet::new();
   let mut stack: Vec<(rustix::fd::OwnedFd, Vec<u8>, usize)> = Vec::new();
@@ -1297,9 +1239,7 @@ pub(crate) fn tree_shape(
           return fail("prepared public tree exceeds the entry limit");
         }
       } else {
-        return fail(
-          "prepared public tree contains a symlink, hard link, or non-regular entry",
-        );
+        return fail("prepared public tree contains a symlink, hard link, or non-regular entry");
       }
     }
     for child in children {
@@ -1331,10 +1271,7 @@ pub(crate) fn manifest_payload(
     let path_base64 = base64_encode(path);
     json_entries.push(Json::Object(
       [
-        (
-          "path_base64".to_string(),
-          Json::Str(path_base64),
-        ),
+        ("path_base64".to_string(), Json::Str(path_base64)),
         (
           "mode".to_string(),
           Json::Str(String::from_utf8_lossy(mode).into_owned()),
@@ -1355,16 +1292,10 @@ pub(crate) fn manifest_payload(
   Ok(Json::Object(
     [
       ("schema".to_string(), Json::Str(MANIFEST_SCHEMA.to_string())),
-      (
-        "object_format".to_string(),
-        Json::Str(object_format.to_string()),
-      ),
+      ("object_format".to_string(), Json::Str(object_format.to_string())),
       ("commit".to_string(), Json::Str(commit.to_string())),
       ("vault_path".to_string(), Json::Str(vault_path.to_string())),
-      (
-        "public_tree_id".to_string(),
-        Json::Str(public_tree_id.to_string()),
-      ),
+      ("public_tree_id".to_string(), Json::Str(public_tree_id.to_string())),
       ("entries".to_string(), Json::Array(json_entries)),
     ]
     .into_iter()
@@ -1418,10 +1349,7 @@ pub(crate) fn parse_manifest(data: &[u8], max_bytes: u64, max_entries: u64) -> R
       }
     }
   }
-  let path_key_count = data
-    .windows(13)
-    .filter(|window| *window == b"\"path_base64\"")
-    .count() as u64;
+  let path_key_count = data.windows(13).filter(|window| *window == b"\"path_base64\"").count() as u64;
   if path_key_count > entry_limit {
     return fail("manifest exceeds the entry limit");
   }
@@ -1429,10 +1357,7 @@ pub(crate) fn parse_manifest(data: &[u8], max_bytes: u64, max_entries: u64) -> R
   let Some(envelope) = document.as_object() else {
     return fail("manifest envelope has an invalid shape");
   };
-  if envelope.len() != 2
-    || !envelope.contains_key("payload")
-    || !envelope.contains_key("sha256")
-  {
+  if envelope.len() != 2 || !envelope.contains_key("payload") || !envelope.contains_key("sha256") {
     return fail("manifest envelope has an invalid shape");
   }
   let payload = &envelope["payload"];
@@ -1451,9 +1376,7 @@ pub(crate) fn parse_manifest(data: &[u8], max_bytes: u64, max_entries: u64) -> R
     "public_tree_id",
     "entries",
   ];
-  if payload_map.len() != payload_keys.len()
-    || !payload_keys.iter().all(|key| payload_map.contains_key(*key))
-  {
+  if payload_map.len() != payload_keys.len() || !payload_keys.iter().all(|key| payload_map.contains_key(*key)) {
     return fail("manifest payload has an invalid shape");
   }
   for name in ["schema", "object_format", "commit", "vault_path", "public_tree_id"] {
@@ -1486,9 +1409,7 @@ pub(crate) fn parse_manifest(data: &[u8], max_bytes: u64, max_entries: u64) -> R
       return fail("manifest entry has an invalid shape");
     };
     let entry_keys = ["path_base64", "mode", "kind", "object_id"];
-    if entry_map.len() != entry_keys.len()
-      || !entry_keys.iter().all(|key| entry_map.contains_key(*key))
-    {
+    if entry_map.len() != entry_keys.len() || !entry_keys.iter().all(|key| entry_map.contains_key(*key)) {
       return fail("manifest entry has an invalid shape");
     }
     if !entry_keys
@@ -1516,8 +1437,7 @@ pub(crate) fn parse_manifest(data: &[u8], max_bytes: u64, max_entries: u64) -> R
 }
 
 pub(crate) fn base64_encode(data: &[u8]) -> String {
-  const ALPHABET: &[u8; 64] =
-    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   let mut out = String::new();
   for chunk in data.chunks(3) {
     let b0 = chunk[0] as u32;
@@ -1601,9 +1521,8 @@ pub(crate) fn base64_decode(text: &str) -> std::result::Result<Vec<u8>, ()> {
 
 pub(crate) fn read_manifest(path: &str, max_bytes: u64, deadline: &Deadline) -> Result<Vec<u8>> {
   let _ = deadline;
-  let absolute = std::path::absolute(path).map_err(|error| {
-    VerifyError(format!("could not open manifest {path}: {error}"))
-  })?;
+  let absolute =
+    std::path::absolute(path).map_err(|error| VerifyError(format!("could not open manifest {path}: {error}")))?;
   let Some(parent) = absolute.parent() else {
     return fail("manifest path must name a file");
   };
@@ -1625,12 +1544,7 @@ pub(crate) fn read_manifest(path: &str, max_bytes: u64, deadline: &Deadline) -> 
     rustix::fs::Mode::empty(),
   ) {
     Ok(fd) => rustix::fd::OwnedFd::from(fd),
-    Err(error) => {
-      return fail(format!(
-        "could not open manifest {}: {error}",
-        absolute.display()
-      ))
-    }
+    Err(error) => return fail(format!("could not open manifest {}: {error}", absolute.display())),
   };
   let metadata = fstat(&file_fd)?;
   if !mode_is_file(metadata.st_mode) || metadata.st_nlink != 1 {
@@ -1648,7 +1562,9 @@ pub(crate) fn read_manifest(path: &str, max_bytes: u64, deadline: &Deadline) -> 
     }
     let mut buffer = vec![0u8; room];
     let read = rustix::io::read(cursor.as_fd(), &mut buffer).map_err(|error| {
-      VerifyError(format!("manifest changed or exceeded its byte limit while reading: {error}"))
+      VerifyError(format!(
+        "manifest changed or exceeded its byte limit while reading: {error}"
+      ))
     })?;
     if read == 0 {
       break;
@@ -1667,9 +1583,8 @@ pub(crate) fn read_manifest(path: &str, max_bytes: u64, deadline: &Deadline) -> 
 }
 
 pub(crate) fn write_manifest(path: &str, data: &[u8], protected: &ProtectedRoots) -> Result<()> {
-  let absolute = std::path::absolute(path).map_err(|error| {
-    VerifyError(format!("could not write manifest {path}: {error}"))
-  })?;
+  let absolute =
+    std::path::absolute(path).map_err(|error| VerifyError(format!("could not write manifest {path}: {error}")))?;
   if absolute.file_name().is_none() {
     return fail("manifest path must name a file");
   }
@@ -1691,18 +1606,8 @@ pub(crate) fn write_manifest(path: &str, data: &[u8], protected: &ProtectedRoots
     rustix::fs::Mode::from_bits_truncate(0o600),
   ) {
     Ok(fd) => rustix::fd::OwnedFd::from(fd),
-    Err(rustix::io::Errno::EXIST) => {
-      return fail(format!(
-        "manifest output already exists: {}",
-        absolute.display()
-      ))
-    }
-    Err(error) => {
-      return fail(format!(
-        "could not write manifest {}: {error}",
-        absolute.display()
-      ))
-    }
+    Err(rustix::io::Errno::EXIST) => return fail(format!("manifest output already exists: {}", absolute.display())),
+    Err(error) => return fail(format!("could not write manifest {}: {error}", absolute.display())),
   };
   let mut identity: Option<(u64, u64)> = None;
   let mut complete = false;
@@ -1717,28 +1622,18 @@ pub(crate) fn write_manifest(path: &str, data: &[u8], protected: &ProtectedRoots
       match rustix::io::write(file_fd.as_fd(), &data[written..]) {
         Ok(0) => return fail("manifest output could not be fully written"),
         Ok(count) => written += count,
-        Err(error) => {
-          return fail(format!(
-            "could not write manifest {}: {error}",
-            absolute.display()
-          ))
-        }
+        Err(error) => return fail(format!("could not write manifest {}: {error}", absolute.display())),
       }
     }
-    rustix::fs::fsync(&file_fd).map_err(|error| {
-      VerifyError(format!("could not write manifest {}: {error}", absolute.display()))
-    })?;
+    rustix::fs::fsync(&file_fd)
+      .map_err(|error| VerifyError(format!("could not write manifest {}: {error}", absolute.display())))?;
     ensure_output_parent_outside(&parent_fd, protected)?;
     complete = true;
     Ok(())
   })();
   if !complete {
     if let Some((dev, ino)) = identity {
-      let current = rustix::fs::statat(
-        parent_fd.as_fd(),
-        &name,
-        rustix::fs::AtFlags::SYMLINK_NOFOLLOW,
-      );
+      let current = rustix::fs::statat(parent_fd.as_fd(), &name, rustix::fs::AtFlags::SYMLINK_NOFOLLOW);
       if let Ok(stat) = current
         && (stat.st_dev, stat.st_ino) == (dev, ino)
       {
@@ -1762,18 +1657,14 @@ pub(crate) fn directory_mount_id(fd: &rustix::fd::OwnedFd) -> Result<u64> {
     return hook(fd);
   }
   let path = format!("/proc/self/fdinfo/{}", fd.as_raw_fd());
-  let text = std::fs::read_to_string(&path).map_err(|error| {
-    VerifyError(format!(
-      "could not establish manifest output mount identity: {error}"
-    ))
-  })?;
+  let text = std::fs::read_to_string(&path)
+    .map_err(|error| VerifyError(format!("could not establish manifest output mount identity: {error}")))?;
   for line in text.lines() {
     if let Some(rest) = line.strip_prefix("mnt_id:") {
-      return rest.trim().parse::<u64>().map_err(|error| {
-        VerifyError(format!(
-          "could not establish manifest output mount identity: {error}"
-        ))
-      });
+      return rest
+        .trim()
+        .parse::<u64>()
+        .map_err(|error| VerifyError(format!("could not establish manifest output mount identity: {error}")));
     }
   }
   fail("could not establish manifest output mount identity")
@@ -1795,13 +1686,7 @@ pub(crate) fn mount_uniform_ancestry(path: &[u8]) -> bool {
   let Ok(directory) = open_directory(path) else {
     return false;
   };
-  ensure_output_parent_outside(
-    &directory,
-    &ProtectedRoots {
-      roots: Vec::new(),
-    },
-  )
-  .is_ok()
+  ensure_output_parent_outside(&directory, &ProtectedRoots { roots: Vec::new() }).is_ok()
 }
 
 /// Install a synthetic mount-identity mapping for tests. Returns the prior
@@ -1813,19 +1698,15 @@ pub(crate) fn set_directory_mount_id(
   MOUNT_ID_HOOK.with(|slot| slot.replace(hook))
 }
 
-fn ensure_output_parent_outside(
-  parent_fd: &rustix::fd::OwnedFd,
-  protected: &ProtectedRoots,
-) -> Result<()> {
+fn ensure_output_parent_outside(parent_fd: &rustix::fd::OwnedFd, protected: &ProtectedRoots) -> Result<()> {
   let output_mount = directory_mount_id(parent_fd)?;
   // Ancestors of the output parent must stay on one mount, and may not be
   // any protected root (repository, Git metadata, source, or mirror).
   let mut current = try_clone_fd(parent_fd)?;
   let mut protected_ids: HashSet<(u64, u64)> = HashSet::new();
   for root in &protected.roots {
-    let resolved = std::fs::canonicalize(OsStr::from_bytes(root)).map_err(|error| {
-      VerifyError(format!("could not open manifest output mount identity: {error}"))
-    })?;
+    let resolved = std::fs::canonicalize(OsStr::from_bytes(root))
+      .map_err(|error| VerifyError(format!("could not open manifest output mount identity: {error}")))?;
     let root_fd = open_directory(resolved.as_os_str().as_bytes())?;
     let metadata = fstat(&root_fd)?;
     protected_ids.insert((metadata.st_dev, metadata.st_ino));
@@ -1880,17 +1761,12 @@ pub(crate) fn load_selections(
   deadline: &Deadline,
 ) -> Result<Vec<Selection>> {
   if let Some(path) = public_paths {
-    let raw = std::fs::read(path).map_err(|error| {
-      VerifyError(format!("could not open manifest {path}: {error}"))
-    })?;
+    let raw = std::fs::read(path).map_err(|error| VerifyError(format!("could not open manifest {path}: {error}")))?;
     let mut pairs = Vec::new();
     let mut repository_seen = HashSet::new();
     let mut staged_seen = HashSet::new();
     // The pathlist is NUL-delimited pairs: repository, staged, repository, staged...
-    let fields: Vec<&[u8]> = raw
-      .split(|byte| *byte == 0)
-      .filter(|part| !part.is_empty())
-      .collect();
+    let fields: Vec<&[u8]> = raw.split(|byte| *byte == 0).filter(|part| !part.is_empty()).collect();
     if fields.is_empty() || fields.len() % 2 != 0 {
       return fail("selection pathlist is malformed");
     }
@@ -1909,14 +1785,8 @@ pub(crate) fn load_selections(
     return Ok(pairs);
   }
   // In-process selection through the content crate (no cargo subprocess).
-  let selection = content::projection::select(
-    Path::new("git"),
-    Path::new(repository),
-    commit,
-    vault_path,
-    "public",
-  )
-  .map_err(|error| VerifyError(format!("public selection failed: {error}")))?;
+  let selection = content::projection::select(Path::new("git"), Path::new(repository), commit, vault_path, "public")
+    .map_err(|error| VerifyError(format!("public selection failed: {error}")))?;
   let pairs = selection
     .into_iter()
     .map(|item| (item.repository_path.into_bytes(), item.staged_path.into_bytes()))
@@ -1988,12 +1858,7 @@ pub(crate) fn verify_root(
     return fail("pinned public tree exceeds the entry limit");
   }
   let mut ordered_parents: Vec<&Vec<u8>> = parents.iter().collect();
-  ordered_parents.sort_by_key(|parent| {
-    (
-      parent.iter().filter(|byte| **byte == b'/').count(),
-      (*parent).clone(),
-    )
-  });
+  ordered_parents.sort_by_key(|parent| (parent.iter().filter(|byte| **byte == b'/').count(), (*parent).clone()));
   for parent in &ordered_parents {
     let components = relative_components(parent)?;
     let directory = open_relative_directory(&public_fd, &components)?;
@@ -2007,10 +1872,7 @@ pub(crate) fn verify_root(
     let synthesis_entries: Vec<(Vec<u8>, Vec<u8>, Vec<u8>)> = selections
       .iter()
       .map(|(repository_path, staged_path)| {
-        let (mode, _kind, object_id) = records
-          .get(repository_path)
-          .cloned()
-          .unwrap_or_default();
+        let (mode, _kind, object_id) = records.get(repository_path).cloned().unwrap_or_default();
         (staged_path.clone(), mode, object_id)
       })
       .collect();
@@ -2024,11 +1886,8 @@ pub(crate) fn verify_root(
         return fail("pinned public tree exceeds the entry limit");
       }
       let (mode, kind) = (b"040000".to_vec(), b"tree".to_vec());
-      manifest_estimated_bytes += (base64_encode(parent).len()
-        + mode.len()
-        + kind.len()
-        + directory_id.len()
-        + 64) as u64;
+      manifest_estimated_bytes +=
+        (base64_encode(parent).len() + mode.len() + kind.len() + directory_id.len() + 64) as u64;
       if collected.len() as u64 >= MAX_MANIFEST_ENTRIES {
         return fail("public manifest exceeds the hard entry limit");
       }
@@ -2048,7 +1907,7 @@ pub(crate) fn verify_root(
         return fail(format!(
           "selected path is missing from the pinned commit: {}",
           String::from_utf8_lossy(repository_path)
-        ))
+        ));
       }
     };
     if kind != b"blob" || (mode != b"100644" && mode != b"100755") {
@@ -2071,11 +1930,8 @@ pub(crate) fn verify_root(
       deadline,
     )?;
     if manifest_active {
-      manifest_estimated_bytes += (base64_encode(staged_path).len()
-        + mode.len()
-        + kind.len()
-        + object_id.len()
-        + 64) as u64;
+      manifest_estimated_bytes +=
+        (base64_encode(staged_path).len() + mode.len() + kind.len() + object_id.len() + 64) as u64;
       if collected.len() as u64 >= MAX_MANIFEST_ENTRIES {
         return fail("public manifest exceeds the hard entry limit");
       }
@@ -2091,10 +1947,7 @@ pub(crate) fn verify_root(
     return fail(format!("{} contains missing or extra files", root_path.display()));
   }
   if actual_entries != expected_files + expected_directories {
-    return fail(format!(
-      "{} contains missing or extra directories",
-      root_path.display()
-    ));
+    return fail(format!("{} contains missing or extra directories", root_path.display()));
   }
   let public_tree_id = tree_ids.get(&Vec::new()).cloned();
   let public_tree_id = match (manifest_active, public_tree_id) {
@@ -2137,10 +1990,7 @@ fn verify_file(
 // ===== prepared-shape verification =====
 
 fn is_markdown(path: &[u8]) -> bool {
-  let lower: Vec<u8> = path
-    .iter()
-    .map(|byte| byte.to_ascii_lowercase())
-    .collect();
+  let lower: Vec<u8> = path.iter().map(|byte| byte.to_ascii_lowercase()).collect();
   lower.ends_with(b".md") || lower.ends_with(b".markdown")
 }
 
@@ -2203,7 +2053,9 @@ fn read_chunk(fd: &mut rustix::fd::OwnedFd, label: &str) -> Result<Vec<u8>> {
   use rustix::fd::AsFd as _;
   let mut buffer = vec![0u8; CHUNK_BYTES];
   let read = rustix::io::read(fd.as_fd(), &mut buffer).map_err(|error| {
-    VerifyError(format!("{label} changed or exceeded its byte limit while reading: {error}"))
+    VerifyError(format!(
+      "{label} changed or exceeded its byte limit while reading: {error}"
+    ))
   })?;
   buffer.truncate(read);
   Ok(buffer)
@@ -2285,20 +2137,9 @@ pub(crate) fn read_prepared_markdown(
       count += 1;
       continue;
     }
-    if let Err(error) = markdown_contract::compare_markdown(
-      &source_raw,
-      &prepared_raw,
-      &relative_path,
-      project,
-    )
-    .and_then(|()| {
-      markdown_contract::register_permalink(
-        &mut owners,
-        &relative_path,
-        &source_raw,
-        project,
-      )
-    }) {
+    if let Err(error) = markdown_contract::compare_markdown(&source_raw, &prepared_raw, &relative_path, project)
+      .and_then(|()| markdown_contract::register_permalink(&mut owners, &relative_path, &source_raw, project))
+    {
       return fail(error.to_string());
     }
     deadline.remaining()?;
@@ -2348,30 +2189,28 @@ fn read_stable_file(
 
 // ===== served entry and batch verification =====
 
-pub(crate) fn verify_served_entry(
-  path: &[u8],
-  data: &[u8],
-  expected: &Json,
-  max_file_bytes: u64,
-) -> Result<()> {
+pub(crate) fn verify_served_entry(path: &[u8], data: &[u8], expected: &Json, max_file_bytes: u64) -> Result<()> {
   relative_components(path)?;
   if data.len() as u64 > max_file_bytes {
     return fail("served public entry exceeds the per-file byte limit");
   }
-  let payload = expected
-    .as_object()
-    .and_then(|envelope| envelope.get("payload"))
-    .or(if expected.as_object().map(|map| map.contains_key("entries")).unwrap_or(false) {
+  let payload = expected.as_object().and_then(|envelope| envelope.get("payload")).or(
+    if expected
+      .as_object()
+      .map(|map| map.contains_key("entries"))
+      .unwrap_or(false)
+    {
       Some(expected)
     } else {
       None
-    });
+    },
+  );
   let Some(payload) = payload else {
     return fail("verified manifest entries are unavailable");
   };
-  let payload = payload.as_object().ok_or_else(|| {
-    VerifyError("verified manifest entries are unavailable".to_string())
-  })?;
+  let payload = payload
+    .as_object()
+    .ok_or_else(|| VerifyError("verified manifest entries are unavailable".to_string()))?;
   let Some(entries) = payload.get("entries").and_then(Json::as_array) else {
     return fail("verified manifest entries are unavailable");
   };
@@ -2390,10 +2229,7 @@ pub(crate) fn verify_served_entry(
   if kind != "blob" || (mode != "100644" && mode != "100755") {
     return fail("served path is not a regular file in the verified public manifest");
   }
-  let object_format = payload
-    .get("object_format")
-    .and_then(Json::as_str)
-    .unwrap_or_default();
+  let object_format = payload.get("object_format").and_then(Json::as_str).unwrap_or_default();
   if object_format != "sha1" && object_format != "sha256" {
     return fail("verified manifest has an unsupported Git object format");
   }
@@ -2445,9 +2281,8 @@ pub(crate) fn parse_served_batch(raw: &[u8]) -> Result<Vec<(Vec<u8>, Vec<u8>)>> 
       }
     }
   }
-  let document = parse_json_strict(raw).map_err(|error| {
-    VerifyError(format!("served public batch is invalid JSON: {}", error.0))
-  })?;
+  let document =
+    parse_json_strict(raw).map_err(|error| VerifyError(format!("served public batch is invalid JSON: {}", error.0)))?;
   let Some(records) = document.as_array() else {
     return fail("served public batch exceeds its entry limit");
   };
@@ -2501,11 +2336,17 @@ pub(crate) fn verify_served_batch(
   let payload = expected
     .as_object()
     .and_then(|envelope| envelope.get("payload"))
-    .or(if expected.as_object().map(|map| map.contains_key("entries")).unwrap_or(false) {
-      Some(expected)
-    } else {
-      None
-    })
+    .or(
+      if expected
+        .as_object()
+        .map(|map| map.contains_key("entries"))
+        .unwrap_or(false)
+      {
+        Some(expected)
+      } else {
+        None
+      },
+    )
     .and_then(Json::as_object);
   let Some(payload) = payload else {
     return fail("verified manifest entries are unavailable");
@@ -2593,17 +2434,13 @@ pub(crate) fn verify_served_batch(
       if entry.get("kind").and_then(Json::as_str) != Some("blob") {
         continue;
       }
-      let path = base64_decode(encoded)
-        .map_err(|_| VerifyError("verified manifest contains an invalid path".to_string()))?;
+      let path =
+        base64_decode(encoded).map_err(|_| VerifyError("verified manifest contains an invalid path".to_string()))?;
       if included(&path) {
         expected_set.insert(path);
       }
     }
-    let actual: BTreeSet<Vec<u8>> = captured
-      .iter()
-      .filter(|path| included(path))
-      .cloned()
-      .collect();
+    let actual: BTreeSet<Vec<u8>> = captured.iter().filter(|path| included(path)).cloned().collect();
     if actual != expected_set {
       return fail("served public inventory differs from the pinned Git tree");
     }
@@ -2649,10 +2486,7 @@ pub(crate) fn parse_args(argv: &[String]) -> Result<Args> {
         Some((key, value)) => (key, Some(value.to_string())),
         None => (name, None),
       };
-      let takes_value = !matches!(
-        key,
-        "prepared-shape"
-      );
+      let takes_value = !matches!(key, "prepared-shape");
       if takes_value {
         let value = match inline {
           Some(value) => value,
@@ -2682,11 +2516,7 @@ pub(crate) fn parse_args(argv: &[String]) -> Result<Args> {
       .and_then(|values| values.first())
       .and_then(|value| value.clone())
   }
-  fn number<T: std::str::FromStr>(
-    flags: &BTreeMap<String, Vec<Option<String>>>,
-    key: &str,
-    default: T,
-  ) -> Result<T> {
+  fn number<T: std::str::FromStr>(flags: &BTreeMap<String, Vec<Option<String>>>, key: &str, default: T) -> Result<T> {
     match one(flags, key) {
       None => Ok(default),
       Some(text) => text
@@ -2702,21 +2532,13 @@ pub(crate) fn parse_args(argv: &[String]) -> Result<Args> {
   let max_entries: u64 = number(&flags, "max-entries", DEFAULT_MAX_ENTRIES)?;
   let max_file_bytes: u64 = number(&flags, "max-file-bytes", DEFAULT_MAX_FILE_BYTES)?;
   let max_total_bytes: u64 = number(&flags, "max-total-bytes", DEFAULT_MAX_TOTAL_BYTES)?;
-  let max_shape_path_bytes: u64 = number(
-    &flags,
-    "max-shape-path-bytes",
-    DEFAULT_MAX_SHAPE_PATH_BYTES,
-  )?;
+  let max_shape_path_bytes: u64 = number(&flags, "max-shape-path-bytes", DEFAULT_MAX_SHAPE_PATH_BYTES)?;
   let max_markdown_contract_bytes: u64 = number(
     &flags,
     "max-markdown-contract-bytes",
     DEFAULT_MAX_MARKDOWN_CONTRACT_BYTES,
   )?;
-  let max_manifest_bytes: u64 = number(
-    &flags,
-    "max-manifest-bytes",
-    DEFAULT_MAX_MANIFEST_BYTES,
-  )?;
+  let max_manifest_bytes: u64 = number(&flags, "max-manifest-bytes", DEFAULT_MAX_MANIFEST_BYTES)?;
   let timeout_seconds: f64 = number(&flags, "timeout-seconds", DEFAULT_TIMEOUT_SECONDS)?;
   if max_file_bytes == 0
     || max_total_bytes == 0
@@ -2787,26 +2609,16 @@ pub(crate) fn run(args: &Args, stdin: &mut dyn Read) -> Result<()> {
   run_with(args, stdin, &mut std::io::stdout())
 }
 
-pub(crate) fn run_with(
-  args: &Args,
-  stdin: &mut dyn Read,
-  out: &mut dyn std::io::Write,
-) -> Result<()> {
+pub(crate) fn run_with(args: &Args, stdin: &mut dyn Read, out: &mut dyn std::io::Write) -> Result<()> {
   // Python run() validates the entry/batch shapes before any Git or
   // filesystem access so flag misuse fails with the flag's own message.
   if args.verify_entry.is_some() && args.verify_manifest.is_none() {
     return fail("--verify-entry requires --verify-manifest");
   }
   let deadline = Deadline::new(args.timeout_seconds);
-  let repository = std::fs::canonicalize(&args.repository).map_err(|error| {
-    VerifyError(format!("{}", error))
-  })?;
+  let repository = std::fs::canonicalize(&args.repository).map_err(|error| VerifyError(format!("{}", error)))?;
   let repository = repository.to_string_lossy().into_owned();
-  let object_format_raw = git_output(
-    &repository,
-    &["rev-parse", "--show-object-format"],
-    &deadline,
-  )?;
+  let object_format_raw = git_output(&repository, &["rev-parse", "--show-object-format"], &deadline)?;
   let object_format = String::from_utf8_lossy(&object_format_raw).into_owned();
   let mut manifest_protected_roots = vec![
     repository.clone(),
@@ -2850,13 +2662,8 @@ pub(crate) fn run_with(
   let mut verify_entry_path: Vec<u8> = Vec::new();
   let mut verify_batch_data: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
   if args.verify_batch_size > 0 {
-    if args.verify_manifest.is_none()
-      || args.verify_entry.is_some()
-      || args.verify_batch_size > 24_000_000
-    {
-      return fail(
-        "--verify-batch-size requires a manifest and a bounded batch without --verify-entry",
-      );
+    if args.verify_manifest.is_none() || args.verify_entry.is_some() || args.verify_batch_size > 24_000_000 {
+      return fail("--verify-batch-size requires a manifest and a bounded batch without --verify-entry");
     }
     let mut buffer = vec![0u8; args.verify_batch_size as usize + 1];
     let read = read_all(stdin, &mut buffer)?;
@@ -2961,7 +2768,12 @@ pub(crate) fn run_with(
       )?;
     }
     if !verify_entry_path.is_empty() {
-      verify_served_entry(&verify_entry_path, &verify_entry_data, expected_manifest.as_ref().expect("manifest computed"), args.max_file_bytes)?;
+      verify_served_entry(
+        &verify_entry_path,
+        &verify_entry_data,
+        expected_manifest.as_ref().expect("manifest computed"),
+        args.max_file_bytes,
+      )?;
     }
     if args.verify_batch_size > 0 {
       verify_served_batch(
@@ -3011,7 +2823,12 @@ pub(crate) fn run_with(
     )?;
   }
   if !verify_entry_path.is_empty() {
-    verify_served_entry(&verify_entry_path, &verify_entry_data, expected_manifest.as_ref().expect("manifest computed"), args.max_file_bytes)?;
+    verify_served_entry(
+      &verify_entry_path,
+      &verify_entry_data,
+      expected_manifest.as_ref().expect("manifest computed"),
+      args.max_file_bytes,
+    )?;
   }
   if args.verify_batch_size > 0 {
     verify_served_batch(
@@ -3044,9 +2861,7 @@ fn read_all(stdin: &mut dyn Read, buffer: &mut [u8]) -> Result<usize> {
     match stdin.read(&mut buffer[read..]) {
       Ok(0) => break,
       Ok(count) => read += count,
-      Err(error) => {
-        return fail(format!("could not read served input: {error}"))
-      }
+      Err(error) => return fail(format!("could not read served input: {error}")),
     }
   }
   Ok(read)
@@ -3088,4 +2903,3 @@ pub fn verifier_main(argv: &[String]) -> i32 {
   let mut stdin = std::io::stdin();
   verifier_main_with(&args, &mut stdin)
 }
-

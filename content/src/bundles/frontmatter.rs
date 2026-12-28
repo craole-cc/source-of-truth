@@ -1,10 +1,10 @@
 //! Parse the deliberately restricted Agent Skills frontmatter dialect.
-use crate::__internal::prelude::*;
 use {
   super::error::{
     Error,
     Result,
   },
+  crate::__internal::prelude::*,
 };
 
 const MAX_FRONTMATTER_BYTES: usize = 65_536;

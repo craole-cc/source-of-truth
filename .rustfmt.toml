@@ -10,3 +10,11 @@ newline_style = "Native"     # Default: "Auto"
 tab_spaces = 2               # Default: 4
 unstable_features = true     # Default: false
 wrap_comments = true         # Default: false
+
+# Files rustfmt must not rewrite: their macro-generated preludes import the
+# same item plain and aliased in a single use tree, and rustfmt's import
+# merging (imports_granularity = "One") silently drops aliases from such
+# trees, breaking the build. These stay at their hand baseline (#23).
+ignore = [
+  "configuration/src/lib.rs",
+]

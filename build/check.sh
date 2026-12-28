@@ -7,6 +7,7 @@ set -eu
 
 cd "${PRJ_ROOT}"
 cargo run --quiet -p xtask --bin check-brand --locked
+cargo fmt --all -- --check
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo run --quiet -p xtask --bin check-rust-api --locked

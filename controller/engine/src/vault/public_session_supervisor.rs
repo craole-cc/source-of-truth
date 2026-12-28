@@ -17,9 +17,7 @@ use std::{
     AsRawFd,
     RawFd,
   },
-  path::{
-    PathBuf,
-  },
+  path::PathBuf,
   process::Stdio,
   time::Instant,
 };
@@ -459,12 +457,7 @@ mod libc_sig {
 }
 
 /// Validates the fixed argv and supervises the helper until bounded shutdown.
-pub(super) fn supervise(
-  helper: &str,
-  config: &str,
-  unshare: &str,
-  attest_cleanup: bool,
-) -> Result<i32> {
+pub(super) fn supervise(helper: &str, config: &str, unshare: &str, attest_cleanup: bool) -> Result<i32> {
   if task_count() != 1 {
     return Err(SupervisorError::new("supervisor must remain single-threaded"));
   }

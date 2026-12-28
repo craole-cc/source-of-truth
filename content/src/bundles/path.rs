@@ -6,12 +6,12 @@
 //! categories Cc, Cf, Zl and Zp only — spaces (Zs) are allowed — so the
 //! category checks below mirror exactly that policy.
 
-#[allow(unused_imports)]
-use crate::__internal::prelude::*;
 use super::error::{
   Error,
   Result,
 };
+#[allow(unused_imports)]
+use crate::__internal::prelude::*;
 
 const MAX_COMPONENT_BYTES: usize = 1024;
 
@@ -22,19 +22,22 @@ pub fn safe_component(raw: &[u8]) -> Result<String> {
     return Err(Error::invalid("bundle path component exceeds the 1024-byte limit"));
   }
   let decoded = percent_decode(raw);
-  let decoded_text =
-    std::str::from_utf8(&decoded).map_err(|_| Error::invalid("decoded bundle path is not UTF-8"))?;
+  let decoded_text = std::str::from_utf8(&decoded).map_err(|_| Error::invalid("decoded bundle path is not UTF-8"))?;
   if matches!(decoded_text, "." | "..")
     || decoded_text.contains(['/', '\\'])
     || decoded_text
       .chars()
       .any(|character| (character as u32) < 32 || character as u32 == 127)
   {
-    return Err(Error::invalid("bundle path contains an encoded separator or dot segment"));
+    return Err(Error::invalid(
+      "bundle path contains an encoded separator or dot segment",
+    ));
   }
   let normalized = unicode_normalization::UnicodeNormalization::nfc(decoded_text.chars()).collect::<String>();
   if component != normalized {
-    return Err(Error::invalid("bundle path component is not canonical NFC text without percent escapes"));
+    return Err(Error::invalid(
+      "bundle path component is not canonical NFC text without percent escapes",
+    ));
   }
   Ok(normalized)
 }

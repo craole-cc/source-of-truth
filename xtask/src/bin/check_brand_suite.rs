@@ -9,7 +9,15 @@
 mod common;
 
 use {
-  common::{Captured, Result, finish, repo_root, run, temp_root, write_text},
+  common::{
+    Captured,
+    Result,
+    finish,
+    repo_root,
+    run,
+    temp_root,
+    write_text,
+  },
   std::{
     fs,
     path::Path,
@@ -26,7 +34,15 @@ fn scenario(label: &str, source: Option<&str>, expected_status: i32) -> Result<(
   let root = temp_root("check-brand-suite")?;
   // Mirror the checker's scan surfaces so a missing surface cannot fail
   // the clean scenario.
-  for surface in ["interfaces", "controller", "macros", "configuration", "xtask", "build", "docker"] {
+  for surface in [
+    "interfaces",
+    "controller",
+    "macros",
+    "configuration",
+    "xtask",
+    "build",
+    "docker",
+  ] {
     fs::create_dir_all(root.join(surface))?;
   }
   for file in ["flake.nix", ".envrc", "compose.yaml"] {
@@ -41,13 +57,15 @@ fn scenario(label: &str, source: Option<&str>, expected_status: i32) -> Result<(
     eprintln!("ok: {label} (rc={})", captured.status);
     Ok(())
   } else {
-    Err(format!(
-      "{label}: expected rc={expected_status}, got rc={} (stdout: {}; stderr: {})",
-      captured.status,
-      captured.stdout.trim(),
-      captured.stderr.trim()
+    Err(
+      format!(
+        "{label}: expected rc={expected_status}, got rc={} (stdout: {}; stderr: {})",
+        captured.status,
+        captured.stdout.trim(),
+        captured.stderr.trim()
+      )
+      .into(),
     )
-    .into())
   }
 }
 

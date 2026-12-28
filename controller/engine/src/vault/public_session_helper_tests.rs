@@ -369,7 +369,10 @@ fn original_source_topology_rejects_stacked_mount_at_the_source_mountpoint() {
 #[test]
 fn original_source_topology_rejects_stacked_mountpoint_on_the_ancestry_chain() {
   let mut sources = BTreeMap::new();
-  sources.insert("closure".to_string(), source("closure", 10, 22, "8:1", "var/store/root"));
+  sources.insert(
+    "closure".to_string(),
+    source("closure", 10, 22, "8:1", "var/store/root"),
+  );
   let table = "1 99 8:1 / / rw - ext4 /dev/root rw\n\
                20 1 8:1 /var /var rw - ext4 /dev/var rw\n\
                21 20 8:1 /var /var rw - ext4 /dev/var rw\n\
@@ -417,9 +420,7 @@ fn tmpfs_scratch_stacks_over_a_host_tmp_mountpoint() {
   let after = format!("{before}9 1 0:42 / /tmp rw - tmpfs tmpfs rw\n");
   hooks::push_read_text(before);
   hooks::push_read_text(after);
-  hooks::set_run_bounded(Box::new(move |_argv, _timeout, _fds| {
-    Ok((0, Vec::new(), Vec::new()))
-  }));
+  hooks::set_run_bounded(Box::new(move |_argv, _timeout, _fds| Ok((0, Vec::new(), Vec::new()))));
   prepare_tmpfs_scratch(Path::new(&fixture.paths["mount_executable"])).expect("stacked tmpfs plan");
 }
 
@@ -432,11 +433,9 @@ fn tmpfs_scratch_rejects_a_topmost_tmp_that_is_not_tmpfs() {
   let after = format!("{before}2 1 8:2 / /tmp rw - ext4 /dev/tmp rw\n");
   hooks::push_read_text(before);
   hooks::push_read_text(after);
-  hooks::set_run_bounded(Box::new(move |_argv, _timeout, _fds| {
-    Ok((0, Vec::new(), Vec::new()))
-  }));
-  let error = prepare_tmpfs_scratch(Path::new(&fixture.paths["mount_executable"]))
-    .expect_err("non-tmpfs topmost rejected");
+  hooks::set_run_bounded(Box::new(move |_argv, _timeout, _fds| Ok((0, Vec::new(), Vec::new()))));
+  let error =
+    prepare_tmpfs_scratch(Path::new(&fixture.paths["mount_executable"])).expect_err("non-tmpfs topmost rejected");
   assert!(error_text(&error).contains("topmost /tmp mount"));
 }
 

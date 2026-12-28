@@ -16,12 +16,12 @@ use std::{
     Stdio,
   },
   sync::{
+    Arc,
+    Mutex,
     atomic::{
       AtomicUsize,
       Ordering,
     },
-    Arc,
-    Mutex,
   },
   thread::{
     self,
@@ -71,10 +71,7 @@ struct Fixture {
 impl Fixture {
   fn new(tag: &str) -> Self {
     let serial = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!(
-      "supervisor process {} {serial}-{tag}",
-      std::process::id()
-    ));
+    let root = std::env::temp_dir().join(format!("supervisor process {} {serial}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("create fixture root");
     let config = root.join("config.json");
@@ -238,7 +235,12 @@ fn wait_with_timeout(child: &mut Child, seconds: f64) -> std::process::ExitStatu
 }
 
 fn collect(session: Session, seconds: f64) -> (std::process::ExitStatus, Vec<u8>, Vec<u8>) {
-  let Session { mut child, stdin, stdout, stderr } = session;
+  let Session {
+    mut child,
+    stdin,
+    stdout,
+    stderr,
+  } = session;
   drop(stdin);
   let status = wait_with_timeout(&mut child, seconds);
   (status, stdout.finish(), stderr.finish())
@@ -436,12 +438,21 @@ fn setup_errors_do_not_block_on_nonreading_broker_stderr() {
       ..SpawnOptions::default()
     },
   );
-  let Session { mut child, stdin, stdout, stderr } = session;
+  let Session {
+    mut child,
+    stdin,
+    stdout,
+    stderr,
+  } = session;
   drop(stdin);
   let status = wait_with_timeout(&mut child, 2.0);
   assert_ne!(status.code(), Some(0), "setup must fail closed");
   let stderr_bytes = stderr.finish();
-  assert!(stderr_bytes.len() <= 2048, "stderr capped at 2048: {}", stderr_bytes.len());
+  assert!(
+    stderr_bytes.len() <= 2048,
+    "stderr capped at 2048: {}",
+    stderr_bytes.len()
+  );
   assert!(stdout.finish().is_empty(), "stdout must stay empty");
 }
 
@@ -545,7 +556,11 @@ fn supervisor_signal_stops_its_owned_group() {
   let (status, stdout, stderr) = collect(session, 6.0);
   assert_ne!(status.code(), Some(0), "supervisor must stop on signal");
   assert!(stdout.len() <= 1, "stdout after signal: {stdout:?}");
-  assert!(stderr.len() <= STDERR_CAPTURE_LIMIT + 256, "stderr: {} bytes", stderr.len());
+  assert!(
+    stderr.len() <= STDERR_CAPTURE_LIMIT + 256,
+    "stderr: {} bytes",
+    stderr.len()
+  );
   assert_gone_within(child_pid, 2.0, "descendant of signaled group");
 }
 

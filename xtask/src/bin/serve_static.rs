@@ -1,7 +1,8 @@
 //! Minimal static HTTP responder for the serve.sh lifecycle fixture, replacing
 //! the `python3 -m http.server` fixture binaries.
 use std::{
-  env, fs,
+  env,
+  fs,
   io::{
     Read,
     Write,
@@ -67,11 +68,7 @@ fn handle(mut stream: TcpStream, root: &Path) {
     .next()
     .and_then(|line| line.split_whitespace().nth(1))
     .unwrap_or("/");
-  let relative = target
-    .split(['?', '#'])
-    .next()
-    .unwrap_or("/")
-    .trim_start_matches('/');
+  let relative = target.split(['?', '#']).next().unwrap_or("/").trim_start_matches('/');
   let (status, body) = if relative.is_empty() {
     ("200 OK", b"ok\n".to_vec())
   } else {

@@ -7,13 +7,6 @@ use {
     Value,
     json,
   },
-  web_shared::content::{
-    ConnectClient,
-    ConnectClientPhase,
-    ConnectClientStatus,
-    LocalServicePhase,
-    LocalServiceStatus,
-  },
   std::{
     os::unix::fs::{
       MetadataExt,
@@ -28,6 +21,13 @@ use {
     },
     thread,
     time::Duration,
+  },
+  web_shared::content::{
+    ConnectClient,
+    ConnectClientPhase,
+    ConnectClientStatus,
+    LocalServicePhase,
+    LocalServiceStatus,
   },
 };
 
@@ -411,7 +411,10 @@ fn status_hermes(root: &Path, launcher: Option<&Path>) -> ConnectClientStatus {
     if managed {
       let mut status = unavailable(
         ConnectClient::Hermes,
-        &format!("Home Manager owns this Hermes config, and no {} MCP entry is configured in the active profile.", configuration::APP_NAME),
+        &format!(
+          "Home Manager owns this Hermes config, and no {} MCP entry is configured in the active profile.",
+          configuration::APP_NAME
+        ),
         &path,
       );
       status.managed = true;
@@ -428,7 +431,10 @@ fn status_hermes(root: &Path, launcher: Option<&Path>) -> ConnectClientStatus {
       conflict(
         ConnectClient::Hermes,
         &path,
-        &format!("A Hermes server already uses the `{}` name. Nothing was changed.", configuration::MCP_SERVER_JSON_ID),
+        &format!(
+          "A Hermes server already uses the `{}` name. Nothing was changed.",
+          configuration::MCP_SERVER_JSON_ID
+        ),
       ),
       managed,
     );
@@ -438,7 +444,10 @@ fn status_hermes(root: &Path, launcher: Option<&Path>) -> ConnectClientStatus {
       conflict(
         ConnectClient::Hermes,
         &path,
-        &format!("A different server already uses the `{}` name. Nothing was changed.", configuration::MCP_SERVER_JSON_ID),
+        &format!(
+          "A different server already uses the `{}` name. Nothing was changed.",
+          configuration::MCP_SERVER_JSON_ID
+        ),
       ),
       managed,
     );
@@ -544,9 +553,10 @@ fn install_client(root: &Path, client: ConnectClient, launcher: &Path, token: Op
 
 fn install_hermes_client(config: &Path, launcher: &Path, token: Option<&str>) -> StdResult<(), String> {
   if hermes_home_manager_managed(config)? {
-    return Err(
-      format!("Home Manager owns this Hermes config. Add the {} entry to your declared Hermes MCP servers and activate Home Manager.", configuration::APP_NAME),
-    );
+    return Err(format!(
+      "Home Manager owns this Hermes config. Add the {} entry to your declared Hermes MCP servers and activate Home Manager.",
+      configuration::APP_NAME
+    ));
   }
   ensure_config_parent(config)?;
   // Verify with the very credential the config is about to carry (§4.2).
@@ -1419,7 +1429,13 @@ done
     ));
     assert_eq!(fs::symlink_metadata(&path).unwrap().mode() & 0o777, 0o600);
 
-    remove_json_entry(&path, ConnectClient::Copilot, configuration::MCP_SERVER_JSON_ID, launcher).unwrap();
+    remove_json_entry(
+      &path,
+      ConnectClient::Copilot,
+      configuration::MCP_SERVER_JSON_ID,
+      launcher,
+    )
+    .unwrap();
     let removed: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert!(removed["mcpServers"].get(configuration::MCP_SERVER_JSON_ID).is_none());
     assert_eq!(removed["mcpServers"]["notes"], existing["mcpServers"]["notes"]);
@@ -1431,7 +1447,8 @@ done
   fn json_client_conflict_and_malformed_file_are_left_untouched() {
     let root = temp_dir();
     let path = root.join("mcp-config.json");
-    let conflicting = json!({"mcpServers":{configuration::MCP_SERVER_JSON_ID:{"command":"another","args":[]}},"other":7});
+    let conflicting =
+      json!({"mcpServers":{configuration::MCP_SERVER_JSON_ID:{"command":"another","args":[]}},"other":7});
     let original = serde_json::to_vec(&conflicting).unwrap();
     fs::write(&path, &original).unwrap();
     assert!(write_json_client(&path, ConnectClient::Copilot, Path::new("/state/mcp-client"), None).is_err());
@@ -1529,7 +1546,11 @@ done
     fs::write(&path, original).unwrap();
     let changed = br#"{"mcpServers":{"another":{"command":"elsewhere"}}}"#;
     fs::write(&path, changed).unwrap();
-    let result = atomic_write_json(&path, &json!({"mcpServers":{configuration::MCP_SERVER_JSON_ID:{}}}), Some(original));
+    let result = atomic_write_json(
+      &path,
+      &json!({"mcpServers":{configuration::MCP_SERVER_JSON_ID:{}}}),
+      Some(original),
+    );
     assert!(result.unwrap_err().contains("configuration changed"));
     assert_eq!(fs::read(&path).unwrap(), changed);
     fs::remove_dir_all(root).unwrap();
@@ -1568,7 +1589,10 @@ done
   fn codex_conflict_is_not_overwritten() {
     let root = temp_dir();
     let path = root.join("config.toml");
-    let original = format!("[mcp_servers.{}]\ncommand = 'another'\nargs = []\n", configuration::MCP_SERVER_TOML_ID);
+    let original = format!(
+      "[mcp_servers.{}]\ncommand = 'another'\nargs = []\n",
+      configuration::MCP_SERVER_TOML_ID
+    );
     fs::write(&path, &original).unwrap();
     assert!(write_codex_config(&path, Path::new("/state/mcp-client"), None).is_err());
     assert_eq!(fs::read_to_string(&path).unwrap(), original);

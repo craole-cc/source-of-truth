@@ -2,39 +2,33 @@ use crate::__internal::prelude::export_module;
 
 mod broker;
 mod connect;
+mod limits;
 mod mcp;
 #[cfg(target_os = "linux")]
 mod openbot_grant;
 #[cfg(target_os = "linux")]
 mod openbot_management;
-mod limits;
+mod process_entry;
 mod public_generation;
 mod public_manifest;
-mod public_stager;
-#[cfg(test)]
-mod public_stager_tests;
-mod public_verifier;
-#[cfg(test)]
-mod public_verifier_tests;
 #[cfg(target_os = "linux")]
 #[allow(dead_code)]
 mod public_session_client;
 #[cfg(target_os = "linux")]
 #[allow(dead_code)]
 mod public_session_config;
+#[cfg(all(test, target_os = "linux"))]
+#[allow(dead_code)]
+mod public_session_fixture;
 #[cfg(target_os = "linux")]
 #[allow(dead_code)]
 mod public_session_helper;
-mod process_entry;
 #[cfg(target_os = "linux")]
 #[allow(dead_code)]
 mod public_session_owner;
 #[cfg(target_os = "linux")]
 #[allow(dead_code)]
 mod public_session_prepare;
-#[cfg(all(test, target_os = "linux"))]
-#[allow(dead_code)]
-mod public_session_fixture;
 #[cfg(all(test, target_os = "linux"))]
 #[allow(dead_code)]
 mod public_session_prepare_e2e;
@@ -44,6 +38,12 @@ pub(crate) mod public_session_supervisor;
 #[cfg(target_os = "linux")]
 #[allow(dead_code)]
 mod public_session_transport;
+mod public_stager;
+#[cfg(test)]
+mod public_stager_tests;
+mod public_verifier;
+#[cfg(test)]
+mod public_verifier_tests;
 mod relay;
 mod rules;
 mod seed;
@@ -63,15 +63,15 @@ pub(crate) use limits::{
   MAX_RESULTS,
   MAX_SELECTION_RESULT_BYTES,
 };
-
-pub use seed::seed_starter_vault;
-
-pub use skillsapi::{
-  OwnerSkillVisibility,
-  materialize_owner_skill_bundle,
-  materialize_owner_skill_bundle_with_refresh,
-  materialize_skill_bundle,
-  materialize_skill_bundle_with_refresh,
+pub use {
+  seed::seed_starter_vault,
+  skillsapi::{
+    OwnerSkillVisibility,
+    materialize_owner_skill_bundle,
+    materialize_owner_skill_bundle_with_refresh,
+    materialize_skill_bundle,
+    materialize_skill_bundle_with_refresh,
+  },
 };
 
 #[cfg(target_os = "linux")]

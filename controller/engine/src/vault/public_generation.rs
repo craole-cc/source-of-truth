@@ -131,12 +131,7 @@ impl PublicVerifierRuntime {
   ///
   /// # Errors
   /// Returns an error when a required executable or directory path is not absolute or the deadline is invalid.
-  pub fn explicit(
-    resource_root: PathBuf,
-    git_executable: PathBuf,
-    home: PathBuf,
-    timeout: Duration,
-  ) -> Result<Self> {
+  pub fn explicit(resource_root: PathBuf, git_executable: PathBuf, home: PathBuf, timeout: Duration) -> Result<Self> {
     for (label, path) in [
       ("resource root", resource_root.as_path()),
       ("Git executable", git_executable.as_path()),
@@ -514,10 +509,7 @@ pub(super) mod verifier_hooks {
 
   /// Installs a verifier stand-in for one test and clears it on drop, even
   /// when the test panics.
-  pub(in crate::vault) fn override_guard(
-    program: std::path::PathBuf,
-    prefix: Vec<String>,
-  ) -> OverrideGuard {
+  pub(in crate::vault) fn override_guard(program: std::path::PathBuf, prefix: Vec<String>) -> OverrideGuard {
     OVERRIDE.with(|slot| *slot.borrow_mut() = Some((program, prefix)));
     OverrideGuard
   }
@@ -543,11 +535,7 @@ pub(super) fn resolve_verifier_command() -> std::result::Result<(PathBuf, Vec<St
   if let Some(pair) = verifier_hooks::override_command() {
     return Ok(pair);
   }
-  super::process_entry::self_exec_entry(
-    "public-verifier",
-    super::public_verifier::VERIFIER_ROUTE,
-    None,
-  )
+  super::process_entry::self_exec_entry("public-verifier", super::public_verifier::VERIFIER_ROUTE, None)
 }
 
 fn public_archive_error(detail: impl Into<String>) -> Error {
@@ -645,8 +633,7 @@ fn run_verifier<'a>(
       .git_executable
       .parent()
       .ok_or_else(|| public_archive_error("explicit Git executable has no parent directory"))?;
-    let (verifier_program, verifier_prefix) =
-      resolve_verifier_command().map_err(public_archive_error)?;
+    let (verifier_program, verifier_prefix) = resolve_verifier_command().map_err(public_archive_error)?;
     let mut command = TokioCommand::new(verifier_program);
     command
       .env_clear()

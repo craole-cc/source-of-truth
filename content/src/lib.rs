@@ -31,12 +31,12 @@ pub mod error;
 /// Frontmatter contract: strict parsing down to the publication fields.
 #[allow(missing_docs)]
 pub mod frontmatter;
-/// Flag-based selection and staging of the public projection (§2.3).
-#[allow(missing_docs)]
-pub mod projection;
 /// Strict parser and comparator for prepared public Markdown notes.
 #[allow(missing_docs)]
 pub mod markdown_contract;
+/// Flag-based selection and staging of the public projection (§2.3).
+#[allow(missing_docs)]
+pub mod projection;
 /// Vault-wide entry validation: the `validate-vault` contract (§2.7).
 #[allow(missing_docs)]
 pub mod validate;

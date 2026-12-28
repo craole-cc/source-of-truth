@@ -47,8 +47,7 @@ pub fn fixture() -> (SupervisorInputs, PathBuf, PathBuf) {
   }))
   .expect("encode fixture configuration");
   write(&config, config_bytes).expect("write fixture configuration");
-  let fixtures = crate::vault::process_entry::locate_sibling_bin("supervisor-fixtures")
-    .expect("locate fixtures bin");
+  let fixtures = crate::vault::process_entry::locate_sibling_bin("supervisor-fixtures").expect("locate fixtures bin");
   let install = |name: &str| {
     let target = base.join(name);
     std::fs::hard_link(&fixtures, &target)
@@ -59,8 +58,7 @@ pub fn fixture() -> (SupervisorInputs, PathBuf, PathBuf) {
   let helper = install("helper-mcp-canary");
   let unshare = install("fake-unshare");
   let supervisor =
-    crate::vault::process_entry::locate_sibling_bin("public-session-supervisor")
-      .expect("locate supervisor bin");
+    crate::vault::process_entry::locate_sibling_bin("public-session-supervisor").expect("locate supervisor bin");
 
   let inputs = SupervisorInputs {
     supervisor,
@@ -176,8 +174,7 @@ fn public_mcp_session_uses_pinned_basic_memory_fixture() {
         .expect("locate supervisor bin"),
       supervisor_prefix: Vec::new(),
       unshare: path("unshare"),
-      helper: crate::vault::process_entry::locate_sibling_bin("public-session-helper")
-        .expect("locate helper bin"),
+      helper: crate::vault::process_entry::locate_sibling_bin("public-session-helper").expect("locate helper bin"),
       config: path("config"),
     },
     Instant::now() + Duration::from_secs(300),

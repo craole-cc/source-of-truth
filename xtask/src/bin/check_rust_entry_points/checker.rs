@@ -314,11 +314,7 @@ mod tests {
     let mut extra = d.clone();
     extra["index"]["3"] = json!({"name":"accidental_root_logic","crate_id":0,"span":{"filename":"src/lib.rs","begin":[4,1]},"inner":{"function":{}}});
     assert!(check(&extra).unwrap()[0].contains("defines function accidental_root_logic"));
-    fs::write(
-      &source,
-      "macro_rules! __export_module {}\nmacros::export_tree! {\n}\n",
-    )
-    .unwrap();
+    fs::write(&source, "macro_rules! __export_module {}\nmacros::export_tree! {\n}\n").unwrap();
     assert!(check(&d).unwrap()[0].contains("defines macro __export_module"));
     fs::write(&source, "macro_rules! __export_module {}\n").unwrap();
     assert!(check(&d).unwrap()[0].contains("defines macro __export_module"));

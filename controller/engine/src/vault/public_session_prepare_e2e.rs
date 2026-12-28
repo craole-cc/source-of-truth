@@ -60,13 +60,8 @@ async fn fresh_public_preparation_binds_verified_archive_and_serves_only_public_
       path("manifest"),
     )
     .expect("explicit public archive"),
-    PublicVerifierRuntime::explicit(
-      path("resource_root"),
-      git,
-      verifier_home,
-      Duration::from_secs(30),
-    )
-    .expect("explicit archive verifier runtime"),
+    PublicVerifierRuntime::explicit(path("resource_root"), git, verifier_home, Duration::from_secs(30))
+      .expect("explicit archive verifier runtime"),
   )
   .await
   .expect("verify synthetic public archive");
@@ -416,10 +411,7 @@ fn assert_fixture_exchange(responses: &[Value], fixture: &Value, public_source: 
     .iter()
     .filter_map(|tool| tool.get("name").and_then(Value::as_str))
     .collect();
-  assert_eq!(
-    tool_names,
-    ["bm_read", "bm_search", "rules_select", "skills_select"]
-  );
+  assert_eq!(tool_names, ["bm_read", "bm_search", "rules_select", "skills_select"]);
   assert!(by_id(3).get("result").is_some(), "verified public search succeeds");
   assert!(by_id(3).to_string().contains(public_marker));
   assert!(!by_id(3).to_string().contains(private_marker));

@@ -19,16 +19,18 @@ mod error;
 mod frontmatter;
 mod value;
 
-pub use self::contract::{
-  audit_sample_vault,
-  compare_markdown,
-  expected_permalink,
-  register_permalink,
-  source_permalink,
-  SampleAudit,
-};
-pub use self::error::{
-  Error,
-  Report,
-  Result,
+pub use self::{
+  contract::{
+    SampleAudit,
+    audit_sample_vault,
+    compare_markdown,
+    expected_permalink,
+    register_permalink,
+    source_permalink,
+  },
+  error::{
+    Error,
+    Report,
+    Result,
+  },
 };

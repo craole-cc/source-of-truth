@@ -4265,8 +4265,7 @@ mod tests {
     if !matches!(manifest_mode, "--manifest-out" | "--verify-manifest") {
       return Err("unsupported public manifest verifier mode".into());
     }
-    let (verifier_program, verifier_prefix) =
-      super::super::public_generation::resolve_verifier_command()?;
+    let (verifier_program, verifier_prefix) = super::super::public_generation::resolve_verifier_command()?;
     let git_directory = runtime
       .git_executable
       .parent()
@@ -4605,8 +4604,7 @@ mod tests {
       .join(format!("mcp-generation-{label}"));
     fs::create_dir_all(&role_directory).expect("create MCP generation role directory");
     let role = role_directory.join("mcp-generation");
-    let source = super::super::process_entry::locate_sibling_bin("supervisor-fixtures")
-      .expect("locate fixtures bin");
+    let source = super::super::process_entry::locate_sibling_bin("supervisor-fixtures").expect("locate fixtures bin");
     fs::hard_link(&source, &role)
       .or_else(|_| fs::copy(&source, &role).map(|_| ()))
       .expect("install MCP generation role");
@@ -5889,8 +5887,7 @@ mod tests {
     let role_directory = fixture.root.join("hang-role");
     fs::create_dir_all(&role_directory).expect("create hanging verifier role directory");
     let hang_role = role_directory.join("verifier-hang");
-    let source = super::super::process_entry::locate_sibling_bin("supervisor-fixtures")
-      .expect("locate fixtures bin");
+    let source = super::super::process_entry::locate_sibling_bin("supervisor-fixtures").expect("locate fixtures bin");
     for role_name in ["verifier-hang", "verifier-late-marker"] {
       let target = role_directory.join(role_name);
       fs::hard_link(&source, &target)
@@ -5903,8 +5900,7 @@ mod tests {
     );
     fixture.runtime.timeout = Duration::from_millis(200);
     let started = Instant::now();
-    let Err(error) = run_verifier_process(&fixture.inputs, &fixture.runtime, "--verify-manifest").await
-    else {
+    let Err(error) = run_verifier_process(&fixture.inputs, &fixture.runtime, "--verify-manifest").await else {
       panic!("hanging verifier runner must time out");
     };
     assert!(error.contains("deadline"), "unexpected timeout failure: {error}");
@@ -6862,14 +6858,7 @@ done
     .expect("write synthetic snapshot marker");
     let marker = serde_json::to_string(marker).expect("encode synthetic marker");
     let (switch_pointer, switch_launcher, switch_marker, change_commit) = switch_on_first_tool_call.map_or_else(
-      || {
-        (
-          String::new(),
-          String::new(),
-          String::new(),
-          String::new(),
-        )
-      },
+      || (String::new(), String::new(), String::new(), String::new()),
       |(pointer, next_launcher, marker, commit_path)| {
         (
           pointer.to_string_lossy().into_owned(),
@@ -7277,8 +7266,7 @@ done
     let session = Mutex::new(SessionSlot::empty());
     let private_arguments = json!({"visibility":"private"});
     let selection = parse_owner_skill_selection(Some(&private_arguments)).expect("parse private visibility");
-    let selected =
-      call_owner_skills_select(&session, &context, None, &selection).expect("select private skill");
+    let selected = call_owner_skills_select(&session, &context, None, &selection).expect("select private skill");
     assert_eq!(
       selected
         .pointer("/structuredContent/skills/0/path")
@@ -7317,8 +7305,8 @@ done
     fs::write(&internal_path, &internal_source).expect("write internal skill");
     let internal_arguments = json!({"visibility":"internal"});
     let internal_selection = parse_owner_skill_selection(Some(&internal_arguments)).expect("parse internal visibility");
-    let internal = call_owner_skills_select(&session, &context, None, &internal_selection)
-      .expect("select internal skill");
+    let internal =
+      call_owner_skills_select(&session, &context, None, &internal_selection).expect("select internal skill");
     assert_eq!(
       internal
         .pointer("/structuredContent/skills/0/path")
@@ -7390,9 +7378,8 @@ done
     fs::write(&active_pointer, launcher.as_os_str().as_encoded_bytes()).expect("point at selected snapshot");
     let active_context = SnapshotContext::active_pointer(active_pointer.clone());
     let active_session = Mutex::new(SessionSlot::empty());
-    let active_selection =
-      call_owner_skills_select(&active_session, &active_context, None, &selection)
-        .expect("select from active snapshot");
+    let active_selection = call_owner_skills_select(&active_session, &active_context, None, &selection)
+      .expect("select from active snapshot");
     let first_commit = active_selection
       .pointer("/structuredContent/snapshot_commit")
       .and_then(Value::as_str)

@@ -6,8 +6,8 @@
 //! validator in-process (`crate::bundles`); this module owns everything the
 //! former shell script owned.
 
-use crate::__internal::prelude::*;
 use {
+  crate::__internal::prelude::*,
   regex::Regex,
   std::{
     fmt::Write as _,

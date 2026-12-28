@@ -586,8 +586,7 @@ mod tests {
     create_dir(&base).expect("exclusively create supervisor fixture");
     let config = base.join("config.json");
     write(&config, "{}\n").expect("write synthetic config");
-    let fixtures = crate::vault::process_entry::locate_sibling_bin("supervisor-fixtures")
-      .expect("locate fixtures bin");
+    let fixtures = crate::vault::process_entry::locate_sibling_bin("supervisor-fixtures").expect("locate fixtures bin");
     let install = |role: &str| {
       let target = base.join(role);
       std::fs::hard_link(&fixtures, &target)
@@ -598,8 +597,7 @@ mod tests {
     let unshare = install("fake-unshare");
     let helper = install("helper-ready-sleep60");
     let supervisor =
-      crate::vault::process_entry::locate_sibling_bin("public-session-supervisor")
-        .expect("locate supervisor bin");
+      crate::vault::process_entry::locate_sibling_bin("public-session-supervisor").expect("locate supervisor bin");
     let (child_sender, child_receiver) = sync_channel(1);
     let (release_sender, release_receiver) = sync_channel::<()>(1);
     let spawning_thread = thread::spawn(move || {

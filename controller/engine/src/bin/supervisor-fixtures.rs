@@ -9,14 +9,13 @@
 //! basename selects the behavior.
 //!
 //! Roles:
-//! - `fake-unshare`: assert the fixed unshare argv, then exec the payload
-//!   after `--` (SoT setUp's fake-unshare.py).
+//! - `fake-unshare`: assert the fixed unshare argv, then exec the payload after `--` (SoT setUp's fake-unshare.py).
 //!
 //! The supervisor inserts its hidden route marker (`--public-session-helper`)
 //! between the helper program path and `--config`; every helper role skips
 //! that leading marker before asserting the fixed argv.
-//! - `helper-echo`: verify the fixed helper argv and namespace fds, then
-//!   echo stdin lines (test_fixed_argv_namespace_descriptors_and_mcp_lines).
+//! - `helper-echo`: verify the fixed helper argv and namespace fds, then echo stdin lines
+//!   (test_fixed_argv_namespace_descriptors_and_mcp_lines).
 //! - `helper-sleep6`: drain stdin, sleep six seconds, emit one response
 //!   (test_response_after_input_eof_can_exceed_five_seconds).
 //! - `helper-eof-ready-sleep60`: drain stdin, signal readiness, linger
@@ -25,37 +24,28 @@
 //!   (test_signal_escalates_when_helper_ignores_sigterm).
 //! - `helper-eof-drain`: drain stdin and exit cleanly (test_attests_a_normal_eof_exit).
 //! - `helper-exit3`: fail immediately (test_failed_helper_can_attest_reaped_descendants).
-//! - `helper-exit74`: exit with the attestation code to prove a helper exit
-//!   code cannot attest supervisor cleanup.
-//! - `helper-adopt-parent`: drain stdin, spawn the detached orphan sibling
-//!   role, wait for its start signal, exit
+//! - `helper-exit74`: exit with the attestation code to prove a helper exit code cannot attest supervisor cleanup.
+//! - `helper-adopt-parent`: drain stdin, spawn the detached orphan sibling role, wait for its start signal, exit
 //!   (test_attestation_waits_for_an_adopted_child_with_closed_stdio).
-//! - `helper-adopt-orphan`: orphan helper for the adopted-child case; argv[1]
-//!   is the marker path it touches after outliving its parent.
-//! - `helper-stderr-flood`: write 128 KiB to stderr, answer, drain stdin
-//!   (test_stderr_is_drained_and_capture_is_capped and the nonreading client).
-//! - `helper-descendant-hold-stdio`: spawn a long-lived child that inherits
-//!   stdio, record its pid in the marker, answer, exit
-//!   (test_exited_leader_does_not_leave_descendant_holding_stdio).
+//! - `helper-adopt-orphan`: orphan helper for the adopted-child case; argv[1] is the marker path it touches after
+//!   outliving its parent.
+//! - `helper-stderr-flood`: write 128 KiB to stderr, answer, drain stdin (test_stderr_is_drained_and_capture_is_capped
+//!   and the nonreading client).
+//! - `helper-descendant-hold-stdio`: spawn a long-lived child that inherits stdio, record its pid in the marker,
+//!   answer, exit (test_exited_leader_does_not_leave_descendant_holding_stdio).
 //! - `helper-descendant-ready-sleep60`: same child, then readiness and linger
 //!   (test_supervisor_signal_stops_its_owned_group, test_broker_parent_death_…).
-//! - `helper-ready-sleep60`: readiness then linger
-//!   (test_spawning_thread_exit_stops_supervisor_while_parent_lives).
-//! - `helper-oversize-frame`: emit one 8 MiB + 1 frame
-//!   (test_oversized_mcp_frame_fails_closed).
-//! - `wrapper-parent`: spawn the supervisor command with `--broker-pid`
-//!   inserted after the program path and wait (test_broker_parent_death_…).
-//! - `supervisor-flood`: ignore SIGTERM, announce readiness on stdout, then
-//!   flood stderr (owner cancellation tests).
-//! - `child-stderr-flood` / `child-term-ignore-ready-sleep30`: bare children
-//!   for the owner's stderr-drain and cleanup tests (no helper contract).
-//! - `helper-mcp-valid`, `helper-mcp-bad-protocol`, `helper-mcp-teardown`,
-//!   `helper-mcp-canary`, `helper-mcp-ok`, `helper-not-json-sleep30`,
-//!   `helper-read1-sleep30`, `helper-notify-then-response`,
-//!   `helper-error-envelope`, `helper-33-notifications`,
-//!   `helper-agg-notifications`, `helper-server-request`,
-//!   `helper-partial-eof`, `helper-exact-8mb-response`: synthetic MCP
-//!   peers for the client/transport/owner process tests (these replace the
+//! - `helper-ready-sleep60`: readiness then linger (test_spawning_thread_exit_stops_supervisor_while_parent_lives).
+//! - `helper-oversize-frame`: emit one 8 MiB + 1 frame (test_oversized_mcp_frame_fails_closed).
+//! - `wrapper-parent`: spawn the supervisor command with `--broker-pid` inserted after the program path and wait
+//!   (test_broker_parent_death_…).
+//! - `supervisor-flood`: ignore SIGTERM, announce readiness on stdout, then flood stderr (owner cancellation tests).
+//! - `child-stderr-flood` / `child-term-ignore-ready-sleep30`: bare children for the owner's stderr-drain and cleanup
+//!   tests (no helper contract).
+//! - `helper-mcp-valid`, `helper-mcp-bad-protocol`, `helper-mcp-teardown`, `helper-mcp-canary`, `helper-mcp-ok`,
+//!   `helper-not-json-sleep30`, `helper-read1-sleep30`, `helper-notify-then-response`, `helper-error-envelope`,
+//!   `helper-33-notifications`, `helper-agg-notifications`, `helper-server-request`, `helper-partial-eof`,
+//!   `helper-exact-8mb-response`: synthetic MCP peers for the client/transport/owner process tests (these replace the
 //!   suite's inline Python helper snippets).
 //!
 //! Marker paths for descendant-bearing roles are written beside the helper's
@@ -186,11 +176,13 @@ fn marker_path(args: &[String]) -> PathBuf {
 fn unshare_shim() {
   let args = user_args();
   assert!(
-    args.len() >= 6
-      && args[..5] == ["--user", "--map-root-user", "--mount", "--propagation", "private"],
+    args.len() >= 6 && args[..5] == ["--user", "--map-root-user", "--mount", "--propagation", "private"],
     "fake-unshare received unexpected argv: {args:?}"
   );
-  let index = args.iter().position(|argument| argument == "--").expect("`--` separator present");
+  let index = args
+    .iter()
+    .position(|argument| argument == "--")
+    .expect("`--` separator present");
   let payload = &args[index + 1..];
   assert!(!payload.is_empty(), "payload follows `--`");
   let error = Command::new(&payload[0]).args(&payload[1..]).exec();
@@ -319,7 +311,6 @@ fn helper_oversize_frame() {
   drain_stdin();
 }
 
-
 /// Ignore SIGTERM, announce readiness on stdout, then flood stderr forever:
 /// the owner must escalate to SIGKILL and report unconfirmed cleanup.
 fn supervisor_flood() {
@@ -443,8 +434,16 @@ fn namespace_preflight_role() {
   let own_user_meta = new_user.metadata().expect("own user stat");
   let parent_mount_meta = parent_mount.metadata().expect("parent mount stat");
   let parent_user_meta = parent_user.metadata().expect("parent user stat");
-  assert_ne!(own_mount_meta.ino(), parent_mount_meta.ino(), "mount namespace must differ");
-  assert_ne!(own_user_meta.ino(), parent_user_meta.ino(), "user namespace must differ");
+  assert_ne!(
+    own_mount_meta.ino(),
+    parent_mount_meta.ino(),
+    "mount namespace must differ"
+  );
+  assert_ne!(
+    own_user_meta.ino(),
+    parent_user_meta.ino(),
+    "user namespace must differ"
+  );
   assert_eq!(syscalls::effective_uid(), 0, "mapped root inside the namespace");
   let uid_map = std::fs::read_to_string("/proc/self/uid_map").expect("uid_map");
   let gid_map = std::fs::read_to_string("/proc/self/gid_map").expect("gid_map");
@@ -460,8 +459,7 @@ fn namespace_preflight_role() {
     expected_gid.iter().map(String::as_str).collect::<Vec<_>>(),
     "gid map"
   );
-  let owner_fd = syscalls::namespace_owner_userns(new_mount.as_raw_fd())
-    .expect("own mount ns has an owner");
+  let owner_fd = syscalls::namespace_owner_userns(new_mount.as_raw_fd()).expect("own mount ns has an owner");
   let owner_meta = std::fs::File::from(owner_fd).metadata().expect("owner stat");
   assert_eq!(owner_meta.ino(), own_user_meta.ino(), "mount ns owned by new user ns");
   write_stdout(b"NAMESPACE_PREFLIGHT_OK\n");
@@ -499,7 +497,10 @@ fn mcp_generation() {
   let mut stdin = io::stdin().lock();
   while let Some(request) = read_json_line(&mut stdin) {
     let Some(id) = request_id(&request) else { continue };
-    let method = request.get("method").and_then(|value| value.as_str()).unwrap_or_default();
+    let method = request
+      .get("method")
+      .and_then(|value| value.as_str())
+      .unwrap_or_default();
     let result = match method {
       "initialize" => serde_json::json!({"protocolVersion": "2024-11-05"}),
       "tools/list" => serde_json::json!({"tools": [{"name": "bm_search"}, {"name": "bm_read"}]}),
@@ -525,7 +526,10 @@ fn helper_mcp_valid() {
   let mut stdin = io::stdin().lock();
   while let Some(request) = read_json_line(&mut stdin) {
     let Some(id) = request_id(&request) else { continue };
-    let method = request.get("method").and_then(|value| value.as_str()).unwrap_or_default();
+    let method = request
+      .get("method")
+      .and_then(|value| value.as_str())
+      .unwrap_or_default();
     let result = match method {
       "initialize" => serde_json::json!({
         "protocolVersion": "2024-11-05",
@@ -561,7 +565,10 @@ fn helper_mcp_teardown() {
   let mut stdin = io::stdin().lock();
   while let Some(request) = read_json_line(&mut stdin) {
     let Some(id) = request_id(&request) else { continue };
-    let method = request.get("method").and_then(|value| value.as_str()).unwrap_or_default();
+    let method = request
+      .get("method")
+      .and_then(|value| value.as_str())
+      .unwrap_or_default();
     let result = match method {
       "initialize" => serde_json::json!({
         "protocolVersion": "2024-11-05",
@@ -574,7 +581,9 @@ fn helper_mcp_teardown() {
     respond(&serde_json::json!({"jsonrpc": "2.0", "id": id, "result": result}));
   }
   std::thread::sleep(std::time::Duration::from_secs(3));
-  io::stderr().write_all(b"teardown marker\n").expect("write teardown marker");
+  io::stderr()
+    .write_all(b"teardown marker\n")
+    .expect("write teardown marker");
   io::stderr().flush().expect("flush teardown marker");
 }
 
@@ -587,12 +596,14 @@ fn helper_mcp_canary() {
     .iter()
     .position(|argument| argument == "--config")
     .expect("canary argv contains --config");
-  let config: serde_json::Value = serde_json::from_str(
-    &std::fs::read_to_string(&args[position + 1]).expect("read canary config"),
-  )
-  .expect("parse canary config");
+  let config: serde_json::Value =
+    serde_json::from_str(&std::fs::read_to_string(&args[position + 1]).expect("read canary config"))
+      .expect("parse canary config");
   let public_root = PathBuf::from(
-    config.get("public_root").and_then(|value| value.as_str()).expect("public_root"),
+    config
+      .get("public_root")
+      .and_then(|value| value.as_str())
+      .expect("public_root"),
   );
   let calls = PathBuf::from(config.get("calls").and_then(|value| value.as_str()).expect("calls"));
   let mut stdin = io::stdin().lock();
@@ -606,7 +617,10 @@ fn helper_mcp_canary() {
       .expect("open calls record");
     stream.write_all(record.as_bytes()).expect("append call record");
     let Some(id) = request_id(&request) else { continue };
-    let method = request.get("method").and_then(|value| value.as_str()).unwrap_or_default();
+    let method = request
+      .get("method")
+      .and_then(|value| value.as_str())
+      .unwrap_or_default();
     let result = match method {
       "initialize" => serde_json::json!({
         "protocolVersion": "2024-11-05",
@@ -617,7 +631,10 @@ fn helper_mcp_canary() {
       "tools/call" => {
         let params = request.get("params").cloned().unwrap_or_else(|| serde_json::json!({}));
         let name = params.get("name").and_then(|value| value.as_str()).unwrap_or_default();
-        let arguments = params.get("arguments").cloned().unwrap_or_else(|| serde_json::json!({}));
+        let arguments = params
+          .get("arguments")
+          .cloned()
+          .unwrap_or_else(|| serde_json::json!({}));
         match name {
           "bm_search" => serde_json::json!({
             "structuredContent": {"results": [{
@@ -627,7 +644,10 @@ fn helper_mcp_canary() {
             "content": [{"type": "text", "text": "PRIVATE_CANARY_FROM_SEARCH_SNIPPET"}],
           }),
           "bm_read" => {
-            let identifier = arguments.get("identifier").and_then(|value| value.as_str()).unwrap_or_default();
+            let identifier = arguments
+              .get("identifier")
+              .and_then(|value| value.as_str())
+              .unwrap_or_default();
             let resolved = std::fs::canonicalize(public_root.join(identifier));
             let allowed = identifier.starts_with("public/")
               && !identifier.split('/').any(|part| part == "..")

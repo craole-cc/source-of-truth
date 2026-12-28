@@ -349,7 +349,10 @@ mod tests {
   fn adoption_preview_message_states_root_counts_and_backup() {
     let preview = EngineVaultAdoptionPreview {
       path: PathBuf::from("/tmp/existing-repository"),
-      backup_path: Some(PathBuf::from(format!("/tmp/existing-repository/{}", configuration::BACKUP_DIR_NAME))),
+      backup_path: Some(PathBuf::from(format!(
+        "/tmp/existing-repository/{}",
+        configuration::BACKUP_DIR_NAME
+      ))),
       top_level_entries: vec!["notes.txt".into(), "old".into()],
       files: 3,
       directories: 1,
@@ -358,7 +361,10 @@ mod tests {
     };
     let message = adoption_preview_message(&preview);
 
-    assert!(message.contains(&format!("/tmp/existing-repository/{}", configuration::BACKUP_DIR_NAME)), "{message}");
+    assert!(
+      message.contains(&format!("/tmp/existing-repository/{}", configuration::BACKUP_DIR_NAME)),
+      "{message}"
+    );
     assert!(message.contains("notes.txt, old"), "{message}");
     assert!(
       message.contains("3 root files, 1 root directories, and 1 root symlinks (42 root-file bytes)"),

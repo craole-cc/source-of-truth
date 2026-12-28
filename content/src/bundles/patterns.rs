@@ -3,10 +3,14 @@
 //! Python uses `re.fullmatch`, so every check here anchors at both ends. Every
 //! pattern is a compile-time constant, which lets the cache hand out guarded
 //! compiled expressions and keep the scan cheap.
-use crate::__internal::prelude::*;
-use std::sync::{LazyLock, Mutex};
-
-use regex::Regex;
+use {
+  crate::__internal::prelude::*,
+  regex::Regex,
+  std::sync::{
+    LazyLock,
+    Mutex,
+  },
+};
 
 fn compiled(pattern: &'static str) -> Regex {
   static CACHE: LazyLock<Mutex<BTreeMap<&'static str, Regex>>> = LazyLock::new(Default::default);

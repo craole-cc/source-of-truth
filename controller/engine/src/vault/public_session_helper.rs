@@ -13,8 +13,8 @@
 //! `LaunchError`, [`Error::Deadline`] is `TimeoutError`, and [`Error::Io`] is
 //! `OSError` at the points where the Python code catches and re-raises.
 
-use crate::__internal::prelude::*;
 use {
+  crate::__internal::prelude::*,
   serde::de::{
     self,
     Deserialize,
@@ -549,11 +549,7 @@ pub(super) fn parse_mountinfo(contents: &str) -> Result<BTreeMap<u64, Mount>> {
 /// helper (2026-12-23): its whole-table rejection of stacked mountpoints
 /// prevented the public session pipeline from running on any stock systemd
 /// host while guarding nothing on the operated paths themselves.
-pub(super) fn assert_chain_unstacked(
-  mounts: &BTreeMap<u64, Mount>,
-  path: &[String],
-  label: &str,
-) -> Result<()> {
+pub(super) fn assert_chain_unstacked(mounts: &BTreeMap<u64, Mount>, path: &[String], label: &str) -> Result<()> {
   for mount in mounts.values() {
     if !is_at_or_below(path, &mount.point) {
       continue;
@@ -593,10 +589,7 @@ pub(super) fn assert_scratch_chain(mounts: &BTreeMap<u64, Mount>, path: &[String
       )));
     }
   }
-  let mut tmp_claims: Vec<&Mount> = mounts
-    .values()
-    .filter(|mount| mount.point == ["tmp"])
-    .collect();
+  let mut tmp_claims: Vec<&Mount> = mounts.values().filter(|mount| mount.point == ["tmp"]).collect();
   tmp_claims.sort_by_key(|mount| mount.mount_id);
   if tmp_claims.last().map(|mount| mount.filesystem.as_str()) != Some("tmpfs") {
     return Err(Error::message(
@@ -2652,9 +2645,7 @@ pub fn helper_main(argv: &[String]) -> i32 {
   }
   let os_args: Vec<std::ffi::OsString> = args.iter().map(std::ffi::OsString::from).collect();
   let outcome = parse_invocation(&os_args)
-    .and_then(|(config, mount_fd, user_fd, uid, gid)| {
-      launch(&config, mount_fd, user_fd, uid, gid)
-    });
+    .and_then(|(config, mount_fd, user_fd, uid, gid)| launch(&config, mount_fd, user_fd, uid, gid));
   match outcome {
     Ok(()) => 0,
     Err(error) => {

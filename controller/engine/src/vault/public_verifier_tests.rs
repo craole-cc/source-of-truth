@@ -90,11 +90,7 @@ impl Fixture {
       markdown("synthetic/colon", "colon fixture"),
     )
     .expect("colon file");
-    fs::write(
-      public.join("café.md"),
-      markdown("synthetic/unicode", "unicode fixture"),
-    )
-    .expect("unicode file");
+    fs::write(public.join("café.md"), markdown("synthetic/unicode", "unicode fixture")).expect("unicode file");
     fs::write(
       public.join("alternate.MARKDOWN"),
       markdown("synthetic/alternate", "markdown fixture"),
@@ -111,11 +107,7 @@ impl Fixture {
     fs::create_dir_all(public.join("rules")).expect("rules dir");
     fs::write(public.join("skills/example/a.txt"), "first resource\n").expect("skill a");
     fs::write(public.join("skills/example/b.txt"), "second resource\n").expect("skill b");
-    fs::write(
-      public.join("skills/example/references/guide.txt"),
-      "nested resource\n",
-    )
-    .expect("skill guide");
+    fs::write(public.join("skills/example/references/guide.txt"), "nested resource\n").expect("skill guide");
     fs::write(
       public.join("skills/example/SKILL.md"),
       markdown("synthetic/bundle", "bundle fixture"),
@@ -149,7 +141,9 @@ impl Fixture {
     #[cfg(unix)]
     {
       use std::os::unix::fs::PermissionsExt as _;
-      let mut permissions = fs::metadata(public.join("executable.md")).expect("metadata").permissions();
+      let mut permissions = fs::metadata(public.join("executable.md"))
+        .expect("metadata")
+        .permissions();
       permissions.set_mode(0o755);
       fs::set_permissions(public.join("executable.md"), permissions).expect("chmod");
     }
@@ -267,12 +261,7 @@ impl Fixture {
     ];
     names
       .iter()
-      .map(|name| {
-        (
-          format!("{}/public/{}", self.vault, name),
-          (*name).to_string(),
-        )
-      })
+      .map(|name| (format!("{}/public/{}", self.vault, name), (*name).to_string()))
       .collect()
   }
 }
@@ -301,9 +290,7 @@ fn accepts_pinned_fixture_and_round_trips_manifest() {
   let fixture = Fixture::new();
   let pathlist = fixture.pathlist();
   let pathlist = pathlist.to_string_lossy().into_owned();
-  let output = fixture
-    .run(&["--public-paths", &pathlist])
-    .expect("plain verification");
+  let output = fixture.run(&["--public-paths", &pathlist]).expect("plain verification");
   assert!(
     output.contains("verified 18 public files in source and mirror"),
     "unexpected success message: {output}"
@@ -312,20 +299,10 @@ fn accepts_pinned_fixture_and_round_trips_manifest() {
   let manifest = fixture.root.join("public.manifest.json");
   let manifest = manifest.to_string_lossy().into_owned();
   fixture
-    .run(&[
-      "--public-paths",
-      &pathlist,
-      "--manifest-out",
-      &manifest,
-    ])
+    .run(&["--public-paths", &pathlist, "--manifest-out", &manifest])
     .expect("manifest-out");
   fixture
-    .run(&[
-      "--public-paths",
-      &pathlist,
-      "--verify-manifest",
-      &manifest,
-    ])
+    .run(&["--public-paths", &pathlist, "--verify-manifest", &manifest])
     .expect("verify-manifest");
   let supported = fs::read(fixture.source.join("public/supported.md")).expect("supported body");
   let size = supported.len().to_string();
@@ -363,14 +340,16 @@ fn manifest_codec_matches_the_stager_and_the_python_digest_scope() {
       {"path_base64": "cHVibGljL2E=", "mode": "100644", "kind": "blob", "object_id": "abc"}
     ]
   });
-  let stager_bytes =
-    super::public_manifest::manifest_document(&payload, 4096).expect("stager manifest");
+  let stager_bytes = super::public_manifest::manifest_document(&payload, 4096).expect("stager manifest");
   super::public_verifier::parse_manifest(&stager_bytes, 4096, 16)
     .expect("the verifier must accept a stager-written manifest");
   // Pin the digest scope to the Python form: compact, sorted, plus a newline.
   let compact = serde_json::to_string(&payload).expect("compact payload");
   let expected = {
-    use sha2::{Digest as _, Sha256};
+    use sha2::{
+      Digest as _,
+      Sha256,
+    };
     let mut hasher = Sha256::new();
     hasher.update(compact.as_bytes());
     hasher.update(b"\n");
@@ -424,12 +403,7 @@ fn rejects_tampered_and_untrusted_manifests() {
   for (name, mutate) in cases {
     let path = tamper(name, mutate);
     let error = fixture
-      .run(&[
-        "--public-paths",
-        &pathlist,
-        "--verify-manifest",
-        &path,
-      ])
+      .run(&["--public-paths", &pathlist, "--verify-manifest", &path])
       .expect_err("tampered manifest must fail");
     assert!(
       error.contains("manifest does not match the trusted Git commit")
@@ -480,14 +454,10 @@ fn rejects_tree_and_mode_drift() {
     .run(&["--public-paths", &pathlist])
     .expect_err("missing file must fail");
   assert!(
-    error.contains("contains missing or extra files")
-      || error.contains("No such file or directory"),
+    error.contains("contains missing or extra files") || error.contains("No such file or directory"),
     "unexpected error: {error}"
   );
-  copy_tree(
-    &fixture.source.join("public"),
-    &fixture.mirror.join("public"),
-  );
+  copy_tree(&fixture.source.join("public"), &fixture.mirror.join("public"));
   // Mode drift against the pinned executable bit.
   #[cfg(unix)]
   {
@@ -500,10 +470,7 @@ fn rejects_tree_and_mode_drift() {
     let error = fixture
       .run(&["--public-paths", &pathlist])
       .expect_err("mode drift must fail");
-    assert!(
-      error.contains("executable mode differs"),
-      "unexpected error: {error}"
-    );
+    assert!(error.contains("executable mode differs"), "unexpected error: {error}");
   }
 }
 
@@ -574,10 +541,7 @@ fn prepared_shape_enforces_markdown_and_asset_limits() {
     error.contains("prepared Markdown exceeds the per-file byte limit"),
     "unexpected error: {error}"
   );
-  copy_tree(
-    &fixture.source.join("public"),
-    &fixture.mirror.join("public"),
-  );
+  copy_tree(&fixture.source.join("public"), &fixture.mirror.join("public"));
   let error = fixture
     .run(&[
       "--public-paths",
@@ -597,10 +561,7 @@ fn prepared_shape_enforces_markdown_and_asset_limits() {
       &path_bytes.to_string(),
     ])
     .expect_err("tiny path budget must fail");
-  assert!(
-    error.contains("aggregate path byte limit"),
-    "unexpected error: {error}"
-  );
+  assert!(error.contains("aggregate path byte limit"), "unexpected error: {error}");
 }
 
 fn source_budgets(root: &std::path::Path) -> (u64, u64, u64) {
@@ -677,19 +638,11 @@ fn batch_and_inventory_prefixes_are_fail_closed() {
       extra.push((*prefix).to_string());
     }
     let argv = fixture.argv(&[]);
-    let mut argv: Vec<String> = argv
-      .into_iter()
-      .chain(extra)
-      .collect();
+    let mut argv: Vec<String> = argv.into_iter().chain(extra).collect();
     argv.retain(|argument| argument != "--public-paths" && argument != &pathlist);
     let args = parse_args(&argv).map_err(|error| error.0)?;
     let mut output = Vec::new();
-    run_with(
-      &args,
-      &mut Cursor::new(batch.as_bytes().to_vec()),
-      &mut output,
-    )
-    .map_err(|error| error.0)?;
+    run_with(&args, &mut Cursor::new(batch.as_bytes().to_vec()), &mut output).map_err(|error| error.0)?;
     Ok(String::from_utf8_lossy(&output).into_owned())
   };
   batch_run(
@@ -712,17 +665,18 @@ fn batch_and_inventory_prefixes_are_fail_closed() {
       .collect::<Vec<_>>()
       .join(",")
   );
-  let error = batch_run(
-    &incomplete,
-    &["skills/standalone/", "@standalone-skills"],
-  )
-  .expect_err("incomplete inventory must fail");
+  let error =
+    batch_run(&incomplete, &["skills/standalone/", "@standalone-skills"]).expect_err("incomplete inventory must fail");
   assert!(
     error.contains("served public inventory differs from the pinned Git tree"),
     "unexpected error: {error}"
   );
   // Duplicate paths and private paths fail closed.
-  let duplicate = format!("[{},{}]", record("skills/example/a.txt"), record("skills/example/a.txt"));
+  let duplicate = format!(
+    "[{},{}]",
+    record("skills/example/a.txt"),
+    record("skills/example/a.txt")
+  );
   let error = batch_run(&duplicate, &[]).expect_err("duplicate path must fail");
   assert!(
     error.contains("served public batch contains a duplicate or oversized path"),
@@ -737,8 +691,7 @@ fn batch_and_inventory_prefixes_are_fail_closed() {
   let duplicate_key = "[{\"path\":\"supported.md\",\"path\":\"asset.bin\",\"data\":\"\"}]";
   let error = batch_run(duplicate_key, &[]).expect_err("duplicate key must fail");
   assert!(
-    error.contains("manifest contains a duplicate JSON key")
-      || error.contains("served public batch is invalid JSON"),
+    error.contains("manifest contains a duplicate JSON key") || error.contains("served public batch is invalid JSON"),
     "unexpected error: {error}"
   );
   // Out-of-scope prefixes are rejected before any batch is read.
@@ -751,54 +704,102 @@ fn batch_and_inventory_prefixes_are_fail_closed() {
 
 #[test]
 fn validates_argument_shapes_and_limits() {
-  let error = parse_args(&["a".into(), "b".into(), "c".into()])
-    .expect_err("positional count");
+  let error = parse_args(&["a".into(), "b".into(), "c".into()]).expect_err("positional count");
   assert!(error.0.contains("expected repository"), "{error}");
-  let mut argv: Vec<String> = ["repo", "0123456789012345678901234567890123456789", "v", "/s", "/m", "--manifest-out", "/x", "--verify-manifest", "/y"]
-    .iter()
-    .map(|item| (*item).to_string())
-    .collect();
+  let mut argv: Vec<String> = [
+    "repo",
+    "0123456789012345678901234567890123456789",
+    "v",
+    "/s",
+    "/m",
+    "--manifest-out",
+    "/x",
+    "--verify-manifest",
+    "/y",
+  ]
+  .iter()
+  .map(|item| (*item).to_string())
+  .collect();
   let error = parse_args(&argv).expect_err("mutually exclusive");
   assert!(
-    error.0.contains("--manifest-out and --verify-manifest are mutually exclusive"),
+    error
+      .0
+      .contains("--manifest-out and --verify-manifest are mutually exclusive"),
     "{error}"
   );
-  argv = ["repo", "0123456789012345678901234567890123456789", "v", "/s", "/m", "--verify-entry", "x.md"]
-    .iter()
-    .map(|item| (*item).to_string())
-    .collect();
+  argv = [
+    "repo",
+    "0123456789012345678901234567890123456789",
+    "v",
+    "/s",
+    "/m",
+    "--verify-entry",
+    "x.md",
+  ]
+  .iter()
+  .map(|item| (*item).to_string())
+  .collect();
   // --verify-entry requires --verify-manifest (checked at run time).
   let args = parse_args(&argv).expect("entry without manifest parses");
   let error = super::public_verifier::run_with(&args, &mut Cursor::new(Vec::new()), &mut Vec::new())
     .expect_err("entry without manifest");
-  assert!(
-    error.0.contains("--verify-entry requires --verify-manifest"),
-    "{error}"
-  );
-  argv = ["repo", "0123456789012345678901234567890123456789", "v", "/s", "/m", "--max-entries", "0"]
-    .iter()
-    .map(|item| (*item).to_string())
-    .collect();
+  assert!(error.0.contains("--verify-entry requires --verify-manifest"), "{error}");
+  argv = [
+    "repo",
+    "0123456789012345678901234567890123456789",
+    "v",
+    "/s",
+    "/m",
+    "--max-entries",
+    "0",
+  ]
+  .iter()
+  .map(|item| (*item).to_string())
+  .collect();
   let error = parse_args(&argv).expect_err("positive limits");
   assert!(error.0.contains("verification limits must be positive"), "{error}");
-  argv = ["repo", "0123456789012345678901234567890123456789", "v", "/s", "/m", "--manifest-out", "/x", "--max-manifest-bytes", "33554433"]
-    .iter()
-    .map(|item| (*item).to_string())
-    .collect();
+  argv = [
+    "repo",
+    "0123456789012345678901234567890123456789",
+    "v",
+    "/s",
+    "/m",
+    "--manifest-out",
+    "/x",
+    "--max-manifest-bytes",
+    "33554433",
+  ]
+  .iter()
+  .map(|item| (*item).to_string())
+  .collect();
   let error = parse_args(&argv).expect_err("hard caps");
   assert!(
     error.0.contains("manifest limits exceed the supported hard cap"),
     "{error}"
   );
-  argv = ["repo", "0123456789012345678901234567890123456789", "v", "/s", "/m", "--max-entries", "200000"]
-    .iter()
-    .map(|item| (*item).to_string())
-    .collect();
+  argv = [
+    "repo",
+    "0123456789012345678901234567890123456789",
+    "v",
+    "/s",
+    "/m",
+    "--max-entries",
+    "200000",
+  ]
+  .iter()
+  .map(|item| (*item).to_string())
+  .collect();
   parse_args(&argv).expect("hard caps only bind manifest modes");
-  argv = ["repo", "0123456789012345678901234567890123456789", "v", "relative", "/m"]
-    .iter()
-    .map(|item| (*item).to_string())
-    .collect();
+  argv = [
+    "repo",
+    "0123456789012345678901234567890123456789",
+    "v",
+    "relative",
+    "/m",
+  ]
+  .iter()
+  .map(|item| (*item).to_string())
+  .collect();
   let error = parse_args(&argv).expect_err("absolute roots");
   assert!(
     error.0.contains("source and mirror roots must be absolute paths"),
@@ -818,33 +819,17 @@ fn rejects_manifest_output_across_a_mount_boundary() {
   thread_local! {
     static BOUNDARY: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
   }
-  fn synthetic_mount_id(
-    directory: &std::os::fd::OwnedFd,
-  ) -> super::public_verifier::Result<u64> {
-    let Ok(link) = std::fs::read_link(format!(
-      "/proc/self/fd/{}",
-      std::os::fd::AsRawFd::as_raw_fd(directory)
-    )) else {
+  fn synthetic_mount_id(directory: &std::os::fd::OwnedFd) -> super::public_verifier::Result<u64> {
+    let Ok(link) = std::fs::read_link(format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(directory))) else {
       return Ok(u64::MAX);
     };
-    let boundary = BOUNDARY.with(|cell| {
-      cell
-        .borrow()
-        .as_ref()
-        .map(|path| link == *path)
-        .unwrap_or(false)
-    });
+    let boundary = BOUNDARY.with(|cell| cell.borrow().as_ref().map(|path| link == *path).unwrap_or(false));
     Ok(if boundary { 1 } else { 2 })
   }
   BOUNDARY.with(|cell| *cell.borrow_mut() = Some(fixture.root.clone()));
   let previous = set_directory_mount_id(Some(synthetic_mount_id));
   let error = fixture
-    .run(&[
-      "--public-paths",
-      &pathlist,
-      "--manifest-out",
-      &output.to_string_lossy(),
-    ])
+    .run(&["--public-paths", &pathlist, "--manifest-out", &output.to_string_lossy()])
     .expect_err("boundary output must fail");
   set_directory_mount_id(previous);
   BOUNDARY.with(|cell| *cell.borrow_mut() = None);
@@ -868,12 +853,7 @@ fn rejects_manifest_output_in_protected_roots() {
   ] {
     let target = target.to_string_lossy().into_owned();
     let error = fixture
-      .run(&[
-        "--public-paths",
-        &pathlist,
-        "--manifest-out",
-        &target,
-      ])
+      .run(&["--public-paths", &pathlist, "--manifest-out", &target])
       .expect_err("protected output must fail");
     assert!(
       error.contains("manifest output must be outside the repository, source, and mirror roots")
@@ -905,34 +885,21 @@ fn rejects_symlinked_public_subtree_and_overlong_commits() {
   let pathlist = fixture.pathlist();
   let pathlist = pathlist.to_string_lossy().into_owned();
   // A symlinked public/ subtree is rejected through descriptor-relative opens.
-  fs::rename(
-    fixture.source.join("public"),
-    fixture.source.join("public.saved"),
-  )
-  .expect("stash public");
-  std::os::unix::fs::symlink(fixture.mirror.join("public"), fixture.source.join("public"))
-    .expect("symlink public");
+  fs::rename(fixture.source.join("public"), fixture.source.join("public.saved")).expect("stash public");
+  std::os::unix::fs::symlink(fixture.mirror.join("public"), fixture.source.join("public")).expect("symlink public");
   let error = fixture
     .run(&["--public-paths", &pathlist])
     .expect_err("symlinked public must fail");
   assert!(!error.is_empty(), "expected a failure");
   fs::remove_file(fixture.source.join("public")).expect("unlink");
-  fs::rename(
-    fixture.source.join("public.saved"),
-    fixture.source.join("public"),
-  )
-  .expect("restore public");
+  fs::rename(fixture.source.join("public.saved"), fixture.source.join("public")).expect("restore public");
   // Commit ids must match the repository's object format exactly.
   let mut argv = fixture.argv(&["--public-paths", &pathlist]);
   argv[1] = fixture.commit[..12].to_string();
   let args = parse_args(&argv).expect("short commit parses");
   let error =
-    super::public_verifier::run_with(&args, &mut Cursor::new(Vec::new()), &mut Vec::new())
-      .expect_err("short commit");
-  assert!(
-    error.0.contains("commit must be a lowercase object ID"),
-    "{error}"
-  );
+    super::public_verifier::run_with(&args, &mut Cursor::new(Vec::new()), &mut Vec::new()).expect_err("short commit");
+  assert!(error.0.contains("commit must be a lowercase object ID"), "{error}");
 }
 
 #[test]
@@ -941,10 +908,7 @@ fn selection_pathlist_failures_are_tight() {
   let bad = fixture.root.join("bad-paths.bin");
   fs::write(&bad, b"only-one-field\0").expect("bad pathlist");
   let error = fixture
-    .run(&[
-      "--public-paths",
-      &bad.to_string_lossy(),
-    ])
+    .run(&["--public-paths", &bad.to_string_lossy()])
     .expect_err("odd field count must fail");
   assert!(error.contains("selection pathlist is malformed"), "{error}");
   let mut raw = Vec::new();
@@ -965,10 +929,7 @@ fn selection_pathlist_failures_are_tight() {
   let error = fixture
     .run(&["--public-paths", &dup.to_string_lossy()])
     .expect_err("duplicate paths must fail");
-  assert!(
-    error.contains("selection pathlist contains duplicate"),
-    "{error}"
-  );
+  assert!(error.contains("selection pathlist contains duplicate"), "{error}");
 }
 
 #[test]
@@ -996,13 +957,9 @@ fn vault_root_layout_is_enforced() {
 
 #[test]
 fn verifier_main_maps_failures_to_exit_one() {
-  let code = verifier_main_with(
-    &["repo".to_string(), "0".repeat(40)],
-    &mut Cursor::new(Vec::new()),
-  );
+  let code = verifier_main_with(&["repo".to_string(), "0".repeat(40)], &mut Cursor::new(Vec::new()));
   assert_eq!(code, 1);
 }
-
 
 /// The synthesized public tree must attach top-level directories to the
 /// root: a port bug once gave "rules" and "skills" themselves as their own
@@ -1043,12 +1000,9 @@ fn selected_tree_id_synthesizes_top_level_directories_into_the_root() {
     entries.iter().any(|(path, ..)| path.contains(&b'/')),
     "the fixture public tree must contain nested paths"
   );
-  let tree_ids = super::public_verifier::selected_tree_id(
-    fixture.repo.to_str().expect("repository path"),
-    &entries,
-    &deadline,
-  )
-  .expect("synthesize public tree");
+  let tree_ids =
+    super::public_verifier::selected_tree_id(fixture.repo.to_str().expect("repository path"), &entries, &deadline)
+      .expect("synthesize public tree");
   let root_id = tree_ids.get(&Vec::new()).expect("root tree id");
   let expected = Command::new("git")
     .arg("-C")
@@ -1063,5 +1017,3 @@ fn selected_tree_id_synthesizes_top_level_directories_into_the_root() {
     "the synthesized root must equal Git's own public subtree"
   );
 }
-
-

@@ -5,7 +5,6 @@
 //! limited to CRLF-to-LF normalization and one trailing LF, and every
 //! source permalink in a snapshot must be classifiable and unique.
 
-use crate::__internal::prelude::*;
 use {
   super::{
     common::{
@@ -19,6 +18,7 @@ use {
       typed_equal,
     },
   },
+  crate::__internal::prelude::*,
 };
 
 /// Outcome of auditing every Markdown entry under a sample vault.
@@ -269,12 +269,12 @@ pub fn audit_sample_vault(root: &Path) -> Result<SampleAudit> {
 mod tests {
   use {
     super::{
+      super::common::Error,
       compare_markdown,
       expected_permalink,
       register_permalink,
       source_permalink,
     },
-    super::super::common::Error,
     std::collections::BTreeMap,
   };
 

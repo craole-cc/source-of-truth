@@ -24,8 +24,10 @@ use {
   std::{
     collections::BTreeMap,
     fs,
-    os::fd::AsRawFd,
-    os::unix::fs::PermissionsExt,
+    os::{
+      fd::AsRawFd,
+      unix::fs::PermissionsExt,
+    },
     process::{
       Command,
       Stdio,
@@ -51,8 +53,7 @@ fn resolve_executable(name: &str) -> std::result::Result<PathBuf, String> {
   let path = found
     .canonicalize()
     .map_err(|error| fixture_error(format!("could not resolve {name}: {error}")))?;
-  let metadata = fs::metadata(&path)
-    .map_err(|error| fixture_error(format!("could not stat {name}: {error}")))?;
+  let metadata = fs::metadata(&path).map_err(|error| fixture_error(format!("could not stat {name}: {error}")))?;
   if !metadata.is_file() || metadata.permissions().mode() & 0o111 == 0 {
     return Err(fixture_error(format!(
       "required executable is not a regular executable: {}",
@@ -91,10 +92,7 @@ fn current_nix_system() -> std::result::Result<String, String> {
 
 /// Runs one bounded command and captures (status, stdout, stderr), the Rust
 /// shape of the probe's `run_bounded`.
-fn run_bounded(
-  argv: &[String],
-  timeout: Duration,
-) -> std::result::Result<(i32, Vec<u8>, Vec<u8>), String> {
+fn run_bounded(argv: &[String], timeout: Duration) -> std::result::Result<(i32, Vec<u8>, Vec<u8>), String> {
   let (program, arguments) = argv
     .split_first()
     .ok_or_else(|| fixture_error("bounded command needs a program"))?;
@@ -125,20 +123,14 @@ fn run_bounded(
         std::thread::sleep(Duration::from_millis(10));
       }
       Err(error) => {
-        return Err(fixture_error(format!(
-          "could not wait for {program}: {error}"
-        )));
+        return Err(fixture_error(format!("could not wait for {program}: {error}")));
       }
     }
   }
   let output = child
     .wait_with_output()
     .map_err(|error| fixture_error(format!("could not collect {program}: {error}")))?;
-  Ok((
-    output.status.code().unwrap_or(-1),
-    output.stdout,
-    output.stderr,
-  ))
+  Ok((output.status.code().unwrap_or(-1), output.stdout, output.stderr))
 }
 
 fn run_checked(argv: &[String], timeout: Duration) -> std::result::Result<Vec<u8>, String> {
@@ -155,7 +147,12 @@ fn run_checked(argv: &[String], timeout: Duration) -> std::result::Result<Vec<u8
 
 fn nix_output(attribute: &str, nix: &Path) -> std::result::Result<PathBuf, String> {
   let (status, stdout, stderr) = run_bounded(
-    &[nix.to_string_lossy().into_owned(), "eval".to_owned(), "--raw".to_owned(), attribute.to_owned()],
+    &[
+      nix.to_string_lossy().into_owned(),
+      "eval".to_owned(),
+      "--raw".to_owned(),
+      attribute.to_owned(),
+    ],
     Duration::from_secs(120),
   )?;
   if status != 0 {
@@ -164,8 +161,7 @@ fn nix_output(attribute: &str, nix: &Path) -> std::result::Result<PathBuf, Strin
       String::from_utf8_lossy(&stderr)
     )));
   }
-  let text = String::from_utf8(stdout)
-    .map_err(|error| fixture_error(format!("flake output is not UTF-8: {error}")))?;
+  let text = String::from_utf8(stdout).map_err(|error| fixture_error(format!("flake output is not UTF-8: {error}")))?;
   Path::new(text.trim())
     .canonicalize()
     .map_err(|error| fixture_error(format!("pinned output is not real: {error}")))
@@ -173,34 +169,27 @@ fn nix_output(attribute: &str, nix: &Path) -> std::result::Result<PathBuf, Strin
 
 /// The realized store path of one pinned flake package for THIS host.
 pub(super) fn pinned_output(package: &str, nix: &Path) -> std::result::Result<PathBuf, String> {
-  nix_output(
-    &format!(".#packages.{}.{package}.outPath", current_nix_system()?),
-    nix,
-  )
+  nix_output(&format!(".#packages.{}.{package}.outPath", current_nix_system()?), nix)
 }
 
 /// The namespace descriptors the preflight proves are real namespaces owned
 /// by the calling user namespace, exactly like the probe's `namespace_fds`.
 fn namespace_fds() -> std::result::Result<(fs::File, fs::File), String> {
-  let mount_fd = fs::File::open("/proc/self/ns/mnt")
-    .map_err(|_| fixture_error("could not open the mount namespace descriptor"))?;
-  let user_fd = fs::File::open("/proc/self/ns/user")
-    .map_err(|_| fixture_error("could not open the user namespace descriptor"))?;
+  let mount_fd =
+    fs::File::open("/proc/self/ns/mnt").map_err(|_| fixture_error("could not open the mount namespace descriptor"))?;
+  let user_fd =
+    fs::File::open("/proc/self/ns/user").map_err(|_| fixture_error("could not open the user namespace descriptor"))?;
   if syscalls::namespace_type(mount_fd.as_raw_fd())
     .map_err(|error| fixture_error(format!("namespace type probe failed: {error}")))?
     != syscalls::CLONE_NEWNS
   {
-    return Err(fixture_error(
-      "parent mount descriptor is not a mount namespace",
-    ));
+    return Err(fixture_error("parent mount descriptor is not a mount namespace"));
   }
   if syscalls::namespace_type(user_fd.as_raw_fd())
     .map_err(|error| fixture_error(format!("namespace type probe failed: {error}")))?
     != syscalls::CLONE_NEWUSER
   {
-    return Err(fixture_error(
-      "parent user descriptor is not a user namespace",
-    ));
+    return Err(fixture_error("parent user descriptor is not a user namespace"));
   }
   let owner_fd = syscalls::namespace_owner_userns(mount_fd.as_raw_fd())
     .map_err(|error| fixture_error(format!("could not resolve the mount namespace owner: {error}")))?;
@@ -212,9 +201,7 @@ fn namespace_fds() -> std::result::Result<(fs::File, fs::File), String> {
     .metadata()
     .map_err(|error| fixture_error(format!("could not stat user namespace: {error}")))?;
   if (owner_stat.dev(), owner_stat.ino()) != (user_stat.dev(), user_stat.ino()) {
-    return Err(fixture_error(
-      "parent mount namespace owner does not match user FD",
-    ));
+    return Err(fixture_error("parent mount namespace owner does not match user FD"));
   }
   Ok((mount_fd, user_fd))
 }
@@ -229,10 +216,7 @@ fn namespace_preflight(
   operator_uid: u32,
   operator_gid: u32,
 ) -> std::result::Result<bool, String> {
-  let role_directory = std::env::temp_dir().join(format!(
-    "sot namespace preflight {}",
-    std::process::id()
-  ));
+  let role_directory = std::env::temp_dir().join(format!("sot namespace preflight {}", std::process::id()));
   fs::create_dir_all(&role_directory)
     .map_err(|error| fixture_error(format!("could not create role directory: {error}")))?;
   let role = role_directory.join("namespace-preflight");
@@ -242,10 +226,10 @@ fn namespace_preflight(
     .map_err(|error| fixture_error(format!("could not install preflight role: {error}")))?;
   let mount_raw = mount_fd.as_raw_fd();
   let user_raw = user_fd.as_raw_fd();
-  let mount_was = syscalls::get_inheritable(mount_raw)
-    .map_err(|error| fixture_error(format!("descriptor probe failed: {error}")))?;
-  let user_was = syscalls::get_inheritable(user_raw)
-    .map_err(|error| fixture_error(format!("descriptor probe failed: {error}")))?;
+  let mount_was =
+    syscalls::get_inheritable(mount_raw).map_err(|error| fixture_error(format!("descriptor probe failed: {error}")))?;
+  let user_was =
+    syscalls::get_inheritable(user_raw).map_err(|error| fixture_error(format!("descriptor probe failed: {error}")))?;
   for fd in [mount_raw, user_raw] {
     syscalls::set_inheritable(fd, true)
       .map_err(|error| fixture_error(format!("descriptor inheritance failed: {error}")))?;
@@ -306,26 +290,20 @@ fn set_mode(path: &Path, mode: u32) -> std::result::Result<(), String> {
 }
 
 fn create_dir_private(path: &Path) -> std::result::Result<(), String> {
-  fs::create_dir_all(path)
-    .map_err(|error| fixture_error(format!("could not create {}: {error}", path.display())))?;
+  fs::create_dir_all(path).map_err(|error| fixture_error(format!("could not create {}: {error}", path.display())))?;
   set_mode(path, 0o700)
 }
 
 fn write_note(path: &Path, body: &str) -> std::result::Result<(), String> {
   if let Some(parent) = path.parent() {
-    fs::create_dir_all(parent)
-      .map_err(|error| fixture_error(format!("could not create note parent: {error}")))?;
+    fs::create_dir_all(parent).map_err(|error| fixture_error(format!("could not create note parent: {error}")))?;
   }
-  fs::write(path, body)
-    .map_err(|error| fixture_error(format!("could not write {}: {error}", path.display())))
+  fs::write(path, body).map_err(|error| fixture_error(format!("could not write {}: {error}", path.display())))
 }
 
 fn copy_tree(from: &Path, to: &Path) -> std::result::Result<(), String> {
-  fs::create_dir_all(to)
-    .map_err(|error| fixture_error(format!("could not create tree target: {error}")))?;
-  for entry in fs::read_dir(from)
-    .map_err(|error| fixture_error(format!("could not read tree source: {error}")))?
-  {
+  fs::create_dir_all(to).map_err(|error| fixture_error(format!("could not create tree target: {error}")))?;
+  for entry in fs::read_dir(from).map_err(|error| fixture_error(format!("could not read tree source: {error}")))? {
     let entry = entry.map_err(|error| fixture_error(format!("tree entry failed: {error}")))?;
     let target = to.join(entry.file_name());
     let metadata = entry
@@ -334,8 +312,7 @@ fn copy_tree(from: &Path, to: &Path) -> std::result::Result<(), String> {
     if metadata.is_dir() {
       copy_tree(&entry.path(), &target)?;
     } else {
-      fs::copy(entry.path(), &target)
-        .map_err(|error| fixture_error(format!("tree copy failed: {error}")))?;
+      fs::copy(entry.path(), &target).map_err(|error| fixture_error(format!("tree copy failed: {error}")))?;
     }
   }
   Ok(())
@@ -356,8 +333,7 @@ fn create_public_snapshot(
   let vault = repository.join("library");
   let public = vault.join("public");
   let private = vault.join("private");
-  fs::create_dir_all(&public)
-    .map_err(|error| fixture_error(format!("could not create public vault: {error}")))?;
+  fs::create_dir_all(&public).map_err(|error| fixture_error(format!("could not create public vault: {error}")))?;
   fs::create_dir_all(private.join("skills"))
     .map_err(|error| fixture_error(format!("could not create private vault: {error}")))?;
   write_note(
@@ -393,11 +369,23 @@ fn create_public_snapshot(
   let git_text = git.to_string_lossy().into_owned();
   let repository_text = repository.to_string_lossy().into_owned();
   run_checked(
-    &[git_text.clone(), "-C".to_owned(), repository_text.clone(), "init".to_owned(), "--quiet".to_owned()],
+    &[
+      git_text.clone(),
+      "-C".to_owned(),
+      repository_text.clone(),
+      "init".to_owned(),
+      "--quiet".to_owned(),
+    ],
     Duration::from_secs(20),
   )?;
   run_checked(
-    &[git_text.clone(), "-C".to_owned(), repository_text.clone(), "add".to_owned(), "library".to_owned()],
+    &[
+      git_text.clone(),
+      "-C".to_owned(),
+      repository_text.clone(),
+      "add".to_owned(),
+      "library".to_owned(),
+    ],
     Duration::from_secs(20),
   )?;
   run_checked(
@@ -417,7 +405,13 @@ fn create_public_snapshot(
     Duration::from_secs(20),
   )?;
   let commit = run_checked(
-    &[git_text, "-C".to_owned(), repository_text, "rev-parse".to_owned(), "HEAD".to_owned()],
+    &[
+      git_text,
+      "-C".to_owned(),
+      repository_text,
+      "rev-parse".to_owned(),
+      "HEAD".to_owned(),
+    ],
     Duration::from_secs(20),
   )?;
   let commit = String::from_utf8(commit)
@@ -525,8 +519,8 @@ fn write_closure_manifest(
     ],
     Duration::from_secs(60),
   )?;
-  let text = String::from_utf8(stdout)
-    .map_err(|error| fixture_error(format!("closure output is not UTF-8: {error}")))?;
+  let text =
+    String::from_utf8(stdout).map_err(|error| fixture_error(format!("closure output is not UTF-8: {error}")))?;
   let mut closure: Vec<PathBuf> = text
     .lines()
     .map(PathBuf::from)
@@ -547,8 +541,7 @@ fn write_closure_manifest(
     body.push_str(&path.to_string_lossy());
     body.push('\n');
   }
-  fs::write(&manifest, body)
-    .map_err(|error| fixture_error(format!("could not write closure manifest: {error}")))?;
+  fs::write(&manifest, body).map_err(|error| fixture_error(format!("could not write closure manifest: {error}")))?;
   Ok((manifest, closure))
 }
 
@@ -559,15 +552,9 @@ fn write_launcher(generation: &Path) -> std::result::Result<(), String> {
   set_mode(&launcher, 0o700)
 }
 
-fn replace_marker(
-  note: &Path,
-  old: &str,
-  new: &str,
-) -> std::result::Result<(), String> {
-  let body = fs::read_to_string(note)
-    .map_err(|error| fixture_error(format!("could not read note: {error}")))?;
-  fs::write(note, body.replace(old, new))
-    .map_err(|error| fixture_error(format!("could not rewrite note: {error}")))
+fn replace_marker(note: &Path, old: &str, new: &str) -> std::result::Result<(), String> {
+  let body = fs::read_to_string(note).map_err(|error| fixture_error(format!("could not read note: {error}")))?;
+  fs::write(note, body.replace(old, new)).map_err(|error| fixture_error(format!("could not rewrite note: {error}")))
 }
 
 /// The preparation builder's `refresh_inputs`: a second synthetic generation
@@ -634,7 +621,10 @@ fn refresh_inputs(
   copy_tree(&repository.join("library/public"), &mirror.join("public"))?;
   write_note(&generation.join("snapshot.commit"), &format!("{commit}\n"))?;
   write_launcher(&generation)?;
-  let config_dir = PathBuf::from(first["config"].as_str().expect("config")).parent().expect("config dir").to_path_buf();
+  let config_dir = PathBuf::from(first["config"].as_str().expect("config"))
+    .parent()
+    .expect("config dir")
+    .to_path_buf();
   let manifest = config_dir.join("refresh-tree.manifest.json");
   verify_public_snapshot(
     git,
@@ -653,10 +643,7 @@ fn refresh_inputs(
     ("mirror", string_path(&mirror)),
     ("state", string_path(&state)),
     ("manifest", string_path(&manifest)),
-    (
-      "config",
-      string_path(&config_dir.join("refresh-runtime.json")),
-    ),
+    ("config", string_path(&config_dir.join("refresh-runtime.json"))),
     ("public_marker", public_marker.to_owned()),
     ("private_marker", private_marker.to_owned()),
   ] {
@@ -667,11 +654,7 @@ fn refresh_inputs(
 
 /// Builds the preparation fixture inputs in-process. Returns `None` only for
 /// the recognized namespace-preflight rejection (the historical exit-77 SKIP).
-pub(super) fn preparation_fixture(
-  base: &Path,
-  root: &Path,
-  include_refresh: bool,
-) -> Option<Value> {
+pub(super) fn preparation_fixture(base: &Path, root: &Path, include_refresh: bool) -> Option<Value> {
   match build_preparation_fixture(base, root, include_refresh) {
     Ok(Some(fixture)) => Some(fixture),
     Ok(None) => None,
@@ -688,9 +671,7 @@ fn build_preparation_fixture(
   include_refresh: bool,
 ) -> std::result::Result<Option<Value>, String> {
   if syscalls::effective_uid() == 0 || configuration::external_os("IN_NIX_SHELL").is_none() {
-    return Err(fixture_error(
-      "run as an unprivileged user inside nix develop",
-    ));
+    return Err(fixture_error("run as an unprivileged user inside nix develop"));
   }
   let nix = resolve_executable("nix")?;
   let runtime = pinned_output("basic-memory-runtime-prototype", &nix)?;
@@ -773,8 +754,7 @@ fn build_preparation_fixture(
     true,
     "sot-public",
   )?;
-  let (closure, _closure_paths) =
-    write_closure_manifest(&nix, &config_dir, &runtime, &model_cache, &bubblewrap)?;
+  let (closure, _closure_paths) = write_closure_manifest(&nix, &config_dir, &runtime, &model_cache, &bubblewrap)?;
   let config_path = config_dir.join("public-runtime.json");
   // The Python builder stored `ROOT` resolved; preparation refuses a
   // non-canonical resource root, so resolve it here too.
@@ -836,9 +816,7 @@ fn build_client_fixture(base: &Path) -> std::result::Result<Option<Value>, Strin
     ));
   }
   if configuration::external_os("IN_NIX_SHELL").is_none() {
-    return Err(fixture_error(
-      "run the real public-session fixture in nix develop",
-    ));
+    return Err(fixture_error("run the real public-session fixture in nix develop"));
   }
   let nix = resolve_executable("nix")?;
   let runtime = pinned_output("basic-memory-runtime-prototype", &nix)?;
@@ -858,9 +836,7 @@ fn build_client_fixture(base: &Path) -> std::result::Result<Option<Value>, Strin
   let mut version = bwrap_stdout.clone();
   version.extend_from_slice(&bwrap_stderr);
   if bwrap_status != 0 || !String::from_utf8_lossy(&version).contains("0.11.2") {
-    return Err(fixture_error(
-      "Bubblewrap is not the pinned 0.11.2 executable",
-    ));
+    return Err(fixture_error("Bubblewrap is not the pinned 0.11.2 executable"));
   }
   let runtime_python = runtime
     .join("bin/python")
@@ -871,12 +847,11 @@ fn build_client_fixture(base: &Path) -> std::result::Result<Option<Value>, Strin
     .canonicalize()
     .map_err(|error| fixture_error(format!("basic memory is not real: {error}")))?;
   let (closure_manifest_path, closure) =
-    write_closure_manifest(&nix, &base.join("config"), &runtime, &model_cache, &bubblewrap)
-      .or_else(|_| {
-        // The config directory does not exist yet on the first call site.
-        create_dir_private(&base.join("config"))?;
-        write_closure_manifest(&nix, &base.join("config"), &runtime, &model_cache, &bubblewrap)
-      })?;
+    write_closure_manifest(&nix, &base.join("config"), &runtime, &model_cache, &bubblewrap).or_else(|_| {
+      // The config directory does not exist yet on the first call site.
+      create_dir_private(&base.join("config"))?;
+      write_closure_manifest(&nix, &base.join("config"), &runtime, &model_cache, &bubblewrap)
+    })?;
   let (mount_fd, user_fd) = namespace_fds()?;
   if !namespace_preflight(
     &unshare,
@@ -893,9 +868,7 @@ fn build_client_fixture(base: &Path) -> std::result::Result<Option<Value>, Strin
       .next()
       .is_some()
   {
-    return Err(fixture_error(
-      "Rust fixture root must already exist and be empty",
-    ));
+    return Err(fixture_error("Rust fixture root must already exist and be empty"));
   }
   let repository = base.join("repository");
   let source = base.join("source");
@@ -917,8 +890,7 @@ fn build_client_fixture(base: &Path) -> std::result::Result<Option<Value>, Strin
   fs::write(&closure_manifest, body)
     .map_err(|error| fixture_error(format!("could not write closure manifest: {error}")))?;
   let closure_digest = sha256_hex(
-    &fs::read(&closure_manifest)
-      .map_err(|error| fixture_error(format!("could not read closure manifest: {error}")))?,
+    &fs::read(&closure_manifest).map_err(|error| fixture_error(format!("could not read closure manifest: {error}")))?,
   );
   let public_marker = "RUST_PUBLIC_MCP_CANARY_4d85d86258b744509e90";
   let private_marker = "RUST_PRIVATE_COMPANION_CANARY_2509ff78c0d64f7480dd";
@@ -943,16 +915,14 @@ fn build_client_fixture(base: &Path) -> std::result::Result<Option<Value>, Strin
     "sot-fixtures",
   )?;
   let manifest_digest = sha256_hex(
-    &fs::read(&manifest)
-      .map_err(|error| fixture_error(format!("could not read public manifest: {error}")))?,
+    &fs::read(&manifest).map_err(|error| fixture_error(format!("could not read public manifest: {error}")))?,
   );
   let mut generation_input = b"sot-public-generation-v1\0".to_vec();
   for pair in manifest_digest.as_bytes().chunks(2) {
-    let text = std::str::from_utf8(pair)
-      .map_err(|error| fixture_error(format!("manifest digest is not UTF-8: {error}")))?;
+    let text =
+      std::str::from_utf8(pair).map_err(|error| fixture_error(format!("manifest digest is not UTF-8: {error}")))?;
     generation_input.push(
-      u8::from_str_radix(text, 16)
-        .map_err(|error| fixture_error(format!("manifest digest is not hex: {error}")))?,
+      u8::from_str_radix(text, 16).map_err(|error| fixture_error(format!("manifest digest is not hex: {error}")))?,
     );
   }
   let generation = sha256_hex(&generation_input);
@@ -976,20 +946,13 @@ fn build_client_fixture(base: &Path) -> std::result::Result<Option<Value>, Strin
     false,
     "sot-fixtures",
   )?;
-  let mirror_digest = public_session_helper::bound_tree_digest(
-    Root::Path(&public_mirror),
-    &generation,
-    "public mirror",
-  )
-  .map_err(|error| fixture_error(format!("public mirror digest failed: {error}")))?;
+  let mirror_digest =
+    public_session_helper::bound_tree_digest(Root::Path(&public_mirror), &generation, "public mirror")
+      .map_err(|error| fixture_error(format!("public mirror digest failed: {error}")))?;
   write_state_receipt(&state, &generation, &manifest_digest, &mirror_digest, &closure_digest)
     .map_err(|error| fixture_error(format!("could not write state receipt: {error}")))?;
-  let state_digest = public_session_helper::bound_tree_digest(
-    Root::Path(&state),
-    &generation,
-    "dedicated state",
-  )
-  .map_err(|error| fixture_error(format!("state digest failed: {error}")))?;
+  let state_digest = public_session_helper::bound_tree_digest(Root::Path(&state), &generation, "dedicated state")
+    .map_err(|error| fixture_error(format!("state digest failed: {error}")))?;
   let config_path = config_dir.join("public-runtime.json");
   let mut config_values: BTreeMap<String, String> = BTreeMap::new();
   for (key, value) in [
@@ -1039,9 +1002,7 @@ fn require_same_package(paths: &[&Path], package_suffix: &str) -> std::result::R
     roots.insert(root.to_path_buf());
   }
   if roots.len() != 1 {
-    return Err(fixture_error(
-      "fixed tools do not share one Nix package output",
-    ));
+    return Err(fixture_error("fixed tools do not share one Nix package output"));
   }
   let root = roots.into_iter().next().expect("one root");
   let name = root
@@ -1068,11 +1029,7 @@ fn prepare_basic_memory(
   mirror: &Path,
   state: &Path,
 ) -> std::result::Result<(), String> {
-  for directory in [
-    state.join("home"),
-    state.join("config"),
-    state.join("cache"),
-  ] {
+  for directory in [state.join("home"), state.join("config"), state.join("cache")] {
     fs::create_dir_all(&directory)
       .map_err(|error| fixture_error(format!("could not create state directory: {error}")))?;
   }
@@ -1241,8 +1198,8 @@ mod tests {
       "---\nid: guide-synthetic-bundle\ntype: note\nvisibility: public\n---\n\nSynthetic sidecar content.\n",
     )
     .expect("guide");
-    let records = content::bundles::public_records(&root)
-      .expect("synthetic bundle must satisfy the real Agent Skills validator");
+    let records =
+      content::bundles::public_records(&root).expect("synthetic bundle must satisfy the real Agent Skills validator");
     assert!(records.contains("synthetic-bundle"));
     std::fs::remove_dir_all(&root).ok();
   }

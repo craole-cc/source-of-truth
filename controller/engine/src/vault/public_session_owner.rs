@@ -868,8 +868,7 @@ mod tests {
 
   /// The standalone supervisor binary cargo builds beside the test harness.
   fn supervisor_bin() -> PathBuf {
-    super::super::process_entry::locate_sibling_bin("public-session-supervisor")
-      .expect("locate supervisor bin")
+    super::super::process_entry::locate_sibling_bin("public-session-supervisor").expect("locate supervisor bin")
   }
 
   /// Installs a `supervisor-fixtures` role beside this test's temp dir.
@@ -879,8 +878,7 @@ mod tests {
     let directory = temp_dir().join(format!("owner-role-{}-{serial}", id()));
     create_dir(&directory).expect("create role directory");
     let target = directory.join(role);
-    let source = super::super::process_entry::locate_sibling_bin("supervisor-fixtures")
-      .expect("locate fixtures bin");
+    let source = super::super::process_entry::locate_sibling_bin("supervisor-fixtures").expect("locate fixtures bin");
     std::fs::hard_link(&source, &target)
       .or_else(|_| std::fs::copy(&source, &target).map(|_| ()))
       .expect("install fixture role");

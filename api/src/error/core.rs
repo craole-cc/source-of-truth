@@ -1,7 +1,9 @@
-use crate::__internal::prelude::*;
-use serde::{
-  Deserialize,
-  Serialize,
+use {
+  crate::__internal::prelude::*,
+  serde::{
+    Deserialize,
+    Serialize,
+  },
 };
 
 /// Result of an API operation.

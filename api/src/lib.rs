@@ -22,12 +22,14 @@ pub mod visibility;
 pub mod __internal {
   /// Shared imports for implementation modules.
   pub mod prelude {
-    pub use crate::{
-      codes::ErrorCode,
-      error::Error as ApiError,
-      visibility::Visibility,
+    pub use {
+      crate::{
+        codes::ErrorCode,
+        error::Error as ApiError,
+        visibility::Visibility,
+      },
+      std::result::Result as StdResult,
     };
-    pub use std::result::Result as StdResult;
   }
 }
 
@@ -40,6 +42,7 @@ pub mod prelude {
 }
 
 pub use {
+  crate::__internal::prelude as _prelude,
   authz::{
     Action,
     gate,
@@ -60,6 +63,7 @@ pub use {
     Result,
   },
   guarded::Guarded,
+  prelude::*,
   principal::{
     Actor,
     Principal,
@@ -76,9 +80,4 @@ pub use {
     UnknownVisibility,
     Visibility,
   },
-};
-
-pub use {
-  crate::__internal::prelude as _prelude,
-  prelude::*,
 };

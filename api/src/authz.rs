@@ -1,8 +1,10 @@
 //! The one place access is decided (§3.3): every entry point calls
 //! [`gate`] or [`gate_visibility_change`]; nothing else decides access.
 
-use crate::__internal::prelude::*;
-use crate::principal::Principal;
+use crate::{
+  __internal::prelude::*,
+  principal::Principal,
+};
 
 /// What a caller wants to do to a target visibility.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

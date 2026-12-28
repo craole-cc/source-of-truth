@@ -171,5 +171,4 @@ fn write_constants(constants: &[Constant], output: &mut String) {
     .expect("write configuration alias");
   }
   output.push_str("}\n");
-
 }

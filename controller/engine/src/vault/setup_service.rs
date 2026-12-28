@@ -626,7 +626,10 @@ mod tests {
       .adoption_preview(repository.clone())
       .await
       .expect("repository should be previewable");
-    assert_eq!(preview.backup_path, Some(repository.join(configuration::BACKUP_DIR_NAME)));
+    assert_eq!(
+      preview.backup_path,
+      Some(repository.join(configuration::BACKUP_DIR_NAME))
+    );
 
     let outcome = service
       .setup(adoption_request(&repository))
@@ -634,7 +637,10 @@ mod tests {
       .expect("adoption with a matching preview should succeed");
 
     assert_eq!(outcome.path, repository);
-    assert_eq!(outcome.backup_path, Some(repository.join(configuration::BACKUP_DIR_NAME)));
+    assert_eq!(
+      outcome.backup_path,
+      Some(repository.join(configuration::BACKUP_DIR_NAME))
+    );
     assert_eq!(
       std::fs::read_to_string(repository.join(format!("{}/notes.txt", configuration::BACKUP_DIR_NAME))).unwrap(),
       "notes\n"
@@ -744,6 +750,10 @@ mod tests {
       std::fs::read_to_string(repository.join("notes.txt")).unwrap(),
       "notes\n"
     );
-    assert!(!repository.join(format!("{}-1", configuration::BACKUP_DIR_NAME)).exists());
+    assert!(
+      !repository
+        .join(format!("{}-1", configuration::BACKUP_DIR_NAME))
+        .exists()
+    );
   }
 }

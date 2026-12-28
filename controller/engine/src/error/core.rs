@@ -53,10 +53,7 @@ pub enum Error {
     source: IOError,
   },
   #[error("{operation}")]
-  #[diagnostic(
-    code(engine::entry_filesystem),
-    help("Check the entry and filesystem permissions.")
-  )]
+  #[diagnostic(code(engine::entry_filesystem), help("Check the entry and filesystem permissions."))]
   EntryFilesystem {
     operation: &'static str,
     #[source]
@@ -69,10 +66,7 @@ pub enum Error {
   )]
   InvalidEntryFile,
   #[error("the Markdown body is too large or contains a NUL byte")]
-  #[diagnostic(
-    code(engine::invalid_entry_body),
-    help("Reduce the body size and remove NUL bytes.")
-  )]
+  #[diagnostic(code(engine::invalid_entry_body), help("Reduce the body size and remove NUL bytes."))]
   InvalidEntryBody,
   #[error("could not prepare a save")]
   #[diagnostic(code(engine::entry_random), help("Check operating system randomness and retry."))]
@@ -101,10 +95,7 @@ pub enum Error {
     source: Box<dyn Diagnostic + Send + Sync>,
   },
   #[error("could not remove temporary entry {temporary}; saved: {published}")]
-  #[diagnostic(
-    code(engine::entry_cleanup),
-    help("Inspect the temporary entry before removing it.")
-  )]
+  #[diagnostic(code(engine::entry_cleanup), help("Inspect the temporary entry before removing it."))]
   EntryCleanup {
     temporary: String,
     published: bool,
@@ -124,10 +115,7 @@ pub enum Error {
     source: Box<dyn Diagnostic + Send + Sync>,
   },
   #[error("{task} failed")]
-  #[diagnostic(
-    code(engine::task_failed),
-    help("Inspect the underlying task failure and retry.")
-  )]
+  #[diagnostic(code(engine::task_failed), help("Inspect the underlying task failure and retry."))]
   TaskFailed {
     task: &'static str,
     #[source]
@@ -165,10 +153,7 @@ pub enum Error {
     source: RandomError,
   },
   #[error("could not remove temporary starter entry {temporary} ({added} entries added)")]
-  #[diagnostic(
-    code(engine::seed_cleanup),
-    help("Inspect the temporary entry before removing it.")
-  )]
+  #[diagnostic(code(engine::seed_cleanup), help("Inspect the temporary entry before removing it."))]
   SeedCleanup {
     temporary: String,
     added: usize,
@@ -197,10 +182,7 @@ pub enum Error {
   #[diagnostic(code(engine::seed_missing_id), help("Repair the embedded starter manifest."))]
   SeedMissingId { path: String },
   #[error("starter entry {starter} has ID {id}, already used by {}; no entries were added", existing.display())]
-  #[diagnostic(
-    code(engine::seed_id_conflict),
-    help("Resolve the duplicate ID before retrying.")
-  )]
+  #[diagnostic(code(engine::seed_id_conflict), help("Resolve the duplicate ID before retrying."))]
   SeedIdConflict {
     starter: String,
     id: String,
@@ -257,10 +239,7 @@ pub enum Error {
   )]
   OpenbotAccountUnavailable,
   #[error("OpenBot account lookup returned invalid text")]
-  #[diagnostic(
-    code(engine::openbot_account_text),
-    help("Check the id command output and retry.")
-  )]
+  #[diagnostic(code(engine::openbot_account_text), help("Check the id command output and retry."))]
   OpenbotAccountText {
     #[source]
     source: Utf8Error,
@@ -343,16 +322,10 @@ pub enum Error {
   )]
   VaultValidationUnavailable,
   #[error("the OpenBot account must not be the root account")]
-  #[diagnostic(
-    code(engine::openbot_account_root),
-    help("Use a non-root OpenBot system account.")
-  )]
+  #[diagnostic(code(engine::openbot_account_root), help("Use a non-root OpenBot system account."))]
   OpenbotAccountRoot,
   #[error("could not create an OpenBot grant nonce")]
-  #[diagnostic(
-    code(engine::openbot_grant_nonce),
-    help("Check the system random source and retry.")
-  )]
+  #[diagnostic(code(engine::openbot_grant_nonce), help("Check the system random source and retry."))]
   OpenbotGrantNonce {
     #[source]
     source: RandomError,
@@ -386,7 +359,10 @@ pub enum Error {
   #[error("the OpenBot management address is invalid")]
   #[diagnostic(
     code(engine::openbot_management_address),
-    help("Set {} to a loopback IP address and port.", configuration::env_key("OPENBOT_TEAM_ADDRESS"))
+    help(
+      "Set {} to a loopback IP address and port.",
+      configuration::env_key("OPENBOT_TEAM_ADDRESS")
+    )
   )]
   OpenbotManagementAddress {
     #[source]
@@ -453,10 +429,7 @@ pub enum Error {
     source: HttpError,
   },
   #[error("OpenBot management returned HTTP {status}.")]
-  #[diagnostic(
-    code(engine::openbot_management_status),
-    help("Check the OpenBot status and retry.")
-  )]
+  #[diagnostic(code(engine::openbot_management_status), help("Check the OpenBot status and retry."))]
   OpenbotManagementStatus { status: u16 },
   #[error("OpenBot management returned an invalid response")]
   #[diagnostic(
@@ -538,13 +511,19 @@ pub enum Error {
     help("Configure a launcher path that is valid UTF-8.")
   )]
   OpenbotManagementLauncherEncoding,
-  #[error("Multiple {} servers exist in OpenBot; no configuration was changed.", configuration::APP_NAME)]
+  #[error(
+    "Multiple {} servers exist in OpenBot; no configuration was changed.",
+    configuration::APP_NAME
+  )]
   #[diagnostic(
     code(engine::openbot_management_ambiguous),
     help("Remove the duplicate OpenBot servers and retry.")
   )]
   OpenbotManagementAmbiguous,
-  #[error("OpenBot already has a different {} server; no configuration was changed.", configuration::APP_NAME)]
+  #[error(
+    "OpenBot already has a different {} server; no configuration was changed.",
+    configuration::APP_NAME
+  )]
   #[diagnostic(
     code(engine::openbot_management_foreign),
     help("Inspect the existing OpenBot server before retrying.")
@@ -661,10 +640,7 @@ pub enum Error {
     source: IOError,
   },
   #[error("could not start the app-managed MCP launcher")]
-  #[diagnostic(
-    code(engine::vault_mcp_spawn),
-    help("Check the app-managed MCP launcher and retry.")
-  )]
+  #[diagnostic(code(engine::vault_mcp_spawn), help("Check the app-managed MCP launcher and retry."))]
   VaultMcpSpawn {
     #[source]
     source: IOError,
@@ -783,10 +759,7 @@ pub enum Error {
     source: JsonError,
   },
   #[error("invalid MCP write timeout")]
-  #[diagnostic(
-    code(engine::mcp_write_timeout_invalid),
-    help("Restart the application and retry.")
-  )]
+  #[diagnostic(code(engine::mcp_write_timeout_invalid), help("Restart the application and retry."))]
   McpWriteTimeoutInvalid {
     #[source]
     source: Box<dyn StdError + Send + Sync>,
@@ -905,7 +878,10 @@ pub enum Error {
     help("Set {} to 127.0.0.1.", configuration::env_key("LOCAL_ADDRESS"))
   )]
   InvalidDockerLocalAddress,
-  #[error("{} must be a valid non-zero port in Docker mode", configuration::env_key("LOCAL_PORT"))]
+  #[error(
+    "{} must be a valid non-zero port in Docker mode",
+    configuration::env_key("LOCAL_PORT")
+  )]
   #[diagnostic(
     code(engine::invalid_docker_local_port),
     help("Set {} to a non-zero port number.", configuration::env_key("LOCAL_PORT"))
@@ -1109,10 +1085,7 @@ pub enum Error {
     detail: String,
   },
   #[error("the vault configuration is not valid UTF-8")]
-  #[diagnostic(
-    code(engine::vault_config_encoding),
-    help("Save the vault configuration as UTF-8.")
-  )]
+  #[diagnostic(code(engine::vault_config_encoding), help("Save the vault configuration as UTF-8."))]
   VaultConfigEncoding {
     #[source]
     source: Utf8Error,
@@ -1130,10 +1103,7 @@ pub enum Error {
   )]
   BrowserOpener(#[source] IOError),
   #[error("{0}")]
-  #[diagnostic(
-    code(engine::browser_launch_failed),
-    help("Open the printed address in a browser.")
-  )]
+  #[diagnostic(code(engine::browser_launch_failed), help("Open the printed address in a browser."))]
   BrowserLaunchFailed(String),
   #[error("cannot identify {process} process")]
   #[diagnostic(
@@ -1154,12 +1124,20 @@ pub enum Error {
   )]
   MissingNotesUrl,
   #[error("invalid notes URL")]
-  #[diagnostic(code(engine::invalid_notes_url), help("Set {} to a valid URL.", configuration::env_key("NOTES_URL")))]
+  #[diagnostic(
+    code(engine::invalid_notes_url),
+    help("Set {} to a valid URL.", configuration::env_key("NOTES_URL"))
+  )]
   InvalidNotesUrl,
-  #[error("the running NoteDiscovery service cannot be verified for the selected vault; stop it before starting the app")]
+  #[error(
+    "the running NoteDiscovery service cannot be verified for the selected vault; stop it before starting the app"
+  )]
   #[diagnostic(
     code(engine::existing_notes_vault_mismatch),
-    help("Stop the running NoteDiscovery service before starting {}.", configuration::APP_NAME)
+    help(
+      "Stop the running NoteDiscovery service before starting {}.",
+      configuration::APP_NAME
+    )
   )]
   ExistingNotesVaultMismatch,
   #[error("refusing symlinked notes environment file")]
@@ -1199,12 +1177,12 @@ pub enum Error {
   )]
   SymlinkedNotesConfig,
   #[error("the unified notes service currently supports only a loopback HOST")]
-  #[diagnostic(
-    code(engine::non_loopback_host),
-    help("Set the notes HOST to a loopback address.")
-  )]
+  #[diagnostic(code(engine::non_loopback_host), help("Set the notes HOST to a loopback address."))]
   NonLoopbackHost,
-  #[error("NOTEDISCOVERY_SRC is required; enter the Nix development shell or set {}", configuration::env_key("NOTES_URL"))]
+  #[error(
+    "NOTEDISCOVERY_SRC is required; enter the Nix development shell or set {}",
+    configuration::env_key("NOTES_URL")
+  )]
   #[diagnostic(
     code(engine::missing_notes_source),
     help("Enter the Nix development shell or set {}.", configuration::env_key("NOTES_URL"))
@@ -1213,7 +1191,10 @@ pub enum Error {
   #[error("NoteDiscovery source is missing {0}/")]
   #[diagnostic(
     code(engine::notes_source_missing),
-    help("Restore NoteDiscovery in the development shell or set {}.", configuration::env_key("NOTES_URL"))
+    help(
+      "Restore NoteDiscovery in the development shell or set {}.",
+      configuration::env_key("NOTES_URL")
+    )
   )]
   NotesSourceMissing(&'static str),
   #[error("HOME is not set")]
@@ -1300,10 +1281,7 @@ pub enum Error {
   )]
   PublicArchiveVerification { detail: String },
   #[error("could not inspect public archive verifier process status")]
-  #[diagnostic(
-    code(engine::public_archive_wait),
-    help("Inspect the verifier process and retry.")
-  )]
+  #[diagnostic(code(engine::public_archive_wait), help("Inspect the verifier process and retry."))]
   PublicArchiveWait(#[source] Errno),
   #[error("could not terminate public archive verifier process group")]
   #[diagnostic(
@@ -1321,19 +1299,13 @@ pub enum Error {
     source: IOError,
   },
   #[error("could not read rule selector output")]
-  #[diagnostic(
-    code(engine::rule_selector_read),
-    help("Check the rule selector output and retry.")
-  )]
+  #[diagnostic(code(engine::rule_selector_read), help("Check the rule selector output and retry."))]
   RuleSelectorRead {
     #[source]
     source: IOError,
   },
   #[error("rule selection could not collect its result")]
-  #[diagnostic(
-    code(engine::rule_selector_wait),
-    help("Check the rule selector process and retry.")
-  )]
+  #[diagnostic(code(engine::rule_selector_wait), help("Check the rule selector process and retry."))]
   RuleSelectorWait {
     #[source]
     source: IOError,
@@ -1360,10 +1332,7 @@ pub enum Error {
     source: JsonError,
   },
   #[error("rule selection returned an invalid result")]
-  #[diagnostic(
-    code(engine::rule_invalid_result),
-    help("Check the rule selector output and retry.")
-  )]
+  #[diagnostic(code(engine::rule_invalid_result), help("Check the rule selector output and retry."))]
   RuleInvalidResult {
     #[source]
     source: JsonError,
@@ -1405,16 +1374,10 @@ pub enum Error {
   )]
   RuleSummaryMissingFields,
   #[error("{name} must be a string")]
-  #[diagnostic(
-    code(engine::rule_argument_not_string),
-    help("Provide the argument as a string.")
-  )]
+  #[diagnostic(code(engine::rule_argument_not_string), help("Provide the argument as a string."))]
   RuleArgumentNotString { name: String },
   #[error("{name} is invalid")]
-  #[diagnostic(
-    code(engine::rule_argument_invalid),
-    help("Correct the argument value and retry.")
-  )]
+  #[diagnostic(code(engine::rule_argument_invalid), help("Correct the argument value and retry."))]
   RuleArgumentInvalid { name: String },
   #[error("could not update desktop autostart")]
   #[diagnostic(
@@ -1496,20 +1459,14 @@ pub enum Error {
     source: Utf8Error,
   },
   #[error("could not read configuration at {}", path.display())]
-  #[diagnostic(
-    code(engine::client_config_read),
-    help("Check the configuration file and retry.")
-  )]
+  #[diagnostic(code(engine::client_config_read), help("Check the configuration file and retry."))]
   ClientConfigRead {
     path: PathBuf,
     #[source]
     source: IOError,
   },
   #[error("could not inspect configuration at {}", path.display())]
-  #[diagnostic(
-    code(engine::client_config_inspect),
-    help("Check the configuration path and retry.")
-  )]
+  #[diagnostic(code(engine::client_config_inspect), help("Check the configuration path and retry."))]
   ClientConfigInspect {
     path: PathBuf,
     #[source]
@@ -1526,10 +1483,7 @@ pub enum Error {
     source: IOError,
   },
   #[error("could not encode configuration for {}", path.display())]
-  #[diagnostic(
-    code(engine::client_config_encode),
-    help("Check the configuration value and retry.")
-  )]
+  #[diagnostic(code(engine::client_config_encode), help("Check the configuration value and retry."))]
   ClientConfigEncode {
     path: PathBuf,
     #[source]
@@ -1566,10 +1520,7 @@ pub enum Error {
     source: IOError,
   },
   #[error("could not write configuration to {}", path.display())]
-  #[diagnostic(
-    code(engine::client_config_write),
-    help("Check the configuration file and retry.")
-  )]
+  #[diagnostic(code(engine::client_config_write), help("Check the configuration file and retry."))]
   ClientConfigWrite {
     path: PathBuf,
     #[source]
@@ -1586,10 +1537,7 @@ pub enum Error {
     source: IOError,
   },
   #[error("could not ask Hermes for its active config path")]
-  #[diagnostic(
-    code(engine::hermes_config_path_query),
-    help("Check the Hermes client and retry.")
-  )]
+  #[diagnostic(code(engine::hermes_config_path_query), help("Check the Hermes client and retry."))]
   HermesConfigPathQuery {
     #[source]
     #[diagnostic_source]

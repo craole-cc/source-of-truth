@@ -179,9 +179,7 @@ fn scan_file(path: &Path, root: &Path, errors: &mut Vec<String>, warnings: &mut 
   let Ok(contents) = fs::read_to_string(path) else {
     return;
   };
-  let relative = path
-    .strip_prefix(root)
-    .map_or_else(|_| path_text(path), path_text);
+  let relative = path.strip_prefix(root).map_or_else(|_| path_text(path), path_text);
   if path.file_name().is_some_and(|name| name == "check_brand.rs") {
     return; // the checker's own token tables are the policy, not a violation
   }

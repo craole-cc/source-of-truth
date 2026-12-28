@@ -1,5 +1,4 @@
 //! Read skill records and safely compare public content with private companions.
-use crate::__internal::prelude::*;
 use {
   super::{
     error::{
@@ -12,6 +11,7 @@ use {
       normalize_private,
     },
   },
+  crate::__internal::prelude::*,
   rustix::fs::{
     AtFlags,
     Dir,

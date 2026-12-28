@@ -635,10 +635,7 @@ mod tests {
     create_dir_all(root.join("build")).expect("create resource fixture");
     let helper = root.join("build/fixed-helper.txt");
     write(&helper, "# fixed helper\n").expect("write helper");
-    assert_eq!(
-      fixed_resource(&root, "build/fixed-helper.txt"),
-      Ok(helper.clone())
-    );
+    assert_eq!(fixed_resource(&root, "build/fixed-helper.txt"), Ok(helper.clone()));
     let target = root.join("build/target.txt");
     write(&target, "# target\n").expect("write target");
     remove_file(&helper).expect("remove helper");

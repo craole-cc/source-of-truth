@@ -5,12 +5,12 @@
 //! dates and timestamps become `Date`/`DateTime`, and plain floats are
 //! rejected as unsupported scalar types.
 
-#[allow(unused_imports)]
-use crate::__internal::prelude::*;
 use super::common::{
   Error,
   Result,
 };
+#[allow(unused_imports)]
+use crate::__internal::prelude::*;
 
 // Bound radix conversion work independently of the frontmatter byte limit.
 const MAX_INTEGER_DIGITS: usize = 4096;

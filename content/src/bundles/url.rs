@@ -3,11 +3,15 @@
 //! The url crate accepts a different set than Python, so the split, the port
 //! probe and the calendar checks are hand written. Python 3.13's `.port`
 //! rejects underscored ports, so the digits-only port check matches it.
+use super::patterns::{
+  URL_SCHEME,
+  full_match,
+};
 #[allow(unused_imports)]
 use crate::__internal::prelude::*;
-use super::patterns::{full_match, URL_SCHEME};
 
-const RFC3339: &str = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})\z";
+const RFC3339: &str =
+  r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})\z";
 
 struct Parts {
   scheme: String,
@@ -83,7 +87,10 @@ fn host_and_port(netloc: &str) -> Option<(String, Option<u32>)> {
 }
 
 pub fn valid_url(value: &str) -> bool {
-  if value.chars().any(|character| (character as u32) <= 32 || character as u32 == 127) {
+  if value
+    .chars()
+    .any(|character| (character as u32) <= 32 || character as u32 == 127)
+  {
     return false;
   }
   let bytes = value.as_bytes();

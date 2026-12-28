@@ -128,9 +128,7 @@ fn selects_bundle_records_at_their_documented_placement() {
 /// placement fails the whole selection closed instead of publishing.
 #[test]
 fn misplaced_bundle_records_fail_the_selection_closed() {
-  let fixture = Fixture::new(&[
-    ("vault/private/skills/synthetic-bundle/SKILL.md", BUNDLE_SKILL),
-  ]);
+  let fixture = Fixture::new(&[("vault/private/skills/synthetic-bundle/SKILL.md", BUNDLE_SKILL)]);
   let error = fixture.select("vault").expect_err("misplaced bundle rejected");
   assert!(
     matches!(error, projection::Error::BundlePlacement { .. }),

@@ -23,9 +23,7 @@ fn selected_library(explicit: Option<PathBuf>) -> Result<PathBuf> {
   if let Some(path) = explicit {
     return Ok(path);
   }
-  let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-    .parent()
-    .expect("xtask parent");
+  let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("xtask parent");
   configuration::vault::select_vault_with_config(root, None)
     .map(|choice| choice.path)
     .map_err(|source| Error::Invalid {
@@ -44,8 +42,11 @@ fn tokenizer() -> Result<CoreBPE> {
     .filter(|v| !v.is_empty())
     .ok_or(Error::Invalid {
       message: Box::leak(
-        format!("TIKTOKEN_CACHE_DIR is unset; use the pinned {} development environment", configuration::APP_NAME)
-          .into_boxed_str(),
+        format!(
+          "TIKTOKEN_CACHE_DIR is unset; use the pinned {} development environment",
+          configuration::APP_NAME
+        )
+        .into_boxed_str(),
       ),
     })?;
   let cache = PathBuf::from(cache);

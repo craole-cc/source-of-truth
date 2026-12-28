@@ -7,8 +7,8 @@
 //! documents that are not a single mapping — mirroring the strict stance of
 //! the public mirror content contract (comments and directives included).
 
-use crate::__internal::prelude::*;
 use {
+  crate::__internal::prelude::*,
   api::Visibility,
 };
 
@@ -538,7 +538,8 @@ mod tests {
 
   #[test]
   fn sot_without_the_agent_skills_shape_stays_private() {
-    let no_name = "---\ndescription: d\nmetadata:\n  sot: '{\"id\":\"x\",\"type\":\"skill\",\"visibility\":\"public\"}'\n---\n";
+    let no_name =
+      "---\ndescription: d\nmetadata:\n  sot: '{\"id\":\"x\",\"type\":\"skill\",\"visibility\":\"public\"}'\n---\n";
     let entry = parse(no_name).unwrap();
     assert_eq!(entry.visibility, Visibility::Private);
     assert!(!entry.from_bundle_record);

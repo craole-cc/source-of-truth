@@ -4,9 +4,9 @@
 //! The engine implements [`Store`] ungated; [`crate::Guarded`] is the
 //! decorator web and CLI hold.
 
-use crate::__internal::prelude::*;
 use {
   crate::{
+    __internal::prelude::*,
     entry::{
       Draft,
       Entry,

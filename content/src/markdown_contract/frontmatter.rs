@@ -183,9 +183,9 @@ pub fn parse_frontmatter(source: &str) -> Result<TypedValue> {
 
 #[cfg(test)]
 mod tests {
-  use {
-    super::parse_frontmatter,
-    super::super::common::Error,
+  use super::{
+    super::common::Error,
+    parse_frontmatter,
   };
 
   fn rejected(source: &str) -> Error {

@@ -4,24 +4,22 @@
 //! integers and turns lone surrogates into errors. This parser reproduces those
 //! decisions so the reported message stays identical, and it rejects duplicate
 //! keys at every nesting depth like the object_pairs_hook it mirrors.
+use super::{
+  error::{
+    Error,
+    Result,
+  },
+  patterns::{
+    DATE,
+    ENTRY_ID,
+    SKILL_ID,
+    SOURCE_VERSION,
+    full_match,
+  },
+  url,
+};
 #[allow(unused_imports)]
 use crate::__internal::prelude::*;
-use {
-  super::{
-    error::{
-      Error,
-      Result,
-    },
-    patterns::{
-      full_match,
-      DATE,
-      ENTRY_ID,
-      SKILL_ID,
-      SOURCE_VERSION,
-    },
-    url,
-  },
-};
 
 const BUNDLE_REQUIRED: &[&str] = &[
   "id",
@@ -114,7 +112,11 @@ impl Json {
   }
 
   pub fn get(&self, key: &str) -> Option<&Json> {
-    self.as_object()?.iter().find(|(name, _)| name == key).map(|(_, value)| value)
+    self
+      .as_object()?
+      .iter()
+      .find(|(name, _)| name == key)
+      .map(|(_, value)| value)
   }
 }
 
@@ -224,9 +226,7 @@ impl Parser<'_> {
       self.skip_whitespace();
       let value = self.value()?;
       if pairs.iter().any(|(existing, _)| *existing == key) {
-        return Err(Error::invalid(format!(
-          "metadata.sot contains duplicate field: {key}"
-        )));
+        return Err(Error::invalid(format!("metadata.sot contains duplicate field: {key}")));
       }
       pairs.push((key, value));
       self.skip_whitespace();
@@ -296,8 +296,7 @@ impl Parser<'_> {
                     if !(0xDC00..=0xDFFF).contains(&low) {
                       return Err(self.fail());
                     }
-                    let combined =
-                      0x10000 + ((code as u32 - 0xD800) << 10) + (low as u32 - 0xDC00);
+                    let combined = 0x10000 + ((code as u32 - 0xD800) << 10) + (low as u32 - 0xDC00);
                     char::from_u32(combined).ok_or_else(|| self.fail())?
                   } else {
                     return Err(self.fail());
@@ -325,7 +324,10 @@ impl Parser<'_> {
   }
 
   fn hex4(&mut self) -> Result<u16> {
-    let digits = self.bytes.get(self.offset..self.offset + 4).ok_or_else(|| self.fail())?;
+    let digits = self
+      .bytes
+      .get(self.offset..self.offset + 4)
+      .ok_or_else(|| self.fail())?;
     let text = std::str::from_utf8(digits).map_err(|_| self.fail())?;
     let value = u16::from_str_radix(text, 16).map_err(|_| self.fail())?;
     self.offset += 4;
@@ -403,7 +405,9 @@ pub fn validate(raw: &str, name: &str, visibility: &str) -> Result<Json> {
   let object = metadata
     .as_object()
     .ok_or_else(|| Error::invalid("metadata.sot must contain a JSON object"))?;
-  if !BUNDLE_REQUIRED.iter().all(|key| object.iter().any(|(pair, _)| pair == key))
+  if !BUNDLE_REQUIRED
+    .iter()
+    .all(|key| object.iter().any(|(pair, _)| pair == key))
     || object.iter().any(|(key, _)| {
       !BUNDLE_REQUIRED.contains(&key.as_str()) && !BUNDLE_OPTIONAL.contains(&key.as_str()) && key != "companion"
     })
@@ -419,7 +423,9 @@ pub fn validate(raw: &str, name: &str, visibility: &str) -> Result<Json> {
   if metadata.get("type").and_then(Json::as_str) != Some("skill")
     || metadata.get("visibility").and_then(Json::as_str) != Some(visibility)
   {
-    return Err(Error::invalid("metadata.sot type or visibility does not match bundle placement"));
+    return Err(Error::invalid(
+      "metadata.sot type or visibility does not match bundle placement",
+    ));
   }
   let identity = metadata.get("id").and_then(Json::as_str).unwrap_or_default();
   if identity != format!("skill-{name}") || !full_match(SKILL_ID, identity) {
@@ -427,17 +433,24 @@ pub fn validate(raw: &str, name: &str, visibility: &str) -> Result<Json> {
   }
   let title = metadata.get("title").and_then(Json::as_str).unwrap_or_default();
   if title.is_empty() || title.len() > 512 {
-    return Err(Error::invalid("metadata.sot title must be a non-empty string of at most 512 UTF-8 bytes"));
+    return Err(Error::invalid(
+      "metadata.sot title must be a non-empty string of at most 512 UTF-8 bytes",
+    ));
   }
   if !full_match(DATE, metadata.get("created").and_then(Json::as_str).unwrap_or_default())
-    || !full_match(DATE, metadata.get("modified").and_then(Json::as_str).unwrap_or_default())
+    || !full_match(
+      DATE,
+      metadata.get("modified").and_then(Json::as_str).unwrap_or_default(),
+    )
   {
     return Err(Error::invalid("metadata.sot dates must use YYYY-MM-DD"));
   }
   if !IDENTIFIERS.contains(&metadata.get("author").and_then(Json::as_str).unwrap_or_default())
     || !IDENTIFIERS.contains(&metadata.get("source_tool").and_then(Json::as_str).unwrap_or_default())
   {
-    return Err(Error::invalid("metadata.sot author and source_tool must be recognized identifiers"));
+    return Err(Error::invalid(
+      "metadata.sot author and source_tool must be recognized identifiers",
+    ));
   }
   if !BUNDLE_LIFECYCLES.contains(&metadata.get("lifecycle").and_then(Json::as_str).unwrap_or_default()) {
     return Err(Error::invalid("metadata.sot lifecycle is invalid"));
@@ -446,32 +459,33 @@ pub fn validate(raw: &str, name: &str, visibility: &str) -> Result<Json> {
     return Err(Error::invalid("metadata.sot status is invalid"));
   }
   if !metadata.get("version").is_some_and(Json::is_integer)
-    || !metadata.get("version").and_then(Json::as_f64).is_some_and(|version| version >= 1.0)
+    || !metadata
+      .get("version")
+      .and_then(Json::as_f64)
+      .is_some_and(|version| version >= 1.0)
   {
     return Err(Error::invalid("metadata.sot version must be a positive integer"));
   }
   for field in ["tags", "tools", "agents", "secrets"] {
     let items = metadata.get(field).and_then(Json::as_array);
-    if items.is_none_or(|items| {
-      items
-        .iter()
-        .any(|item| item.as_str().is_none_or(str::is_empty))
-    }) {
-      return Err(Error::invalid(format!("metadata.sot {field} must be a list of non-empty strings")));
+    if items.is_none_or(|items| items.iter().any(|item| item.as_str().is_none_or(str::is_empty))) {
+      return Err(Error::invalid(format!(
+        "metadata.sot {field} must be a list of non-empty strings"
+      )));
     }
   }
   if let Some(supersedes) = metadata.get("supersedes") {
     let items = supersedes.as_array();
     if items.is_none_or(|items| {
-      items.iter().any(|item| item.as_str().is_none_or(|id| !full_match(ENTRY_ID, id)))
+      items
+        .iter()
+        .any(|item| item.as_str().is_none_or(|id| !full_match(ENTRY_ID, id)))
     }) {
       return Err(Error::invalid("metadata.sot supersedes must contain valid entry IDs"));
     }
   }
   if let Some(superseded_by) = metadata.get("superseded_by")
-    && !superseded_by
-      .as_str()
-      .is_some_and(|value| full_match(ENTRY_ID, value))
+    && !superseded_by.as_str().is_some_and(|value| full_match(ENTRY_ID, value))
   {
     return Err(Error::invalid("metadata.sot superseded_by must be a valid entry ID"));
   }
@@ -481,10 +495,7 @@ pub fn validate(raw: &str, name: &str, visibility: &str) -> Result<Json> {
     return Err(Error::invalid("metadata.sot expires must use YYYY-MM-DD"));
   }
   if let Some(confidence) = metadata.get("confidence")
-    && (!confidence.is_number()
-      || !confidence
-        .as_f64()
-        .is_some_and(|value| (0.0..=1.0).contains(&value)))
+    && (!confidence.is_number() || !confidence.as_f64().is_some_and(|value| (0.0..=1.0).contains(&value)))
   {
     return Err(Error::invalid("metadata.sot confidence must be a number from 0 to 1"));
   }
@@ -507,20 +518,25 @@ pub fn validate(raw: &str, name: &str, visibility: &str) -> Result<Json> {
         if values.len() != pairs.len() {
           return false;
         }
-        let field = |name: &str| pairs.iter().find(|(key, _)| key == name).and_then(|(_, value)| value.as_str());
+        let field = |name: &str| {
+          pairs
+            .iter()
+            .find(|(key, _)| key == name)
+            .and_then(|(_, value)| value.as_str())
+        };
         url::valid_url(field("url").unwrap_or_default())
           && url::valid_rfc3339(field("published_at").unwrap_or_default())
           && full_match(SOURCE_VERSION, field("source_version").unwrap_or_default())
       })
     });
     if !complete {
-      return Err(Error::invalid("metadata.sot published must contain complete publication records"));
+      return Err(Error::invalid(
+        "metadata.sot published must contain complete publication records",
+      ));
     }
   }
   if let Some(companion) = metadata.get("companion")
-    && !companion
-      .as_str()
-      .is_some_and(|value| full_match(SKILL_ID, value))
+    && !companion.as_str().is_some_and(|value| full_match(SKILL_ID, value))
   {
     return Err(Error::invalid("metadata.sot companion must be a skill ID"));
   }
@@ -574,9 +590,15 @@ mod tests {
     let unknown = with("\"extra\": 1");
     assert_eq!(message(&unknown), "metadata.sot does not match the skill schema fields");
     let wrong_type = base().replace("\"type\": \"skill\"", "\"type\": \"entry\"");
-    assert_eq!(message(&wrong_type), "metadata.sot type or visibility does not match bundle placement");
+    assert_eq!(
+      message(&wrong_type),
+      "metadata.sot type or visibility does not match bundle placement"
+    );
     let wrong_visibility = base().replace("\"internal\"", "\"public\"");
-    assert_eq!(message(&wrong_visibility), "metadata.sot type or visibility does not match bundle placement");
+    assert_eq!(
+      message(&wrong_visibility),
+      "metadata.sot type or visibility does not match bundle placement"
+    );
   }
 
   #[test]
@@ -595,9 +617,15 @@ mod tests {
     let bad_version = base().replace("\"version\": 1", "\"version\": true");
     assert_eq!(message(&bad_version), "metadata.sot version must be a positive integer");
     let empty_tags = base().replace("\"tags\": []", "\"tags\": [\"\"]");
-    assert_eq!(message(&empty_tags), "metadata.sot tags must be a list of non-empty strings");
+    assert_eq!(
+      message(&empty_tags),
+      "metadata.sot tags must be a list of non-empty strings"
+    );
     let bad_confidence = base().replace("\"version\": 1", "\"version\": 1, \"confidence\": true");
-    assert_eq!(message(&bad_confidence), "metadata.sot confidence must be a number from 0 to 1");
+    assert_eq!(
+      message(&bad_confidence),
+      "metadata.sot confidence must be a number from 0 to 1"
+    );
     let good_confidence = base().replace("\"version\": 1", "\"version\": 1, \"confidence\": 0.5");
     assert!(validate(&good_confidence, "example", "internal").is_ok());
     let nan = base().replace("\"version\": 1", "\"version\": 1, \"confidence\": NaN");
@@ -607,15 +635,26 @@ mod tests {
   #[test]
   fn published_records_are_checked_completely() {
     let source = "a".repeat(40);
-    let record = format!("{{\"target\": \"a\", \"url\": \"https://example.invalid/skill\", \"published_at\": \"2026-01-01T00:00:00Z\", \"source_version\": \"{source}\"}}");
+    let record = format!(
+      "{{\"target\": \"a\", \"url\": \"https://example.invalid/skill\", \"published_at\": \"2026-01-01T00:00:00Z\", \"source_version\": \"{source}\"}}"
+    );
     let good = with(&format!("\"published\": [{record}]"));
     assert!(validate(&good, "example", "internal").is_ok());
     let bad_url = good.replace("https://example.invalid", "relative/path");
-    assert_eq!(message(&bad_url), "metadata.sot published must contain complete publication records");
+    assert_eq!(
+      message(&bad_url),
+      "metadata.sot published must contain complete publication records"
+    );
     let bad_time = good.replace("2026-01-01T00:00:00Z", "2026-02-30T00:00:00Z");
-    assert_eq!(message(&bad_time), "metadata.sot published must contain complete publication records");
+    assert_eq!(
+      message(&bad_time),
+      "metadata.sot published must contain complete publication records"
+    );
     let bad_version = good.replace(&source, &"z".repeat(40));
-    assert_eq!(message(&bad_version), "metadata.sot published must contain complete publication records");
+    assert_eq!(
+      message(&bad_version),
+      "metadata.sot published must contain complete publication records"
+    );
   }
 
   #[test]
@@ -629,24 +668,46 @@ mod tests {
     let supersedes = with("\"supersedes\": [\"entry-one\"]");
     assert!(validate(&supersedes, "example", "internal").is_ok());
     let bad_supersedes = with("\"supersedes\": [\"Bad\"]");
-    assert_eq!(message(&bad_supersedes), "metadata.sot supersedes must contain valid entry IDs");
+    assert_eq!(
+      message(&bad_supersedes),
+      "metadata.sot supersedes must contain valid entry IDs"
+    );
     let non_str_superseded_by = with("\"superseded_by\": 5");
-    assert_eq!(message(&non_str_superseded_by), "metadata.sot superseded_by must be a valid entry ID");
+    assert_eq!(
+      message(&non_str_superseded_by),
+      "metadata.sot superseded_by must be a valid entry ID"
+    );
     let non_str_expires = with("\"expires\": 5");
     assert_eq!(message(&non_str_expires), "metadata.sot expires must use YYYY-MM-DD");
     let non_list_published = with("\"published\": \"x\"");
-    assert_eq!(message(&non_list_published), "metadata.sot published must contain complete publication records");
+    assert_eq!(
+      message(&non_list_published),
+      "metadata.sot published must contain complete publication records"
+    );
   }
 
   #[test]
   fn json_grammar_matches_python() {
-    assert_eq!(parse("{\"a\": NaN}").unwrap().get("a").unwrap().as_f64().map(f64::is_nan), Some(true));
+    assert_eq!(
+      parse("{\"a\": NaN}")
+        .unwrap()
+        .get("a")
+        .unwrap()
+        .as_f64()
+        .map(f64::is_nan),
+      Some(true)
+    );
     let big = parse("{\"n\": 100000000000000000000000}").unwrap();
     assert!(big.get("n").unwrap() == &Json::Integer("100000000000000000000000".into()));
     assert_eq!(parse("\"\\u00e9\\n\"").unwrap(), Json::String("é\n".into()));
     assert_eq!(parse("\"\\ud83d\\ude00\"").unwrap(), Json::String("😀".into()));
     assert!(parse("\"\\ud800\"").is_err());
-    assert!(parse("{\"a\": 1, \"a\": 2}").unwrap_err().to_string().contains("duplicate"));
+    assert!(
+      parse("{\"a\": 1, \"a\": 2}")
+        .unwrap_err()
+        .to_string()
+        .contains("duplicate")
+    );
     assert!(parse("nope").is_err());
     // Strict JSON number grammar, matching json.loads.
     assert!(parse("{\"a\": 01}").is_err());

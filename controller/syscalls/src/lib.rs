@@ -34,54 +34,54 @@ pub mod __internal {
 
 /// Public, context-qualified aliases for the syscalls API.
 pub mod prelude {
-  pub use {
-    crate::{
-      error::{
-        Error as SyscallsError,
-        Report as SyscallsReport,
-        Result as SyscallsResult,
-      },
-      fd::{
-        close as syscalls_fd_close,
-        get_inheritable as syscalls_fd_get_inheritable,
-        get_status_flags as syscalls_fd_get_status_flags,
-        memfd_create as syscalls_fd_memfd_create,
-        memfd_seals as syscalls_fd_memfd_seals,
-        seal_memfd as syscalls_fd_seal_memfd,
-        set_inheritable as syscalls_fd_set_inheritable,
-        set_nonblocking as syscalls_fd_set_nonblocking,
-      },
-      namespace::{
-        CLONE_NEWNS as SYSCALLS_CLONE_NEWNS,
-        CLONE_NEWUSER as SYSCALLS_CLONE_NEWUSER,
-        namespace_owner_userns as syscalls_namespace_namespace_owner_userns,
-        namespace_type as syscalls_namespace_namespace_type,
-      },
-      process::{
-        Preexec as SyscallsPreexec,
-        RECORDED_SIGNAL as SYSCALLS_RECORDED_SIGNAL,
-        effective_gid as syscalls_process_effective_gid,
-        effective_uid as syscalls_process_effective_uid,
-        getpgrp as syscalls_process_getpgrp,
-        getppid as syscalls_process_getppid,
-        ignore_signal as syscalls_process_ignore_signal,
-        install_signal_recorder as syscalls_process_install_signal_recorder,
-        kill_process_group as syscalls_process_kill_process_group,
-        raise_signal as syscalls_process_raise_signal,
-        record_signal as syscalls_process_record_signal,
-        reset_signal_default as syscalls_process_reset_signal_default,
-        set_child_subreaper as syscalls_process_set_child_subreaper,
-        set_pdeathsig as syscalls_process_set_pdeathsig,
-        signal_process as syscalls_process_signal_process,
-        signal_process_group as syscalls_process_signal_process_group,
-        spawn_preexec as syscalls_process_spawn_preexec,
-        waitid_any_child_wall as syscalls_process_waitid_any_child_wall,
-        waitid_direct_child as syscalls_process_waitid_direct_child,
-      },
+  pub use crate::{
+    error::{
+      Error as SyscallsError,
+      Report as SyscallsReport,
+      Result as SyscallsResult,
+    },
+    fd::{
+      close as syscalls_fd_close,
+      get_inheritable as syscalls_fd_get_inheritable,
+      get_status_flags as syscalls_fd_get_status_flags,
+      memfd_create as syscalls_fd_memfd_create,
+      memfd_seals as syscalls_fd_memfd_seals,
+      seal_memfd as syscalls_fd_seal_memfd,
+      set_inheritable as syscalls_fd_set_inheritable,
+      set_nonblocking as syscalls_fd_set_nonblocking,
+    },
+    namespace::{
+      CLONE_NEWNS as SYSCALLS_CLONE_NEWNS,
+      CLONE_NEWUSER as SYSCALLS_CLONE_NEWUSER,
+      namespace_owner_userns as syscalls_namespace_namespace_owner_userns,
+      namespace_type as syscalls_namespace_namespace_type,
+    },
+    process::{
+      Preexec as SyscallsPreexec,
+      RECORDED_SIGNAL as SYSCALLS_RECORDED_SIGNAL,
+      effective_gid as syscalls_process_effective_gid,
+      effective_uid as syscalls_process_effective_uid,
+      getpgrp as syscalls_process_getpgrp,
+      getppid as syscalls_process_getppid,
+      ignore_signal as syscalls_process_ignore_signal,
+      install_signal_recorder as syscalls_process_install_signal_recorder,
+      kill_process_group as syscalls_process_kill_process_group,
+      raise_signal as syscalls_process_raise_signal,
+      record_signal as syscalls_process_record_signal,
+      reset_signal_default as syscalls_process_reset_signal_default,
+      set_child_subreaper as syscalls_process_set_child_subreaper,
+      set_pdeathsig as syscalls_process_set_pdeathsig,
+      signal_process as syscalls_process_signal_process,
+      signal_process_group as syscalls_process_signal_process_group,
+      spawn_preexec as syscalls_process_spawn_preexec,
+      waitid_any_child_wall as syscalls_process_waitid_any_child_wall,
+      waitid_direct_child as syscalls_process_waitid_direct_child,
     },
   };
 }
 
+#[cfg(test)]
+use std::os::fd::RawFd;
 pub use {
   error::{
     Error,
@@ -104,6 +104,7 @@ pub use {
     namespace_owner_userns,
     namespace_type,
   },
+  prelude::*,
   process::{
     Preexec,
     RECORDED_SIGNAL,
@@ -126,11 +127,6 @@ pub use {
     waitid_direct_child,
   },
 };
-
-pub use prelude::*;
-
-#[cfg(test)]
-use std::os::fd::RawFd;
 
 #[cfg(test)]
 mod tests {

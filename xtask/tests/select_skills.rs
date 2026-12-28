@@ -144,11 +144,7 @@ fn unfiltered_listing_preserves_duplicate_ids_but_exact_selection_rejects_them()
   let vault = temp_vault("duplicate-ids");
   write_skill(&vault, "Alpha Skill", "A test skill.");
   let duplicate = vault.join("public/skills/duplicate.md");
-  fs::write(
-    &duplicate,
-    skill_frontmatter("Duplicate Skill", "A second test skill."),
-  )
-  .expect("write duplicate skill");
+  fs::write(&duplicate, skill_frontmatter("Duplicate Skill", "A second test skill.")).expect("write duplicate skill");
 
   let listed = stdout_json(&run(&vault, &[]));
   assert_eq!(

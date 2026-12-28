@@ -255,7 +255,8 @@ async fn authorize_request(access: &Access, request: Request, next: Next) -> Res
     let title = crate::pages::layout::browser_title(configuration::APP_NAME);
     let page = format!(
       "<!doctype html><meta charset=utf-8><meta http-equiv=refresh content='0;url=/'>\
-       <title>{title}</title><a href=/>Open {name}</a>", name = configuration::APP_NAME
+       <title>{title}</title><a href=/>Open {name}</a>",
+      name = configuration::APP_NAME
     );
     let mut response = Html(page).into_response();
     let cookie = format!(

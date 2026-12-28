@@ -1,9 +1,9 @@
 use {
-  miette::Diagnostic,
   cli::{
     CliError,
     VaultError,
   },
+  miette::Diagnostic,
   std::path::PathBuf,
 };
 

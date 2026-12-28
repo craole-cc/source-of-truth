@@ -286,7 +286,8 @@ fn make_removable(path: &Path) -> Result<()> {
 }
 
 pub(super) fn command_exists(command: &str) -> bool {
-  configuration::external_os("PATH").is_some_and(|path| env::split_paths(&path).any(|directory| directory.join(command).is_file()))
+  configuration::external_os("PATH")
+    .is_some_and(|path| env::split_paths(&path).any(|directory| directory.join(command).is_file()))
 }
 
 pub(super) fn concise_error(stderr: &str, stdout: &str) -> String {

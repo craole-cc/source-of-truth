@@ -10,12 +10,12 @@
 //! the documented `<visibility>/skills/<name>/SKILL.md` placement, and a
 //! misplaced record fails the selection closed.
 
-use crate::__internal::prelude::*;
 use {
-  crate::frontmatter,
-  std::{
-    process::Command,
+  crate::{
+    __internal::prelude::*,
+    frontmatter,
   },
+  std::process::Command,
 };
 
 /// Maximum number of files a projection may select.
@@ -422,7 +422,10 @@ fn bundle_placement_matches(path: &str, vault_prefix: &str, public_area: &str) -
       None => return false,
     }
   };
-  let Some(rest) = relative.strip_prefix(public_area).and_then(|rest| rest.strip_prefix('/')) else {
+  let Some(rest) = relative
+    .strip_prefix(public_area)
+    .and_then(|rest| rest.strip_prefix('/'))
+  else {
     return false;
   };
   let Some(name) = rest

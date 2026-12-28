@@ -4,10 +4,12 @@
 //! migration in P2 is mechanical; [`Entry`] additionally carries the
 //! revision, visibility, and `source` the API contract requires.
 
-use crate::__internal::prelude::*;
-use serde::{
-  Deserialize,
-  Serialize,
+use {
+  crate::__internal::prelude::*,
+  serde::{
+    Deserialize,
+    Serialize,
+  },
 };
 
 /// Vault-relative path of an entry: the API's `{id}` route segment

@@ -8,9 +8,9 @@
 //! - delete gates `Write` on the entry's current visibility (§3.7);
 //! - refresh gates `Admin`.
 
-use crate::__internal::prelude::*;
 use {
   crate::{
+    __internal::prelude::*,
     authz::{
       Action,
       gate,

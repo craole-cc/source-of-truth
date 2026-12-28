@@ -224,8 +224,7 @@ mod tests {
       SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos()
     ));
     create_dir(&base).expect("create fixture directory");
-    let fixtures = crate::vault::process_entry::locate_sibling_bin("supervisor-fixtures")
-      .expect("locate fixtures bin");
+    let fixtures = crate::vault::process_entry::locate_sibling_bin("supervisor-fixtures").expect("locate fixtures bin");
     let install = |name: &str| {
       let target = base.join(name);
       std::fs::hard_link(&fixtures, &target)
@@ -236,8 +235,7 @@ mod tests {
     let helper = install(role);
     let unshare = install("fake-unshare");
     let supervisor =
-      crate::vault::process_entry::locate_sibling_bin("public-session-supervisor")
-        .expect("locate supervisor bin");
+      crate::vault::process_entry::locate_sibling_bin("public-session-supervisor").expect("locate supervisor bin");
     let config = base.join("config.json");
     write(&config, "{}\n").expect("write config");
     (

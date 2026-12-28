@@ -1296,10 +1296,7 @@ fn render_protocol_result(
   Ok(result)
 }
 
-fn manifest_entries(
-  vault_root: &Path,
-  snapshot_commit: &str,
-) -> StdResult<Vec<ManifestEntry>, String> {
+fn manifest_entries(vault_root: &Path, snapshot_commit: &str) -> StdResult<Vec<ManifestEntry>, String> {
   let summaries = select_manifest_summaries(vault_root)?;
   let mut names = HashSet::new();
   let mut entries = legacy_manifest_entries(vault_root, snapshot_commit, summaries, &mut names, false)?;
@@ -2588,7 +2585,8 @@ done
     let list_path = base.join("slow-skills-list.json");
     write(
       &list_path,
-      serde_json::to_string(&json!({"resultType":"complete","skills":[entry.clone()]})).expect("encode slow skills/list"),
+      serde_json::to_string(&json!({"resultType":"complete","skills":[entry.clone()]}))
+        .expect("encode slow skills/list"),
     )
     .expect("write slow skills/list fixture");
     let get_path = base.join("slow-skills-get.json");
@@ -2603,7 +2601,8 @@ done
       let text = String::from_utf8(data.clone()).expect("slow fixture resource is UTF-8");
       write(
         &response_path,
-        serde_json::to_string(&json!({"contents":[{"uri": uri, "text": text}]})).expect("encode slow resource response"),
+        serde_json::to_string(&json!({"contents":[{"uri": uri, "text": text}]}))
+          .expect("encode slow resource response"),
       )
       .expect("write slow resource fixture");
       arms.push_str(&format!(

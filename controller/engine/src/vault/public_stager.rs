@@ -6,19 +6,21 @@
 
 #[allow(unused_imports)]
 use crate::__internal::prelude::*;
-use {
-  crate::vault::public_verifier::verifier_main_with,
-  std::{
-    fs,
-    path::{Path, PathBuf},
-  },
-};
-
 #[cfg(test)]
 use std::{
   collections::HashSet,
   ffi::OsStr,
   os::unix::ffi::OsStrExt as _,
+};
+use {
+  crate::vault::public_verifier::verifier_main_with,
+  std::{
+    fs,
+    path::{
+      Path,
+      PathBuf,
+    },
+  },
 };
 
 #[cfg(test)]
@@ -90,10 +92,7 @@ pub(crate) fn read_tar_entries(archive: &[u8]) -> Result<Vec<TarEntry>> {
           let Some(space) = rest.iter().position(|byte| *byte == b' ') else {
             break;
           };
-          let Ok(length) = std::str::from_utf8(&rest[..space])
-            .unwrap_or_default()
-            .parse::<usize>()
-          else {
+          let Ok(length) = std::str::from_utf8(&rest[..space]).unwrap_or_default().parse::<usize>() else {
             break;
           };
           if length == 0 || space + 1 + length > rest.len() {
@@ -141,11 +140,7 @@ pub(crate) fn read_tar_entries(archive: &[u8]) -> Result<Vec<TarEntry>> {
 
 #[cfg(test)]
 fn tar_string(bytes: &[u8]) -> Vec<u8> {
-  bytes
-    .split(|byte| *byte == 0)
-    .next()
-    .unwrap_or_default()
-    .to_vec()
+  bytes.split(|byte| *byte == 0).next().unwrap_or_default().to_vec()
 }
 
 #[cfg(test)]
@@ -161,11 +156,7 @@ fn tar_octal(bytes: &[u8]) -> Result<u64> {
 // ===== archive extraction =====
 
 #[cfg(test)]
-pub(crate) fn extract_archive(
-  archive: &[u8],
-  source_root: &Path,
-  mirror_root: &Path,
-) -> Result<()> {
+pub(crate) fn extract_archive(archive: &[u8], source_root: &Path, mirror_root: &Path) -> Result<()> {
   let entries = read_tar_entries(archive)?;
   if entries.len() > MAX_ARCHIVE_ENTRIES {
     return perr("public archive exceeds the entry limit");
@@ -179,9 +170,9 @@ pub(crate) fn extract_archive(
     }
     let components: Vec<&[u8]> = path.split(|byte| *byte == b'/').collect();
     if components.len() > 128
-      || components.iter().any(|component| {
-        component.is_empty() || *component == b"." || *component == b".."
-      })
+      || components
+        .iter()
+        .any(|component| component.is_empty() || *component == b"." || *component == b"..")
     {
       return perr("public archive has an invalid or duplicate path");
     }
@@ -190,8 +181,7 @@ pub(crate) fn extract_archive(
     }
     if entry.kind == b'5' {
       for root in [source_root, mirror_root] {
-        fs::create_dir_all(root.join(OsStr::from_bytes(path)))
-          .map_err(|error| PreparationError(error.to_string()))?;
+        fs::create_dir_all(root.join(OsStr::from_bytes(path))).map_err(|error| PreparationError(error.to_string()))?;
       }
       continue;
     }
@@ -232,9 +222,7 @@ fn copy_tree(from: &Path, to: &Path) -> Result<()> {
   for entry in entries {
     let entry = entry.map_err(|error| PreparationError(error.to_string()))?;
     let target = to.join(entry.file_name());
-    let file_type = entry
-      .file_type()
-      .map_err(|error| PreparationError(error.to_string()))?;
+    let file_type = entry.file_type().map_err(|error| PreparationError(error.to_string()))?;
     if file_type.is_dir() {
       copy_tree(&entry.path(), &target)?;
     } else {
@@ -287,8 +275,7 @@ pub(crate) fn prepare(options: &PrepareOptions) -> Result<Generation> {
   if is_relative_to(&parent, &repository) {
     return perr("generation parent must be separate from the repository");
   }
-  if options.commit.len() != 40
-    && options.commit.len() != 64
+  if options.commit.len() != 40 && options.commit.len() != 64
     || !options
       .commit
       .bytes()
@@ -297,16 +284,14 @@ pub(crate) fn prepare(options: &PrepareOptions) -> Result<Generation> {
     return perr("commit must be a full lowercase Git object ID");
   }
   if options.vault.is_empty()
-    || options.vault.split('/').any(|component| {
-      component.is_empty() || component == "." || component == ".." || component.contains(':')
-    })
+    || options
+      .vault
+      .split('/')
+      .any(|component| component.is_empty() || component == "." || component == ".." || component.contains(':'))
   {
     return perr("vault must be a non-empty repository-relative path");
   }
-  let generation = parent.join(format!(
-    "source-of-truth-memory.{}",
-    std::process::id()
-  ));
+  let generation = parent.join(format!("source-of-truth-memory.{}", std::process::id()));
   let source = generation.join("library").join("source");
   let mirror = generation.join("library").join("mirror");
   let staging = generation.join("staging");
@@ -315,8 +300,7 @@ pub(crate) fn prepare(options: &PrepareOptions) -> Result<Generation> {
     fs::create_dir_all(&source).map_err(|error| PreparationError(error.to_string()))?;
     fs::create_dir_all(&mirror).map_err(|error| PreparationError(error.to_string()))?;
     // Stage the public projection in-process through the content crate.
-    fs::create_dir_all(generation.join("home"))
-      .map_err(|error| PreparationError(error.to_string()))?;
+    fs::create_dir_all(generation.join("home")).map_err(|error| PreparationError(error.to_string()))?;
     let materialized = content::projection::materialize(
       &options.git,
       &repository,

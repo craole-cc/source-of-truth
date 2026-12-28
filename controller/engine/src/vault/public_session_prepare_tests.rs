@@ -22,7 +22,9 @@ fn fixture_mode(marker: &str) -> Option<PathBuf> {
   if active.to_string_lossy() != marker {
     return None;
   }
-  Some(PathBuf::from(configuration::env_os(CASE_ROOT_ENV).expect("fixture root")))
+  Some(PathBuf::from(
+    configuration::env_os(CASE_ROOT_ENV).expect("fixture root"),
+  ))
 }
 
 fn case_name(marker: &str) -> String {
@@ -123,7 +125,10 @@ fn in_process_catalogs_scan_only_the_public_source_vault() {
     })
     .collect();
   let mut paths = BTreeMap::new();
-  paths.insert("resource_root".to_owned(), std::fs::canonicalize(&resource_root).expect("canonical resources"));
+  paths.insert(
+    "resource_root".to_owned(),
+    std::fs::canonicalize(&resource_root).expect("canonical resources"),
+  );
   let mut sources = BTreeMap::new();
   sources.insert(
     "public source".to_owned(),
@@ -163,15 +168,17 @@ fn in_process_catalogs_scan_only_the_public_source_vault() {
 fn preparation_supervisor_resource_rejects_symlinks() {
   let root = temporary("symlink");
   std::fs::write(root.join("target.bin"), b"").expect("target");
-  std::os::unix::fs::symlink(root.join("target.txt"), root.join("fixed-script.txt"))
-    .expect("symlink");
+  std::os::unix::fs::symlink(root.join("target.txt"), root.join("fixed-script.txt")).expect("symlink");
   assert!(fixed_script(&root, "fixed-script.txt").is_err());
   remove_dir_all(root).expect("remove fixture");
 }
 
 #[test]
 fn preparation_bin_staleness_uses_a_tolerance_window() {
-  use std::time::{Duration, SystemTime};
+  use std::time::{
+    Duration,
+    SystemTime,
+  };
   let now = SystemTime::now();
   assert!(!preparation_bin_is_stale(now, now), "identical mtimes are current");
   assert!(
@@ -215,10 +222,16 @@ fn preparation_supervisor_attests_natural_failure_after_reaping() {
     b"#!/bin/sh\nprintf 'original failure\\n' >&2\nexit 7\n",
   )
   .expect("fake preparation");
-  let output = wait_output(spawn_case("preparation_supervisor_attests_natural_failure_after_reaping", &root));
+  let output = wait_output(spawn_case(
+    "preparation_supervisor_attests_natural_failure_after_reaping",
+    &root,
+  ));
   assert_eq!(output.status.code(), Some(74), "attested cleanup exit expected");
   let stderr = String::from_utf8_lossy(&output.stderr);
-  assert!(stderr.contains("original failure"), "the failure detail must survive attestation: {stderr}");
+  assert!(
+    stderr.contains("original failure"),
+    "the failure detail must survive attestation: {stderr}"
+  );
   assert!(
     stderr.contains("preparation failed (7); owned descendants were reaped"),
     "the attestation report must name the natural failure: {stderr}"
@@ -272,7 +285,10 @@ fn preparation_supervisor_reaps_its_process_group_before_success() {
   assert_eq!(output.status.code(), Some(0), "successful attestation expected");
   let deadline = Instant::now() + Duration::from_secs(2);
   while pid_alive(descendant) {
-    assert!(Instant::now() < deadline, "owned descendant survived successful attestation");
+    assert!(
+      Instant::now() < deadline,
+      "owned descendant survived successful attestation"
+    );
     std::thread::sleep(Duration::from_millis(10));
   }
   remove_dir_all(root).expect("remove fixture");
@@ -323,10 +339,21 @@ fn preparation_supervisor_rejects_a_live_detached_descendant() {
   }
   assert_ne!(detached, 0, "detached child did not report readiness");
   let output = wait_output(owner);
-  assert_ne!(output.status.code(), Some(0), "live descendants cannot produce cleanup attestation");
-  assert_ne!(output.status.code(), Some(74), "live descendants cannot release the mirror lease");
+  assert_ne!(
+    output.status.code(),
+    Some(0),
+    "live descendants cannot produce cleanup attestation"
+  );
+  assert_ne!(
+    output.status.code(),
+    Some(74),
+    "live descendants cannot release the mirror lease"
+  );
   let stderr = String::from_utf8_lossy(&output.stderr);
-  assert!(stderr.contains("descendants did not exit"), "the reap failure must be reported: {stderr}");
+  assert!(
+    stderr.contains("descendants did not exit"),
+    "the reap failure must be reported: {stderr}"
+  );
   if detached != 0 {
     let _ = syscalls::signal_process(detached, 9);
   }
@@ -359,9 +386,13 @@ fn config_accepts_digest_and_rejects_duplicate_or_bad_shape() {
       }
     }
   }
-  let encoded =
-    serde_json::to_vec(&Value::Object(expected.iter().map(|(k, v)| (k.clone(), Value::String(v.clone()))).collect()))
-      .expect("encode config");
+  let encoded = serde_json::to_vec(&Value::Object(
+    expected
+      .iter()
+      .map(|(k, v)| (k.clone(), Value::String(v.clone())))
+      .collect(),
+  ))
+  .expect("encode config");
   assert_eq!(read_config(&encoded).expect("valid config"), expected);
   let mut duplicate = encoded.clone();
   duplicate.pop();
@@ -373,8 +404,7 @@ fn config_accepts_digest_and_rejects_duplicate_or_bad_shape() {
 #[test]
 fn receipt_is_exclusive_private_and_matches_serving_schema() {
   let root = temporary("receipt");
-  write_state_receipt(&root, &hex64('a'), &hex64('b'), &hex64('c'), &hex64('d'))
-    .expect("write receipt");
+  write_state_receipt(&root, &hex64('a'), &hex64('b'), &hex64('c'), &hex64('d')).expect("write receipt");
   let receipt = root.join("sot-public-state.json");
   use std::os::unix::fs::MetadataExt;
   let mode = std::fs::symlink_metadata(&receipt).expect("receipt metadata").mode() & 0o777;
@@ -418,15 +448,12 @@ fn preparation_rejects_unsupported_topology_before_writing_state() {
     *captured_hook.borrow_mut() = topology.clone();
     Err(PrepError::message("nested mount"))
   }));
-  let error = index_verified_sources(
-    &BTreeMap::new(),
-    &paths,
-    &[],
-    &hex64('a'),
-    &hex64('b'),
-  )
-  .expect_err("unsupported topology must fail");
-  assert!(error.to_string().contains("nested mount"), "the capture failure must surface: {error}");
+  let error = index_verified_sources(&BTreeMap::new(), &paths, &[], &hex64('a'), &hex64('b'))
+    .expect_err("unsupported topology must fail");
+  assert!(
+    error.to_string().contains("nested mount"),
+    "the capture failure must surface: {error}"
+  );
   assert_eq!(
     std::fs::read_dir(&paths["state_root"]).expect("state listing").count(),
     0,
@@ -460,8 +487,7 @@ fn verification_uses_the_explicit_archive_runtime() {
   config.insert("git_executable".to_owned(), "/fixture/git-bin/git".to_owned());
   let argv = verifier_argv(&config);
   assert_eq!(
-    argv[0],
-    config["repository"],
+    argv[0], config["repository"],
     "the repository drives the verifier's Git calls"
   );
   assert_eq!(argv[1], config["commit"], "the commit is explicit");
@@ -469,11 +495,21 @@ fn verification_uses_the_explicit_archive_runtime() {
   assert_eq!(argv[3], config["public_source"], "the public source is explicit");
   assert_eq!(argv[4], config["public_mirror"], "the public mirror is explicit");
   assert_eq!(argv[5], "--prepared-shape", "prepared shape must be explicit");
-  assert_eq!(argv[argv.len() - 2], "--timeout-seconds", "the timeout flag must be explicit");
+  assert_eq!(
+    argv[argv.len() - 2],
+    "--timeout-seconds",
+    "the timeout flag must be explicit"
+  );
   assert_eq!(argv[argv.len() - 1], "3.5", "the verifier timeout must be explicit");
   let environment = verifier_environment(&config);
-  assert_eq!(environment["PATH"], "/fixture/git-bin", "PATH is the pinned Git's parent");
-  assert_eq!(environment["HOME"], config["verifier_home"], "HOME is the verifier home");
+  assert_eq!(
+    environment["PATH"], "/fixture/git-bin",
+    "PATH is the pinned Git's parent"
+  );
+  assert_eq!(
+    environment["HOME"], config["verifier_home"],
+    "HOME is the verifier home"
+  );
   assert_eq!(environment["PYTHONNOUSERSITE"], "1", "user site packages stay disabled");
   assert_eq!(environment["GIT_ALLOW_PROTOCOL"], "", "Git transport stays locked down");
 }
@@ -484,7 +520,10 @@ fn bounded_runner_preserves_bind_fds_and_closes_execution_fd() {
   if let Some(root) = fixture_mode("bounded_runner_preserves_bind_fds_and_closes_execution_fd") {
     let shell = shell();
     std::fs::write(root.join("source.bin"), b"source bytes").expect("source bytes");
-    let source = File::options().read(true).open(root.join("source.bin")).expect("source fd");
+    let source = File::options()
+      .read(true)
+      .open(root.join("source.bin"))
+      .expect("source fd");
     let source_fd = source.as_raw_fd();
     let executable = File::options().read(true).open(&shell).expect("executable fd");
     let executable_fd = executable.as_raw_fd();
@@ -498,10 +537,21 @@ fn bounded_runner_preserves_bind_fds_and_closes_execution_fd() {
       ),
     )
     .expect("child script");
-    let argv = vec![shell.to_string_lossy().into_owned(), child_path.to_string_lossy().into_owned()];
+    let argv = vec![
+      shell.to_string_lossy().into_owned(),
+      child_path.to_string_lossy().into_owned(),
+    ];
     let mut child_env = BTreeMap::new();
     child_env.insert("PATH".to_owned(), std::env::var("PATH").unwrap_or_default());
-    match run_bounded(&argv, &child_env, 5.0, &[RawFdSafe(source_fd)], Some(RawFdSafe(executable_fd)), None, OUTPUT_LIMIT) {
+    match run_bounded(
+      &argv,
+      &child_env,
+      5.0,
+      &[RawFdSafe(source_fd)],
+      Some(RawFdSafe(executable_fd)),
+      None,
+      OUTPUT_LIMIT,
+    ) {
       Ok((0, stdout, stderr)) if stdout == b"source bytes\nfalse\n" && stderr.is_empty() => {
         std::process::exit(0);
       }
@@ -512,7 +562,10 @@ fn bounded_runner_preserves_bind_fds_and_closes_execution_fd() {
     }
   }
   let root = temporary("bindfds");
-  let output = wait_output(spawn_case("bounded_runner_preserves_bind_fds_and_closes_execution_fd", &root));
+  let output = wait_output(spawn_case(
+    "bounded_runner_preserves_bind_fds_and_closes_execution_fd",
+    &root,
+  ));
   assert_eq!(
     output.status.code(),
     Some(0),
@@ -538,7 +591,11 @@ fn bounded_runner_stops_on_output_overflow() {
   let shell = shell().to_string_lossy().into_owned();
   let mut env = BTreeMap::new();
   env.insert("PATH".to_owned(), std::env::var("PATH").unwrap_or_default());
-  let stdout_flood = vec![shell.clone(), "-c".to_owned(), "head -c 140000 /dev/zero | tr '\\0' x".to_owned()];
+  let stdout_flood = vec![
+    shell.clone(),
+    "-c".to_owned(),
+    "head -c 140000 /dev/zero | tr '\\0' x".to_owned(),
+  ];
   assert!(
     run_bounded(&stdout_flood, &env, 5.0, &[], None, None, OUTPUT_LIMIT).is_err(),
     "a single overflowing stream must fail closed"
@@ -632,7 +689,10 @@ fn cancellation_stops_preparation_child_and_grandchild() {
   for pid in &descendants {
     let deadline = Instant::now() + Duration::from_secs(2);
     while pid_alive(*pid) {
-      assert!(Instant::now() < deadline, "preparation descendant survived cancellation");
+      assert!(
+        Instant::now() < deadline,
+        "preparation descendant survived cancellation"
+      );
       std::thread::sleep(Duration::from_millis(10));
     }
   }

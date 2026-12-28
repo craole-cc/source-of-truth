@@ -464,8 +464,17 @@ mod tests {
 
   #[test]
   fn browser_title_prefixes_each_page_title() {
-    assert_eq!(browser_title(configuration::APP_NAME), format!("{} - {}", configuration::APP_SHORT, configuration::APP_NAME));
-    assert_eq!(browser_title("Public Notes"), format!("{} - Public Notes", configuration::APP_SHORT));
-    assert_eq!(browser_title("Vault Search"), format!("{} - Vault Search", configuration::APP_SHORT));
+    assert_eq!(
+      browser_title(configuration::APP_NAME),
+      format!("{} - {}", configuration::APP_SHORT, configuration::APP_NAME)
+    );
+    assert_eq!(
+      browser_title("Public Notes"),
+      format!("{} - Public Notes", configuration::APP_SHORT)
+    );
+    assert_eq!(
+      browser_title("Vault Search"),
+      format!("{} - Vault Search", configuration::APP_SHORT)
+    );
   }
 }

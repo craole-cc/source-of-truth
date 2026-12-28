@@ -7,8 +7,14 @@ use std::{
   ffi::OsString,
   fs,
   io::Write,
-  os::unix::{fs::PermissionsExt, net::UnixListener},
-  process::{Command, Stdio},
+  os::unix::{
+    fs::PermissionsExt,
+    net::UnixListener,
+  },
+  process::{
+    Command,
+    Stdio,
+  },
 };
 
 #[test]

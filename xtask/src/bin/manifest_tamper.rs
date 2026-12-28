@@ -1,15 +1,16 @@
 //! Rewrites a public-tree manifest with a zeroed commit and a re-hashed
 //! canonical digest, replacing the agent-mirror test's inline Python tamper.
-use std::{
-  env,
-  fs,
-  process::exit,
-};
-
-use serde_json::Value;
-use sha2::{
-  Digest,
-  Sha256,
+use {
+  serde_json::Value,
+  sha2::{
+    Digest,
+    Sha256,
+  },
+  std::{
+    env,
+    fs,
+    process::exit,
+  },
 };
 
 fn ascii_json_string(text: &str) -> String {

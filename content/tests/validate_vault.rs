@@ -22,8 +22,6 @@ use {
   },
 };
 
-
-
 /// One temporary fixture root, unique per test.
 struct Fixture {
   root: PathBuf,

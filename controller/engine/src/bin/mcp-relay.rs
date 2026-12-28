@@ -1,6 +1,9 @@
 //! Standalone `mcp-relay` entry: runs the generated MCP launcher relay.
 
-use std::{path::PathBuf, process::ExitCode};
+use std::{
+  path::PathBuf,
+  process::ExitCode,
+};
 
 fn main() -> ExitCode {
   let launcher = std::env::args_os()

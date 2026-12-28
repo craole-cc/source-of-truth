@@ -9,18 +9,32 @@
 //! authorization on every request, and connection failures retry until the
 //! per-frame reply deadline (default 600 seconds).
 
-use crate::__internal::prelude::*;
 use {
   super::broker::MAX_REQUEST_BYTES,
-  serde_json::{Value, from_slice, to_vec},
+  crate::__internal::prelude::*,
+  serde_json::{
+    Value,
+    from_slice,
+    to_vec,
+  },
   std::{
     ffi::OsString,
     fs,
-    io::{BufRead, Read, Write},
+    io::{
+      BufRead,
+      Read,
+      Write,
+    },
     os::unix::ffi::OsStringExt,
-    path::{Path, PathBuf},
+    path::{
+      Path,
+      PathBuf,
+    },
     thread,
-    time::{Duration, Instant},
+    time::{
+      Duration,
+      Instant,
+    },
   },
 };
 
@@ -70,8 +84,7 @@ pub(crate) fn relay_interpreter() -> StdResult<PathBuf, String> {
   if let Some(path) = option_env!("CARGO_BIN_EXE_mcp-relay") {
     return Ok(PathBuf::from(path));
   }
-  let executable =
-    std::env::current_exe().map_err(|error| format!("resolve the test executable: {error}"))?;
+  let executable = std::env::current_exe().map_err(|error| format!("resolve the test executable: {error}"))?;
   let found = executable
     .ancestors()
     .map(|directory| directory.join("mcp-relay"))
@@ -91,12 +104,8 @@ fn framed_request(frame: &[u8], token: Option<&str>) -> StdResult<Option<Vec<u8>
   let Some(token) = token else {
     return Ok(Some(frame.to_vec()));
   };
-  request.insert(
-    "authorization".to_owned(),
-    Value::String(format!("Bearer {token}")),
-  );
-  let mut encoded =
-    to_vec(&Value::Object(request)).map_err(|error| format!("encode the MCP request: {error}"))?;
+  request.insert("authorization".to_owned(), Value::String(format!("Bearer {token}")));
+  let mut encoded = to_vec(&Value::Object(request)).map_err(|error| format!("encode the MCP request: {error}"))?;
   if encoded.len() + 1 > MAX_REQUEST_BYTES {
     return Err("MCP request exceeded the maximum size".to_owned());
   }
@@ -106,8 +115,7 @@ fn framed_request(frame: &[u8], token: Option<&str>) -> StdResult<Option<Vec<u8>
 
 /// One request/reply round trip over the broker socket.
 fn exchange(socket: &Path, request: &[u8]) -> StdResult<Vec<u8>, String> {
-  let mut stream =
-    std::os::unix::net::UnixStream::connect(socket).map_err(|error| error.to_string())?;
+  let mut stream = std::os::unix::net::UnixStream::connect(socket).map_err(|error| error.to_string())?;
   stream.write_all(request).map_err(|error| error.to_string())?;
   stream
     .shutdown(std::net::Shutdown::Write)
@@ -301,18 +309,9 @@ mod tests {
         .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n")
         .expect("write reply");
     });
-    let mut input = Cursor::new(
-      b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}\n".to_vec(),
-    );
+    let mut input = Cursor::new(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}\n".to_vec());
     let mut output = Vec::new();
-    run(
-      &socket,
-      Some("v1.fixture.opaque"),
-      600.0,
-      &mut input,
-      &mut output,
-    )
-    .expect("relay run");
+    run(&socket, Some("v1.fixture.opaque"), 600.0, &mut input, &mut output).expect("relay run");
     server.join().expect("fixture server");
     let request = seen.recv().expect("recorded request");
     let text = String::from_utf8(request).expect("request utf-8");
@@ -370,10 +369,7 @@ mod tests {
     let mut input = Cursor::new(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n".to_vec());
     let mut output = Vec::new();
     let failure = run(&socket, None, 0.0, &mut input, &mut output).expect_err("refused socket");
-    assert!(
-      failure.starts_with("MCP broker unavailable: "),
-      "failure: {failure}"
-    );
+    assert!(failure.starts_with("MCP broker unavailable: "), "failure: {failure}");
   }
 
   #[test]

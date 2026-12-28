@@ -8,9 +8,9 @@
 //! `openat2(BENEATH | NO_SYMLINKS)` traversal, `O_NOFOLLOW` reads, and
 //! an exchange-rename save that re-verifies before publishing.
 
-use crate::__internal::prelude::*;
 use {
   crate::{
+    __internal::prelude::*,
     diff3,
     frontmatter,
   },

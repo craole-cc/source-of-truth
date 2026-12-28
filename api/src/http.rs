@@ -5,9 +5,9 @@
 //! envelope is `{ "error": { code, message } }` with the stable
 //! [`ErrorCode`] spellings.
 
-use crate::__internal::prelude::*;
 use {
   crate::{
+    __internal::prelude::*,
     Draft,
     EntryId,
     Guarded,

@@ -2,7 +2,6 @@
 
 use crate::__internal::prelude::*;
 
-
 /// Result of a content operation.
 pub type Result<T> = StdResult<T, Error>;
 

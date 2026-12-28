@@ -1,9 +1,11 @@
-use crate::__internal::prelude::*;
 #[cfg(target_os = "linux")]
 use std::os::fd::AsRawFd;
-use rustix::fs::{
-  mkdirat,
-  openat,
+use {
+  crate::__internal::prelude::*,
+  rustix::fs::{
+    mkdirat,
+    openat,
+  },
 };
 
 pub(in crate::vault::setup) fn absolute_target(path: &Path) -> Result<PathBuf> {
@@ -595,7 +597,10 @@ pub(super) fn validate_config_outside(path: &Path, explicit_config: Option<&Path
         }
         Err(error) if error.kind() == ErrorKind::NotFound => {
           let part = candidate.file_name().ok_or_else(|| {
-            Error::InvalidVaultSetup(format!("could not resolve the selected {} config path", configuration::APP_NAME))
+            Error::InvalidVaultSetup(format!(
+              "could not resolve the selected {} config path",
+              configuration::APP_NAME
+            ))
           })?;
           suffix.push(part.to_os_string());
           candidate.pop();
@@ -953,7 +958,11 @@ fn is_backup_entry_name(name: &std::ffi::OsStr) -> bool {
   let current_prefix = format!("{BACKUP_DIRECTORY}-");
   name
     .to_str()
-    .and_then(|name| name.strip_prefix(current_prefix.as_str()).or_else(|| name.strip_prefix(legacy_prefix.as_str())))
+    .and_then(|name| {
+      name
+        .strip_prefix(current_prefix.as_str())
+        .or_else(|| name.strip_prefix(legacy_prefix.as_str()))
+    })
     .is_some_and(|suffix| !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
@@ -1117,7 +1126,10 @@ mod tests {
     );
     let status = String::from_utf8_lossy(&git_output(&vault, &["status", "--porcelain"]).stdout).into_owned();
     assert!(status.contains("D notes.txt"), "{status}");
-    assert!(status.contains(&format!("?? {}/", configuration::BACKUP_DIR_NAME)), "{status}");
+    assert!(
+      status.contains(&format!("?? {}/", configuration::BACKUP_DIR_NAME)),
+      "{status}"
+    );
     assert!(status.contains("?? public/.gitkeep"), "{status}");
     for entry in read_dir(&backup).expect("backup should be listed") {
       let entry = entry.expect("backup entry should be readable");
@@ -1134,7 +1146,11 @@ mod tests {
     let directory = TestDirectory::new();
     let vault = existing_repository(&directory.0);
     create_dir_all(vault.join(configuration::BACKUP_DIR_NAME)).expect("first backup should be created");
-    write(vault.join(format!("{}/previous.txt", configuration::BACKUP_DIR_NAME)), "previous\n").expect("previous backup should be written");
+    write(
+      vault.join(format!("{}/previous.txt", configuration::BACKUP_DIR_NAME)),
+      "previous\n",
+    )
+    .expect("previous backup should be written");
 
     let backup = adopt_with_preview(&vault)
       .expect("existing repository should be adopted")

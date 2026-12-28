@@ -1,4 +1,3 @@
-use crate::__internal::prelude::*;
 #[cfg(target_os = "linux")]
 use web_shared::content::ConnectClientPhase;
 use {
@@ -28,6 +27,7 @@ use {
       snapshot_commit,
     },
   },
+  crate::__internal::prelude::*,
   content::working::{
     Error as WorkingError,
     SaveError,
@@ -153,7 +153,8 @@ fn setup_paths(root: &Path, vault: &VaultLocation) -> Result<(PathBuf, PathBuf, 
   check_state_owner(&state_dir, &root)?;
   set_private_permissions(&state_dir)?;
   let state_lock = Arc::new(acquire_state_lock(&state_dir)?);
-  let helper = configuration::env_os("AGENT_MIRROR_SCRIPT").map_or_else(|| root.join("build/agent-mirror.sh"), PathBuf::from);
+  let helper =
+    configuration::env_os("AGENT_MIRROR_SCRIPT").map_or_else(|| root.join("build/agent-mirror.sh"), PathBuf::from);
   if !helper.is_file() {
     return Err(Error::VaultHelperMissing { path: helper });
   }
@@ -622,9 +623,7 @@ fn store_error(error: WorkingError) -> ApiError {
 /// revision so a client can re-read and reconcile (§3.6).
 fn store_save_error(error: SaveError) -> ApiError {
   match error {
-    SaveError::Conflict {
-      current_revision, ..
-    } => ApiError::conflict(format!(
+    SaveError::Conflict { current_revision, .. } => ApiError::conflict(format!(
       "the entry changed since it was opened; current revision is {current_revision}"
     )),
     SaveError::Operation(WorkingError::EntryNotFound) => ApiError::not_found(),
@@ -698,20 +697,13 @@ impl Store for VaultService {
       tokio::task::spawn_blocking(move || {
         let _guard = edit_lock.lock().map_err(|poisoned| {
           drop(poisoned.into_inner());
-          ApiError::internal(
-            Error::LockPoisoned {
-              resource: "vault edit",
-            }
-            .web_message(),
-          )
+          ApiError::internal(Error::LockPoisoned { resource: "vault edit" }.web_message())
         })?;
         let outcome = revision.map_or_else(
           || create_entry(&vault, &path, &body, visibility),
           |revision| save_entry(&vault, &path, revision.as_str(), &body, base.as_deref()),
         );
-        outcome
-          .map(|outcome| outcome.entry)
-          .map_err(store_save_error)
+        outcome.map(|outcome| outcome.entry).map_err(store_save_error)
       })
       .await
       .map_err(|source| {
@@ -1574,7 +1566,8 @@ done
     .replace("__MARKER__", &marker.replace('"', "\\\""));
     let session_command = generation_dir.join("synthetic-session.sh");
     fs::write(&session_command, source).expect("write synthetic MCP session launcher");
-    set_permissions(&session_command, Permissions::from_mode(0o700)).expect("make synthetic session launcher executable");
+    set_permissions(&session_command, Permissions::from_mode(0o700))
+      .expect("make synthetic session launcher executable");
     let session = McpSession::connect_test_command(Command::new(&session_command))
       .expect("connect synthetic MCP session through the fixture launcher");
     Prepared {

@@ -29,8 +29,7 @@ pub(super) fn self_exec_entry(
   #[cfg(not(test))]
   {
     let _ = bin_name;
-    let executable = std::env::current_exe()
-      .map_err(|error| format!("current executable is unavailable: {error}"))?;
+    let executable = std::env::current_exe().map_err(|error| format!("current executable is unavailable: {error}"))?;
     Ok((executable, vec![route.to_owned()]))
   }
 }
@@ -39,8 +38,7 @@ pub(super) fn self_exec_entry(
 /// refuses a stale one (see the module note).
 #[cfg(test)]
 pub(super) fn locate_sibling_bin(bin_name: &str) -> std::result::Result<PathBuf, String> {
-  let executable = std::env::current_exe()
-    .map_err(|error| format!("current executable is unavailable: {error}"))?;
+  let executable = std::env::current_exe().map_err(|error| format!("current executable is unavailable: {error}"))?;
   let found = executable
     .ancestors()
     .map(|directory| directory.join(bin_name))

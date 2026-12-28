@@ -42,11 +42,11 @@ pub mod __internal {
           from_fn_with_state,
         },
       },
+      configuration::Error as ConfigurationError,
       getrandom::{
         Error as RandomError,
         getrandom,
       },
-      configuration::Error as ConfigurationError,
       macros::export_module,
       std::{
         fmt::Write as FmtWrite,
@@ -78,20 +78,6 @@ pub mod __internal {
           ROUTE_THEME_SCRIPT as SHARED_THEME_SCRIPT_ROUTE,
         },
       },
-      axum::{
-        Extension,
-        Router,
-        http::{
-          StatusCode,
-          header,
-        },
-        response::{
-          Html,
-          IntoResponse,
-          Response,
-        },
-        routing::get,
-      },
       api::{
         ApiError,
         Draft,
@@ -108,13 +94,23 @@ pub mod __internal {
         Store,
         Visibility,
       },
+      axum::{
+        Extension,
+        Router,
+        http::{
+          StatusCode,
+          header,
+        },
+        response::{
+          Html,
+          IntoResponse,
+          Response,
+        },
+        routing::get,
+      },
+      configuration::server_port,
       content::working::split_markdown,
       miette::Result as MietteResult,
-      configuration::server_port,
-      web_shared::_prelude::{
-        app_content::BRAND,
-        *,
-      },
       std::{
         collections::HashMap,
         io::Error as IOError,
@@ -136,6 +132,10 @@ pub mod __internal {
           ViewExt,
           view,
         },
+      },
+      web_shared::_prelude::{
+        app_content::BRAND,
+        *,
       },
     };
   }

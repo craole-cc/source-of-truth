@@ -2,14 +2,16 @@
 //!
 //! The output records point-in-time consistency digests. It is not authenticated provenance.
 
-use crate::__internal::prelude::*;
-
 use {
-  crate::vault::{
-    public_session_helper as helper,
-    public_session_supervisor as supervisor,
-    public_verifier,
+  crate::{
+    __internal::prelude::*,
+    vault::{
+      public_session_helper as helper,
+      public_session_supervisor as supervisor,
+      public_verifier,
+    },
   },
+  helper::Error as PrepError,
   serde_json::Value,
   sha2::{
     Digest,
@@ -20,17 +22,16 @@ use {
     io::{
       self,
       Read,
-          Write,
+      Write,
     },
-    os::fd::AsRawFd,
+    os::{
+      fd::AsRawFd,
+      unix::process::CommandExt,
+    },
     process::Command,
   },
 };
-use std::os::unix::process::CommandExt;
-
-use helper::Error as PrepError;
 type PrepResult<T> = std::result::Result<T, PrepError>;
-
 
 const OUTPUT_LIMIT: usize = 128 * 1024;
 const MAX_PREPARATION_DURATION: Duration = Duration::from_secs(600);
@@ -182,10 +183,7 @@ pub(super) fn locate_preparation_bin() -> PrepResult<PathBuf> {
 /// executables within moments of each other, while any real staleness gap
 /// (an engine change after the last bin build) is far larger.
 #[cfg(test)]
-pub(super) fn preparation_bin_is_stale(
-  bin_time: std::time::SystemTime,
-  test_time: std::time::SystemTime,
-) -> bool {
+pub(super) fn preparation_bin_is_stale(bin_time: std::time::SystemTime, test_time: std::time::SystemTime) -> bool {
   // A same-session workflow builds the bins first and the lib-test executable
   // afterwards; a full test-profile compile can land many minutes later (ARM
   // hosts especially). Only a bin older than half an hour indicates a stale
@@ -430,15 +428,14 @@ pub(super) fn read_config(raw: &[u8]) -> PrepResult<BTreeMap<String, String>> {
   if raw.len() > CONFIG_LIMIT {
     return Err(PrepError::message("preparation config exceeds its byte limit"));
   }
-  let text = std::str::from_utf8(raw)
-    .map_err(|_| PrepError::message("preparation config is invalid JSON: invalid UTF-8"))?;
-  let parsed = helper::parse_unique_object(text).map_err(|error| {
-    PrepError::message(format!("preparation config is invalid JSON: {error}"))
-  })?;
-  if parsed.len() != PREP_CONFIG_FIELDS.len()
-    || parsed.keys().any(|key| !PREP_CONFIG_FIELDS.contains(&key.as_str()))
-  {
-    return Err(PrepError::message("preparation config has missing or unexpected fields"));
+  let text =
+    std::str::from_utf8(raw).map_err(|_| PrepError::message("preparation config is invalid JSON: invalid UTF-8"))?;
+  let parsed = helper::parse_unique_object(text)
+    .map_err(|error| PrepError::message(format!("preparation config is invalid JSON: {error}")))?;
+  if parsed.len() != PREP_CONFIG_FIELDS.len() || parsed.keys().any(|key| !PREP_CONFIG_FIELDS.contains(&key.as_str())) {
+    return Err(PrepError::message(
+      "preparation config has missing or unexpected fields",
+    ));
   }
   let mut config = BTreeMap::new();
   for (key, value) in parsed {
@@ -467,24 +464,32 @@ pub(super) fn read_config(raw: &[u8]) -> PrepResult<BTreeMap<String, String>> {
     .parse::<f64>()
     .map_err(|_| PrepError::message("preparation verifier timeout must be between zero and 30 seconds"))?;
   if !(0.0 < verifier_timeout && verifier_timeout <= 30.0) {
-    return Err(PrepError::message("preparation verifier timeout must be between zero and 30 seconds"));
+    return Err(PrepError::message(
+      "preparation verifier timeout must be between zero and 30 seconds",
+    ));
   }
   let commit = &config["commit"];
   if !is_hex_lower(commit, 40) && !is_hex_lower(commit, 64) {
-    return Err(PrepError::message("preparation commit must be a full lowercase Git object ID"));
+    return Err(PrepError::message(
+      "preparation commit must be a full lowercase Git object ID",
+    ));
   }
   let manifest_sha256 = &config["manifest_sha256"];
   if !is_hex_lower(manifest_sha256, 64) {
-    return Err(PrepError::message("preparation manifest digest must be lowercase SHA-256"));
+    return Err(PrepError::message(
+      "preparation manifest digest must be lowercase SHA-256",
+    ));
   }
   let vault_path = Path::new(&config["vault_path"]);
   if vault_path.is_absolute()
     || config["vault_path"].is_empty()
-    || vault_path.components().any(|part| {
-      matches!(part, std::path::Component::CurDir | std::path::Component::ParentDir)
-    })
+    || vault_path
+      .components()
+      .any(|part| matches!(part, std::path::Component::CurDir | std::path::Component::ParentDir))
   {
-    return Err(PrepError::message("preparation vault path must be normalized and relative"));
+    return Err(PrepError::message(
+      "preparation vault path must be normalized and relative",
+    ));
   }
   Ok(config)
 }
@@ -499,7 +504,9 @@ pub(super) fn canonical_path(config: &BTreeMap<String, String>, key: &str, direc
     .map_err(|error| PrepError::message(format!("configured {key} cannot be resolved: {error}")))?;
   let normalized: PathBuf = path.components().collect();
   if metadata.file_type().is_symlink() || canonical != normalized {
-    return Err(PrepError::message(format!("configured {key} must be canonical and not a symlink")));
+    return Err(PrepError::message(format!(
+      "configured {key} must be canonical and not a symlink"
+    )));
   }
   if directory && !metadata.is_dir() {
     return Err(PrepError::message(format!("configured {key} must be a directory")));
@@ -511,7 +518,10 @@ pub(super) fn canonical_path(config: &BTreeMap<String, String>, key: &str, direc
 }
 
 fn is_hex_lower(value: &str, length: usize) -> bool {
-  value.len() == length && value.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+  value.len() == length
+    && value
+      .bytes()
+      .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 /// Reads the public manifest with O_NOFOLLOW and a stability re-check, the
@@ -521,8 +531,7 @@ pub(super) fn read_manifest(path: &Path) -> PrepResult<Vec<u8>> {
   let file = File::options()
     .read(true)
     .custom_flags(
-      (rustix::fs::OFlags::CLOEXEC | rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK)
-        .bits() as i32,
+      (rustix::fs::OFlags::CLOEXEC | rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32,
     )
     .open(path)
     .map_err(|error| PrepError::message(format!("could not open public manifest safely: {error}")))?;
@@ -536,8 +545,8 @@ pub(super) fn read_manifest(path: &Path) -> PrepResult<Vec<u8>> {
   let mut reader = &file;
   let mut buffer = [0_u8; 64 * 1024];
   while chunks.len() <= MANIFEST_LIMIT {
-      let want = std::cmp::min(buffer.len(), MANIFEST_LIMIT + 1 - chunks.len());
-      let count = reader
+    let want = std::cmp::min(buffer.len(), MANIFEST_LIMIT + 1 - chunks.len());
+    let count = reader
       .read(&mut buffer[..want])
       .map_err(|error| PrepError::message(format!("could not open public manifest safely: {error}")))?;
     if count == 0 {
@@ -549,7 +558,13 @@ pub(super) fn read_manifest(path: &Path) -> PrepResult<Vec<u8>> {
     .metadata()
     .map_err(|error| PrepError::message(format!("could not open public manifest safely: {error}")))?;
   let identity = |metadata: &std::fs::Metadata| {
-    (metadata.dev(), metadata.ino(), metadata.size(), metadata.mtime_nsec(), metadata.ctime_nsec())
+    (
+      metadata.dev(),
+      metadata.ino(),
+      metadata.size(),
+      metadata.mtime_nsec(),
+      metadata.ctime_nsec(),
+    )
   };
   if chunks.len() > MANIFEST_LIMIT || identity(&before) != identity(&after) {
     return Err(PrepError::message("public manifest changed while being read"));
@@ -585,9 +600,7 @@ pub(super) fn run_bounded(
     ));
   }
   #[cfg(test)]
-  if let Some(result) =
-    hooks::run_bounded_override(argv, env, timeout, pass_fds, executable_fd, cwd, output_limit)
-  {
+  if let Some(result) = hooks::run_bounded_override(argv, env, timeout, pass_fds, executable_fd, cwd, output_limit) {
     return result;
   }
   let mut command = match executable_fd {
@@ -639,8 +652,7 @@ pub(super) fn run_bounded(
   // preserves the SoT selector loop's combined-output bound
   // (`sum(map(len, captured)) + len(chunk) > output_limit`).
   let shared_total = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-  let (sender, receiver) =
-    std::sync::mpsc::channel::<(usize, std::result::Result<Vec<u8>, String>)>();
+  let (sender, receiver) = std::sync::mpsc::channel::<(usize, std::result::Result<Vec<u8>, String>)>();
   let mut readers = Vec::new();
   for (slot, stream) in [
     (0_usize, Box::new(child_stdout) as Box<dyn Read + Send>),
@@ -720,9 +732,7 @@ fn read_capped(
     match stream.read(&mut buffer) {
       Ok(0) => return Ok(captured),
       Ok(count) => {
-        let total = shared_total
-          .fetch_add(count, std::sync::atomic::Ordering::Relaxed)
-          + count;
+        let total = shared_total.fetch_add(count, std::sync::atomic::Ordering::Relaxed) + count;
         if total > limit || captured.len() + count > limit {
           return Err(String::from("preparation child output exceeded its byte limit"));
         }
@@ -739,7 +749,10 @@ fn read_capped(
 fn closure_source_key(path: &Path) -> String {
   format!(
     "closure {}",
-    path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
+    path
+      .file_name()
+      .map(|name| name.to_string_lossy().into_owned())
+      .unwrap_or_default()
   )
 }
 
@@ -750,7 +763,9 @@ fn task_count() -> usize {
     .ok()
     .and_then(|status| {
       status.lines().find_map(|line| {
-        line.strip_prefix("Threads:").and_then(|value| value.trim().parse::<usize>().ok())
+        line
+          .strip_prefix("Threads:")
+          .and_then(|value| value.trim().parse::<usize>().ok())
       })
     })
     .unwrap_or(1)
@@ -761,15 +776,16 @@ fn task_count() -> usize {
 pub(super) fn fixed_script(resource_root: &Path, relative: &str) -> PrepResult<PathBuf> {
   let path = resource_root.join(relative);
   let metadata = std::fs::symlink_metadata(&path).map_err(|error| {
-    PrepError::message(format!("fixed public resource {relative} is not a canonical regular file: {error}"))
+    PrepError::message(format!(
+      "fixed public resource {relative} is not a canonical regular file: {error}"
+    ))
   })?;
   let canonical = std::fs::canonicalize(&path).map_err(|error| {
-    PrepError::message(format!("fixed public resource {relative} is not a canonical regular file: {error}"))
+    PrepError::message(format!(
+      "fixed public resource {relative} is not a canonical regular file: {error}"
+    ))
   })?;
-  if metadata.file_type().is_symlink()
-    || !metadata.is_file()
-    || canonical != path.components().collect::<PathBuf>()
-  {
+  if metadata.file_type().is_symlink() || !metadata.is_file() || canonical != path.components().collect::<PathBuf>() {
     return Err(PrepError::message(format!(
       "fixed public resource {relative} is not a canonical regular file"
     )));
@@ -980,7 +996,9 @@ pub(super) fn write_state_receipt(
     .map_err(PrepError::Io)?;
   (&file).write_all(encoded.as_bytes()).map_err(PrepError::Io)?;
   (&file).sync_all().map_err(PrepError::Io)?;
-  File::open(state_dir).and_then(|directory| directory.sync_all()).map_err(PrepError::Io)?;
+  File::open(state_dir)
+    .and_then(|directory| directory.sync_all())
+    .map_err(PrepError::Io)?;
   Ok(())
 }
 
@@ -1040,7 +1058,9 @@ pub(super) fn run_preparation(config: &BTreeMap<String, String>) -> PrepResult<B
   }
   run_verifier(config)?;
   if helper::hex_digest(&sha256_bytes(&read_manifest(&paths["manifest"])?)) != manifest_sha256 {
-    return Err(PrepError::message("public manifest changed during pre-index verification"));
+    return Err(PrepError::message(
+      "public manifest changed during pre-index verification",
+    ));
   }
   let store = helper::store();
   let mut roots: Vec<PathBuf> = Vec::new();
@@ -1051,8 +1071,7 @@ pub(super) fn run_preparation(config: &BTreeMap<String, String>) -> PrepResult<B
     }
   }
   roots.sort();
-  let (closure, closure_sha256) =
-    helper::closure(&paths["closure_manifest"], &roots, &store, None)?;
+  let (closure, closure_sha256) = helper::closure(&paths["closure_manifest"], &roots, &store, None)?;
   helper::check_closure_links(&closure, &store)?;
   index_verified_sources(config, &paths, &closure, &manifest_sha256, &closure_sha256)
 }
@@ -1084,10 +1103,7 @@ fn index_verified_sources(
   }
   for path in closure {
     let kind = if path.is_dir() { "directory" } else { "file" };
-    topology.insert(
-      closure_source_key(path),
-      (path.clone(), kind.to_owned()),
-    );
+    topology.insert(closure_source_key(path), (path.clone(), kind.to_owned()));
   }
   prepare_tmpfs_scratch(&paths["mount_executable"])?;
   let (mut sources, mountinfo, mut scratch) =
@@ -1161,13 +1177,15 @@ fn index(
 ) -> PrepResult<BTreeMap<String, String>> {
   use std::os::unix::fs::MetadataExt as _;
   let state_metadata = std::fs::metadata(state_dir).map_err(PrepError::Io)?;
-  if state_metadata.uid() != syscalls::effective_uid()
-    || state_metadata.mode() & 0o077 != 0
-  {
-    return Err(PrepError::message("dedicated public state root must be caller-owned and private"));
+  if state_metadata.uid() != syscalls::effective_uid() || state_metadata.mode() & 0o077 != 0 {
+    return Err(PrepError::message(
+      "dedicated public state root must be caller-owned and private",
+    ));
   }
   if std::fs::read_dir(state_dir).map_err(PrepError::Io)?.next().is_some() {
-    return Err(PrepError::message("dedicated public state root must be empty before preparation"));
+    return Err(PrepError::message(
+      "dedicated public state root must be empty before preparation",
+    ));
   }
   helper::assert_captured_topology(sources, mountinfo)?;
   let mut environment = BTreeMap::new();
@@ -1188,9 +1206,7 @@ fn index(
     RawFdSafe(sources["dedicated state"].fd),
   ];
   for path in closure {
-    storage_fds.push(RawFdSafe(
-      sources[&closure_source_key(path)].fd,
-    ));
+    storage_fds.push(RawFdSafe(sources[&closure_source_key(path)].fd));
   }
   let closure_names: Vec<String> = closure.iter().map(|path| path.to_string_lossy().into_owned()).collect();
   for key in ["runtime_python", "basic_memory"] {
@@ -1201,14 +1217,12 @@ fn index(
       None,
     )?);
   }
-  let executable =
-    helper::open_checked_executable(&helper::Config(config.clone()), "bubblewrap", sources, None)?;
+  let executable = helper::open_checked_executable(&helper::Config(config.clone()), "bubblewrap", sources, None)?;
   let executable_fd = RawFdSafe(executable.as_raw_fd());
   let indexed = (|| -> PrepResult<(String, String, String)> {
     for name in ["home", "config", "cache"] {
       std::fs::create_dir(state_dir.join(name)).map_err(PrepError::Io)?;
-      std::fs::set_permissions(state_dir.join(name), std::fs::Permissions::from_mode(0o700))
-        .map_err(PrepError::Io)?;
+      std::fs::set_permissions(state_dir.join(name), std::fs::Permissions::from_mode(0o700)).map_err(PrepError::Io)?;
     }
     let config_dir = state_dir.join("config");
     let ignore = File::options()
@@ -1218,21 +1232,31 @@ fn index(
       .open(config_dir.join(".bmignore"))
       .map_err(PrepError::Io)?;
     (&ignore).write_all(INDEX_IGNORE).map_err(PrepError::Io)?;
-    assert_closure_unchanged(&paths["closure_manifest"], closure_sha256, "before Basic Memory project add")?;
+    assert_closure_unchanged(
+      &paths["closure_manifest"],
+      closure_sha256,
+      "before Basic Memory project add",
+    )?;
     for (stage, command) in [
       (
         "during Basic Memory project add",
-        &["project", "add", "sot-public", "/workspace", "--default", "--no-wait", "--local"][..],
+        &[
+          "project",
+          "add",
+          "sot-public",
+          "/workspace",
+          "--default",
+          "--no-wait",
+          "--local",
+        ][..],
       ),
-      ("during Basic Memory project index", &["project", "index", "sot-public"][..]),
+      (
+        "during Basic Memory project index",
+        &["project", "index", "sot-public"][..],
+      ),
     ] {
       helper::assert_captured_topology(sources, mountinfo)?;
-      let argv = helper::fixed_bwrap_argv(
-        &helper::Config(config.clone()),
-        sources,
-        &closure_names,
-        Some(command),
-      )?;
+      let argv = helper::fixed_bwrap_argv(&helper::Config(config.clone()), sources, &closure_names, Some(command))?;
       let (status, stdout, stderr) = run_bounded(
         &argv,
         &environment,
@@ -1255,7 +1279,11 @@ fn index(
     }
     helper::assert_captured_topology(sources, mountinfo)?;
     let catalogs = prepare_skill_catalog(paths, sources, state_dir);
-    assert_closure_unchanged(&paths["closure_manifest"], closure_sha256, "during skill catalog preparation")?;
+    assert_closure_unchanged(
+      &paths["closure_manifest"],
+      closure_sha256,
+      "during skill catalog preparation",
+    )?;
     catalogs
   })();
   drop(executable);
@@ -1267,9 +1295,15 @@ fn index(
   assert_closure_unchanged(&paths["closure_manifest"], closure_sha256, "during index verification")?;
   run_verifier(config)?;
   if helper::hex_digest(&sha256_bytes(&read_manifest(&paths["manifest"])?)) != manifest_sha256 {
-    return Err(PrepError::message("public manifest changed during post-index verification"));
+    return Err(PrepError::message(
+      "public manifest changed during post-index verification",
+    ));
   }
-  assert_closure_unchanged(&paths["closure_manifest"], closure_sha256, "during post-index verification")?;
+  assert_closure_unchanged(
+    &paths["closure_manifest"],
+    closure_sha256,
+    "during post-index verification",
+  )?;
   let generation = helper::generation_from_manifest(manifest_sha256)?;
   helper::assert_captured_topology(sources, mountinfo)?;
   let mirror_sha256 = helper::bound_tree_digest(
@@ -1278,7 +1312,11 @@ fn index(
     "public mirror",
   )?;
   write_state_receipt(state_dir, &generation, manifest_sha256, &mirror_sha256, closure_sha256)?;
-  let state_digest = helper::bound_tree_digest(helper::Root::Fd(sources["dedicated state"].fd), &generation, "dedicated state")?;
+  let state_digest = helper::bound_tree_digest(
+    helper::Root::Fd(sources["dedicated state"].fd),
+    &generation,
+    "dedicated state",
+  )?;
   let mut result = BTreeMap::new();
   for (key, value) in [
     ("schema", "sot-public-session-preparation-result-v1".to_owned()),
@@ -1303,16 +1341,19 @@ fn index(
 /// outer namespace descriptors for the handoff check.
 pub(super) fn enter_namespace(unshare: &Path, routed: bool) -> PrepResult<()> {
   let metadata = std::fs::symlink_metadata(unshare).map_err(|error| {
-    PrepError::message(format!("configured unshare must be a canonical executable file: {error}"))
+    PrepError::message(format!(
+      "configured unshare must be a canonical executable file: {error}"
+    ))
   })?;
   let canonical = std::fs::canonicalize(unshare).map_err(|error| {
-    PrepError::message(format!("configured unshare must be a canonical executable file: {error}"))
+    PrepError::message(format!(
+      "configured unshare must be a canonical executable file: {error}"
+    ))
   })?;
-  if !unshare.is_absolute()
-    || canonical != unshare.components().collect::<PathBuf>()
-    || !metadata.is_file()
-  {
-    return Err(PrepError::message("configured unshare must be a canonical executable file"));
+  if !unshare.is_absolute() || canonical != unshare.components().collect::<PathBuf>() || !metadata.is_file() {
+    return Err(PrepError::message(
+      "configured unshare must be a canonical executable file",
+    ));
   }
   let outer_mount_fd = File::options()
     .read(true)
@@ -1386,11 +1427,12 @@ pub(super) fn supervise_preparation(unshare: &str, routed: bool) -> PrepResult<i
     }
     // Keep the leader unreaped while signalling its original group, so its
     // PID cannot be reused.
-    supervisor::signal_owned_group(child_pid, 9, true, false)
-      .map_err(|error| PrepError::message(error.to_string()))?;
+    supervisor::signal_owned_group(child_pid, 9, true, false).map_err(|error| PrepError::message(error.to_string()))?;
     let status = child.wait().map_err(PrepError::Io)?;
     if !supervisor::reap_owned_descendants(Instant::now() + Duration::from_secs_f64(supervisor::REAP_GRACE_SECONDS)) {
-      return Err(PrepError::message("preparation descendants did not exit before the cleanup deadline"));
+      return Err(PrepError::message(
+        "preparation descendants did not exit before the cleanup deadline",
+      ));
     }
     let status = exit_number(status);
     if status != 0 {
@@ -1418,7 +1460,9 @@ pub(super) fn supervise_preparation(unshare: &str, routed: bool) -> PrepResult<i
 /// the bounded preparation with its result on stdout.
 pub(crate) fn run_main(argv: &[String]) -> PrepResult<i32> {
   if syscalls::getpgrp() != std::process::id() as i32 {
-    return Err(PrepError::message("public session preparation requires a dedicated process group"));
+    return Err(PrepError::message(
+      "public session preparation requires a dedicated process group",
+    ));
   }
   let (argv, routed) = match argv.split_first() {
     Some((first, rest)) if first == PREPARATION_ROUTE => (rest, true),
@@ -1433,14 +1477,13 @@ pub(crate) fn run_main(argv: &[String]) -> PrepResult<i32> {
   }
   if argv.len() != 5
     || argv[0] != "--namespaced"
-    || !argv[1..].iter().all(|arg| arg.is_ascii() && arg.bytes().all(|byte| byte.is_ascii_digit()))
+    || !argv[1..]
+      .iter()
+      .all(|arg| arg.is_ascii() && arg.bytes().all(|byte| byte.is_ascii_digit()))
   {
     return Err(PrepError::message("expected fixed preparation namespace handoff"));
   }
-  let numbers: Vec<i32> = argv[1..]
-    .iter()
-    .map(|arg| arg.parse::<i32>().unwrap_or(-1))
-    .collect();
+  let numbers: Vec<i32> = argv[1..].iter().map(|arg| arg.parse::<i32>().unwrap_or(-1)).collect();
   let (outer_mount_fd, outer_user_fd, operator_uid, operator_gid) =
     (numbers[0], numbers[1], numbers[2] as u32, numbers[3] as u32);
   if outer_mount_fd.min(outer_user_fd) <= 2 || outer_mount_fd == outer_user_fd {
@@ -1771,11 +1814,10 @@ mod closure_digest_tests {
     // the digest `closure_from_bytes` pins (never the hex of the raw bytes).
     let expected = super::helper::hex_digest(&super::sha256_bytes(b"/nix/store/abc-tool\n"));
     assert_eq!(digest, expected);
-    super::assert_closure_unchanged(&path, &expected, "in the regression test")
-      .expect("unchanged file passes");
+    super::assert_closure_unchanged(&path, &expected, "in the regression test").expect("unchanged file passes");
     std::fs::write(&path, b"/nix/store/abc-toolX\n").expect("rewrite manifest");
-    let error = super::assert_closure_unchanged(&path, &expected, "in the regression test")
-      .expect_err("changed file fails");
+    let error =
+      super::assert_closure_unchanged(&path, &expected, "in the regression test").expect_err("changed file fails");
     let message = format!("{error:?}");
     assert!(message.contains("changed in the regression test"), "{message}");
     std::fs::remove_file(&path).ok();
@@ -1800,9 +1842,16 @@ mod state_receipt_round_trip_tests {
     let digest = "a".repeat(64);
     super::write_state_receipt(&state_dir, &digest, &digest, &digest, &digest).expect("write receipt");
     let raw = std::fs::read(state_dir.join("sot-public-state.json")).expect("read raw");
-    assert_eq!(raw.iter().filter(|byte| **byte == b'\n').count(), 1, "exactly one trailing newline");
+    assert_eq!(
+      raw.iter().filter(|byte| **byte == b'\n').count(),
+      1,
+      "exactly one trailing newline"
+    );
     let document = super::helper::read_state_receipt(&state_dir).expect("helper accepts the receipt");
-    assert_eq!(document["schema"], serde_json::Value::String("sot-basic-memory-state-v2".to_owned()));
+    assert_eq!(
+      document["schema"],
+      serde_json::Value::String("sot-basic-memory-state-v2".to_owned())
+    );
     std::fs::remove_dir_all(&state_dir).ok();
   }
 }

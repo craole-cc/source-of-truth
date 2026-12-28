@@ -6,7 +6,6 @@
 
 use {
   super::*,
-  std::path::Path,
   std::{
     cell::RefCell,
     os::{
@@ -16,6 +15,7 @@ use {
         OpenOptionsExt as _,
       },
     },
+    path::Path,
     rc::Rc,
   },
 };
@@ -52,19 +52,10 @@ fn descriptor_no_longer_holds(fd: RawFd, original: &Path) -> bool {
 
 #[test]
 fn fixed_argv_parser_rejects_reordered_or_extra_arguments() {
-  let reordered = [
-    "--helper",
-    "h",
-    "--unshare",
-    "u",
-    "--config",
-    "c",
-    "--broker-pid",
-    "9",
-  ]
-  .iter()
-  .map(|item| (*item).to_string())
-  .collect::<Vec<String>>();
+  let reordered = ["--helper", "h", "--unshare", "u", "--config", "c", "--broker-pid", "9"]
+    .iter()
+    .map(|item| (*item).to_string())
+    .collect::<Vec<String>>();
   let error = arguments(&reordered).expect_err("reordered argv rejected");
   assert!(error_text(&error).contains("fixed broker"), "unexpected: {error}");
   let extra = [

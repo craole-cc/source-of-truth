@@ -2,10 +2,10 @@
 
 use {
   super::public_stager::{
+    PreparationError,
+    PrepareOptions,
     extract_archive,
     prepare,
-    PrepareOptions,
-    PreparationError,
   },
   std::{
     fs,
@@ -109,11 +109,9 @@ fn verified_generation_excludes_private_and_worktree_changes() {
   )
   .expect("worktree change");
   let generation = fixture.stage(&commit).expect("staging should verify");
-  let source_body = fs::read_to_string(generation.source.join("public/rules/example.md"))
-    .expect("staged source entry");
+  let source_body = fs::read_to_string(generation.source.join("public/rules/example.md")).expect("staged source entry");
   assert_eq!(source_body, EXAMPLE);
-  let mirror_body = fs::read_to_string(generation.mirror.join("public/rules/example.md"))
-    .expect("staged mirror entry");
+  let mirror_body = fs::read_to_string(generation.mirror.join("public/rules/example.md")).expect("staged mirror entry");
   assert_eq!(mirror_body, EXAMPLE);
   assert!(!generation.source.join("private").exists());
   assert!(!generation.mirror.join("private").exists());
@@ -133,7 +131,10 @@ fn inherited_git_environment_does_not_redirect_archive() {
   let environment: std::collections::HashMap<String, String> = command
     .get_envs()
     .filter_map(|(key, value)| {
-      Some((key.to_string_lossy().into_owned(), value?.to_string_lossy().into_owned()))
+      Some((
+        key.to_string_lossy().into_owned(),
+        value?.to_string_lossy().into_owned(),
+      ))
     })
     .collect();
   assert!(!environment.contains_key("GIT_DIR"));
@@ -165,9 +166,7 @@ fn export_ignore_cannot_omit_public_entries() {
     "rules/example.md export-ignore\n",
   )
   .expect("gitattributes fixture");
-  let error = fixture
-    .stage(&fixture.commit())
-    .expect_err("export-ignore must fail");
+  let error = fixture.stage(&fixture.commit()).expect_err("export-ignore must fail");
   assert!(
     error
       .0
@@ -226,9 +225,7 @@ fn archive_traversal_is_rejected_before_extraction() {
 fn rejects_abbreviated_commit() {
   let fixture = Fixture::new();
   let commit = fixture.commit();
-  let error = fixture
-    .stage(&commit[..12])
-    .expect_err("abbreviated commit must fail");
+  let error = fixture.stage(&commit[..12]).expect_err("abbreviated commit must fail");
   assert!(
     error.0.contains("full lowercase Git object ID"),
     "unexpected error: {error}"
@@ -253,4 +250,3 @@ fn stager_main_reports_failures_on_stderr_shape() {
     "unexpected error: {error}"
   );
 }
-

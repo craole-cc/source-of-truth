@@ -45,9 +45,7 @@ pub async fn materialize_skill_bundle_with_refresh(
   let name = name.to_owned();
   let destination = destination.to_path_buf();
   spawn_blocking(move || {
-    if refresh
-      && let Err(error) = refresh_skill_bundle(&launcher, &name, &destination)
-    {
+    if refresh && let Err(error) = refresh_skill_bundle(&launcher, &name, &destination) {
       return Err(error.to_string());
     }
     skills::materialize_public_skill_bundle(&launcher, &name, &destination)
@@ -124,9 +122,7 @@ pub async fn materialize_owner_skill_bundle_with_refresh(
       OwnerSkillVisibility::Internal => "internal",
       OwnerSkillVisibility::Private => "private",
     };
-    if refresh
-      && let Err(error) = refresh_skill_bundle(&launcher, &name, &destination)
-    {
+    if refresh && let Err(error) = refresh_skill_bundle(&launcher, &name, &destination) {
       return Err(error.to_string());
     }
     skills::materialize_owner_skill_bundle(&launcher, visibility, &name, &destination)

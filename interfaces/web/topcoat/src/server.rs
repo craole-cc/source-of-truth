@@ -84,7 +84,8 @@ pub async fn serve_on(listener: TcpListener, notes_url: Option<String>) -> Resul
 /// Returns an error if the listener address cannot be read or serving fails.
 pub async fn serve_on_dynamic(listener: TcpListener, notes_url: NotesUrl) -> Result<()> {
   println!(
-    "Public {} (Notes): http://{}/", configuration::APP_NAME,
+    "Public {} (Notes): http://{}/",
+    configuration::APP_NAME,
     listener.local_addr().map_err(|source| Error::Serve { source })?
   );
   axum::serve(listener, dynamic_router(notes_url))
