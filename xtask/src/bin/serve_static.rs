@@ -72,10 +72,7 @@ fn handle(mut stream: TcpStream, root: &Path) {
   let (status, body) = if relative.is_empty() {
     ("200 OK", b"ok\n".to_vec())
   } else {
-    match fs::read(root.join(relative)) {
-      Ok(bytes) => ("200 OK", bytes),
-      Err(_) => ("404 Not Found", b"missing\n".to_vec()),
-    }
+    fs::read(root.join(relative)).map_or_else(|_| ("404 Not Found", b"missing\n".to_vec()), |bytes| ("200 OK", bytes))
   };
   let header = format!(
     "HTTP/1.0 {status}\r\nContent-Length: {}\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n",

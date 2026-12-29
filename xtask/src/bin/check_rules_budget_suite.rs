@@ -68,6 +68,7 @@ fn run_all() -> Result<()> {
   outcome
 }
 
+#[allow(clippy::too_many_lines)] // scenario script; steps mirror the shell original
 fn run_scenarios(root: &Path, base: &Path) -> Result<()> {
   let library = base.join("library");
   let core = library.join("public/rules/rust/core.md");

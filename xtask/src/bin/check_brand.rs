@@ -95,12 +95,15 @@ fn path_text(path: &Path) -> String {
 fn main() -> ExitCode {
   // Optional first argument overrides the scan root (the check-brand suite
   // points it at fixture trees); the workspace root is the default.
-  let root = env::args_os().nth(1).map(PathBuf::from).unwrap_or_else(|| {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-      .parent()
-      .expect("xtask lives in a workspace")
-      .to_path_buf()
-  });
+  let root = env::args_os().nth(1).map_or_else(
+    || {
+      PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("xtask lives in a workspace")
+        .to_path_buf()
+    },
+    PathBuf::from,
+  );
 
   println!("check-brand: scanning surfaces for legacy brand tokens");
   for surface in SCAN {

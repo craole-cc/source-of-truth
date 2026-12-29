@@ -81,6 +81,7 @@ pub struct Record {
 
 impl Record {
   /// The legacy records-file line with the absolute SKILL.md path.
+  #[must_use]
   pub fn tsv_absolute(&self) -> String {
     format!(
       "{}\tskill\t{}\t{}\t{}\n",
@@ -92,12 +93,12 @@ impl Record {
   }
 
   /// The `--public-records` / `--owner-records` line with the vault-relative path.
+  #[must_use]
   pub fn tsv_relative(&self, vault: &Path) -> String {
-    let relative = self
-      .skill_path
-      .strip_prefix(vault)
-      .map(|path| path.to_string_lossy().replace('\\', "/"))
-      .unwrap_or_else(|_| self.skill_path.to_string_lossy().into_owned());
+    let relative = self.skill_path.strip_prefix(vault).map_or_else(
+      |_| self.skill_path.to_string_lossy().into_owned(),
+      |path| path.to_string_lossy().replace('\\', "/"),
+    );
     format!(
       "{}\tskill\t{}\t{}\t{}\n",
       self.id, self.visibility, self.companion, relative
@@ -130,14 +131,11 @@ pub fn scan(vault: &Path, visibilities: &[&str]) -> (Vec<Record>, Vec<String>) {
       problems.push(format!("{visibility}/skills: skills path must be a real directory"));
       continue;
     }
-    let skills = match open_relative_directory(vault, &[visibility, "skills"]) {
-      Ok(file) => file,
-      Err(_) => {
-        problems.push(format!(
-          "{visibility}/skills: skills directory could not be opened safely"
-        ));
-        continue;
-      }
+    let Ok(skills) = open_relative_directory(vault, &[visibility, "skills"]) else {
+      problems.push(format!(
+        "{visibility}/skills: skills directory could not be opened safely"
+      ));
+      continue;
     };
     // Any unsafe name or unreadable entry aborts this listing as one problem,
     // like Python's try around the whole directory loop.
@@ -166,12 +164,9 @@ pub fn scan(vault: &Path, visibilities: &[&str]) -> (Vec<Record>, Vec<String>) {
       continue;
     }
     let components = [visibility.as_str(), "skills", name.as_str()];
-    let root = match open_relative_directory(vault, &components) {
-      Ok(file) => file,
-      Err(_) => {
-        problems.push(format!("{display}: bundle could not be read safely"));
-        continue;
-      }
+    let Ok(root) = open_relative_directory(vault, &components) else {
+      problems.push(format!("{display}: bundle could not be read safely"));
+      continue;
     };
     match scan_bundle(&root, &name, &visibility, start) {
       Err(Error::Io { .. }) => problems.push(format!("{display}: bundle could not be read safely")),
@@ -219,10 +214,11 @@ fn dir_names(directory: &File) -> std::result::Result<Vec<Vec<u8>>, io::Error> {
       names.push(name.to_vec());
     }
   }
-  names.sort_by(|left, right| python_sort_key(left).cmp(&python_sort_key(right)));
+  names.sort_by_key(|name| python_sort_key(name));
   Ok(names)
 }
 
+#[allow(clippy::case_sensitive_file_extension_comparisons)]
 fn classify_listings(
   skills: &File,
   visibility: &str,
@@ -312,7 +308,7 @@ fn read_through(directory: &File, parents: &[&str], name: &str, limit: usize) ->
 fn read_whole_file(directory: &File, name: &str, limit: usize) -> Result<Vec<u8>> {
   let mut file = open_child(directory, OsStr::new(name), false)?;
   let mut out = Vec::new();
-  let mut buffer = [0_u8; 65_536];
+  let mut buffer = vec![0_u8; 65_536];
   let mut remaining = limit + 1;
   while remaining > 0 {
     let window = remaining.min(buffer.len());
@@ -368,17 +364,17 @@ fn walk_bundle(
     let relative = parts.join("/");
     let mut normalized_parts = prefix.to_vec();
     normalized_parts.push(normalized_component);
-    let normalized_path = normalized_parts.join("/");
-    if normalized_paths.contains(&normalized_path) {
+    let joined_path = normalized_parts.join("/");
+    if normalized_paths.contains(&joined_path) {
       return Err(Error::invalid("bundle contains duplicate normalized paths"));
     }
-    normalized_paths.push(normalized_path);
+    normalized_paths.push(joined_path);
     if relative.len() > MAX_PATH_BYTES {
       return Err(Error::invalid("bundle path exceeds the 1024-byte limit"));
     }
-    let stat = statat(directory, OsStr::from_bytes(&raw), AtFlags::SYMLINK_NOFOLLOW)
+    let entry_stat = statat(directory, OsStr::from_bytes(&raw), AtFlags::SYMLINK_NOFOLLOW)
       .map_err(|_| Error::invalid("bundle path changed during validation"))?;
-    let kind = FileType::from_raw_mode(stat.st_mode);
+    let kind = FileType::from_raw_mode(entry_stat.st_mode);
     if kind == FileType::Symlink {
       return Err(Error::invalid("bundle contains a symlink"));
     }
@@ -390,7 +386,8 @@ fn walk_bundle(
     if kind != FileType::RegularFile {
       return Err(Error::invalid("bundle contains a non-regular file"));
     }
-    let size = u64::try_from(stat.st_size).map_err(|_| Error::invalid("bundle path changed during validation"))?;
+    let size =
+      u64::try_from(entry_stat.st_size).map_err(|_| Error::invalid("bundle path changed during validation"))?;
     if size > MAX_BUNDLE_BYTES || *total_size > MAX_BUNDLE_BYTES - size {
       return Err(Error::invalid("bundle exceeds the 16 MiB size limit"));
     }
@@ -441,10 +438,7 @@ fn scan_bundle(
   if frontmatter_fields.get("name").map(String::as_str) != Some(name) {
     return Err(Error::invalid("SKILL.md name must match its directory"));
   }
-  let metadata_raw = frontmatter_fields
-    .get("metadata.sot")
-    .map(String::as_str)
-    .unwrap_or_default();
+  let metadata_raw = frontmatter_fields.get("metadata.sot").map_or_default(String::as_str);
   let metadata = json::validate(metadata_raw, name, visibility)?;
   let companion = metadata
     .get("companion")
@@ -454,19 +448,19 @@ fn scan_bundle(
   Ok((frontmatter_fields, companion))
 }
 
-/// Legacy records payload for `content::validate`: absolute record lines and
-/// `"{problem}: bundle validation failed"` violations, mirroring mode 3. The
-/// Python resolve crashes its process before the try, which surfaced in
-/// `validate()` as the single "helper could not complete" violation.
+/// Legacy records payload for `content::validate`.
+///
+/// Absolute record lines and `"{problem}: bundle validation failed"`
+/// violations, mirroring mode 3. The Python resolve crashes its process
+/// before the try, which surfaced in `validate()` as the single
+/// "helper could not complete" violation.
+#[must_use]
 pub fn scan_all(vault: &Path) -> (String, Vec<String>) {
-  let resolved = match vault.canonicalize() {
-    Ok(path) => path,
-    Err(_) => {
-      return (
-        String::new(),
-        vec!["skill bundle validation failed: helper could not complete".to_owned()],
-      );
-    }
+  let Ok(resolved) = vault.canonicalize() else {
+    return (
+      String::new(),
+      vec!["skill bundle validation failed: helper could not complete".to_owned()],
+    );
   };
   let (records, problems) = scan(&resolved, &VISIBILITIES);
   let mut text = String::new();
@@ -487,12 +481,23 @@ fn bounded_failure() -> String {
 /// Records for the public tier, mirroring `--public-records` behind
 /// `run_bounded_stdout`: any problem or oversized output maps to the single
 /// bounded-runner failure message.
+///
+/// # Errors
+///
+/// Returns the bounded-runner failure message when the vault cannot be
+/// canonicalized, scanning reports any problem, or the records exceed the
+/// size limit.
 pub fn public_records(vault: &Path) -> std::result::Result<String, String> {
   records_for_visibility(vault, "public")
 }
 
 /// Owner variant; the visibility vocabulary is checked before scanning, like
 /// the CLI.
+///
+/// # Errors
+///
+/// Returns the visibility error when `visibility` is neither `internal` nor
+/// `private`, or the bounded-runner failure message as in `public_records`.
 pub fn owner_records(vault: &Path, visibility: &str) -> std::result::Result<String, String> {
   if !matches!(visibility, "internal" | "private") {
     return Err("owner bundle visibility must be internal or private".to_owned());
@@ -590,12 +595,9 @@ pub fn run_code(args: impl IntoIterator<Item = std::ffi::OsString>, out: &mut im
 }
 
 fn records_mode(vault: &Path, visibility: &str, failure: &str, out: &mut impl Write, err: &mut impl Write) -> u8 {
-  let resolved = match vault.canonicalize() {
-    Ok(path) => path,
-    Err(_) => {
-      let _ = writeln!(err, "{failure}");
-      return 1;
-    }
+  let Ok(resolved) = vault.canonicalize() else {
+    let _ = writeln!(err, "{failure}");
+    return 1;
   };
   let (records, problems) = scan(&resolved, &[visibility]);
   if !problems.is_empty() {
@@ -635,7 +637,7 @@ mod tests {
   #[test]
   fn sort_key_matches_surrogateescape_order() {
     let mut names: Vec<Vec<u8>> = vec![b"\xff".to_vec(), "é".as_bytes().to_vec(), b"a".to_vec()];
-    names.sort_by(|left, right| python_sort_key(left).cmp(&python_sort_key(right)));
+    names.sort_by_key(|name| python_sort_key(name));
     assert_eq!(names, vec![b"a".to_vec(), "é".as_bytes().to_vec(), b"\xff".to_vec()]);
   }
 

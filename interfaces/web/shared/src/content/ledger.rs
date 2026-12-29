@@ -53,7 +53,8 @@ pub mod ledger {
   }
 
   impl LedgerBucket {
-    pub fn label(self) -> &'static str {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
       match self {
         Self::Working => "Working today",
         Self::Fixture => "Synthetic / fixture-tested",
@@ -61,7 +62,8 @@ pub mod ledger {
       }
     }
 
-    pub fn short_label(self) -> &'static str {
+    #[must_use]
+    pub const fn short_label(self) -> &'static str {
       match self {
         Self::Working => "Working today",
         Self::Fixture => "Fixture-tested",
@@ -69,7 +71,8 @@ pub mod ledger {
       }
     }
 
-    pub fn definition(self) -> &'static str {
+    #[must_use]
+    pub const fn definition(self) -> &'static str {
       match self {
         Self::Working => {
           "Exists in the repo and local workflow now. Scope is stated plainly — local use is not multi-tenant isolation."
@@ -85,7 +88,8 @@ pub mod ledger {
   }
 
   impl LedgerCategory {
-    pub fn label(self) -> &'static str {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
       match self {
         Self::Memory => "Memory & Git",
         Self::Access => "Access & clients",
@@ -98,7 +102,8 @@ pub mod ledger {
 
   pub const CATEGORY_ALL_LABEL: &str = "All topics";
 
-  pub fn source_label(key: SourceKey) -> &'static str {
+  #[must_use]
+  pub const fn source_label(key: SourceKey) -> &'static str {
     match key {
       SourceKey::Readme => "README.md",
       SourceKey::Roadmap => "ROADMAP.md",
@@ -118,6 +123,7 @@ pub mod ledger {
   pub const LIVE_SITE_URL: &str = "https://sot.craole.cc/";
   pub const LIVE_DOCS_URL: &str = "https://sot.craole.cc/docs";
 
+  #[must_use]
   pub fn source_href(key: SourceKey) -> String {
     let repository = configuration::REPOSITORY_URL;
     match key {

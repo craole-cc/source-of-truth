@@ -24,14 +24,14 @@ use {
 };
 
 #[cfg(test)]
-pub(crate) const MAX_ARCHIVE_FILE_BYTES: u64 = 256 * 1024 * 1024;
+pub const MAX_ARCHIVE_FILE_BYTES: u64 = 256 * 1024 * 1024;
 #[cfg(test)]
-pub(crate) const MAX_ARCHIVE_TOTAL_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+pub const MAX_ARCHIVE_TOTAL_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 #[cfg(test)]
-pub(crate) const MAX_ARCHIVE_ENTRIES: usize = 100_000;
+pub const MAX_ARCHIVE_ENTRIES: usize = 100_000;
 
 #[derive(Debug)]
-pub(crate) struct PreparationError(pub String);
+pub struct PreparationError(pub String);
 
 impl std::fmt::Display for PreparationError {
   fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -39,7 +39,7 @@ impl std::fmt::Display for PreparationError {
   }
 }
 
-pub(crate) type Result<T> = std::result::Result<T, PreparationError>;
+pub type Result<T> = std::result::Result<T, PreparationError>;
 
 fn perr<T>(message: impl Into<String>) -> Result<T> {
   Err(PreparationError(message.into()))
@@ -48,7 +48,7 @@ fn perr<T>(message: impl Into<String>) -> Result<T> {
 // ===== minimal POSIX tar reader (ustar + pax + GNU longname) =====
 
 #[cfg(test)]
-pub(crate) struct TarEntry {
+pub struct TarEntry {
   pub(crate) path: Vec<u8>,
   pub(crate) kind: u8,
   pub(crate) size: u64,
@@ -56,7 +56,7 @@ pub(crate) struct TarEntry {
 }
 
 #[cfg(test)]
-pub(crate) fn read_tar_entries(archive: &[u8]) -> Result<Vec<TarEntry>> {
+pub fn read_tar_entries(archive: &[u8]) -> Result<Vec<TarEntry>> {
   let mut entries = Vec::new();
   let mut offset = 0usize;
   let mut longname: Option<Vec<u8>> = None;
@@ -76,9 +76,15 @@ pub(crate) fn read_tar_entries(archive: &[u8]) -> Result<Vec<TarEntry>> {
       Vec::new()
     };
     let data_start = offset + 512;
-    let data_end = (data_start + size as usize).min(archive.len());
+    let data_end = data_start
+      .saturating_add(usize::try_from(size).unwrap_or(usize::MAX))
+      .min(archive.len());
     let data = &archive[data_start..data_end];
-    offset = data_start + size.div_ceil(512) as usize * 512;
+    offset = data_start.saturating_add(
+      usize::try_from(size.div_ceil(512))
+        .unwrap_or(usize::MAX)
+        .saturating_mul(512),
+    );
     match type_flag {
       b'L' => {
         // GNU longname: the body is the next entry's path.
@@ -156,7 +162,7 @@ fn tar_octal(bytes: &[u8]) -> Result<u64> {
 // ===== archive extraction =====
 
 #[cfg(test)]
-pub(crate) fn extract_archive(archive: &[u8], source_root: &Path, mirror_root: &Path) -> Result<()> {
+pub fn extract_archive(archive: &[u8], source_root: &Path, mirror_root: &Path) -> Result<()> {
   let entries = read_tar_entries(archive)?;
   if entries.len() > MAX_ARCHIVE_ENTRIES {
     return perr("public archive exceeds the entry limit");
@@ -232,7 +238,7 @@ fn copy_tree(from: &Path, to: &Path) -> Result<()> {
   Ok(())
 }
 
-pub(crate) struct PrepareOptions {
+pub struct PrepareOptions {
   pub(crate) repository: PathBuf,
   pub(crate) commit: String,
   pub(crate) vault: String,
@@ -242,15 +248,16 @@ pub(crate) struct PrepareOptions {
 }
 
 #[derive(Debug)]
-pub(crate) struct Generation {
-  pub(crate) generation: PathBuf,
+pub struct Generation {
+  pub(crate) path: PathBuf,
   pub(crate) source: PathBuf,
   pub(crate) mirror: PathBuf,
   pub(crate) manifest: PathBuf,
   pub(crate) commit: String,
 }
 
-pub(crate) fn prepare(options: &PrepareOptions) -> Result<Generation> {
+#[allow(clippy::too_many_lines)] // scenario script; steps mirror the shell original
+pub fn prepare(options: &PrepareOptions) -> Result<Generation> {
   for (name, path) in [
     ("repository", &options.repository),
     ("parent", &options.parent),
@@ -336,7 +343,7 @@ pub(crate) fn prepare(options: &PrepareOptions) -> Result<Generation> {
       "--public-paths".to_string(),
       scratch.to_string_lossy().into_owned(),
       "--manifest-out".to_string(),
-      manifest_str.clone(),
+      manifest_str,
       "--prepared-project".to_string(),
       "sot-public".to_string(),
       "--prepared-shape".to_string(),
@@ -367,7 +374,7 @@ pub(crate) fn prepare(options: &PrepareOptions) -> Result<Generation> {
     }
   }
   Ok(Generation {
-    generation,
+    path: generation,
     source,
     mirror,
     manifest,
@@ -379,6 +386,7 @@ pub(crate) fn prepare(options: &PrepareOptions) -> Result<Generation> {
 
 /// Stager entrypoint mirroring the Python CLI. `argv` excludes the program
 /// name. Prints the generation JSON on success; returns the exit code.
+#[must_use]
 pub fn stager_main(argv: &[String]) -> i32 {
   let mut options = PrepareOptions {
     repository: PathBuf::new(),
@@ -418,7 +426,7 @@ pub fn stager_main(argv: &[String]) -> i32 {
     Ok(generation) => {
       println!(
         "{{\"generation\":\"{}\",\"source\":\"{}\",\"mirror\":\"{}\",\"manifest\":\"{}\",\"commit\":\"{}\"}}",
-        generation.generation.display(),
+        generation.path.display(),
         generation.source.display(),
         generation.mirror.display(),
         generation.manifest.display(),

@@ -34,9 +34,9 @@ fn s(path: &Path) -> String {
 }
 
 fn nix_eval_raw(args: &[String]) -> Result<String> {
-  let mut argv = vec!["nix".to_owned(), "eval".to_owned(), "--raw".to_owned()];
-  argv.extend(args.iter().cloned());
-  let captured = run_checked(&argv, &[], &[], "nix eval")?;
+  let mut command = vec!["nix".to_owned(), "eval".to_owned(), "--raw".to_owned()];
+  command.extend(args.iter().cloned());
+  let captured = run_checked(&command, &[], &[], "nix eval")?;
   Ok(captured.stdout)
 }
 
@@ -57,6 +57,7 @@ fn run_all() -> Result<()> {
   outcome
 }
 
+#[allow(clippy::too_many_lines)] // scenario script; steps mirror the retired shell original
 fn run_scenario(root: &Path, base: &Path) -> Result<()> {
   for checkout in ["first", "second"] {
     let build = base.join(checkout).join("build");

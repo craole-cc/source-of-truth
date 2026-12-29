@@ -6,6 +6,7 @@
 //! subcommand (`cargo run -p xtask --bin github -- <command>`). The token comes
 //! from `GITHUB_TOKEN` or the fine-grained PAT in `~/.git-credentials` and is
 //! never printed; `--dry-run` prints the request instead of sending it.
+#![allow(clippy::large_unopt_stack_frames)] // clap derive generates large parsing frames; accepted in this CLI bin
 use {
   clap::{
     Parser,
@@ -901,10 +902,10 @@ fn project_item_add(context: &Context, project_id: &str, number: u64, sets: &[St
   if dry_run {
     return Ok(());
   }
-  let content = data
+  let node = data
     .pointer("/repository/issue/id")
     .or_else(|| data.pointer("/repository/pullRequest/id"));
-  let content = content
+  let content_id = node
     .and_then(Value::as_str)
     .ok_or_else(|| Error::Setup(format!("no issue or pull request #{number}")))?
     .to_string();
@@ -915,7 +916,7 @@ fn project_item_add(context: &Context, project_id: &str, number: u64, sets: &[St
          projectV2Item { id }
        }
      }",
-    &json!({ "project": project_id, "content": content }),
+    &json!({ "project": project_id, "content": content_id }),
     false,
   )?;
   let item = data

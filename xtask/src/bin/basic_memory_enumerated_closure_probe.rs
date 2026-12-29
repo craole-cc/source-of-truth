@@ -129,8 +129,7 @@ fn read_closure(paths_file: &Path, required_roots: &[PathBuf]) -> Result<Vec<Pat
 fn environment_arguments(runtime_python: &Path, model_cache: &Path) -> Vec<String> {
   let runtime_bin = runtime_python
     .parent()
-    .map(|parent| parent.to_string_lossy().into_owned())
-    .unwrap_or_default();
+    .map_or_default(|parent| parent.to_string_lossy().into_owned());
   let entries: Vec<(&str, String)> = vec![
     ("PATH", runtime_bin),
     ("LC_ALL", "C".into()),
@@ -224,12 +223,11 @@ fn basic_memory_cli(arguments: &Arguments) -> PathBuf {
   arguments
     .runtime_python
     .parent()
-    .map(|parent| parent.join("basic-memory"))
-    .unwrap_or_default()
+    .map_or_default(|parent| parent.join("basic-memory"))
 }
 
 fn check_runtime_omission(arguments: &Arguments, closure_paths: &[PathBuf], runtime_root: &Path) -> Result<()> {
-  let omitted: HashSet<PathBuf> = [runtime_root.to_path_buf()].into_iter().collect();
+  let omitted: HashSet<PathBuf> = std::iter::once(runtime_root.to_path_buf()).collect();
   let command = vec![
     arguments.runtime_python.to_string_lossy().into_owned(),
     "--version".into(),
@@ -265,14 +263,13 @@ fn check_namespace_and_store_view(arguments: &Arguments, closure_paths: &[PathBu
   let store: Vec<String> = child
     .get("store")
     .and_then(serde_json::Value::as_array)
-    .map(|items| {
+    .map_or_default(|items| {
       items
         .iter()
         .filter_map(serde_json::Value::as_str)
         .map(ToOwned::to_owned)
         .collect()
-    })
-    .unwrap_or_default();
+    });
   let expected_names: Vec<String> = {
     let mut names: Vec<String> = closure_paths
       .iter()
@@ -294,14 +291,13 @@ fn check_namespace_and_store_view(arguments: &Arguments, closure_paths: &[PathBu
   let environment: Vec<String> = child
     .get("environment")
     .and_then(serde_json::Value::as_array)
-    .map(|items| {
+    .map_or_default(|items| {
       items
         .iter()
         .filter_map(serde_json::Value::as_str)
         .map(ToOwned::to_owned)
         .collect()
-    })
-    .unwrap_or_default();
+    });
   let expected_environment: Vec<String> = {
     let mut keys = environment_arguments(&arguments.runtime_python, &arguments.model_cache)
       .chunks(3)
@@ -396,7 +392,7 @@ fn check_missing_model_fails(
     return Err("the pinned model root is not in the complete closure manifest".into());
   }
   let cli = basic_memory_cli(arguments);
-  let omitted: HashSet<PathBuf> = [model_root.to_path_buf()].into_iter().collect();
+  let omitted: HashSet<PathBuf> = std::iter::once(model_root.to_path_buf()).collect();
   let add = vec![
     cli.to_string_lossy().into_owned(),
     "project".into(),
@@ -494,7 +490,7 @@ fn check_mcp_session(client: &mut McpClient, public_marker: &str, private_marker
 
   let public_search = client.call_tool(
     "bm_search",
-    json!({
+    &json!({
       "query": public_marker,
       "mode": "semantic",
       "project": PROJECT_NAME,
@@ -511,14 +507,14 @@ fn check_mcp_session(client: &mut McpClient, public_marker: &str, private_marker
     );
   }
 
-  let public_read = client.call_tool("bm_read", json!({"identifier": PUBLIC_NOTE, "project": PROJECT_NAME}))?;
+  let public_read = client.call_tool("bm_read", &json!({"identifier": PUBLIC_NOTE, "project": PROJECT_NAME}))?;
   if is_error(&public_read) || !text_content(&public_read).contains(public_marker) {
     return Err(format!("read omitted the public fixture canary: {}", result_json(&public_read)).into());
   }
 
   let private_search = client.call_tool(
     "bm_search",
-    json!({
+    &json!({
       "query": "private canary note",
       "mode": "text",
       "project": PROJECT_NAME,
@@ -535,7 +531,7 @@ fn check_mcp_session(client: &mut McpClient, public_marker: &str, private_marker
 
   let unique_private_search = client.call_tool(
     "bm_search",
-    json!({
+    &json!({
       "query": private_marker,
       "mode": "text",
       "project": PROJECT_NAME,
@@ -565,7 +561,7 @@ fn check_mcp_session(client: &mut McpClient, public_marker: &str, private_marker
     }
   }
 
-  let private_read = client.call_tool("bm_read", json!({"identifier": PRIVATE_NOTE, "project": PROJECT_NAME}))?;
+  let private_read = client.call_tool("bm_read", &json!({"identifier": PRIVATE_NOTE, "project": PROJECT_NAME}))?;
   let private_read_result = result_json(&private_read);
   if !is_error(&private_read) || !text_content(&private_read).contains("NOT_FOUND") {
     return Err(format!("private read did not return the missing-note result: {private_read_result}").into());
@@ -619,8 +615,7 @@ fn run(arguments: &Arguments) -> Result<()> {
     .runtime_python
     .parent()
     .and_then(Path::parent)
-    .map(Path::to_path_buf)
-    .unwrap_or_default();
+    .map_or_default(Path::to_path_buf);
   check_runtime_omission(arguments, &closure_paths, &runtime_root)?;
   check_namespace_and_store_view(arguments, &closure_paths)?;
   let public_marker = random_marker("public-enumerated-canary-")?;

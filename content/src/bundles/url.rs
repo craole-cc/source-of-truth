@@ -3,12 +3,13 @@
 //! The url crate accepts a different set than Python, so the split, the port
 //! probe and the calendar checks are hand written. Python 3.13's `.port`
 //! rejects underscored ports, so the digits-only port check matches it.
+#[allow(unused_imports)]
+#[rustfmt::skip]
+use crate::__internal::prelude::*;
 use super::patterns::{
   URL_SCHEME,
   full_match,
 };
-#[allow(unused_imports)]
-use crate::__internal::prelude::*;
 
 const RFC3339: &str =
   r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})\z";
@@ -37,13 +38,12 @@ fn split(value: &str) -> Parts {
     }
   }
   let mut netloc = String::new();
-  let tail = if let Some(after) = rest.strip_prefix("//") {
+  let tail = rest.strip_prefix("//").map_or(rest, |after| {
     let end = after.find(['/', '?', '#']).unwrap_or(after.len());
-    netloc = after[..end].to_owned();
+    netloc.clear();
+    netloc.push_str(&after[..end]);
     &after[end..]
-  } else {
-    rest
-  };
+  });
   let path = cut_query_and_fragment(tail);
   Parts { scheme, netloc, path }
 }
@@ -63,15 +63,15 @@ fn cut_query_and_fragment(tail: &str) -> String {
 // split the port. Returns None when Python would raise ValueError.
 fn host_and_port(netloc: &str) -> Option<(String, Option<u32>)> {
   let hostinfo = netloc.rsplit_once('@').map_or(netloc, |(_, host)| host);
-  let (host, port) = if let Some(rest) = hostinfo.strip_prefix('[') {
-    // Python's partition keeps the whole string when the delimiter is absent.
-    let (host, after) = rest.split_once(']').unwrap_or((rest, ""));
-    let (_, port) = after.split_once(':').unwrap_or((after, ""));
-    (host, port)
-  } else {
-    let (host, port) = hostinfo.split_once(':').unwrap_or((hostinfo, ""));
-    (host, port)
-  };
+  let (host, port) = hostinfo.strip_prefix('[').map_or_else(
+    || hostinfo.split_once(':').unwrap_or((hostinfo, "")),
+    |rest| {
+      // Python's partition keeps the whole string when the delimiter is absent.
+      let (host, after) = rest.split_once(']').unwrap_or((rest, ""));
+      let (_, port) = after.split_once(':').unwrap_or((after, ""));
+      (host, port)
+    },
+  );
   let parsed = if port.is_empty() {
     None
   } else if port.bytes().all(|byte| byte.is_ascii_digit()) && port.len() <= 5 {
@@ -116,7 +116,7 @@ pub fn valid_url(value: &str) -> bool {
   }
 }
 
-fn is_leap_year(year: i64) -> bool {
+const fn is_leap_year(year: i64) -> bool {
   year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
 }
 
@@ -162,7 +162,7 @@ fn valid_offset(text: &str) -> bool {
   let (Ok(hours), Ok(minutes)) = (hours.parse::<i64>(), minutes.parse::<u64>()) else {
     return false;
   };
-  let total = if sign == "-" { -(hours * 60) } else { hours * 60 } + minutes as i64;
+  let total = if sign == "-" { -(hours * 60) } else { hours * 60 } + i64::try_from(minutes).unwrap_or(i64::MAX);
   (-1439..=1439).contains(&total)
 }
 
@@ -171,11 +171,9 @@ pub fn valid_rfc3339(value: &str) -> bool {
     return false;
   }
   // Python rewrites the Z suffix and clamps the leap second before parsing.
-  let normalized = if value.ends_with('Z') {
-    format!("{}+00:00", &value[..value.len() - 1])
-  } else {
-    value.to_owned()
-  };
+  let normalized = value
+    .strip_suffix('Z')
+    .map_or_else(|| value.to_owned(), |stem| format!("{stem}+00:00"));
   let normalized = if normalized.as_bytes().get(17..19) == Some(b"60") {
     format!("{}59{}", &normalized[..17], &normalized[19..])
   } else {

@@ -30,7 +30,7 @@ use {
 
 const MAX_OWNER_BUNDLE_SELECTION_RESPONSE_BYTES: usize = 4_000_000;
 
-pub(crate) const MAX_REQUEST_BYTES: usize = 3 * 1024 * 1024;
+pub const MAX_REQUEST_BYTES: usize = 3 * 1024 * 1024;
 const PUBLIC_SESSION_STOP_TIMEOUT: Duration = Duration::from_secs(12);
 const MAX_PUBLIC_SEARCH_RESULTS: usize = 10;
 const MAX_PUBLIC_SEARCH_RESPONSE_BYTES: usize = 1024 * 1024;
@@ -9557,6 +9557,7 @@ done
     fs::remove_dir_all(state_dir).expect("remove isolated fake state");
   }
 
+  #[allow(clippy::too_many_lines)] // scenario script; steps mirror the shell original
   #[tokio::test]
   async fn existing_stdio_client_reconnects_after_broker_restart() {
     let state_dir = temp_state_dir();

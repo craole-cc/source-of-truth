@@ -470,7 +470,7 @@ pub mod home {
       origin_label: "Real file in repository",
       blurb: "The always-on Rust rule core. Notice scope.languages, always: true, version, and summaries pointing to other rule IDs.",
       github_url: concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/public/rules/rust/core.md"),
-      content: r##"---
+      content: r"---
 id: rule-rust-core
 type: rule
 title: Rust Core Rules
@@ -497,7 +497,7 @@ Carry causes, codes, and source spans in errors: rule-rust-diagnostics.
 
 Route imports through the crate prelude: rule-rust-imports.
 
-Keep scoped preludes and contextual exports: rule-rust-preludes."##,
+Keep scoped preludes and contextual exports: rule-rust-preludes.",
     },
     VaultFileSample {
       key: "skill-commit",
@@ -510,7 +510,7 @@ Keep scoped preludes and contextual exports: rule-rust-preludes."##,
       origin_label: "Real file in repository",
       blurb: "A public skill fetched on demand. Its secrets list is empty, and status is active rather than draft or deprecated.",
       github_url: concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/public/skills/commit-messages.md"),
-      content: r##"---
+      content: r#"---
 id: "skill-commit-messages"
 type: "skill"
 title: "commit-messages"
@@ -534,7 +534,7 @@ status: "active"
 - **Subject line:** Use the imperative mood ("Add feature" not "Added feature"), maximum 72 characters, no trailing period.
 - **Body:** Focus on _why_ the change was made and the context, rather than summarising what the diff shows.
 - **Granularity:** Keep commits atomic (one logical change per commit).
-- **Security:** Never commit secrets, tokens, private keys, or generated credentials."##,
+- **Security:** Never commit secrets, tokens, private keys, or generated credentials."#,
     },
     VaultFileSample {
       key: "decision-markdown",
@@ -575,7 +575,7 @@ tags: [storage, architecture]
       origin_label: "Real dogfooded file",
       blurb: "A recorded working preference, not a hard rule. Rules carry scope and enforcement metadata; preferences record how you like things done.",
       github_url: concat!(env!("CFG_REPOSITORY_URL"), "/blob/main/notes/internal/memory/preferences/2026-11-28-terse-documentation.md"),
-      content: r##"---
+      content: r"---
 id: preference-terse-documentation
 type: preference
 title: Terse documentation
@@ -589,7 +589,7 @@ tags: [documentation]
 ---
 
 - [preference] Keep documentation terse and precise.
-- relates_to [[2026-11-28-use-markdown-for-the-vault]]"##,
+- relates_to [[2026-11-28-use-markdown-for-the-vault]]",
     },
     VaultFileSample {
       key: "release-day",
@@ -602,7 +602,7 @@ tags: [documentation]
       origin_label: "Synthetic · live-site example",
       blurb: concat!("The fictional release decision from ", env!("CFG_BRAND_SHORT"), "’s existing homepage. Kept verbatim and explicitly labeled synthetic — like ", env!("CFG_BRAND_SHORT"), " labels its own examples."),
       github_url: "",
-      content: r##"---
+      content: r"---
 id: decision-release-day
 type: decision
 title: Release day
@@ -615,7 +615,7 @@ lifecycle: active
 tags: [release, database]
 ---
 
-We ship on Tuesdays. Postgres, not Mongo."##,
+We ship on Tuesdays. Postgres, not Mongo.",
     },
     VaultFileSample {
       key: "private-reminder",
@@ -628,7 +628,7 @@ We ship on Tuesdays. Postgres, not Mongo."##,
       origin_label: "Synthetic · fixture",
       blurb: "An illustrative private entry. Git collaborators and owner-broker clients can still read committed private files in their planes — Public Notes does not serve them.",
       github_url: "",
-      content: r##"---
+      content: r"---
 id: preference-personal-reminder
 type: preference
 title: Personal reminder
@@ -642,7 +642,7 @@ tags: [schedule]
 ---
 
 Personal reminder: Thursday at 3pm.
-Do not publish this note to shared interfaces."##,
+Do not publish this note to shared interfaces.",
     },
   ];
 

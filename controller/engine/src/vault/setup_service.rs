@@ -676,7 +676,11 @@ mod tests {
     // Same length, different content, original timestamps restored: only the content
     // fingerprint in the bound snapshot can detect this edit.
     std::fs::write(&notes, "n0tes\n").expect("note should be rewritten");
-    let restored = SystemTime::UNIX_EPOCH + std::time::Duration::new(seconds as u64, nanos as u32);
+    let restored = SystemTime::UNIX_EPOCH
+      + std::time::Duration::new(
+        u64::try_from(seconds).unwrap_or_default(),
+        u32::try_from(nanos).unwrap_or_default(),
+      );
     let notes_file = std::fs::OpenOptions::new()
       .write(true)
       .open(&notes)

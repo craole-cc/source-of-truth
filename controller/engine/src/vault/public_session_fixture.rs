@@ -175,6 +175,7 @@ pub(super) fn pinned_output(package: &str, nix: &Path) -> std::result::Result<Pa
 /// The namespace descriptors the preflight proves are real namespaces owned
 /// by the calling user namespace, exactly like the probe's `namespace_fds`.
 fn namespace_fds() -> std::result::Result<(fs::File, fs::File), String> {
+  use std::os::unix::fs::MetadataExt as _;
   let mount_fd =
     fs::File::open("/proc/self/ns/mnt").map_err(|_| fixture_error("could not open the mount namespace descriptor"))?;
   let user_fd =
@@ -193,7 +194,6 @@ fn namespace_fds() -> std::result::Result<(fs::File, fs::File), String> {
   }
   let owner_fd = syscalls::namespace_owner_userns(mount_fd.as_raw_fd())
     .map_err(|error| fixture_error(format!("could not resolve the mount namespace owner: {error}")))?;
-  use std::os::unix::fs::MetadataExt as _;
   let owner_stat = fs::File::from(owner_fd)
     .metadata()
     .map_err(|error| fixture_error(format!("could not stat namespace owner: {error}")))?;
@@ -209,12 +209,13 @@ fn namespace_fds() -> std::result::Result<(fs::File, fs::File), String> {
 /// Runs the fixed unshare preflight with the fixtures bin's
 /// `namespace-preflight` role. Returns Ok(false) only for the recognized
 /// kernel capability rejection (the historical SKIP path).
+#[allow(clippy::too_many_arguments)] // preflight proves several descriptors and the operator ids
 fn namespace_preflight(
   unshare: &Path,
   mount_fd: &fs::File,
   user_fd: &fs::File,
-  operator_uid: u32,
-  operator_gid: u32,
+  operator_user: u32,
+  operator_group: u32,
 ) -> std::result::Result<bool, String> {
   let role_directory = std::env::temp_dir().join(format!("sot namespace preflight {}", std::process::id()));
   fs::create_dir_all(&role_directory)
@@ -245,8 +246,8 @@ fn namespace_preflight(
     role.to_string_lossy().into_owned(),
     mount_raw.to_string(),
     user_raw.to_string(),
-    operator_uid.to_string(),
-    operator_gid.to_string(),
+    operator_user.to_string(),
+    operator_group.to_string(),
   ];
   let outcome = run_bounded(&argv, Duration::from_secs(15));
   let _ = syscalls::set_inheritable(mount_raw, mount_was);
@@ -426,6 +427,7 @@ fn create_public_snapshot(
 /// The Rust verifier process invocation that replaces the probe's
 /// `verify_public_snapshot` (which spawned the Python verifier): same argv,
 /// same scrubbed environment, the verifier bin in place of interpreter+script.
+#[allow(clippy::too_many_arguments)] // mirrors the probe's invocation arguments
 fn verify_public_snapshot(
   git: &Path,
   repository: &Path,
@@ -665,6 +667,7 @@ pub(super) fn preparation_fixture(base: &Path, root: &Path, include_refresh: boo
   }
 }
 
+#[allow(clippy::too_many_lines)] // fixture assembly; one build sequence
 fn build_preparation_fixture(
   base: &Path,
   root: &Path,
@@ -767,7 +770,7 @@ fn build_preparation_fixture(
     ("source", string_path(&source)),
     ("mirror", string_path(&mirror)),
     ("manifest", string_path(&manifest)),
-    ("commit", commit.clone()),
+    ("commit", commit),
     ("state", string_path(&state)),
     ("resource_root", string_path(&resource_root)),
     ("runtime_python", string_path(&runtime_python)),
@@ -809,6 +812,7 @@ pub(super) fn client_fixture(base: &Path, _root: &Path) -> Option<Value> {
   }
 }
 
+#[allow(clippy::too_many_lines)] // fixture assembly; one build sequence
 fn build_client_fixture(base: &Path) -> std::result::Result<Option<Value>, String> {
   if syscalls::effective_uid() == 0 {
     return Err(fixture_error(
@@ -833,7 +837,7 @@ fn build_client_fixture(base: &Path) -> std::result::Result<Option<Value>, Strin
     &[bubblewrap.to_string_lossy().into_owned(), "--version".to_owned()],
     Duration::from_secs(10),
   )?;
-  let mut version = bwrap_stdout.clone();
+  let mut version = bwrap_stdout;
   version.extend_from_slice(&bwrap_stderr);
   if bwrap_status != 0 || !String::from_utf8_lossy(&version).contains("0.11.2") {
     return Err(fixture_error("Bubblewrap is not the pinned 0.11.2 executable"));
@@ -947,11 +951,11 @@ fn build_client_fixture(base: &Path) -> std::result::Result<Option<Value>, Strin
     "sot-fixtures",
   )?;
   let mirror_digest =
-    public_session_helper::bound_tree_digest(Root::Path(&public_mirror), &generation, "public mirror")
+    public_session_helper::bound_tree_digest(&Root::Path(&public_mirror), &generation, "public mirror")
       .map_err(|error| fixture_error(format!("public mirror digest failed: {error}")))?;
   write_state_receipt(&state, &generation, &manifest_digest, &mirror_digest, &closure_digest)
     .map_err(|error| fixture_error(format!("could not write state receipt: {error}")))?;
-  let state_digest = public_session_helper::bound_tree_digest(Root::Path(&state), &generation, "dedicated state")
+  let state_digest = public_session_helper::bound_tree_digest(&Root::Path(&state), &generation, "dedicated state")
     .map_err(|error| fixture_error(format!("state digest failed: {error}")))?;
   let config_path = config_dir.join("public-runtime.json");
   let mut config_values: BTreeMap<String, String> = BTreeMap::new();
@@ -968,10 +972,10 @@ fn build_client_fixture(base: &Path) -> std::result::Result<Option<Value>, Strin
     ("public_source", string_path(&source)),
     ("closure_manifest", string_path(&closure_manifest)),
     ("closure_manifest_sha256", closure_digest),
-    ("public_generation", generation.clone()),
-    ("public_manifest_sha256", manifest_digest.clone()),
-    ("public_mirror_sha256", mirror_digest.clone()),
-    ("state_digest", state_digest.clone()),
+    ("public_generation", generation),
+    ("public_manifest_sha256", manifest_digest),
+    ("public_mirror_sha256", mirror_digest),
+    ("state_digest", state_digest),
   ] {
     config_values.insert(key.to_owned(), value);
   }
@@ -1007,8 +1011,7 @@ fn require_same_package(paths: &[&Path], package_suffix: &str) -> std::result::R
   let root = roots.into_iter().next().expect("one root");
   let name = root
     .file_name()
-    .map(|name| name.to_string_lossy().into_owned())
-    .unwrap_or_default();
+    .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
   if !name.ends_with(package_suffix) {
     return Err(fixture_error(format!(
       "fixed tools do not come from *-{package_suffix}: {}",
@@ -1020,6 +1023,7 @@ fn require_same_package(paths: &[&Path], package_suffix: &str) -> std::result::R
 
 /// The probe's `prepare_basic_memory`: pinned Basic Memory indexes the
 /// disposable public mirror inside a private Bubblewrap environment.
+#[allow(clippy::too_many_arguments)] // pinned-tool invocation arguments
 fn prepare_basic_memory(
   bwrap: &Path,
   runtime: &Path,
@@ -1182,7 +1186,7 @@ mod tests {
   /// Skills validator, exercised through the exact entry point the skill
   /// catalog step uses; the legacy Python-era bundle carried id/type/
   /// visibility in the frontmatter and was rejected the first time the
-  /// strict catalog step ever ran (on TheOracle, 2026-12-24).
+  /// strict catalog step ever ran (on `TheOracle`, 2026-12-24).
   #[test]
   fn synthetic_bundle_frontmatter_satisfies_the_real_validator() {
     let root = std::env::temp_dir().join(format!(

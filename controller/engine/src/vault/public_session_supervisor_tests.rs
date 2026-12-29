@@ -41,13 +41,10 @@ fn real_open(path: &str, flags: i32) -> Result<File> {
 /// True when `fd` no longer refers to `original`: closed, or the number was
 /// reused by another thread for a different file.
 fn descriptor_no_longer_holds(fd: RawFd, original: &Path) -> bool {
-  match std::fs::metadata(format!("/proc/self/fd/{fd}")) {
-    Err(_) => true,
-    Ok(current) => {
-      let held = std::fs::metadata(original).expect("original file");
-      (current.dev(), current.ino()) != (held.dev(), held.ino())
-    }
-  }
+  std::fs::metadata(format!("/proc/self/fd/{fd}")).map_or(true, |current| {
+    let held = std::fs::metadata(original).expect("original file");
+    (current.dev(), current.ino()) != (held.dev(), held.ino())
+  })
 }
 
 #[test]
@@ -109,14 +106,13 @@ fn stdio_fd_is_closed_when_post_open_fstat_fails() {
   let opened: Rc<RefCell<Vec<RawFd>>> = Rc::new(RefCell::new(Vec::new()));
   let opened_record = opened.clone();
   let fstat_calls = Rc::new(RefCell::new(0usize));
-  let fstat_calls_record = fstat_calls.clone();
   hooks::set_open(Box::new(move |path, flags| {
     let file = real_open(path, flags)?;
     opened_record.borrow_mut().push(file.as_raw_fd());
     Ok(file)
   }));
   hooks::set_fstat(Box::new(move |fd| {
-    let mut calls = fstat_calls_record.borrow_mut();
+    let mut calls = fstat_calls.borrow_mut();
     *calls += 1;
     if *calls == 1 {
       std::fs::metadata(format!("/proc/self/fd/{fd}")).map(|metadata| {

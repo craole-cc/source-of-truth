@@ -42,7 +42,7 @@ use {
   },
 };
 
-const FAKE_GIT: &str = r##"#!/bin/sh
+const FAKE_GIT: &str = r#"#!/bin/sh
 set -eu
 archive=false
 archive_path=
@@ -104,9 +104,9 @@ if [ -n "${FAKE_GIT_RACE-}" ] && { [ "${archive}" = true ] || [ "${staged_race}"
   esac
   fi
 fi
-"##;
+"#;
 
-const FAKE_VERIFIER: &str = r##"#!/bin/sh
+const FAKE_VERIFIER: &str = r#"#!/bin/sh
 set -eu
 if [ "${FAKE_FAIL_PUBLIC_MANIFEST-}" = true ]; then
   for argument do
@@ -117,9 +117,9 @@ if [ "${FAKE_FAIL_PUBLIC_MANIFEST-}" = true ]; then
   done
 fi
 exec "${FAKE_REAL_VERIFIER}" "$@"
-"##;
+"#;
 
-const FAKE_BWRAP: &str = r##"#!/bin/sh
+const FAKE_BWRAP: &str = r#"#!/bin/sh
 set -eu
 while [ "$#" -gt 0 ]; do
   case $1 in
@@ -163,9 +163,9 @@ while [ "$#" -gt 0 ]; do
 done
 printf '%s\n' 'Synthetic bubblewrap expected a command' >&2
 exit 1
-"##;
+"#;
 
-const FAKE_BASIC_MEMORY: &str = r##"#!/bin/sh
+const FAKE_BASIC_MEMORY: &str = r#"#!/bin/sh
 set -eu
 if [ "${1-}" = project ] && [ "${2-}" = add ]; then
   library=$4
@@ -229,7 +229,7 @@ if [ "${1-}" = project ] && [ "${2-}" = add ]; then
     esac
   fi
 fi
-"##;
+"#;
 
 const PER_RUN_FAKE_VARS: [&str; 7] = [
   "FAKE_GIT_RACE",
@@ -318,9 +318,8 @@ fn write_entry(path: &Path, marker: &str) -> Result<()> {
   }
   let file_name = path
     .file_name()
-    .map(|name| name.to_string_lossy().into_owned())
-    .unwrap_or_default();
-  let is_markdown = file_name.ends_with(".md") || file_name.ends_with(".MARKDOWN");
+    .map_or_default(|name| name.to_string_lossy().into_owned());
+  let is_markdown = path.extension().is_some_and(|ext| ext == "md" || ext == "MARKDOWN");
   if is_markdown {
     let stem = match file_name.rsplit_once('.') {
       Some((stem, _ext)) => stem.to_owned(),
@@ -345,17 +344,14 @@ fn on_path(program: &str) -> Option<PathBuf> {
   std::env::split_paths(&path)
     .map(|dir| dir.join(program))
     .find(|candidate| {
-      candidate.is_file()
-        && fs::metadata(candidate)
-          .map(|meta| meta.permissions().mode() & 0o111 != 0)
-          .unwrap_or(false)
+      candidate.is_file() && fs::metadata(candidate).is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0)
     })
 }
 
 fn git_in(dir: &Path, args: &[&str], label: &str) -> Result<Captured> {
-  let mut argv = vec!["git".to_owned()];
-  argv.extend(args.iter().map(|arg| (*arg).to_owned()));
-  common::run_checked_in_dir(&argv, dir, &[], &[], label)
+  let mut command = vec!["git".to_owned()];
+  command.extend(args.iter().map(|arg| (*arg).to_owned()));
+  common::run_checked_in_dir(&command, dir, &[], &[], label)
 }
 
 struct Ctx {
@@ -376,7 +372,7 @@ struct Ctx {
 }
 
 impl Ctx {
-  fn refs<'a>(&self, pairs: &'a [(String, String)]) -> Vec<(&'a str, &'a str)> {
+  fn refs(pairs: &[(String, String)]) -> Vec<(&str, &str)> {
     pairs.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect()
   }
 
@@ -389,7 +385,8 @@ impl Ctx {
   /// Run agent-mirror.sh once (the shell's `run_mirror` core):
   /// asserts the visibility banner, snapshot paths under the
   /// output parent, prep/serve config split, and mirror shape.
-  /// Returns (mirror_library, source_library, combined output).
+  /// Returns (`mirror_library`, `source_library`, combined output).
+  #[allow(clippy::too_many_lines)] // scenario script; steps mirror the shell original
   fn run_mirror_case(
     &self,
     mode: &str,
@@ -413,7 +410,7 @@ impl Ctx {
     argv.push(s(output_parent));
     argv.push(s(&self.fake_basic_memory));
     let pairs = self.layered(extra_envs);
-    let refs = self.refs(&pairs);
+    let refs = Self::refs(&pairs);
     let captured = run(&argv, &refs, unset)?;
     let output = combined(&captured);
     let _ = write_text(&self.output_file, &output);
@@ -525,13 +522,10 @@ impl Ctx {
     }
     let manifest_text = fs::read_to_string(&manifest_path)?;
     let commit_marker = "\"commit\":\"";
-    let commit = manifest_text
-      .rfind(commit_marker)
-      .map(|index| {
-        let rest = &manifest_text[index + commit_marker.len()..];
-        rest.chars().take_while(|ch| ch.is_ascii_hexdigit()).collect::<String>()
-      })
-      .unwrap_or_default();
+    let commit = manifest_text.rfind(commit_marker).map_or_default(|index| {
+      let rest = &manifest_text[index + commit_marker.len()..];
+      rest.chars().take_while(char::is_ascii_hexdigit).collect::<String>()
+    });
     if commit != self.initial_commit {
       return Err("public manifest did not retain the pinned commit".into());
     }
@@ -550,8 +544,7 @@ impl Ctx {
       let encoded = &manifest_text[start..start + end_offset];
       let decoded = BASE64
         .decode(encoded)
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-        .unwrap_or_default();
+        .map_or_default(|bytes| String::from_utf8_lossy(&bytes).into_owned());
       if decoded == "public canary.md" {
         found_canary = true;
       }
@@ -586,12 +579,12 @@ impl Ctx {
   }
 
   fn script_run(&self, args: &[&str], extra: &[(&str, &str)], unset: &[&str]) -> Result<Captured> {
-    let mut argv = vec!["sh".to_owned(), s(&self.script)];
-    argv.extend(args.iter().map(|arg| (*arg).to_owned()));
-    argv.push(s(&self.fake_basic_memory));
+    let mut command = vec!["sh".to_owned(), s(&self.script)];
+    command.extend(args.iter().map(|arg| (*arg).to_owned()));
+    command.push(s(&self.fake_basic_memory));
     let pairs = self.layered(extra);
-    let refs = self.refs(&pairs);
-    run(&argv, &refs, unset)
+    let refs = Self::refs(&pairs);
+    run(&command, &refs, unset)
   }
 }
 
@@ -604,6 +597,7 @@ fn run_all() -> Result<()> {
   outcome
 }
 
+#[allow(clippy::too_many_lines)] // scenario script; steps mirror the shell original
 fn run_scenario(source_root: &Path, root_base: &Path) -> Result<()> {
   let root = root_base.join("test workspace");
   create_dir_all(&root)?;
@@ -715,7 +709,7 @@ fn run_scenario(source_root: &Path, root_base: &Path) -> Result<()> {
     fixture: fixture.clone(),
     vault: vault.clone(),
     vault_git_path,
-    vault_git_pathspec: vault_git_pathspec.clone(),
+    vault_git_pathspec,
     script: source_root.join("build/agent-mirror.sh"),
     fake_basic_memory: fake_bin.join("basic-memory"),
     base_envs,
@@ -724,7 +718,7 @@ fn run_scenario(source_root: &Path, root_base: &Path) -> Result<()> {
     mirror_log: root.join("mirror-paths"),
     serve_log: root.join("serve-processes"),
     output_file: root.join("output"),
-    initial_commit: initial_commit.clone(),
+    initial_commit,
   };
 
   mirror_modes(&ctx)?;
@@ -752,10 +746,10 @@ fn write_shim(path: &Path, content: &str) -> Result<()> {
 }
 
 fn resolve_target_dir(engine_dir: &Path) -> Result<PathBuf> {
-  if let Ok(value) = std::env::var("CARGO_TARGET_DIR") {
-    if !value.is_empty() {
-      return Ok(PathBuf::from(value));
-    }
+  if let Ok(value) = std::env::var("CARGO_TARGET_DIR")
+    && !value.is_empty()
+  {
+    return Ok(PathBuf::from(value));
   }
   let captured = run_checked(
     &[
@@ -797,13 +791,14 @@ fn snapshot_canary_present(output: &str) -> bool {
   Path::new(&library).join("public/public canary.md").is_file()
 }
 
+#[allow(clippy::too_many_lines)] // scenario script; steps mirror the shell original
 fn config_selection_cases(ctx: &Ctx) -> Result<()> {
   let root = &ctx.root;
   let vault_value = s(&ctx.vault);
   // APP_CONFIG selects the nested vault.
   write_text(
     &root.join("mirror-config.toml"),
-    &format!("default = 'external'\n[vaults.external]\npath = '{}'\n", vault_value),
+    &format!("default = 'external'\n[vaults.external]\npath = '{vault_value}'\n"),
   )?;
   let config_value = s(&root.join("mirror-config.toml"));
   let out = root.join("output-config-vault");
@@ -843,7 +838,7 @@ fn config_selection_cases(ctx: &Ctx) -> Result<()> {
   let out = root.join("output-explicit-vault-root");
   create_dir_all(&out)?;
   let missing_inherited = s(&root.join("missing-inherited.toml"));
-  let vault_root_flag = format!("--vault-root");
+  let vault_root_flag = "--vault-root".to_string();
   let captured = ctx.script_run(
     &["--public-only", &vault_root_flag, &vault_value, &s(&out)],
     &[
@@ -937,6 +932,7 @@ fn config_selection_cases(ctx: &Ctx) -> Result<()> {
   Ok(())
 }
 
+#[allow(clippy::too_many_lines)] // scenario script; steps mirror the shell original
 fn rejection_cases(ctx: &Ctx, vault: &Path) -> Result<()> {
   let root = &ctx.root;
   let vault_value = s(vault);

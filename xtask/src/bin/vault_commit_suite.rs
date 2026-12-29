@@ -40,15 +40,15 @@ fn s(path: &Path) -> String {
 }
 
 fn git(repo: &Path, args: &[&str]) -> Result<Captured> {
-  let mut argv = vec!["git".to_owned()];
-  argv.extend(args.iter().map(|arg| (*arg).to_owned()));
-  run_in_dir(&argv, repo, &[], &[])
+  let mut command = vec!["git".to_owned()];
+  command.extend(args.iter().map(|arg| (*arg).to_owned()));
+  run_in_dir(&command, repo, &[], &[])
 }
 
 fn git_checked(repo: &Path, args: &[&str], label: &str) -> Result<Captured> {
-  let mut argv = vec!["git".to_owned()];
-  argv.extend(args.iter().map(|arg| (*arg).to_owned()));
-  run_checked_in_dir(&argv, repo, &[], &[], label)
+  let mut command = vec!["git".to_owned()];
+  command.extend(args.iter().map(|arg| (*arg).to_owned()));
+  run_checked_in_dir(&command, repo, &[], &[], label)
 }
 
 fn head_is(repo: &Path, expected: &str) -> Result<()> {
@@ -103,9 +103,9 @@ fn has_exact_line(text: &str, expected: &str) -> bool {
   text.lines().any(|line| line == expected)
 }
 
-fn file_has_line(path: &Path, expected: &str) -> Result<bool> {
+fn file_has_line(path: &Path, expected: &str) -> bool {
   let text = fs::read_to_string(path).unwrap_or_default();
-  Ok(has_exact_line(&text, expected))
+  has_exact_line(&text, expected)
 }
 
 fn assert_staged(repo: &Path, pathspec: &str) -> Result<()> {
@@ -153,15 +153,15 @@ struct Ctx<'a> {
 
 impl Ctx<'_> {
   fn vault_commit(&self, args: &[&str], envs: &[(&str, &str)]) -> Result<Captured> {
-    let mut argv = vec![s(self.script)];
-    argv.extend(args.iter().map(|arg| (*arg).to_owned()));
-    run_in_dir(&argv, self.repo, envs, &["APP_VAULT_ROOT", "APP_CONFIG"])
+    let mut command = vec![s(self.script)];
+    command.extend(args.iter().map(|arg| (*arg).to_owned()));
+    run_in_dir(&command, self.repo, envs, &["APP_VAULT_ROOT", "APP_CONFIG"])
   }
 
   fn vault_commit_checked(&self, args: &[&str], envs: &[(&str, &str)], label: &str) -> Result<Captured> {
-    let mut argv = vec![s(self.script)];
-    argv.extend(args.iter().map(|arg| (*arg).to_owned()));
-    run_checked_in_dir(&argv, self.repo, envs, &["APP_VAULT_ROOT", "APP_CONFIG"], label)
+    let mut command = vec![s(self.script)];
+    command.extend(args.iter().map(|arg| (*arg).to_owned()));
+    run_checked_in_dir(&command, self.repo, envs, &["APP_VAULT_ROOT", "APP_CONFIG"], label)
   }
 }
 
@@ -177,6 +177,7 @@ fn run_all() -> Result<()> {
   outcome
 }
 
+#[allow(clippy::too_many_lines)] // scenario script; steps mirror the shell original
 fn run_scenario(source_root: &Path, repo: &Path) -> Result<()> {
   let today_captured = run_checked(&["date".to_owned(), "+%F".to_owned()], &[], &[], "date")?;
   let today = today_captured.stdout.trim().to_owned();
@@ -201,8 +202,7 @@ fn run_scenario(source_root: &Path, repo: &Path) -> Result<()> {
   let target_dir = std::env::var("CARGO_TARGET_DIR")
     .ok()
     .filter(|value| !value.is_empty())
-    .map(std::path::PathBuf::from)
-    .unwrap_or_else(|| source_root.join("target"));
+    .map_or_else(|| source_root.join("target"), std::path::PathBuf::from);
   let vault_bin = target_dir.join("debug").join("validate-vault");
 
   create_dir_all(&repo.join("build"))?;
@@ -256,11 +256,11 @@ fn run_scenario(source_root: &Path, repo: &Path) -> Result<()> {
     "vault-commit: would reformat notes/public/memory/Decision Test.md",
     "dry-run output",
   )?;
-  if !file_has_line(&decision, "changed   ")? {
+  if !file_has_line(&decision, "changed   ") {
     return Err("dry run unexpectedly reformatted Decision Test.md".into());
   }
   head_is(repo, &before)?;
-  if !file_has_line(&note, "modified: 2020-01-01")? {
+  if !file_has_line(&note, "modified: 2020-01-01") {
     return Err("dry run unexpectedly updated the modified date".into());
   }
 
@@ -283,7 +283,7 @@ fn run_scenario(source_root: &Path, repo: &Path) -> Result<()> {
     "unsafe formatter output",
   )?;
   head_is(repo, &before)?;
-  if !file_has_line(&decision, "changed   ")? {
+  if !file_has_line(&decision, "changed   ") {
     return Err("unsafe formatter run modified Decision Test.md".into());
   }
 
@@ -694,7 +694,7 @@ fn run_scenario(source_root: &Path, repo: &Path) -> Result<()> {
     "external/public/memory/invalid.md: frontmatter:",
     "external invalid output",
   )?;
-  fs::remove_file(&external.join("public/memory/invalid.md"))?;
+  fs::remove_file(external.join("public/memory/invalid.md"))?;
   {
     let text = fs::read_to_string(&independent)?;
     let mut body = text.replacen("fact-independent", "fact-external-vault", 1);
@@ -724,7 +724,7 @@ fn run_scenario(source_root: &Path, repo: &Path) -> Result<()> {
   )?;
   show_head_contains(repo, "HEAD:external/public/memory/external.md", "External change.")?;
   assert_not_in_head(repo, "HEAD:notes/public/memory/invalid.md")?;
-  fs::remove_file(&memory.join("invalid.md"))?;
+  fs::remove_file(memory.join("invalid.md"))?;
 
   external_config_cases(source_root, repo, &external, &ctx)?;
   root_vault_case(source_root, &vault_bin, &today)?;
@@ -734,9 +734,9 @@ fn run_scenario(source_root: &Path, repo: &Path) -> Result<()> {
 }
 
 fn run_vault_commit(ctx: &Ctx<'_>, args: &[&str], envs: &[(&str, &str)], unset: &[&str]) -> Result<Captured> {
-  let mut argv = vec![s(ctx.script)];
-  argv.extend(args.iter().map(|arg| (*arg).to_owned()));
-  run_in_dir(&argv, ctx.repo, envs, unset)
+  let mut command = vec![s(ctx.script)];
+  command.extend(args.iter().map(|arg| (*arg).to_owned()));
+  run_in_dir(&command, ctx.repo, envs, unset)
 }
 
 fn run_real_script(
@@ -746,9 +746,9 @@ fn run_real_script(
   envs: &[(&str, &str)],
   unset: &[&str],
 ) -> Result<Captured> {
-  let mut argv = vec![s(&source_root.join("build/vault-commit.sh"))];
-  argv.extend(args.iter().map(|arg| (*arg).to_owned()));
-  run_in_dir(&argv, repo, envs, unset)
+  let mut command = vec![s(&source_root.join("build/vault-commit.sh"))];
+  command.extend(args.iter().map(|arg| (*arg).to_owned()));
+  run_in_dir(&command, repo, envs, unset)
 }
 
 fn external_config_cases(source_root: &Path, repo: &Path, external: &Path, ctx: &Ctx<'_>) -> Result<()> {
@@ -808,7 +808,7 @@ fn external_config_cases(source_root: &Path, repo: &Path, external: &Path, ctx: 
     "missing config output",
   )?;
 
-  fs::remove_file(&external_memory.join("config-selected-invalid.md"))?;
+  fs::remove_file(external_memory.join("config-selected-invalid.md"))?;
   append_text(&external_memory.join("external.md"), "\nConfig selected change.\n")?;
   append_text(&repo.join("unrelated.txt"), "still staged\n")?;
   git_checked(repo, &["add", "unrelated.txt"], "git add unrelated final")?;

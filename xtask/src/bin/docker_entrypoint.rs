@@ -52,9 +52,7 @@ fn lexists(path: &Path) -> bool {
 }
 
 fn is_symlink(path: &Path) -> bool {
-  fs::symlink_metadata(path)
-    .map(|meta| meta.file_type().is_symlink())
-    .unwrap_or(false)
+  fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
 }
 
 /// Runs a command inheriting stdio; on failure exits with its
@@ -99,8 +97,7 @@ fn git_verify_head(root: &Path) -> bool {
     .stdout(Stdio::null())
     .stderr(Stdio::null())
     .status()
-    .map(|status| status.success())
-    .unwrap_or(false)
+    .is_ok_and(|status| status.success())
 }
 
 fn git_status_dirty(root: &Path) -> bool {
@@ -176,10 +173,7 @@ fn contains_symlink(path: &Path) -> bool {
 }
 
 fn read_lines(path: &Path) -> Vec<String> {
-  match fs::read_to_string(path) {
-    Ok(text) => text.lines().map(str::to_owned).collect(),
-    Err(_) => Vec::new(),
-  }
+  fs::read_to_string(path).map_or_else(|_| Vec::new(), |text| text.lines().map(str::to_owned).collect())
 }
 
 fn move_entry(source: &Path, destination: &Path) {
@@ -189,6 +183,7 @@ fn move_entry(source: &Path, destination: &Path) {
   }
 }
 
+#[allow(clippy::too_many_lines)] // migration sequence; steps mirror the shell entrypoint
 fn migrate_legacy_vault_layout(root: &Path) {
   if root != Path::new("/notes") {
     return;
@@ -365,11 +360,11 @@ fn migrate_legacy_vault_layout(root: &Path) {
       ));
     }
   }
-  if legacy_vault.is_dir() {
-    if let Err(error) = fs::remove_dir(&legacy_vault) {
-      eprintln!("{error}");
-      std::process::exit(1);
-    }
+  if legacy_vault.is_dir()
+    && let Err(error) = fs::remove_dir(&legacy_vault)
+  {
+    eprintln!("{error}");
+    std::process::exit(1);
   }
 
   run_checked(&[
@@ -461,9 +456,7 @@ fn establish_environment(root: &Path, cache: &Path, python: &Path) -> PathBuf {
   migrate_legacy_vault_layout(root);
 
   let vault_is_empty = if root.is_dir() {
-    fs::read_dir(root)
-      .map(|mut entries| entries.next().is_none())
-      .unwrap_or(true)
+    fs::read_dir(root).map_or(true, |mut entries| entries.next().is_none())
   } else {
     true
   };
@@ -510,7 +503,7 @@ fn establish_environment(root: &Path, cache: &Path, python: &Path) -> PathBuf {
     run_checked(&[
       "git".to_owned(),
       "-C".to_owned(),
-      root_arg.clone(),
+      root_arg,
       "-c".to_owned(),
       format!("user.name={}", git_user_name()),
       "-c".to_owned(),
@@ -521,11 +514,7 @@ fn establish_environment(root: &Path, cache: &Path, python: &Path) -> PathBuf {
     ]);
   }
 
-  let venv_root = python
-    .parent()
-    .and_then(Path::parent)
-    .map(Path::to_path_buf)
-    .unwrap_or_default();
+  let venv_root = python.parent().and_then(Path::parent).map_or_default(Path::to_path_buf);
   let lib_dir = venv_root.join("lib");
   let mut python_dirs: Vec<PathBuf> = Vec::new();
   if let Ok(entries) = fs::read_dir(&lib_dir) {
@@ -556,10 +545,7 @@ fn establish_environment(root: &Path, cache: &Path, python: &Path) -> PathBuf {
 
 fn execute_process(exports: &[(&str, &str)]) -> ! {
   let bwrap = Path::new("/usr/bin/bwrap");
-  let executable = bwrap.is_file()
-    && fs::metadata(bwrap)
-      .map(|meta| meta.permissions().mode() & 0o111 != 0)
-      .unwrap_or(false);
+  let executable = bwrap.is_file() && fs::metadata(bwrap).is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0);
   if executable {
     let probe = Command::new(bwrap)
       .args([

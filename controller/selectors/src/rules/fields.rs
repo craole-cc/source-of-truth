@@ -220,7 +220,7 @@ pub fn frontmatter(raw: &[u8], path: &Path) -> Result<Fields> {
       return Err(rule_error(path, "invalid top-level frontmatter key"));
     }
     if metadata.insert(key.to_owned(), scalar(value)).is_some() {
-      return Err(rule_error(path, &format!("duplicate frontmatter key: {key}")));
+      return Err(rule_error(path, format!("duplicate frontmatter key: {key}")));
     }
   }
   Ok(Fields {

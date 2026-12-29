@@ -5,6 +5,9 @@
 //! between the blank line after the closing fence (the separator) and the
 //! body that follows it.
 
+#[allow(unused_imports)]
+#[rustfmt::skip]
+use crate::__internal::prelude::*;
 use super::{
   common::{
     Error,
@@ -14,8 +17,6 @@ use super::{
   frontmatter::parse_frontmatter,
   value::TypedValue,
 };
-#[allow(unused_imports)]
-use crate::__internal::prelude::*;
 
 /// A Markdown document split at its frontmatter fences.
 pub struct MarkdownDocument {

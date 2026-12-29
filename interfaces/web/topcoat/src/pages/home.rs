@@ -390,17 +390,18 @@ const TOOL_SEATS: [ToolSeat; 4] = [
   },
 ];
 
+#[allow(clippy::too_many_lines)] // layout declaration; length tracks the design, not logic
 fn hero_instrument(cx: &Cx) -> Child<'_> {
   let ticks: Vec<(String, String, String, String, bool)> = (0..36)
     .map(|i| {
-      let angle = (i as f64 * 10.0 * std::f64::consts::PI) / 180.0;
-      let inner = if i % 9 == 0 { 154.0 } else { 163.0 };
+      let angle = f64::from(i * 10).to_radians();
+      let inner: f64 = if i % 9 == 0 { 154.0 } else { 163.0 };
       let fmt = |v: f64| format!("{v:.1}");
       (
-        fmt(195.0 + inner * angle.sin()),
-        fmt(195.0 - inner * angle.cos()),
-        fmt(195.0 + 172.0 * angle.sin()),
-        fmt(195.0 - 172.0 * angle.cos()),
+        fmt(inner.mul_add(angle.sin(), 195.0)),
+        fmt((-inner).mul_add(angle.cos(), 195.0)),
+        fmt(172.0f64.mul_add(angle.sin(), 195.0)),
+        fmt((-172.0f64).mul_add(angle.cos(), 195.0)),
         i % 9 == 0,
       )
     })
@@ -647,11 +648,11 @@ fn home_principles_ribbon(cx: &Cx) -> Child<'_> {
   })
 }
 
-fn ribbon_half<'a>(cx: &'a Cx, hidden: bool) -> Child<'a> {
+fn ribbon_half(cx: &Cx, hidden: bool) -> Child<'_> {
   if hidden {
     Child::new(view! {
         <div aria-hidden="true" class="flex shrink-0 items-center">
-            for _repeat in 0..3 {
+            for _ in 0..3 {
                 for principle in home_content::HOME_PRINCIPLES {
                     <span class="flex items-center font-display text-[12px] font-semibold uppercase tracking-[0.16em] text-ink/80">
                         <span class="px-6">(principle)</span>
@@ -664,7 +665,7 @@ fn ribbon_half<'a>(cx: &'a Cx, hidden: bool) -> Child<'a> {
   } else {
     Child::new(view! {
         <div class="flex shrink-0 items-center">
-            for _repeat in 0..3 {
+            for _ in 0..3 {
                 for principle in home_content::HOME_PRINCIPLES {
                     <span class="flex items-center font-display text-[12px] font-semibold uppercase tracking-[0.16em] text-ink/80">
                         <span class="px-6">(principle)</span>
@@ -1024,7 +1025,7 @@ fn access_slip<'a>(cx: &'a Cx, card: &'static home_content::AccessRoomCard) -> C
   }
 }
 
-fn access_draft_slip<'a>(cx: &'a Cx) -> Child<'a> {
+fn access_draft_slip(cx: &Cx) -> Child<'_> {
   Child::new(view! {
       <div id="access-draft-slip" hidden="" class="rounded-xl bg-cream p-3.5 text-ink shadow-[0_12px_26px_-14px_rgba(0,0,0,0.65)] ring-1 ring-brand-north/20 transition-all duration-300">
           <div class="flex items-start justify-between gap-2">
@@ -1044,7 +1045,7 @@ fn access_draft_slip<'a>(cx: &'a Cx) -> Child<'a> {
   })
 }
 
-fn access_verdict<'a>(cx: &'a Cx) -> Child<'a> {
+fn access_verdict(cx: &Cx) -> Child<'_> {
   let seat = &home_content::ACCESS_SEATS[0];
   Child::new(view! {
       <div id="access-verdict" aria-live="polite" class="mt-6 rounded-2xl border border-brand-north/30 bg-brand-north/[0.07] p-4 sm:p-5">
@@ -1150,9 +1151,9 @@ fn anatomy_short_name(name: &str) -> &str {
   if name.len() >= 11
     && name.as_bytes()[4] == b'-'
     && name.as_bytes()[7] == b'-'
-    && name.as_bytes()[..4].iter().all(|b| b.is_ascii_digit())
-    && name.as_bytes()[5..7].iter().all(|b| b.is_ascii_digit())
-    && name.as_bytes()[8..10].iter().all(|b| b.is_ascii_digit())
+    && name.as_bytes()[..4].iter().all(u8::is_ascii_digit)
+    && name.as_bytes()[5..7].iter().all(u8::is_ascii_digit)
+    && name.as_bytes()[8..10].iter().all(u8::is_ascii_digit)
   {
     return &name[11..];
   }
@@ -1179,7 +1180,10 @@ fn anatomy_json_escape(value: &str) -> String {
       '<' => out.push_str("\\u003c"),
       '>' => out.push_str("\\u003e"),
       '&' => out.push_str("\\u0026"),
-      c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+      c if (c as u32) < 0x20 => {
+        use std::fmt::Write as _;
+        let _ = write!(out, "\\u{:04x}", c as u32);
+      }
       c => out.push(c),
     }
   }
@@ -1219,10 +1223,10 @@ fn anatomy_field(content: &str, key: &str) -> Option<String> {
     if line.starts_with(|c: char| c.is_whitespace()) {
       continue;
     }
-    if let Some((name, value)) = line.split_once(':') {
-      if name.trim() == key {
-        return Some(anatomy_unquote(value.trim()));
-      }
+    if let Some((name, value)) = line.split_once(':')
+      && name.trim() == key
+    {
+      return Some(anatomy_unquote(value.trim()));
     }
   }
   None
@@ -1254,6 +1258,7 @@ fn anatomy_body_of(content: &str) -> String {
   content.trim().to_string()
 }
 
+#[allow(clippy::too_many_lines)] // layout declaration; length tracks the design, not logic
 fn home_anatomy_section(cx: &Cx) -> Child<'_> {
   let default_file = home_content::VAULT_FILE_SAMPLES
     .iter()
@@ -1419,8 +1424,7 @@ fn anatomy_group_block<'a>(cx: &'a Cx, group: &'static str) -> Child<'a> {
   let caption = home_content::ANATOMY_GROUPS
     .iter()
     .find(|(name, _)| *name == group)
-    .map(|(_, label)| *label)
-    .unwrap_or("");
+    .map_or("", |(_, label)| *label);
   let accent = anatomy_group_accent(group);
   Child::new(view! {
       <div>
@@ -1678,35 +1682,30 @@ fn anatomy_inline_parts(text: &str) -> Vec<AnatomyInlinePart> {
       } else {
         None
       }
-    } else if tail.starts_with("[[") {
-      if let Some(end) = tail[2..].find("]]").map(|e| e + 2) {
-        parts.push(AnatomyInlinePart::Wiki(tail[2..end].to_string()));
-        Some(end + 2)
-      } else {
-        None
-      }
-    } else if tail.starts_with('`') {
-      if let Some(end) = tail[1..].find('`').map(|e| e + 1) {
-        parts.push(AnatomyInlinePart::Code(tail[1..end].to_string()));
-        Some(end + 1)
-      } else {
-        None
-      }
+    } else if let Some(rest) = tail.strip_prefix("[[") {
+      rest.find("]]").map(|found| {
+        parts.push(AnatomyInlinePart::Wiki(rest[..found].to_string()));
+        found + 4
+      })
+    } else if let Some(rest) = tail.strip_prefix('`') {
+      rest.find('`').map(|found| {
+        parts.push(AnatomyInlinePart::Code(rest[..found].to_string()));
+        found + 2
+      })
     } else {
       None
     };
-    match handled {
-      Some(advance) => rest = &tail[advance..],
-      None => {
-        parts.push(AnatomyInlinePart::Text(tail.to_string()));
-        break;
-      }
+    if let Some(advance) = handled {
+      rest = &tail[advance..];
+    } else {
+      parts.push(AnatomyInlinePart::Text(tail.to_string()));
+      break;
     }
   }
   parts
 }
 
-fn anatomy_valid_footer<'a>(cx: &'a Cx) -> Child<'a> {
+fn anatomy_valid_footer(cx: &Cx) -> Child<'_> {
   Child::new(view! {
       <p class="mt-2.5 border-t border-ink/[0.06] pt-2.5 font-mono text-[10px] leading-relaxed text-muted-ink">
           (home_content::ANATOMY_VALID_FOOT_A){" "}
@@ -1965,7 +1964,7 @@ fn pipeline_step_button<'a>(cx: &'a Cx, index: usize, step: &'static home_conten
   })
 }
 
-fn pipeline_detail<'a>(cx: &'a Cx, index: usize) -> Child<'a> {
+fn pipeline_detail(cx: &Cx, index: usize) -> Child<'_> {
   let step = &home_content::PIPELINE_STEPS[index];
   let badge_class = if step.derived {
     "rounded bg-brand-teal/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-brand-teal"
@@ -2018,7 +2017,7 @@ fn pipeline_detail<'a>(cx: &'a Cx, index: usize) -> Child<'a> {
   })
 }
 
-fn pipeline_visual<'a>(cx: &'a Cx, index: usize) -> Child<'a> {
+fn pipeline_visual(cx: &Cx, index: usize) -> Child<'_> {
   match index {
     0 => pipeline_visual_write(cx),
     1 => pipeline_visual_validate(cx),
@@ -2028,7 +2027,7 @@ fn pipeline_visual<'a>(cx: &'a Cx, index: usize) -> Child<'a> {
   }
 }
 
-fn pipeline_visual_write<'a>(cx: &'a Cx) -> Child<'a> {
+fn pipeline_visual_write(cx: &Cx) -> Child<'_> {
   Child::new(view! {
       <div class="overflow-hidden rounded-2xl bg-deep p-5 font-mono text-[11.5px] leading-relaxed text-paper/85 sm:p-6">
           <p class="text-paper/40">(home_content::PIPELINE_VIS0_HEAD)</p>
@@ -2055,7 +2054,7 @@ fn pipeline_visual_write<'a>(cx: &'a Cx) -> Child<'a> {
   })
 }
 
-fn pipeline_visual_validate<'a>(cx: &'a Cx) -> Child<'a> {
+fn pipeline_visual_validate(cx: &Cx) -> Child<'_> {
   Child::new(view! {
       <div class="rounded-2xl bg-deep p-5 font-mono text-[11.5px] leading-loose text-paper/85 sm:p-6">
           <p class="text-paper/40">(home_content::PIPELINE_VIS1_HEAD)</p>
@@ -2074,7 +2073,7 @@ fn pipeline_visual_validate<'a>(cx: &'a Cx) -> Child<'a> {
   })
 }
 
-fn pipeline_visual_commit<'a>(cx: &'a Cx) -> Child<'a> {
+fn pipeline_visual_commit(cx: &Cx) -> Child<'_> {
   Child::new(view! {
       <div class="rounded-2xl bg-deep p-5 font-mono text-[11.5px] leading-loose text-paper/85 sm:p-6">
           <p class="text-paper/40">(home_content::PIPELINE_VIS2_HEAD)</p>
@@ -2093,7 +2092,7 @@ fn pipeline_visual_commit<'a>(cx: &'a Cx) -> Child<'a> {
   })
 }
 
-fn pipeline_visual_prepare<'a>(cx: &'a Cx) -> Child<'a> {
+fn pipeline_visual_prepare(cx: &Cx) -> Child<'_> {
   Child::new(view! {
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div class="rounded-2xl border border-ink/15 bg-cream p-4">
@@ -2142,7 +2141,7 @@ fn pipeline_visual_prepare<'a>(cx: &'a Cx) -> Child<'a> {
   })
 }
 
-fn pipeline_visual_read<'a>(cx: &'a Cx) -> Child<'a> {
+fn pipeline_visual_read(cx: &Cx) -> Child<'_> {
   Child::new(view! {
       <div class="rounded-2xl bg-deep p-5 font-mono text-[11px] leading-relaxed text-paper/85 sm:p-6">
           <p class="text-paper/40">(home_content::PIPELINE_VIS4_HEAD)</p>
@@ -2393,7 +2392,7 @@ fn home_context_section(cx: &Cx) -> Child<'_> {
   })
 }
 
-fn context_memory_card<'a>(cx: &'a Cx) -> Child<'a> {
+fn context_memory_card(cx: &Cx) -> Child<'_> {
   let mem = &home_content::MEMORY_TYPE_INFOS[CONTEXT_MEMORY_DEFAULT];
   Child::new(view! {
       <div class="flex flex-col overflow-hidden rounded-[24px] border border-ink/12 bg-paper shadow-sm">
@@ -2474,7 +2473,7 @@ fn context_memory_chip<'a>(cx: &'a Cx, item: &'static home_content::MemoryTypeIn
   })
 }
 
-fn context_rules_card<'a>(cx: &'a Cx) -> Child<'a> {
+fn context_rules_card(cx: &Cx) -> Child<'_> {
   let mut outcomes: Vec<(&home_content::RuleSample, bool, String)> = home_content::RULE_SAMPLES
     .iter()
     .map(|rule| {
@@ -2482,7 +2481,7 @@ fn context_rules_card<'a>(cx: &'a Cx) -> Child<'a> {
       (rule, matches, reason)
     })
     .collect();
-  outcomes.sort_by(|a, b| b.1.cmp(&a.1));
+  outcomes.sort_by_key(|entry| std::cmp::Reverse(entry.1));
   let matched = outcomes.iter().filter(|(_, m, _)| *m).count();
   Child::new(view! {
       <div class="flex flex-col overflow-hidden rounded-[24px] border border-brand-teal/30 bg-paper shadow-sm ring-1 ring-brand-teal/10">
@@ -2601,7 +2600,7 @@ fn context_lang_chip<'a>(cx: &'a Cx, value: &'static str) -> Child<'a> {
   })
 }
 
-fn context_path_chips<'a>(cx: &'a Cx) -> Child<'a> {
+fn context_path_chips(cx: &Cx) -> Child<'_> {
   let _ = cx;
   Child::new(view! {
       for (label, value) in home_content::CONTEXT_RULES_PATH_OPTS {
@@ -2662,7 +2661,8 @@ fn context_rule_row<'a>(cx: &'a Cx, rule: &'a home_content::RuleSample, ok: bool
   }
 }
 
-fn context_skills_card<'a>(cx: &'a Cx) -> Child<'a> {
+#[allow(clippy::too_many_lines)] // layout declaration; length tracks the design, not logic
+fn context_skills_card(cx: &Cx) -> Child<'_> {
   let skill = &home_content::SKILL_SAMPLES[0];
   Child::new(view! {
       <div class="flex flex-col overflow-hidden rounded-[24px] border border-ink/12 bg-paper shadow-sm">
@@ -2797,7 +2797,7 @@ fn context_skill_button<'a>(cx: &'a Cx, skill: &'static home_content::SkillSampl
   })
 }
 
-fn context_fine_print<'a>(cx: &'a Cx) -> Child<'a> {
+fn context_fine_print(cx: &Cx) -> Child<'_> {
   Child::new(view! {
       <div class="mt-6 overflow-hidden rounded-2xl border border-ink/12 bg-paper">
           <details class="group">
@@ -3257,6 +3257,7 @@ fn ledger_category_chip<'a>(cx: &'a Cx, key: &'static str, label: &'static str) 
   })
 }
 
+#[allow(clippy::too_many_lines)] // layout declaration; length tracks the design, not logic
 fn ledger_row<'a>(cx: &'a Cx, item: &'static home_content::LedgerItem) -> Child<'a> {
   let badge_style = match item.bucket {
     "working" => "bg-brand-teal/12 text-brand-teal border-brand-teal/30",
@@ -3367,7 +3368,7 @@ fn ledger_row<'a>(cx: &'a Cx, item: &'static home_content::LedgerItem) -> Child<
   })
 }
 
-fn ledger_provenance<'a>(cx: &'a Cx) -> Child<'a> {
+fn ledger_provenance(cx: &Cx) -> Child<'_> {
   Child::new(view! {
       <details class="group rounded-2xl border border-ink/12 bg-paper lg:col-span-7">
           <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 font-display text-[14px] font-semibold text-ink hover:bg-ink/[0.03]">
@@ -3527,7 +3528,7 @@ fn quickstart_display_line(line: &home_content::QuickStartLine) -> &str {
     line
       .text
       .strip_prefix("# ")
-      .unwrap_or(line.text.strip_prefix('#').unwrap_or(line.text))
+      .unwrap_or_else(|| line.text.strip_prefix('#').unwrap_or(line.text))
   } else {
     line.text
   }

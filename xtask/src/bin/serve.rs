@@ -49,17 +49,15 @@ fn resolve_root() -> String {
   if let Some(root) = env_nonempty("PRJ_ROOT") {
     return root;
   }
-  if let Ok(output) = Command::new("git").args(["rev-parse", "--show-toplevel"]).output() {
-    if output.status.success() {
-      let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-      if !text.is_empty() {
-        return text;
-      }
+  if let Ok(output) = Command::new("git").args(["rev-parse", "--show-toplevel"]).output()
+    && output.status.success()
+  {
+    let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    if !text.is_empty() {
+      return text;
     }
   }
-  env::current_dir()
-    .map(|path| path.to_string_lossy().into_owned())
-    .unwrap_or_default()
+  env::current_dir().map_or_default(|path| path.to_string_lossy().into_owned())
 }
 
 fn registry_path(name: &str) -> PathBuf {
@@ -78,8 +76,7 @@ fn path_has_executable(program: &str) -> bool {
       use std::os::unix::fs::PermissionsExt;
       candidate
         .metadata()
-        .map(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-        .unwrap_or(false)
+        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
     }
     #[cfg(not(unix))]
     {
@@ -93,28 +90,25 @@ fn collapse(text: &str) -> String {
 }
 
 fn ps_output(args: &[&str], pid: u32) -> String {
-  let mut argv: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
-  argv.push(pid.to_string());
-  match Command::new("ps").args(&argv).stderr(Stdio::null()).output() {
+  let mut command: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+  command.push(pid.to_string());
+  match Command::new("ps").args(&command).stderr(Stdio::null()).output() {
     Ok(output) => String::from_utf8_lossy(&output.stdout).into_owned(),
     Err(_) => String::new(),
   }
 }
 
 fn proc_command(pid: u32) -> String {
-  if let Ok(bytes) = fs::read(format!("/proc/{pid}/cmdline")) {
-    let text = String::from_utf8_lossy(&bytes).replace('\0', " ");
-    return collapse(&text);
-  }
-  collapse(&ps_output(&["-o", "args=", "-p"], pid))
+  let Ok(bytes) = fs::read(format!("/proc/{pid}/cmdline")) else {
+    return collapse(&ps_output(&["-o", "args=", "-p"], pid));
+  };
+  let text = String::from_utf8_lossy(&bytes).replace('\0', " ");
+  collapse(&text)
 }
 
 fn proc_fields_after_comm(pid: u32) -> Option<Vec<String>> {
   let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-  let rest = match stat.rfind(')') {
-    Some(index) => &stat[index + 1..],
-    None => &stat[..],
-  };
+  let rest = stat.rfind(')').map_or_else(|| &stat[..], |index| &stat[index + 1..]);
   Some(rest.split_whitespace().map(str::to_owned).collect())
 }
 
@@ -137,10 +131,10 @@ fn proc_state(pid: u32) -> String {
 
 fn proc_pgid(pid: u32) -> Option<u32> {
   // /proc stat field 5 (pgrp) first; ps fallback for non-Linux.
-  if let Some(fields) = proc_fields_after_comm(pid) {
-    if let Some(pgid) = fields.get(2).and_then(|field| field.parse().ok()) {
-      return Some(pgid);
-    }
+  if let Some(fields) = proc_fields_after_comm(pid)
+    && let Some(pgid) = fields.get(2).and_then(|field| field.parse().ok())
+  {
+    return Some(pgid);
   }
   let text = ps_output(&["-o", "pgid=", "-p"], pid);
   text.split_whitespace().next().and_then(|field| field.parse().ok())
@@ -152,8 +146,7 @@ fn kill_binary(pid: &str, signal: &str) -> bool {
     .stdout(Stdio::null())
     .stderr(Stdio::null())
     .status()
-    .map(|status| status.success())
-    .unwrap_or(false)
+    .is_ok_and(|status| status.success())
 }
 
 fn proc_alive(pid: u32) -> bool {
@@ -182,10 +175,10 @@ struct Registry {
 
 fn registry_value<'a>(lines: &'a [&'a str], key: &str) -> Option<&'a str> {
   for line in lines {
-    if let Some((found, value)) = line.split_once('=') {
-      if found == key {
-        return Some(value);
-      }
+    if let Some((found, value)) = line.split_once('=')
+      && found == key
+    {
+      return Some(value);
     }
   }
   None
@@ -209,8 +202,8 @@ fn serve_read(name: &str) -> Option<Registry> {
   if !all_digits(pid_text) || !all_digits(&port) || !all_digits(group_text) {
     return None;
   }
-  let pid: u64 = pid_text.parse().ok()?;
-  let group: u64 = group_text.parse().ok()?;
+  let pid: u32 = pid_text.parse().ok()?;
+  let group: u32 = group_text.parse().ok()?;
   let port_number: u64 = port.parse().ok()?;
   if pid <= 1 || group <= 1 || !(1..=65535).contains(&port_number) {
     return None;
@@ -252,10 +245,10 @@ fn port_busy(port: u16) -> bool {
       .args(["-ltnH", &format!("sport = :{port}")])
       .stderr(Stdio::null())
       .output();
-    if let Ok(output) = result {
-      if output.status.success() {
-        return !output.stdout.is_empty();
-      }
+    if let Ok(output) = result
+      && output.status.success()
+    {
+      return !output.stdout.is_empty();
     }
   }
   if path_has_executable("nc") {
@@ -264,30 +257,28 @@ fn port_busy(port: u16) -> bool {
       .stdout(Stdio::null())
       .stderr(Stdio::null())
       .status()
-      .map(|status| status.success())
-      .unwrap_or(false);
+      .is_ok_and(|status| status.success());
   }
-  if let Some(root) = env_nonempty("PRJ_ROOT") {
-    if path_has_executable("cargo") {
-      let manifest = format!("{root}/Cargo.toml");
-      return Command::new("cargo")
-        .args([
-          "run",
-          "--quiet",
-          "--manifest-path",
-          &manifest,
-          "-p",
-          "xtask",
-          "--bin",
-          "port-check",
-          "--",
-          &port.to_string(),
-        ])
-        .stderr(Stdio::null())
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false);
-    }
+  if let Some(root) = env_nonempty("PRJ_ROOT")
+    && path_has_executable("cargo")
+  {
+    let manifest = format!("{root}/Cargo.toml");
+    return Command::new("cargo")
+      .args([
+        "run",
+        "--quiet",
+        "--manifest-path",
+        &manifest,
+        "-p",
+        "xtask",
+        "--bin",
+        "port-check",
+        "--",
+        &port.to_string(),
+      ])
+      .stderr(Stdio::null())
+      .status()
+      .is_ok_and(|status| status.success());
   }
   if !PORT_WARNING_SHOWN.swap(true, Ordering::SeqCst) {
     eprintln!("warning: ss, nc, and the cargo port-check fallback are unavailable; assuming ports are free");
@@ -296,17 +287,16 @@ fn port_busy(port: u16) -> bool {
 }
 
 fn port_holder(port: u16) -> String {
-  if path_has_executable("ss") {
-    if let Ok(output) = Command::new("ss")
+  if path_has_executable("ss")
+    && let Ok(output) = Command::new("ss")
       .args(["-ltnpH", &format!("sport = :{port}")])
       .stderr(Stdio::null())
       .output()
-    {
-      let text = String::from_utf8_lossy(&output.stdout);
-      for line in text.lines() {
-        if let Some(index) = line.find("users:(") {
-          return line[index..].to_owned();
-        }
+  {
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in text.lines() {
+      if let Some(index) = line.find("users:(") {
+        return line[index..].to_owned();
       }
     }
   }
@@ -324,7 +314,7 @@ fn normalize_port(value: &str) -> Option<u16> {
     value.parse().ok()?
   };
   if (1..=65535).contains(&parsed) {
-    Some(parsed as u16)
+    u16::try_from(parsed).ok()
   } else {
     None
   }
@@ -344,7 +334,7 @@ fn pick_port(original: &str, explicit: &str) -> u8 {
     println!("{start}");
     return 0;
   }
-  let limit = (start as u32 + 20).min(65535) as u16;
+  let limit = (u32::from(start) + 20).min(65535) as u16;
   let mut port = start;
   while port_busy(port) {
     if port >= limit {
@@ -397,7 +387,7 @@ fn run_running(name: &str) -> u8 {
         ("SERVE_IDENTITY", registry.identity.clone()),
         ("SERVE_GROUP", registry.group.to_string()),
         ("SERVE_GROUP_COMMAND", registry.group_command.clone()),
-        ("SERVE_GROUP_IDENTITY", registry.group_identity.clone()),
+        ("SERVE_GROUP_IDENTITY", registry.group_identity),
       ] {
         println!("{key}={}", shell_quote(&value));
       }
@@ -425,9 +415,9 @@ fn run_stop(name: &str) -> u8 {
     return 0;
   }
   // Both the group leader and, when present, the launcher were verified.
-  kill_signal(-(registry.group as i32), "TERM");
+  kill_signal(-i32::try_from(registry.group).unwrap_or(i32::MAX), "TERM");
   if serve_matches(registry.pid, &registry.command, &registry.identity) {
-    kill_signal(registry.pid as i32, "TERM");
+    kill_signal(i32::try_from(registry.pid).unwrap_or(i32::MAX), "TERM");
   }
   for _ in 0..5 {
     if !group_matches(&registry) {
@@ -436,7 +426,7 @@ fn run_stop(name: &str) -> u8 {
     std::thread::sleep(Duration::from_secs(1));
   }
   if group_matches(&registry) {
-    kill_signal(-(registry.group as i32), "KILL");
+    kill_signal(-i32::try_from(registry.group).unwrap_or(i32::MAX), "KILL");
   }
   let _ = fs::remove_file(&file);
   println!("stopped {name} (pid {})", registry.pid);
@@ -445,13 +435,13 @@ fn run_stop(name: &str) -> u8 {
 
 fn status_code(status: std::process::ExitStatus) -> u8 {
   if let Some(code) = status.code() {
-    return code.clamp(0, 255) as u8;
+    return u8::try_from(code.clamp(0, 255)).unwrap_or_default();
   }
   #[cfg(unix)]
   {
     use std::os::unix::process::ExitStatusExt;
     if let Some(signal) = status.signal() {
-      return (128 + signal) as u8;
+      return u8::try_from(128 + signal).unwrap_or_default();
     }
   }
   1
@@ -461,10 +451,7 @@ fn run_group(command: &[String]) -> u8 {
   let Some((program, rest)) = command.split_first() else {
     return 127;
   };
-  match Command::new(program).args(rest).status() {
-    Ok(status) => status_code(status),
-    Err(_) => 127,
-  }
+  Command::new(program).args(rest).status().map_or(127, status_code)
 }
 
 fn date_stamp() -> Option<String> {
@@ -475,27 +462,28 @@ fn date_stamp() -> Option<String> {
   let text = String::from_utf8_lossy(&output.stdout)
     .trim_end_matches('\n')
     .to_owned();
-  if text.is_empty() { None } else { Some(text) }
+  (!text.is_empty()).then_some(text)
 }
 
 fn cleanup_registry(name: &str, self_pid: u32) {
-  if let Some(registry) = serve_read(name) {
-    if registry.pid == self_pid {
-      let _ = fs::remove_file(registry_path(name));
-    }
+  if let Some(registry) = serve_read(name)
+    && registry.pid == self_pid
+  {
+    let _ = fs::remove_file(registry_path(name));
   }
 }
 
+#[allow(clippy::too_many_lines)] // process-lifecycle sequence; steps mirror the shell original
 fn run_serve(name: &str, port: &str, url: &str, command: &[String]) -> Result<u8> {
   if !path_has_executable("setsid") {
     eprintln!("serve: setsid is required to manage server processes");
     return Ok(1);
   }
   let file = registry_path(name);
-  if let Some(parent) = file.parent() {
-    if fs::create_dir_all(parent).is_err() {
-      return Ok(1);
-    }
+  if let Some(parent) = file.parent()
+    && fs::create_dir_all(parent).is_err()
+  {
+    return Ok(1);
   }
   let self_pid = std::process::id();
   let self_command = proc_command(self_pid);
@@ -506,17 +494,14 @@ fn run_serve(name: &str, port: &str, url: &str, command: &[String]) -> Result<u8
   }
 
   let exe = env::current_exe().map_err(|error| error.to_string())?;
-  let mut leader = match Command::new("setsid")
+  let Ok(mut leader) = Command::new("setsid")
     .arg(&exe)
     .arg("--serve-group")
     .args(command)
     .spawn()
-  {
-    Ok(child) => child,
-    Err(_) => {
-      eprintln!("serve: cannot establish server process group");
-      return Ok(1);
-    }
+  else {
+    eprintln!("serve: cannot establish server process group");
+    return Ok(1);
   };
   let child_pid = leader.id();
 
@@ -528,7 +513,7 @@ fn run_serve(name: &str, port: &str, url: &str, command: &[String]) -> Result<u8
     let mut ready: Option<(String, String)> = None;
     let mut previous: Option<(String, String)> = None;
     for _ in 0..=200 {
-      let alive = leader.try_wait().map(|status| status.is_none()).unwrap_or(false);
+      let alive = leader.try_wait().is_ok_and(|status| status.is_none());
       if !alive {
         break;
       }
@@ -550,19 +535,18 @@ fn run_serve(name: &str, port: &str, url: &str, command: &[String]) -> Result<u8
       }
       std::thread::sleep(Duration::from_millis(25));
     }
-    match ready {
-      Some(pair) => pair,
-      None => {
-        eprintln!("serve: cannot establish server process group");
-        kill_signal(child_pid as i32, "TERM");
-        let _ = leader.wait();
-        return Ok(1);
-      }
+    if let Some(pair) = ready {
+      pair
+    } else {
+      eprintln!("serve: cannot establish server process group");
+      kill_signal(i32::try_from(child_pid).unwrap_or(i32::MAX), "TERM");
+      let _ = leader.wait();
+      return Ok(1);
     }
   };
 
   let Some(started) = date_stamp() else {
-    kill_signal(-(child_pid as i32), "TERM");
+    kill_signal(-i32::try_from(child_pid).unwrap_or(i32::MAX), "TERM");
     let _ = leader.wait();
     return Ok(1);
   };
@@ -591,7 +575,7 @@ fn run_serve(name: &str, port: &str, url: &str, command: &[String]) -> Result<u8
   let installed = written.is_ok() && fs::rename(&tmp, &file).is_ok();
   if !installed {
     let _ = fs::remove_file(&tmp);
-    kill_signal(-(child_pid as i32), "TERM");
+    kill_signal(-i32::try_from(child_pid).unwrap_or(i32::MAX), "TERM");
     let _ = leader.wait();
     return Ok(1);
   }

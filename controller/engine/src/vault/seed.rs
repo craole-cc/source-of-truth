@@ -227,6 +227,14 @@ fn entry_id(content: &str) -> Option<&str> {
   None
 }
 
+/// Install the embedded starter set without replacing existing entries.
+///
+/// # Errors
+/// Returns an error when the vault cannot be inspected or an entry cannot be installed safely.
+pub fn seed_starter_vault(path: &Path) -> Result<(usize, usize)> {
+  install(path)
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -335,12 +343,4 @@ mod tests {
     assert_eq!(read_dir(&outside).unwrap().count(), 0);
     std::fs::remove_dir_all(root).unwrap();
   }
-}
-
-/// Install the embedded starter set without replacing existing entries.
-///
-/// # Errors
-/// Returns an error when the vault cannot be inspected or an entry cannot be installed safely.
-pub fn seed_starter_vault(path: &Path) -> Result<(usize, usize)> {
-  install(path)
 }

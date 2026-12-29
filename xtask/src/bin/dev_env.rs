@@ -13,6 +13,7 @@
 use std::{
   collections::HashSet,
   env,
+  fmt::Write as _,
   fs,
   io::Write as _,
   path::{
@@ -48,17 +49,15 @@ fn resolve_root() -> String {
   if let Some(root) = env_nonempty("PRJ_ROOT") {
     return root;
   }
-  if let Ok(output) = Command::new("git").args(["rev-parse", "--show-toplevel"]).output() {
-    if output.status.success() {
-      let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-      if !text.is_empty() {
-        return text;
-      }
+  if let Ok(output) = Command::new("git").args(["rev-parse", "--show-toplevel"]).output()
+    && output.status.success()
+  {
+    let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    if !text.is_empty() {
+      return text;
     }
   }
-  env::current_dir()
-    .map(|path| path.to_string_lossy().into_owned())
-    .unwrap_or_default()
+  env::current_dir().map_or_default(|path| path.to_string_lossy().into_owned())
 }
 
 fn resolve() -> ProjectEnv {
@@ -95,8 +94,7 @@ fn path_has_executable(name: &str) -> bool {
       use std::os::unix::fs::PermissionsExt;
       candidate
         .metadata()
-        .map(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-        .unwrap_or(false)
+        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
     }
     #[cfg(not(unix))]
     {
@@ -115,17 +113,16 @@ fn write_to(stderr: bool, bytes: &[u8]) {
 
 /// Mirrors `print MODE...` from print.sh for the modes env.sh used.
 fn emit(text: &str, gum_args: &[&str], stderr: bool) {
-  if path_has_executable("gum") {
-    if let Ok(output) = Command::new("gum")
+  if path_has_executable("gum")
+    && let Ok(output) = Command::new("gum")
       .arg("style")
       .args(gum_args)
       .arg("--")
       .arg(text)
       .output()
-    {
-      write_to(stderr, &output.stdout);
-      return;
-    }
+  {
+    write_to(stderr, &output.stdout);
+    return;
   }
   write_to(stderr, format!("{text}\n").as_bytes());
 }
@@ -138,14 +135,13 @@ fn term_width() -> usize {
   if let Some(columns) = env_nonempty("COLUMNS") {
     return columns.trim().parse().unwrap_or(0);
   }
-  if path_has_executable("tput") {
-    if let Ok(output) = Command::new("tput").arg("cols").output() {
-      if output.status.success() {
-        let text = String::from_utf8_lossy(&output.stdout);
-        if let Ok(width) = text.trim().parse::<usize>() {
-          return width;
-        }
-      }
+  if path_has_executable("tput")
+    && let Ok(output) = Command::new("tput").arg("cols").output()
+    && output.status.success()
+  {
+    let text = String::from_utf8_lossy(&output.stdout);
+    if let Ok(width) = text.trim().parse::<usize>() {
+      return width;
     }
   }
   80
@@ -175,10 +171,7 @@ fn compute_path(project: &ProjectEnv) -> String {
 }
 
 fn table_min_width() -> usize {
-  match env_nonempty("TABLE_FIRST_COL_WIDTH") {
-    Some(value) => value.trim().parse().unwrap_or(0),
-    None => 16,
-  }
+  env_nonempty("TABLE_FIRST_COL_WIDTH").map_or(16, |value| value.trim().parse().unwrap_or(0))
 }
 
 fn trim_field(field: &str) -> &str {
@@ -198,7 +191,7 @@ fn print_table(header: &str, separator: char, rows: &[String], stderr: bool) {
     for record in &records {
       for (index, field) in record.iter().enumerate() {
         if index == 0 {
-          input.push_str(&format!("{field:<width$}"));
+          let _ = write!(input, "{field:<width$}");
         } else {
           input.push_str(&separator_text);
           input.push_str(field);
@@ -251,8 +244,8 @@ fn print_table(header: &str, separator: char, rows: &[String], stderr: bool) {
         if index > 0 {
           line.push_str("  ");
         }
-        let cell: &str = cells.get(index).map(String::as_str).unwrap_or("");
-        line.push_str(&format!("{cell:<width$}"));
+        let cell: &str = cells.get(index).map_or("", String::as_str);
+        let _ = write!(line, "{cell:<width$}");
       }
       line
     };
@@ -300,8 +293,7 @@ fn probe_version(argv: &[String]) -> String {
     }
     let second = fields
       .get(1)
-      .map(|field| field.strip_prefix('v').unwrap_or(field))
-      .unwrap_or("");
+      .map_or("", |field| field.strip_prefix('v').unwrap_or(field));
     if !second.is_empty() {
       return second.to_owned();
     }
@@ -352,29 +344,30 @@ fn toolchain_rows() -> Vec<String> {
 fn doc_description(path: &Path) -> std::io::Result<Option<String>> {
   let text = fs::read_to_string(path)?;
   for line in text.lines() {
-    if let Some(rest) = line.strip_prefix("#DOC") {
-      if rest.starts_with(' ') || rest.starts_with('\t') {
-        return Ok(Some(rest.trim_start_matches([' ', '\t']).to_owned()));
-      }
+    if let Some(rest) = line.strip_prefix("#DOC")
+      && (rest.starts_with(' ') || rest.starts_with('\t'))
+    {
+      return Ok(Some(rest.trim_start_matches([' ', '\t']).to_owned()));
     }
   }
   Ok(None)
 }
 
 fn script_files(scripts: &str) -> Vec<PathBuf> {
-  let mut files: Vec<PathBuf> = match fs::read_dir(scripts) {
-    Ok(entries) => entries
-      .flatten()
-      .map(|entry| entry.path())
-      .filter(|path| path.extension().is_some_and(|ext| ext == "sh") && path.is_file())
-      .collect(),
-    Err(_) => Vec::new(),
-  };
+  let mut files: Vec<PathBuf> = fs::read_dir(scripts).map_or_else(
+    |_| Vec::new(),
+    |entries| {
+      entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "sh") && path.is_file())
+        .collect()
+    },
+  );
   files.sort_by_key(|path| {
     path
       .file_name()
-      .map(|name| name.to_string_lossy().into_owned())
-      .unwrap_or_default()
+      .map_or_default(|name| name.to_string_lossy().into_owned())
   });
   files
 }
@@ -382,8 +375,7 @@ fn script_files(scripts: &str) -> Vec<PathBuf> {
 fn script_name(path: &Path) -> String {
   path
     .file_stem()
-    .map(|stem| stem.to_string_lossy().into_owned())
-    .unwrap_or_default()
+    .map_or_default(|stem| stem.to_string_lossy().into_owned())
 }
 
 fn commands_rows(project: &ProjectEnv) -> Vec<String> {
@@ -394,11 +386,11 @@ fn commands_rows(project: &ProjectEnv) -> Vec<String> {
     format!(".test | {prefix}-test\tRun the regression suites (exports and pushes results by default)"),
   ];
   for path in script_files(&project.scripts) {
-    if let Ok(Some(description)) = doc_description(&path) {
-      if !description.is_empty() {
-        let name = script_name(&path);
-        rows.push(format!(".{name} | {prefix}-{name}\t{description}"));
-      }
+    if let Ok(Some(description)) = doc_description(&path)
+      && !description.is_empty()
+    {
+      let name = script_name(&path);
+      rows.push(format!(".{name} | {prefix}-{name}\t{description}"));
     }
   }
   rows
@@ -419,7 +411,7 @@ fn wrapper_content(_project: &ProjectEnv, target: &str) -> String {
   } else {
     // Literal $PRJ_SCRIPTS, expanded when the wrapper runs (as in
     // the shell generator, whose printf format was single-quoted).
-    content.push_str(&format!("exec \"$PRJ_SCRIPTS/{target}.sh\" \"$@\"\n"));
+    let _ = writeln!(content, "exec \"$PRJ_SCRIPTS/{target}.sh\" \"$@\"");
   }
   content
 }
@@ -427,10 +419,7 @@ fn wrapper_content(_project: &ProjectEnv, target: &str) -> String {
 fn write_wrapper(dest: &Path, content: &str) -> Result<bool> {
   let tmp = PathBuf::from(format!("{}.{}.tmp", dest.to_string_lossy(), std::process::id()));
   fs::write(&tmp, content).map_err(|error| format!("writing {} failed: {error}", tmp.display()))?;
-  let changed = match fs::read(dest) {
-    Ok(existing) => existing != content.as_bytes(),
-    Err(_) => true,
-  };
+  let changed = fs::read(dest).map_or(true, |existing| existing != content.as_bytes());
   if changed {
     fs::rename(&tmp, dest).map_err(|error| format!("installing {} failed: {error}", dest.display()))?;
   } else {
@@ -457,9 +446,8 @@ fn generate(project: &ProjectEnv) -> Result<bool> {
 
   // Remove only wrappers generated here when their source is no
   // longer exposed (deleted, or its #DOC line removed).
-  let mut entries: Vec<PathBuf> = fs::read_dir(&project.commands)
-    .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
-    .unwrap_or_default();
+  let mut entries: Vec<PathBuf> =
+    fs::read_dir(&project.commands).map_or_default(|entries| entries.flatten().map(|entry| entry.path()).collect());
   entries.sort();
   let prefixed = format!("{prefix}-");
   for path in entries {
@@ -473,8 +461,7 @@ fn generate(project: &ProjectEnv) -> Result<bool> {
       continue;
     }
     let generated = fs::read_to_string(&path)
-      .map(|text| text.lines().nth(1) == Some("# Generated by project command initialization."))
-      .unwrap_or(false);
+      .is_ok_and(|text| text.lines().nth(1) == Some("# Generated by project command initialization."));
     if !generated {
       continue;
     }
@@ -491,15 +478,12 @@ fn generate(project: &ProjectEnv) -> Result<bool> {
         continue;
       };
     let source = Path::new(&project.scripts).join(format!("{source_name}.sh"));
-    let exposed = if !source.exists() {
-      false
-    } else {
-      match doc_description(&source) {
+    let exposed = source.exists()
+      && match doc_description(&source) {
         Ok(Some(description)) => !description.is_empty(),
         Ok(None) => false,
         Err(error) => return Err(format!("reading {} failed: {error}", source.display())),
-      }
-    };
+      };
     if !exposed {
       fs::remove_file(&path).map_err(|error| format!("removing {} failed: {error}", path.display()))?;
       changed = true;
@@ -513,12 +497,12 @@ fn generate(project: &ProjectEnv) -> Result<bool> {
 
   for path in script_files(&project.scripts) {
     let description = doc_description(&path).map_err(|error| format!("reading {} failed: {error}", path.display()))?;
-    if let Some(description) = description {
-      if !description.is_empty() {
-        let name = script_name(&path);
-        changed |= write_wrapper(&dest(&format!(".{name}")), &wrapper_content(project, &name))?;
-        changed |= write_wrapper(&dest(&format!("{prefix}-{name}")), &wrapper_content(project, &name))?;
-      }
+    if let Some(description) = description
+      && !description.is_empty()
+    {
+      let name = script_name(&path);
+      changed |= write_wrapper(&dest(&format!(".{name}")), &wrapper_content(project, &name))?;
+      changed |= write_wrapper(&dest(&format!("{prefix}-{name}")), &wrapper_content(project, &name))?;
     }
   }
   Ok(changed)
@@ -593,11 +577,11 @@ fn help_text(stderr: bool) -> Result<()> {
 fn apply() -> Result<u8> {
   let project = resolve();
   let mut exports = String::new();
-  exports.push_str(&format!("export PRJ_ROOT={}\n", shell_quote(&project.root)));
-  exports.push_str(&format!("export PRJ_SCRIPTS={}\n", shell_quote(&project.scripts)));
-  exports.push_str(&format!("export PRJ_BUILDIR={}\n", shell_quote(&project.scripts)));
-  exports.push_str(&format!("export PRJ_COMMANDS={}\n", shell_quote(&project.commands)));
-  exports.push_str(&format!("export PATH={}\n", shell_quote(&compute_path(&project))));
+  let _ = writeln!(exports, "export PRJ_ROOT={}", shell_quote(&project.root));
+  let _ = writeln!(exports, "export PRJ_SCRIPTS={}", shell_quote(&project.scripts));
+  let _ = writeln!(exports, "export PRJ_BUILDIR={}", shell_quote(&project.scripts));
+  let _ = writeln!(exports, "export PRJ_COMMANDS={}", shell_quote(&project.commands));
+  let _ = writeln!(exports, "export PATH={}", shell_quote(&compute_path(&project)));
   print!("{exports}");
   let _ = std::io::stdout().flush();
 
@@ -627,21 +611,21 @@ fn apply() -> Result<u8> {
   Ok(0)
 }
 
-fn run_toolchain(args: &[String]) -> Result<u8> {
+fn run_toolchain(args: &[String]) -> u8 {
   match args.first().map(String::as_str) {
     Some("--rows") => {
       for row in toolchain_rows() {
         println!("{row}");
       }
-      Ok(0)
+      0
     }
     Some("--version") if args.len() >= 3 => {
       println!("{}", probe_cell(&args[1], &args[2..]));
-      Ok(0)
+      0
     }
     _ => {
       emit_error("toolchain /> Expected --version or --rows");
-      Ok(1)
+      1
     }
   }
 }
@@ -686,7 +670,7 @@ fn run(args: &[String]) -> Result<u8> {
       }
       Ok(0)
     }
-    Some("toolchain") => run_toolchain(&args[1..]),
+    Some("toolchain") => Ok(run_toolchain(&args[1..])),
     Some("commands") => run_commands(&resolve(), &args[1..]),
     Some("generate") => {
       generate(&resolve())?;

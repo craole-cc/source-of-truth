@@ -149,10 +149,7 @@ fn on_path(program: &str) -> bool {
   };
   std::env::split_paths(&path).any(|dir| {
     let candidate = dir.join(program);
-    candidate.is_file()
-      && fs::metadata(&candidate)
-        .map(|meta| meta.permissions().mode() & 0o111 != 0)
-        .unwrap_or(false)
+    candidate.is_file() && fs::metadata(&candidate).is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0)
   })
 }
 
@@ -182,6 +179,7 @@ fn run_all() -> Result<()> {
   outcome
 }
 
+#[allow(clippy::too_many_lines)] // scenario script; steps mirror the shell original
 fn run_scenario(source_root: &Path, base: &Path) -> Result<()> {
   let test_repo: PathBuf = base.join("checkout %h with spaces");
   let test_home = base.join("home");
@@ -222,8 +220,7 @@ fn run_scenario(source_root: &Path, base: &Path) -> Result<()> {
   let target_dir = std::env::var("CARGO_TARGET_DIR")
     .ok()
     .filter(|value| !value.is_empty())
-    .map(PathBuf::from)
-    .unwrap_or_else(|| source_root.join("target"));
+    .map_or_else(|| source_root.join("target"), PathBuf::from);
   let web_bin = target_dir.join("debug/web");
   let web_service_bin = target_dir.join("debug/web-service");
 
@@ -328,10 +325,10 @@ fn run_scenario(source_root: &Path, base: &Path) -> Result<()> {
   }
   let unit_text = fs::read_to_string(&unit_file)?;
   let lines: Vec<&str> = unit_text.lines().collect();
-  if !lines.iter().any(|line| *line == "PartOf=graphical-session.target") {
+  if !lines.contains(&"PartOf=graphical-session.target") {
     return Err("unit is missing PartOf=graphical-session.target".into());
   }
-  if !lines.iter().any(|line| *line == "WantedBy=graphical-session.target") {
+  if !lines.contains(&"WantedBy=graphical-session.target") {
     return Err("unit is missing WantedBy=graphical-session.target".into());
   }
   let exec_line = lines
@@ -390,7 +387,7 @@ fn run_scenario(source_root: &Path, base: &Path) -> Result<()> {
   let mut linked_envs: Vec<(&str, &str)> = envs
     .iter()
     .filter(|(key, _)| *key != "XDG_CONFIG_HOME")
-    .cloned()
+    .copied()
     .collect();
   let linked_value = s(&linked_config);
   linked_envs.push(("XDG_CONFIG_HOME", linked_value.as_str()));

@@ -36,6 +36,7 @@ pub mod vault_samples {
   impl VaultFile {
     /// Repository entries link to their file on the forge; synthetic
     /// examples have no canonical location and return `None`.
+    #[must_use]
     pub fn github_url(self) -> Option<String> {
       match self.origin {
         VaultOrigin::Repository => Some(format!(
@@ -67,7 +68,7 @@ pub mod vault_samples {
       origin: VaultOrigin::Repository,
       origin_label: "Real file in repository",
       blurb: "The always-on Rust rule core. Notice scope.languages, always: true, version, and summaries pointing to other rule IDs.",
-      content: r#"---
+      content: "---
 id: rule-rust-core
 type: rule
 title: Rust Core Rules
@@ -94,7 +95,7 @@ Carry causes, codes, and source spans in errors: rule-rust-diagnostics.
 
 Route imports through the crate prelude: rule-rust-imports.
 
-Keep scoped preludes and contextual exports: rule-rust-preludes."#,
+Keep scoped preludes and contextual exports: rule-rust-preludes.",
     },
     VaultFile {
       key: "skill-commit",
@@ -169,7 +170,7 @@ tags: [storage, architecture]
       origin: VaultOrigin::Repository,
       origin_label: "Real dogfooded file",
       blurb: "A recorded working preference, not a hard rule. Rules carry scope and enforcement metadata; preferences record how you like things done.",
-      content: r#"---
+      content: "---
 id: preference-terse-documentation
 type: preference
 title: Terse documentation
@@ -183,7 +184,7 @@ tags: [documentation]
 ---
 
 - [preference] Keep documentation terse and precise.
-- relates_to [[2026-11-28-use-markdown-for-the-vault]]"#,
+- relates_to [[2026-11-28-use-markdown-for-the-vault]]",
     },
     VaultFile {
       key: "release-day",
@@ -195,7 +196,7 @@ tags: [documentation]
       origin: VaultOrigin::Synthetic,
       origin_label: "Synthetic · live-site example",
       blurb: concat!("The fictional release decision from ", env!("CFG_BRAND_SHORT"), "’s existing homepage. Kept verbatim and explicitly labeled synthetic — like ", env!("CFG_BRAND_SHORT"), " labels its own examples."),
-      content: r#"---
+      content: "---
 id: decision-release-day
 type: decision
 title: Release day
@@ -208,7 +209,7 @@ lifecycle: active
 tags: [release, database]
 ---
 
-We ship on Tuesdays. Postgres, not Mongo."#,
+We ship on Tuesdays. Postgres, not Mongo.",
     },
     VaultFile {
       key: "private-reminder",
@@ -220,7 +221,7 @@ We ship on Tuesdays. Postgres, not Mongo."#,
       origin: VaultOrigin::Synthetic,
       origin_label: "Synthetic · fixture",
       blurb: "An illustrative private entry. Git collaborators and owner-broker clients can still read committed private files in their planes — Public Notes does not serve them.",
-      content: r#"---
+      content: "---
 id: preference-personal-reminder
 type: preference
 title: Personal reminder
@@ -234,7 +235,7 @@ tags: [schedule]
 ---
 
 Personal reminder: Thursday at 3pm.
-Do not publish this note to shared interfaces."#,
+Do not publish this note to shared interfaces.",
     },
   ];
 

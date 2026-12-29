@@ -43,18 +43,19 @@ pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(180);
 const INDEX_TIMEOUT: Duration = Duration::from_secs(240);
 
-pub fn default_timeout() -> Duration {
+pub const fn default_timeout() -> Duration {
   DEFAULT_TIMEOUT
 }
 
-pub fn index_timeout() -> Duration {
+pub const fn index_timeout() -> Duration {
   INDEX_TIMEOUT
 }
 
 fn hex(buffer: &[u8]) -> String {
+  use std::fmt::Write as _;
   let mut out = String::with_capacity(buffer.len() * 2);
   for byte in buffer {
-    out.push_str(&format!("{byte:02x}"));
+    let _ = write!(out, "{byte:02x}");
   }
   out
 }
@@ -127,17 +128,15 @@ pub fn run_capture(command: &[String], timeout: Duration) -> Result<Captured> {
   let stderr_reader = read_pipe(stderr_pipe);
   let deadline = Instant::now() + timeout;
   let status = loop {
-    match child.try_wait()? {
-      Some(status) => break status,
-      None => {
-        if Instant::now() >= deadline {
-          let _ = child.kill();
-          let _ = child.wait();
-          return Err(format!("command timed out after {}s: {command:?}", timeout.as_secs()).into());
-        }
-        thread::sleep(Duration::from_millis(25));
-      }
+    if let Some(status) = child.try_wait()? {
+      break status;
     }
+    if Instant::now() >= deadline {
+      let _ = child.kill();
+      let _ = child.wait();
+      return Err(format!("command timed out after {}s: {command:?}", timeout.as_secs()).into());
+    }
+    thread::sleep(Duration::from_millis(25));
   };
   let stdout = stdout_reader.recv().unwrap_or_default();
   let stderr = stderr_reader.recv().unwrap_or_default();
@@ -180,9 +179,8 @@ pub fn assert_canary_absent(state: &Path, marker: &str) -> Result<()> {
     for entry in fs::read_dir(&dir)? {
       let entry = entry?;
       let path = entry.path();
-      let metadata = match fs::metadata(&path) {
-        Ok(metadata) => metadata,
-        Err(_) => continue,
+      let Ok(metadata) = fs::metadata(&path) else {
+        continue;
       };
       if metadata.is_dir() {
         stack.push(path);
@@ -215,7 +213,7 @@ pub fn text_content(result: &Value) -> String {
   result
     .get("content")
     .and_then(Value::as_array)
-    .map(|blocks| {
+    .map_or_default(|blocks| {
       blocks
         .iter()
         .filter(|block| block.get("type").and_then(Value::as_str) == Some("text"))
@@ -223,7 +221,6 @@ pub fn text_content(result: &Value) -> String {
         .collect::<Vec<_>>()
         .join("\n")
     })
-    .unwrap_or_default()
 }
 
 fn results_array(candidate: &Value) -> Option<Vec<Value>> {
@@ -240,10 +237,10 @@ fn results_array(candidate: &Value) -> Option<Vec<Value>> {
 /// (Only the enumerated-closure probe consumes this.)
 #[allow(dead_code)]
 pub fn search_entries(result: &Value) -> Result<Vec<Value>> {
-  if let Some(structured) = result.get("structuredContent") {
-    if let Some(entries) = results_array(structured) {
-      return Ok(entries);
-    }
+  if let Some(structured) = result.get("structuredContent")
+    && let Some(entries) = results_array(structured)
+  {
+    return Ok(entries);
   }
   if let Some(blocks) = result.get("content").and_then(Value::as_array) {
     for block in blocks {
@@ -321,7 +318,7 @@ impl McpClient {
     Ok(())
   }
 
-  fn request(&mut self, method: &str, params: Value) -> Result<Value> {
+  fn request(&mut self, method: &str, params: &Value) -> Result<Value> {
     let id = self.next_id;
     self.next_id += 1;
     self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))?;
@@ -356,7 +353,7 @@ impl McpClient {
   pub fn initialize(&mut self) -> Result<Value> {
     let result = self.request(
       "initialize",
-      json!({
+      &json!({
         "protocolVersion": "2024-11-05",
         "capabilities": {},
         "clientInfo": {"name": "basic-memory-probe", "version": "0.1.0"}
@@ -367,22 +364,18 @@ impl McpClient {
   }
 
   pub fn list_tools(&mut self) -> Result<Vec<String>> {
-    let result = self.request("tools/list", json!({}))?;
-    let names = result
-      .get("tools")
-      .and_then(Value::as_array)
-      .map(|tools| {
-        tools
-          .iter()
-          .filter_map(|tool| tool.get("name").and_then(Value::as_str).map(ToOwned::to_owned))
-          .collect::<Vec<_>>()
-      })
-      .unwrap_or_default();
+    let result = self.request("tools/list", &json!({}))?;
+    let names = result.get("tools").and_then(Value::as_array).map_or_default(|tools| {
+      tools
+        .iter()
+        .filter_map(|tool| tool.get("name").and_then(Value::as_str).map(ToOwned::to_owned))
+        .collect::<Vec<_>>()
+    });
     Ok(names)
   }
 
-  pub fn call_tool(&mut self, name: &str, arguments: Value) -> Result<Value> {
-    self.request("tools/call", json!({"name": name, "arguments": arguments}))
+  pub fn call_tool(&mut self, name: &str, arguments: &Value) -> Result<Value> {
+    self.request("tools/call", &json!({"name": name, "arguments": arguments}))
   }
 
   pub fn close(&mut self) {
@@ -390,7 +383,7 @@ impl McpClient {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
       match self.child.try_wait() {
-        Ok(Some(_)) => break,
+        Ok(Some(_)) | Err(_) => break,
         Ok(None) => {
           if Instant::now() >= deadline {
             let _ = self.child.kill();
@@ -399,7 +392,6 @@ impl McpClient {
           }
           thread::sleep(Duration::from_millis(25));
         }
-        Err(_) => break,
       }
     }
   }
@@ -469,7 +461,7 @@ done
     assert!(tools.iter().any(|name| name == "bm_read"));
     let search = client.call_tool(
       "bm_search",
-      json!({"query": "marker", "mode": "semantic", "project": "p", "page_size": 10}),
+      &json!({"query": "marker", "mode": "semantic", "project": "p", "page_size": 10}),
     )?;
     assert!(!is_error(&search));
     let entries = search_entries(&search)?;
@@ -478,7 +470,7 @@ done
       entries[0].get("path").and_then(Value::as_str),
       Some("synthetic-public-note.md")
     );
-    let read = client.call_tool("bm_read", json!({"identifier": "private-canary.md", "project": "p"}))?;
+    let read = client.call_tool("bm_read", &json!({"identifier": "private-canary.md", "project": "p"}))?;
     assert!(is_error(&read));
     assert!(text_content(&read).contains("NOT_FOUND"));
     client.close();

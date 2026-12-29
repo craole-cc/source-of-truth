@@ -132,6 +132,7 @@ pub(super) type Result<T> = std::result::Result<T, Error>;
 
 /// One `/proc/self/mountinfo` record.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::struct_field_names)] // field names mirror the mountinfo record
 pub(super) struct Mount {
   pub mount_id: u64,
   pub parent_id: u64,
@@ -230,7 +231,7 @@ impl Scratch {
       };
       match removal {
         Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => {
           return Err(Error::message(format!(
             "scratch target was not empty after unmount; retained {}: {error}",
@@ -339,7 +340,7 @@ fn read_chunk(file: &File, want: usize) -> Result<Vec<u8>> {
     match (&*file).read(&mut buffer[offset..]) {
       Ok(0) => break,
       Ok(count) => offset += count,
-      Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+      Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
       Err(error) => return Err(Error::Io(error)),
     }
   }
@@ -348,9 +349,7 @@ fn read_chunk(file: &File, want: usize) -> Result<Vec<u8>> {
 }
 
 fn current_euid() -> u32 {
-  std::fs::metadata("/proc/self")
-    .map(|metadata| metadata.uid())
-    .unwrap_or(u32::MAX)
+  std::fs::metadata("/proc/self").map_or(u32::MAX, |metadata| metadata.uid())
 }
 
 mod libc_flags {
@@ -360,10 +359,15 @@ mod libc_flags {
   // open fail with EINVAL on the mismatched target. O_PATH anchors the mount
   // walk without granting filesystem access through the descriptor.
   pub(super) const O_RDONLY: i32 = 0;
+  #[allow(clippy::cast_possible_wrap)] // flag bits fit in i32
   pub(super) const O_NOFOLLOW: i32 = rustix::fs::OFlags::NOFOLLOW.bits() as i32;
+  #[allow(clippy::cast_possible_wrap)] // flag bits fit in i32
   pub(super) const O_NONBLOCK: i32 = rustix::fs::OFlags::NONBLOCK.bits() as i32;
+  #[allow(clippy::cast_possible_wrap)] // flag bits fit in i32
   pub(super) const O_PATH: i32 = rustix::fs::OFlags::PATH.bits() as i32;
+  #[allow(clippy::cast_possible_wrap)] // flag bits fit in i32
   pub(super) const O_DIRECTORY: i32 = rustix::fs::OFlags::DIRECTORY.bits() as i32;
+  #[allow(clippy::cast_possible_wrap)] // flag bits fit in i32
   pub(super) const O_CLOEXEC: i32 = rustix::fs::OFlags::CLOEXEC.bits() as i32;
 }
 
@@ -425,6 +429,7 @@ pub(super) fn is_at_or_below(path: &[String], root: &[String]) -> bool {
 /// tolerated here and rejected per guarded path chain by
 /// [`assert_chain_unstacked`] and [`validate_original_sources`]; see the
 /// divergence note on [`assert_chain_unstacked`].
+#[allow(clippy::too_many_lines)] // mount-table parser; checks mirror the shell original
 pub(super) fn parse_mountinfo(contents: &str) -> Result<BTreeMap<u64, Mount>> {
   let mut mounts: BTreeMap<u64, Mount> = BTreeMap::new();
   for (index, line) in contents.lines().enumerate() {
@@ -541,7 +546,7 @@ pub(super) fn parse_mountinfo(contents: &str) -> Result<BTreeMap<u64, Mount>> {
 /// of `path`: every mount whose point is at or below `path` covers the path,
 /// and a mountpoint claimed by more than one mount on that chain makes path
 /// resolution ambiguous. Stacked mountpoints elsewhere in the table — for
-/// example systemd's binfmt_misc automount stack under /proc, present from
+/// example systemd's `binfmt_misc` automount stack under /proc, present from
 /// boot on stock systemd hosts — cannot influence `path` and are
 /// deliberately tolerated.
 ///
@@ -632,14 +637,11 @@ pub(super) fn validate_original_sources(sources: &BTreeMap<String, Source>, moun
     let mount = mounts
       .get(&source.mount_id)
       .filter(|mount| mount.device == source.device);
-    let mount = match mount {
-      Some(mount) => mount,
-      None => {
-        return Err(Error::message(format!(
-          "{} original mount record disagrees with its descriptor",
-          source.label
-        )));
-      }
+    let Some(mount) = mount else {
+      return Err(Error::message(format!(
+        "{} original mount record disagrees with its descriptor",
+        source.label
+      )));
     };
     if mount.filesystem != "ext4" && mount.filesystem != "xfs" {
       return Err(Error::message(format!(
@@ -762,11 +764,11 @@ pub(super) fn open_source(label: &str, path: &Path, kind: &str) -> Result<Source
   })
 }
 
-pub(super) fn dev_major(dev: u64) -> u64 {
+pub(super) const fn dev_major(dev: u64) -> u64 {
   (dev >> 8) & 0xfff
 }
 
-pub(super) fn dev_minor(dev: u64) -> u64 {
+pub(super) const fn dev_minor(dev: u64) -> u64 {
   (dev & 0xff) | ((dev >> 12) & 0xfff00)
 }
 
@@ -809,14 +811,15 @@ pub(super) fn uid_gid_map_matches(name: &str, operator_id: u32) -> Result<bool> 
 }
 
 /// Validates the delegated namespace pair and operator mapping.
+#[allow(clippy::too_many_arguments)] // namespace assertion takes both descriptors and ids
 pub(super) fn assert_namespace(
   outer_mount_fd: RawFd,
   outer_user_fd: RawFd,
-  operator_uid: u32,
-  operator_gid: u32,
+  operator_user: u32,
+  operator_group: u32,
 ) -> Result<()> {
   #[cfg(test)]
-  if let Some(result) = hooks::assert_namespace_override(outer_mount_fd, outer_user_fd, operator_uid, operator_gid) {
+  if let Some(result) = hooks::assert_namespace_override(outer_mount_fd, outer_user_fd, operator_user, operator_group) {
     return result;
   }
   let outer_mount = namespace_identity(outer_mount_fd, CLONE_NEWNS, "outer mount")?;
@@ -840,10 +843,10 @@ pub(super) fn assert_namespace(
   if current_euid() != 0 {
     return Err(Error::message("helper is not root inside its delegated user namespace"));
   }
-  if !uid_gid_map_matches("uid_map", operator_uid)? {
+  if !uid_gid_map_matches("uid_map", operator_user)? {
     return Err(Error::message("helper UID map does not match the broker handoff"));
   }
-  if !uid_gid_map_matches("gid_map", operator_gid)? {
+  if !uid_gid_map_matches("gid_map", operator_group)? {
     return Err(Error::message("helper GID map does not match the broker handoff"));
   }
   Ok(())
@@ -881,7 +884,12 @@ pub(super) fn hex_bytes(value: &str) -> Vec<u8> {
 }
 
 pub(super) fn hex_digest(bytes: &[u8]) -> String {
-  bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+  use std::fmt::Write as _;
+  let mut out = String::with_capacity(bytes.len() * 2);
+  for byte in bytes {
+    let _ = write!(out, "{byte:02x}");
+  }
+  out
 }
 
 /// Parses a JSON object rejecting duplicate fields and non-standard constants.
@@ -1105,6 +1113,7 @@ pub(super) fn closure(
   closure_from_bytes(&manifest, roots, store, expected_sha256)
 }
 
+#[allow(clippy::too_many_lines)] // bounded sequence; steps mirror the shell original
 pub(super) fn closure_from_bytes(
   manifest: &[u8],
   roots: &[PathBuf],
@@ -1114,12 +1123,12 @@ pub(super) fn closure_from_bytes(
   let mut hasher = Sha256::new();
   hasher.update(manifest);
   let digest = hex_digest(&hasher.finalize());
-  if let Some(expected) = expected_sha256 {
-    if digest != expected {
-      return Err(Error::message(
-        "Nix closure manifest changed after Basic Memory index preparation",
-      ));
-    }
+  if let Some(expected) = expected_sha256
+    && digest != expected
+  {
+    return Err(Error::message(
+      "Nix closure manifest changed after Basic Memory index preparation",
+    ));
   }
   let text = std::str::from_utf8(manifest)
     .map_err(|error| Error::message(format!("could not decode explicit Nix closure manifest: {error}")))?;
@@ -1181,6 +1190,7 @@ pub(super) fn store_root(path: &Path, store: &Path) -> Result<PathBuf> {
 
 /// The digest root: a path to open, or an already-open descriptor to rehash
 /// through `/proc/self/fd`.
+#[derive(Clone, Copy)]
 pub(super) enum Root<'a> {
   Path(&'a Path),
   Fd(RawFd),
@@ -1199,11 +1209,11 @@ pub(super) struct Stamp {
 }
 
 impl Stamp {
-  pub(super) fn is_dir(&self) -> bool {
+  pub(super) const fn is_dir(&self) -> bool {
     self.mode & 0o17_0000 == 0o04_0000
   }
 
-  pub(super) fn is_file(&self) -> bool {
+  pub(super) const fn is_file(&self) -> bool {
     self.mode & 0o17_0000 == 0o10_0000
   }
 
@@ -1221,11 +1231,11 @@ impl Stamp {
 
   fn from_rustix(stat: &rustix::fs::Stat) -> Self {
     Self {
-      dev: stat.st_dev as u64,
-      ino: stat.st_ino as u64,
-      mode: stat.st_mode as u32,
-      nlink: stat.st_nlink as u64,
-      size: stat.st_size as u64,
+      dev: stat.st_dev,
+      ino: stat.st_ino,
+      mode: stat.st_mode,
+      nlink: stat.st_nlink,
+      size: u64::try_from(stat.st_size).unwrap_or(u64::MAX),
       mtime_ns: i128::from(stat.st_mtime) * 1_000_000_000 + i128::from(stat.st_mtime_nsec),
       ctime_ns: i128::from(stat.st_ctime) * 1_000_000_000 + i128::from(stat.st_ctime_nsec),
     }
@@ -1240,6 +1250,7 @@ fn hooked_metadata(file: &File) -> Result<std::fs::Metadata> {
   file.metadata().map_err(Error::Io)
 }
 
+#[allow(clippy::missing_const_for_fn)] // test-only call; the hook is not const
 fn record_open(fd: RawFd) {
   #[cfg(test)]
   hooks::record_open(fd);
@@ -1249,14 +1260,15 @@ fn record_open(fd: RawFd) {
 
 fn add_path(hasher: &mut Sha256, kind: u8, relative: &[u8], stamp: &Stamp) {
   hasher.update([kind]);
-  hasher.update((relative.len() as u32).to_be_bytes());
+  hasher.update(u32::try_from(relative.len()).unwrap_or(u32::MAX).to_be_bytes());
   hasher.update(relative);
   hasher.update((stamp.mode & 0o7777).to_be_bytes());
   hasher.update(stamp.size.to_be_bytes());
 }
 
 /// Hashes a bounded, symlink-free tree under one generation domain.
-pub(super) fn bound_tree_digest(root: Root<'_>, public_generation: &str, label: &str) -> Result<String> {
+#[allow(clippy::too_many_lines)] // bounded sequence; steps mirror the shell original
+pub(super) fn bound_tree_digest(root: &Root<'_>, public_generation: &str, label: &str) -> Result<String> {
   #[cfg(test)]
   if let Some(result) = hooks::bound_tree_digest_override(label) {
     return result;
@@ -1273,7 +1285,7 @@ pub(super) fn bound_tree_digest(root: Root<'_>, public_generation: &str, label: 
   let mut entries_seen: usize = 0;
   let mut bytes_seen: usize = 0;
 
-  let root_file = match root {
+  let root_file = match *root {
     Root::Fd(fd) => {
       let expected = std::fs::metadata(format!("/proc/self/fd/{fd}")).map_err(Error::Io)?;
       let proc = PathBuf::from(format!("/proc/self/fd/{fd}"));
@@ -1337,7 +1349,8 @@ pub(super) fn bound_tree_digest(root: Root<'_>, public_generation: &str, label: 
   Ok(hex_digest(&hasher.finalize()))
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)] // recursive tree walk carries its context explicitly
+#[allow(clippy::too_many_lines)] // depth-first hash walk; steps mirror the shell original
 fn visit_tree(
   directory: &File,
   relative_prefix: &[u8],
@@ -1498,6 +1511,7 @@ fn openat_entry(directory: &File, name: &[u8], oflags: rustix::fs::OFlags) -> Re
 }
 
 /// Scans every listed closure root so each symlink hop stays inside the set.
+#[allow(clippy::too_many_lines)] // bounded sequence; steps mirror the shell original
 pub(super) fn check_closure_links(closure: &[PathBuf], store: &Path) -> Result<()> {
   let roots: BTreeSet<&Path> = closure.iter().map(PathBuf::as_path).collect();
   let deadline = Instant::now() + Duration::from_secs(MAX_CLOSURE_SECONDS);
@@ -1640,7 +1654,7 @@ pub(super) fn check_closure_links(closure: &[PathBuf], store: &Path) -> Result<(
             validate_link(&child)?;
           } else if metadata.is_dir() {
             match std::fs::read_dir(&child) {
-              Ok(nested) => iterators.push((child.clone(), nested)),
+              Ok(nested) => iterators.push((child, nested)),
               Err(error) => {
                 return Err(Error::message(format!(
                   "could not traverse closure directory {}: {error}",
@@ -1661,11 +1675,9 @@ fn components(path: &Path) -> Vec<String> {
   path
     .components()
     .filter_map(|component| match component {
-      std::path::Component::RootDir => None,
       std::path::Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
       std::path::Component::ParentDir => Some("..".to_string()),
-      std::path::Component::CurDir => None,
-      std::path::Component::Prefix(_) => None,
+      _ => None,
     })
     .collect()
 }
@@ -1679,9 +1691,10 @@ pub(super) fn run_bounded(argv: &[String], timeout: f64, pass_fds: &[RawFd]) -> 
   run_bounded_real(argv, timeout, pass_fds)
 }
 
+#[allow(clippy::too_many_lines)] // bounded sequence; steps mirror the shell original
 fn run_bounded_real(argv: &[String], timeout: f64, pass_fds: &[RawFd]) -> Result<(i32, Vec<u8>, Vec<u8>)> {
   let program = PathBuf::from(&argv[0]);
-  let path_env = program.parent().map(Path::to_path_buf).unwrap_or_default();
+  let path_env = program.parent().map_or_default(Path::to_path_buf);
   let mut command = Command::new(&argv[0]);
   command
     .args(&argv[1..])
@@ -1694,11 +1707,11 @@ fn run_bounded_real(argv: &[String], timeout: f64, pass_fds: &[RawFd]) -> Result
     .env("LC_ALL", "C");
   let mut restore: Vec<(RawFd, bool)> = Vec::new();
   for fd in pass_fds {
-    if let Ok(previous) = syscalls::get_inheritable(*fd) {
-      if !previous {
-        let _ = syscalls::set_inheritable(*fd, true);
-        restore.push((*fd, false));
-      }
+    if let Ok(previous) = syscalls::get_inheritable(*fd)
+      && !previous
+    {
+      let _ = syscalls::set_inheritable(*fd, true);
+      restore.push((*fd, false));
     }
   }
   let mut child = match command.spawn() {
@@ -1741,10 +1754,9 @@ fn reap(child: &mut Child) {
   let deadline = Instant::now() + Duration::from_secs_f64(2.0);
   loop {
     match child.try_wait() {
-      Ok(Some(_)) => break,
+      Ok(Some(_)) | Err(_) => break,
       Ok(None) if Instant::now() >= deadline => break,
       Ok(None) => std::thread::sleep(Duration::from_millis(10)),
-      Err(_) => break,
     }
   }
 }
@@ -1773,8 +1785,8 @@ fn capture_streams<O: Read + AsFd, E: Read + AsFd>(
     }
     let remaining = deadline - now;
     let timespan = Timespec {
-      tv_sec: remaining.as_secs() as _,
-      tv_nsec: remaining.subsec_nanos() as _,
+      tv_sec: i64::try_from(remaining.as_secs()).unwrap_or(i64::MAX),
+      tv_nsec: remaining.subsec_nanos().into(),
     };
     let mut readable = [false, false];
     {
@@ -1818,7 +1830,7 @@ fn capture_streams<O: Read + AsFd, E: Read + AsFd>(
 
 /// Reads one ready stream once. Returns true at EOF.
 fn drain_stream(stream: &mut impl Read, sink: &mut Vec<u8>) -> Result<bool> {
-  let mut buffer = [0u8; 64 * 1024];
+  let mut buffer = vec![0u8; 64 * 1024];
   match stream.read(&mut buffer) {
     Ok(0) => Ok(true),
     Ok(count) => {
@@ -1850,6 +1862,7 @@ fn drain_stream(stream: &mut impl Read, sink: &mut Vec<u8>) -> Result<bool> {
 /// which rejected every stock Ubuntu 26.04 host where `/tmp` is mounted by
 /// default, while the operated-path guarantee — a private, single-owner
 /// scratch tmpfs whose topmost `/tmp` view is ours — is preserved exactly.
+#[allow(clippy::too_many_lines)] // bounded sequence; steps mirror the shell original
 pub(super) fn prepare_tmpfs_scratch(mount_executable: &Path) -> Result<()> {
   #[cfg(test)]
   if let Some(result) = hooks::prepare_tmpfs_scratch_override(mount_executable) {
@@ -1918,6 +1931,7 @@ pub(super) fn path_field(config: &Config, key: &str) -> Result<PathBuf> {
 }
 
 /// Validates the fixed broker namespace-handoff argv.
+#[allow(clippy::too_many_lines)] // bounded sequence; steps mirror the shell original
 pub(super) fn parse_invocation(argv: &[OsString]) -> Result<(PathBuf, RawFd, RawFd, u32, u32)> {
   let expected = [
     Some("--config"),
@@ -1932,10 +1946,10 @@ pub(super) fn parse_invocation(argv: &[OsString]) -> Result<(PathBuf, RawFd, Raw
     None,
   ];
   let shape_matches = argv.len() == expected.len()
-    && expected.iter().enumerate().all(|(index, wanted)| match wanted {
-      Some(wanted) => argv[index].as_bytes() == wanted.as_bytes(),
-      None => true,
-    })
+    && expected
+      .iter()
+      .enumerate()
+      .all(|(index, wanted)| wanted.is_none_or(|wanted| argv[index].as_bytes() == wanted.as_bytes()))
     && argv.iter().all(|value| std::str::from_utf8(value.as_bytes()).is_ok());
   if !shape_matches {
     return Err(Error::message("expected the fixed broker namespace-handoff argv"));
@@ -2004,6 +2018,7 @@ fn joined_rooted(path: &[String]) -> PathBuf {
 }
 
 /// Captures pinned source descriptors over scratch bind mounts.
+#[allow(clippy::too_many_lines)] // bounded sequence; steps mirror the shell original
 pub(super) fn capture_topology(
   paths: &BTreeMap<String, (PathBuf, String)>,
   mount_executable: &Path,
@@ -2104,13 +2119,10 @@ pub(super) fn capture_topology(
         .get(&source.mount_id)
         .filter(|mount| mount.device == source.device)
         .cloned();
-      let mount = match mount {
-        Some(mount) => mount,
-        None => {
-          return Err(Error::message(format!(
-            "{label} mount record disagrees with its descriptor"
-          )));
-        }
+      let Some(mount) = mount else {
+        return Err(Error::message(format!(
+          "{label} mount record disagrees with its descriptor"
+        )));
       };
       if mount.filesystem != "ext4" && mount.filesystem != "xfs" {
         return Err(Error::message(format!(
@@ -2279,13 +2291,10 @@ pub(super) fn open_checked_executable(
   let relative = executable
     .strip_prefix(&root)
     .map_err(|_| Error::message(format!("configured {key} is outside its validated closure root")))?;
-  let root_source = match root_source {
-    Some(source) => source,
-    None => {
-      return Err(Error::message(format!(
-        "configured {key} is outside its validated closure root"
-      )));
-    }
+  let Some(root_source) = root_source else {
+    return Err(Error::message(format!(
+      "configured {key} is outside its validated closure root"
+    )));
   };
   let proc = format!("/proc/self/fd/{}/{}", root_source.fd, relative.to_string_lossy());
   let file = OpenOptions::new()
@@ -2308,6 +2317,7 @@ pub(super) fn open_checked_executable(
 }
 
 /// Builds the fixed Bubblewrap plan: fd-based binds only.
+#[allow(clippy::too_many_lines)] // bounded sequence; steps mirror the shell original
 pub(super) fn fixed_bwrap_argv(
   config: &Config,
   sources: &BTreeMap<String, Source>,
@@ -2373,7 +2383,7 @@ pub(super) fn fixed_bwrap_argv(
   args.push(
     Path::new(&config["runtime_python"])
       .parent()
-      .unwrap_or(Path::new(""))
+      .unwrap_or_else(|| Path::new(""))
       .to_string_lossy()
       .into_owned(),
   );
@@ -2431,6 +2441,7 @@ fn item_string(value: &str) -> String {
 }
 
 /// Validates the full fixed configuration: receipts, digests and topology.
+#[allow(clippy::too_many_lines)] // bounded sequence; steps mirror the shell original
 pub(super) fn validate(config: &Config) -> Result<Validation> {
   #[cfg(test)]
   if let Some(result) = hooks::validate_override(config) {
@@ -2502,7 +2513,7 @@ pub(super) fn validate(config: &Config) -> Result<Validation> {
     ));
   }
   let mirror_digest = bound_tree_digest(
-    Root::Path(&values["public_mirror"]),
+    &Root::Path(&values["public_mirror"]),
     &config["public_generation"],
     "public mirror",
   )?;
@@ -2512,7 +2523,7 @@ pub(super) fn validate(config: &Config) -> Result<Validation> {
     ));
   }
   let actual_state_digest = bound_tree_digest(
-    Root::Path(&values["state_root"]),
+    &Root::Path(&values["state_root"]),
     &config["public_generation"],
     "dedicated state",
   )?;
@@ -2636,14 +2647,16 @@ pub const HELPER_ROUTE: &str = "--public-session-helper";
 
 /// The `main()` contract: strip the optional route marker, validate the
 /// fixed broker namespace-handoff argv, run the launch, and fail closed to
-/// stderr. Exit zero only after the sandboxed server process has been
-/// exec'd in place of this process.
+/// stderr.
+///
+/// Exit zero only after the sandboxed server process has been exec'd in
+/// place of this process.
 pub fn helper_main(argv: &[String]) -> i32 {
-  let mut args = argv.to_vec();
-  if args.first().map(String::as_str) == Some(HELPER_ROUTE) {
-    args.remove(0);
+  let mut rest = argv.to_vec();
+  if rest.first().map(String::as_str) == Some(HELPER_ROUTE) {
+    rest.remove(0);
   }
-  let os_args: Vec<std::ffi::OsString> = args.iter().map(std::ffi::OsString::from).collect();
+  let os_args: Vec<std::ffi::OsString> = rest.iter().map(std::ffi::OsString::from).collect();
   let outcome = parse_invocation(&os_args)
     .and_then(|(config, mount_fd, user_fd, uid, gid)| launch(&config, mount_fd, user_fd, uid, gid));
   match outcome {
@@ -2656,12 +2669,13 @@ pub fn helper_main(argv: &[String]) -> i32 {
 }
 
 /// Validates the fixed argv and either execs Bubblewrap or fails closed.
+#[allow(clippy::too_many_lines)] // bounded sequence; steps mirror the shell original
 pub(super) fn launch(
   config_path: &Path,
   outer_mount_fd: RawFd,
   outer_user_fd: RawFd,
-  operator_uid: u32,
-  operator_gid: u32,
+  operator_user: u32,
+  operator_group: u32,
 ) -> Result<()> {
   let config = load_config(config_path)?;
   let mut sources: BTreeMap<String, Source> = BTreeMap::new();
@@ -2669,7 +2683,7 @@ pub(super) fn launch(
   let mut execution_fd: Option<OwnedFd> = None;
   let mut outer_closed = false;
   let outcome = (|| -> Result<()> {
-    assert_namespace(outer_mount_fd, outer_user_fd, operator_uid, operator_gid)?;
+    assert_namespace(outer_mount_fd, outer_user_fd, operator_user, operator_group)?;
     let mount_executable = path_field(&config, "mount_executable")?;
     let (status, _, stderr) = run_bounded(
       &[
@@ -2725,10 +2739,10 @@ pub(super) fn launch(
       if fd <= 2 || fd == fd_directory.as_raw_fd() || allowed_fds.contains(&fd) {
         continue;
       }
-      if let Err(error) = syscalls::set_inheritable(fd, false) {
-        if error.raw_os_error() != Some(9) {
-          return Err(Error::Io(error));
-        }
+      if let Err(error) = syscalls::set_inheritable(fd, false)
+        && error.raw_os_error() != Some(9)
+      {
+        return Err(Error::Io(error));
       }
     }
     drop(fd_directory);
@@ -2767,7 +2781,7 @@ pub(super) fn launch(
       .get("public mirror")
       .ok_or_else(|| Error::message("public mirror source is absent from the launch plan"))?;
     let mirror_digest = bound_tree_digest(
-      Root::Fd(mirror_source.fd),
+      &Root::Fd(mirror_source.fd),
       &config["public_generation"],
       "public mirror",
     )?;
@@ -2780,7 +2794,7 @@ pub(super) fn launch(
       .get("dedicated state")
       .ok_or_else(|| Error::message("state source is absent from the launch plan"))?;
     let state_digest = bound_tree_digest(
-      Root::Fd(state_source.fd),
+      &Root::Fd(state_source.fd),
       &config["public_generation"],
       "dedicated state",
     )?;
@@ -2795,7 +2809,7 @@ pub(super) fn launch(
     outer_closed = true;
     let path_env = Path::new(&config["runtime_python"])
       .parent()
-      .unwrap_or(Path::new(""))
+      .unwrap_or_else(|| Path::new(""))
       .to_string_lossy()
       .into_owned();
     exec_replace(
@@ -2867,50 +2881,65 @@ pub(super) mod hooks {
     },
   };
 
+  type BoundedOutcome = Result<(i32, Vec<u8>, Vec<u8>)>;
+  type RunBoundedHook = dyn FnMut(&[String], f64, &[RawFd]) -> BoundedOutcome;
+  type ReadFdHook = dyn FnMut(&File, usize) -> std::io::Result<Vec<u8>>;
+  type DescriptorMountIdHook = dyn FnMut(RawFd) -> Result<u64>;
+  type FstatErrorHook = dyn FnMut(RawFd) -> Option<std::io::Error>;
+  type PostScanHook = dyn FnMut(&str);
+  type AssertNamespaceHook = dyn FnMut(RawFd, RawFd, u32, u32) -> Result<()>;
+  type AssertPropagationHook = dyn FnMut(&str) -> Result<()>;
+  type PrepareTmpfsHook = dyn FnMut(&Path) -> Result<()>;
+  type ValidateHook = dyn FnMut(&Config) -> Result<Validation>;
+  type FixedBwrapHook =
+    dyn FnMut(&Config, &BTreeMap<String, Source>, &[String], Option<&[&str]>) -> Result<Vec<String>>;
+  type OpenCheckedHook =
+    dyn FnMut(&Config, &str, &BTreeMap<String, Source>, Option<(u64, u64, u32)>) -> Result<OwnedFd>;
+  type ExecHook = dyn FnMut(&Path, &[String]) -> Result<()>;
+  type CleanupSourcesHook = dyn FnMut(&BTreeMap<String, Source>, &Scratch, &Path) -> Result<()>;
+  type SingleThreadHook = dyn FnMut() -> Result<()>;
+  type BoundTreeDigestHook = dyn FnMut(&str) -> Result<String>;
+
   thread_local! {
-    static RUN_BOUNDED: RefCell<Option<Box<dyn FnMut(&[String], f64, &[RawFd]) -> Result<(i32, Vec<u8>, Vec<u8>)>>>> =
+    static RUN_BOUNDED: RefCell<Option<Box<RunBoundedHook>>> =
         const { RefCell::new(None) };
     static READ_TEXT_QUEUE: RefCell<VecDeque<String>> = const { RefCell::new(VecDeque::new()) };
-    static READ_FD: RefCell<Option<Box<dyn FnMut(&File, usize) -> std::io::Result<Vec<u8>>>>> =
+    static READ_FD: RefCell<Option<Box<ReadFdHook>>> =
         const { RefCell::new(None) };
-      static DESCRIPTOR_MOUNT_ID: RefCell<Option<Box<dyn FnMut(RawFd) -> Result<u64>>>> =
+      static DESCRIPTOR_MOUNT_ID: RefCell<Option<Box<DescriptorMountIdHook>>> =
           const { RefCell::new(None) };
       static OWNER_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
       static OPENED_FDS: RefCell<Vec<RawFd>> = const { RefCell::new(Vec::new()) };
-      static FSTAT_ERROR: RefCell<Option<Box<dyn FnMut(RawFd) -> Option<std::io::Error>>>> =
+      static FSTAT_ERROR: RefCell<Option<Box<FstatErrorHook>>> =
           const { RefCell::new(None) };
-      static POST_SCAN: RefCell<Option<Box<dyn FnMut(&str)>>> = const { RefCell::new(None) };
-      static ASSERT_NAMESPACE: RefCell<Option<Box<dyn FnMut(RawFd, RawFd, u32, u32) -> Result<()>>>> =
+      static POST_SCAN: RefCell<Option<Box<PostScanHook>>> = const { RefCell::new(None) };
+      static ASSERT_NAMESPACE: RefCell<Option<Box<AssertNamespaceHook>>> =
           const { RefCell::new(None) };
-      static ASSERT_PRIVATE_PROPAGATION: RefCell<Option<Box<dyn FnMut(&str) -> Result<()>>>> =
+      static ASSERT_PRIVATE_PROPAGATION: RefCell<Option<Box<AssertPropagationHook>>> =
           const { RefCell::new(None) };
-      static PREPARE_TMPFS_SCRATCH: RefCell<Option<Box<dyn FnMut(&Path) -> Result<()>>>> =
+      static PREPARE_TMPFS_SCRATCH: RefCell<Option<Box<PrepareTmpfsHook>>> =
           const { RefCell::new(None) };
-      static VALIDATE: RefCell<Option<Box<dyn FnMut(&Config) -> Result<Validation>>>> =
+      static VALIDATE: RefCell<Option<Box<ValidateHook>>> =
           const { RefCell::new(None) };
-      static FIXED_BWRAP_ARGV: RefCell<Option<Box<dyn FnMut(&Config, &BTreeMap<String, Source>, &[String], Option<&[&str]>) -> Result<Vec<String>>>>> =
+      static FIXED_BWRAP_ARGV: RefCell<Option<Box<FixedBwrapHook>>> =
           const { RefCell::new(None) };
-      static OPEN_CHECKED_EXECUTABLE: RefCell<Option<Box<dyn FnMut(&Config, &str, &BTreeMap<String, Source>, Option<(u64, u64, u32)>) -> Result<OwnedFd>>>> =
+      static OPEN_CHECKED_EXECUTABLE: RefCell<Option<Box<OpenCheckedHook>>> =
           const { RefCell::new(None) };
-      static EXEC: RefCell<Option<Box<dyn FnMut(&Path, &[String]) -> Result<()>>>> =
+      static EXEC: RefCell<Option<Box<ExecHook>>> =
           const { RefCell::new(None) };
-      static CLEANUP_SOURCES: RefCell<Option<Box<dyn FnMut(&BTreeMap<String, Source>, &Scratch, &Path) -> Result<()>>>> =
+      static CLEANUP_SOURCES: RefCell<Option<Box<CleanupSourcesHook>>> =
           const { RefCell::new(None) };
-      static SINGLE_THREAD_CHECK: RefCell<Option<Box<dyn FnMut() -> Result<()>>>> =
+      static SINGLE_THREAD_CHECK: RefCell<Option<Box<SingleThreadHook>>> =
           const { RefCell::new(None) };
-      static BOUND_TREE_DIGEST: RefCell<Option<Box<dyn FnMut(&str) -> Result<String>>>> =
+      static BOUND_TREE_DIGEST: RefCell<Option<Box<BoundTreeDigestHook>>> =
           const { RefCell::new(None) };
   }
 
-  pub(super) fn set_run_bounded(hook: Box<dyn FnMut(&[String], f64, &[RawFd]) -> Result<(i32, Vec<u8>, Vec<u8>)>>) {
+  pub(super) fn set_run_bounded(hook: Box<RunBoundedHook>) {
     RUN_BOUNDED.with(|cell| *cell.borrow_mut() = Some(hook));
   }
 
-  pub(super) fn run_bounded_override(
-    argv: &[String],
-    timeout: f64,
-    pass_fds: &[RawFd],
-  ) -> Option<Result<(i32, Vec<u8>, Vec<u8>)>> {
+  pub(super) fn run_bounded_override(argv: &[String], timeout: f64, pass_fds: &[RawFd]) -> Option<BoundedOutcome> {
     RUN_BOUNDED.with(|cell| {
       let mut borrowed = cell.borrow_mut();
       borrowed.as_mut().map(|hook| hook(argv, timeout, pass_fds))
@@ -2925,7 +2954,7 @@ pub(super) mod hooks {
     READ_TEXT_QUEUE.with(|cell| cell.borrow_mut().pop_front()).map(Ok)
   }
 
-  pub(super) fn set_read_fd(hook: Box<dyn FnMut(&File, usize) -> std::io::Result<Vec<u8>>>) {
+  pub(super) fn set_read_fd(hook: Box<ReadFdHook>) {
     READ_FD.with(|cell| *cell.borrow_mut() = Some(hook));
   }
 
@@ -2936,7 +2965,7 @@ pub(super) mod hooks {
     })
   }
 
-  pub(super) fn set_descriptor_mount_id(hook: Box<dyn FnMut(RawFd) -> Result<u64>>) {
+  pub(super) fn set_descriptor_mount_id(hook: Box<DescriptorMountIdHook>) {
     DESCRIPTOR_MOUNT_ID.with(|cell| *cell.borrow_mut() = Some(hook));
   }
 
@@ -2963,7 +2992,7 @@ pub(super) mod hooks {
     OPENED_FDS.with(|cell| cell.borrow().clone())
   }
 
-  pub(super) fn set_fstat_error(hook: Box<dyn FnMut(RawFd) -> Option<std::io::Error>>) {
+  pub(super) fn set_fstat_error(hook: Box<FstatErrorHook>) {
     FSTAT_ERROR.with(|cell| *cell.borrow_mut() = Some(hook));
   }
 
@@ -2974,7 +3003,7 @@ pub(super) mod hooks {
     })
   }
 
-  pub(super) fn set_post_scan(hook: Box<dyn FnMut(&str)>) {
+  pub(super) fn set_post_scan(hook: Box<PostScanHook>) {
     POST_SCAN.with(|cell| *cell.borrow_mut() = Some(hook));
   }
 
@@ -2987,7 +3016,7 @@ pub(super) mod hooks {
     });
   }
 
-  pub(super) fn set_assert_namespace(hook: Box<dyn FnMut(RawFd, RawFd, u32, u32) -> Result<()>>) {
+  pub(super) fn set_assert_namespace(hook: Box<AssertNamespaceHook>) {
     ASSERT_NAMESPACE.with(|cell| *cell.borrow_mut() = Some(hook));
   }
 
@@ -2998,7 +3027,7 @@ pub(super) mod hooks {
     })
   }
 
-  pub(super) fn set_assert_private_propagation(hook: Box<dyn FnMut(&str) -> Result<()>>) {
+  pub(super) fn set_assert_private_propagation(hook: Box<AssertPropagationHook>) {
     ASSERT_PRIVATE_PROPAGATION.with(|cell| *cell.borrow_mut() = Some(hook));
   }
 
@@ -3009,7 +3038,7 @@ pub(super) mod hooks {
     })
   }
 
-  pub(super) fn set_prepare_tmpfs_scratch(hook: Box<dyn FnMut(&Path) -> Result<()>>) {
+  pub(super) fn set_prepare_tmpfs_scratch(hook: Box<PrepareTmpfsHook>) {
     PREPARE_TMPFS_SCRATCH.with(|cell| *cell.borrow_mut() = Some(hook));
   }
 
@@ -3020,7 +3049,7 @@ pub(super) mod hooks {
     })
   }
 
-  pub(super) fn set_validate(hook: Box<dyn FnMut(&Config) -> Result<Validation>>) {
+  pub(super) fn set_validate(hook: Box<ValidateHook>) {
     VALIDATE.with(|cell| *cell.borrow_mut() = Some(hook));
   }
 
@@ -3031,9 +3060,7 @@ pub(super) mod hooks {
     })
   }
 
-  pub(super) fn set_fixed_bwrap_argv(
-    hook: Box<dyn FnMut(&Config, &BTreeMap<String, Source>, &[String], Option<&[&str]>) -> Result<Vec<String>>>,
-  ) {
+  pub(super) fn set_fixed_bwrap_argv(hook: Box<FixedBwrapHook>) {
     FIXED_BWRAP_ARGV.with(|cell| *cell.borrow_mut() = Some(hook));
   }
 
@@ -3051,9 +3078,7 @@ pub(super) mod hooks {
     })
   }
 
-  pub(super) fn set_open_checked_executable(
-    hook: Box<dyn FnMut(&Config, &str, &BTreeMap<String, Source>, Option<(u64, u64, u32)>) -> Result<OwnedFd>>,
-  ) {
+  pub(super) fn set_open_checked_executable(hook: Box<OpenCheckedHook>) {
     OPEN_CHECKED_EXECUTABLE.with(|cell| *cell.borrow_mut() = Some(hook));
   }
 
@@ -3071,7 +3096,7 @@ pub(super) mod hooks {
     })
   }
 
-  pub(super) fn set_exec(hook: Box<dyn FnMut(&Path, &[String]) -> Result<()>>) {
+  pub(super) fn set_exec(hook: Box<ExecHook>) {
     EXEC.with(|cell| *cell.borrow_mut() = Some(hook));
   }
 
@@ -3082,7 +3107,7 @@ pub(super) mod hooks {
     })
   }
 
-  pub(super) fn set_cleanup_sources(hook: Box<dyn FnMut(&BTreeMap<String, Source>, &Scratch, &Path) -> Result<()>>) {
+  pub(super) fn set_cleanup_sources(hook: Box<CleanupSourcesHook>) {
     CLEANUP_SOURCES.with(|cell| *cell.borrow_mut() = Some(hook));
   }
 
@@ -3097,7 +3122,7 @@ pub(super) mod hooks {
     })
   }
 
-  pub(super) fn set_single_thread_check(hook: Box<dyn FnMut() -> Result<()>>) {
+  pub(super) fn set_single_thread_check(hook: Box<SingleThreadHook>) {
     SINGLE_THREAD_CHECK.with(|cell| *cell.borrow_mut() = Some(hook));
   }
 
@@ -3108,7 +3133,7 @@ pub(super) mod hooks {
     })
   }
 
-  pub(super) fn set_bound_tree_digest(hook: Box<dyn FnMut(&str) -> Result<String>>) {
+  pub(super) fn set_bound_tree_digest(hook: Box<BoundTreeDigestHook>) {
     BOUND_TREE_DIGEST.with(|cell| *cell.borrow_mut() = Some(hook));
   }
 

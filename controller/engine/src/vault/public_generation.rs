@@ -438,7 +438,8 @@ fn validate_inputs(spec: &PublicArchiveSpec, runtime: &PublicVerifierRuntime) ->
   {
     return Err(public_archive_error("explicit public verifier home must be empty"));
   }
-  for (label, path) in [("Git executable", runtime.git_executable.as_path())] {
+  {
+    let (label, path) = ("Git executable", runtime.git_executable.as_path());
     let metadata = fs::symlink_metadata(path).map_err(|source| Error::File {
       context: "could not inspect explicit public verifier executable",
       path: path.to_path_buf(),

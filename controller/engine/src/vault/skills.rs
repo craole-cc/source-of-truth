@@ -74,10 +74,6 @@ pub(super) fn select_summaries(
   )
 }
 
-#[expect(
-  clippy::too_many_arguments,
-  reason = "Owner skill selection needs vault, snapshot, visibility, id, path, area, and version bounds"
-)]
 pub(super) fn select_owner_summaries(
   vault_root: &Path,
   snapshot_commit: &str,
@@ -101,10 +97,6 @@ pub(super) fn select_owner_summaries(
   )
 }
 
-#[expect(
-  clippy::too_many_arguments,
-  reason = "Skill selection needs vault, snapshot, visibility, id, path, area, and version bounds"
-)]
 fn select_summaries_for_visibility(
   vault_root: &Path,
   snapshot_commit: &str,
@@ -2399,6 +2391,7 @@ mod tests {
   }
 
   fn write_owner_materializer_broker(base: &Path, fixture: &Value) -> PathBuf {
+    use std::fmt::Write as _;
     let quoted = |value: &str| format!("'{}'", value.replace('\'', "'\\''"));
     let selection_path = base.join("synthetic-owner-selection.json");
     write(
@@ -2415,11 +2408,12 @@ mod tests {
           serde_json::to_string(&json!({"contents":[resource]})).expect("encode synthetic resource response"),
         )
         .expect("write synthetic resource fixture");
-        arms.push_str(&format!(
-          "        {}) result=$(cat {});;\n",
+        let _ = writeln!(
+          arms,
+          "        {}) result=$(cat {});;",
           quoted(uri),
           quoted(&response_path.to_string_lossy())
-        ));
+        );
       }
     }
     let launcher = base.join("synthetic-owner-broker");
@@ -2547,7 +2541,9 @@ done
   }
 
   #[test]
+  #[allow(clippy::too_many_lines)] // deadline scenario; steps mirror the shell original
   fn materializer_overall_deadline_stops_sequential_mcp_requests_and_kills_launcher() {
+    use std::fmt::Write as _;
     let base = temp_dir().join(format!(
       "skill-deadline-{}-{}",
       id(),
@@ -2585,8 +2581,7 @@ done
     let list_path = base.join("slow-skills-list.json");
     write(
       &list_path,
-      serde_json::to_string(&json!({"resultType":"complete","skills":[entry.clone()]}))
-        .expect("encode slow skills/list"),
+      serde_json::to_string(&json!({"resultType":"complete","skills":[entry]})).expect("encode slow skills/list"),
     )
     .expect("write slow skills/list fixture");
     let get_path = base.join("slow-skills-get.json");
@@ -2598,18 +2593,19 @@ done
     let mut arms = String::new();
     for (index, (uri, data)) in resource_bytes.iter().enumerate() {
       let response_path = base.join(format!("slow-resource-{index}.json"));
-      let text = String::from_utf8(data.clone()).expect("slow fixture resource is UTF-8");
+      let text = std::str::from_utf8(data).expect("slow fixture resource is UTF-8");
       write(
         &response_path,
         serde_json::to_string(&json!({"contents":[{"uri": uri, "text": text}]}))
           .expect("encode slow resource response"),
       )
       .expect("write slow resource fixture");
-      arms.push_str(&format!(
-        "        {}) result=$(cat {});;\n",
+      let _ = writeln!(
+        arms,
+        "        {}) result=$(cat {});;",
         quoted(uri),
         quoted(&response_path.to_string_lossy())
-      ));
+      );
     }
     let script = r#"#!/bin/sh
 printf '%s' "$$" > __PID_PATH__

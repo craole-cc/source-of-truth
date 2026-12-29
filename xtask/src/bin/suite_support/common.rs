@@ -30,16 +30,16 @@ pub fn repo_root() -> PathBuf {
   let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
   manifest_dir
     .parent()
-    .map(Path::to_path_buf)
-    .unwrap_or_else(|| manifest_dir.to_path_buf())
+    .map_or_else(|| manifest_dir.to_path_buf(), Path::to_path_buf)
 }
 
 fn random_hex(bytes: usize) -> Result<String> {
+  use std::fmt::Write as _;
   let mut buffer = vec![0u8; bytes];
   fs::File::open("/dev/urandom")?.read_exact(&mut buffer)?;
   let mut out = String::with_capacity(bytes * 2);
   for byte in buffer {
-    out.push_str(&format!("{byte:02x}"));
+    let _ = write!(out, "{byte:02x}");
   }
   Ok(out)
 }
@@ -231,12 +231,13 @@ pub fn read_lines(path: &Path) -> Result<Vec<String>> {
   Ok(
     String::from_utf8_lossy(&text)
       .lines()
-      .map(|line| line.to_owned())
+      .map(std::borrow::ToOwned::to_owned)
       .collect(),
   )
 }
 
 /// Number of newline bytes in a file (`wc -l`).
+#[allow(clippy::naive_bytecount)] // newline count over small log files; a bytecount dependency is not worth it in a test helper
 pub fn line_count(path: &Path) -> Result<usize> {
   let bytes = fs::read(path)?;
   Ok(bytes.iter().filter(|byte| **byte == b'\n').count())
@@ -247,7 +248,7 @@ pub fn line_count(path: &Path) -> Result<usize> {
 pub fn first_prefixed_value(text: &str, prefix: &str) -> Option<String> {
   text
     .lines()
-    .find_map(|line| line.strip_prefix(prefix).map(|rest| rest.to_owned()))
+    .find_map(|line| line.strip_prefix(prefix).map(std::borrow::ToOwned::to_owned))
 }
 
 /// Value of the first `KEY=value` line in `text`
@@ -304,9 +305,7 @@ pub fn spawn_logged(
 
 /// Read a log file for a failure diagnostic (empty string if unreadable).
 pub fn log_text(path: &Path) -> String {
-  fs::read(path)
-    .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-    .unwrap_or_default()
+  fs::read(path).map_or_default(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Shared `main` tail for suite bins.

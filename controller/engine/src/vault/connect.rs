@@ -377,6 +377,7 @@ fn status_toml(
   ready_status
 }
 
+#[allow(clippy::too_many_lines)] // scenario script; steps mirror the shell original
 fn status_hermes(root: &Path, launcher: Option<&Path>) -> ConnectClientStatus {
   if !available("hermes") {
     return unavailable(

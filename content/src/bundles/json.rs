@@ -3,7 +3,10 @@
 //! Python's json module accepts NaN and Infinity, keeps arbitrary precision
 //! integers and turns lone surrogates into errors. This parser reproduces those
 //! decisions so the reported message stays identical, and it rejects duplicate
-//! keys at every nesting depth like the object_pairs_hook it mirrors.
+//! keys at every nesting depth like the `object_pairs_hook` it mirrors.
+#[allow(unused_imports)]
+#[rustfmt::skip]
+use crate::__internal::prelude::*;
 use super::{
   error::{
     Error,
@@ -18,8 +21,6 @@ use super::{
   },
   url,
 };
-#[allow(unused_imports)]
-use crate::__internal::prelude::*;
 
 const BUNDLE_REQUIRED: &[&str] = &[
   "id",
@@ -64,9 +65,9 @@ pub enum Json {
   Integer(String),
   Number(String),
   String(String),
-  Array(Vec<Json>),
+  Array(Vec<Self>),
   // Python's object_pairs_hook sees every pair, including duplicates.
-  Object(Vec<(String, Json)>),
+  Object(Vec<(String, Self)>),
 }
 
 impl Json {
@@ -77,14 +78,14 @@ impl Json {
     }
   }
 
-  fn as_array(&self) -> Option<&[Json]> {
+  fn as_array(&self) -> Option<&[Self]> {
     match self {
       Self::Array(items) => Some(items),
       _ => None,
     }
   }
 
-  fn as_object(&self) -> Option<&[(String, Json)]> {
+  fn as_object(&self) -> Option<&[(String, Self)]> {
     match self {
       Self::Object(pairs) => Some(pairs),
       _ => None,
@@ -100,7 +101,7 @@ impl Json {
     }
   }
 
-  fn is_number(&self) -> bool {
+  const fn is_number(&self) -> bool {
     matches!(self, Self::Integer(_) | Self::Number(_))
   }
 
@@ -111,7 +112,7 @@ impl Json {
     }
   }
 
-  pub fn get(&self, key: &str) -> Option<&Json> {
+  pub fn get(&self, key: &str) -> Option<&Self> {
     self
       .as_object()?
       .iter()
@@ -144,7 +145,7 @@ impl Parser<'_> {
     self.bytes.get(self.offset).copied()
   }
 
-  fn fail(&self) -> Error {
+  fn fail() -> Error {
     Error::invalid("metadata.sot must contain valid JSON")
   }
 
@@ -153,7 +154,7 @@ impl Parser<'_> {
       self.offset += 1;
       Ok(())
     } else {
-      Err(self.fail())
+      Err(Self::fail())
     }
   }
 
@@ -162,7 +163,7 @@ impl Parser<'_> {
       self.offset += word.len();
       Ok(())
     } else {
-      Err(self.fail())
+      Err(Self::fail())
     }
   }
 
@@ -206,7 +207,7 @@ impl Parser<'_> {
         self.number()
       }
       Some(byte) if byte.is_ascii_digit() => self.number(),
-      _ => Err(self.fail()),
+      _ => Err(Self::fail()),
     }
   }
 
@@ -236,7 +237,7 @@ impl Parser<'_> {
           self.offset += 1;
           return Ok(Json::Object(pairs));
         }
-        _ => return Err(self.fail()),
+        _ => return Err(Self::fail()),
       }
     }
   }
@@ -259,7 +260,7 @@ impl Parser<'_> {
           self.offset += 1;
           return Ok(Json::Array(items));
         }
-        _ => return Err(self.fail()),
+        _ => return Err(Self::fail()),
       }
     }
   }
@@ -268,12 +269,12 @@ impl Parser<'_> {
     self.expect(b'"')?;
     let mut text = String::new();
     loop {
-      let byte = self.peek().ok_or_else(|| self.fail())?;
+      let byte = self.peek().ok_or_else(Self::fail)?;
       self.offset += 1;
       match byte {
         b'"' => return Ok(text),
         b'\\' => {
-          let escape = self.peek().ok_or_else(|| self.fail())?;
+          let escape = self.peek().ok_or_else(Self::fail)?;
           self.offset += 1;
           match escape {
             b'"' => text.push('"'),
@@ -288,34 +289,34 @@ impl Parser<'_> {
               let code = self.hex4()?;
               // Python rejects lone surrogates; a valid pair joins into one char.
               let ch = match code {
-                0xDC00..=0xDFFF => return Err(self.fail()),
+                0xDC00..=0xDFFF => return Err(Self::fail()),
                 0xD800..=0xDBFF => {
                   if self.bytes[self.offset..].starts_with(b"\\u") {
                     self.offset += 2;
                     let low = self.hex4()?;
                     if !(0xDC00..=0xDFFF).contains(&low) {
-                      return Err(self.fail());
+                      return Err(Self::fail());
                     }
-                    let combined = 0x10000 + ((code as u32 - 0xD800) << 10) + (low as u32 - 0xDC00);
-                    char::from_u32(combined).ok_or_else(|| self.fail())?
+                    let combined = 0x10000 + ((u32::from(code) - 0xD800) << 10) + (u32::from(low) - 0xDC00);
+                    char::from_u32(combined).ok_or_else(Self::fail)?
                   } else {
-                    return Err(self.fail());
+                    return Err(Self::fail());
                   }
                 }
-                other => char::from_u32(other as u32).ok_or_else(|| self.fail())?,
+                other => char::from_u32(u32::from(other)).ok_or_else(Self::fail)?,
               };
               text.push(ch);
             }
-            _ => return Err(self.fail()),
+            _ => return Err(Self::fail()),
           }
         }
-        other if other < 0x20 => return Err(self.fail()),
+        other if other < 0x20 => return Err(Self::fail()),
         byte => {
           // Copy one whole UTF-8 sequence; invalid input fails the same way.
           let start = self.offset - 1;
           let width = utf8_width(byte);
           let end = start.saturating_add(width).min(self.bytes.len());
-          let chunk = std::str::from_utf8(&self.bytes[start..end]).map_err(|_| self.fail())?;
+          let chunk = std::str::from_utf8(&self.bytes[start..end]).map_err(|_| Self::fail())?;
           text.push_str(chunk);
           self.offset = end;
         }
@@ -324,12 +325,9 @@ impl Parser<'_> {
   }
 
   fn hex4(&mut self) -> Result<u16> {
-    let digits = self
-      .bytes
-      .get(self.offset..self.offset + 4)
-      .ok_or_else(|| self.fail())?;
-    let text = std::str::from_utf8(digits).map_err(|_| self.fail())?;
-    let value = u16::from_str_radix(text, 16).map_err(|_| self.fail())?;
+    let digits = self.bytes.get(self.offset..self.offset + 4).ok_or_else(Self::fail)?;
+    let text = std::str::from_utf8(digits).map_err(|_| Self::fail())?;
+    let value = u16::from_str_radix(text, 16).map_err(|_| Self::fail())?;
     self.offset += 4;
     Ok(value)
   }
@@ -344,7 +342,7 @@ impl Parser<'_> {
       Some(b'0') => {
         self.offset += 1;
         if self.peek().is_some_and(|byte| byte.is_ascii_digit()) {
-          return Err(self.fail());
+          return Err(Self::fail());
         }
       }
       Some(byte) if byte.is_ascii_digit() => {
@@ -352,7 +350,7 @@ impl Parser<'_> {
           self.offset += 1;
         }
       }
-      _ => return Err(self.fail()),
+      _ => return Err(Self::fail()),
     }
     if self.peek() == Some(b'.') {
       self.offset += 1;
@@ -361,7 +359,7 @@ impl Parser<'_> {
         self.offset += 1;
       }
       if self.offset == digits {
-        return Err(self.fail());
+        return Err(Self::fail());
       }
     }
     if matches!(self.peek(), Some(b'e' | b'E')) {
@@ -374,13 +372,13 @@ impl Parser<'_> {
         self.offset += 1;
       }
       if self.offset == digits {
-        return Err(self.fail());
+        return Err(Self::fail());
       }
     }
-    let text = std::str::from_utf8(&self.bytes[start..self.offset]).map_err(|_| self.fail())?;
+    let text = std::str::from_utf8(&self.bytes[start..self.offset]).map_err(|_| Self::fail())?;
     // Reuse the float grammar check before classifying the literal.
     if text.parse::<f64>().is_err() {
-      return Err(self.fail());
+      return Err(Self::fail());
     }
     let is_integer = !text.contains(['.', 'e', 'E']);
     Ok(if is_integer {
@@ -391,7 +389,7 @@ impl Parser<'_> {
   }
 }
 
-fn utf8_width(first: u8) -> usize {
+const fn utf8_width(first: u8) -> usize {
   match first {
     0x00..=0x7F => 1,
     0xC0..=0xDF => 2,
@@ -466,6 +464,18 @@ pub fn validate(raw: &str, name: &str, visibility: &str) -> Result<Json> {
   {
     return Err(Error::invalid("metadata.sot version must be a positive integer"));
   }
+  validate_string_array_fields(&metadata)?;
+  validate_optional_fields(&metadata)?;
+  validate_published(&metadata)?;
+  if let Some(companion) = metadata.get("companion")
+    && !companion.as_str().is_some_and(|value| full_match(SKILL_ID, value))
+  {
+    return Err(Error::invalid("metadata.sot companion must be a skill ID"));
+  }
+  Ok(metadata)
+}
+
+fn validate_string_array_fields(metadata: &Json) -> Result<()> {
   for field in ["tags", "tools", "agents", "secrets"] {
     let items = metadata.get(field).and_then(Json::as_array);
     if items.is_none_or(|items| items.iter().any(|item| item.as_str().is_none_or(str::is_empty))) {
@@ -474,6 +484,10 @@ pub fn validate(raw: &str, name: &str, visibility: &str) -> Result<Json> {
       )));
     }
   }
+  Ok(())
+}
+
+fn validate_optional_fields(metadata: &Json) -> Result<()> {
   if let Some(supersedes) = metadata.get("supersedes") {
     let items = supersedes.as_array();
     if items.is_none_or(|items| {
@@ -499,6 +513,10 @@ pub fn validate(raw: &str, name: &str, visibility: &str) -> Result<Json> {
   {
     return Err(Error::invalid("metadata.sot confidence must be a number from 0 to 1"));
   }
+  Ok(())
+}
+
+fn validate_published(metadata: &Json) -> Result<()> {
   if let Some(published) = metadata.get("published") {
     let complete = published.as_array().is_some_and(|published| {
       published.iter().all(|item| {
@@ -510,12 +528,12 @@ pub fn validate(raw: &str, name: &str, visibility: &str) -> Result<Json> {
         {
           return false;
         }
-        let values: Vec<&str> = pairs
+        let non_empty_values = pairs
           .iter()
           .filter_map(|(_, value)| value.as_str())
           .filter(|value| !value.is_empty())
-          .collect();
-        if values.len() != pairs.len() {
+          .count();
+        if non_empty_values != pairs.len() {
           return false;
         }
         let field = |name: &str| {
@@ -535,12 +553,7 @@ pub fn validate(raw: &str, name: &str, visibility: &str) -> Result<Json> {
       ));
     }
   }
-  if let Some(companion) = metadata.get("companion")
-    && !companion.as_str().is_some_and(|value| full_match(SKILL_ID, value))
-  {
-    return Err(Error::invalid("metadata.sot companion must be a skill ID"));
-  }
-  Ok(metadata)
+  Ok(())
 }
 
 #[cfg(test)]
@@ -698,7 +711,7 @@ mod tests {
       Some(true)
     );
     let big = parse("{\"n\": 100000000000000000000000}").unwrap();
-    assert!(big.get("n").unwrap() == &Json::Integer("100000000000000000000000".into()));
+    assert_eq!(big.get("n").unwrap(), &Json::Integer("100000000000000000000000".into()));
     assert_eq!(parse("\"\\u00e9\\n\"").unwrap(), Json::String("é\n".into()));
     assert_eq!(parse("\"\\ud83d\\ude00\"").unwrap(), Json::String("😀".into()));
     assert!(parse("\"\\ud800\"").is_err());

@@ -1,7 +1,7 @@
 //! Process-level ports of `tests/test_public_session_supervisor.py`.
 //!
 //! Each case drives the real `public-session-supervisor` binary with the
-//! `supervisor-fixtures` roles standing in for the SoT suite's
+//! `supervisor-fixtures` roles standing in for the `SoT` suite's
 //! `fake-unshare.py`, `fake-helper.py`, and wrapper scripts. Signal, timing,
 //! exit-code, and stream assertions follow the Python cases exactly.
 
@@ -158,13 +158,13 @@ impl Pump {
   }
 
   fn finish(self) -> Vec<u8> {
-    let Pump { bytes, reader } = self;
+    let Self { bytes, reader } = self;
     reader.join().expect("join pump");
     bytes.lock().expect("pump lock").clone()
   }
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 struct SpawnOptions {
   attest_cleanup: bool,
   ignore_sigchld: bool,
@@ -220,17 +220,15 @@ fn wait_with_timeout(child: &mut Child, seconds: f64) -> std::process::ExitStatu
   let pid = child.id();
   let deadline = Instant::now() + Duration::from_secs_f64(seconds);
   loop {
-    match child.try_wait().expect("probe supervisor") {
-      Some(status) => return status,
-      None => {
-        if Instant::now() >= deadline {
-          let _ = syscalls::signal_process(pid as i32, 9);
-          let status = child.wait().expect("reap after timeout");
-          panic!("supervisor did not exit within {seconds}s: {status:?}");
-        }
-        thread::sleep(Duration::from_millis(20));
-      }
+    if let Some(status) = child.try_wait().expect("probe supervisor") {
+      return status;
     }
+    if Instant::now() >= deadline {
+      let _ = syscalls::signal_process(pid.cast_signed(), 9);
+      let status = child.wait().expect("reap after timeout");
+      panic!("supervisor did not exit within {seconds}s: {status:?}");
+    }
+    thread::sleep(Duration::from_millis(20));
   }
 }
 
@@ -258,7 +256,7 @@ fn assert_gone_within(pid: i32, seconds: f64, context: &str) {
 }
 
 fn test_process() -> i32 {
-  std::process::id() as i32
+  std::process::id().cast_signed()
 }
 
 #[test]
@@ -315,7 +313,7 @@ fn signal_after_input_eof_still_stops_helper_promptly() {
   );
   drop(session.stdin.take());
   assert_eq!(session.stdout.wait_line(8.0), READY_LINE);
-  syscalls::signal_process(session.child.id() as i32, 15).expect("SIGTERM supervisor");
+  syscalls::signal_process(session.child.id().cast_signed(), 15).expect("SIGTERM supervisor");
   let (status, _, _) = collect(session, 5.0);
   assert_ne!(status.code(), Some(0), "supervisor must stop after signal");
 }
@@ -335,7 +333,7 @@ fn signal_escalates_when_helper_ignores_sigterm() {
   );
   drop(session.stdin.take());
   assert_eq!(session.stdout.wait_line(8.0), READY_LINE);
-  syscalls::signal_process(session.child.id() as i32, 15).expect("SIGTERM supervisor");
+  syscalls::signal_process(session.child.id().cast_signed(), 15).expect("SIGTERM supervisor");
   let (status, _, _) = collect(session, 5.0);
   assert_ne!(status.code(), Some(0), "supervisor must stop after escalation");
   assert_ne!(
@@ -552,7 +550,7 @@ fn supervisor_signal_stops_its_owned_group() {
   drop(session.stdin.take());
   assert_eq!(session.stdout.wait_line(8.0), READY_LINE);
   let child_pid = fixture.marker();
-  syscalls::signal_process(session.child.id() as i32, 15).expect("SIGTERM supervisor");
+  syscalls::signal_process(session.child.id().cast_signed(), 15).expect("SIGTERM supervisor");
   let (status, stdout, stderr) = collect(session, 6.0);
   assert_ne!(status.code(), Some(0), "supervisor must stop on signal");
   assert!(stdout.len() <= 1, "stdout after signal: {stdout:?}");
@@ -591,7 +589,7 @@ fn broker_parent_death_stops_supervisor_and_owned_group() {
   let stderr = pump(wrapper.stderr.take().expect("wrapper stderr"));
   assert_eq!(stdout.wait_line(6.0), READY_LINE);
   let child_pid = fixture.marker();
-  syscalls::signal_process(wrapper.id() as i32, 9).expect("SIGKILL wrapper");
+  syscalls::signal_process(wrapper.id().cast_signed(), 9).expect("SIGKILL wrapper");
   let status = wait_with_timeout(&mut wrapper, 6.0);
   assert_eq!(status.code(), None, "wrapper dies by SIGKILL");
   assert_gone_within(child_pid, 2.0, "descendant after broker parent-death");

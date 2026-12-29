@@ -48,7 +48,7 @@ fn exec_argv(argv: &[String]) -> ! {
     let mut command = Command::new(&argv[0]);
     command.args(&argv[1..]);
     let error = command.exec();
-    eprintln!("{}", error);
+    eprintln!("{error}");
   }
   #[cfg(not(unix))]
   {
@@ -104,7 +104,7 @@ fn log_has_both_listeners(log_file: &Path) -> bool {
 struct Rng(u64);
 
 impl Rng {
-  fn next(&mut self) -> u64 {
+  const fn next(&mut self) -> u64 {
     // xorshift64 star
     let mut x = self.0;
     x ^= x >> 12;
@@ -127,9 +127,8 @@ fn random_suffix(rng: &mut Rng) -> String {
 fn make_log_file(state_dir: &Path) -> Option<PathBuf> {
   let seed = SystemTime::now()
     .duration_since(UNIX_EPOCH)
-    .map(|d| d.as_nanos() as u64)
-    .unwrap_or(0)
-    ^ ((std::process::id() as u64) << 32)
+    .map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(0))
+    ^ (u64::from(std::process::id()) << 32)
     ^ 0x9E37_79B9_7F4A_7C15;
   let mut rng = Rng(seed | 1);
   for _ in 0..64 {
@@ -143,7 +142,7 @@ fn make_log_file(state_dir: &Path) -> Option<PathBuf> {
     }
     match options.open(&candidate) {
       Ok(_) => return Some(candidate),
-      Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+      Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
       Err(_) => return None,
     }
   }
@@ -153,13 +152,14 @@ fn make_log_file(state_dir: &Path) -> Option<PathBuf> {
 fn run_detached(root: &str, remaining: &[String]) -> u8 {
   let state_home = match env_nonempty("XDG_STATE_HOME") {
     Some(value) => value,
-    None => match env_nonempty("HOME") {
-      Some(home) => format!("{home}/.local/state"),
-      None => {
+    None => {
+      if let Some(home) = env_nonempty("HOME") {
+        format!("{home}/.local/state")
+      } else {
         eprintln!("HOME is not set");
         return 2;
       }
-    },
+    }
   };
   let state_dir = PathBuf::from(format!("{state_home}/sot"));
   {
@@ -182,13 +182,11 @@ fn run_detached(root: &str, remaining: &[String]) -> u8 {
   let Some(log_file) = make_log_file(&state_dir) else {
     return 1;
   };
-  let log_handle = match fs::OpenOptions::new().write(true).open(&log_file) {
-    Ok(handle) => handle,
-    Err(_) => return 1,
+  let Ok(log_handle) = fs::OpenOptions::new().write(true).open(&log_file) else {
+    return 1;
   };
-  let error_handle = match log_handle.try_clone() {
-    Ok(handle) => handle,
-    Err(_) => return 1,
+  let Ok(error_handle) = log_handle.try_clone() else {
+    return 1;
   };
   let mut argv = vec![
     "nohup".to_owned(),
@@ -200,19 +198,16 @@ fn run_detached(root: &str, remaining: &[String]) -> u8 {
     "--open".to_owned(),
   ];
   argv.extend(remaining.iter().cloned());
-  let mut child = match Command::new(&argv[0])
+  let Ok(mut child) = Command::new(&argv[0])
     .args(&argv[1..])
     .stdin(Stdio::null())
     .stdout(Stdio::from(log_handle))
     .stderr(Stdio::from(error_handle))
     .current_dir(root)
     .spawn()
-  {
-    Ok(child) => child,
-    Err(_) => {
-      eprintln!("Startup failed; check {}", log_file.display());
-      return 1;
-    }
+  else {
+    eprintln!("Startup failed; check {}", log_file.display());
+    return 1;
   };
   println!("Starting in the background. Log: {}", log_file.display());
   let _ = std::io::stdout().flush();
@@ -304,7 +299,7 @@ fn run() -> u8 {
 
   match remaining.first().map(String::as_str) {
     Some("--service") => {
-      let mut argv = vec![
+      let mut command = vec![
         "cargo".to_owned(),
         "run".to_owned(),
         "-q".to_owned(),
@@ -315,8 +310,8 @@ fn run() -> u8 {
         "web-service".to_owned(),
         "--".to_owned(),
       ];
-      argv.extend(remaining[1..].iter().cloned());
-      exec_argv(&argv);
+      command.extend(remaining[1..].iter().cloned());
+      exec_argv(&command);
     }
     Some("--help") => {
       println!("{USAGE}");

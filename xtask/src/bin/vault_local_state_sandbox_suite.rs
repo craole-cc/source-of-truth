@@ -50,9 +50,9 @@ fn s(path: &Path) -> String {
 }
 
 fn git_checked(vault: &Path, args: &[&str], label: &str) -> Result<common::Captured> {
-  let mut argv = vec!["git".to_owned(), "-C".to_owned(), s(vault)];
-  argv.extend(args.iter().map(|arg| (*arg).to_owned()));
-  run_checked(&argv, &[], &[], label)
+  let mut command = vec!["git".to_owned(), "-C".to_owned(), s(vault)];
+  command.extend(args.iter().map(|arg| (*arg).to_owned()));
+  run_checked(&command, &[], &[], label)
 }
 
 fn make_temp_dir_in(parent: &Path, prefix: &str) -> Result<PathBuf> {
@@ -62,12 +62,11 @@ fn make_temp_dir_in(parent: &Path, prefix: &str) -> Result<PathBuf> {
       std::process::id(),
       std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|dur| dur.as_nanos())
-        .unwrap_or(0)
+        .map_or(0, |dur| dur.as_nanos())
     ));
     match fs::create_dir(&candidate) {
       Ok(()) => return Ok(candidate),
-      Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+      Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
       Err(error) => return Err(Box::new(error)),
     }
   }

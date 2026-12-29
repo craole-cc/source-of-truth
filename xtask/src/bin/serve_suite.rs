@@ -63,7 +63,7 @@ fi
 exec "${SERVE_STATIC}" --root . --port "${port}"
 "#;
 
-const XDG_OPEN: &str = r##"#!/bin/sh
+const XDG_OPEN: &str = r#"#!/bin/sh
 set -eu
 target=$1
 if [ -f "${target}" ]; then
@@ -79,7 +79,7 @@ printf '%s\n' "${launch_url}" >>"${APP_TEST_BROWSER_LOG}"
 curl -fsS -c "${APP_TEST_COOKIE_JAR}" "${launch_url}" >/dev/null
 base_url=${launch_url%%/_open/*}
 curl -fsS -b "${APP_TEST_COOKIE_JAR}" "${base_url}/" >/dev/null
-"##;
+"#;
 
 const MIRROR_HELPER: &str = r#"#!/bin/sh
 if [ "${1-}" != '--vault-root' ] || [ "${2-}" != "${APP_VAULT_ROOT}" ]; then
@@ -104,7 +104,7 @@ const LEGACY: &str = "#!/bin/sh\nPRJ_SCRIPTS=\"$PRJ_ROOT/build\"\nexport PRJ_SCR
 /// Verbatim copy of the retired shell `build/serve.sh`, embedded so the
 /// legacy-instance case keeps exercising cross-protocol registry
 /// compatibility after the shell original was replaced by the `serve` bin.
-const LEGACY_SERVE_SH: &str = r##"#!/bin/sh
+const LEGACY_SERVE_SH: &str = r#"#!/bin/sh
 # Shared foreground server lifecycle helpers.
 : "${PRJ_SCRIPTS:=${PRJ_BUILDIR:-${PRJ_ROOT:?}/build}}"
 export PRJ_SCRIPTS
@@ -386,7 +386,7 @@ serve_stop() {
   rm -f "${_stop_file}"
   printf 'stopped %s (pid %s)\n' "$1" "${_stop_pid}"
 }
-"##;
+"#;
 
 const BASE_UNSET: [&str; 2] = ["APP_VAULT_ROOT", "APP_NOTES_URL"];
 
@@ -404,13 +404,13 @@ fn combined(captured: &Captured) -> String {
 }
 
 fn curl_checked(args: &[&str], label: &str) -> Result<Captured> {
-  let mut argv = vec!["curl".to_owned()];
-  argv.extend(args.iter().map(|arg| (*arg).to_owned()));
-  run_checked(&argv, &[], &[], label)
+  let mut command = vec!["curl".to_owned()];
+  command.extend(args.iter().map(|arg| (*arg).to_owned()));
+  run_checked(&command, &[], &[], label)
 }
 
 fn curl_code(args: &[&str]) -> Result<String> {
-  let mut argv = vec![
+  let mut command = vec![
     "curl".to_owned(),
     "-s".to_owned(),
     "-o".to_owned(),
@@ -418,19 +418,17 @@ fn curl_code(args: &[&str]) -> Result<String> {
     "-w".to_owned(),
     "%{http_code}".to_owned(),
   ];
-  argv.extend(args.iter().map(|arg| (*arg).to_owned()));
-  let captured = run_checked(&argv, &[], &[], "curl status")?;
+  command.extend(args.iter().map(|arg| (*arg).to_owned()));
+  let captured = run_checked(&command, &[], &[], "curl status")?;
   Ok(captured.stdout.trim().to_owned())
 }
 
 fn curl_ok_url(url: &str) -> bool {
-  run(&["curl".to_owned(), "-fsS".to_owned(), url.to_owned()], &[], &[])
-    .map(|captured| captured.status == 0)
-    .unwrap_or(false)
+  run(&["curl".to_owned(), "-fsS".to_owned(), url.to_owned()], &[], &[]).is_ok_and(|captured| captured.status == 0)
 }
 
 fn alive(child: &mut Child) -> bool {
-  child.try_wait().map(|status| status.is_none()).unwrap_or(false)
+  child.try_wait().is_ok_and(|status| status.is_none())
 }
 
 fn kill_signal(pid: &str, signal: &str) -> Result<Captured> {
@@ -509,32 +507,38 @@ impl Ctx {
     envs
   }
 
-  fn refs<'a>(&'a self, pairs: &'a [(String, String)]) -> Vec<(&'a str, &'a str)> {
+  fn refs(pairs: &[(String, String)]) -> Vec<(&str, &str)> {
     pairs.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect()
   }
 
   fn app_run(&self, args: &[&str], extra: &[(&str, &str)], unset: &[&str]) -> Result<Captured> {
     let pairs = self.envs(extra);
-    let refs = self.refs(&pairs);
-    let mut argv = vec![s(&self.app)];
-    argv.extend(args.iter().map(|arg| (*arg).to_owned()));
-    run_in_dir(&argv, &self.source_root, &refs, unset)
+    let refs = Self::refs(&pairs);
+    let mut command = vec![s(&self.app)];
+    command.extend(args.iter().map(|arg| (*arg).to_owned()));
+    run_in_dir(&command, &self.source_root, &refs, unset)
   }
 
   fn app_checked(&self, args: &[&str], extra: &[(&str, &str)], unset: &[&str], label: &str) -> Result<Captured> {
     let pairs = self.envs(extra);
-    let refs = self.refs(&pairs);
-    let mut argv = vec![s(&self.app)];
-    argv.extend(args.iter().map(|arg| (*arg).to_owned()));
-    run_checked_in_dir(&argv, &self.source_root, &refs, unset, label)
+    let refs = Self::refs(&pairs);
+    let mut command = vec![s(&self.app)];
+    command.extend(args.iter().map(|arg| (*arg).to_owned()));
+    run_checked_in_dir(&command, &self.source_root, &refs, unset, label)
   }
 
   fn spawn_app(&self, args: &[&str], extra: &[(&str, &str)], unset: &[&str], log_name: &str) -> Result<Child> {
     let pairs = self.envs(extra);
-    let refs = self.refs(&pairs);
-    let mut argv = vec![s(&self.app)];
-    argv.extend(args.iter().map(|arg| (*arg).to_owned()));
-    spawn_logged(&argv, Some(&self.source_root), &refs, unset, &self.base.join(log_name))
+    let refs = Self::refs(&pairs);
+    let mut command = vec![s(&self.app)];
+    command.extend(args.iter().map(|arg| (*arg).to_owned()));
+    spawn_logged(
+      &command,
+      Some(&self.source_root),
+      &refs,
+      unset,
+      &self.base.join(log_name),
+    )
   }
 
   fn cleanup(&mut self) {
@@ -574,6 +578,7 @@ fn run_all() -> Result<()> {
   outcome
 }
 
+#[allow(clippy::too_many_lines)] // scenario script; steps mirror the retired shell original
 fn run_scenario(source_root: &Path, base: &Path) -> Result<()> {
   let test_root = base.join("project with spaces");
   create_dir_all(&test_root.join("notes/public"))?;
@@ -584,9 +589,10 @@ fn run_scenario(source_root: &Path, base: &Path) -> Result<()> {
   create_dir_all(&base.join("source/themes"))?;
   create_dir_all(&base.join("source/locales"))?;
   create_dir_all(&base.join("bin"))?;
-  for name in ["notediscovery.sh"] {
-    fs::copy(source_root.join("build").join(name), test_root.join("build").join(name))?;
-  }
+  fs::copy(
+    source_root.join("build/notediscovery.sh"),
+    test_root.join("build/notediscovery.sh"),
+  )?;
   let toolchain_stub = test_root.join("build/toolchain.sh");
   write_text(&toolchain_stub, TOOLCHAIN_STUB)?;
   make_executable(&toolchain_stub)?;
@@ -623,8 +629,7 @@ fn run_scenario(source_root: &Path, base: &Path) -> Result<()> {
   let target_dir = std::env::var("CARGO_TARGET_DIR")
     .ok()
     .filter(|value| !value.is_empty())
-    .map(PathBuf::from)
-    .unwrap_or_else(|| source_root.join("target"));
+    .map_or_else(|| source_root.join("target"), PathBuf::from);
   run_checked(
     &[
       "cargo".to_owned(),
@@ -704,17 +709,17 @@ fn run_scenario(source_root: &Path, base: &Path) -> Result<()> {
   let mut ctx = Ctx {
     source_root: source_root.to_path_buf(),
     base: base.to_path_buf(),
-    test_root: test_root.clone(),
+    test_root,
     app,
     app_log: base.join("app.log"),
-    cache: cache.clone(),
-    runtime_dir: runtime_dir.clone(),
-    vault_state_dir: vault_state_dir.clone(),
-    browser_log: browser_log.clone(),
-    cookie_jar: cookie_jar.clone(),
-    mirror_marker: mirror_marker.clone(),
-    notes_marker: notes_marker.clone(),
-    web_port: web_port.clone(),
+    cache,
+    runtime_dir,
+    vault_state_dir,
+    browser_log,
+    cookie_jar,
+    mirror_marker,
+    notes_marker,
+    web_port,
     base_envs,
     occupier: None,
     unrelated: None,
@@ -762,6 +767,7 @@ fn git_checked_in_dir_testroot(test_root: &Path) -> Result<()> {
   Ok(())
 }
 
+#[allow(clippy::too_many_lines)] // scenario driver; length tracks the scenario, not logic
 fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Result<()> {
   let base = ctx.base.clone();
   let test_root = ctx.test_root.clone();
@@ -798,8 +804,7 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
     "headless startup",
     &headless_log,
   )
-  .map_err(|_| format!("headless startup timed out; log:\n{}", log_text(&headless_log)))
-  .and_then(|()| Ok(()))?;
+  .map_err(|_| format!("headless startup timed out; log:\n{}", log_text(&headless_log)))?;
   let selected_vault = first_line(&ctx.mirror_marker)?;
   if selected_vault != s(&test_root.join("custom-vault")) {
     return Err(format!("headless launch selected vault {selected_vault:?}").into());
@@ -905,8 +910,7 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
     "first browser open",
     &first_open_log,
   )
-  .map_err(|_| format!("first browser open timed out; log:\n{}", log_text(&first_open_log)))
-  .and_then(|()| Ok(()))?;
+  .map_err(|_| format!("first browser open timed out; log:\n{}", log_text(&first_open_log)))?;
   let first_open_url = first_line(&ctx.browser_log)?;
   if !first_open_url.starts_with(&format!("{private_url}_open/")) {
     return Err(format!("first browser open did not use a bootstrap URL: {first_open_url}").into());
@@ -1016,7 +1020,7 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
   let notes_log = base.join("notes.log");
   let scripts_value = s(&scripts_dir);
   let notes_pairs = ctx.envs(&[("PRJ_SCRIPTS", scripts_value.as_str())]);
-  let notes_refs = ctx.refs(&notes_pairs);
+  let notes_refs = Ctx::refs(&notes_pairs);
   let mut notes_child = spawn_logged(
     &["sh".to_owned(), s(&scripts_dir.join("notediscovery.sh"))],
     None,
@@ -1041,7 +1045,7 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
     ("APP_CONFIG", config_value.as_str()),
     ("PRJ_SCRIPTS", scripts_value.as_str()),
   ]);
-  let wrong_refs = ctx.refs(&wrong_pairs);
+  let wrong_refs = Ctx::refs(&wrong_pairs);
   let wrong_standalone = run(
     &["sh".to_owned(), s(&scripts_dir.join("notediscovery.sh"))],
     &wrong_refs,
@@ -1109,7 +1113,7 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
 
   // Stop the standalone notes service.
   let stop_pairs = ctx.envs(&[("PRJ_SCRIPTS", scripts_value.as_str())]);
-  let stop_refs = ctx.refs(&stop_pairs);
+  let stop_refs = Ctx::refs(&stop_pairs);
   run_checked(
     &[
       "sh".to_owned(),
@@ -1126,9 +1130,10 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
   // --- Standalone notes selects the configured vault (external scripts). ---
   let external_scripts = base.join("scripts with spaces");
   create_dir_all(&external_scripts)?;
-  for name in ["toolchain.sh"] {
-    fs::copy(ctx.source_root.join("build").join(name), external_scripts.join(name))?;
-  }
+  fs::copy(
+    ctx.source_root.join("build/toolchain.sh"),
+    external_scripts.join("toolchain.sh"),
+  )?;
   let notes_config_log = base.join("notes-config.log");
   let source_root_value = s(&ctx.source_root);
   let external_pairs = ctx.envs(&[
@@ -1136,7 +1141,7 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
     ("PRJ_ROOT", source_root_value.as_str()),
     ("PRJ_SCRIPTS", "scripts with spaces"),
   ]);
-  let external_refs = ctx.refs(&external_pairs);
+  let external_refs = Ctx::refs(&external_pairs);
   let mut notes_child = spawn_logged(
     &["sh".to_owned(), s(&scripts_dir.join("notediscovery.sh"))],
     Some(&base),
@@ -1164,7 +1169,7 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
     ("PRJ_ROOT", source_root_value.as_str()),
     ("PRJ_SCRIPTS", external_scripts_value.as_str()),
   ]);
-  let external_stop_refs = ctx.refs(&external_stop_pairs);
+  let external_stop_refs = Ctx::refs(&external_stop_pairs);
   run_checked(
     &[
       "sh".to_owned(),
@@ -1213,7 +1218,7 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
   let mut legacy = spawn_logged(
     &["sh".to_owned(), s(&legacy_path)],
     None,
-    &ctx.refs(&ctx.base_envs),
+    &Ctx::refs(&ctx.base_envs),
     &BASE_UNSET,
     &legacy_log,
   )?;
@@ -1290,7 +1295,8 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
   Ok(())
 }
 
-fn browser_setup_case(ctx: &mut Ctx, _config_value: &str) -> Result<()> {
+#[allow(clippy::too_many_lines)] // setup case script; length tracks the steps, not logic
+fn browser_setup_case(ctx: &Ctx, _config_value: &str) -> Result<()> {
   let base = ctx.base.clone();
   let setup_path = base.join("new-vault");
   let setup_config = base.join("setup.toml");
@@ -1361,7 +1367,7 @@ fn browser_setup_case(ctx: &mut Ctx, _config_value: &str) -> Result<()> {
         "-b".to_owned(),
         s(&ctx.cookie_jar),
         "-H".to_owned(),
-        origin_header.clone(),
+        origin_header,
         "--data-urlencode".to_owned(),
         "name=new".to_owned(),
         "--data-urlencode".to_owned(),
@@ -1438,8 +1444,7 @@ fn browser_setup_case(ctx: &mut Ctx, _config_value: &str) -> Result<()> {
           &[],
           &[],
         )
-        .map(|captured| captured.status == 0)
-        .unwrap_or(false)
+        .is_ok_and(|captured| captured.status == 0)
       {
         Ok(())
       } else {

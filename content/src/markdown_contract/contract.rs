@@ -43,6 +43,12 @@ fn valid_component(component: &str) -> bool {
 /// Return the generated permalink for the admitted ASCII path subset.
 ///
 /// The `.md` suffix check stays case-sensitive, as in the Python grammar.
+///
+/// # Errors
+///
+/// Returns `Error::InvalidPermalinkPath` when the path lies outside
+/// `public/`, lacks the `.md` suffix, or has an invalid component, and
+/// `Error::UnsupportedProject` for an unrecognized project.
 #[allow(clippy::case_sensitive_file_extension_comparisons)]
 pub fn expected_permalink(relative_path: &str, project: &str) -> Result<String> {
   if !relative_path.starts_with("public/") || !relative_path.ends_with(".md") {
@@ -92,6 +98,12 @@ fn replace_crlf(bytes: &[u8]) -> Vec<u8> {
 }
 
 /// Compare a source document with its prepared form under the contract.
+///
+/// # Errors
+///
+/// Returns the first contract violation found: a changed template,
+/// unparseable frontmatter in either document, or a changed separator,
+/// body, or existing field set.
 pub fn compare_markdown(source_raw: &[u8], prepared_raw: &[u8], relative_path: &str, project: &str) -> Result<()> {
   if source_raw == prepared_raw {
     return Ok(());
@@ -151,6 +163,12 @@ fn has_placeholder_permalink(raw: &[u8]) -> bool {
 }
 
 /// Classify a source document's explicit or path-generated permalink.
+///
+/// # Errors
+///
+/// Returns `Error::PermalinkNotClassifiable` when the explicit permalink
+/// is empty or a placeholder, or the errors from parsing the document and
+/// generating a permalink.
 pub fn source_permalink(relative_path: &str, source_raw: &[u8], project: &str) -> Result<String> {
   let is_template = relative_path.starts_with("public/_templates/");
   let document = parse_markdown(source_raw, is_template)?;
@@ -166,6 +184,11 @@ pub fn source_permalink(relative_path: &str, source_raw: &[u8], project: &str) -
 }
 
 /// Register a document's source permalink, rejecting collisions.
+///
+/// # Errors
+///
+/// Returns `Error::PermalinkCollision` when the permalink is already
+/// registered to a different path, or the errors from classifying it.
 pub fn register_permalink(
   owners: &mut BTreeMap<String, String>,
   relative_path: &str,
@@ -219,6 +242,12 @@ fn collect_markdown(dir: &Path, found: &mut Vec<PathBuf>) -> Result<()> {
 
 /// Audit every public Markdown entry under a vault root: parse each file
 /// and classify each path, reporting both failure sets.
+///
+/// # Errors
+///
+/// Returns `Error::Filesystem` when the public tree cannot be read;
+/// per-file parse and classification failures are reported in the audit
+/// instead of aborting it.
 pub fn audit_sample_vault(root: &Path) -> Result<SampleAudit> {
   let public_root = if root.join("public").is_dir() {
     root.join("public")

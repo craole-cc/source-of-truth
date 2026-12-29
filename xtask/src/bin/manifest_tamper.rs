@@ -8,6 +8,7 @@ use {
   },
   std::{
     env,
+    fmt::Write as _,
     fs,
     process::exit,
   },
@@ -25,7 +26,7 @@ fn ascii_json_string(text: &str) -> String {
       c if (c as u32) < 0x20 || (c as u32) > 0x7e => {
         let mut units = [0u16; 2];
         for unit in c.encode_utf16(&mut units) {
-          out.push_str(&format!("\\u{unit:04x}"));
+          let _ = write!(out, "\\u{unit:04x}");
         }
       }
       c => out.push(c),
@@ -91,7 +92,12 @@ fn main() {
   payload["commit"] = Value::String("0".repeat(commit.len()));
   let payload_text = canonical(payload);
   let digest = Sha256::digest(payload_text.as_bytes());
-  let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+  let hex = digest
+    .iter()
+    .fold(String::with_capacity(digest.len() * 2), |mut out, byte| {
+      let _ = write!(out, "{byte:02x}");
+      out
+    });
   document["sha256"] = Value::String(hex);
   fs::write(&path, canonical(&document)).expect("write tampered manifest");
 }

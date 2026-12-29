@@ -135,12 +135,13 @@ fn pad(entry: &Path, total: usize) {
 
 /// Replace the whole frontmatter line for `field`, regardless of its value.
 fn set_field(entry: &Path, field: &str, value: &str) {
+  use std::fmt::Write as _;
   let prefix = format!("{field}: ");
   let text = fs::read_to_string(entry).expect("read fixture");
   let mut out = String::new();
   for line in text.lines() {
     if line.starts_with(&prefix) {
-      out.push_str(&format!("{field}: {value}\n"));
+      let _ = writeln!(out, "{field}: {value}");
     } else {
       out.push_str(line);
       out.push('\n');
@@ -939,7 +940,6 @@ fn same_id_different_versions_without_version_filter_errors() {
     &second,
     fs::read_to_string(vault.join("public/skills/check-email.md"))
       .unwrap()
-      .replace("id: skill-check-email", "id: skill-check-email")
       .replace("version: 1", "version: 2"),
   )
   .expect("second version");
@@ -968,15 +968,16 @@ fn base64_decode(text: &str) -> Vec<u8> {
   let mut buffer = 0_u32;
   let mut bits = 0_u32;
   for byte in text.bytes().filter(|byte| *byte != b'=') {
-    let value = ALPHABET
+    let position = ALPHABET
       .iter()
       .position(|candidate| *candidate == byte)
-      .expect("base64") as u32;
+      .expect("base64");
+    let value = u32::try_from(position).expect("alphabet index fits u32");
     buffer = (buffer << 6) | value;
     bits += 6;
     if bits >= 8 {
       bits -= 8;
-      out.push((buffer >> bits) as u8);
+      out.push(u8::try_from((buffer >> bits) & 0xff).unwrap_or_default());
     }
   }
   out

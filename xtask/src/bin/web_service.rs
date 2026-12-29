@@ -43,8 +43,7 @@ fn is_executable(candidate: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     candidate
       .metadata()
-      .map(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-      .unwrap_or(false)
+      .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
   }
   #[cfg(not(unix))]
   {
@@ -53,16 +52,15 @@ fn is_executable(candidate: &Path) -> bool {
 }
 
 fn is_symlink(path: &Path) -> bool {
-  fs::symlink_metadata(path)
-    .map(|meta| meta.file_type().is_symlink())
-    .unwrap_or(false)
+  fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
 }
 
 fn resolve_root() -> String {
   if let Some(root) = env_nonempty("PRJ_ROOT") {
-    return fs::canonicalize(&root)
-      .map(|path| path.to_string_lossy().into_owned())
-      .unwrap_or_else(|_| fail("cannot resolve the repository checkout"));
+    return fs::canonicalize(&root).map_or_else(
+      |_| fail("cannot resolve the repository checkout"),
+      |path| path.to_string_lossy().into_owned(),
+    );
   }
   let argv0 = env::args().next().unwrap_or_default();
   let cwd = env::current_dir().unwrap_or_else(|_| fail("cannot resolve the repository checkout"));
@@ -70,28 +68,28 @@ fn resolve_root() -> String {
   let script_dir = match parent {
     Some(parent) if parent.is_absolute() => parent.to_path_buf(),
     Some(parent) => cwd.join(parent),
-    None => cwd.clone(),
+    None => cwd,
   };
   let joined = script_dir.join("..");
-  fs::canonicalize(&joined)
-    .map(|path| path.to_string_lossy().into_owned())
-    .unwrap_or_else(|_| fail("cannot resolve the repository checkout"))
+  fs::canonicalize(&joined).map_or_else(
+    |_| fail("cannot resolve the repository checkout"),
+    |path| path.to_string_lossy().into_owned(),
+  )
 }
 
 fn sha256_hex(text: &str) -> String {
-  let mut child = match Command::new("sha256sum")
+  let Ok(mut child) = Command::new("sha256sum")
     .stdin(Stdio::piped())
     .stdout(Stdio::piped())
     .stderr(Stdio::null())
     .spawn()
-  {
-    Ok(child) => child,
-    Err(_) => fail("cannot hash the repository path"),
+  else {
+    fail("cannot hash the repository path");
   };
-  if let Some(mut stdin) = child.stdin.take() {
-    if stdin.write_all(text.as_bytes()).is_err() {
-      fail("cannot hash the repository path");
-    }
+  if let Some(mut stdin) = child.stdin.take()
+    && stdin.write_all(text.as_bytes()).is_err()
+  {
+    fail("cannot hash the repository path");
   }
   let Ok(output) = child.wait_with_output() else {
     fail("cannot hash the repository path");
@@ -138,23 +136,25 @@ struct Service {
 }
 
 impl Service {
-  fn new() -> Service {
+  fn new() -> Self {
     let root = resolve_root();
-    let config_home = match env_nonempty("XDG_CONFIG_HOME") {
-      Some(value) => PathBuf::from(value),
-      None => match env_nonempty("HOME") {
-        Some(home) => PathBuf::from(format!("{home}/.config")),
-        None => {
-          eprintln!("HOME is not set");
-          std::process::exit(2);
-        }
+    let config_home = env_nonempty("XDG_CONFIG_HOME").map_or_else(
+      || {
+        env_nonempty("HOME").map_or_else(
+          || {
+            eprintln!("HOME is not set");
+            std::process::exit(2);
+          },
+          |home| PathBuf::from(format!("{home}/.config")),
+        )
       },
-    };
+      PathBuf::from,
+    );
     let checksum = sha256_hex(&root);
     let unit = format!("sot-vault-search-{checksum}.service");
     let unit_dir = config_home.join("systemd").join("user");
     let unit_file = unit_dir.join(&unit);
-    Service {
+    Self {
       root,
       config_home,
       unit_dir,
@@ -163,15 +163,13 @@ impl Service {
     }
   }
 
-  fn manager_available(&self) -> bool {
+  fn manager_available() -> bool {
     which("systemctl").is_some()
-      && self
-        .systemctl(&["--user", "show-environment"], false)
-        .is_ok_and(|status| status.success())
+      && Self::systemctl(&["--user", "show-environment"], false).is_ok_and(|status| status.success())
   }
 
   /// Runs systemctl with output suppressed, returning the exit status.
-  fn systemctl(&self, args: &[&str], capture: bool) -> std::io::Result<std::process::ExitStatus> {
+  fn systemctl(args: &[&str], capture: bool) -> std::io::Result<std::process::ExitStatus> {
     let mut command = Command::new("systemctl");
     command.args(args).stderr(Stdio::null());
     if capture {
@@ -182,14 +180,11 @@ impl Service {
     command.status()
   }
 
-  fn systemctl_ok(&self, args: &[&str]) -> bool {
-    self
-      .systemctl(args, false)
-      .map(|status| status.success())
-      .unwrap_or(false)
+  fn systemctl_ok(args: &[&str]) -> bool {
+    Self::systemctl(args, false).is_ok_and(|status| status.success())
   }
 
-  fn systemctl_capture(&self, args: &[&str]) -> String {
+  fn systemctl_capture(args: &[&str]) -> String {
     let mut command = Command::new("systemctl");
     command.args(args).stderr(Stdio::null());
     match command.output() {
@@ -215,18 +210,15 @@ impl Service {
   }
 
   fn status(&self, json: bool) {
-    let mut supported = false;
-    let mut installed = false;
-    let mut enabled = false;
-    let mut active = false;
-    if self.manager_available() {
-      supported = true;
-      installed = self.unit_file.is_file();
-      enabled = self.systemctl_ok(&["--user", "is-enabled", &self.unit]);
-      let state = self.systemctl_capture(&["--user", "show", &self.unit, "--property=ActiveState", "--value"]);
+    let (supported, installed, enabled, active) = if Self::manager_available() {
+      let installed = self.unit_file.is_file();
+      let enabled = Self::systemctl_ok(&["--user", "is-enabled", &self.unit]);
+      let state = Self::systemctl_capture(&["--user", "show", &self.unit, "--property=ActiveState", "--value"]);
       let state = state.trim_end_matches(['\n', '\r']);
-      active = state == "active";
-    }
+      (true, installed, enabled, state == "active")
+    } else {
+      (false, false, false, false)
+    };
     let render = |value: bool| if value { "true" } else { "false" };
     if json {
       println!(
@@ -353,14 +345,14 @@ impl Service {
   }
 
   fn enable(&self, tailnet: bool) {
-    if !self.manager_available() {
+    if !Self::manager_available() {
       fail("the per-user systemd manager is unavailable");
     }
     self.write_unit(tailnet);
-    if !self.systemctl_ok(&["--user", "daemon-reload"]) {
+    if !Self::systemctl_ok(&["--user", "daemon-reload"]) {
       fail("systemd could not reload user units");
     }
-    if !self.systemctl_ok(&["--user", "enable", &self.unit]) {
+    if !Self::systemctl_ok(&["--user", "enable", &self.unit]) {
       fail("systemd could not enable desktop startup");
     }
     if tailnet {
@@ -377,13 +369,13 @@ impl Service {
   }
 
   fn disable(&self) {
-    if !self.manager_available() {
+    if !Self::manager_available() {
       fail("the per-user systemd manager is unavailable");
     }
-    if self.systemctl_ok(&["--user", "is-enabled", &self.unit]) {
-      if !self.systemctl_ok(&["--user", "disable", &self.unit]) {
-        fail("systemd could not disable desktop startup");
-      }
+    if Self::systemctl_ok(&["--user", "is-enabled", &self.unit])
+      && !Self::systemctl_ok(&["--user", "disable", &self.unit])
+    {
+      fail("systemd could not disable desktop startup");
     }
     println!(
       "Disabled future desktop sign-in startup ({}). The current app keeps running.",

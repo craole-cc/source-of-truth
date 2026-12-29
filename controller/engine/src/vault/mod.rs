@@ -34,7 +34,7 @@ mod public_session_prepare;
 mod public_session_prepare_e2e;
 #[cfg(target_os = "linux")]
 #[allow(dead_code)]
-pub(crate) mod public_session_supervisor;
+pub mod public_session_supervisor;
 #[cfg(target_os = "linux")]
 #[allow(dead_code)]
 mod public_session_transport;
@@ -56,14 +56,14 @@ mod snapshot;
 mod starter_manifest;
 mod validation;
 
-pub(crate) use limits::{
-  MAX_ENTRY_BYTES,
-  MAX_PATH_BYTES,
-  MAX_QUERY_BYTES,
-  MAX_RESULTS,
-  MAX_SELECTION_RESULT_BYTES,
-};
 pub use {
+  limits::{
+    MAX_ENTRY_BYTES,
+    MAX_PATH_BYTES,
+    MAX_QUERY_BYTES,
+    MAX_RESULTS,
+    MAX_SELECTION_RESULT_BYTES,
+  },
   seed::seed_starter_vault,
   skillsapi::{
     OwnerSkillVisibility,

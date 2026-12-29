@@ -11,6 +11,7 @@
 //! unless `--no-export` or `--watch` is given.
 use std::{
   env,
+  fmt::Write as _,
   fs,
   io::{
     BufRead,
@@ -51,11 +52,11 @@ enum Mode {
 }
 
 impl Mode {
-  fn flag(self) -> &'static str {
+  const fn flag(self) -> &'static str {
     match self {
-      Mode::Shell => "--shell",
-      Mode::Rust => "--rust",
-      Mode::All => "--all",
+      Self::Shell => "--shell",
+      Self::Rust => "--rust",
+      Self::All => "--all",
     }
   }
 }
@@ -95,6 +96,7 @@ fn parse_options() -> Result<Options, u8> {
 
 /// (display name, argv) per registered suite, in the historical
 /// alphabetical order the shell discovery produced.
+#[allow(clippy::too_many_lines)] // suite registry table; length tracks the suite list, not logic
 fn suite_registry(root: &Path) -> Vec<(String, Vec<String>)> {
   let rp = root.to_string_lossy().into_owned();
   let manifest = format!("{rp}/Cargo.toml");
@@ -387,8 +389,7 @@ fn repo_root() -> PathBuf {
   let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
   manifest_dir
     .parent()
-    .map(Path::to_path_buf)
-    .unwrap_or_else(|| manifest_dir.to_path_buf())
+    .map_or_else(|| manifest_dir.to_path_buf(), Path::to_path_buf)
 }
 
 /// Environment applied to every suite/cargo child, mirroring the
@@ -467,7 +468,7 @@ fn run_capture(argv: &[String], cwd: &Path, child_env: &ChildEnv) -> Result<Capt
   })
 }
 
-fn forward_lines<R: Read + Send + 'static>(pipe: R, sender: mpsc::Sender<String>) {
+fn forward_lines<R: Read + Send + 'static>(pipe: R, sender: &mpsc::Sender<String>) {
   let reader = BufReader::new(pipe);
   for line in reader.lines() {
     match line {
@@ -505,20 +506,17 @@ fn run_streaming(argv: &[String], cwd: &Path, child_env: &ChildEnv, log: &mut Ve
   let (sender, receiver) = mpsc::channel::<String>();
   if let Some(pipe) = child.stdout.take() {
     let sender = sender.clone();
-    thread::spawn(move || forward_lines(pipe, sender));
+    thread::spawn(move || forward_lines(pipe, &sender));
   }
   if let Some(pipe) = child.stderr.take() {
     let sender = sender.clone();
-    thread::spawn(move || forward_lines(pipe, sender));
+    thread::spawn(move || forward_lines(pipe, &sender));
   }
   drop(sender);
   for line in receiver {
     emit(&line, log);
   }
-  match child.wait() {
-    Ok(status) => status.code().unwrap_or(-1),
-    Err(_) => 1,
-  }
+  child.wait().map_or(1, |status| status.code().unwrap_or(-1))
 }
 
 fn run_suites(root: &Path, child_env: &ChildEnv, log: &mut Vec<String>) -> i32 {
@@ -553,16 +551,12 @@ fn run_suites(root: &Path, child_env: &ChildEnv, log: &mut Vec<String>) -> i32 {
 }
 
 fn on_path(program: &str) -> bool {
-  env::var_os("PATH")
-    .map(|paths| {
-      env::split_paths(&paths).any(|dir| {
-        let candidate = dir.join(program);
-        fs::metadata(&candidate)
-          .map(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-          .unwrap_or(false)
-      })
+  env::var_os("PATH").is_some_and(|paths| {
+    env::split_paths(&paths).any(|dir| {
+      let candidate = dir.join(program);
+      fs::metadata(&candidate).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
     })
-    .unwrap_or(false)
+  })
 }
 
 fn exec_watch(root: &Path, child_env: &ChildEnv, mode: Mode) -> ! {
@@ -616,7 +610,7 @@ fn civil_from_days(z_in: i64) -> (i64, u32, u32) {
   let year = yoe + era * 400;
   let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
   let mp = (5 * doy + 2) / 153;
-  let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
+  let day = u32::try_from(doy - (153 * mp + 2) / 5 + 1).unwrap_or(0);
   let month = u32::try_from(if mp < 10 { mp + 3 } else { mp - 9 }).unwrap_or(1);
   (if month <= 2 { year + 1 } else { year }, month, day)
 }
@@ -636,8 +630,7 @@ fn utc_stamp(epoch_secs: u64) -> String {
 fn now_stamp() -> String {
   let secs = SystemTime::now()
     .duration_since(UNIX_EPOCH)
-    .map(|dur| dur.as_secs())
-    .unwrap_or(0);
+    .map_or(0, |dur| dur.as_secs());
   utc_stamp(secs)
 }
 
@@ -699,13 +692,10 @@ fn failure_windows(log: &[String]) -> Vec<String> {
 
 fn build_report(stamp: &str, mode: Mode, status: i32, host: &str, head: &str, log: &[String]) -> String {
   let mut report = String::new();
-  report.push_str(&format!("# Test results — {stamp}\n\n"));
+  let _ = write!(report, "# Test results — {stamp}\n\n");
   report.push_str("## Command\n\n");
-  report.push_str(&format!(
-    "`xtask run-tests {}` on {host} (head {head})\n\n",
-    mode.flag()
-  ));
-  report.push_str(&format!("## Summary (rc={status})\n\n```\n"));
+  let _ = write!(report, "`xtask run-tests {}` on {host} (head {head})\n\n", mode.flag());
+  let _ = write!(report, "## Summary (rc={status})\n\n```\n");
   for line in summary_lines(log) {
     report.push_str(line);
     report.push('\n');
@@ -736,8 +726,7 @@ fn git(root: &Path, args: &[&str]) -> bool {
     .stdout(Stdio::inherit())
     .stderr(Stdio::inherit())
     .status()
-    .map(|status| status.success())
-    .unwrap_or(false)
+    .is_ok_and(|status| status.success())
 }
 
 fn export_results(root: &Path, mode: Mode, status: i32, log: &[String]) -> ExitCode {
@@ -784,7 +773,7 @@ fn export_results(root: &Path, mode: Mode, status: i32, log: &[String]) -> ExitC
   }
 }
 
-fn run(options: Options) -> ExitCode {
+fn run(options: &Options) -> ExitCode {
   let root = repo_root();
   let child_env = ChildEnv {
     root: root.clone(),
@@ -804,10 +793,11 @@ fn run(options: Options) -> ExitCode {
   }
 
   let mut log: Vec<String> = Vec::new();
-  let mut status = 0;
-  if options.mode != Mode::Rust {
-    status = run_suites(&root, &child_env, &mut log);
-  }
+  let mut status = if options.mode == Mode::Rust {
+    0
+  } else {
+    run_suites(&root, &child_env, &mut log)
+  };
   if options.mode != Mode::Shell {
     let cargo_status = run_streaming(
       &[
@@ -837,7 +827,7 @@ fn run(options: Options) -> ExitCode {
 
 fn main() -> ExitCode {
   match parse_options() {
-    Ok(options) => run(options),
+    Ok(options) => run(&options),
     Err(code) => ExitCode::from(code),
   }
 }

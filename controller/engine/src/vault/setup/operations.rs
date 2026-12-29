@@ -101,7 +101,7 @@ fn setup_vault_blocking(root: &Path, request: VaultSetupRequest) -> Result<Vault
   setup_vault_blocking_with_override(root, request, selected.as_deref())
 }
 
-pub(crate) fn setup_vault_blocking_with_override(
+pub fn setup_vault_blocking_with_override(
   root: &Path,
   request: VaultSetupRequest,
   selected_override: Option<&str>,
@@ -242,7 +242,7 @@ fn ensure_adoption_confirmed(source: &VaultSetupSource) -> Result<()> {
   Ok(())
 }
 
-pub(crate) fn validate_name(name: &str) -> Result<()> {
+pub fn validate_name(name: &str) -> Result<()> {
   if name.is_empty()
     || !name
       .bytes()
@@ -270,7 +270,7 @@ fn validate_provider_path(namespace: &str, repository: &str) -> Result<()> {
   Ok(())
 }
 
-pub(crate) fn validate_remote_url(url: &str) -> Result<()> {
+pub fn validate_remote_url(url: &str) -> Result<()> {
   let invalid = || {
     Error::InvalidVaultSetup(
       "clone source must be an absolute local path or an HTTPS, SSH, Git, or SCP-style repository URL".into(),

@@ -171,6 +171,8 @@ fn split_frontmatter(source: &str) -> Result<&str, Error> {
   Err(Error::MissingClosingFence)
 }
 
+// One stateful saphyr event loop; splitting it would obscure the walk.
+#[allow(clippy::too_many_lines)]
 fn walk(source: &str) -> Result<Entry, Error> {
   use saphyr_parser::{
     Event,

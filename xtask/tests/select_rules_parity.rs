@@ -107,15 +107,16 @@ fn base64_decode(text: &str) -> Vec<u8> {
   let mut buffer = 0_u32;
   let mut bits = 0_u32;
   for byte in text.bytes().filter(|byte| *byte != b'=') {
-    let value = ALPHABET
+    let position = ALPHABET
       .iter()
       .position(|candidate| *candidate == byte)
-      .expect("base64") as u32;
+      .expect("base64");
+    let value = u32::try_from(position).expect("base64 alphabet index fits in u32");
     buffer = (buffer << 6) | value;
     bits += 6;
     if bits >= 8 {
       bits -= 8;
-      out.push((buffer >> bits) as u8);
+      out.push(u8::try_from(buffer >> bits).expect("base64 byte fits in u8"));
     }
   }
   out
@@ -199,7 +200,7 @@ fn public_guides_follow_their_published_scopes() {
       ],
     );
     assert!(
-      ids(&selected).contains(&scoped_rule.to_string()),
+      ids(&selected).iter().any(|i| i == scoped_rule),
       "{path} selects {scoped_rule}"
     );
     let unrelated = pick(
@@ -215,11 +216,8 @@ fn public_guides_follow_their_published_scopes() {
         "other/file.nix",
       ],
     );
-    assert!(
-      !ids(&unrelated).contains(&scoped_rule.to_string()),
-      "{path} scoped away"
-    );
-    assert!(ids(&selected).contains(&"rule-nix-shared".to_string()));
+    assert!(!ids(&unrelated).iter().any(|i| i == scoped_rule), "{path} scoped away");
+    assert!(ids(&selected).iter().any(|i| i == "rule-nix-shared"));
   }
   let shell = pick(
     &vault,
@@ -234,7 +232,7 @@ fn public_guides_follow_their_published_scopes() {
       "build/check.sh",
     ],
   );
-  assert!(ids(&shell).contains(&"rule-shell-style".to_string()));
+  assert!(ids(&shell).iter().any(|i| i == "rule-shell-style"));
   fs::remove_file(&map).ok();
 }
 
@@ -638,7 +636,7 @@ fn single_star_does_not_cross_a_path_separator() {
       "src/main.rs",
     ],
   ));
-  assert!(shallow.contains(&"rule-star".to_string()));
+  assert!(shallow.iter().any(|i| i == "rule-star"));
   let nested = ids(&pick(
     &vault,
     &[
@@ -653,10 +651,10 @@ fn single_star_does_not_cross_a_path_separator() {
     ],
   ));
   assert!(
-    !nested.contains(&"rule-star".to_string()),
+    !nested.iter().any(|i| i == "rule-star"),
     "single star must not cross separators"
   );
-  assert!(nested.contains(&"rule-globstar".to_string()));
+  assert!(nested.iter().any(|i| i == "rule-globstar"));
   fs::remove_dir_all(&vault).ok();
   fs::remove_file(&map).ok();
 }
@@ -678,7 +676,7 @@ fn current_macro_rule_is_not_selected_for_other_projects() {
       "macros/tree.rs",
     ],
   );
-  assert!(!ids(&selected).contains(&"rule-rust-prelude-macros".to_string()));
+  assert!(!ids(&selected).iter().any(|i| i == "rule-rust-prelude-macros"));
 }
 
 #[test]
@@ -711,8 +709,8 @@ fn current_macro_rule_scope_is_self_contained() {
       "macros/procedural/src/lib.rs",
     ],
   );
-  assert!(ids(&selected).contains(&"rule-rust-prelude-macros".to_string()));
-  assert!(!ids(&other).contains(&"rule-rust-prelude-macros".to_string()));
+  assert!(ids(&selected).iter().any(|i| i == "rule-rust-prelude-macros"));
+  assert!(!ids(&other).iter().any(|i| i == "rule-rust-prelude-macros"));
   fs::remove_file(&map).ok();
 }
 
@@ -733,7 +731,7 @@ fn macro_rule_is_selected_for_mapped_project() {
       "macros/procedural/src/lib.rs",
     ],
   );
-  assert!(ids(&selected).contains(&"rule-rust-prelude-macros".to_string()));
+  assert!(ids(&selected).iter().any(|i| i == "rule-rust-prelude-macros"));
 }
 
 #[test]

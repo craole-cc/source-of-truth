@@ -29,7 +29,7 @@ use {
 };
 
 const ENTRY_TEMPLATE: &str = "\
----\nid: {id}\ntype: {type}\ntitle: {title}\ncreated: 2026-12-03\nmodified: 2026-12-03\nauthor: manual\nsource_tool: manual\nvisibility: {visibility}\nlifecycle: active\ntags: [migration, synthetic]\n---\n\nSynthetic migration fixture for {id}.\n";
+---\nid: __ID__\ntype: __TYPE__\ntitle: __TITLE__\ncreated: 2026-12-03\nmodified: 2026-12-03\nauthor: manual\nsource_tool: manual\nvisibility: __VISIBILITY__\nlifecycle: active\ntags: [migration, synthetic]\n---\n\nSynthetic migration fixture for __ID__.\n";
 
 const UNSET: [&str; 2] = ["APP_VAULT_ROOT", "APP_CONFIG"];
 
@@ -42,23 +42,23 @@ fn write_entry(path: &Path, id: &str, kind: &str, title: &str, visibility: &str)
     create_dir_all(parent)?;
   }
   let text = ENTRY_TEMPLATE
-    .replace("{id}", id)
-    .replace("{type}", kind)
-    .replace("{title}", title)
-    .replace("{visibility}", visibility);
+    .replace("__ID__", id)
+    .replace("__TYPE__", kind)
+    .replace("__TITLE__", title)
+    .replace("__VISIBILITY__", visibility);
   write_text(path, &text)
 }
 
 fn git(vault: &Path, args: &[&str]) -> Result<common::Captured> {
-  let mut argv = vec!["git".to_owned(), "-C".to_owned(), s(vault)];
-  argv.extend(args.iter().map(|arg| (*arg).to_owned()));
-  run(&argv, &[], &UNSET)
+  let mut command = vec!["git".to_owned(), "-C".to_owned(), s(vault)];
+  command.extend(args.iter().map(|arg| (*arg).to_owned()));
+  run(&command, &[], &UNSET)
 }
 
 fn git_checked(vault: &Path, args: &[&str], label: &str) -> Result<common::Captured> {
-  let mut argv = vec!["git".to_owned(), "-C".to_owned(), s(vault)];
-  argv.extend(args.iter().map(|arg| (*arg).to_owned()));
-  run_checked(&argv, &[], &UNSET, label)
+  let mut command = vec!["git".to_owned(), "-C".to_owned(), s(vault)];
+  command.extend(args.iter().map(|arg| (*arg).to_owned()));
+  run_checked(&command, &[], &UNSET, label)
 }
 
 fn assert_file_eq(left: &Path, right: &Path) -> Result<()> {
@@ -86,6 +86,7 @@ fn run_all() -> Result<()> {
   outcome
 }
 
+#[allow(clippy::too_many_lines)] // scenario script; steps mirror the shell original
 fn run_scenario(root: &Path, base: &Path) -> Result<()> {
   let vault = base.join("external-vault");
   let original = base.join("original");

@@ -27,6 +27,7 @@ fn init_tracing() {
 ///
 /// # Errors
 /// Returns an error for a failed lifecycle operation.
+#[allow(clippy::too_many_lines)] // command dispatch; one arm per command
 pub async fn main() -> Report<()> {
   let (command, config) = parse(args().skip(1)).unwrap_or_else(|error| error.exit());
   init_tracing();

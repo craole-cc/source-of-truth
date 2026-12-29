@@ -36,7 +36,9 @@ pub(super) const ATTESTED_CLEANUP_EXIT: i32 = 74;
 
 const O_RDONLY: i32 = 0;
 const O_WRONLY: i32 = 1;
+#[allow(clippy::cast_possible_wrap)] // flag bits fit in i32
 const O_NONBLOCK: i32 = rustix::fs::OFlags::NONBLOCK.bits() as i32;
+#[allow(clippy::cast_possible_wrap)] // flag bits fit in i32
 const O_CLOEXEC: i32 = rustix::fs::OFlags::CLOEXEC.bits() as i32;
 const S_IFMT: u32 = 0o17_0000;
 const S_IFREG: u32 = 0o10_0000;
@@ -44,7 +46,7 @@ const S_IFIFO: u32 = 0o10_000;
 
 /// An invalid supervisor input or bounded relay failure.
 #[derive(Debug)]
-pub(crate) struct SupervisorError(String);
+pub struct SupervisorError(String);
 
 impl SupervisorError {
   pub(super) fn new(message: impl Into<String>) -> Self {
@@ -61,12 +63,11 @@ impl fmt::Display for SupervisorError {
 pub(super) type Result<T> = std::result::Result<T, SupervisorError>;
 
 fn task_count() -> usize {
-  std::fs::read_dir("/proc/self/task")
-    .map(|entries| entries.count())
-    .unwrap_or(0)
+  std::fs::read_dir("/proc/self/task").map_or(0, std::iter::Iterator::count)
 }
 
 fn executable(value: &str, label: &str) -> Result<String> {
+  use std::os::unix::fs::PermissionsExt as _;
   let path = PathBuf::from(value);
   if !path.is_absolute() {
     return Err(SupervisorError::new(format!("{label} must be an absolute path")));
@@ -79,7 +80,6 @@ fn executable(value: &str, label: &str) -> Result<String> {
       return Err(SupervisorError::new(format!("{label} cannot be resolved: {error}")));
     }
   };
-  use std::os::unix::fs::PermissionsExt as _;
   let bits = mode.mode();
   if resolved != path || bits & S_IFMT != S_IFREG || bits & 0o111 == 0 {
     return Err(SupervisorError::new(format!(
@@ -90,6 +90,7 @@ fn executable(value: &str, label: &str) -> Result<String> {
 }
 
 fn config_path(value: &str) -> Result<String> {
+  use std::os::unix::fs::PermissionsExt as _;
   let path = PathBuf::from(value);
   if !path.is_absolute() {
     return Err(SupervisorError::new("config must be an absolute path"));
@@ -102,7 +103,6 @@ fn config_path(value: &str) -> Result<String> {
       return Err(SupervisorError::new(format!("config cannot be resolved: {error}")));
     }
   };
-  use std::os::unix::fs::PermissionsExt as _;
   if resolved != path || mode.mode() & S_IFMT != S_IFREG {
     return Err(SupervisorError::new("config must be a canonical regular file"));
   }
@@ -111,6 +111,7 @@ fn config_path(value: &str) -> Result<String> {
 
 /// The Python suite's `mock.patch` targets map onto these seams.
 #[cfg(test)]
+#[allow(clippy::type_complexity)] // test hook registry; one signature per seam
 pub(super) mod hooks {
   use super::*;
 
@@ -158,11 +159,11 @@ pub(super) mod hooks {
 }
 
 fn hooked_open(path: &str, flags: i32) -> Result<File> {
+  use std::os::unix::fs::OpenOptionsExt as _;
   #[cfg(test)]
   if let Some(result) = hooks::open_override(path, flags) {
     return result;
   }
-  use std::os::unix::fs::OpenOptionsExt as _;
   std::fs::OpenOptions::new()
     .read((flags & O_WRONLY) == 0)
     .write((flags & O_WRONLY) != 0)
@@ -311,7 +312,7 @@ pub(super) fn reap_owned_descendants(deadline: Instant) -> bool {
 }
 
 fn independent_nonblocking_stdio(fd: RawFd, flags: i32, label: &str) -> Result<File> {
-  let outcome = (|| -> Result<File> {
+  (|| -> Result<File> {
     let (original_dev, original_ino, mode) = hooked_fstat(fd)
       .map_err(|error| SupervisorError::new(format!("cannot establish bounded MCP {label}: {error}")))?;
     if mode & S_IFMT != S_IFIFO {
@@ -333,9 +334,8 @@ fn independent_nonblocking_stdio(fd: RawFd, flags: i32, label: &str) -> Result<F
         "MCP {label} unexpectedly shares nonblocking flags"
       )));
     }
-    Ok(File::from(opened))
-  })();
-  outcome
+    Ok(opened)
+  })()
 }
 
 /// Buffers partial JSON-RPC lines and releases only complete bounded frames.
@@ -384,8 +384,8 @@ fn flush_diagnostics(file: &File, content: &[u8]) {
       };
       let mut pollfds = [PollFd::new(&file, PollFlags::OUT)];
       let timespan = Timespec {
-        tv_sec: remaining.as_secs() as _,
-        tv_nsec: remaining.subsec_nanos() as _,
+        tv_sec: i64::try_from(remaining.as_secs()).unwrap_or(i64::MAX),
+        tv_nsec: remaining.subsec_nanos().into(),
       };
       matches!(poll(&mut pollfds, Some(&timespan)), Ok(ready) if ready > 0)
     };
@@ -395,7 +395,7 @@ fn flush_diagnostics(file: &File, content: &[u8]) {
     let end = (offset + READ_SIZE).min(content.len());
     match writer.write(&content[offset..end]) {
       Ok(written) => offset += written,
-      Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => continue,
+      Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
       Err(_) => return,
     }
   }
@@ -403,9 +403,8 @@ fn flush_diagnostics(file: &File, content: &[u8]) {
 
 /// Emit a short launch diagnostic without blocking on broker stderr.
 fn report_error(error: &SupervisorError) {
-  let descriptor = match hooked_open("/proc/self/fd/2", O_WRONLY | O_NONBLOCK | O_CLOEXEC) {
-    Ok(descriptor) => descriptor,
-    Err(_) => return,
+  let Ok(descriptor) = hooked_open("/proc/self/fd/2", O_WRONLY | O_NONBLOCK | O_CLOEXEC) else {
+    return;
   };
   if let Ok((_, _, mode)) = hooked_fstat(descriptor.as_raw_fd()) {
     if mode & S_IFMT != S_IFIFO {
@@ -431,11 +430,8 @@ fn arguments(argv: &[String]) -> Result<(i32, String, String, String)> {
       "expected exactly fixed broker/unshare/helper/config argv",
     ));
   }
-  let broker_pid = match argv[1].parse::<i32>() {
-    Ok(pid) => pid,
-    Err(_) => {
-      return Err(SupervisorError::new("broker PID must be a decimal integer"));
-    }
+  let Ok(broker_pid) = argv[1].parse::<i32>() else {
+    return Err(SupervisorError::new("broker PID must be a decimal integer"));
   };
   if broker_pid <= 1 {
     return Err(SupervisorError::new("broker PID must be greater than one"));
@@ -457,7 +453,23 @@ mod libc_sig {
 }
 
 /// Validates the fixed argv and supervises the helper until bounded shutdown.
+#[allow(clippy::too_many_lines)] // supervision loop; steps mirror the shell supervisor
 pub(super) fn supervise(helper: &str, config: &str, unshare: &str, attest_cleanup: bool) -> Result<i32> {
+  #[derive(Clone, Copy, PartialEq)]
+  enum Kind {
+    ClientIn,
+    ChildOut,
+    ChildErr,
+    ChildIn,
+    ClientOut,
+  }
+  use rustix::event::{
+    PollFd,
+    PollFlags,
+    Timespec,
+    poll,
+  };
+
   if task_count() != 1 {
     return Err(SupervisorError::new("supervisor must remain single-threaded"));
   }
@@ -498,7 +510,7 @@ pub(super) fn supervise(helper: &str, config: &str, unshare: &str, attest_cleanu
   // The helper self-checks that its direct parent is still the spawning
   // supervisor (the SoT `_pdeathsig` guard): the expected pid is this
   // process's own id, not the broker's.
-  let parent_pid = std::process::id() as i32;
+  let parent_pid = i32::try_from(std::process::id()).unwrap_or(i32::MAX);
   let mut command = std::process::Command::new(&unshare);
   command
     .args([
@@ -555,13 +567,14 @@ pub(super) fn supervise(helper: &str, config: &str, unshare: &str, attest_cleanu
   let mut child_stdout = child.stdout.take();
   let mut child_stderr = child.stderr.take();
   for fd in [
-    child_stdin.as_ref().map(|stream| stream.as_raw_fd()),
-    child_stdout.as_ref().map(|stream| stream.as_raw_fd()),
-    child_stderr.as_ref().map(|stream| stream.as_raw_fd()),
-  ] {
-    if let Some(fd) = fd {
-      syscalls::set_nonblocking(fd).map_err(|error| SupervisorError::new(format!("{error}")))?;
-    }
+    child_stdin.as_ref().map(rustix::fd::AsRawFd::as_raw_fd),
+    child_stdout.as_ref().map(rustix::fd::AsRawFd::as_raw_fd),
+    child_stderr.as_ref().map(rustix::fd::AsRawFd::as_raw_fd),
+  ]
+  .into_iter()
+  .flatten()
+  {
+    syscalls::set_nonblocking(fd).map_err(|error| SupervisorError::new(format!("{error}")))?;
   }
 
   let mut child_input: Vec<u8> = Vec::new();
@@ -578,7 +591,7 @@ pub(super) fn supervise(helper: &str, config: &str, unshare: &str, attest_cleanu
   let mut killed_at: Option<Instant> = None;
   let mut group_anchor_confirmed = false;
   let mut forced_shutdown = false;
-  let child_pid = child.id() as i32;
+  let child_pid = i32::try_from(child.id()).unwrap_or(i32::MAX);
 
   let outcome = (|| -> Result<i32> {
     loop {
@@ -606,23 +619,24 @@ pub(super) fn supervise(helper: &str, config: &str, unshare: &str, attest_cleanu
       if input_eof && shutdown_deadline.is_none() {
         shutdown_deadline = Some(now + std::time::Duration::from_secs_f64(EOF_GRACE_SECONDS));
       }
-      if let Some(deadline) = shutdown_deadline {
-        if now >= deadline && killed_at.is_none() {
-          forced_shutdown = true;
-          signal_owned_group(child_pid, libc_sig::SIGKILL, group_anchor_confirmed, false)?;
-          killed_at = Some(now);
-        }
+      if let Some(deadline) = shutdown_deadline
+        && now >= deadline
+        && killed_at.is_none()
+      {
+        forced_shutdown = true;
+        signal_owned_group(child_pid, libc_sig::SIGKILL, group_anchor_confirmed, false)?;
+        killed_at = Some(now);
       }
 
       if exit_observed && child_stdout_eof && child_stderr_eof && client_output.is_empty() {
         break;
       }
-      if let Some(killed) = killed_at {
-        if now.duration_since(killed) > std::time::Duration::from_secs_f64(REAP_GRACE_SECONDS) {
-          return Err(SupervisorError::new(
-            "owned process group did not close its output pipes",
-          ));
-        }
+      if let Some(killed) = killed_at
+        && now.duration_since(killed) > std::time::Duration::from_secs_f64(REAP_GRACE_SECONDS)
+      {
+        return Err(SupervisorError::new(
+          "owned process group did not close its output pipes",
+        ));
       }
 
       let mut timeout = std::time::Duration::from_secs_f64(0.1);
@@ -630,20 +644,6 @@ pub(super) fn supervise(helper: &str, config: &str, unshare: &str, attest_cleanu
         timeout = timeout.min(deadline.saturating_duration_since(now));
       }
 
-      #[derive(Clone, Copy, PartialEq)]
-      enum Kind {
-        ClientIn,
-        ChildOut,
-        ChildErr,
-        ChildIn,
-        ClientOut,
-      }
-      use rustix::event::{
-        PollFd,
-        PollFlags,
-        Timespec,
-        poll,
-      };
       let mut kinds: Vec<Kind> = Vec::new();
       let mut pollfds: Vec<PollFd<'_>> = Vec::new();
       if !input_eof {
@@ -658,8 +658,10 @@ pub(super) fn supervise(helper: &str, config: &str, unshare: &str, attest_cleanu
         pollfds.push(PollFd::new(stream, PollFlags::IN));
         kinds.push(Kind::ChildErr);
       }
-      if !child_input.is_empty() && child_stdin.is_some() {
-        pollfds.push(PollFd::new(child_stdin.as_ref().expect("child stdin"), PollFlags::OUT));
+      if !child_input.is_empty()
+        && let Some(stdin) = &child_stdin
+      {
+        pollfds.push(PollFd::new(stdin, PollFlags::OUT));
         kinds.push(Kind::ChildIn);
       }
       if !client_output.is_empty() {
@@ -668,8 +670,8 @@ pub(super) fn supervise(helper: &str, config: &str, unshare: &str, attest_cleanu
       }
       {
         let timespan = Timespec {
-          tv_sec: timeout.as_secs() as _,
-          tv_nsec: timeout.subsec_nanos() as _,
+          tv_sec: i64::try_from(timeout.as_secs()).unwrap_or(i64::MAX),
+          tv_nsec: timeout.subsec_nanos().into(),
         };
         match poll(&mut pollfds, Some(&timespan)) {
           Ok(_) => {}
@@ -691,14 +693,14 @@ pub(super) fn supervise(helper: &str, config: &str, unshare: &str, attest_cleanu
       for kind in ready {
         match kind {
           Kind::ClientIn => {
-            let mut buffer = [0u8; READ_SIZE];
-            let read;
-            match (&client_in).read(&mut buffer) {
-              Ok(count) => read = count,
+            let mut buffer = vec![0u8; READ_SIZE];
+
+            let read = match (&client_in).read(&mut buffer) {
+              Ok(count) => count,
               Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
               Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => continue,
               Err(error) => return Err(SupervisorError::new(format!("{error}"))),
-            }
+            };
             if read == 0 {
               if !input_frame.is_empty() {
                 return Err(SupervisorError::new("MCP request ended with an incomplete frame"));
@@ -739,14 +741,14 @@ pub(super) fn supervise(helper: &str, config: &str, unshare: &str, attest_cleanu
             }
           }
           Kind::ChildOut => {
-            let mut buffer = [0u8; READ_SIZE];
-            let read;
-            match child_stdout.as_mut().expect("child out").read(&mut buffer) {
-              Ok(count) => read = count,
+            let mut buffer = vec![0u8; READ_SIZE];
+
+            let read = match child_stdout.as_mut().expect("child out").read(&mut buffer) {
+              Ok(count) => count,
               Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
               Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => continue,
               Err(error) => return Err(SupervisorError::new(format!("{error}"))),
-            }
+            };
             if read == 0 {
               if !output_frame.is_empty() {
                 return Err(SupervisorError::new("MCP response ended with an incomplete frame"));
@@ -762,14 +764,14 @@ pub(super) fn supervise(helper: &str, config: &str, unshare: &str, attest_cleanu
             client_output.extend_from_slice(&framed);
           }
           Kind::ChildErr => {
-            let mut buffer = [0u8; READ_SIZE];
-            let read;
-            match child_stderr.as_mut().expect("child err").read(&mut buffer) {
-              Ok(count) => read = count,
+            let mut buffer = vec![0u8; READ_SIZE];
+
+            let read = match child_stderr.as_mut().expect("child err").read(&mut buffer) {
+              Ok(count) => count,
               Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
               Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => continue,
               Err(error) => return Err(SupervisorError::new(format!("{error}"))),
-            }
+            };
             if read == 0 {
               child_stderr_eof = true;
               child_stderr = None;
@@ -865,21 +867,22 @@ pub(super) fn supervise(helper: &str, config: &str, unshare: &str, attest_cleanu
 }
 
 /// The `main()` contract: fixed argv, broker-death arming, bounded supervision.
-pub(crate) fn run_main(argv: &[String]) -> Result<i32> {
+pub fn run_main(argv: &[String]) -> Result<i32> {
   if task_count() != 1 {
     return Err(SupervisorError::new("supervisor must start single-threaded"));
   }
-  let mut args = argv.to_vec();
-  let attest_cleanup = args.last().map(|last| last == "--attest-cleanup").unwrap_or(false);
+  let mut rest = argv.to_vec();
+  let attest_cleanup = rest.last().is_some_and(|last| last == "--attest-cleanup");
   if attest_cleanup {
-    args.pop();
+    rest.pop();
   }
-  let (broker_pid, unshare, helper, config) = arguments(&args)?;
+  let (broker_pid, unshare, helper, config) = arguments(&rest)?;
   arm_broker_death_signal(broker_pid)?;
   supervise(&helper, &config, &unshare, attest_cleanup)
 }
 
 /// The `__main__` contract: report bounded failures to stderr and exit.
+#[must_use]
 pub fn supervisor_main(argv: &[String]) -> i32 {
   match run_main(argv) {
     Ok(status) => status,

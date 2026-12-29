@@ -7,11 +7,7 @@ mod operations;
 mod provider;
 
 #[cfg(test)]
-pub(crate) use operations::setup_vault_blocking_with_override;
-pub(crate) use operations::{
-  validate_name,
-  validate_remote_url,
-};
+pub use operations::setup_vault_blocking_with_override;
 pub use {
   config::{
     probe_vault_setup,
@@ -33,6 +29,8 @@ pub use {
     preview_vault_adoption,
     preview_vault_adoption_with_snapshot,
     setup_vault,
+    validate_name,
+    validate_remote_url,
     validate_vault_config_outside,
   },
 };

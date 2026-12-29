@@ -30,6 +30,7 @@ pub struct Matcher<'a> {
 }
 
 impl<'a> Matcher<'a> {
+  #[must_use]
   pub fn new(needle: &'a [u8]) -> Self {
     let mut states = vec![State::default()];
     let mut last = 0;
@@ -115,10 +116,12 @@ impl<'a> Matcher<'a> {
     }
   }
 
+  #[must_use]
   pub const fn has_full_match(&self) -> bool {
     self.full
   }
 
+  #[must_use]
   pub fn finish(mut self) -> Match {
     if self.pending_cr {
       self.normalized_byte(b'\n');
@@ -134,6 +137,7 @@ impl<'a> Matcher<'a> {
 }
 
 /// Normalize the bounded private body exactly as the current checker does.
+#[must_use]
 pub fn normalize_private(bytes: &[u8]) -> Vec<u8> {
   let mut normalized = Vec::with_capacity(bytes.len());
   let mut index = 0;

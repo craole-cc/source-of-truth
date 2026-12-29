@@ -109,7 +109,7 @@ fn source(label: &str, fd: RawFd, mount_id: u64, device: &str, path: &str) -> So
     label: label.to_string(),
     fd,
     keepalive: None,
-    identity: (1, 2, 0o040000),
+    identity: (1, 2, 0o04_0000),
     mount_id,
     device: device.to_string(),
     path: path.split('/').map(str::to_string).collect(),
@@ -168,7 +168,7 @@ fn closure_manifest_checks_exact_bytes_before_parsing() {
     hex_digest(&hasher.finalize())
   };
   assert_eq!(
-    closure(&manifest, &[member.clone()], &store, None).expect("closure"),
+    closure(&manifest, std::slice::from_ref(&member), &store, None).expect("closure"),
     (vec![member.clone()], expected_digest.clone())
   );
   // A different spelling of the same list must still change the digest.
@@ -191,7 +191,7 @@ fn closure_manifest_rejects_mutation_during_read() {
       match (&*file).read(&mut buffer[offset..]) {
         Ok(0) => break,
         Ok(count) => offset += count,
-        Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+        Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
         Err(error) => return Err(error),
       }
     }
@@ -404,7 +404,7 @@ fn scratch_chain_check_rejects_a_stacked_tmp_mountpoint() {
 fn original_ext4_root_mount_is_supported_without_nested_mounts() {
   let mut sources = BTreeMap::new();
   let mut entry = source("repository", 10, 1, "8:1", "home/operator/repository");
-  entry.identity = (1, 2, 0o040000);
+  entry.identity = (1, 2, 0o04_0000);
   sources.insert("repository".to_string(), entry);
   let root_mount = "1 99 8:1 / / rw - ext4 /dev/root rw\n";
   validate_original_sources(&sources, root_mount).expect("root mount accepted");
@@ -500,15 +500,15 @@ fn generation_bound_tree_digest_changes_with_generation_and_content() {
   std::fs::write(&payload, b"synthetic public index").expect("payload");
   let generation_a = "a".repeat(64);
   let generation_b = "b".repeat(64);
-  let digest_a = bound_tree_digest(Root::Path(&state), &generation_a, "dedicated state").expect("digest a");
+  let digest_a = bound_tree_digest(&Root::Path(&state), &generation_a, "dedicated state").expect("digest a");
   assert_ne!(
     digest_a,
-    bound_tree_digest(Root::Path(&state), &generation_b, "dedicated state").expect("digest b")
+    bound_tree_digest(&Root::Path(&state), &generation_b, "dedicated state").expect("digest b")
   );
   std::fs::write(&payload, b"tampered index").expect("payload");
   assert_ne!(
     digest_a,
-    bound_tree_digest(Root::Path(&state), &generation_a, "dedicated state").expect("digest c")
+    bound_tree_digest(&Root::Path(&state), &generation_a, "dedicated state").expect("digest c")
   );
 }
 
@@ -517,7 +517,7 @@ fn generation_bound_tree_digest_closes_root_on_mount_id_failure() {
   let fixture = Fixture::new("digest-mount-id");
   let state = PathBuf::from(fixture.paths["state_root"].clone());
   hooks::set_descriptor_mount_id(Box::new(|_fd| Err(Error::message("injected mount ID failure"))));
-  let error = bound_tree_digest(Root::Path(&state), &"a".repeat(64), "dedicated state").expect_err("mount id failure");
+  let error = bound_tree_digest(&Root::Path(&state), &"a".repeat(64), "dedicated state").expect_err("mount id failure");
   assert!(error_text(&error).contains("injected mount ID failure"));
   let opened = hooks::opened_fds();
   assert_eq!(opened.len(), 1);
@@ -544,7 +544,7 @@ fn generation_bound_tree_digest_closes_reopened_fd_on_fstat_failure() {
     }
   }));
   let error =
-    bound_tree_digest(Root::Fd(source.as_raw_fd()), &"a".repeat(64), "dedicated state").expect_err("fstat failure");
+    bound_tree_digest(&Root::Fd(source.as_raw_fd()), &"a".repeat(64), "dedicated state").expect_err("fstat failure");
   assert!(error_text(&error).contains("injected reopened-root fstat failure"));
   let opened = hooks::opened_fds();
   assert_eq!(opened.len(), 1);
@@ -561,14 +561,15 @@ fn generation_bound_tree_digest_rejects_symlinks_and_hardlinks() {
   let state = PathBuf::from(fixture.paths["state_root"].clone());
   let link = state.join("link");
   std::os::unix::fs::symlink(fixture.root.join("target"), &link).expect("symlink");
-  let error = bound_tree_digest(Root::Path(&state), &"a".repeat(64), "dedicated state").expect_err("symlink rejected");
+  let error = bound_tree_digest(&Root::Path(&state), &"a".repeat(64), "dedicated state").expect_err("symlink rejected");
   assert!(error_text(&error).contains("non-regular or linked"));
   std::fs::remove_file(&link).expect("unlink");
 
   let original = fixture.root.join("target");
   std::fs::write(&original, b"linked state").expect("target");
   std::fs::hard_link(&original, state.join("hardlink")).expect("hardlink");
-  let error = bound_tree_digest(Root::Path(&state), &"a".repeat(64), "dedicated state").expect_err("hardlink rejected");
+  let error =
+    bound_tree_digest(&Root::Path(&state), &"a".repeat(64), "dedicated state").expect_err("hardlink rejected");
   assert!(error_text(&error).contains("non-regular or linked"));
 }
 
@@ -587,7 +588,8 @@ fn generation_bound_tree_digest_detects_deep_directory_mutation() {
       std::fs::write(deep.join("added-after-enumeration"), b"mutation").expect("mutation");
     }
   }));
-  let error = bound_tree_digest(Root::Path(&state), &"a".repeat(64), "dedicated state").expect_err("mutation rejected");
+  let error =
+    bound_tree_digest(&Root::Path(&state), &"a".repeat(64), "dedicated state").expect_err("mutation rejected");
   assert!(error_text(&error).contains("directory changed while hashing"));
 }
 
@@ -616,7 +618,9 @@ fn closure_scanner_allows_symlink_staying_inside_listed_root() {
 }
 
 mod libc_flags_for_test {
+  #[allow(clippy::cast_possible_wrap)] // flag bits fit in i32
   pub(super) const O_DIRECTORY: i32 = rustix::fs::OFlags::DIRECTORY.bits() as i32;
+  #[allow(clippy::cast_possible_wrap)] // flag bits fit in i32
   pub(super) const O_CLOEXEC: i32 = rustix::fs::OFlags::CLOEXEC.bits() as i32;
 }
 
@@ -672,6 +676,7 @@ fn state_receipt_requires_the_prepared_closure_digest() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)] // fixed-plan assertions; one scenario sequence
 fn fixed_plan_has_fixed_mcp_command_and_fd_bindings() {
   let fixture = Fixture::new("fixed-plan");
   let mut map = fixture.base_config();
@@ -688,7 +693,7 @@ fn fixed_plan_has_fixed_mcp_command_and_fd_bindings() {
     Source {
       label: "public mirror".to_string(),
       fd: 10,
-      identity: (1, 2, 0o040000),
+      identity: (1, 2, 0o04_0000),
       mount_id: 1,
       device: "8:1".to_string(),
       path: vec!["tmp".to_string(), "mirror".to_string()],
@@ -702,7 +707,7 @@ fn fixed_plan_has_fixed_mcp_command_and_fd_bindings() {
     Source {
       label: "dedicated state".to_string(),
       fd: 11,
-      identity: (1, 3, 0o040000),
+      identity: (1, 3, 0o04_0000),
       mount_id: 2,
       device: "8:1".to_string(),
       path: vec!["tmp".to_string(), "state".to_string()],
@@ -716,7 +721,7 @@ fn fixed_plan_has_fixed_mcp_command_and_fd_bindings() {
     Source {
       label: "closure abc".to_string(),
       fd: 12,
-      identity: (1, 4, 0o040000),
+      identity: (1, 4, 0o04_0000),
       mount_id: 3,
       device: "8:1".to_string(),
       path: vec!["nix".to_string(), "store".to_string(), "abc".to_string()],
@@ -747,7 +752,7 @@ fn fixed_plan_has_fixed_mcp_command_and_fd_bindings() {
     Source {
       label: "repository".to_string(),
       fd: 13,
-      identity: (1, 5, 0o040000),
+      identity: (1, 5, 0o04_0000),
       mount_id: 4,
       device: "8:1".to_string(),
       path: vec!["repo".to_string()],
@@ -792,13 +797,10 @@ fn fixed_plan_has_fixed_mcp_command_and_fd_bindings() {
 /// asserted `fstat` failure directly, but it runs single-threaded; the Rust
 /// harness is parallel and can reuse a just-closed number.
 fn descriptor_no_longer_holds(fd: RawFd, original: &Path) -> bool {
-  match std::fs::metadata(format!("/proc/self/fd/{fd}")) {
-    Err(_) => true,
-    Ok(current) => {
-      let held = std::fs::metadata(original).expect("original file");
-      (current.dev(), current.ino()) != (held.dev(), held.ino())
-    }
-  }
+  std::fs::metadata(format!("/proc/self/fd/{fd}")).map_or(true, |current| {
+    let held = std::fs::metadata(original).expect("original file");
+    (current.dev(), current.ino()) != (held.dev(), held.ino())
+  })
 }
 
 #[test]
@@ -946,10 +948,11 @@ fn which(name: &str) -> Option<PathBuf> {
   let paths = std::env::var_os("PATH")?;
   for directory in std::env::split_paths(&paths) {
     let candidate = directory.join(name);
-    if let Ok(metadata) = std::fs::metadata(&candidate) {
-      if metadata.is_file() && metadata.mode() & 0o111 != 0 {
-        return Some(candidate);
-      }
+    if let Ok(metadata) = std::fs::metadata(&candidate)
+      && metadata.is_file()
+      && metadata.mode() & 0o111 != 0
+    {
+      return Some(candidate);
     }
   }
   None
@@ -976,6 +979,7 @@ fn parse_stat_pid_pgrp(text: &str) -> Option<(i64, i64)> {
 /// probe, with optional process-group ownership (its `own_process_group`).
 /// The probe's default `PATH` pointed at its Python interpreter's parent;
 /// with no interpreter in this repository the program's own parent is used.
+#[allow(clippy::too_many_lines)] // probe runner mirrors the helper capture loop
 fn run_bounded_probe(
   argv: &[String],
   timeout: f64,
@@ -984,7 +988,7 @@ fn run_bounded_probe(
   own_process_group: bool,
 ) -> Result<(i32, Vec<u8>, Vec<u8>)> {
   let program = PathBuf::from(&argv[0]);
-  let path_env = program.parent().map(Path::to_path_buf).unwrap_or_default();
+  let path_env = program.parent().map_or_default(Path::to_path_buf);
   let mut command = Command::new(&argv[0]);
   command
     .args(&argv[1..])
@@ -1004,11 +1008,11 @@ fn run_bounded_probe(
   }
   let mut restore: Vec<(RawFd, bool)> = Vec::new();
   for fd in pass_fds {
-    if let Ok(previous) = syscalls::get_inheritable(*fd) {
-      if !previous {
-        let _ = syscalls::set_inheritable(*fd, true);
-        restore.push((*fd, false));
-      }
+    if let Ok(previous) = syscalls::get_inheritable(*fd)
+      && !previous
+    {
+      let _ = syscalls::set_inheritable(*fd, true);
+      restore.push((*fd, false));
     }
   }
   let mut child = match command.spawn() {
@@ -1025,7 +1029,6 @@ fn run_bounded_probe(
   }
   if let Some(bytes) = input_bytes {
     let mut stdin = child.stdin.take().expect("piped stdin");
-    use std::io::Write as _;
     let _ = stdin.write_all(bytes);
   }
   let mut out: Vec<u8> = Vec::new();
@@ -1062,8 +1065,8 @@ fn run_bounded_probe(
           origins.push(1);
         }
         let timespan = Timespec {
-          tv_sec: remaining.as_secs() as _,
-          tv_nsec: remaining.subsec_nanos() as _,
+          tv_sec: i64::try_from(remaining.as_secs()).unwrap_or(i64::MAX),
+          tv_nsec: i64::from(remaining.subsec_nanos()),
         };
         let ready = match poll(&mut pollfds, Some(&timespan)) {
           Ok(ready) => ready,
@@ -1082,7 +1085,7 @@ fn run_bounded_probe(
         readable
       };
       if ready[0] {
-        let mut buffer = [0u8; 64 * 1024];
+        let mut buffer = vec![0u8; 64 * 1024];
         match stdout.read(&mut buffer) {
           Ok(0) => stdout_open = false,
           Ok(count) => {
@@ -1096,7 +1099,7 @@ fn run_bounded_probe(
         }
       }
       if ready[1] {
-        let mut buffer = [0u8; 64 * 1024];
+        let mut buffer = vec![0u8; 64 * 1024];
         match stderr.read(&mut buffer) {
           Ok(0) => stderr_open = false,
           Ok(count) => {
@@ -1114,7 +1117,7 @@ fn run_bounded_probe(
   })();
   if let Err(error) = outcome {
     if own_process_group {
-      let _ = syscalls::kill_process_group(child.id() as i32);
+      let _ = syscalls::kill_process_group(i32::try_from(child.id()).unwrap_or(i32::MAX));
     } else {
       let _ = child.kill();
     }
@@ -1136,13 +1139,12 @@ fn run_bounded_probe(
 /// Mirrors the probe's `run_checked`: fail loudly on non-zero status.
 fn run_checked_probe(argv: &[String], timeout: f64) -> Vec<u8> {
   let (status, stdout, stderr) = run_bounded_probe(argv, timeout, &[], None, true).expect("run checked");
-  if status != 0 {
-    panic!(
-      "command failed ({status}): {} {}",
-      String::from_utf8_lossy(&stdout),
-      String::from_utf8_lossy(&stderr)
-    );
-  }
+  assert!(
+    status == 0,
+    "command failed ({status}): {} {}",
+    String::from_utf8_lossy(&stdout),
+    String::from_utf8_lossy(&stderr)
+  );
   stdout
 }
 

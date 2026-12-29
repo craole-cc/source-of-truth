@@ -1,4 +1,4 @@
-//! Bundle path checks and percent decoding, mirroring safe_component.
+//! Bundle path checks and percent decoding, mirroring `safe_component`.
 //!
 //! Python works on str names produced with surrogateescape; this check takes
 //! the raw bytes so a name that is not valid UTF-8 is rejected with the same
@@ -6,12 +6,13 @@
 //! categories Cc, Cf, Zl and Zp only — spaces (Zs) are allowed — so the
 //! category checks below mirror exactly that policy.
 
+#[allow(unused_imports)]
+#[rustfmt::skip]
+use crate::__internal::prelude::*;
 use super::error::{
   Error,
   Result,
 };
-#[allow(unused_imports)]
-use crate::__internal::prelude::*;
 
 const MAX_COMPONENT_BYTES: usize = 1024;
 
@@ -53,13 +54,13 @@ fn unsafe_checks(component: &str) -> Result<()> {
   Ok(())
 }
 
-fn is_line_or_paragraph_separator(character: char) -> bool {
+const fn is_line_or_paragraph_separator(character: char) -> bool {
   matches!(character, '\u{2028}' | '\u{2029}')
 }
 
 /// The Unicode 15.1 `Cf` (Format) set — 170 code points in 21 ranges — kept
 /// in lockstep with the Python that validates the same bundles.
-fn is_format(character: char) -> bool {
+const fn is_format(character: char) -> bool {
   matches!(
     character,
     '\u{ad}'
@@ -94,7 +95,7 @@ fn percent_decode(raw: &[u8]) -> Vec<u8> {
       let pair = raw
         .get(index + 1..index + 3)
         .filter(|pair| pair.len() == 2)
-        .and_then(|pair| (pair[0].is_ascii_hexdigit() && pair[1].is_ascii_hexdigit()).then(|| pair));
+        .and_then(|pair| (pair[0].is_ascii_hexdigit() && pair[1].is_ascii_hexdigit()).then_some(pair));
       if let Some(pair) = pair {
         let text = std::str::from_utf8(pair).unwrap_or_default();
         let byte = u8::from_str_radix(text, 16).unwrap_or_default();

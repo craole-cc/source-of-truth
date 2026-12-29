@@ -9,36 +9,36 @@
 //! basename selects the behavior.
 //!
 //! Roles:
-//! - `fake-unshare`: assert the fixed unshare argv, then exec the payload after `--` (SoT setUp's fake-unshare.py).
+//! - `fake-unshare`: assert the fixed unshare argv, then exec the payload after `--` (`SoT` setUp's fake-unshare.py).
 //!
 //! The supervisor inserts its hidden route marker (`--public-session-helper`)
 //! between the helper program path and `--config`; every helper role skips
 //! that leading marker before asserting the fixed argv.
 //! - `helper-echo`: verify the fixed helper argv and namespace fds, then echo stdin lines
-//!   (test_fixed_argv_namespace_descriptors_and_mcp_lines).
+//!   (`test_fixed_argv_namespace_descriptors_and_mcp_lines`).
 //! - `helper-sleep6`: drain stdin, sleep six seconds, emit one response
-//!   (test_response_after_input_eof_can_exceed_five_seconds).
+//!   (`test_response_after_input_eof_can_exceed_five_seconds`).
 //! - `helper-eof-ready-sleep60`: drain stdin, signal readiness, linger
-//!   (test_signal_after_input_eof_still_stops_helper_promptly).
+//!   (`test_signal_after_input_eof_still_stops_helper_promptly`).
 //! - `helper-term-ready-sleep60`: ignore SIGTERM, signal readiness, linger
-//!   (test_signal_escalates_when_helper_ignores_sigterm).
-//! - `helper-eof-drain`: drain stdin and exit cleanly (test_attests_a_normal_eof_exit).
-//! - `helper-exit3`: fail immediately (test_failed_helper_can_attest_reaped_descendants).
+//!   (`test_signal_escalates_when_helper_ignores_sigterm`).
+//! - `helper-eof-drain`: drain stdin and exit cleanly (`test_attests_a_normal_eof_exit`).
+//! - `helper-exit3`: fail immediately (`test_failed_helper_can_attest_reaped_descendants`).
 //! - `helper-exit74`: exit with the attestation code to prove a helper exit code cannot attest supervisor cleanup.
 //! - `helper-adopt-parent`: drain stdin, spawn the detached orphan sibling role, wait for its start signal, exit
-//!   (test_attestation_waits_for_an_adopted_child_with_closed_stdio).
+//!   (`test_attestation_waits_for_an_adopted_child_with_closed_stdio`).
 //! - `helper-adopt-orphan`: orphan helper for the adopted-child case; argv[1] is the marker path it touches after
 //!   outliving its parent.
-//! - `helper-stderr-flood`: write 128 KiB to stderr, answer, drain stdin (test_stderr_is_drained_and_capture_is_capped
-//!   and the nonreading client).
+//! - `helper-stderr-flood`: write 128 KiB to stderr, answer, drain stdin
+//!   (`test_stderr_is_drained_and_capture_is_capped` and the nonreading client).
 //! - `helper-descendant-hold-stdio`: spawn a long-lived child that inherits stdio, record its pid in the marker,
-//!   answer, exit (test_exited_leader_does_not_leave_descendant_holding_stdio).
+//!   answer, exit (`test_exited_leader_does_not_leave_descendant_holding_stdio`).
 //! - `helper-descendant-ready-sleep60`: same child, then readiness and linger
-//!   (test_supervisor_signal_stops_its_owned_group, test_broker_parent_death_…).
-//! - `helper-ready-sleep60`: readiness then linger (test_spawning_thread_exit_stops_supervisor_while_parent_lives).
-//! - `helper-oversize-frame`: emit one 8 MiB + 1 frame (test_oversized_mcp_frame_fails_closed).
+//!   (`test_supervisor_signal_stops_its_owned_group`, `test_broker_parent_death`_…).
+//! - `helper-ready-sleep60`: readiness then linger (`test_spawning_thread_exit_stops_supervisor_while_parent_lives`).
+//! - `helper-oversize-frame`: emit one 8 MiB + 1 frame (`test_oversized_mcp_frame_fails_closed`).
 //! - `wrapper-parent`: spawn the supervisor command with `--broker-pid` inserted after the program path and wait
-//!   (test_broker_parent_death_…).
+//!   (`test_broker_parent_death`_…).
 //! - `supervisor-flood`: ignore SIGTERM, announce readiness on stdout, then flood stderr (owner cancellation tests).
 //! - `child-stderr-flood` / `child-term-ignore-ready-sleep30`: bare children for the owner's stderr-drain and cleanup
 //!   tests (no helper contract).
@@ -79,8 +79,7 @@ fn main() {
   let argv0 = std::env::args_os().next().unwrap_or_default();
   let role = Path::new(&argv0)
     .file_name()
-    .map(|name| name.to_string_lossy().into_owned())
-    .unwrap_or_default();
+    .map_or_default(|name| name.to_string_lossy().into_owned());
   match role.as_str() {
     "fake-unshare" => unshare_shim(),
     "helper-echo" => helper_echo(),
@@ -171,7 +170,7 @@ fn marker_path(args: &[String]) -> PathBuf {
     .join("descendant.pid")
 }
 
-/// SoT setUp's fake-unshare.py: the fixed namespace argv must arrive
+/// `SoT` setUp's fake-unshare.py: the fixed namespace argv must arrive
 /// verbatim; everything after `--` replaces this process.
 fn unshare_shim() {
   let args = user_args();
@@ -233,6 +232,7 @@ fn helper_eof_drain() {
 }
 
 fn helper_adopt_parent() {
+  use io::Read as _;
   assert_helper_contract();
   drain_stdin();
   let args = user_args();
@@ -253,7 +253,6 @@ fn helper_adopt_parent() {
   )
   .expect("spawn adopted orphan");
   let mut signal = [0_u8; 1];
-  use io::Read as _;
   reader.read_exact(&mut signal).expect("read orphan start signal");
   assert_eq!(signal, *b"R", "orphan start signal");
   drop(reader);
@@ -414,8 +413,8 @@ fn namespace_preflight_role() {
   assert_eq!(args.len(), 4, "namespace-preflight needs mnt fd, user fd, uid, gid");
   let mount_fd: i32 = args[0].parse().expect("mount fd");
   let user_fd: i32 = args[1].parse().expect("user fd");
-  let operator_uid = &args[2];
-  let operator_gid = &args[3];
+  let operator_user = &args[2];
+  let operator_group = &args[3];
   let new_mount = std::fs::File::open("/proc/self/ns/mnt").expect("own mount ns");
   let new_user = std::fs::File::open("/proc/self/ns/user").expect("own user ns");
   let parent_mount = std::fs::File::open(format!("/proc/self/fd/{mount_fd}")).expect("parent mount ns");
@@ -447,16 +446,16 @@ fn namespace_preflight_role() {
   assert_eq!(syscalls::effective_uid(), 0, "mapped root inside the namespace");
   let uid_map = std::fs::read_to_string("/proc/self/uid_map").expect("uid_map");
   let gid_map = std::fs::read_to_string("/proc/self/gid_map").expect("gid_map");
-  let expected_uid: Vec<String> = vec!["0".to_owned(), operator_uid.clone(), "1".to_owned()];
-  let expected_gid: Vec<String> = vec!["0".to_owned(), operator_gid.clone(), "1".to_owned()];
+  let expected_user: Vec<String> = vec!["0".to_owned(), operator_user.clone(), "1".to_owned()];
+  let expected_group: Vec<String> = vec!["0".to_owned(), operator_group.clone(), "1".to_owned()];
   assert_eq!(
     uid_map.split_whitespace().collect::<Vec<_>>(),
-    expected_uid.iter().map(String::as_str).collect::<Vec<_>>(),
+    expected_user.iter().map(String::as_str).collect::<Vec<_>>(),
     "uid map"
   );
   assert_eq!(
     gid_map.split_whitespace().collect::<Vec<_>>(),
-    expected_gid.iter().map(String::as_str).collect::<Vec<_>>(),
+    expected_group.iter().map(String::as_str).collect::<Vec<_>>(),
     "gid map"
   );
   let owner_fd = syscalls::namespace_owner_userns(new_mount.as_raw_fd()).expect("own mount ns has an owner");
@@ -469,6 +468,7 @@ fn namespace_preflight_role() {
 /// inside this process group and exits at once; the child inherits the
 /// pipes, so the runner must enforce its deadline and kill the whole group.
 /// argv[0] of the payload is the marker path (passed through the hook).
+#[allow(clippy::zombie_processes)] // detached descendant is the fixture's purpose; the runner reaps the group
 fn verifier_hang() {
   let args = user_args();
   assert!(!args.is_empty(), "verifier-hang needs the marker path");
@@ -786,7 +786,7 @@ fn helper_exact_8mb_response() {
 }
 
 /// Spawns the supervisor command with `--broker-pid` bound to this wrapper,
-/// mirroring the SoT parent-death wrapper, then waits for the child.
+/// mirroring the `SoT` parent-death wrapper, then waits for the child.
 fn wrapper_parent() {
   let args = user_args();
   assert!(args.len() >= 2, "wrapper-parent needs program and arguments");
@@ -800,6 +800,7 @@ fn wrapper_parent() {
   process::exit(status.code().unwrap_or(1));
 }
 
+#[allow(clippy::zombie_processes)] // detached descendant is the fixture's purpose; the runner reaps the group
 fn spawn_descendant() {
   let args = user_args();
   let marker = marker_path(&args);
@@ -853,5 +854,5 @@ fn helper_fd(args: &[String], flag: &str) -> i32 {
 
 /// Signal numbers without libc in this binary: keep the two we need here.
 mod libc_signal {
-  pub(super) const SIGTERM: i32 = 15;
+  pub const SIGTERM: i32 = 15;
 }

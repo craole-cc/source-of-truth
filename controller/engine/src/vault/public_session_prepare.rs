@@ -188,11 +188,8 @@ pub(super) fn preparation_bin_is_stale(bin_time: std::time::SystemTime, test_tim
   // afterwards; a full test-profile compile can land many minutes later (ARM
   // hosts especially). Only a bin older than half an hour indicates a stale
   // prebuilt binary from an earlier change.
-  const TOLERANCE: std::time::Duration = std::time::Duration::from_secs(1800);
-  match test_time.duration_since(bin_time) {
-    Ok(gap) => gap > TOLERANCE,
-    Err(_) => false,
-  }
+  const TOLERANCE: std::time::Duration = std::time::Duration::from_mins(30);
+  test_time.duration_since(bin_time).is_ok_and(|gap| gap > TOLERANCE)
 }
 
 pub(super) struct PreparedSessionOutput {
@@ -524,14 +521,15 @@ fn is_hex_lower(value: &str, length: usize) -> bool {
       .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-/// Reads the public manifest with O_NOFOLLOW and a stability re-check, the
-/// SoT `_read_manifest` contract.
+/// Reads the public manifest with `O_NOFOLLOW` and a stability re-check, the
+/// `SoT` `_read_manifest` contract.
 pub(super) fn read_manifest(path: &Path) -> PrepResult<Vec<u8>> {
   use std::os::unix::fs::MetadataExt as _;
   let file = File::options()
     .read(true)
     .custom_flags(
-      (rustix::fs::OFlags::CLOEXEC | rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32,
+      i32::try_from((rustix::fs::OFlags::CLOEXEC | rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits())
+        .unwrap_or(i32::MAX),
     )
     .open(path)
     .map_err(|error| PrepError::message(format!("could not open public manifest safely: {error}")))?;
@@ -543,7 +541,7 @@ pub(super) fn read_manifest(path: &Path) -> PrepResult<Vec<u8>> {
   }
   let mut chunks = Vec::new();
   let mut reader = &file;
-  let mut buffer = [0_u8; 64 * 1024];
+  let mut buffer = vec![0_u8; 64 * 1024];
   while chunks.len() <= MANIFEST_LIMIT {
     let want = std::cmp::min(buffer.len(), MANIFEST_LIMIT + 1 - chunks.len());
     let count = reader
@@ -582,6 +580,7 @@ fn exit_number(status: ExitStatus) -> i32 {
 /// hard deadline, preserved bind descriptors, and (optionally) execution
 /// through `/proc/self/fd/{executable_fd}`, whose descriptor closes on exec
 /// and must not leak into the child image.
+#[allow(clippy::too_many_lines)] // bounded-core sequence; steps mirror the shell original
 pub(super) fn run_bounded(
   argv: &[String],
   env: &BTreeMap<String, String>,
@@ -603,19 +602,19 @@ pub(super) fn run_bounded(
   if let Some(result) = hooks::run_bounded_override(argv, env, timeout, pass_fds, executable_fd, cwd, output_limit) {
     return result;
   }
-  let mut command = match executable_fd {
-    Some(fd) => {
+  let mut command = executable_fd.map_or_else(
+    || {
+      let mut command = Command::new(&argv[0]);
+      command.args(&argv[1..]);
+      command
+    },
+    |fd| {
       let mut command = Command::new(format!("/proc/self/fd/{}", fd.0));
       command.arg0(&argv[0]);
       command.args(&argv[1..]);
       command
-    }
-    None => {
-      let mut command = Command::new(&argv[0]);
-      command.args(&argv[1..]);
-      command
-    }
-  };
+    },
+  );
   command
     .stdin(Stdio::null())
     .stdout(Stdio::piped())
@@ -630,7 +629,7 @@ pub(super) fn run_bounded(
   // Bind descriptors are inherited through exec; the execution descriptor
   // stays CLOEXEC and therefore closes as the kernel completes the exec.
   for fd in pass_fds {
-    syscalls::set_inheritable(fd.0, true).map_err(|error| PrepError::Io(error))?;
+    syscalls::set_inheritable(fd.0, true).map_err(PrepError::Io)?;
   }
   let spawned = syscalls::spawn_preexec(
     &mut command,
@@ -644,7 +643,7 @@ pub(super) fn run_bounded(
   for fd in pass_fds {
     let _ = syscalls::set_inheritable(fd.0, false);
   }
-  let mut child = spawned.map_err(|error| PrepError::Io(error))?;
+  let mut child = spawned.map_err(PrepError::Io)?;
   let child_stdout = child.stdout.take().expect("child stdout");
   let child_stderr = child.stderr.take().expect("child stderr");
   let deadline = Instant::now() + Duration::from_secs_f64(timeout);
@@ -727,7 +726,7 @@ fn read_capped(
   limit: usize,
 ) -> std::result::Result<Vec<u8>, String> {
   let mut captured = Vec::new();
-  let mut buffer = [0_u8; 64 * 1024];
+  let mut buffer = vec![0_u8; 64 * 1024];
   loop {
     match stream.read(&mut buffer) {
       Ok(0) => return Ok(captured),
@@ -744,20 +743,19 @@ fn read_capped(
   }
 }
 
-/// The sources-map key for one bound closure root, matching the SoT
+/// The sources-map key for one bound closure root, matching the `SoT`
 /// `path.name` basename semantics.
 fn closure_source_key(path: &Path) -> String {
   format!(
     "closure {}",
     path
       .file_name()
-      .map(|name| name.to_string_lossy().into_owned())
-      .unwrap_or_default()
+      .map_or_default(|name| name.to_string_lossy().into_owned())
   )
 }
 
 /// Threading census for the executable-descriptor handoff guard, matching
-/// the SoT `threading.active_count() != 1` check.
+/// the `SoT` `threading.active_count() != 1` check.
 fn task_count() -> usize {
   std::fs::read_to_string("/proc/self/status")
     .ok()
@@ -890,8 +888,7 @@ pub(super) fn verifier_argv(config: &BTreeMap<String, String>) -> Vec<String> {
 pub(super) fn verifier_environment(config: &BTreeMap<String, String>) -> BTreeMap<String, String> {
   let git_parent = Path::new(&config["git_executable"])
     .parent()
-    .map(|parent| parent.to_string_lossy().into_owned())
-    .unwrap_or_default();
+    .map_or_default(|parent| parent.to_string_lossy().into_owned());
   let mut environment = BTreeMap::new();
   for (key, value) in [
     ("PATH", git_parent.as_str()),
@@ -921,7 +918,7 @@ pub(super) fn run_verifier(config: &BTreeMap<String, String>) -> PrepResult<()> 
   let environment = verifier_environment(config);
   let (sender, receiver) = std::sync::mpsc::channel();
   std::thread::spawn(move || {
-    let _ = sender.send(run_verifier_in_process(argv, environment));
+    let _ = sender.send(run_verifier_in_process(&argv, environment));
   });
   match receiver.recv_timeout(std::time::Duration::from_secs_f64(VERIFY_TIMEOUT)) {
     Ok(Ok(())) => Ok(()),
@@ -935,15 +932,12 @@ pub(super) fn run_verifier(config: &BTreeMap<String, String>) -> PrepResult<()> 
 /// One in-process verifier pass; runs on its own thread so the
 /// `VERIFY_TIMEOUT` bound can still fail closed like the historical child
 /// process did.
-fn run_verifier_in_process(
-  argv: Vec<String>,
-  environment: BTreeMap<String, String>,
-) -> std::result::Result<(), String> {
+fn run_verifier_in_process(argv: &[String], environment: BTreeMap<String, String>) -> std::result::Result<(), String> {
   let previous = public_verifier::set_git_environment_overlay(Some(environment));
   let mut stdin = io::empty();
   let mut stdout: Vec<u8> = Vec::new();
-  let outcome = match public_verifier::parse_args(&argv) {
-    Ok(args) => public_verifier::run_with(&args, &mut stdin, &mut stdout),
+  let outcome = match public_verifier::parse_args(argv) {
+    Ok(parsed) => public_verifier::run_with(&parsed, &mut stdin, &mut stdout),
     Err(error) => Err(error),
   };
   public_verifier::set_git_environment_overlay(previous);
@@ -990,12 +984,14 @@ pub(super) fn write_state_receipt(
   let file = File::options()
     .write(true)
     .create_new(true)
-    .custom_flags((rustix::fs::OFlags::CLOEXEC | rustix::fs::OFlags::NOFOLLOW).bits() as i32)
+    .custom_flags(
+      i32::try_from((rustix::fs::OFlags::CLOEXEC | rustix::fs::OFlags::NOFOLLOW).bits()).unwrap_or(i32::MAX),
+    )
     .mode(0o600)
     .open(state_dir.join("sot-public-state.json"))
     .map_err(PrepError::Io)?;
   (&file).write_all(encoded.as_bytes()).map_err(PrepError::Io)?;
-  (&file).sync_all().map_err(PrepError::Io)?;
+  file.sync_all().map_err(PrepError::Io)?;
   File::open(state_dir)
     .and_then(|directory| directory.sync_all())
     .map_err(PrepError::Io)?;
@@ -1108,7 +1104,7 @@ fn index_verified_sources(
   prepare_tmpfs_scratch(&paths["mount_executable"])?;
   let (mut sources, mountinfo, mut scratch) =
     capture_topology(&topology, &paths["mount_executable"], &paths["umount_executable"])?;
-  let outcome = (|| -> PrepResult<BTreeMap<String, String>> {
+  let outcome = {
     let state_source = &sources["dedicated state"];
     let state_dir = PathBuf::from(&paths["state_root"]);
     index(
@@ -1121,11 +1117,10 @@ fn index_verified_sources(
       &mountinfo,
       &state_dir,
     )
-    .map(|result| {
+    .inspect(|_result| {
       let _ = state_source;
-      result
     })
-  })();
+  };
   helper::cleanup_sources(&mut sources, &mut scratch, &paths["umount_executable"])?;
   outcome
 }
@@ -1165,6 +1160,8 @@ fn assert_closure_unchanged(path: &Path, closure_sha256: &str, stage: &str) -> P
 /// The bounded indexing core: state-root checks, home/config/cache layout,
 /// `.bmignore`, the two Basic Memory preparation commands, the sealed
 /// selector catalogs, and the post-index verifications.
+#[allow(clippy::too_many_arguments)] // bounded core takes the full preparation context
+#[allow(clippy::too_many_lines)] // bounded-core sequence; steps mirror the shell original
 fn index(
   config: &BTreeMap<String, String>,
   paths: &BTreeMap<String, PathBuf>,
@@ -1191,8 +1188,7 @@ fn index(
   let mut environment = BTreeMap::new();
   let bubblewrap_parent = Path::new(&config["bubblewrap"])
     .parent()
-    .map(|parent| parent.to_string_lossy().into_owned())
-    .unwrap_or_default();
+    .map_or_default(|parent| parent.to_string_lossy().into_owned());
   for (key, value) in [
     ("PATH", bubblewrap_parent.as_str()),
     ("LANG", "C"),
@@ -1267,7 +1263,7 @@ fn index(
         OUTPUT_LIMIT,
       )?;
       if status != 0 {
-        let mut detail = stdout.clone();
+        let mut detail = stdout;
         detail.extend_from_slice(&stderr);
         let detail = String::from_utf8_lossy(&detail);
         return Err(PrepError::message(format!(
@@ -1307,13 +1303,13 @@ fn index(
   let generation = helper::generation_from_manifest(manifest_sha256)?;
   helper::assert_captured_topology(sources, mountinfo)?;
   let mirror_sha256 = helper::bound_tree_digest(
-    helper::Root::Fd(sources["public mirror"].fd),
+    &helper::Root::Fd(sources["public mirror"].fd),
     &generation,
     "public mirror",
   )?;
   write_state_receipt(state_dir, &generation, manifest_sha256, &mirror_sha256, closure_sha256)?;
   let state_digest = helper::bound_tree_digest(
-    helper::Root::Fd(sources["dedicated state"].fd),
+    &helper::Root::Fd(sources["dedicated state"].fd),
     &generation,
     "dedicated state",
   )?;
@@ -1397,7 +1393,7 @@ pub(super) fn enter_namespace(unshare: &Path, routed: bool) -> PrepResult<()> {
 }
 
 /// Attests that the preparation's owned descendants have exited before
-/// success, mirroring the SoT `_supervise_preparation`.
+/// success, mirroring the `SoT` `_supervise_preparation`.
 pub(super) fn supervise_preparation(unshare: &str, routed: bool) -> PrepResult<i32> {
   syscalls::set_child_subreaper().map_err(PrepError::Io)?;
   let (program, prefix) = preparation_entry(routed)?;
@@ -1409,7 +1405,7 @@ pub(super) fn supervise_preparation(unshare: &str, routed: bool) -> PrepResult<i
     .stdin(Stdio::inherit())
     .stdout(Stdio::inherit())
     .stderr(Stdio::inherit());
-  let parent_pid = std::process::id() as i32;
+  let parent_pid = i32::try_from(std::process::id()).unwrap_or(i32::MAX);
   let mut child = syscalls::spawn_preexec(
     &mut command,
     &syscalls::Preexec {
@@ -1420,7 +1416,7 @@ pub(super) fn supervise_preparation(unshare: &str, routed: bool) -> PrepResult<i
     },
   )
   .map_err(PrepError::Io)?;
-  let child_pid = child.id() as i32;
+  let child_pid = i32::try_from(child.id()).unwrap_or(i32::MAX);
   let cleanup = (|| -> PrepResult<i32> {
     while !supervisor::leader_exit_info(child_pid).map_err(|error| PrepError::message(error.to_string()))? {
       std::thread::sleep(Duration::from_millis(20));
@@ -1458,8 +1454,8 @@ pub(super) fn supervise_preparation(unshare: &str, routed: bool) -> PrepResult<i
 
 /// The `main()` contract: dedicated process group, fixed argv routing, and
 /// the bounded preparation with its result on stdout.
-pub(crate) fn run_main(argv: &[String]) -> PrepResult<i32> {
-  if syscalls::getpgrp() != std::process::id() as i32 {
+pub fn run_main(argv: &[String]) -> PrepResult<i32> {
+  if syscalls::getpgrp() != i32::try_from(std::process::id()).unwrap_or(i32::MAX) {
     return Err(PrepError::message(
       "public session preparation requires a dedicated process group",
     ));
@@ -1484,8 +1480,12 @@ pub(crate) fn run_main(argv: &[String]) -> PrepResult<i32> {
     return Err(PrepError::message("expected fixed preparation namespace handoff"));
   }
   let numbers: Vec<i32> = argv[1..].iter().map(|arg| arg.parse::<i32>().unwrap_or(-1)).collect();
-  let (outer_mount_fd, outer_user_fd, operator_uid, operator_gid) =
-    (numbers[0], numbers[1], numbers[2] as u32, numbers[3] as u32);
+  let (outer_mount_fd, outer_user_fd, operator_user, operator_group) = (
+    numbers[0],
+    numbers[1],
+    u32::try_from(numbers[2]).unwrap_or(u32::MAX),
+    u32::try_from(numbers[3]).unwrap_or(u32::MAX),
+  );
   if outer_mount_fd.min(outer_user_fd) <= 2 || outer_mount_fd == outer_user_fd {
     return Err(PrepError::message(
       "preparation namespace descriptors must be distinct and outside standard I/O",
@@ -1499,7 +1499,7 @@ pub(crate) fn run_main(argv: &[String]) -> PrepResult<i32> {
   let config = read_config(&raw)?;
   let resource_root = canonical_path(&config, "resource_root", true)?;
   let checked = (|| -> PrepResult<()> {
-    helper::assert_namespace(outer_mount_fd, outer_user_fd, operator_uid, operator_gid)?;
+    helper::assert_namespace(outer_mount_fd, outer_user_fd, operator_user, operator_group)?;
     Ok(())
   })();
   let _ = syscalls::close(outer_mount_fd);
@@ -1529,6 +1529,7 @@ pub(crate) fn run_main(argv: &[String]) -> PrepResult<i32> {
 }
 
 /// The `__main__` contract: report bounded failures to stderr and exit.
+#[must_use]
 pub fn preparation_main(argv: &[String]) -> i32 {
   match run_main(argv) {
     Ok(status) => status,
@@ -1540,7 +1541,7 @@ pub fn preparation_main(argv: &[String]) -> i32 {
 }
 
 /// Runs the fixed tmpfs scratch preparation for topology capture, with a
-/// test seam mirroring the SoT helper mock.
+/// test seam mirroring the `SoT` helper mock.
 fn prepare_tmpfs_scratch(path: &Path) -> PrepResult<()> {
   #[cfg(test)]
   if let Some(result) = hooks::prepare_tmpfs_scratch_override(path) {
@@ -1549,7 +1550,7 @@ fn prepare_tmpfs_scratch(path: &Path) -> PrepResult<()> {
   helper::prepare_tmpfs_scratch(path)
 }
 
-/// Captures the verified source topology, with a test seam mirroring the SoT
+/// Captures the verified source topology, with a test seam mirroring the `SoT`
 /// helper mock.
 fn capture_topology(
   topology: &BTreeMap<String, (PathBuf, String)>,
@@ -1563,9 +1564,10 @@ fn capture_topology(
   helper::capture_topology(topology, mount, umount)
 }
 
-/// Test seams for the SoT cases that patch `_run_bounded`, the helper, and
+/// Test seams for the `SoT` cases that patch `_run_bounded`, the helper, and
 /// the preparation child command.
 #[cfg(test)]
+#[allow(clippy::type_complexity)] // test hook registry; one signature per seam
 pub(super) mod hooks {
   use super::*;
 
@@ -1799,7 +1801,7 @@ mod closure_digest_tests {
   /// The drift check must hash the manifest content exactly the way
   /// `closure_from_bytes` does. The original port hex-encoded the raw file
   /// bytes instead of their SHA-256, so the check failed unconditionally the
-  /// first time any host run ever reached it (2026-12-24, TheOracle).
+  /// first time any host run ever reached it (2026-12-24, `TheOracle`).
   #[test]
   fn closure_fingerprint_hashes_content_and_detects_real_changes() {
     let path = std::env::temp_dir().join(format!(
@@ -1830,8 +1832,9 @@ mod state_receipt_round_trip_tests {
   /// byte: the historical Python receipt was `json.dumps(...) + "\n"` with
   /// exactly one trailing newline, and the Rust writer briefly appended a
   /// second one, which the helper rejected as non-canonical on the first
-  /// host run that ever started a real session (2026-12-24, TheOracle).
+  /// host run that ever started a real session (2026-12-24, `TheOracle`).
   #[test]
+  #[allow(clippy::naive_bytecount)] // newline count over a small receipt file in a test
   fn written_state_receipt_reads_back_as_canonical() {
     let state_dir = std::env::temp_dir().join(format!(
       "receipt-round-trip-{}-{}",

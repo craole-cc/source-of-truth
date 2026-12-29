@@ -37,7 +37,7 @@ fn markdown(permalink: &str, body: &str) -> String {
 /// preferred when it qualifies (tmpfs `/tmp` does not); `/var/tmp` and the
 /// workspace `target/` scratch follow, matching `collect-test-results.sh`'s
 /// repo-local retry.
-pub(crate) fn test_temp_root() -> PathBuf {
+pub(super) fn test_temp_root() -> PathBuf {
   let mut candidates = vec![
     std::env::temp_dir(),
     PathBuf::from("/var/tmp"),
@@ -56,6 +56,7 @@ pub(crate) fn test_temp_root() -> PathBuf {
 }
 
 impl Fixture {
+  #[allow(clippy::too_many_lines)] // fixture assembly; one build sequence
   fn new() -> Self {
     let root = test_temp_root().join(format!(
       "verifier-test-{}-{:?}",
@@ -217,10 +218,10 @@ impl Fixture {
 
   fn run_with_stdin(&self, extra: &[&str], stdin: &[u8]) -> Result<String, String> {
     let argv = self.argv(extra);
-    let args = parse_args(&argv).map_err(|error| error.0)?;
+    let parsed = parse_args(&argv).map_err(|error| error.0)?;
     let mut output = Vec::new();
     let mut cursor = Cursor::new(stdin.to_vec());
-    run_with(&args, &mut cursor, &mut output).map_err(|error| error.0)?;
+    run_with(&parsed, &mut cursor, &mut output).map_err(|error| error.0)?;
     Ok(String::from_utf8_lossy(&output).into_owned())
   }
 
@@ -317,9 +318,9 @@ fn accepts_pinned_fixture_and_round_trips_manifest() {
     &size,
   ]);
   argv.retain(|argument| argument != "--public-paths" && argument != &pathlist);
-  let args = parse_args(&argv).expect("entry args");
+  let parsed = parse_args(&argv).expect("entry args");
   let mut output = Vec::new();
-  run_with(&args, &mut Cursor::new(supported), &mut output).expect("verify-entry");
+  run_with(&parsed, &mut Cursor::new(supported), &mut output).expect("verify-entry");
 }
 
 /// The verifier's manifest codec must stay byte-compatible with the
@@ -330,6 +331,7 @@ fn accepts_pinned_fixture_and_round_trips_manifest() {
 /// own manifests, and rejected every real archive.
 #[test]
 fn manifest_codec_matches_the_stager_and_the_python_digest_scope() {
+  use std::fmt::Write as _;
   let payload = serde_json::json!({
     "schema": "sot-public-tree-manifest-v1",
     "object_format": "sha1",
@@ -355,11 +357,16 @@ fn manifest_codec_matches_the_stager_and_the_python_digest_scope() {
     hasher.update(b"\n");
     hasher.finalize()
   };
-  let expected_hex: String = expected.iter().map(|byte| format!("{byte:02x}")).collect();
+  let mut expected_hex = String::with_capacity(expected.len() * 2);
+  for byte in &expected {
+    let _ = write!(expected_hex, "{byte:02x}");
+  }
   let python_style = format!("{{\"payload\":{compact},\"sha256\":\"{expected_hex}\"}}\n");
   super::public_verifier::parse_manifest(python_style.as_bytes(), 4096, 16)
     .expect("the verifier must accept a Python-written manifest");
 }
+
+type TamperCase = (&'static str, fn(&mut String));
 
 #[test]
 fn rejects_tampered_and_untrusted_manifests() {
@@ -379,7 +386,7 @@ fn rejects_tampered_and_untrusted_manifests() {
     fs::write(&path, changed).expect("tampered manifest");
     path.to_string_lossy().into_owned()
   };
-  let cases: Vec<(&str, fn(&mut String))> = vec![
+  let cases: Vec<TamperCase> = vec![
     ("commit", |text| {
       let zero = "0".repeat(40);
       // the fixture commit is a lowercase sha1 hex; swap its first occurrence
@@ -525,7 +532,7 @@ fn prepared_shape_enforces_markdown_and_asset_limits() {
   let (file_limit, total_bytes, path_bytes) = source_budgets(&fixture.source.join("public"));
   fs::write(
     fixture.mirror.join("public/alternate.MARKDOWN"),
-    "x".repeat(file_limit as usize + 1),
+    "x".repeat(usize::try_from(file_limit).expect("file limit fits usize") + 1),
   )
   .expect("oversized markdown");
   let error = fixture
@@ -588,6 +595,7 @@ fn source_budgets(root: &std::path::Path) -> (u64, u64, u64) {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)] // fail-closed batch/prefix assertions; one sequence
 fn batch_and_inventory_prefixes_are_fail_closed() {
   let fixture = Fixture::new();
   let pathlist = fixture.pathlist();
@@ -640,9 +648,9 @@ fn batch_and_inventory_prefixes_are_fail_closed() {
     let argv = fixture.argv(&[]);
     let mut argv: Vec<String> = argv.into_iter().chain(extra).collect();
     argv.retain(|argument| argument != "--public-paths" && argument != &pathlist);
-    let args = parse_args(&argv).map_err(|error| error.0)?;
+    let parsed = parse_args(&argv).map_err(|error| error.0)?;
     let mut output = Vec::new();
-    run_with(&args, &mut Cursor::new(batch.as_bytes().to_vec()), &mut output).map_err(|error| error.0)?;
+    run_with(&parsed, &mut Cursor::new(batch.as_bytes().to_vec()), &mut output).map_err(|error| error.0)?;
     Ok(String::from_utf8_lossy(&output).into_owned())
   };
   batch_run(
@@ -740,8 +748,8 @@ fn validates_argument_shapes_and_limits() {
   .map(|item| (*item).to_string())
   .collect();
   // --verify-entry requires --verify-manifest (checked at run time).
-  let args = parse_args(&argv).expect("entry without manifest parses");
-  let error = super::public_verifier::run_with(&args, &mut Cursor::new(Vec::new()), &mut Vec::new())
+  let parsed = parse_args(&argv).expect("entry without manifest parses");
+  let error = super::public_verifier::run_with(&parsed, &mut Cursor::new(Vec::new()), &mut Vec::new())
     .expect_err("entry without manifest");
   assert!(error.0.contains("--verify-entry requires --verify-manifest"), "{error}");
   argv = [
@@ -819,15 +827,15 @@ fn rejects_manifest_output_across_a_mount_boundary() {
   thread_local! {
     static BOUNDARY: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
   }
-  fn synthetic_mount_id(directory: &std::os::fd::OwnedFd) -> super::public_verifier::Result<u64> {
+  fn synthetic_mount_id(directory: &std::os::fd::OwnedFd) -> u64 {
     let Ok(link) = std::fs::read_link(format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(directory))) else {
-      return Ok(u64::MAX);
+      return u64::MAX;
     };
-    let boundary = BOUNDARY.with(|cell| cell.borrow().as_ref().map(|path| link == *path).unwrap_or(false));
-    Ok(if boundary { 1 } else { 2 })
+    let boundary = BOUNDARY.with(|cell| cell.borrow().as_ref().is_some_and(|path| link == *path));
+    if boundary { 1 } else { 2 }
   }
   BOUNDARY.with(|cell| *cell.borrow_mut() = Some(fixture.root.clone()));
-  let previous = set_directory_mount_id(Some(synthetic_mount_id));
+  let previous = set_directory_mount_id(Some(|directory| Ok(synthetic_mount_id(directory))));
   let error = fixture
     .run(&["--public-paths", &pathlist, "--manifest-out", &output.to_string_lossy()])
     .expect_err("boundary output must fail");
@@ -896,9 +904,9 @@ fn rejects_symlinked_public_subtree_and_overlong_commits() {
   // Commit ids must match the repository's object format exactly.
   let mut argv = fixture.argv(&["--public-paths", &pathlist]);
   argv[1] = fixture.commit[..12].to_string();
-  let args = parse_args(&argv).expect("short commit parses");
+  let parsed = parse_args(&argv).expect("short commit parses");
   let error =
-    super::public_verifier::run_with(&args, &mut Cursor::new(Vec::new()), &mut Vec::new()).expect_err("short commit");
+    super::public_verifier::run_with(&parsed, &mut Cursor::new(Vec::new()), &mut Vec::new()).expect_err("short commit");
   assert!(error.0.contains("commit must be a lowercase object ID"), "{error}");
 }
 
@@ -963,7 +971,7 @@ fn verifier_main_maps_failures_to_exit_one() {
 
 /// The synthesized public tree must attach top-level directories to the
 /// root: a port bug once gave "rules" and "skills" themselves as their own
-/// parent (2026-12-23), yielding a wrong public_tree_id — and a rejected
+/// parent (2026-12-23), yielding a wrong `public_tree_id` — and a rejected
 /// manifest — for every real archive. The root id is pinned against real
 /// Git's own tree for the fixture's public subtree.
 #[test]

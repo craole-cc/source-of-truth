@@ -201,10 +201,10 @@ pub fn spawn_preexec(command: &mut std::process::Command, preexec: &Preexec) -> 
         if libc::prctl(libc::PR_SET_PDEATHSIG, signal as libc::c_ulong, 0, 0, 0) != 0 {
           return Err(io::Error::last_os_error());
         }
-        if let Some(expected) = expected_parent {
-          if libc::getppid() != expected {
-            libc::raise(signal);
-          }
+        if let Some(expected) = expected_parent
+          && libc::getppid() != expected
+        {
+          libc::raise(signal);
         }
       }
       Ok(())

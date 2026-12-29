@@ -106,11 +106,7 @@ fn sandbox_command(
 ) -> Vec<String> {
   let bind_mirror = if mirror_read_only { "--ro-bind" } else { "--bind" };
   let bind_model = if model_cache_read_only { "--ro-bind" } else { "--bind" };
-  let runtime_bin = arguments
-    .runtime_python
-    .parent()
-    .map(Path::to_path_buf)
-    .unwrap_or_default();
+  let runtime_bin = arguments.runtime_python.parent().map_or_default(Path::to_path_buf);
   let mut result: Vec<String> = vec![
     arguments.bubblewrap.to_string_lossy().into_owned(),
     "--ro-bind".into(),
@@ -168,8 +164,7 @@ fn basic_memory_cli(arguments: &Arguments) -> PathBuf {
   arguments
     .runtime_python
     .parent()
-    .map(|parent| parent.join("basic-memory"))
-    .unwrap_or_default()
+    .map_or_default(|parent| parent.join("basic-memory"))
 }
 
 fn prepare_project(arguments: &Arguments, mirror: &Path, state: &Path) -> Result<()> {
@@ -258,7 +253,7 @@ fn check_mcp_session(client: &mut McpClient, public_marker: &str, private_marker
 
   let public_result = client.call_tool(
     "bm_search",
-    json!({
+    &json!({
       "query": public_marker,
       "mode": "semantic",
       "project": PROJECT_NAME,
@@ -275,7 +270,7 @@ fn check_mcp_session(client: &mut McpClient, public_marker: &str, private_marker
     );
   }
 
-  let read_result = client.call_tool("bm_read", json!({"identifier": PUBLIC_NOTE, "project": PROJECT_NAME}))?;
+  let read_result = client.call_tool("bm_read", &json!({"identifier": PUBLIC_NOTE, "project": PROJECT_NAME}))?;
   if is_error(&read_result) || !text_content(&read_result).contains(public_marker) {
     return Err(
       format!(
@@ -288,7 +283,7 @@ fn check_mcp_session(client: &mut McpClient, public_marker: &str, private_marker
 
   let private_search = client.call_tool(
     "bm_search",
-    json!({
+    &json!({
       "query": "private canary note",
       "mode": "text",
       "project": PROJECT_NAME,
@@ -303,7 +298,7 @@ fn check_mcp_session(client: &mut McpClient, public_marker: &str, private_marker
     return Err(format!("bm_search exposed private fixture content or path: {private_search_result}").into());
   }
 
-  let private_read = client.call_tool("bm_read", json!({"identifier": PRIVATE_NOTE, "project": PROJECT_NAME}))?;
+  let private_read = client.call_tool("bm_read", &json!({"identifier": PRIVATE_NOTE, "project": PROJECT_NAME}))?;
   let private_read_result = result_json(&private_read);
   if !is_error(&private_read) {
     return Err(format!("bm_read did not reject the unmounted private canary: {private_read_result}").into());
@@ -320,11 +315,7 @@ fn check_mcp_session(client: &mut McpClient, public_marker: &str, private_marker
 fn check_namespace_boundaries(arguments: &Arguments) -> Result<()> {
   let (host_network, host_process) = namespace_inodes()?;
   let exe = env::current_exe()?;
-  let runtime_bin = arguments
-    .runtime_python
-    .parent()
-    .map(Path::to_path_buf)
-    .unwrap_or_default();
+  let runtime_bin = arguments.runtime_python.parent().map_or_default(Path::to_path_buf);
   let command = vec![
     arguments.bubblewrap.to_string_lossy().into_owned(),
     "--ro-bind".into(),

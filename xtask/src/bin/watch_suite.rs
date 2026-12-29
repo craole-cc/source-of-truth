@@ -71,13 +71,11 @@ fn s(path: &Path) -> String {
 }
 
 fn fixture_check(fixture: &Path, envs: &[(&str, &str)]) -> bool {
-  run(&[s(fixture), "check".to_owned(), PORT.to_owned()], envs, &[])
-    .map(|captured| captured.status == 0)
-    .unwrap_or(false)
+  run(&[s(fixture), "check".to_owned(), PORT.to_owned()], envs, &[]).is_ok_and(|captured| captured.status == 0)
 }
 
 fn watcher_alive(watcher: &mut Child) -> bool {
-  watcher.try_wait().map(|status| status.is_none()).unwrap_or(false)
+  watcher.try_wait().is_ok_and(|status| status.is_none())
 }
 
 fn pid_in_registry(registry: &Path) -> String {
@@ -110,6 +108,7 @@ fn wait_for_start(
   timeout_error(log, "waiting for the initial app start")
 }
 
+#[allow(clippy::too_many_arguments)] // test helper; arguments mirror the shell helper's context
 fn restart_after_change(
   watcher: &mut Child,
   fixture: &Path,
@@ -143,6 +142,7 @@ fn run_all() -> Result<()> {
   outcome
 }
 
+#[allow(clippy::too_many_lines)] // scenario script; steps mirror the shell original
 fn run_scenario(source_root: &Path, base: &Path) -> Result<()> {
   let test_root = base.join("project");
   let scripts_dir = test_root.join("build scripts");

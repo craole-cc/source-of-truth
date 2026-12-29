@@ -116,7 +116,7 @@ fn verified_generation_excludes_private_and_worktree_changes() {
   assert!(!generation.source.join("private").exists());
   assert!(!generation.mirror.join("private").exists());
   assert!(generation.manifest.is_file());
-  let marker = fs::metadata(generation.generation.join("serve-mcp.sh")).expect("marker");
+  let marker = fs::metadata(generation.path.join("serve-mcp.sh")).expect("marker");
   assert_eq!(marker.permissions().mode() & 0o111, 0);
 }
 
@@ -189,7 +189,7 @@ fn tar_bytes(entries: &[(&str, &[u8])]) -> Vec<u8> {
     header[257..262].copy_from_slice(b"ustar");
     header[263..265].copy_from_slice(b"00");
     // checksum: sum of header bytes with the checksum field as spaces
-    for byte in header[148..156].iter_mut() {
+    for byte in &mut header[148..156] {
       *byte = b' ';
     }
     let sum: u32 = header.iter().map(|byte| u32::from(*byte)).sum();
@@ -198,10 +198,10 @@ fn tar_bytes(entries: &[(&str, &[u8])]) -> Vec<u8> {
     archive.extend_from_slice(&header);
     archive.extend_from_slice(body);
     let padding = (512 - body.len() % 512) % 512;
-    archive.extend(std::iter::repeat(0u8).take(padding));
+    archive.extend(std::iter::repeat_n(0u8, padding));
   }
   // two zero blocks terminate the archive
-  archive.extend(std::iter::repeat(0u8).take(1024));
+  archive.extend(std::iter::repeat_n(0u8, 1024));
   archive
 }
 

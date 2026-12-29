@@ -1,5 +1,3 @@
-use configuration;
-
 #[test]
 fn resolved_values_follow_the_module_hierarchy() {
   assert_eq!(configuration::__resolved::STYLES_DIR, configuration::STYLES_DIR);

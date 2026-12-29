@@ -3,6 +3,7 @@ use crate::__internal::prelude::*;
 
 /// Failures in the macros crate. The crate defines no fallible runtime
 /// operations, so the error type is uninhabited.
+#[allow(clippy::empty_enums)]
 #[derive(Debug)]
 pub enum Error {}
 

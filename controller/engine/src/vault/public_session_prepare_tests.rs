@@ -30,7 +30,7 @@ fn fixture_mode(marker: &str) -> Option<PathBuf> {
 fn case_name(marker: &str) -> String {
   // Libtest names omit the crate prefix that `module_path!` includes.
   let module = module_path!();
-  let module = module.splitn(2, "::").nth(1).unwrap_or(module);
+  let module = module.split_once("::").map_or(module, |(_, rest)| rest);
   format!("{module}::{marker}")
 }
 
@@ -84,7 +84,7 @@ fn pid_alive(pid: i32) -> bool {
 }
 
 fn hex64(fill: char) -> String {
-  std::iter::repeat(fill).take(64).collect()
+  std::iter::repeat_n(fill, 64).collect()
 }
 
 fn temporary(label: &str) -> PathBuf {
@@ -163,7 +163,7 @@ fn in_process_catalogs_scan_only_the_public_source_vault() {
   remove_dir_all(root).expect("remove fixture");
 }
 
-/// SoT `test_preparation_supervisor_resource_rejects_symlinks`.
+/// `SoT` `test_preparation_supervisor_resource_rejects_symlinks`.
 #[test]
 fn preparation_supervisor_resource_rejects_symlinks() {
   let root = temporary("symlink");
@@ -186,7 +186,7 @@ fn preparation_bin_staleness_uses_a_tolerance_window() {
     "a fresh workspace run links bins and tests within the tolerance"
   );
   assert!(
-    !preparation_bin_is_stale(now, now + Duration::from_secs(1200)),
+    !preparation_bin_is_stale(now, now + Duration::from_mins(20)),
     "a same-session full compile can land many minutes after the bins"
   );
   assert!(
@@ -199,7 +199,7 @@ fn preparation_bin_staleness_uses_a_tolerance_window() {
   );
 }
 
-/// SoT `test_preparation_supervisor_attests_natural_failure_after_reaping`.
+/// `SoT` `test_preparation_supervisor_attests_natural_failure_after_reaping`.
 #[test]
 fn preparation_supervisor_attests_natural_failure_after_reaping() {
   if let Some(root) = fixture_mode("preparation_supervisor_attests_natural_failure_after_reaping") {
@@ -239,7 +239,7 @@ fn preparation_supervisor_attests_natural_failure_after_reaping() {
   remove_dir_all(root).expect("remove fixture");
 }
 
-/// SoT `test_preparation_supervisor_reaps_its_process_group_before_success`.
+/// `SoT` `test_preparation_supervisor_reaps_its_process_group_before_success`.
 #[test]
 fn preparation_supervisor_reaps_its_process_group_before_success() {
   if let Some(root) = fixture_mode("preparation_supervisor_reaps_its_process_group_before_success") {
@@ -267,17 +267,17 @@ fn preparation_supervisor_reaps_its_process_group_before_success() {
   let mut owner = spawn_case("preparation_supervisor_reaps_its_process_group_before_success", &root);
   let mut descendant = 0_i32;
   for _ in 0..300 {
-    if ready.exists() {
-      if let Ok(value) = std::fs::read_to_string(&ready) {
-        if let Ok(pid) = value.trim().parse::<i32>() {
-          descendant = pid;
-          break;
-        }
-      }
+    if ready.exists()
+      && let Ok(value) = std::fs::read_to_string(&ready)
+      && let Ok(pid) = value.trim().parse::<i32>()
+    {
+      descendant = pid;
+      break;
     }
-    if owner.try_wait().expect("owner poll").is_some() {
-      panic!("supervisor exited before the child reported readiness");
-    }
+    assert!(
+      owner.try_wait().expect("owner poll").is_none(),
+      "supervisor exited before the child reported readiness"
+    );
     std::thread::sleep(Duration::from_millis(10));
   }
   assert_ne!(descendant, 0, "child did not report readiness");
@@ -294,7 +294,7 @@ fn preparation_supervisor_reaps_its_process_group_before_success() {
   remove_dir_all(root).expect("remove fixture");
 }
 
-/// SoT `test_preparation_supervisor_rejects_a_live_detached_descendant`.
+/// `SoT` `test_preparation_supervisor_rejects_a_live_detached_descendant`.
 #[test]
 fn preparation_supervisor_rejects_a_live_detached_descendant() {
   if let Some(root) = fixture_mode("preparation_supervisor_rejects_a_live_detached_descendant") {
@@ -324,17 +324,17 @@ fn preparation_supervisor_rejects_a_live_detached_descendant() {
   let mut owner = spawn_case("preparation_supervisor_rejects_a_live_detached_descendant", &root);
   let mut detached = 0_i32;
   for _ in 0..300 {
-    if ready.exists() {
-      if let Ok(value) = std::fs::read_to_string(&ready) {
-        if let Ok(pid) = value.trim().parse::<i32>() {
-          detached = pid;
-          break;
-        }
-      }
+    if ready.exists()
+      && let Ok(value) = std::fs::read_to_string(&ready)
+      && let Ok(pid) = value.trim().parse::<i32>()
+    {
+      detached = pid;
+      break;
     }
-    if owner.try_wait().expect("owner poll").is_some() {
-      panic!("supervisor exited before the child reported readiness");
-    }
+    assert!(
+      owner.try_wait().expect("owner poll").is_none(),
+      "supervisor exited before the child reported readiness"
+    );
     std::thread::sleep(Duration::from_millis(10));
   }
   assert_ne!(detached, 0, "detached child did not report readiness");
@@ -360,7 +360,7 @@ fn preparation_supervisor_rejects_a_live_detached_descendant() {
   remove_dir_all(root).expect("remove fixture");
 }
 
-/// SoT `test_config_accepts_digest_and_rejects_duplicate_or_bad_shape`.
+/// `SoT` `test_config_accepts_digest_and_rejects_duplicate_or_bad_shape`.
 #[test]
 fn config_accepts_digest_and_rejects_duplicate_or_bad_shape() {
   let mut expected = BTreeMap::new();
@@ -394,19 +394,19 @@ fn config_accepts_digest_and_rejects_duplicate_or_bad_shape() {
   ))
   .expect("encode config");
   assert_eq!(read_config(&encoded).expect("valid config"), expected);
-  let mut duplicate = encoded.clone();
+  let mut duplicate = encoded;
   duplicate.pop();
   duplicate.extend_from_slice(b",\"schema\":\"duplicate\"}");
   assert!(read_config(&duplicate).is_err(), "duplicate fields must fail closed");
 }
 
-/// SoT `test_receipt_is_exclusive_private_and_matches_serving_schema`.
+/// `SoT` `test_receipt_is_exclusive_private_and_matches_serving_schema`.
 #[test]
 fn receipt_is_exclusive_private_and_matches_serving_schema() {
+  use std::os::unix::fs::MetadataExt;
   let root = temporary("receipt");
   write_state_receipt(&root, &hex64('a'), &hex64('b'), &hex64('c'), &hex64('d')).expect("write receipt");
   let receipt = root.join("sot-public-state.json");
-  use std::os::unix::fs::MetadataExt;
   let mode = std::fs::symlink_metadata(&receipt).expect("receipt metadata").mode() & 0o777;
   assert_eq!(mode, 0o600, "the receipt must be private");
   let parsed: Value = serde_json::from_slice(&std::fs::read(&receipt).expect("read receipt")).expect("receipt JSON");
@@ -432,7 +432,7 @@ fn receipt_is_exclusive_private_and_matches_serving_schema() {
   remove_dir_all(root).expect("remove fixture");
 }
 
-/// SoT `test_preparation_rejects_unsupported_topology_before_writing_state`.
+/// `SoT` `test_preparation_rejects_unsupported_topology_before_writing_state`.
 #[test]
 fn preparation_rejects_unsupported_topology_before_writing_state() {
   let root = temporary("topology");
@@ -473,7 +473,7 @@ fn preparation_rejects_unsupported_topology_before_writing_state() {
   remove_dir_all(root).expect("remove fixture");
 }
 
-/// SoT `test_verification_uses_the_explicit_archive_runtime`. The verifier
+/// `SoT` `test_verification_uses_the_explicit_archive_runtime`. The verifier
 /// now runs in-process; the historical spawn contract survives as the argv
 /// and `git` environment it must observe (the pinned-interpreter assertion is
 /// obsolete — there is no interpreter anymore).
@@ -514,7 +514,7 @@ fn verification_uses_the_explicit_archive_runtime() {
   assert_eq!(environment["GIT_ALLOW_PROTOCOL"], "", "Git transport stays locked down");
 }
 
-/// SoT `test_bounded_runner_preserves_bind_fds_and_closes_execution_fd`.
+/// `SoT` `test_bounded_runner_preserves_bind_fds_and_closes_execution_fd`.
 #[test]
 fn bounded_runner_preserves_bind_fds_and_closes_execution_fd() {
   if let Some(root) = fixture_mode("bounded_runner_preserves_bind_fds_and_closes_execution_fd") {
@@ -575,7 +575,7 @@ fn bounded_runner_preserves_bind_fds_and_closes_execution_fd() {
   remove_dir_all(root).expect("remove fixture");
 }
 
-/// SoT `test_manifest_reader_rejects_symlink_replacement`.
+/// `SoT` `test_manifest_reader_rejects_symlink_replacement`.
 #[test]
 fn manifest_reader_rejects_symlink_replacement() {
   let root = temporary("manifest");
@@ -585,7 +585,7 @@ fn manifest_reader_rejects_symlink_replacement() {
   remove_dir_all(root).expect("remove fixture");
 }
 
-/// SoT `test_bounded_runner_stops_on_output_overflow`.
+/// `SoT` `test_bounded_runner_stops_on_output_overflow`.
 #[test]
 fn bounded_runner_stops_on_output_overflow() {
   let shell = shell().to_string_lossy().into_owned();
@@ -611,7 +611,7 @@ fn bounded_runner_stops_on_output_overflow() {
   );
 }
 
-/// SoT `test_cancellation_stops_preparation_child_and_grandchild`.
+/// `SoT` `test_cancellation_stops_preparation_child_and_grandchild`.
 #[test]
 fn cancellation_stops_preparation_child_and_grandchild() {
   if let Some(root) = fixture_mode("cancellation_stops_preparation_child_and_grandchild") {
@@ -656,23 +656,24 @@ fn cancellation_stops_preparation_child_and_grandchild() {
     },
   )
   .expect("spawn cancellable owner");
-  let owner_pid = owner.id() as i32;
+  let owner_pid = i32::try_from(owner.id()).unwrap_or(i32::MAX);
   let mut descendants = Vec::new();
   for _ in 0..300 {
-    if ready.exists() {
-      if let Ok(value) = std::fs::read_to_string(&ready) {
-        descendants = value
-          .split_whitespace()
-          .filter_map(|part| part.parse::<i32>().ok())
-          .collect::<Vec<_>>();
-        if descendants.len() == 2 {
-          break;
-        }
+    if ready.exists()
+      && let Ok(value) = std::fs::read_to_string(&ready)
+    {
+      descendants = value
+        .split_whitespace()
+        .filter_map(|part| part.parse::<i32>().ok())
+        .collect::<Vec<_>>();
+      if descendants.len() == 2 {
+        break;
       }
     }
-    if owner.try_wait().expect("owner poll").is_some() {
-      panic!("preparation exited before its child reported readiness");
-    }
+    assert!(
+      owner.try_wait().expect("owner poll").is_none(),
+      "preparation exited before its child reported readiness"
+    );
     std::thread::sleep(Duration::from_millis(10));
   }
   assert_eq!(descendants.len(), 2, "preparation child did not report readiness");

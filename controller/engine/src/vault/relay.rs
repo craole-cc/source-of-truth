@@ -45,7 +45,7 @@ const REPLY_CHUNK_BYTES: usize = 65536;
 const RETRY_PAUSE: Duration = Duration::from_millis(200);
 
 /// The installed launcher body: interpreter shebang, then the socket path as raw bytes.
-pub(crate) fn launcher_bytes(interpreter: &Path, socket: &Path) -> StdResult<Vec<u8>, String> {
+pub fn launcher_bytes(interpreter: &Path, socket: &Path) -> StdResult<Vec<u8>, String> {
   let interpreter = interpreter.as_os_str().as_encoded_bytes();
   if interpreter
     .iter()
@@ -62,7 +62,7 @@ pub(crate) fn launcher_bytes(interpreter: &Path, socket: &Path) -> StdResult<Vec
 }
 
 /// The broker socket path an installed launcher file binds to.
-pub(crate) fn launcher_socket(launcher: &Path) -> StdResult<PathBuf, String> {
+pub fn launcher_socket(launcher: &Path) -> StdResult<PathBuf, String> {
   let bytes = fs::read(launcher).map_err(|error| format!("read the MCP launcher: {error}"))?;
   let split = bytes
     .iter()
@@ -73,14 +73,14 @@ pub(crate) fn launcher_socket(launcher: &Path) -> StdResult<PathBuf, String> {
 
 /// The executable the generated launcher shebang delegates to: the running app binary.
 #[cfg(not(test))]
-pub(crate) fn relay_interpreter() -> StdResult<PathBuf, String> {
+pub fn relay_interpreter() -> StdResult<PathBuf, String> {
   std::env::current_exe().map_err(|error| format!("resolve the app executable: {error}"))
 }
 
 /// In the engine test profile the harness binary cannot serve the relay; delegate to
 /// the `mcp-relay` bin cargo builds alongside the tests instead.
 #[cfg(test)]
-pub(crate) fn relay_interpreter() -> StdResult<PathBuf, String> {
+pub fn relay_interpreter() -> StdResult<PathBuf, String> {
   if let Some(path) = option_env!("CARGO_BIN_EXE_mcp-relay") {
     return Ok(PathBuf::from(path));
   }
@@ -121,7 +121,7 @@ fn exchange(socket: &Path, request: &[u8]) -> StdResult<Vec<u8>, String> {
     .shutdown(std::net::Shutdown::Write)
     .map_err(|error| error.to_string())?;
   let mut reply = Vec::new();
-  let mut chunk = [0u8; REPLY_CHUNK_BYTES];
+  let mut chunk = vec![0u8; REPLY_CHUNK_BYTES];
   loop {
     let read = stream.read(&mut chunk).map_err(|error| error.to_string())?;
     if read == 0 {
@@ -141,7 +141,7 @@ fn exchange(socket: &Path, request: &[u8]) -> StdResult<Vec<u8>, String> {
 /// Relay stdin frames to the broker socket and stream replies to stdout.
 ///
 /// Returns `Err(message)` when the relay must exit with the message on stderr.
-pub(crate) fn run(
+pub fn run(
   socket: &Path,
   token: Option<&str>,
   timeout: f64,
@@ -190,6 +190,7 @@ pub(crate) fn run(
 
 /// Run the relay for one installed launcher file: read its socket binding, the
 /// installer credential and the reply deadline from the environment, then relay.
+#[must_use]
 pub fn mcp_relay_main(launcher: &Path) -> i32 {
   let socket = match launcher_socket(launcher) {
     Ok(socket) => socket,
@@ -200,22 +201,24 @@ pub fn mcp_relay_main(launcher: &Path) -> i32 {
   };
   let token = match std::env::var_os(configuration::env_key("TOKEN")) {
     None => None,
-    Some(value) => match value.into_string() {
-      Ok(value) => Some(value),
-      Err(_) => {
+    Some(value) => {
+      if let Ok(value) = value.into_string() {
+        Some(value)
+      } else {
         eprintln!("MCP token must be valid UTF-8");
         return 1;
       }
-    },
+    }
   };
   let timeout = match std::env::var(configuration::env_key("MCP_CONNECT_TIMEOUT")) {
-    Ok(value) => match value.parse::<f64>() {
-      Ok(value) => value,
-      Err(_) => {
+    Ok(value) => {
+      if let Ok(value) = value.parse::<f64>() {
+        value
+      } else {
         eprintln!("MCP timeout must be a number");
         return 1;
       }
-    },
+    }
     Err(_) => 600.0,
   };
   let stdin = std::io::stdin();

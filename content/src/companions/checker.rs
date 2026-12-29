@@ -208,7 +208,7 @@ fn walk(dir: &File, needle: &[u8], depth: usize, root: bool, files: &mut usize, 
   }
   Ok(Match::None)
 }
-pub(crate) fn check(entries: &Path, stdout: &mut impl Write) -> Result<()> {
+pub fn check(entries: &Path, stdout: &mut impl Write) -> Result<()> {
   let text = fs::read_to_string(entries).map_err(|source| read_error(entries, source))?;
   let mut records = HashMap::new();
   let mut public = Vec::new();
