@@ -334,8 +334,8 @@ mod tests {
   #[tokio::test]
   async fn failed_browser_opener_keeps_serving() {
     let mut desktop = Desktop {
-      directory: std::env::temp_dir().join("sot-desktop-test-dir"),
-      page: std::env::temp_dir().join("sot-desktop-test-page.html"),
+      directory: std::env::temp_dir().join("desktop-opener-test-dir"),
+      page: std::env::temp_dir().join("desktop-opener-test-page.html"),
       url: "http://127.0.0.1:1/_open/fixture".to_owned(),
       opener: Some(TokioCommand::new("false").spawn().expect("spawn false opener")),
     };
