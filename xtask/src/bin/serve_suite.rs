@@ -988,7 +988,7 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
     return Err("notes URL did not increment past the occupied port".into());
   }
   let notes_page = curl_checked(&[&format!("http://127.0.0.1:{}/notes", ctx.web_port)], "notes page")?;
-  assert_contains(&notes_page.stdout, &format!("src=\"{notes_url}\""), "notes page embed")?;
+  assert_contains(&notes_page.stdout, "<h1>Public Notes</h1>", "native notes page")?;
   println!("incremented notes URL: {notes_url}");
   let second_port = {
     let captured = run_checked(
@@ -1073,15 +1073,15 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
   )?;
   assert_contains(
     &notes_page.stdout,
-    &format!("src=\"{notes_url}\""),
-    "notes page embed after reuse",
+    "<h1>Public Notes</h1>",
+    "native notes page after reuse",
   )?;
   ctx.app_checked(&["--stop"], &[], &BASE_UNSET, "app stop after reuse")?;
   let _ = first.wait();
   wait_url(&notes_url, &ctx.app_log)?;
   println!("existing notes instance remains running: passed");
 
-  // --- Explicit APP_NOTES_URL wins over discovery. ---
+  // --- Explicit APP_NOTES_URL does not affect the native notes page. ---
   let mut first = ctx.spawn_app(
     &[],
     &[("APP_NOTES_URL", "https://example.org/notes")],
@@ -1095,8 +1095,8 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
   )?;
   assert_contains(
     &notes_page.stdout,
-    "src=\"https://example.org/notes\"",
-    "explicit notes embed",
+    "<h1>Public Notes</h1>",
+    "native notes page with explicit URL",
   )?;
   if !notediscovery_env.exists() {
     return Err("notes registry missing during explicit-URL run".into());
@@ -1108,7 +1108,7 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
     "app stop explicit URL",
   )?;
   let _ = first.wait();
-  println!("explicit notes URL wins: passed");
+  println!("app serves native notes page with explicit URL: passed");
   wait_url(&notes_url, &ctx.app_log)?;
 
   // Stop the standalone notes service.
