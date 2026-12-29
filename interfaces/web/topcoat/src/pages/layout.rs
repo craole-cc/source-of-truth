@@ -55,7 +55,7 @@ pub(crate) fn site_header(cx: &Cx, notes_available: bool, private_session: bool)
   Child::new(view! {
       <header class="topbar">
           <div class="topbar-inner">
-              <a class="brand" href="#top" aria-label=(home_content::BRAND)>
+              <a class="brand" href="/" aria-label=(home_content::BRAND)>
                   <picture class="brand-desktop">
                       <source
                           data-theme-logo="dark"
@@ -339,7 +339,7 @@ pub(crate) fn site_footer(cx: &Cx, notes_available: bool, private_session: bool)
                   <div class="footer-brand">
                       <a
                           class="footer-brand-lockup"
-                          href="#top"
+                          href="/"
                           aria-label=(home_content::BRAND)
                       >
                           <picture>
