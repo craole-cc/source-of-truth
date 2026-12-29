@@ -6,10 +6,12 @@
   includes = ["*.nix"]
   excludes = ["docker/Dockerfile.nix"]
 
-[formatter.rust]
-  command = "topcoat"
-  includes = ["*.rs"]
-  options = ["fmt", "--rustfmt"]
+  # No [formatter.rust]: topcoat fmt and rustfmt permanently disagree
+  # on macro-body indentation (verified: a topcoat pass leaves 87
+  # cargo-fmt diffs in pages/home.rs alone), and topcoat's bare-rustfmt
+  # pass breaks configuration/src/lib.rs (E0432: generated-prelude
+  # aliases dropped; the .rustfmt.toml ignore only applies to
+  # cargo fmt). Rust formatting is owned by cargo fmt (.check stage 2).
 
 [formatter.toml]
   command = "tombi"
