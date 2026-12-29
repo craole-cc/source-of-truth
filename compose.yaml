@@ -1,4 +1,5 @@
 x-app: &app
+  image: ghcr.io/craole-cc/source-of-truth:latest
   network_mode: host
   build:
     context: .
