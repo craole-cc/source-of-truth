@@ -5,8 +5,9 @@
 #   ./build/collect-test-results.sh [--gate]
 #
 # With --gate the full regression gate (xtask run-tests --all: every registered
-# suite plus cargo test --workspace --locked) is also run and its per-suite
-# results are captured in the same report.
+# suite plus cargo test --workspace --locked) is run once instead of the
+# engine-only runs below (run C already includes the engine lib tests), and
+# its per-suite results are captured in the same report.
 #
 # The report lands in test-results/<stamp>.md (and test-results/latest.md),
 # committed and pushed on its own so an unclean working tree never blocks it.
@@ -24,8 +25,9 @@ for option in "$@"; do
   -h | --help)
     printf '%s\n' 'Usage: ./build/collect-test-results.sh [--gate] [--export | --no-export]' \
       'Collect engine test results with environment diagnostics, commit them, and' \
-      'push so they can be analysed from any machine. --gate also runs the full' \
-      'regression gate (xtask run-tests --all) and records its per-suite results.' \
+      'push so they can be analysed from any machine. --gate runs the full' \
+      'regression gate (xtask run-tests --all) once, replacing the engine-only' \
+      'runs, and records its per-suite results.' \
       'Export and push are the default; --no-export only writes the report file.'
     exit 0
     ;;
@@ -115,46 +117,57 @@ echo '```' >> "$report"
 cargo build -p engine --bins >> "$report" 2>&1
 echo '```' >> "$report"
 
-# ── Tests, run A: as invoked ─────────────────────────────────────────────────
-echo "run A: cargo test -p engine --lib (TMPDIR=${TMPDIR:-/tmp}) ..."
-cargo test -p engine --lib > "$raw" 2>&1
-rc_a=$?
-
-{
-  echo
-  echo "## Run A summary (rc=$rc_a, TMPDIR=${TMPDIR:-/tmp})"
-  echo '```'
-  grep -E "^test result:|^failures:$" -A50 "$raw" | sed -n '1,60p'
-  echo '```'
-  echo
-  echo "## Run A panicked assertions"
-  echo '```'
-  grep -B2 -A6 "panicked at" "$raw" | head -160
-  echo '```'
-} >> "$report"
-
-# ── Tests, run B: only if run A failed — same suite, TMPDIR inside the repo ──
+# ── Tests, run A/B (engine-only mode). Under --gate these are skipped:
+#    run C (xtask run-tests --all) already includes the engine lib tests,
+#    so running them here too only duplicated minutes — and a flaky run A
+#    dragged run B along. The A/B TMPDIR pair remains for the default
+#    engine-only collection above. ───────────────────────────────────────
 rc_b="skipped (run A passed)"
-if [ "$rc_a" -ne 0 ]; then
-  run_b_dir="$PWD/target/tmp-run"
-  mkdir -p "$run_b_dir"
-  raw_b="$results_dir/.raw-b-$stamp.log"
-  echo "run B: same suite with TMPDIR=$run_b_dir ..."
-  TMPDIR="$run_b_dir" cargo test -p engine --lib > "$raw_b" 2>&1
-  rc_b=$?
+if [ "$run_gate" = true ]; then
+  rc_a="skipped (--gate)"
+  rc_b="skipped (--gate)"
+  echo "runs A/B skipped (--gate: engine tests run once, in run C)"
+  : > "$raw"
+else
+  echo "run A: cargo test -p engine --lib (TMPDIR=${TMPDIR:-/tmp}) ..."
+  cargo test -p engine --lib > "$raw" 2>&1
+  rc_a=$?
+
   {
     echo
-    echo "## Run B summary (rc=$rc_b, TMPDIR=$run_b_dir)"
+    echo "## Run A summary (rc=$rc_a, TMPDIR=${TMPDIR:-/tmp})"
     echo '```'
-    grep -E "^test result:|^failures:$" -A50 "$raw_b" | sed -n '1,60p'
+    grep -E "^test result:|^failures:$" -A50 "$raw" | sed -n '1,60p'
     echo '```'
     echo
-    echo "## Run B panicked assertions"
+    echo "## Run A panicked assertions"
     echo '```'
-    grep -B2 -A6 "panicked at" "$raw_b" | head -120
+    grep -B2 -A6 "panicked at" "$raw" | head -160
     echo '```'
   } >> "$report"
-  rm -f "$raw_b"
+
+  # ── Tests, run B: only if run A failed — same suite, TMPDIR in repo ──
+  if [ "$rc_a" -ne 0 ]; then
+    run_b_dir="$PWD/target/tmp-run"
+    mkdir -p "$run_b_dir"
+    raw_b="$results_dir/.raw-b-$stamp.log"
+    echo "run B: same suite with TMPDIR=$run_b_dir ..."
+    TMPDIR="$run_b_dir" cargo test -p engine --lib > "$raw_b" 2>&1
+    rc_b=$?
+    {
+      echo
+      echo "## Run B summary (rc=$rc_b, TMPDIR=$run_b_dir)"
+      echo '```'
+      grep -E "^test result:|^failures:$" -A50 "$raw_b" | sed -n '1,60p'
+      echo '```'
+      echo
+      echo "## Run B panicked assertions"
+      echo '```'
+      grep -B2 -A6 "panicked at" "$raw_b" | head -120
+      echo '```'
+    } >> "$report"
+    rm -f "$raw_b"
+  fi
 fi
 
 # -- Full regression gate (optional): xtask run-tests --all -----------------
@@ -184,13 +197,15 @@ if [ "$run_gate" = true ]; then
   rm -f "$raw_gate"
 fi
 
-{
-  echo
-  echo "## Run A full output"
-  echo '```'
-  cat "$raw"
-  echo '```'
-} >> "$report"
+if [ -s "$raw" ]; then
+  {
+    echo
+    echo "## Run A full output"
+    echo '```'
+    cat "$raw"
+    echo '```'
+  } >> "$report"
+fi
 rm -f "$raw"
 cp "$report" "$results_dir/latest.md"
 
