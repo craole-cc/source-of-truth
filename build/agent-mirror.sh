@@ -294,7 +294,9 @@ fi
 umask 077
 memory_prefix=${PRJ_MEMORY_PREFIX:-app-memory.}
 case "${memory_prefix}" in
-*[!a-zA-Z0-9_.-]*) printf '%s\n' 'Error: invalid memory directory prefix.' >&2; exit 1 ;;
+*[!a-zA-Z0-9_.-]*)
+  printf '%s\n' 'Error: invalid memory directory prefix.' >&2; exit 1
+  ;;
 *) : ;;
 esac
 run_root=$(mktemp -d "${parent}/${memory_prefix}XXXXXXXX")

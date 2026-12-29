@@ -203,10 +203,11 @@ Setting `COMPOSE_PROFILES=bubblewrap` in the environment has the same effect for
 
 The Bubblewrap service adds capabilities (`SYS_ADMIN`, `DAC_OVERRIDE`, `SYS_RESOURCE`, `NET_ADMIN`), disables Docker's
 seccomp and AppArmor profiles, and adds the `/dev/fuse` device. Its network is isolated from the host network, so
-`NET_ADMIN` applies within the container network namespace. It is an explicit, broader isolation tradeoff and is not recommended on untrusted or
-shared hosts. Rootless Docker, Docker Desktop, Windows, and macOS may not support the required nested namespace and
-mount operations; in that case public browser access may work, but Vault Search is expected to report isolation
-unavailable rather than silently disable it. Docker Engine or daemon access is required for all container checks.
+`NET_ADMIN` applies within the container network namespace. It is an explicit, broader isolation tradeoff and is not
+recommended on untrusted or shared hosts. Rootless Docker, Docker Desktop, Windows, and macOS may not support the
+required nested namespace and mount operations; in that case public browser access may work, but Vault Search is
+expected to report isolation unavailable rather than silently disable it. Docker Engine or daemon access is required for
+all container checks.
 
 For owner access through Caddy, import `docker/Caddyfile.private` into the host's Caddyfile. It listens only on
 `127.0.0.1:4263` and proxies the authenticated owner session on `127.0.0.1:4262`. For a remote owner, forward port
