@@ -116,7 +116,7 @@ fn base64_decode(text: &str) -> Vec<u8> {
     bits += 6;
     if bits >= 8 {
       bits -= 8;
-      out.push(u8::try_from(buffer >> bits).expect("base64 byte fits in u8"));
+      out.push(u8::try_from((buffer >> bits) & 0xff).expect("base64 byte fits in u8"));
     }
   }
   out
