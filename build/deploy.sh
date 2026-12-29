@@ -40,7 +40,8 @@ while curl -s -o /dev/null --max-time 2 "${health_url}"; do
   if [ "${attempts}" -ge 30 ]; then
     printf '%s\n' "deploy: port ${public_port} is still in use after stopping the stack." \
       'If a local .serve or .dev instance is running, stop it first; the Compose public port needs it free.' \
-      "Inspect with: ss -tlnp '( sport = :${public_port} )'" >&2
+      'Current listener on the port:' >&2
+    ss -tlnp "( sport = :${public_port} )" >&2 2>/dev/null || true
     exit 1
   fi
   sleep 1
