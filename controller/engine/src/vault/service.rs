@@ -482,7 +482,8 @@ impl VaultService {
       .arg(&self.state_dir)
       .arg(&self.basic_memory)
       .current_dir(&self.root)
-      .env(configuration::env_key("VAULT_ROOT"), &self.vault.dir);
+      .env(configuration::env_key("VAULT_ROOT"), &self.vault.dir)
+      .env("PRJ_MEMORY_PREFIX", configuration::MEMORY_PREFIX);
     let reused_seed = self.model_cache_seed.clone().or_else(|| self.previous_model_cache());
     if let Some(seed) = reused_seed.as_ref() {
       command.arg(seed);

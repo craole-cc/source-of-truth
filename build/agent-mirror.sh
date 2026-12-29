@@ -292,7 +292,12 @@ if [ "${public_only}" != true ]; then
 fi
 
 umask 077
-run_root=$(mktemp -d "${parent}/app-memory.XXXXXXXX")
+memory_prefix=${PRJ_MEMORY_PREFIX:-app-memory.}
+case "${memory_prefix}" in
+*[!a-zA-Z0-9_.-]*) printf '%s\n' 'Error: invalid memory directory prefix.' >&2; exit 1 ;;
+*) : ;;
+esac
+run_root=$(mktemp -d "${parent}/${memory_prefix}XXXXXXXX")
 mirror=${run_root}/mirror
 source_library=${run_root}/source/library
 prep_home=${run_root}/prep-home

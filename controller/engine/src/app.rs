@@ -221,7 +221,7 @@ async fn run_with_paths(
     let mut deferred = Box::pin(deferred);
     let mut waiting_for_notes =
       matches!(selected_vault, VaultSetupState::Missing { .. }) && configuration::env("NOTES_URL").is_err();
-    let public = web_topcoat::server::serve_on_dynamic(listener, notes_url.clone());
+    let public = web_topcoat::server::serve_projected(listener, root.clone(), config.clone());
     let local = async {
       match local_mode {
         Some(mode) => serve_desktop(root, &run_dir, notes_url.clone(), mode, vault, config).await,

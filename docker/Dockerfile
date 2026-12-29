@@ -11,10 +11,10 @@ WORKDIR /src
 COPY . /src
 RUN cargo build --release --locked -p cli -p xtask --bin cli --bin docker-entrypoint
 
-FROM docker.io/library/python:3.13-slim-bookworm AS runtime
+FROM docker.io/library/python:3.13-slim-trixie AS runtime
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends bubblewrap ca-certificates git procps util-linux xdg-utils \
+  && apt-get install -y --no-install-recommends bubblewrap ca-certificates git procps socat util-linux xdg-utils \
   && rm -rf /var/lib/apt/lists/*
 
 RUN python3 -m venv /opt/app/venv \

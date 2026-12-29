@@ -4,6 +4,7 @@ use {
 };
 
 const MCP_TIMEOUT: Duration = Duration::from_secs(15);
+const MCP_STARTUP_TIMEOUT: Duration = Duration::from_secs(90);
 const MAX_MCP_LINE_BYTES: usize = 24 * 1024 * 1024 + 256 * 1024;
 const MAX_MCP_EXCHANGE_BYTES: usize = MAX_MCP_LINE_BYTES * 2;
 
@@ -116,7 +117,7 @@ impl McpSession {
     };
     let initialized = session.exchange_with_deadline(
       &json!({"jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":configuration::APP_SLUG,"version":"0.1.0"}}}),
-      MCP_TIMEOUT,
+      MCP_STARTUP_TIMEOUT,
       deadline,
     )?;
     if initialized.get("error").is_some() {

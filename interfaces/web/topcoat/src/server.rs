@@ -55,6 +55,25 @@ fn dynamic_router(notes_url: NotesUrl) -> Router {
     .layer(from_fn_with_state(notes_url, current_notes_url))
 }
 
+/// Serve the public site with notes read from the committed public projection.
+///
+/// # Errors
+/// Returns an error when the listener fails.
+pub async fn serve_projected(listener: TcpListener, root: PathBuf, config: Option<PathBuf>) -> Result<()> {
+  let router = Router::new()
+    .merge(home::routes())
+    .merge(crate::public_notes::routes(root, config))
+    .merge(shared::routes())
+    .layer(from_fn_with_state(
+      Arc::new(Mutex::new(Some("/notes".to_owned()))),
+      current_notes_url,
+    ));
+  axum::serve(listener, router)
+    .await
+    .map_err(|source| Error::Serve { source })?;
+  Ok(())
+}
+
 /// Starts the web server on the configured port.
 ///
 /// # Errors

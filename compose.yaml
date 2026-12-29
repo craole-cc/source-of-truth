@@ -1,6 +1,15 @@
+x-image: &app-image ghcr.io/craole-cc/source-of-truth:latest # check-brand allowlist: published GHCR image coordinates
+
+x-forward: &forward
+  image: *app-image
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
 x-app: &app
-  image: ghcr.io/craole-cc/source-of-truth:latest # check-brand allowlist: published GHCR image coordinates
-  network_mode: host
+  image: *app-image
+  restart: unless-stopped
   build:
     context: .
     dockerfile: docker/Dockerfile
@@ -8,18 +17,47 @@ x-app: &app
     - app-vault:/notes
     - app-state:/state
     - app-models:/opt/app/models
+  ports:
+    - "127.0.0.1:${APP_PUBLIC_PORT:-4261}:14261"
+    - "127.0.0.1:${APP_PRIVATE_PORT:-4262}:14262"
 
 services:
   app:
     <<: *app
 
+  app-public-forward:
+    <<: *forward
+    network_mode: service:app
+    depends_on: [app]
+    entrypoint: ["socat", "TCP-LISTEN:14261,bind=0.0.0.0,reuseaddr,fork", "TCP:127.0.0.1:4261"]
+
+  app-private-forward:
+    <<: *forward
+    network_mode: service:app
+    depends_on: [app]
+    entrypoint: ["socat", "TCP-LISTEN:14262,bind=0.0.0.0,reuseaddr,fork", "TCP:127.0.0.1:4262"]
+
   #? Opt-in: broader isolation tradeoff, see README. Not for shared hosts.
   app-bubblewrap:
     <<: *app
     profiles: [bubblewrap]
-    cap_add: [SYS_ADMIN, DAC_OVERRIDE, SYS_RESOURCE]
-    security_opt: ["seccomp:unconfined"]
+    cap_add: [SYS_ADMIN, DAC_OVERRIDE, SYS_RESOURCE, NET_ADMIN]
+    security_opt: ["seccomp:unconfined", "apparmor:unconfined"]
     devices: ["/dev/fuse:/dev/fuse"]
+
+  app-bubblewrap-public-forward:
+    <<: *forward
+    profiles: [bubblewrap]
+    network_mode: service:app-bubblewrap
+    depends_on: [app-bubblewrap]
+    entrypoint: ["socat", "TCP-LISTEN:14261,bind=0.0.0.0,reuseaddr,fork", "TCP:127.0.0.1:4261"]
+
+  app-bubblewrap-private-forward:
+    <<: *forward
+    profiles: [bubblewrap]
+    network_mode: service:app-bubblewrap
+    depends_on: [app-bubblewrap]
+    entrypoint: ["socat", "TCP-LISTEN:14262,bind=0.0.0.0,reuseaddr,fork", "TCP:127.0.0.1:4262"]
 
 volumes:
   app-vault:

@@ -417,7 +417,10 @@ impl VaultLocation {
 /// Path validation, missing entry, or filesystem failures.
 pub fn read_entry(loc: &VaultLocation, path: &str) -> Result<Entry, Error> {
   let (directory, name) = open_parent(loc, path)?;
-  let (content, _) = read_file(&directory, name)?;
+  let (content, _) = read_file(&directory, name).map_err(|error| match error {
+    Error::EntryFilesystem { source, .. } if source == rustix::io::Errno::NOENT => Error::EntryNotFound,
+    other => other,
+  })?;
   Ok(entry(path, content))
 }
 
@@ -1348,6 +1351,18 @@ mod tests {
     assert_ne!(entry.revision.as_str(), "");
     // Absent visibility parses as private (§2.1).
     assert_eq!(entry.visibility, api::Visibility::Private);
+  }
+
+  #[test]
+  fn reading_a_missing_entry_reports_not_found() {
+    let repo = TestDirectory::new();
+    make_repo(&repo.0);
+    write_note(&repo.0.join("public/note.md"));
+    let location = VaultLocation::resolve_at(&repo.0).expect("vault should resolve");
+    assert!(matches!(
+      read_entry(&location, "public/missing.md"),
+      Err(Error::EntryNotFound)
+    ));
   }
 
   #[test]

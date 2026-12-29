@@ -1,0 +1,14 @@
+# Import this snippet from the host Caddyfile. The listener is loopback-only;
+# remote owners can reach it through an SSH local port forward.
+http://127.0.0.1:{$SOT_PRIVATE_PROXY_PORT:4263} {
+	@bad_origin {
+		not method GET HEAD
+		not header Origin http://127.0.0.1:{$SOT_PRIVATE_PROXY_PORT:4263}
+	}
+	respond @bad_origin 403
+
+	reverse_proxy 127.0.0.1:{$SOT_PRIVATE_APP_PORT:4262} {
+		header_up Host 127.0.0.1:{$SOT_PRIVATE_INTERNAL_PORT:4262}
+		header_up Origin http://127.0.0.1:{$SOT_PRIVATE_INTERNAL_PORT:4262}
+	}
+}

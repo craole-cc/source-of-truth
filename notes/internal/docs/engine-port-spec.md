@@ -1,3 +1,17 @@
+---
+id: project-engine-port-ledger
+type: project
+title: Engine port spec working ledger
+created: 2026-12-22
+modified: 2026-12-29
+author: manual
+source_tool: codex
+visibility: internal
+lifecycle: active
+tags: [rust, migration]
+version: 1
+---
+
 # Engine port spec — working ledger (Python → Rust, issue #30)
 
 > Rebuilt 2026-12-22 from the session record after the untracked workspace

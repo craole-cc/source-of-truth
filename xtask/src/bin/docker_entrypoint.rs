@@ -113,18 +113,7 @@ fn git_status_dirty(root: &Path) -> bool {
 }
 
 fn git_head_empty(root: &Path) -> bool {
-  let output = Command::new("git")
-    .arg("-C")
-    .arg(root)
-    .args(["rev-parse", "HEAD"])
-    .stderr(Stdio::null())
-    .output();
-  match output {
-    Ok(output) => String::from_utf8_lossy(&output.stdout)
-      .trim_end_matches('\n')
-      .is_empty(),
-    Err(_) => true,
-  }
+  !git_verify_head(root)
 }
 
 /// Entry names in shell glob order: `*`, then `.[!.]*`, then `..?*`,
@@ -549,7 +538,8 @@ fn execute_process(exports: &[(&str, &str)]) -> ! {
   if executable {
     let probe = Command::new(bwrap)
       .args([
-        "--unshare-user",
+        "--unshare-pid",
+        "--unshare-net",
         "--die-with-parent",
         "--ro-bind",
         "/",
@@ -566,10 +556,10 @@ fn execute_process(exports: &[(&str, &str)]) -> ! {
       .status();
     match probe {
       Ok(status) if status.success() => {
-        println!("Docker: Bubblewrap user namespace isolation available.");
+        println!("Docker: Bubblewrap PID and network isolation available.");
       }
       _ => {
-        eprintln!("Docker: Bubblewrap user namespace isolation unavailable; Vault Search will fail.");
+        eprintln!("Docker: Bubblewrap PID and network isolation unavailable; Vault Search will fail.");
       }
     }
   } else {
@@ -620,4 +610,37 @@ fn main() -> ExitCode {
     ("NOTEDISCOVERY_SRC", discovered_value.as_str()),
   ];
   execute_process(&exports)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn detects_unborn_and_committed_head() {
+    let dir = std::env::temp_dir().join(format!("app-docker-head-{}", std::process::id()));
+    fs::create_dir(&dir).expect("create test directory");
+    assert!(Command::new("git").arg("init").arg(&dir).status().unwrap().success());
+    assert!(git_head_empty(&dir));
+    assert!(
+      Command::new("git")
+        .arg("-C")
+        .arg(&dir)
+        .args([
+          "-c",
+          "user.name=Test",
+          "-c",
+          "user.email=test@example.invalid",
+          "commit",
+          "--allow-empty",
+          "-m",
+          "test"
+        ])
+        .status()
+        .unwrap()
+        .success()
+    );
+    assert!(!git_head_empty(&dir));
+    fs::remove_dir_all(dir).expect("remove test directory");
+  }
 }

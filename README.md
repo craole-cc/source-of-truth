@@ -142,7 +142,7 @@ Vault Search runs Basic Memory inside Bubblewrap and requires the host to provid
 
 - **Kernel user namespaces:** `kernel.unprivileged_userns_clone=1` (Linux). On most distributions this is the default;
   if disabled, enable it with `sysctl -w kernel.unprivileged_userns_clone=1` or the distribution's equivalent.
-- **FUSE device:** `/dev/fuse` must exist and be accessible on the host. Only the opt-in `source-of-truth-bubblewrap`
+- **FUSE device:** `/dev/fuse` must exist and be accessible on the host. Only the opt-in `app-bubblewrap`
   service (see [Compose Configuration](#compose-configuration)) mounts it into the container; the standard service
   does not.
 - **Subuid/Subgid mappings (rootless):** When running rootless Docker or Podman, the user needs subordinate UID/GID
@@ -154,10 +154,13 @@ Vault Search runs Basic Memory inside Bubblewrap and requires the host to provid
 
 #### Compose Configuration
 
-`compose.yaml` defines two services that share one build, the same ports, and the same volumes:
+`compose.yaml` defines two alternative app services that share one build, the same ports, and the same volumes:
 
-- `source-of-truth` is the standard, unprivileged service and the default.
-- `source-of-truth-bubblewrap` is opt-in, behind the `bubblewrap` profile, and adds the privileges Bubblewrap may need.
+- `app` is the standard, unprivileged service and the default.
+- `app-bubblewrap` is opt-in, behind the `bubblewrap` profile, and adds the privileges Bubblewrap may need.
+
+Each app has two accompanying `socat` forwarders. The app uses an isolated Docker network; the forwarders expose
+its loopback listeners through host-loopback port mappings. Start the app and its two forwarders together.
 
 Both services publish the app listeners only on host loopback:
 
@@ -169,9 +172,9 @@ a browser. The URL expires after use or 90 seconds. Ordinary Docker port publish
 the private session because SOT normally uses an additional randomized loopback host; Docker mode explicitly opts in to
 `127.0.0.1:4262` and retains the one-use bootstrap and cookie checks. Container-to-host access is not yet verified.
 
-Vault data is stored in the `source-of-truth-vault` named volume at `/vault`; mirror/index state is stored in
-`source-of-truth-state` at `/state`; model cache is stored in `source-of-truth-models` at `/opt/sot/models`. The first
-start copies the repository's sample vault into `/vault/library` and initializes a private Git repository. Later
+Vault data is stored in the `app-vault` named volume at `/notes`; mirror/index state is stored in
+`app-state` at `/state`; model cache is stored in `app-models` at `/opt/app/models`. The first
+start copies the repository's sample vault into `/notes` and initializes a private Git repository. Later
 container replacements preserve all three named volumes:
 
 ```sh
@@ -180,13 +183,13 @@ docker compose up --build
 ```
 
 Do not use `docker compose down -v`; that deletes the vault, index, and model volumes. Back up the vault volume with
-the standard Docker volume tools or commit and back up the Git vault at `/vault` before replacement.
+the standard Docker volume tools or commit and back up the Git vault at `/notes` before replacement.
 
 On Linux, first try the standard service. If the runtime denies Bubblewrap user namespaces or mount operations,
 use the Bubblewrap profile (which requires the host prerequisites above). Name the service explicitly:
 
 ```sh
-docker compose --profile bubblewrap up --build source-of-truth-bubblewrap
+docker compose --profile bubblewrap up --build app-bubblewrap app-bubblewrap-public-forward app-bubblewrap-private-forward
 ```
 
 Compose commands only see services in active profiles, so manage the privileged service with the profile too:
@@ -198,11 +201,17 @@ docker compose --profile bubblewrap down
 
 Setting `COMPOSE_PROFILES=bubblewrap` in the environment has the same effect for every command.
 
-The Bubblewrap service adds minimal capabilities (`SYS_ADMIN`, `DAC_OVERRIDE`, `SYS_RESOURCE`), `seccomp:unconfined`,
-and the `/dev/fuse` device. It is an explicit, broader isolation tradeoff and is not recommended on untrusted or
+The Bubblewrap service adds capabilities (`SYS_ADMIN`, `DAC_OVERRIDE`, `SYS_RESOURCE`, `NET_ADMIN`), disables Docker's
+seccomp and AppArmor profiles, and adds the `/dev/fuse` device. Its network is isolated from the host network, so
+`NET_ADMIN` applies within the container network namespace. It is an explicit, broader isolation tradeoff and is not recommended on untrusted or
 shared hosts. Rootless Docker, Docker Desktop, Windows, and macOS may not support the required nested namespace and
 mount operations; in that case public browser access may work, but Vault Search is expected to report isolation
 unavailable rather than silently disable it. Docker Engine or daemon access is required for all container checks.
+
+For owner access through Caddy, import `docker/Caddyfile.private` into the host's Caddyfile. It listens only on
+`127.0.0.1:4263` and proxies the authenticated owner session on `127.0.0.1:4262`. For a remote owner, forward port
+4263 over SSH and open the one-use bootstrap path printed by the container at `http://127.0.0.1:4263`. Keep the
+listener on loopback; it is intended for local or SSH-tunneled access, not direct internet exposure.
 
 Do not run both services at the same time: they publish the same ports and mount the same volumes. Because the volumes
 are shared, data carries over when you switch from one service to the other.

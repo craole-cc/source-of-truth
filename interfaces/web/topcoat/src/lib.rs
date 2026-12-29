@@ -16,6 +16,7 @@ macros::export_tree! {
 pub mod error;
 pub mod local;
 pub mod pages;
+mod public_notes;
 pub mod server;
 
 pub mod __internal {
@@ -29,6 +30,7 @@ pub mod __internal {
       crate::server::local_router,
       axum::{
         extract::{
+          Query as AxumQuery,
           Request,
           State,
         },
@@ -43,6 +45,7 @@ pub mod __internal {
         },
       },
       configuration::Error as ConfigurationError,
+      content::projection::Error as ProjectionError,
       getrandom::{
         Error as RandomError,
         getrandom,
@@ -54,6 +57,11 @@ pub mod __internal {
           SocketAddr,
           SocketAddrV4,
         },
+        process::{
+          Command,
+          ExitStatus,
+        },
+        string::FromUtf8Error,
         sync::Mutex,
         time::{
           Duration,
@@ -61,7 +69,10 @@ pub mod __internal {
         },
       },
       subtle::ConstantTimeEq,
-      tokio::sync::Notify,
+      tokio::sync::{
+        Notify,
+        Semaphore,
+      },
     };
 
     export_module!(crate, internal);
