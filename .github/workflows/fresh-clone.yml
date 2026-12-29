@@ -10,6 +10,7 @@ permissions:
 jobs:
   fresh-clone:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
@@ -23,11 +24,21 @@ jobs:
           git clone --no-local "$GITHUB_WORKSPACE" "$RUNNER_TEMP/fresh-clone"
           git -C "$RUNNER_TEMP/fresh-clone" checkout --detach "$(git rev-parse HEAD)"
           mkdir -p "$RUNNER_TEMP/fresh-home"
-      - name: Run baseline checks
+      # One step per stage so a failure in one never masks the rest
+      # (previously .check failing at its formatting stage meant
+      # .test --all and nix flake check silently never ran in CI).
+      - name: Baseline checks (.check)
         working-directory: ${{ runner.temp }}/fresh-clone
         env:
           HOME: ${{ runner.temp }}/fresh-home
-        run: |
-          nix develop --command bash -c 'eval "$(cargo run -q --locked --manifest-path ./Cargo.toml -p xtask --bin dev-env)" && .check'
-          nix develop --command bash -c 'eval "$(cargo run -q --locked --manifest-path ./Cargo.toml -p xtask --bin dev-env)" && .test --all'
-          nix flake check --no-write-lock-file
+        run: nix develop --command bash -c 'eval "$(cargo run -q --locked --manifest-path ./Cargo.toml -p xtask --bin dev-env)" && .check'
+      - name: Test suites (.test --all)
+        working-directory: ${{ runner.temp }}/fresh-clone
+        env:
+          HOME: ${{ runner.temp }}/fresh-home
+        run: nix develop --command bash -c 'eval "$(cargo run -q --locked --manifest-path ./Cargo.toml -p xtask --bin dev-env)" && .test --all'
+      - name: Flake check
+        working-directory: ${{ runner.temp }}/fresh-clone
+        env:
+          HOME: ${{ runner.temp }}/fresh-home
+        run: nix flake check --no-write-lock-file
