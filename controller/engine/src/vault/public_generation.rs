@@ -15,10 +15,21 @@
   )
 )]
 
-use crate::__internal::prelude::*;
+use {
+  crate::__internal::prelude::*,
+  std::sync::atomic::{
+    AtomicU64,
+    Ordering,
+  },
+};
 
 const MAX_VERIFIER_OUTPUT_BYTES: usize = 128 * 1024;
 const MAX_MANIFEST_BYTES: u64 = 32 * 1024 * 1024;
+
+/// Monotonic sequence making every verifier pathfile name unique:
+/// parallel callers share the process id and a commit's short hash,
+/// so pid+commit alone collides (see `write_public_pathfile`).
+static PATHFILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 /// Explicit public archive inputs for a Git-backed consistency check.
 ///
@@ -488,7 +499,11 @@ pub fn write_public_pathfile(
     stream.push(0);
   }
   let short_commit = &commit[..commit.len().min(12)];
-  let path = std::env::temp_dir().join(format!("public-paths-{}-{short_commit}.bin", std::process::id()));
+  let sequence = PATHFILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+  let path = std::env::temp_dir().join(format!(
+    "public-paths-{}-{short_commit}-{sequence}.bin",
+    std::process::id()
+  ));
   std::fs::write(&path, stream).map_err(|error| format!("could not write the public pathlist: {error}"))?;
   Ok(path)
 }
