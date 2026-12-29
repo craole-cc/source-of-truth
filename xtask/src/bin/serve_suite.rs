@@ -1183,13 +1183,18 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
   let _ = notes_child.wait();
   println!("standalone notes selects the configured vault with external scripts: passed");
 
-  // --- Empty notes URL hides notes. ---
+  // --- Empty notes URL does not hide the native notes page. ---
   let mut first = ctx.spawn_app(&[], &[("APP_NOTES_URL", "")], &["APP_VAULT_ROOT"], "app.log")?;
   wait_url(&web_url, &ctx.app_log)?;
-  let notes_status = curl_code(&[&format!("http://127.0.0.1:{}/notes", ctx.web_port)])?;
-  if notes_status != "404" {
-    return Err(format!("empty notes URL returned {notes_status}, expected 404").into());
-  }
+  let notes_page = curl_checked(
+    &[&format!("http://127.0.0.1:{}/notes", ctx.web_port)],
+    "notes page with empty URL",
+  )?;
+  assert_contains(
+    &notes_page.stdout,
+    "<h1>Public Notes</h1>",
+    "native notes page with empty URL",
+  )?;
   ctx.app_checked(
     &["--stop"],
     &[],
@@ -1197,7 +1202,7 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
     "app stop empty URL",
   )?;
   let _ = first.wait();
-  println!("empty notes URL hides notes: passed");
+  println!("empty notes URL leaves native notes page running: passed");
 
   // --- Stop cleans up notes after the app is killed. ---
   let mut first = ctx.spawn_app(&[], &[], &BASE_UNSET, "app.log")?;
