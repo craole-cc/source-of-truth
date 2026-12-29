@@ -183,6 +183,7 @@ After §1 lands, a rebrand is:
 5. Prose (README/docs/notes) — manual, can lag; it is content.
 
 **Side effects to be aware of** (all handled by existing UI, but real):
+
 - Cookie rename → active browser sessions invalidate once (acceptable).
 - MCP id rename → existing client configs show as *conflicts* on the Connect page, which already
   hides snippets and tells the user to rename/remove — exactly the right behavior.
@@ -195,7 +196,7 @@ After §1 lands, a rebrand is:
 stop at the first rung that fits. **xtask is the *last* resort, not the default** — if the
 behavior can live in the shipped app, it must.
 
-```
+```text
 1. Product behavior (something the app does for users)?
       → engine / CLI subcommand — Rust, in-app.        ← the default destination
 2. Verifying the app's behavior?
@@ -426,7 +427,7 @@ Extraction is gradual: working-tree CRUD (`engine/vault/working.rs`) and validat
 
 ### 3.1 Placement
 
-```
+```text
 api/                      # new top-level workspace member
   Cargo.toml              # name = "api"  (role name, R5)
   src/
@@ -526,6 +527,7 @@ impl Store for Guarded<S> {
 ```
 
 Rules this encodes:
+
 - **Search filters, never truncates by role-blind index** — the `PublicVaultSearch` idea from the
   web discussion collapses into `Guarded` + `Principal::Anonymous`.
 - **Read of an unreadable entry → 404** (no existence leak) for anonymous; **403** for

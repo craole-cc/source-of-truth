@@ -116,7 +116,9 @@
 	"use strict";
 
 	const $ = (selector, root = document) => root.querySelector(selector);
-	const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+	const $$ = (selector, root = document) => [
+		...root.querySelectorAll(selector),
+	];
 
 	const parseJsonBlock = (id) => {
 		const el = document.getElementById(id);
@@ -173,8 +175,7 @@
 			'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4" aria-hidden="true"><path d="M21.801 10A10 10 0 1 1 17 3.335"></path><circle cx="12" cy="12" r="10"></circle><path d="m9 12 5 4 2-2"></path></svg>',
 		alertTriangle:
 			'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4" aria-hidden="true"><path d="m10.29 3.86 8.2 14.14a2 2 0 0 1-1.72 3H7.23a2 2 0 0 1-1.72-3l8.2-14.14a2 2 0 0 1 3.58 0Z"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg>',
-		lock:
-			'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-3.5 w-3.5 shrink-0 text-paper/40" aria-label="Not accessible"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>',
+		lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-3.5 w-3.5 shrink-0 text-paper/40" aria-label="Not accessible"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>',
 		eyeOff:
 			'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true"><path d="M10.733 5.076a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 9.5 5.652"></path><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 9.5-5.654 10.75 10.75 0 0 1 9.5-5.652Z"></path><path d="M9.88 9.88a3 3 0 0 1 4.24 4.24"></path><path d="M7.5 5.3a10.7 10.7 0 0 1 1.7-1.1"></path><path d="M2 2l20 20"></path><path d="M17.7 5.3a10.8 10.8 0 0 1 8.4 8.4"></path></svg>',
 		externalLink:
@@ -237,7 +238,10 @@
 		const setMode = (mode) => {
 			instrument.dataset.mode = mode;
 			$$("[data-hero-mode-btn]", instrument).forEach((btn) => {
-				btn.setAttribute("aria-pressed", String(btn.dataset.heroModeBtn === mode));
+				btn.setAttribute(
+					"aria-pressed",
+					String(btn.dataset.heroModeBtn === mode),
+				);
 			});
 			if (mode === "sot") {
 				// Let the satellite transition settle before measuring endpoints.
@@ -275,7 +279,8 @@
 					copyBtn.setAttribute("aria-label", copyBtn.dataset.copiedLabel);
 					copyBtn.setAttribute("title", copyBtn.dataset.copiedLabel);
 				}
-				if (live && copyBtn.dataset.liveText) live.textContent = copyBtn.dataset.liveText;
+				if (live && copyBtn.dataset.liveText)
+					live.textContent = copyBtn.dataset.liveText;
 				window.clearTimeout(revertTimer);
 				revertTimer = window.setTimeout(() => {
 					if (copyIcon) copyIcon.hidden = false;
@@ -290,7 +295,11 @@
 	const inspectLedger = (payload) => {
 		if (!payload) return;
 		const focus = { bucket: "all", category: "all", query: "", ref: null };
-		if (payload === "working" || payload === "fixture" || payload === "notshipped") {
+		if (
+			payload === "working" ||
+			payload === "fixture" ||
+			payload === "notshipped"
+		) {
 			focus.bucket = payload;
 		} else if (payload.startsWith("category:")) {
 			focus.category = payload.slice("category:".length);
@@ -361,7 +370,10 @@
 			if (!t.startsWith("[") || !t.endsWith("]")) return [];
 			const inner = t.slice(1, -1).trim();
 			if (!inner) return [];
-			return inner.split(",").map((s) => unquote(s.trim())).filter(Boolean);
+			return inner
+				.split(",")
+				.map((s) => unquote(s.trim()))
+				.filter(Boolean);
 		};
 
 		const parseFrontmatter = (markdown) => {
@@ -369,7 +381,12 @@
 			const lines = normalized.split("\n");
 			const fields = {};
 			if ((lines[0] || "").trim() !== "---") {
-				return { fields, body: normalized.trim(), hasBlock: false, closed: false };
+				return {
+					fields,
+					body: normalized.trim(),
+					hasBlock: false,
+					closed: false,
+				};
 			}
 			let closingIndex = -1;
 			for (let i = 1; i < lines.length; i++) {
@@ -378,14 +395,19 @@
 					break;
 				}
 				if (!/^\s/.test(lines[i])) {
-					const match = lines[i].match(/^([A-Za-z_][A-Za-z0-9_-]*)\s*:\s*(.*)$/);
+					const match = lines[i].match(
+						/^([A-Za-z_][A-Za-z0-9_-]*)\s*:\s*(.*)$/,
+					);
 					if (match) fields[match[1]] = match[2].trim();
 				}
 			}
 			if (closingIndex === -1) {
 				return { fields, body: "", hasBlock: true, closed: false };
 			}
-			const body = lines.slice(closingIndex + 1).join("\n").trim();
+			const body = lines
+				.slice(closingIndex + 1)
+				.join("\n")
+				.trim();
 			return { fields, body, hasBlock: true, closed: true };
 		};
 
@@ -440,7 +462,11 @@
 					}
 					for (const listKey of ["tools", "agents", "secrets"]) {
 						const raw = fields[listKey];
-						if (!raw || !raw.trim().startsWith("[") || !raw.trim().endsWith("]")) {
+						if (
+							!raw ||
+							!raw.trim().startsWith("[") ||
+							!raw.trim().endsWith("]")
+						) {
 							errors.push(
 								`Skills require \`${listKey}\` as a YAML list (use [] when empty).`,
 							);
@@ -484,15 +510,21 @@
 				);
 			}
 			for (const dateKey of ["created", "modified"]) {
-				if (fields[dateKey] && !/^\d{4}-\d{2}-\d{2}$/.test(unquote(fields[dateKey]))) {
+				if (
+					fields[dateKey] &&
+					!/^\d{4}-\d{2}-\d{2}$/.test(unquote(fields[dateKey]))
+				) {
 					errors.push(`\`${dateKey}\` must use YYYY-MM-DD date format.`);
 				}
 			}
 			if (
 				fields.tags &&
-				(!fields.tags.trim().startsWith("[") || !fields.tags.trim().endsWith("]"))
+				(!fields.tags.trim().startsWith("[") ||
+					!fields.tags.trim().endsWith("]"))
 			) {
-				errors.push("`tags` must be a YAML list, e.g. [release, database] (or []).");
+				errors.push(
+					"`tags` must be a YAML list, e.g. [release, database] (or []).",
+				);
 			}
 			for (const item of parseInlineList(fields.secrets)) {
 				if (item.includes("=")) {
@@ -538,7 +570,8 @@
 			const writtenBy = `${escapeHtml(unquote(fields.author || "—"))} (${escapeHtml(unquote(fields.source_tool || "—"))})`;
 			const createdModified = `${escapeHtml(unquote(fields.created || "—"))} / ${escapeHtml(unquote(fields.modified || "—"))}`;
 			const tagsValue = escapeHtml(
-				(fields.tags ? unquote(fields.tags) : "[]").replace(/[\[\]]/g, "") || "none",
+				(fields.tags ? unquote(fields.tags) : "[]").replace(/[\[\]]/g, "") ||
+					"none",
 			);
 			const summary = fields.summary
 				? `<p class="mt-4 rounded-lg border-l-2 border-brand-teal bg-brand-teal/[0.05] px-3 py-2 text-[13px] font-medium text-ink">${escapeHtml(unquote(fields.summary))}</p>`
@@ -615,7 +648,9 @@
 				readout.className = `${base} border-brand-teal/20 bg-brand-teal/[0.05]`;
 				const typeName = unquote(result.fields.type || "");
 				const metaSuffix =
-					typeName === "skill" || typeName === "rule" ? ` · ${escapeHtml(typeName)} fields` : "";
+					typeName === "skill" || typeName === "rule"
+						? ` · ${escapeHtml(typeName)} fields`
+						: "";
 				readout.innerHTML = `<div class="flex flex-wrap items-start justify-between gap-3">
 					<div>
 						<p class="flex items-center gap-2 font-display text-[13.5px] font-semibold text-brand-teal">${ICONS.checkCircle} Demo schema check passed — 0 issues</p>
@@ -649,32 +684,36 @@
 			const button = isSelected
 				? "group flex w-full items-center justify-between gap-2 rounded-lg bg-ink px-2.5 py-2 text-left text-paper shadow-sm transition-all"
 				: "group flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-stone-ink transition-all hover:bg-ink/[0.05] hover:text-ink";
-			const dot = file.origin === "synthetic"
-				? isSelected
-					? "h-2 w-2 shrink-0 rounded-full border border-brand-gold bg-transparent"
-					: "h-2 w-2 shrink-0 rounded-full border border-brand-amber bg-transparent"
-				: isSelected
-					? "h-2 w-2 shrink-0 rounded-full bg-brand-north"
-					: "h-2 w-2 shrink-0 rounded-full bg-brand-teal";
+			const dot =
+				file.origin === "synthetic"
+					? isSelected
+						? "h-2 w-2 shrink-0 rounded-full border border-brand-gold bg-transparent"
+						: "h-2 w-2 shrink-0 rounded-full border border-brand-amber bg-transparent"
+					: isSelected
+						? "h-2 w-2 shrink-0 rounded-full bg-brand-north"
+						: "h-2 w-2 shrink-0 rounded-full bg-brand-teal";
 			const name = isSelected
 				? "block truncate font-mono text-[11.5px] text-paper"
 				: "block truncate font-mono text-[11.5px] text-ink";
 			const sub = isSelected
 				? "block font-mono text-[9.5px] text-paper/60"
 				: "block font-mono text-[9.5px] text-muted-ink";
-			const badge = file.origin === "synthetic"
-				? isSelected
-					? "shrink-0 rounded bg-brand-gold/20 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-brand-gold"
-					: "shrink-0 rounded bg-brand-amber/10 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-brand-amber"
-				: isSelected
-					? "shrink-0 rounded bg-brand-north/15 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-brand-north"
-					: "shrink-0 rounded bg-brand-teal/10 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-brand-teal";
+			const badge =
+				file.origin === "synthetic"
+					? isSelected
+						? "shrink-0 rounded bg-brand-gold/20 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-brand-gold"
+						: "shrink-0 rounded bg-brand-amber/10 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-brand-amber"
+					: isSelected
+						? "shrink-0 rounded bg-brand-north/15 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-brand-north"
+						: "shrink-0 rounded bg-brand-teal/10 px-1.5 py-0.5 font-mono text-[8.5px] uppercase tracking-wider text-brand-teal";
 			return { button, dot, name, sub, badge };
 		};
 
 		const syncFileButtons = () => {
 			$$("[data-anatomy-file]").forEach((btn) => {
-				const file = anatomyFiles.find((f) => f.key === btn.dataset.anatomyFile);
+				const file = anatomyFiles.find(
+					(f) => f.key === btn.dataset.anatomyFile,
+				);
 				if (!file) return;
 				const isSelected = file.key === selected.key;
 				const c = fileButtonClasses(file, isSelected);
@@ -718,7 +757,10 @@
 			}
 			if (viewRenderedBtn) {
 				viewRenderedBtn.className = mode === "rendered" ? activeCls : idleCls;
-				viewRenderedBtn.setAttribute("aria-pressed", String(mode === "rendered"));
+				viewRenderedBtn.setAttribute(
+					"aria-pressed",
+					String(mode === "rendered"),
+				);
 			}
 			if (mode === "rendered") renderPreview();
 		};
@@ -750,7 +792,9 @@
 
 		$$("[data-anatomy-file]").forEach((btn) => {
 			btn.addEventListener("click", () => {
-				const file = anatomyFiles.find((f) => f.key === btn.dataset.anatomyFile);
+				const file = anatomyFiles.find(
+					(f) => f.key === btn.dataset.anatomyFile,
+				);
 				if (file) selectFile(file);
 			});
 		});
@@ -829,7 +873,10 @@
 		const evaluateAccess = (seat, visibility, uncommitted) => {
 			if (seat === "public-notes") {
 				if (uncommitted) {
-					return { visible: false, reason: "Uncommitted working file — not in Public Notes." };
+					return {
+						visible: false,
+						reason: "Uncommitted working file — not in Public Notes.",
+					};
 				}
 				if (visibility === "public") {
 					return { visible: true, reason: "Served publicly · read-only" };
@@ -844,18 +891,28 @@
 			}
 			if (seat === "git") {
 				if (uncommitted) {
-					return { visible: false, reason: "Not committed to Git yet — absent from HEAD." };
+					return {
+						visible: false,
+						reason: "Not committed to Git yet — absent from HEAD.",
+					};
 				}
-				return { visible: true, reason: "Git access reads every committed folder." };
+				return {
+					visible: true,
+					reason: "Git access reads every committed folder.",
+				};
 			}
 			if (seat === "broker") {
 				if (uncommitted) {
 					return {
 						visible: false,
-						reason: "Broker uses committed snapshot. Commit + Refresh index first.",
+						reason:
+							"Broker uses committed snapshot. Commit + Refresh index first.",
 					};
 				}
-				return { visible: true, reason: "Owner broker reads committed snapshot." };
+				return {
+					visible: true,
+					reason: "Owner broker reads committed snapshot.",
+				};
 			}
 			return {
 				visible: true,
@@ -870,8 +927,7 @@
 				'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path><path d="M2 12h20"></path></svg>',
 			"git-branch":
 				'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4" aria-hidden="true"><circle cx="6" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><circle cx="18" cy="6" r="3"></circle><path d="M6 9v6"></path><path d="M18 9a9 9 0 0 1-9 9"></path></svg>',
-			bot:
-				'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4" aria-hidden="true"><path d="M12 8V4H8"></path><rect x="4" y="8" width="16" height="12" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path></svg>',
+			bot: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4" aria-hidden="true"><path d="M12 8V4H8"></path><rect x="4" y="8" width="16" height="12" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path></svg>',
 			monitor:
 				'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4" aria-hidden="true"><rect x="2" y="3" width="20" height="18" rx="2"></rect><path d="M8 21h8"></path><path d="M12 18v3"></path></svg>',
 		};
@@ -882,7 +938,8 @@
 		let seat = "public-notes";
 		let draftState = "none";
 
-		const findSeat = (id) => accessSeats.find((s) => s.id === id) || accessSeats[0];
+		const findSeat = (id) =>
+			accessSeats.find((s) => s.id === id) || accessSeats[0];
 
 		const slipHtml = (title, body, meta, access, draftBadge) => {
 			if (!access.visible) {
@@ -916,7 +973,15 @@
 				const level = container.dataset.accessRoom;
 				let html = accessCards
 					.filter((c) => c.visibility === level)
-					.map((c) => slipHtml(c.title, c.body, c.meta, evaluateAccess(seat, c.visibility, false), null))
+					.map((c) =>
+						slipHtml(
+							c.title,
+							c.body,
+							c.meta,
+							evaluateAccess(seat, c.visibility, false),
+							null,
+						),
+					)
 					.join("");
 				if (level === "internal" && draftState !== "none") {
 					const uncommitted = draftState === "working";
@@ -958,8 +1023,10 @@
 
 		const DRAFT_DESCS = {
 			none: "No extra draft exists yet. Click “Edit locally” to write an uncommitted Markdown file.",
-			working: "Saved to disk in notes/internal/, not committed. Watch who can read it right now.",
-			committed: "Committed to Git and broker index refreshed. Now watch it still skip Public Notes.",
+			working:
+				"Saved to disk in notes/internal/, not committed. Watch who can read it right now.",
+			committed:
+				"Committed to Git and broker index refreshed. Now watch it still skip Public Notes.",
 		};
 
 		const renderDraftBar = () => {
@@ -973,9 +1040,11 @@
 			if (editBtn) {
 				const base =
 					"rounded-lg border border-paper/25 bg-paper/5 px-3.5 py-2 font-display text-[12.5px] font-semibold text-paper transition-colors hover:bg-paper/15";
-				editBtn.className = draftState === "working" ? `${base} is-working` : base;
+				editBtn.className =
+					draftState === "working" ? `${base} is-working` : base;
 				editBtn.disabled = draftState === "working";
-				editBtn.textContent = draftState === "working" ? "1 · In working copy" : "1. Edit locally";
+				editBtn.textContent =
+					draftState === "working" ? "1 · In working copy" : "1. Edit locally";
 			}
 			if (commitBtn) {
 				if (draftState === "working") {
@@ -1016,7 +1085,11 @@
 			const warn = seat === "broker" || seat === "git";
 			verdict.className = `mt-6 rounded-2xl border p-4 sm:p-5 ${warn ? "is-warn" : seat === "public-notes" ? "is-public" : "access-verdict-local"}`;
 			if (iconSlot) {
-				iconSlot.innerHTML = warn ? VERDICT_ICONS.warn : seat === "public-notes" ? VERDICT_ICONS.eye : VERDICT_ICONS.check;
+				iconSlot.innerHTML = warn
+					? VERDICT_ICONS.warn
+					: seat === "public-notes"
+						? VERDICT_ICONS.eye
+						: VERDICT_ICONS.check;
 			}
 			if (titleEl) titleEl.textContent = `Viewing as: ${s.label}`;
 			if (textEl) textEl.textContent = s.verdict;
@@ -1043,22 +1116,28 @@
 				renderAccess();
 			});
 		});
-		document.getElementById("access-edit-btn")?.addEventListener("click", () => {
-			if (draftState === "none") {
-				draftState = "working";
+		document
+			.getElementById("access-edit-btn")
+			?.addEventListener("click", () => {
+				if (draftState === "none") {
+					draftState = "working";
+					renderAccess();
+				}
+			});
+		document
+			.getElementById("access-commit-btn")
+			?.addEventListener("click", () => {
+				if (draftState === "working") {
+					draftState = "committed";
+					renderAccess();
+				}
+			});
+		document
+			.getElementById("access-reset-btn")
+			?.addEventListener("click", () => {
+				draftState = "none";
 				renderAccess();
-			}
-		});
-		document.getElementById("access-commit-btn")?.addEventListener("click", () => {
-			if (draftState === "working") {
-				draftState = "committed";
-				renderAccess();
-			}
-		});
-		document.getElementById("access-reset-btn")?.addEventListener("click", () => {
-			draftState = "none";
-			renderAccess();
-		});
+			});
 	}
 
 	/* ---------- Pipeline: steps, discard + rebuild ---------- */
@@ -1109,7 +1188,8 @@
 				btn.classList.toggle("is-ghost", ghost);
 				btn.setAttribute("aria-pressed", String(selected));
 				const label = btn.querySelector("[data-pipeline-step-label]");
-				if (label) label.textContent = ghost ? "Discarded · derived" : step.label;
+				if (label)
+					label.textContent = ghost ? "Discarded · derived" : step.label;
 			});
 			if (offlinePanel) offlinePanel.hidden = !currentDisabled;
 			if (detailPanel) detailPanel.hidden = currentDisabled;
@@ -1129,9 +1209,14 @@
 				btn.disabled = on;
 				btn.classList.toggle("is-spinning", on);
 			}
-			setButtonText(rebuildBtn, on ? "Rebuilding from Git…" : "Rebuild from Git commit");
+			setButtonText(
+				rebuildBtn,
+				on ? "Rebuilding from Git…" : "Rebuild from Git commit",
+			);
 			if (rebuildLabel2) {
-				rebuildLabel2.textContent = on ? "Rebuilding…" : "Rebuild mirror from Git";
+				rebuildLabel2.textContent = on
+					? "Rebuilding…"
+					: "Rebuild mirror from Git";
 			}
 			if (discardBtn) discardBtn.disabled = on;
 		};
@@ -1151,10 +1236,26 @@
 			};
 			appendLine("Reading committed Git archive (notes/)…");
 			const stages = [
-				{ at: 420, pct: 38, msg: "Exporting pristine source/ tree from pinned commit…" },
-				{ at: 860, pct: 68, msg: "Indexing writable mirror/ copy with Basic Memory…" },
-				{ at: 1320, pct: 92, msg: "Mounting separate read-only serving index…" },
-				{ at: 1750, pct: 100, msg: "Ready — read-only broker serving refreshed snapshot." },
+				{
+					at: 420,
+					pct: 38,
+					msg: "Exporting pristine source/ tree from pinned commit…",
+				},
+				{
+					at: 860,
+					pct: 68,
+					msg: "Indexing writable mirror/ copy with Basic Memory…",
+				},
+				{
+					at: 1320,
+					pct: 92,
+					msg: "Mounting separate read-only serving index…",
+				},
+				{
+					at: 1750,
+					pct: 100,
+					msg: "Ready — read-only broker serving refreshed snapshot.",
+				},
 			];
 			rebuildTimers = stages.map((stage) =>
 				window.setTimeout(() => {
@@ -1240,7 +1341,11 @@
 						reasons.push(`path outside ${rule.paths}`);
 					}
 				}
-				return { rule, matches: reasons.length === 0, reason: reasons.join(" · ") };
+				return {
+					rule,
+					matches: reasons.length === 0,
+					reason: reasons.join(" · "),
+				};
 			});
 
 		// Rules card
@@ -1347,7 +1452,9 @@
 		const skillSourceEl = document.getElementById("context-skill-source");
 		const skillSecretsEl = document.getElementById("context-skill-secrets");
 		const skillReadBtn = document.getElementById("context-skill-read-btn");
-		const skillSecretsBtn = document.getElementById("context-skill-secrets-btn");
+		const skillSecretsBtn = document.getElementById(
+			"context-skill-secrets-btn",
+		);
 
 		const renderSkill = () => {
 			const skill = skills[skillIdx];
@@ -1384,14 +1491,20 @@
 					skillAction === "source"
 						? "inline-flex items-center justify-center gap-1.5 rounded-xl bg-brand-teal px-3 py-2.5 font-display text-[12px] font-semibold text-white transition-colors"
 						: "inline-flex items-center justify-center gap-1.5 rounded-xl bg-deep px-3 py-2.5 font-display text-[12px] font-semibold text-paper transition-colors hover:bg-brand-teal";
-				skillReadBtn.setAttribute("aria-pressed", String(skillAction === "source"));
+				skillReadBtn.setAttribute(
+					"aria-pressed",
+					String(skillAction === "source"),
+				);
 			}
 			if (skillSecretsBtn) {
 				skillSecretsBtn.className =
 					skillAction === "secrets"
 						? "inline-flex items-center justify-center gap-1.5 rounded-xl border border-brand-amber bg-brand-amber px-3 py-2.5 font-display text-[12px] font-semibold text-white transition-colors"
 						: "inline-flex items-center justify-center gap-1.5 rounded-xl border border-ink/20 bg-cream px-3 py-2.5 font-display text-[12px] font-semibold text-ink transition-colors hover:border-brand-amber hover:text-brand-amber";
-				skillSecretsBtn.setAttribute("aria-pressed", String(skillAction === "secrets"));
+				skillSecretsBtn.setAttribute(
+					"aria-pressed",
+					String(skillAction === "secrets"),
+				);
 			}
 		};
 
@@ -1424,7 +1537,11 @@
 			fixture: "Synthetic / fixture-tested",
 			notshipped: "Next, open & not shipped",
 		};
-		const LANE_LINES = { working: "Line 01", fixture: "Line 02", notshipped: "Line 03" };
+		const LANE_LINES = {
+			working: "Line 01",
+			fixture: "Line 02",
+			notshipped: "Line 03",
+		};
 		const FILTERED_LABEL = "Filtered · click to clear";
 
 		let ledgerBucket = "all";
@@ -1440,11 +1557,13 @@
 		const resetBtnL = document.getElementById("ledger-reset-btn");
 		const emptyEl = document.getElementById("ledger-empty");
 
-		const rowFor = (ref) => document.querySelector(`[data-ledger-ref="${ref}"]`);
+		const rowFor = (ref) =>
+			document.querySelector(`[data-ledger-ref="${ref}"]`);
 
 		const itemMatches = (item) => {
 			if (ledgerBucket !== "all" && item.bucket !== ledgerBucket) return false;
-			if (ledgerCategory !== "all" && item.category !== ledgerCategory) return false;
+			if (ledgerCategory !== "all" && item.category !== ledgerCategory)
+				return false;
 			const q = ledgerQuery.trim().toLowerCase();
 			if (!q) return true;
 			const hay = [
@@ -1476,7 +1595,9 @@
 				if (svg) svg.style.transform = open ? "rotate(180deg)" : "";
 			}
 			if (label && item) {
-				label.textContent = open ? "Hide sources" : `Sources (${item.sources.length})`;
+				label.textContent = open
+					? "Hide sources"
+					: `Sources (${item.sources.length})`;
 			}
 		};
 
@@ -1495,12 +1616,15 @@
 			if (shownCountEl) shownCountEl.textContent = String(shown);
 			if (emptyEl) emptyEl.hidden = shown !== 0;
 			const hasFilters =
-				ledgerBucket !== "all" || ledgerCategory !== "all" || ledgerQuery.trim() !== "";
+				ledgerBucket !== "all" ||
+				ledgerCategory !== "all" ||
+				ledgerQuery.trim() !== "";
 			if (resetBtnL) resetBtnL.hidden = !hasFilters;
 			if (expandBtn) {
 				expandBtn.hidden = shown === 0;
 				const allOpen =
-					visibleRefs.length > 0 && visibleRefs.every((r) => expandedRefs.has(r));
+					visibleRefs.length > 0 &&
+					visibleRefs.every((r) => expandedRefs.has(r));
 				expandBtn.textContent = allOpen ? "Collapse links" : "Expand links";
 			}
 			// Chips
@@ -1526,7 +1650,9 @@
 				btn.setAttribute("aria-pressed", String(active));
 				const badgeText = btn.querySelector("[data-ledger-lane-badge]");
 				if (badgeText) {
-					badgeText.textContent = active ? FILTERED_LABEL : LANE_LINES[laneBucket];
+					badgeText.textContent = active
+						? FILTERED_LABEL
+						: LANE_LINES[laneBucket];
 					const badge = badgeText.closest("span");
 					if (badge) badge.classList.toggle("opacity-80", !active);
 				}
@@ -1609,7 +1735,8 @@
 
 		expandBtn?.addEventListener("click", () => {
 			const visible = ledgerItems.filter(itemMatches).map((i) => i.ref);
-			const allOpen = visible.length > 0 && visible.every((r) => expandedRefs.has(r));
+			const allOpen =
+				visible.length > 0 && visible.every((r) => expandedRefs.has(r));
 			if (allOpen) {
 				for (const ref of visible) expandedRefs.delete(ref);
 			} else {
@@ -1620,8 +1747,12 @@
 		});
 
 		resetBtnL?.addEventListener("click", resetLedger);
-		document.getElementById("ledger-empty-reset")?.addEventListener("click", resetLedger);
-		document.getElementById("ledger-show-all")?.addEventListener("click", resetLedger);
+		document
+			.getElementById("ledger-empty-reset")
+			?.addEventListener("click", resetLedger);
+		document
+			.getElementById("ledger-show-all")
+			?.addEventListener("click", resetLedger);
 
 		applyFilters();
 	}
@@ -1642,7 +1773,8 @@
 			const label = $(".copy-label", copyBtn);
 			if (copyIcon) copyIcon.hidden = false;
 			if (checkIcon) checkIcon.hidden = true;
-			if (label && copyBtn.dataset.labelCopy) label.textContent = copyBtn.dataset.labelCopy;
+			if (label && copyBtn.dataset.labelCopy)
+				label.textContent = copyBtn.dataset.labelCopy;
 			copyBtn.classList.remove("is-copied");
 		};
 
@@ -1672,7 +1804,9 @@
 			}
 			$$("[data-quickstart-tab]").forEach((btn) => {
 				const active = btn.dataset.quickstartTab === tab.id;
-				const tabObj = quickTabs.find((t) => t.id === btn.dataset.quickstartTab);
+				const tabObj = quickTabs.find(
+					(t) => t.id === btn.dataset.quickstartTab,
+				);
 				if (active && tabObj?.warning) {
 					btn.className =
 						"quickstart-tab-gold rounded-lg px-3 py-2 font-display text-[12px] font-semibold transition-colors";

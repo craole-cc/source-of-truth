@@ -32,7 +32,7 @@ compliance.
 - Always start scripts with `#!/bin/sh` for POSIX compliance, or `#!/bin/bash`
   if Bash features are required.
 - Always include `# shellcheck enable=all` at the top of each script.
-- Use `# shellcheck disable=SC####` only if absolutely neceessary
+- Use `# shellcheck disable=SC####` only if absolutely necessary
 - Run ShellCheck on all scripts before committing.
 
 ## 2. Script Structure
@@ -155,7 +155,7 @@ set_defaults() {
   : "${DELIMITER:="$(printf '\037')"}"
   : "${VERBOSITY:=3}"
 
-  #|-> Local/Default variales
+  #|-> Local/Default variables
   cleanup
   delimiter="${DELIMITER}"
   verbosity="${VERBOSITY}"

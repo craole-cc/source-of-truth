@@ -62,9 +62,9 @@ older report.
 
 The real CLI was built in the isolated clone and run through a pseudo-terminal with a temporary `HOME`, explicit
 `SOT_VAULT_ROOT`, and a temporary config. With an existing empty TOML config, selecting local setup created a vault and
-its initial commit, then panicked at `controller/engine/src/vault/setup/config.rs:91` (`index not found`) while saving the
-configuration. An explicit nonexistent config was rejected before setup. This leaves a repository behind and does not
-complete onboarding.
+its initial commit, then panicked at `controller/engine/src/vault/setup/config.rs:91` (`index not found`) while saving
+the configuration. An explicit nonexistent config was rejected before setup. This leaves a repository behind and does
+not complete onboarding.
 
 With a config initialized to `[vaults]`, the real CLI local path completed and saved its configuration. The Git log
 showed `Initialize vault`, and the three visibility directories existed. A second CLI run cloned that local repository
@@ -134,10 +134,10 @@ complete audit of all external HTTP, Git, or logging behavior. No real tokens we
 
 ## Broker And Clients
 
-`controller/engine/src/vault/broker.rs` declares only `bm_search` and `bm_read`, rejects other tool calls, and sets the socket
-mode to `0600`. The workspace tests passed broker tests including read-tool project pinning and stdio reconnection after
-restart. A live launcher test also listed those two tools, rejected `bm_write`, and showed socket mode `600` with the
-audit user as owner, as described above. This is not a complete security or client acceptance test.
+`controller/engine/src/vault/broker.rs` declares only `bm_search` and `bm_read`, rejects other tool calls, and sets the
+socket mode to `0600`. The workspace tests passed broker tests including read-tool project pinning and stdio
+reconnection after restart. A live launcher test also listed those two tools, rejected `bm_write`, and showed socket
+mode `600` with the audit user as owner, as described above. This is not a complete security or client acceptance test.
 
 Codex, Pi, Hermes, and VS Code were not connected to this isolated broker. Indexed search/read, a synthetic committed
 note appearing after refresh, concurrent clients, startup while preparing the mirror, and unsafe socket path behavior
@@ -1093,11 +1093,11 @@ mount and the archive verifier correctly rejected the temporary fixtures created
 filesystem and writable by `craole-cc`, so the mount-boundary rejections disappeared. All archive safety checks
 remained enabled.
 
-`cargo test --locked -p sot-engine` passed: 235 library tests and 2 integration tests passed, 0 failed, 3
-ignored. The controller crate compiles cleanly (`cargo build --locked -p sot-engine`), `cargo fmt --check
--p sot-engine` passes, and `cargo clippy -p sot-engine` reports no warnings. The 143 `clippy::map_err_ignore`
-and 100 `missing_docs` errors observed under `-D` flags are pre-existing in unchanged controller code
-(`controller/engine/src/vault/skills.rs` and `controller/engine/src/vault/setup/mod.rs`); none are in the lines touched here.
+`cargo test --locked -p sot-engine` passed: 235 library tests and 2 integration tests passed, 0 failed, 3 ignored. The
+controller crate compiles cleanly (`cargo build --locked -p sot-engine`), `cargo fmt --check -p sot-engine` passes, and
+`cargo clippy -p sot-engine` reports no warnings. The 143 `clippy::map_err_ignore` and 100 `missing_docs` errors
+observed under `-D` flags are pre-existing in unchanged controller code (`controller/engine/src/vault/skills.rs` and
+`controller/engine/src/vault/setup/mod.rs`); none are in the lines touched here.
 
 Three genuine fixture failures remained after the mount move and were fixed. Each test created its owner-controlled
 destination parent with `fs::create_dir_all`, which under the `0002` umask yields a group-writable `0o775` directory,
@@ -1106,7 +1106,8 @@ rejected by the `open_materialization_parent` safety check
 explicitly secured with `set_permissions(&parent, Permissions::from_mode(0o700))`, matching the existing convention
 used elsewhere in these files:
 
-- `controller/engine/src/vault/broker.rs`: `synthetic client skills` directory and `owner destination parent` (`2` lines)
+- `controller/engine/src/vault/broker.rs`: `synthetic client skills` directory and `owner destination parent` (`2`
+  lines)
 - `controller/engine/src/vault/skills.rs`: `controlled destination parent` (`1` line)
 
 No archive safety check was weakened, and all pre-existing uncommitted work in the checkout was preserved. The

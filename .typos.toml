@@ -1,3 +1,6 @@
 [default]
   [default.extend-words]
     WRONLY = "WRONLY"
+    unparseable = "unparseable"
+    caf = "caf"
+    ba = "ba" # git blob-hash fragments in docs (e.g. d8ba332)

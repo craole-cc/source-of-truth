@@ -163,6 +163,6 @@ container-lane alternative (gates on the server instead of here) is
   hosts, and the private-session gate (exact `Host: 127.0.0.1:4262`, one-use `/_open/` cookie,
   `frame-ancestors 'none'`) assumes direct loopback access anyway. Test the UI via `docker compose up` or
   a local `app --open --headless`; the container-mode entry link prints in the logs as
-  "Docker private Source of Truth: http://127.0.0.1:4262/_open/<token>".
+  "Docker private Source of Truth: <http://127.0.0.1:4262/_open/><token>".
 - Older phase handoffs live in the same directory (`phase5-handoff*.md`,
   `rust-cross-platform-migration-handoff.md`); this wrap-up is `notes/internal/docs/shared-topnav-handoff.md`.

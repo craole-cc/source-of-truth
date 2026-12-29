@@ -47,7 +47,7 @@ mkdir -p "$results_dir"
 # ── Environment ──────────────────────────────────────────────────────────────
 probe_dir="${TMPDIR:-/tmp}"
 exec_probe="$probe_dir/.sot-exec-probe-$$"
-printf '#!/bin/sh\necho exec-probe-ok\n' > "$exec_probe"
+printf '#!/bin/sh\necho exec-probe-ok\n' >"$exec_probe"
 chmod +x "$exec_probe"
 if exec_out="$("$exec_probe" 2>&1)"; then
   exec_result="OK ($exec_out)"
@@ -87,7 +87,7 @@ rm -f "$probe_dir/.sot-clock-a-$$" "$probe_dir/.sot-clock-b-$$"
     printf '%-9s %s\n' "$tool:" "$(command -v "$tool" 2>/dev/null || echo MISSING)"
   done
   echo '```'
-} > "$report"
+} >"$report"
 
 # ── Syscall probe: replicate the exact opens the failing tests make ──────────
 {
@@ -96,7 +96,7 @@ rm -f "$probe_dir/.sot-clock-a-$$" "$probe_dir/.sot-clock-b-$$"
   echo '```'
   probe_dir="${TMPDIR:-/tmp}/sot-probe-$$"
   mkdir -p "${probe_dir}/state_root" 2>/dev/null || true
-  if ( exec 3<"${probe_dir}/state_root" ) 2>/dev/null; then
+  if (exec 3<"${probe_dir}/state_root") 2>/dev/null; then
     echo "open(2) on a directory via exec 3<dir succeeds"
   else
     echo "open(2) on a directory via exec 3<dir FAILED"
@@ -104,18 +104,18 @@ rm -f "$probe_dir/.sot-clock-a-$$" "$probe_dir/.sot-clock-b-$$"
   ls -ld "${probe_dir}/state_root" 2>&1 || true
   rmdir "${probe_dir}/state_root" "${probe_dir}" 2>/dev/null || true
   echo '```'
-} >> "$report"
+} >>"$report"
 
-echo '```' >> "$report"
+echo '```' >>"$report"
 
 # ── Build (the broker tests resolve mcp-relay from the target dir) ───────────
 {
   echo
   echo "## Build (cargo build -p engine --bins)"
   echo '```'
-} >> "$report"
-cargo build -p engine --bins >> "$report" 2>&1
-echo '```' >> "$report"
+} >>"$report"
+cargo build -p engine --bins >>"$report" 2>&1
+echo '```' >>"$report"
 
 # ── Tests, run A/B (engine-only mode). Under --gate these are skipped:
 #    run C (xtask run-tests --all) already includes the engine lib tests,
@@ -127,10 +127,10 @@ if [ "$run_gate" = true ]; then
   rc_a="skipped (--gate)"
   rc_b="skipped (--gate)"
   echo "runs A/B skipped (--gate: engine tests run once, in run C)"
-  : > "$raw"
+  : >"$raw"
 else
   echo "run A: cargo test -p engine --lib (TMPDIR=${TMPDIR:-/tmp}) ..."
-  cargo test -p engine --lib > "$raw" 2>&1
+  cargo test -p engine --lib >"$raw" 2>&1
   rc_a=$?
 
   {
@@ -144,7 +144,7 @@ else
     echo '```'
     grep -B2 -A6 "panicked at" "$raw" | head -160
     echo '```'
-  } >> "$report"
+  } >>"$report"
 
   # ── Tests, run B: only if run A failed — same suite, TMPDIR in repo ──
   if [ "$rc_a" -ne 0 ]; then
@@ -152,7 +152,7 @@ else
     mkdir -p "$run_b_dir"
     raw_b="$results_dir/.raw-b-$stamp.log"
     echo "run B: same suite with TMPDIR=$run_b_dir ..."
-    TMPDIR="$run_b_dir" cargo test -p engine --lib > "$raw_b" 2>&1
+    TMPDIR="$run_b_dir" cargo test -p engine --lib >"$raw_b" 2>&1
     rc_b=$?
     {
       echo
@@ -165,7 +165,7 @@ else
       echo '```'
       grep -B2 -A6 "panicked at" "$raw_b" | head -120
       echo '```'
-    } >> "$report"
+    } >>"$report"
     rm -f "$raw_b"
   fi
 fi
@@ -175,7 +175,7 @@ rc_gate="skipped (use --gate)"
 if [ "$run_gate" = true ]; then
   echo "run C: xtask run-tests --all ..."
   raw_gate="$results_dir/.raw-gate-$stamp.log"
-  if cargo run -q --locked --manifest-path "${PRJ_ROOT:-$PWD}/Cargo.toml" -p xtask --bin run-tests -- --all --no-export > "$raw_gate" 2>&1; then
+  if cargo run -q --locked --manifest-path "${PRJ_ROOT:-$PWD}/Cargo.toml" -p xtask --bin run-tests -- --all --no-export >"$raw_gate" 2>&1; then
     rc_gate=0
   else
     rc_gate=$?
@@ -193,7 +193,7 @@ if [ "$run_gate" = true ]; then
       sed -n '/FAILED/,$p' "$raw_gate" | sed -n '1,200p'
       echo '```'
     fi
-  } >> "$report"
+  } >>"$report"
   rm -f "$raw_gate"
 fi
 
@@ -204,7 +204,7 @@ if [ -s "$raw" ]; then
     echo '```'
     cat "$raw"
     echo '```'
-  } >> "$report"
+  } >>"$report"
 fi
 rm -f "$raw"
 cp "$report" "$results_dir/latest.md"

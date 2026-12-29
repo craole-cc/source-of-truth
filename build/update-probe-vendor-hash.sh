@@ -25,10 +25,10 @@ if build_output=$(build_probes 2>&1); then
   exit 0
 fi
 
-got=$(printf '%s\n' "${build_output}" \
-  | grep -o 'got:[[:space:]]*sha256-[A-Za-z0-9+/=]*' \
-  | head -n 1 \
-  | awk '{print $2}' || true)
+got=$(printf '%s\n' "${build_output}" |
+  grep -o 'got:[[:space:]]*sha256-[A-Za-z0-9+/=]*' |
+  head -n 1 |
+  awk '{print $2}' || true)
 if [[ -z "${got}" ]]; then
   printf '%s\n' "${build_output}" >&2
   printf 'Build failed without a vendor hash mismatch; %s left unchanged.\n' "${probes_nix}" >&2

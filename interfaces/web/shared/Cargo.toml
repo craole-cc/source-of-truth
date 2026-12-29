@@ -6,11 +6,11 @@
 
 [dependencies]
   api.workspace = true
-  miette.workspace = true
+  configuration.workspace = true
   macros.workspace = true
+  miette.workspace = true
   serde_json.workspace = true
   thiserror.workspace = true
-  configuration.workspace = true
 
 [build-dependencies]
   configuration.workspace = true

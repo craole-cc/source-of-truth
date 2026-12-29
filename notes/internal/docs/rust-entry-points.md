@@ -43,14 +43,13 @@ checking one crate directly; the workspace driver below runs the same checks for
 inspect cfg-disabled code. The error-export check verifies names only; the error rule's types, source preservation,
 and diagnostics still require tests and review.
 
-Run `cargo run -p xtask --bin check-rust-api --locked` from the declared Nix development environment to check every workspace library
-target, including `rlib`, `dylib`, `cdylib`, `staticlib`, and procedural-macro outputs. The driver discovers workspace
-members and crate types from Cargo metadata, generates private-item rustdoc JSON with the pinned toolchain, and applies
-the entry-point, error-export, and public-prelude checkers. It removes stale JSON before generation, honors Cargo's
-reported target directory, and fails if generation, artifact discovery, or any checker fails. `build/check.sh` runs
-this driver as part of the project check, and
-`cargo test -p xtask --bin check-rust-api` covers its target selection and command construction without building or
-testing the workspace.
+Run `cargo run -p xtask --bin check-rust-api --locked` from the declared Nix development environment to check every
+workspace library target, including `rlib`, `dylib`, `cdylib`, `staticlib`, and procedural-macro outputs. The driver
+discovers workspace members and crate types from Cargo metadata, generates private-item rustdoc JSON with the pinned
+toolchain, and applies the entry-point, error-export, and public-prelude checkers. It removes stale JSON before
+generation, honors Cargo's reported target directory, and fails if generation, artifact discovery, or any checker fails.
+`build/check.sh` runs this driver as part of the project check, and `cargo test -p xtask --bin check-rust-api` covers
+its target selection and command construction without building or testing the workspace.
 
 The driver has no per-crate skip list and does not convert checker findings into exceptions. Findings require review
 against each target's actual API constraints before they are treated as rule violations. The checkers identify

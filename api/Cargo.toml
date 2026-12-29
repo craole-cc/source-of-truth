@@ -2,14 +2,14 @@
   name = "api"
   version.workspace = true
   edition.workspace = true
-  license.workspace = true
   description = "Who may do it: visibility, principals, and authorization"
+  license.workspace = true
 
 [features]
-  # The §3.4 HTTP surface: axum Router over `Guarded<dyn Store>`.
-  http = ["dep:axum", "dep:serde_json", "client"]
   # §4.1 bearer tokens: the hashed store behind `Authorization`.
   client = ["dep:getrandom", "dep:serde_json", "dep:sha2"]
+  # The §3.4 HTTP surface: axum Router over `Guarded<dyn Store>`.
+  http = ["dep:axum", "dep:serde_json", "client"]
 
 [dependencies]
   axum = { version = "0.8", optional = true }

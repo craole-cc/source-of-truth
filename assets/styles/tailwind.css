@@ -7,21 +7,22 @@
    (--bg-cream, --ink-primary, --teal, ...) so Tailwind utilities and
    hand-written classes agree. */
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-display: "Space Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-serif: "Instrument Serif", Georgia, "Times New Roman", serif;
-  --font-mono: "Lilex", ui-monospace, SFMono-Regular, Menlo, monospace;
+	--font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+	--font-display:
+		"Space Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif;
+	--font-serif: "Instrument Serif", Georgia, "Times New Roman", serif;
+	--font-mono: "Lilex", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --color-cream: #faf7f2;
-  --color-paper: #f7f5f0;
-  --color-sand: #efeae1;
-  --color-ink: #1c1917;
-  --color-stone-ink: #57534e;
-  --color-muted-ink: #78716c;
-  --color-deep: #17201e;
-  --color-deep-raised: #1e2c29;
-  --color-brand-teal: #0e7490;
-  --color-brand-north: #67e8f9;
-  --color-brand-amber: #92400e;
-  --color-brand-gold: #f5d078;
+	--color-cream: #faf7f2;
+	--color-paper: #f7f5f0;
+	--color-sand: #efeae1;
+	--color-ink: #1c1917;
+	--color-stone-ink: #57534e;
+	--color-muted-ink: #78716c;
+	--color-deep: #17201e;
+	--color-deep-raised: #1e2c29;
+	--color-brand-teal: #0e7490;
+	--color-brand-north: #67e8f9;
+	--color-brand-amber: #92400e;
+	--color-brand-gold: #f5d078;
 }

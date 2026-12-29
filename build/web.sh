@@ -5,6 +5,6 @@ set -eu
 : "${PRJ_ROOT:?PRJ_ROOT is not set; load the project environment first}"
 
 exec \
-	cargo run --quiet --locked \
-	--manifest-path "${PRJ_ROOT}/Cargo.toml" \
-	-p xtask --bin web -- "$@"
+  cargo run --quiet --locked \
+  --manifest-path "${PRJ_ROOT}/Cargo.toml" \
+  -p xtask --bin web -- "$@"

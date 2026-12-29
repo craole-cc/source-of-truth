@@ -21,8 +21,18 @@
     license = "MIT"
 
   [workspace.dependencies]
+    [workspace.dependencies.api]
+      path = "api"
+
     [workspace.dependencies.base64]
       version = "0.22.1"
+
+    [workspace.dependencies.clap]
+      version = "4.6.10"
+      features = ["derive"]
+
+    [workspace.dependencies.configuration]
+      path = "configuration"
 
     [workspace.dependencies.content]
       path = "content"
@@ -30,12 +40,17 @@
     [workspace.dependencies.dirs]
       version = "6"
 
+    [workspace.dependencies.engine]
+      path = "controller/engine"
+
     [workspace.dependencies.heck]
       version = "0.5"
 
-      [workspace.dependencies.clap]
-      version = "4.6.10"
-      features = ["derive"]
+    [workspace.dependencies.macros]
+      path = "macros/declarative"
+
+    [workspace.dependencies.macros-proc]
+      path = "macros/procedural"
 
     [workspace.dependencies.miette]
       version = "7"
@@ -57,6 +72,9 @@
     [workspace.dependencies.saphyr-parser]
       version = "0.2"
 
+    [workspace.dependencies.selectors]
+      path = "controller/selectors"
+
     [workspace.dependencies.serde]
       version = "1"
       features = ["derive"]
@@ -66,30 +84,6 @@
 
     [workspace.dependencies.serde_yaml]
       version = "0.9"
-
-    [workspace.dependencies.api]
-      path = "api"
-
-    [workspace.dependencies.configuration]
-      path = "configuration"
-
-    [workspace.dependencies.engine]
-      path = "controller/engine"
-
-    [workspace.dependencies.selectors]
-      path = "controller/selectors"
-
-    [workspace.dependencies.macros]
-      path = "macros/declarative"
-
-    [workspace.dependencies.macros-proc]
-      path = "macros/procedural"
-
-    [workspace.dependencies.web-shared]
-      path = "interfaces/web/shared"
-
-    [workspace.dependencies.web-topcoat]
-      path = "interfaces/web/topcoat"
 
     [workspace.dependencies.syn]
       version = "3.0.10"
@@ -120,6 +114,12 @@
       version = "0.3"
       default-features = false
       features = ["fmt", "registry"]
+
+    [workspace.dependencies.web-shared]
+      path = "interfaces/web/shared"
+
+    [workspace.dependencies.web-topcoat]
+      path = "interfaces/web/topcoat"
 
   [workspace.lints]
     [workspace.lints.clippy]

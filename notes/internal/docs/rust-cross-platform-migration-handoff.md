@@ -72,15 +72,16 @@ Known starting points:
 - `build/select-rules.py`, `build/select-skills.py`, `build/verify-public-archive.py`,
   `build/prepare-public-generation.py`, `build/public-mirror-content-contract.py` and the
   `build/public-session-{prepare,helper,supervisor}.py` family are more than test utilities. Controller and broker code
-  invokes several at runtime. The broker also generates a Python stdio launcher in `controller/engine/src/vault/broker.rs`.
-  Trace all callers and packaging before replacing them.
+  invokes several at runtime. The broker also generates a Python stdio launcher in
+  `controller/engine/src/vault/broker.rs`. Trace all callers and packaging before replacing them.
 - `tests/` contains Python and shell regression suites, reusable fixture machinery, and opt-in host/client/model
   probes. Rust tests also embed Python or shell fixtures and launch external interpreters. Port the behaviors and
   failure assertions, including opt-in boundaries, rather than merely changing file extensions.
-- `controller/engine/src/notes/server.rs` starts NoteDiscovery through Python and `controller/engine/src/vault/service.rs` resolves
-  Basic Memory. These third-party integrations currently affect normal functionality. Decide and implement a
-  Python-free default or replacement with equivalent user-facing behavior; optional integrations may require their
-  own explicitly installed dependencies, but the base app must run without them. Do not claim parity from a mock.
+- `controller/engine/src/notes/server.rs` starts NoteDiscovery through Python and
+  `controller/engine/src/vault/service.rs` resolves Basic Memory. These third-party integrations currently affect normal
+  functionality. Decide and implement a Python-free default or replacement with equivalent user-facing behavior;
+  optional integrations may require their own explicitly installed dependencies, but the base app must run without them.
+  Do not claim parity from a mock.
 - `flake.nix` and Nix helpers define optional environments, packages and checks; some invoke Python probes or assume a
   Nix store. `configuration/src/toolchain.rs`, `PRJ_ROOT`/`PRJ_CACHE` setup and current developer shortcuts also need
   review for non-Nix operation. Keep Nix as an optional adapter, not an implicit prerequisite for ordinary Cargo use.

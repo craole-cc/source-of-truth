@@ -9,12 +9,12 @@
   clap.workspace = true
   configuration.workspace = true
   dirs.workspace = true
+  engine.workspace = true
+  macros.workspace = true
   miette = { workspace = true, features = ["fancy"] }
   rustix = { version = "1", features = ["fs"] }
   serde.workspace = true
   serde_json.workspace = true
-  engine.workspace = true
-  macros.workspace = true
   thiserror.workspace = true
   tokio.workspace = true
   tracing.workspace = true

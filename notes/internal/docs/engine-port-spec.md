@@ -9,11 +9,13 @@ Working ledger for the `source-of-truth` engine port: Python `build/` +
 `tests/` engine surface → `controller/engine` (Rust). Plan: issue #30
 comment `7918172304`. Order: verifier+stager ports → cutover → retire the
 5 family .py + 3 bundled .py + `skills.rs:2413/2423/2561` + ledger +
-#30 comment (update `tests/public-mirror-content-contract.sh`) → tests
+
+## 30 comment (update `tests/public-mirror-content-contract.sh`) → tests
+
 phase (23 port / 9 retire; `connect.rs:1281`) → VS-Code tail → landing
 style → release → #19 → P4 → #22 → #23 → #21.
 
-## Status
+### Status
 
 - Steps 1–3 committed and pushed (public-session-preparation CLI + 13
   contract tests). Corrections folded in below.
@@ -36,7 +38,7 @@ style → release → #19 → P4 → #22 → #23 → #21.
   tests phase.
 - Next: the retirement wave and tests phase per the order above.
 
-## Bugs found and fixed during the in-process port
+### Bugs found and fixed during the in-process port
 
 Do NOT reintroduce any of these — each is pinned to Python SoT behaviour.
 
@@ -100,7 +102,7 @@ READDIR + LOCKED-recovery runs added to the contract tests.
     was correct all along — do not "fix" `start_notes`/`probe_vault_setup`
     for this.
 
-### Test-infra pitfalls (not semantics, still bite)
+#### Test-infra pitfalls (not semantics, still bite)
 
 - Tests live in in-lib `#[cfg(test)]` mods — `#[path]`-included files are
   rejected by the engine lints.
@@ -123,7 +125,7 @@ READDIR + LOCKED-recovery runs added to the contract tests.
   marker (400-line cap, then `## Full output`) — never "first FAILED to
   EOF", which let cargo warning floods bury the real error.
 
-## Parity rules that are NOT bugs (security contract)
+### Parity rules that are NOT bugs (security contract)
 
 - **Fail-closed mount walk** — manifest output ancestry to `/` must share
   one mount identity; any boundary rejects ("manifest output ancestry
@@ -139,7 +141,7 @@ READDIR + LOCKED-recovery runs added to the contract tests.
   pass in prepared shape; nothing else drifts.
 - **Manifest schema** `sot-public-tree-manifest-v1`; canonical JSON =
   `json.dumps(ensure_ascii=True, sort_keys=True, separators=(",", ":"))`
-  + `\n`; digest = sha256(canonical_json(payload)).
+  - `\n`; digest = sha256(canonical_json(payload)).
 - **Limits** — chunk 64K / entries 100K / file 256M / total 2G /
   shape-path 64M / markdown 16M / manifest 16M (32M hard) / MAX_DEPTH
   128. Markdown over-limit label: "source/prepared Markdown exceeds the
@@ -158,7 +160,7 @@ READDIR + LOCKED-recovery runs added to the contract tests.
 - **Extraction** — ustar+pax+GNU-L, `public/`-prefixed only, ≤128 parts,
   256M/file 2G total 100K entries, create with `xb`.
 
-## API surfaces (current)
+### API surfaces (current)
 
 - `public_verifier.rs` (1366-line python = `build/verify-public-archive.py`
   refs 152–1215): `verifier_main(argv) -> i32`,
@@ -177,7 +179,7 @@ READDIR + LOCKED-recovery runs added to the contract tests.
   nofollow), `write_state_receipt:897`, `run_bounded:499`,
   `supervise_preparation:1276`, `run_main:1321`.
 
-## Test baselines
+### Test baselines
 
 - Engine lib (TheOracle): **336 / 0 / 3** at `bd669a6`
   (`test-results/20261222T232341Z.md`).
@@ -192,7 +194,7 @@ READDIR + LOCKED-recovery runs added to the contract tests.
   skills/standalone (md + SKILL.md + sidecar.txt), rules/example.md and
   an executable .md (755).
 
-## Phase-3 cutover state map (2026-12-23, verified by reading the code)
+### Phase-3 cutover state map (2026-12-23, verified by reading the code)
 
 The "step-6 cutover" commit `94fe159` covered **only the archive-verifier
 seam** (`run_verifier` → `run_verifier_in_process`). The live Python

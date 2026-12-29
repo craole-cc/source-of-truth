@@ -5,13 +5,19 @@ source-path=SCRIPTDIR
 source-path=SCRIPTDIR/build
 
 #~@ Define core settings
-external-sources=true #? Follow arbitrary file paths in source statements
-severity=style        #? Report even style recommendations
+# Follow arbitrary file paths in source statements
+external-sources=true
+# Severity is a CLI flag, not an rc directive (an rc line here only
+# triggers SC1107 and is ignored); treefmt passes --severity=style.
 
 #~@ Enable all checks by default
 enable=all
 
 #~@ Disable specific warnings
+# Accepted house style (see notes/public/rules/shell/style.md):
+# SC2129 grouped redirects, SC2250 braced refs, SC2292 [[ ]], SC2338 ==,
+# SC2310/SC2311/SC2312 command-substitution patterns with explicit checks.
+disable=SC2129,SC2250,SC2292,SC2310,SC2311,SC2312,SC2338
 # disable=SC1001 #? Single quote escape warning (e.g. '\a' -> 'a')
 # disable=SC1003 #? Bad single quote escaping
 # disable=SC1016 #? ShellCheck directive should be on its own line

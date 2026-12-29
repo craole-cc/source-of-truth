@@ -7,18 +7,18 @@
 [dependencies]
   api = { workspace = true, features = ["http"] }
   axum = "0.8"
+  configuration.workspace = true
   content.workspace = true
   form_urlencoded = "1"
   getrandom = { version = "0.2", features = ["std"] }
+  macros.workspace = true
   miette.workspace = true
   serde_json.workspace = true
-  configuration.workspace = true
-  macros.workspace = true
-  web-shared.workspace = true
   subtle = "2"
   thiserror.workspace = true
   tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync"] }
   topcoat.workspace = true
+  web-shared.workspace = true
 
 [dev-dependencies]
   tower = { version = "0.5", features = ["util"] }

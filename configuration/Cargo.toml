@@ -13,8 +13,8 @@
 
 [dependencies]
   dirs.workspace = true
-  miette.workspace = true
   macros.workspace = true
+  miette.workspace = true
   thiserror.workspace = true
   toml.workspace = true
 

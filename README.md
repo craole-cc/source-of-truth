@@ -84,7 +84,8 @@ source-of-truth/          # repository root: tooling, docs, scripts
 └── macros/               # shared Rust macros
 ```
 
-Vault layout: folders are organization only; the `visibility` flag is the access rule. Rules and skills are both supported.
+Vault layout: folders are organization only; the `visibility` flag is the access rule. Rules and skills are both
+supported.
 
 ```text
 <vault>/
@@ -262,9 +263,9 @@ there from `documentation/rules/` in Phase 5.
 | `build/toolchain.sh describe` | Show the selected toolchain |
 | `build/toolchain.sh check` | Check the active compiler and components |
 
-`cargo run -p xtask --bin validate-vault` enforces the entry schema on every Markdown file under the selected vault. With no external
-selection, `build/check.sh` validates the repository's sample vault and prints `vault: N entries valid` on success. The
-schema is in
+`cargo run -p xtask --bin validate-vault` enforces the entry schema on every Markdown file under the selected vault.
+With no external selection, `build/check.sh` validates the repository's sample vault and prints `vault: N entries valid`
+on success. The schema is in
 [notes/internal/docs/schema.md](notes/internal/docs/schema.md).
 
 For the Rust item-placement check and its limits around binary `main` orchestration, see

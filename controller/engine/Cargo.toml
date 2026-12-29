@@ -4,31 +4,31 @@
   edition.workspace = true
   license.workspace = true
 
+[[bin]]
+  name = "mcp-relay"
+  path = "src/bin/mcp-relay.rs"
+
 [dependencies]
   api = { workspace = true, features = ["client"] }
   base64.workspace = true
+  configuration.workspace = true
   content.workspace = true
   getrandom = { version = "0.2", features = ["std"] }
+  macros.workspace = true
   miette.workspace = true
   reqwest.workspace = true
   rustix = { version = "1", features = ["event", "fs", "process", "time"] }
-  syscalls = { path = "../syscalls" }
+  selectors.workspace = true
   serde.workspace = true
   serde_json.workspace = true
   sha2 = "0.11"
-  configuration.workspace = true
-  macros.workspace = true
-  selectors.workspace = true
-  web-shared.workspace = true
-  web-topcoat.workspace = true
+  syscalls = { path = "../syscalls" }
   thiserror.workspace = true
   tokio.workspace = true
   toml.workspace = true
   toml_edit.workspace = true
-
-[[bin]]
-  name = "mcp-relay"
-  path = "src/bin/mcp-relay.rs"
+  web-shared.workspace = true
+  web-topcoat.workspace = true
 
 [dev-dependencies]
   serde_yaml.workspace = true

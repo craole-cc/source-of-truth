@@ -58,7 +58,6 @@
 	font-display: swap;
 }
 
-
 *,
 *::before,
 *::after {
@@ -125,7 +124,7 @@ ol {
 }
 
 /* Layered so Tailwind utilities (utilities layer) win over these resets
-   on elements carrying text-*/font-* classes; preflight-equivalent. */
+   on elements carrying text- or font- prefixed classes; preflight-equivalent. */
 @layer base {
 	a {
 		color: inherit;
@@ -389,7 +388,6 @@ ol {
 	gap: 10px 16px;
 	margin-top: 22px;
 }
-
 
 /* ==========================================================================
    6. Hero — desk composition

@@ -51,6 +51,7 @@ esac
 
 SERVE_URL=''
 SERVE_PID=''
+SERVE_GROUP=''
 # This predicate intentionally returns failure when no managed server is running.
 # shellcheck disable=SC2310
 if serve_running_assignments=$(serve_cmd running notediscovery); then
@@ -76,7 +77,7 @@ done
 command -v "${NOTEDISCOVERY_PYTHON}" >/dev/null 2>&1 || fail "NOTEDISCOVERY_PYTHON (${NOTEDISCOVERY_PYTHON}) not found in PATH"
 
 umask 077
-state_dir="${APP_STATE_DIR:-${HOME}/.local/state/source-of-truth/notediscovery}"  # must match workspace.metadata.notes.state_dir (sunset script, D8)
+state_dir="${APP_STATE_DIR:-${HOME}/.local/state/source-of-truth/notediscovery}" # must match workspace.metadata.notes.state_dir (sunset script, D8)
 mkdir -p -- "${state_dir}"
 state_dir=$(CDPATH='' cd "${state_dir}" && pwd -P) || fail "cannot resolve APP_STATE_DIR"
 case "${state_dir}/" in

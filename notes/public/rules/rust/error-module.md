@@ -15,11 +15,10 @@ always: false
 version: 6
 ---
 
-Give each crate its own `Error` and `Result` types, defined with `Report<T>` in `error/core.rs` and exported from
-the error module. Use diagnostic reports at binary and framework adapter boundaries. Use `thiserror` for error definitions
-and `miette` for diagnostics.
-Include useful context in error variants and preserve the underlying source when available. Re-export the types at the
-crate root.
+Give each crate its own `Error` and `Result` types, defined with `Report<T>` in `error/core.rs` and exported from the
+error module. Use diagnostic reports at binary and framework adapter boundaries. Use `thiserror` for error definitions
+and `miette` for diagnostics. Include useful context in error variants and preserve the underlying source when
+available. Re-export the types at the crate root.
 
 How causes, codes, and source spans are carried: rule-rust-diagnostics. A procedural-macro crate is the one exception:
 its errors wrap `syn::Error` so compiler diagnostics keep their spans (rule-rust-prelude-macros).

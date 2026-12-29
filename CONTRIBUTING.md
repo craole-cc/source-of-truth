@@ -150,7 +150,8 @@ If you add or modify entries under `notes/`:
 
 ## Running NoteDiscovery Outside Nix
 
-The runner script `build/notediscovery.sh` is self-contained. See `notes/internal/docs/notediscovery.md` for instructions.
+The runner script `build/notediscovery.sh` is self-contained. See `notes/internal/docs/notediscovery.md` for
+instructions.
 
 ## License
 

@@ -5,10 +5,10 @@
   description = "Audited syscall shims with safe public APIs for namespace validation."
   license = "MIT"
 
-# This crate intentionally does NOT inherit [workspace.lints]: the two
-# namespace ioctls below have no safe API in the dependency set and must be
-# issued directly. Unsafe code is confined to this crate and audited in place;
-# every other crate keeps the workspace `forbid(unsafe_code)`.
+  # This crate intentionally does NOT inherit [workspace.lints]: the two
+  # namespace ioctls below have no safe API in the dependency set and must be
+  # issued directly. Unsafe code is confined to this crate and audited in place;
+  # every other crate keeps the workspace `forbid(unsafe_code)`.
 
 [dependencies]
   libc = "0.2"

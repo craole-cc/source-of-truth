@@ -176,19 +176,21 @@
         default = rust;
       in {inherit core default rust;};
 
-      packages = with tools; let
-        mk = tool: tool.package;
-      in
-        {
-          rust = mk rust;
-          notediscovery = mk notediscovery;
-          topcoat-cli = mk rust.topcoat;
-          inherit (pkgs) alejandra biome pkg-config rumdl shellcheck shfmt statix tombi treefmt typos uv;
-        }
-        // optionalAttrs isLinux {
-          basic-memory-runtime-prototype = mk basic-memory;
-          fastembed-model-cache-prototype = mk fastembed;
-          public-broker-runtime-closure = basic-memory.runtimeClosure;
-        };
+      packages =
+        with tools;
+        let
+          mk = tool: tool.package;
+        in
+          {
+            rust = mk rust;
+            notediscovery = mk notediscovery;
+            topcoat-cli = mk rust.topcoat;
+            inherit (pkgs) alejandra biome pkg-config rumdl shellcheck shfmt statix tombi treefmt typos uv;
+          }
+          // optionalAttrs isLinux {
+            basic-memory-runtime-prototype = mk basic-memory;
+            fastembed-model-cache-prototype = mk fastembed;
+            public-broker-runtime-closure = basic-memory.runtimeClosure;
+          };
     });
 }

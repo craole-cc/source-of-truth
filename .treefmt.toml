@@ -1,9 +1,10 @@
 [global]
-  excludes = ["*.lock", "target/**", ".cache/**", "notes/**", "LICENSE"]
+  excludes = ["*.lock", "target/**", ".cache/**", "notes/**", "LICENSE", "test-results/**"]
 
 [formatter.alejandra]
   command = "alejandra"
   includes = ["*.nix"]
+  excludes = ["docker/Dockerfile.nix"]
 
 [formatter.rust]
   command = "topcoat"
@@ -28,7 +29,7 @@
 [formatter.shellcheck]
   command = "shellcheck"
   includes = ["*.sh", ".envrc"]
-  options = ["--exclude=SC1091"]
+  options = ["--severity=style", "--exclude=SC1091"]
 
 [formatter.typos]
   command = "typos"

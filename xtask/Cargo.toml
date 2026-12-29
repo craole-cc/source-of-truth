@@ -108,7 +108,7 @@
   name = "check-brand-suite"
   path = "src/bin/check_brand_suite.rs"
 
-  [[bin]]
+[[bin]]
   name = "check-error-exports-suite"
   path = "src/bin/check_error_exports_suite.rs"
 
@@ -171,19 +171,19 @@
 [dependencies]
   base64 = { workspace = true }
   clap = { version = "4", features = ["derive"] }
+  configuration.workspace = true
+  content.workspace = true
   miette.workspace = true
   regex = { workspace = true }
   reqwest.workspace = true
   rustc-hash = "2"
   rustix = { version = "1", features = ["fs"] }
   saphyr-parser.workspace = true
+  selectors.workspace = true
   serde_json = { workspace = true }
   sha2 = "0.11"
-  configuration.workspace = true
-  content.workspace = true
-  selectors.workspace = true
-  tiktoken-rs = "=0.12.1"
   thiserror.workspace = true
+  tiktoken-rs = "=0.12.1"
 
 [lints]
   workspace = true
