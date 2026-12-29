@@ -1229,12 +1229,13 @@ impl Stamp {
     }
   }
 
+  #[allow(clippy::useless_conversion)] // st_nlink is u32 on aarch64, u64 on x86_64
   fn from_rustix(stat: &rustix::fs::Stat) -> Self {
     Self {
       dev: stat.st_dev,
       ino: stat.st_ino,
       mode: stat.st_mode,
-      nlink: stat.st_nlink,
+      nlink: u64::try_from(stat.st_nlink).unwrap_or(u64::MAX),
       size: u64::try_from(stat.st_size).unwrap_or(u64::MAX),
       mtime_ns: i128::from(stat.st_mtime) * 1_000_000_000 + i128::from(stat.st_mtime_nsec),
       ctime_ns: i128::from(stat.st_ctime) * 1_000_000_000 + i128::from(stat.st_ctime_nsec),
