@@ -522,7 +522,7 @@ fn generation_bound_tree_digest_closes_root_on_mount_id_failure() {
   let opened = hooks::opened_fds();
   assert_eq!(opened.len(), 1);
   assert!(
-    std::fs::metadata(format!("/proc/self/fd/{}", opened[0])).is_err(),
+    descriptor_no_longer_holds(opened[0], &state),
     "root descriptor must be closed"
   );
 }
@@ -549,7 +549,7 @@ fn generation_bound_tree_digest_closes_reopened_fd_on_fstat_failure() {
   let opened = hooks::opened_fds();
   assert_eq!(opened.len(), 1);
   assert!(
-    std::fs::metadata(format!("/proc/self/fd/{}", opened[0])).is_err(),
+    descriptor_no_longer_holds(opened[0], &state),
     "reopened descriptor must be closed"
   );
   drop(source);

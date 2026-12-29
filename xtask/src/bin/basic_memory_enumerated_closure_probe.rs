@@ -202,6 +202,7 @@ fn sandbox_command(
       "/proc",
       "--dev",
       "/dev",
+      "--unshare-user",
       "--unshare-net",
       "--unshare-pid",
       "--die-with-parent",

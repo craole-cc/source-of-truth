@@ -37,10 +37,12 @@ jobs:
         working-directory: ${{ runner.temp }}/fresh-clone
         env:
           HOME: ${{ runner.temp }}/fresh-home
-        run: nix develop --command bash -c 'eval "$(cargo run -q --locked --manifest-path ./Cargo.toml -p xtask --bin dev-env)" && .test --all'
+        run: nix develop --command bash -c 'eval "$(cargo run -q --locked --manifest-path ./Cargo.toml -p xtask --bin dev-env)" && .test --all --no-export'
       - name: Flake check
         if: ${{ !cancelled() }}
         working-directory: ${{ runner.temp }}/fresh-clone
         env:
           HOME: ${{ runner.temp }}/fresh-home
-        run: nix flake check --no-write-lock-file
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          nix flake check --no-write-lock-file
