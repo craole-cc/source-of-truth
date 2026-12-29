@@ -28,13 +28,17 @@ use std::{
     PathBuf,
   },
   process::{
+    Child,
     Command,
     ExitCode,
+    ExitStatus,
     Stdio,
   },
   sync::mpsc,
   thread,
   time::{
+    Duration,
+    Instant,
     SystemTime,
     UNIX_EPOCH,
   },
@@ -42,7 +46,31 @@ use std::{
 
 const HELP: &str = "Usage: .test [--shell | --rust | --all] [--watch] [--export | --no-export]\n\
 Shell regression suites are the default. Results are exported to\n\
-test-results/ and pushed by default; --no-export skips that.";
+test-results/ and pushed by default; --no-export skips that.\n\
+Per-suite and cargo-test timeouts default to 600s/1200s; override\n\
+with RUN_TESTS_SUITE_TIMEOUT_SECS / RUN_TESTS_CARGO_TIMEOUT_SECS.";
+
+/// Upper bound for one shell suite. Runners used to wait on
+/// `child.wait()` with no bound, so a hung suite (e.g. a server suite
+/// whose port was held by an orphan from an interrupted run) blocked
+/// the gate forever at ~0% CPU. A timeout now fails the suite and
+/// the gate moves on to the next one.
+const DEFAULT_SUITE_TIMEOUT_SECS: u64 = 600;
+/// Upper bound for the whole `cargo test --workspace` pass.
+const DEFAULT_CARGO_TIMEOUT_SECS: u64 = 1200;
+
+/// Timeout override from `var` (seconds); missing/invalid/zero
+/// values fall back to `default_secs`.
+fn timeout_from_env(var: &str, default_secs: u64) -> Duration {
+  parse_timeout(env::var(var).ok(), default_secs)
+}
+
+fn parse_timeout(value: Option<String>, default_secs: u64) -> Duration {
+  value
+    .and_then(|text| text.parse::<u64>().ok())
+    .filter(|secs| *secs > 0)
+    .map_or_else(|| Duration::from_secs(default_secs), Duration::from_secs)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -421,6 +449,7 @@ struct Captured {
   status: i32,
   stdout: String,
   stderr: String,
+  timed_out: bool,
 }
 
 impl Captured {
@@ -439,9 +468,33 @@ fn drain_pipe<R: Read + Send + 'static>(mut pipe: R) -> mpsc::Receiver<Vec<u8>> 
   receiver
 }
 
+/// Poll `try_wait` until the child exits or `timeout` elapses. On
+/// timeout the direct child is killed and reaped and `Ok(None)` is
+/// returned. Only the direct child is reached: suites run under
+/// `cargo run`, so a timed-out suite can leave grandchildren behind
+/// holding ports or pipes — the failure is still reported and the
+/// gate moves on instead of hanging.
+fn wait_with_timeout(child: &mut Child, timeout: Duration) -> Result<Option<ExitStatus>, String> {
+  let deadline = Instant::now() + timeout;
+  loop {
+    match child.try_wait() {
+      Ok(Some(status)) => return Ok(Some(status)),
+      Ok(None) => {
+        if Instant::now() >= deadline {
+          let _ = child.kill();
+          let _ = child.wait();
+          return Ok(None);
+        }
+        thread::sleep(Duration::from_millis(50));
+      }
+      Err(error) => return Err(error.to_string()),
+    }
+  }
+}
+
 /// Run a command capturing both streams (suite semantics: output is
 /// only shown on failure).
-fn run_capture(argv: &[String], cwd: &Path, child_env: &ChildEnv) -> Result<Captured, String> {
+fn run_capture(argv: &[String], cwd: &Path, child_env: &ChildEnv, timeout: Duration) -> Result<Captured, String> {
   let program = argv.first().ok_or_else(|| "empty command".to_owned())?;
   let mut command = Command::new(program);
   command
@@ -458,13 +511,22 @@ fn run_capture(argv: &[String], cwd: &Path, child_env: &ChildEnv) -> Result<Capt
   let stderr_pipe = child.stderr.take().ok_or("child stderr missing")?;
   let stdout_reader = drain_pipe(stdout_pipe);
   let stderr_reader = drain_pipe(stderr_pipe);
-  let status = child.wait().map_err(|error| error.to_string())?;
-  let stdout = stdout_reader.recv().unwrap_or_default();
-  let stderr = stderr_reader.recv().unwrap_or_default();
+  let (status, timed_out) = match wait_with_timeout(&mut child, timeout) {
+    Ok(Some(exit)) => (exit.code().unwrap_or(-1), false),
+    Ok(None) => (-1, true),
+    Err(error) => return Err(error),
+  };
+  // After a timeout kill, pipe EOF can lag: grandchildren under
+  // `cargo run` may hold the pipes open. Bound the drain rather
+  // than blocking forever on recv().
+  let drain_grace = Duration::from_secs(10);
+  let stdout = stdout_reader.recv_timeout(drain_grace).unwrap_or_default();
+  let stderr = stderr_reader.recv_timeout(drain_grace).unwrap_or_default();
   Ok(Captured {
-    status: status.code().unwrap_or(-1),
+    status,
     stdout: String::from_utf8_lossy(&stdout).into_owned(),
     stderr: String::from_utf8_lossy(&stderr).into_owned(),
+    timed_out,
   })
 }
 
@@ -483,7 +545,7 @@ fn forward_lines<R: Read + Send + 'static>(pipe: R, sender: &mpsc::Sender<String
 }
 
 /// Run a command streaming its merged output live into stdout and the log.
-fn run_streaming(argv: &[String], cwd: &Path, child_env: &ChildEnv, log: &mut Vec<String>) -> i32 {
+fn run_streaming(argv: &[String], cwd: &Path, child_env: &ChildEnv, timeout: Duration, log: &mut Vec<String>) -> i32 {
   let Some(program) = argv.first() else {
     return 1;
   };
@@ -513,22 +575,67 @@ fn run_streaming(argv: &[String], cwd: &Path, child_env: &ChildEnv, log: &mut Ve
     thread::spawn(move || forward_lines(pipe, &sender));
   }
   drop(sender);
-  for line in receiver {
-    emit(&line, log);
+  let deadline = Instant::now() + timeout;
+  loop {
+    match receiver.recv_timeout(Duration::from_millis(100)) {
+      Ok(line) => emit(&line, log),
+      Err(mpsc::RecvTimeoutError::Timeout) => match child.try_wait() {
+        Ok(Some(exit)) => {
+          // Child exited; forward anything already buffered, then
+          // stop (a grandchild may still hold a pipe open).
+          while let Ok(line) = receiver.recv_timeout(Duration::from_millis(200)) {
+            emit(&line, log);
+          }
+          return exit.code().unwrap_or(-1);
+        }
+        Ok(None) => {
+          if Instant::now() >= deadline {
+            eprintln!("test: timed out after {}s: {program}", timeout.as_secs());
+            emit(
+              &format!("cargo test: FAILED (timeout after {}s)", timeout.as_secs()),
+              log,
+            );
+            let _ = child.kill();
+            let _ = child.wait();
+            return 1;
+          }
+        }
+        Err(_) => return 1,
+      },
+      Err(mpsc::RecvTimeoutError::Disconnected) => {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        return match wait_with_timeout(&mut child, remaining) {
+          Ok(Some(exit)) => exit.code().unwrap_or(-1),
+          Ok(None) => {
+            eprintln!("test: timed out after {}s: {program}", timeout.as_secs());
+            emit(
+              &format!("cargo test: FAILED (timeout after {}s)", timeout.as_secs()),
+              log,
+            );
+            1
+          }
+          Err(_) => 1,
+        };
+      }
+    }
   }
-  child.wait().map_or(1, |status| status.code().unwrap_or(-1))
 }
 
 fn run_suites(root: &Path, child_env: &ChildEnv, log: &mut Vec<String>) -> i32 {
+  let timeout = timeout_from_env("RUN_TESTS_SUITE_TIMEOUT_SECS", DEFAULT_SUITE_TIMEOUT_SECS);
   let mut status = 0;
   for (name, argv) in suite_registry(root) {
     emit(&format!("{name}: running"), log);
-    match run_capture(&argv, root, child_env) {
+    match run_capture(&argv, root, child_env, timeout) {
       Ok(captured) if captured.status == 0 => {
         emit(&format!("{name}: passed"), log);
       }
       Ok(captured) => {
-        emit(&format!("{name}: FAILED"), log);
+        if captured.timed_out {
+          emit(&format!("{name}: FAILED (timeout after {}s)", timeout.as_secs()), log);
+        } else {
+          emit(&format!("{name}: FAILED"), log);
+        }
         let output = captured.combined();
         eprint!("{output}");
         if !output.is_empty() && !output.ends_with('\n') {
@@ -808,6 +915,7 @@ fn run(options: &Options) -> ExitCode {
       ],
       &root,
       &child_env,
+      timeout_from_env("RUN_TESTS_CARGO_TIMEOUT_SECS", DEFAULT_CARGO_TIMEOUT_SECS),
       &mut log,
     );
     if cargo_status != 0 {
@@ -835,6 +943,30 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn wait_with_timeout_kills_hung_child() {
+    let mut child = Command::new("sleep").arg("30").spawn().expect("spawn sleep");
+    let started = Instant::now();
+    let result = wait_with_timeout(&mut child, Duration::from_millis(100));
+    assert!(matches!(&result, Ok(None)), "{result:?}");
+    assert!(started.elapsed() < Duration::from_secs(10));
+  }
+
+  #[test]
+  fn wait_with_timeout_returns_exit_status() {
+    let mut child = Command::new("true").spawn().expect("spawn true");
+    let result = wait_with_timeout(&mut child, Duration::from_secs(10));
+    assert!(matches!(&result, Ok(Some(status)) if status.success()), "{result:?}");
+  }
+
+  #[test]
+  fn parse_timeout_parses_and_falls_back() {
+    assert_eq!(parse_timeout(None, 42), Duration::from_secs(42));
+    assert_eq!(parse_timeout(Some("7".to_owned()), 42), Duration::from_secs(7));
+    assert_eq!(parse_timeout(Some("bogus".to_owned()), 42), Duration::from_secs(42));
+    assert_eq!(parse_timeout(Some("0".to_owned()), 42), Duration::from_secs(42));
+  }
 
   #[test]
   fn utc_stamp_known_values() {
