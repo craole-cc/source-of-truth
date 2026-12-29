@@ -1096,15 +1096,6 @@ pub enum Error {
     #[source]
     source: TomlError,
   },
-  #[error("could not start xdg-open for {}", configuration::APP_NAME)]
-  #[diagnostic(
-    code(engine::browser_opener),
-    help("Install xdg-open or open the printed address in a browser.")
-  )]
-  BrowserOpener(#[source] IOError),
-  #[error("{0}")]
-  #[diagnostic(code(engine::browser_launch_failed), help("Open the printed address in a browser."))]
-  BrowserLaunchFailed(String),
   #[error("cannot identify {process} process")]
   #[diagnostic(
     code(engine::cannot_identify_process),

@@ -231,24 +231,30 @@ fn session_directory(root: &Path, run_dir: &Path) -> Result<PathBuf> {
 pub struct Desktop {
   directory: PathBuf,
   page: PathBuf,
+  url: String,
   opener: Option<Child>,
 }
 
 impl Desktop {
   pub(super) async fn open_existing(url: &str) -> Result<()> {
-    let status = TokioCommand::new("xdg-open")
+    match TokioCommand::new("xdg-open")
       .arg(url)
       .stdin(Stdio::null())
       .stdout(Stdio::null())
       .stderr(Stdio::null())
       .status()
       .await
-      .map_err(Error::BrowserOpener)?;
-    if !status.success() {
-      return Err(Error::BrowserLaunchFailed(format!(
-        "could not open {} in the browser ({status})",
-        configuration::APP_NAME
-      )));
+    {
+      Ok(status) if status.success() => (),
+      Ok(status) => {
+        eprintln!(
+          "Could not open {} in the browser automatically ({status}); open this URL once: {url}",
+          configuration::APP_NAME
+        );
+      }
+      Err(error) => {
+        eprintln!("Could not start xdg-open ({error}); open this URL once: {url}");
+      }
     }
     Ok(())
   }
@@ -261,6 +267,7 @@ impl Desktop {
     let mut launch = Self {
       directory,
       page,
+      url: url.to_owned(),
       opener: None,
     };
     let mut file = OpenOptions::new()
@@ -276,14 +283,18 @@ impl Desktop {
       name = configuration::APP_NAME
     )?;
     drop(file);
-    launch.opener = Some(
-      TokioCommand::new("xdg-open")
-        .arg(&launch.page)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .spawn()
-        .map_err(Error::BrowserOpener)?,
-    );
+    launch.opener = match TokioCommand::new("xdg-open")
+      .arg(&launch.page)
+      .stdin(Stdio::null())
+      .stdout(Stdio::null())
+      .spawn()
+    {
+      Ok(child) => Some(child),
+      Err(error) => {
+        eprintln!("Could not start xdg-open ({error}); open this URL once: {url}");
+        None
+      }
+    };
     let page = launch.page.clone();
     let directory = launch.directory.clone();
     tokio::spawn(async move {
@@ -298,10 +309,11 @@ impl Desktop {
     if let Some(opener) = self.opener.as_mut() {
       let status = opener.wait().await?;
       if !status.success() {
-        return Err(Error::BrowserLaunchFailed(format!(
-          "could not open {} in the browser ({status})",
-          configuration::APP_NAME
-        )));
+        eprintln!(
+          "Could not open {} in the browser automatically ({status}); open this URL once: {}",
+          configuration::APP_NAME,
+          self.url
+        );
       }
     }
     pending().await
@@ -318,6 +330,21 @@ impl Drop for Desktop {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[tokio::test]
+  async fn failed_browser_opener_keeps_serving() {
+    let mut desktop = Desktop {
+      directory: std::env::temp_dir().join("sot-desktop-test-dir"),
+      page: std::env::temp_dir().join("sot-desktop-test-page.html"),
+      url: "http://127.0.0.1:1/_open/fixture".to_owned(),
+      opener: Some(TokioCommand::new("false").spawn().expect("spawn false opener")),
+    };
+    let outcome = tokio::time::timeout(Duration::from_secs(5), desktop.launch_failure()).await;
+    assert!(
+      outcome.is_err(),
+      "failed opener must stay pending, not resolve: {outcome:?}"
+    );
+  }
 
   #[tokio::test]
   async fn openbot_command_refuses_non_loopback_addresses() {
