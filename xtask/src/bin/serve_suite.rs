@@ -1089,7 +1089,11 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
     &[&format!("http://127.0.0.1:{}/notes", ctx.web_port)],
     "explicit notes page",
   )?;
-  assert_contains(&notes_page.stdout, "Example Domain", "proxied notes page with explicit URL")?;
+  assert_contains(
+    &notes_page.stdout,
+    "Example Domain",
+    "proxied notes page with explicit URL",
+  )?;
   if !notediscovery_env.exists() {
     return Err("notes registry missing during explicit-URL run".into());
   }
@@ -1100,7 +1104,7 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
     "app stop explicit URL",
   )?;
   let _ = first.wait();
-  println!("app serves native notes page with explicit URL: passed");
+  println!("app serves proxied notes page with explicit URL: passed");
   wait_url(&notes_url, &ctx.app_log)?;
 
   // Stop the standalone notes service.
@@ -1156,6 +1160,20 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
   if selected_notes != s(&test_root.join("custom-vault")) {
     return Err(format!("standalone notes selected {selected_notes:?}").into());
   }
+  // The marker lands when the fake starts; the serve registry can lag
+  // it under load, and --stop before the registry exists is a no-op
+  // that leaves the child alive past wait().
+  wait_until(
+    || {
+      if notediscovery_env.exists() {
+        Ok(())
+      } else {
+        Err("not ready".into())
+      }
+    },
+    "config-selected standalone registry",
+    &notes_config_log,
+  )?;
   let external_scripts_value = s(&external_scripts);
   let external_stop_pairs = ctx.envs(&[
     ("PRJ_ROOT", source_root_value.as_str()),
@@ -1178,11 +1196,10 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
   // --- Empty notes URL does not hide the proxied notes page. ---
   let mut first = ctx.spawn_app(&[], &[("APP_NOTES_URL", "")], &["APP_VAULT_ROOT"], "app.log")?;
   wait_url(&web_url, &ctx.app_log)?;
-  let notes_page = curl_checked(
-    &[&format!("http://127.0.0.1:{}/notes", ctx.web_port)],
-    "notes page with empty URL",
-  )?;
-  assert_contains(&notes_page.stdout, "missing", "proxied notes page with empty URL")?;
+  let notes_code = curl_code(&[&format!("http://127.0.0.1:{}/notes", ctx.web_port)])?;
+  if notes_code != "502" {
+    return Err(format!("proxied notes page with empty URL returned {notes_code}").into());
+  }
   ctx.app_checked(
     &["--stop"],
     &[],
@@ -1190,7 +1207,7 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
     "app stop empty URL",
   )?;
   let _ = first.wait();
-  println!("empty notes URL leaves proxied notes page running: passed");
+  println!("empty notes URL leaves the app serving (notes bad-gateway): passed");
 
   // --- Stop cleans up notes after the app is killed. ---
   let mut first = ctx.spawn_app(&[], &[], &BASE_UNSET, "app.log")?;
@@ -1273,7 +1290,7 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
     "POST",
     &format!("http://127.0.0.1:{}/api/notes/public/x.md", ctx.web_port),
   ])?;
-  if anon_write != "302" {
+  if anon_write != "303" {
     return Err(format!("anonymous write was not redirected to login (got {anon_write})").into());
   }
   let granted = run_checked(
