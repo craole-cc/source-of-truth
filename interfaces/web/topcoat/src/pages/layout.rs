@@ -1,6 +1,20 @@
 //! Shared page shells and site chrome.
 use crate::__internal::prelude::*;
 
+/// Public sign-in state for the header avatar: `Some(true)` signed in,
+/// `Some(false)` signed out (sign-in available on this router),
+/// `None` where no sign-in exists (the avatar stays an inert button).
+/// The public router's middleware inserts it per request; routers
+/// without that layer simply never carry it.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct SignedIn(pub Option<bool>);
+
+/// The sign-in state carried by a request's extensions, if the public
+/// router's middleware inserted one.
+pub(crate) fn signed_in_from(extensions: &axum::http::Extensions) -> Option<bool> {
+  extensions.get::<SignedIn>().and_then(|signed| signed.0)
+}
+
 pub fn layout<'a>(
   cx: &'a Cx,
   title: &'a str,
@@ -52,6 +66,15 @@ pub(crate) fn browser_title(title: &str) -> String {
 }
 
 pub(crate) fn site_header(cx: &Cx, notes_available: bool, private_session: bool) -> Child<'_> {
+  site_header_signed_in(cx, notes_available, private_session, None)
+}
+
+pub(crate) fn site_header_signed_in(
+  cx: &Cx,
+  notes_available: bool,
+  private_session: bool,
+  signed_in: Option<bool>,
+) -> Child<'_> {
   Child::new(view! {
       <header class="topbar">
           <div class="topbar-inner">
@@ -79,7 +102,7 @@ pub(crate) fn site_header(cx: &Cx, notes_available: bool, private_session: bool)
                       >
                   </picture>
               </a>
-              (topbar_nav(cx, notes_available, private_session, false))
+              (topbar_nav(cx, notes_available, private_session, false, signed_in))
               <button
                   class="menu-btn"
                   id="menuOpenBtn"
@@ -98,7 +121,7 @@ pub(crate) fn site_header(cx: &Cx, notes_available: bool, private_session: bool)
                   </svg>
               </button>
           </div>
-          (topbar_nav(cx, notes_available, private_session, true))
+          (topbar_nav(cx, notes_available, private_session, true, signed_in))
       </header>
   })
 }
@@ -178,7 +201,13 @@ fn topbar_private_links(cx: &Cx) -> Child<'_> {
   })
 }
 
-fn topbar_nav(cx: &Cx, notes_available: bool, private_session: bool, mobile: bool) -> Child<'_> {
+fn topbar_nav(
+  cx: &Cx,
+  notes_available: bool,
+  private_session: bool,
+  mobile: bool,
+  signed_in: Option<bool>,
+) -> Child<'_> {
   let class = if mobile { "mobile-drawer" } else { "nav-cluster" };
   let id = if mobile { "mobileDrawer" } else { "desktopNav" };
   let label = if mobile {
@@ -243,12 +272,12 @@ fn topbar_nav(cx: &Cx, notes_available: bool, private_session: bool, mobile: boo
                   <span>(home_content::TOPBAR_DOCS_LABEL)</span>
               </a>
           </span>
-          <span class="nav-utilities">(topbar_actions(cx, mobile))</span>
+          <span class="nav-utilities">(topbar_actions(cx, mobile, signed_in))</span>
       </nav>
   })
 }
 
-fn topbar_actions(cx: &Cx, mobile: bool) -> Child<'_> {
+fn topbar_actions(cx: &Cx, mobile: bool, signed_in: Option<bool>) -> Child<'_> {
   Child::new(view! {
       <span class="nav-divider" aria-hidden="true"></span>
       <a
@@ -266,31 +295,58 @@ fn topbar_actions(cx: &Cx, mobile: bool) -> Child<'_> {
           </svg>
       </a>
       (theme_toggle(cx, mobile))
-      <button
-          class="avatar-btn"
-          type="button"
-          aria-label=(home_content::TOPBAR_ACCOUNT_LABEL)
-          title=(home_content::TOPBAR_ACCOUNT_LABEL)
-      >
-          <span class="avatar-ring">
-              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                  <circle
-                      cx="10"
-                      cy="7.2"
-                      r="3.1"
-                      stroke="currentColor"
-                      stroke-width="1.6"
-                  ></circle>
-                  <path
-                      d="M4.2 16.4C4.9 13.6 7.2 12.2 10 12.2C12.8 12.2 15.1 13.6 15.8 16.4"
-                      stroke="currentColor"
-                      stroke-width="1.6"
-                      stroke-linecap="round"
-                  ></path>
-              </svg>
-          </span>
-      </button>
+      (avatar_link(cx, signed_in))
   })
+}
+
+/// The header avatar: a sign-in link when signed out, a sign-out link
+/// when signed in (public router only), an inert button elsewhere.
+fn avatar_link(cx: &Cx, signed_in: Option<bool>) -> Child<'_> {
+  let icon = Child::new(view! {
+      <span class="avatar-ring">
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <circle
+                  cx="10"
+                  cy="7.2"
+                  r="3.1"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+              ></circle>
+              <path
+                  d="M4.2 16.4C4.9 13.6 7.2 12.2 10 12.2C12.8 12.2 15.1 13.6 15.8 16.4"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+              ></path>
+          </svg>
+      </span>
+  });
+  match signed_in {
+    Some(true) => Child::new(view! {
+        <a
+            class="avatar-btn"
+            href="/logout"
+            aria-label=(home_content::TOPBAR_SIGN_OUT_LABEL)
+            title=(home_content::TOPBAR_SIGN_OUT_LABEL)
+        >(icon)</a>
+    }),
+    Some(false) => Child::new(view! {
+        <a
+            class="avatar-btn"
+            href="/login"
+            aria-label=(home_content::TOPBAR_ACCOUNT_LABEL)
+            title=(home_content::TOPBAR_ACCOUNT_LABEL)
+        >(icon)</a>
+    }),
+    None => Child::new(view! {
+        <button
+            class="avatar-btn"
+            type="button"
+            aria-label=(home_content::TOPBAR_ACCOUNT_LABEL)
+            title=(home_content::TOPBAR_ACCOUNT_LABEL)
+        >(icon)</button>
+    }),
+  }
 }
 
 fn theme_toggle(cx: &Cx, mobile: bool) -> Child<'_> {
@@ -472,7 +528,34 @@ pub(crate) fn site_footer(cx: &Cx, notes_available: bool, private_session: bool)
 
 #[cfg(test)]
 mod tests {
-  use super::browser_title;
+  use super::*;
+
+  #[tokio::test]
+  async fn header_avatar_links_follow_sign_in_state() {
+    let context = Cx::default();
+    let signed_out = site_header_signed_in(&context, true, false, Some(false))
+      .single()
+      .await
+      .expect("signed-out header renders")
+      .render(&context);
+    assert!(signed_out.contains("href=\"/login\""));
+    assert!(!signed_out.contains("href=\"/logout\""));
+    let signed_in = site_header_signed_in(&context, true, false, Some(true))
+      .single()
+      .await
+      .expect("signed-in header renders")
+      .render(&context);
+    assert!(signed_in.contains("href=\"/logout\""));
+    assert!(!signed_in.contains("href=\"/login\""));
+    let inert = site_header_signed_in(&context, true, false, None)
+      .single()
+      .await
+      .expect("stateless header renders")
+      .render(&context);
+    assert!(inert.contains("avatar-btn"));
+    assert!(!inert.contains("href=\"/login\""));
+    assert!(!inert.contains("href=\"/logout\""));
+  }
 
   #[test]
   fn browser_title_prefixes_each_page_title() {

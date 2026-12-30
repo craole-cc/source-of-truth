@@ -990,6 +990,7 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
   let notes_page = curl_checked(&[&format!("http://127.0.0.1:{}/notes", ctx.web_port)], "notes page")?;
   assert_contains(&notes_page.stdout, "topbar", "notes shell header")?;
   assert_contains(&notes_page.stdout, "/notes/app", "notes shell frame")?;
+  assert_contains(&notes_page.stdout, "/login", "notes shell sign-in link")?;
   let notes_app = curl_checked(&[&format!("http://127.0.0.1:{}/notes/app", ctx.web_port)], "notes app")?;
   assert_contains(&notes_app.stdout, "missing", "proxied notes app")?;
   println!("incremented notes URL: {notes_url}");
@@ -1326,6 +1327,22 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
   )?;
   let granted_text = combined(&granted).to_lowercase();
   assert_contains(&granted_text, "set-cookie:", "login cookie")?;
+  let Some(cookie_pair) = granted_text.lines().find_map(|line| {
+    line
+      .split_once("set-cookie:")
+      .map(|(_before, after)| after.split(';').next().unwrap_or_default().trim().to_owned())
+  }) else {
+    return Err("login response carried no cookie pair".into());
+  };
+  let signed_in_page = curl_checked(
+    &[
+      "-H",
+      &format!("Cookie: {cookie_pair}"),
+      &format!("http://127.0.0.1:{}/notes", ctx.web_port),
+    ],
+    "signed-in notes page",
+  )?;
+  assert_contains(&signed_in_page.stdout, "/logout", "signed-in avatar sign-out link")?;
   ctx.app_checked(&["--stop"], &[], &BASE_UNSET, "app stop auth")?;
   let _ = first.wait();
   println!("public login gates anonymous writes: passed");

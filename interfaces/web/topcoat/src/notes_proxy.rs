@@ -92,7 +92,7 @@ struct AnonCache {
 }
 
 #[derive(Clone, Default)]
-struct Sessions {
+pub struct Sessions {
   tokens: Arc<Mutex<HashMap<String, Instant>>>,
 }
 
@@ -149,7 +149,7 @@ fn password(gate: &NotesGate) -> Option<String> {
     .filter(|value| !value.is_empty())
 }
 
-fn authenticated(headers: &header::HeaderMap, sessions: &Sessions) -> bool {
+pub fn authenticated(headers: &header::HeaderMap, sessions: &Sessions) -> bool {
   sessions.valid(cookie_token(headers).as_deref())
 }
 
@@ -813,11 +813,15 @@ fn login_markup(failed: bool) -> String {
 }
 
 /// The public Memory page: our site chrome around the proxied app.
-async fn notes_page() -> Response {
-  crate::pages::notes::render_shell(NOTES_APP_PATH, false).await
+async fn notes_page(
+  axum::extract::State(state): axum::extract::State<ProxyState>,
+  headers: header::HeaderMap,
+) -> Response {
+  let signed_in = authenticated(&headers, &state.sessions);
+  crate::pages::notes::render_shell(NOTES_APP_PATH, false, Some(signed_in)).await
 }
 
-pub fn routes(gate: NotesGate) -> Router {
+pub fn routes_with_sessions(gate: NotesGate, sessions: Sessions) -> Router {
   Router::new()
     .route("/login", get(login_page).post(login_submit))
     .route("/logout", get(logout).post(logout))
@@ -830,7 +834,7 @@ pub fn routes(gate: NotesGate) -> Router {
     .fallback(axum::routing::any(proxy))
     .with_state(ProxyState {
       gate,
-      sessions: Sessions::default(),
+      sessions,
       anon: Arc::new(Mutex::new(AnonCache::default())),
     })
 }

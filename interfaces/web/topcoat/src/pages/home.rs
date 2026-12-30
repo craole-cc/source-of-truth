@@ -65,22 +65,23 @@ async fn font_instrument_serif() -> Response {
   font_response(home_content::HOME_FONTS[6].1)
 }
 
-pub(crate) async fn docs(Extension(notes_url): Extension<Option<String>>) -> Response {
-  document_docs(notes_url.is_some(), false).await
+pub(crate) async fn docs(Extension(notes_url): Extension<Option<String>>, request: Request) -> Response {
+  let signed_in = crate::pages::layout::signed_in_from(request.extensions());
+  document_docs(notes_url.is_some(), false, signed_in).await
 }
 
 pub(crate) async fn local_docs(Extension(notes_url): Extension<Option<String>>) -> Response {
-  document_docs(notes_url.is_some(), true).await
+  document_docs(notes_url.is_some(), true, None).await
 }
 
 /// Serves the static docs export with the shared topnav and footer spliced
 /// in, plus the shared stylesheet and theme script so the chrome is styled.
 /// The export keeps its own header/footer for standalone use; the served
 /// route replaces them so `/docs` matches every other local page.
-async fn document_docs(notes_available: bool, private_session: bool) -> Response {
+async fn document_docs(notes_available: bool, private_session: bool, signed_in: Option<bool>) -> Response {
   let context = Cx::default();
   let cx = &context;
-  let header = match crate::pages::layout::site_header(cx, notes_available, private_session)
+  let header = match crate::pages::layout::site_header_signed_in(cx, notes_available, private_session, signed_in)
     .single()
     .await
   {
@@ -158,15 +159,16 @@ pub async fn home_nav_script() -> impl IntoResponse {
   )
 }
 
-pub async fn view(Extension(notes_url): Extension<Option<String>>) -> Response {
-  render(notes_url.is_some(), false).await
+pub async fn view(Extension(notes_url): Extension<Option<String>>, request: Request) -> Response {
+  let signed_in = crate::pages::layout::signed_in_from(request.extensions());
+  render(notes_url.is_some(), false, signed_in).await
 }
 
 pub(crate) async fn local_view(Extension(notes_url): Extension<Option<String>>) -> Response {
-  render(notes_url.is_some(), true).await
+  render(notes_url.is_some(), true, None).await
 }
 
-async fn render(notes_available: bool, private_session: bool) -> Response {
+async fn render(notes_available: bool, private_session: bool, signed_in: Option<bool>) -> Response {
   let context = Cx::default();
   let cx = &context;
   let document = view! {
@@ -187,7 +189,7 @@ async fn render(notes_available: bool, private_session: bool) -> Response {
               <a class="skip-link" href="#main-content">
                   (home_content::SKIP_LINK_LABEL)
               </a>
-              (crate::pages::layout::site_header(cx, notes_available, private_session))
+              (crate::pages::layout::site_header_signed_in(cx, notes_available, private_session, signed_in))
               <main id="main-content">
                   (home_hero(cx))
                   (home_principles_ribbon(cx))

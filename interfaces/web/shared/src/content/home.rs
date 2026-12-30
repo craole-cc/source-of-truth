@@ -36,6 +36,7 @@ pub mod home {
   pub const TOPBAR_DOCS_LABEL: &str = "Docs";
   pub const TOPBAR_GITHUB_LABEL: &str = "GitHub";
   pub const TOPBAR_ACCOUNT_LABEL: &str = "Account or sign in";
+  pub const TOPBAR_SIGN_OUT_LABEL: &str = "Sign out";
   pub const FOOTER_NAV_LABEL: &str = "Footer links";
   pub const FOOTER_BRAND_TAGLINE: &str = "The memory layer for tools and teams.";
   pub const FOOTER_BRAND_META: &str = "MIT License · Written in Rust";
