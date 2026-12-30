@@ -34,13 +34,13 @@ fn read_settings(path: &Path) -> Result<HashMap<String, String>> {
   }
   Ok(result)
 }
-fn setting(settings: &HashMap<String, String>, key: &str) -> Option<String> {
-  configuration::external(key).ok().or_else(|| settings.get(key).cloned())
-}
 fn enabled(value: &str) -> bool {
   matches!(value.to_ascii_lowercase().as_str(), "1" | "true" | "yes")
 }
 
+fn setting(settings: &HashMap<String, String>, key: &str) -> Option<String> {
+  configuration::external(key).ok().or_else(|| settings.get(key).cloned())
+}
 fn authentication_secret(env_file: &Path, settings: &HashMap<String, String>) -> Result<String> {
   if let Some(value) = setting(settings, "AUTHENTICATION_SECRET_KEY").filter(|v| !v.is_empty()) {
     return Ok(value);
@@ -80,13 +80,10 @@ pub fn configure(root: &Path, vault: &Path, state: &Path, port: u16) -> Result<(
   let vault = vault
     .canonicalize()
     .map_err(|source| Error::file("could not resolve vault directory", vault, source))?;
-  let public_dir = vault.join("public");
-  let notes = public_dir
-    .canonicalize()
-    .map_err(|source| Error::file("could not resolve public notes directory", &public_dir, source))?;
-  if notes != public_dir {
-    return Err(Error::SymlinkedPublicNotes);
-  }
+  // The instance serves the whole vault (public + private + internal);
+  // scope to the public projection is enforced by the public listener's
+  // proxy, never by this process's directory.
+  let notes = vault.clone();
   private_dir(state)?;
   let state = state
     .canonicalize()
@@ -109,11 +106,12 @@ pub fn configure(root: &Path, vault: &Path, state: &Path, port: u16) -> Result<(
     set_permissions(&env_file, Permissions::from_mode(0o600))
       .map_err(|source| Error::file("could not secure notes environment file", &env_file, source))?;
   }
-  let auth = enabled(&setting(&settings, "AUTHENTICATION_ENABLED").unwrap_or_default());
+  // NoteDiscovery runs loopback-only behind the app's own login, so its
+  // built-in authentication stays off; the password setting is retained
+  // (and handed to the caller) as the public listener's login credential.
+  // An empty password simply leaves that login disabled (fail closed).
+  let auth = false;
   let password = setting(&settings, "AUTHENTICATION_PASSWORD").unwrap_or_default();
-  if auth && password.is_empty() {
-    return Err(Error::MissingAuthenticationPassword);
-  }
   let mcp = enabled(&setting(&settings, "MCP_ENABLED").unwrap_or_default());
   let origin = format!("http://127.0.0.1:{port}");
   let config = json!({"app":{"name":"NoteDiscovery"}, "server":{"host":"127.0.0.1","port":port,"reload":false,"allowed_origins":[origin],"debug":false,"share_public_origin":""}, "storage":{"notes_dir":notes,"plugins_dir":plugins}, "search":{"enabled":true}, "ui":{"default_theme":"light","autosave_delay_ms":1000}, "authentication":{"enabled":auth,"password":"","secret_key":secret,"session_max_age":604_800,"api_key":""}, "mcp":{"enabled":mcp}});

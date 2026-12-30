@@ -191,13 +191,13 @@ async fn run_with_paths(
       _ = sigint.recv() => (),
     }
   };
-  let Some((url, mut owned)) = start_notes(&root, &registry, &notes_registry, &selected_vault, shutdown).await? else {
+  let Some((url, mut owned, password)) =
+    start_notes(&root, &registry, &notes_registry, &selected_vault, shutdown).await?
+  else {
     return Ok(());
   };
-  let mut notes_identity = owned
-    .as_ref()
-    .and_then(Child::id)
-    .and_then(|id| identity(id).map(|token| (id, token)));
+  let notes_password = Arc::new(Mutex::new(password));
+  let mut notes_identity = owned.as_ref().and_then(child_identity);
   let notes_url = Arc::new(Mutex::new(url.clone()));
   let address = listener.local_addr()?;
   let published_tailnet = start_tailnet(tailscale, address).await;
@@ -221,7 +221,8 @@ async fn run_with_paths(
     let mut deferred = Box::pin(deferred);
     let mut waiting_for_notes =
       matches!(selected_vault, VaultSetupState::Missing { .. }) && configuration::env("NOTES_URL").is_err();
-    let public = web_topcoat::server::serve_projected(listener, root.clone(), config.clone());
+    let gate = web_topcoat::server::NotesGate::new(notes_url.clone(), notes_password.clone());
+    let public = web_topcoat::server::serve_projected(listener, gate);
     let local = async {
       match local_mode {
         Some(mode) => serve_desktop(root, &run_dir, notes_url.clone(), mode, vault, config).await,
@@ -238,17 +239,16 @@ async fn run_with_paths(
         result = &mut deferred, if waiting_for_notes => {
           waiting_for_notes = false;
           match result {
-            Ok(Some((new_url, child))) => {
-              notes_identity = child.id().and_then(|id| identity(id).map(|token| (id, token)));
+            Ok(Some((new_url, child, new_password))) => {
+              set_shared(&notes_password, new_password);
+              notes_identity = child_identity(&child);
               if let Err(error) = publish_registries(
                 &registry, &notes_registry, address, pid, &app_identity, notes_identity.as_ref(), Some(&new_url),
               ) {
                 owned = Some(child);
                 break Err(error);
               }
-              if let Ok(mut current) = notes_url.lock() {
-                *current = Some(new_url);
-              }
+              set_shared(&notes_url, Some(new_url));
               owned = Some(child);
             }
             Ok(None) => (),
@@ -363,7 +363,11 @@ async fn prepare_registry(registry: &Path) -> Result<(u32, String, RegistryGuard
   ))
 }
 
-async fn wait_for_setup(root: PathBuf, registry: PathBuf, vault: Arc<SetupService>) -> Result<Option<(String, Child)>> {
+async fn wait_for_setup(
+  root: PathBuf,
+  registry: PathBuf,
+  vault: Arc<SetupService>,
+) -> Result<Option<(String, Child, Option<String>)>> {
   loop {
     if let VaultSetupStatus::Configured { path, .. } = vault.setup_status().await {
       for attempt in 1..=3 {
@@ -387,29 +391,37 @@ async fn start_notes(
   notes_registry: &Path,
   selected_vault: &VaultSetupState,
   shutdown: impl Future<Output = ()>,
-) -> Result<Option<(Option<String>, Option<Child>)>> {
+) -> Result<Option<(Option<String>, Option<Child>, Option<String>)>> {
   let mut owned = None;
+  let mut password = None;
   let url = match configuration::env("NOTES_URL") {
-    Ok(url) => (!url.is_empty()).then_some(url),
+    Ok(url) => {
+      password = configuration::external("AUTHENTICATION_PASSWORD")
+        .ok()
+        .filter(|value| !value.is_empty());
+      (!url.is_empty()).then_some(url)
+    }
     Err(VarError::NotPresent) => {
       if let VaultSetupState::Missing { .. } = selected_vault {
         if supervisor::verified_group(&read_registry(notes_registry)).is_some() {
           return Err(Error::ExistingNotesVaultMismatch);
         }
         None
-      } else if let VaultSetupState::Ready { path } = selected_vault
-        && let Some(url) = existing_notes(notes_registry, path)?
-      {
-        Some(url)
+      } else if let VaultSetupState::Ready { path } = selected_vault {
+        let (existing_url, existing_password) = existing_notes(notes_registry, path)?;
+        if let Some(url) = existing_url {
+          password = existing_password;
+          Some(url)
+        } else {
+          let Some((url, child, found_password)) = initialize_notes(root, path, registry, shutdown).await? else {
+            return Ok(None);
+          };
+          owned = Some(child);
+          password = found_password;
+          Some(url)
+        }
       } else {
-        let VaultSetupState::Ready { path } = selected_vault else {
-          unreachable!()
-        };
-        let Some((url, child)) = initialize_notes(root, path, registry, shutdown).await? else {
-          return Ok(None);
-        };
-        owned = Some(child);
-        Some(url)
+        unreachable!()
       }
     }
     Err(source) => {
@@ -419,7 +431,17 @@ async fn start_notes(
       });
     }
   };
-  Ok(Some((url, owned)))
+  Ok(Some((url, owned, password)))
+}
+
+fn child_identity(child: &Child) -> Option<(u32, String)> {
+  child.id().and_then(|id| identity(id).map(|token| (id, token)))
+}
+
+fn set_shared<T>(slot: &Arc<Mutex<T>>, value: T) {
+  if let Ok(mut current) = slot.lock() {
+    *current = value;
+  }
 }
 
 async fn finish_notes(owned: Option<Child>, notes_registry: &Path, notes_identity: Option<(u32, String)>) {

@@ -27,28 +27,31 @@ pub fn verified_group(reg: &HashMap<String, String>) -> Option<u32> {
   }
   Some(group)
 }
-pub fn existing_notes(path: &Path, vault: &Path) -> Result<Option<String>> {
+pub fn existing_notes(path: &Path, vault: &Path) -> Result<(Option<String>, Option<String>)> {
   let reg = read_registry(path);
   let Some((group, port, url)) =
     verified_group(&reg).and_then(|group| Some((group, reg.get("PORT")?.parse().ok()?, reg.get("URL")?.clone())))
   else {
-    return Ok(None);
+    return Ok((None, None));
   };
   if !is_listening(port) {
-    return Ok(None);
+    return Ok((None, None));
   }
-  let selected = (|| {
-    let environment = read(format!("/proc/{group}/environ")).ok()?;
-    let notes_dir = environment
+  let environ = read(format!("/proc/{group}/environ")).unwrap_or_default();
+  let env_value = |name: &[u8]| -> Option<String> {
+    environ
       .split(|byte| *byte == 0)
-      .find_map(|entry| entry.strip_prefix(b"NOTES_DIR="))?;
-    Path::new(std::str::from_utf8(notes_dir).ok()?).canonicalize().ok()
-  })();
-  let expected = vault.canonicalize().ok().map(|path| path.join("public"));
+      .find_map(|entry| entry.strip_prefix(name))
+      .and_then(|value| std::str::from_utf8(value).ok())
+      .map(str::to_owned)
+  };
+  let selected = env_value(b"NOTES_DIR=").and_then(|dir| Path::new(&dir).canonicalize().ok());
+  let expected = vault.canonicalize().ok();
   if selected.is_none() || selected != expected {
     return Err(Error::ExistingNotesVaultMismatch);
   }
-  Ok(Some(url))
+  let password = env_value(b"AUTHENTICATION_PASSWORD=").filter(|value| !value.is_empty());
+  Ok((Some(url), password))
 }
 pub fn is_running(path: &Path) -> bool {
   matches(&read_registry(path), "PID", "IDENTITY").is_some()

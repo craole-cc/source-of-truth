@@ -3,6 +3,30 @@ use crate::__internal::prelude::*;
 /// The current notes URL, shared with the process that manages `NoteDiscovery`.
 pub type NotesUrl = Arc<Mutex<Option<String>>>;
 
+/// Shared state for the public notes proxy: the loopback `NoteDiscovery`
+/// upstream (whole vault) and the owner-login password it gates on
+/// (None or empty disables login; anonymous traffic stays read-only).
+pub struct NotesGate {
+  pub(crate) upstream: NotesUrl,
+  pub(crate) password: Arc<Mutex<Option<String>>>,
+}
+
+impl Clone for NotesGate {
+  fn clone(&self) -> Self {
+    Self {
+      upstream: self.upstream.clone(),
+      password: self.password.clone(),
+    }
+  }
+}
+
+impl NotesGate {
+  #[must_use]
+  pub const fn new(upstream: NotesUrl, password: Arc<Mutex<Option<String>>>) -> Self {
+    Self { upstream, password }
+  }
+}
+
 async fn current_notes_url(State(notes): State<NotesUrl>, mut request: Request, next: Next) -> Response {
   let url = notes.lock().ok().and_then(|value| value.clone());
   request.extensions_mut().insert(url);
@@ -55,19 +79,17 @@ fn dynamic_router(notes_url: NotesUrl) -> Router {
     .layer(from_fn_with_state(notes_url, current_notes_url))
 }
 
-/// Serve the public site with notes read from the committed public projection.
+/// Serve the public site. Notes are the proxied `NoteDiscovery` vault:
+/// anonymous visitors get the read-only public projection, sessions
+/// established through `/login` get the full vault (see `notes_proxy`).
 ///
 /// # Errors
 /// Returns an error when the listener fails.
-pub async fn serve_projected(listener: TcpListener, root: PathBuf, config: Option<PathBuf>) -> Result<()> {
+pub async fn serve_projected(listener: TcpListener, gate: NotesGate) -> Result<()> {
   let router = Router::new()
     .merge(home::routes())
-    .merge(crate::public_notes::routes(root, config))
-    .merge(shared::routes())
-    .layer(from_fn_with_state(
-      Arc::new(Mutex::new(Some("/notes".to_owned()))),
-      current_notes_url,
-    ));
+    .merge(crate::notes_proxy::routes(gate))
+    .merge(shared::routes());
   axum::serve(listener, router)
     .await
     .map_err(|source| Error::Serve { source })?;

@@ -161,6 +161,7 @@ fn main() {
     string("NOTES_REGISTRY_FILE", text(metadata, "runtime", "notes_registry")),
     string("APP_SLUG", slug),
     string("SESSION_COOKIE", &format!("{slug}-local")),
+    string("PUBLIC_SESSION_COOKIE", &format!("{slug}-public")),
     string("MCP_SERVER_JSON_ID", slug),
     string("MCP_SERVER_TOML_ID", &slug.replace('-', "_")),
     string("MEMORY_PREFIX", &format!("{slug}-memory.")),

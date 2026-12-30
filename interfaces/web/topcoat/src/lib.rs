@@ -15,8 +15,8 @@ macros::export_tree! {
 
 pub mod error;
 pub mod local;
+mod notes_proxy;
 pub mod pages;
-mod public_notes;
 pub mod server;
 
 pub mod __internal {
@@ -30,7 +30,6 @@ pub mod __internal {
       crate::server::local_router,
       axum::{
         extract::{
-          Query as AxumQuery,
           Request,
           State,
         },
@@ -51,22 +50,15 @@ pub mod __internal {
         getrandom,
       },
       macros::export_module,
-      pulldown_cmark::{
-        Event as MarkdownEvent,
-        Options as MarkdownOptions,
-        Parser as MarkdownParser,
-        html as markdown_html,
-      },
+      reqwest::Client as NotesClient,
+      serde_json::Value as JsonValue,
       std::{
         fmt::Write as FmtWrite,
         net::{
           SocketAddr,
           SocketAddrV4,
         },
-        process::{
-          Command,
-          ExitStatus,
-        },
+        process::ExitStatus,
         string::FromUtf8Error,
         sync::Mutex,
         time::{
@@ -75,10 +67,7 @@ pub mod __internal {
         },
       },
       subtle::ConstantTimeEq,
-      tokio::sync::{
-        Notify,
-        Semaphore,
-      },
+      tokio::sync::Notify,
     };
 
     export_module!(crate, internal);
@@ -145,7 +134,6 @@ pub mod __internal {
         context::Cx,
         view::{
           Child,
-          Unescaped,
           View,
           ViewExt,
           view,

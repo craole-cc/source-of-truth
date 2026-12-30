@@ -5,7 +5,7 @@ pub async fn initialize(
   vault: &Path,
   registry: &Path,
   shutdown: impl Future<Output = ()>,
-) -> Result<Option<(String, Child)>> {
+) -> Result<Option<(String, Child, Option<String>)>> {
   if let Ok(host) = configuration::external("HOST")
     && host != "127.0.0.1"
     && !host.eq_ignore_ascii_case("localhost")
@@ -32,13 +32,17 @@ pub async fn initialize(
       last: last_port,
     })?;
   let (_, environment) = configure_notes(root, vault, &state, port)?;
+  let password = environment
+    .get("AUTHENTICATION_PASSWORD")
+    .cloned()
+    .filter(|value| !value.is_empty());
   let python = configuration::external_os("NOTEDISCOVERY_PYTHON").unwrap_or_else(|| "python3".into());
   let mut command = TokioCommand::new(python);
   command
     .current_dir(src)
     .envs(environment)
     .env("PORT", port.to_string())
-    .env("NOTES_DIR", vault.join("public"))
+    .env("NOTES_DIR", vault)
     .stdout(Stdio::inherit())
     .stderr(Stdio::inherit())
     .args([
@@ -63,7 +67,7 @@ pub async fn initialize(
     () = shutdown => Ok(false),
   };
   match ready {
-    Ok(true) => Ok(Some((format!("http://127.0.0.1:{port}/"), child))),
+    Ok(true) => Ok(Some((format!("http://127.0.0.1:{port}/"), child, password))),
     result => {
       let _ = child.kill().await;
       result.map(|_| None)

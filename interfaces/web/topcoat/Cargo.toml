@@ -13,7 +13,7 @@
   getrandom = { version = "0.2", features = ["std"] }
   macros.workspace = true
   miette.workspace = true
-  pulldown-cmark.workspace = true
+  reqwest.workspace = true
   serde_json.workspace = true
   subtle = "2"
   thiserror.workspace = true

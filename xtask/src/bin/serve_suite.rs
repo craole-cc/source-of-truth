@@ -810,7 +810,7 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
     return Err(format!("headless launch selected vault {selected_vault:?}").into());
   }
   let selected_notes = first_line(&ctx.notes_marker)?;
-  if selected_notes != s(&test_root.join("custom-vault").join("public")) {
+  if selected_notes != s(&test_root.join("custom-vault")) {
     return Err(format!("headless launch selected notes {selected_notes:?}").into());
   }
   let existing_config_log = base.join("existing-config.log");
@@ -988,7 +988,7 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
     return Err("notes URL did not increment past the occupied port".into());
   }
   let notes_page = curl_checked(&[&format!("http://127.0.0.1:{}/notes", ctx.web_port)], "notes page")?;
-  assert_contains(&notes_page.stdout, "<h1>Public Notes</h1>", "native notes page")?;
+  assert_contains(&notes_page.stdout, "missing", "proxied notes page")?;
   println!("incremented notes URL: {notes_url}");
   let second_port = {
     let captured = run_checked(
@@ -1071,17 +1071,13 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
     &[&format!("http://127.0.0.1:{}/notes", ctx.web_port)],
     "notes page reuse",
   )?;
-  assert_contains(
-    &notes_page.stdout,
-    "<h1>Public Notes</h1>",
-    "native notes page after reuse",
-  )?;
+  assert_contains(&notes_page.stdout, "missing", "proxied notes page after reuse")?;
   ctx.app_checked(&["--stop"], &[], &BASE_UNSET, "app stop after reuse")?;
   let _ = first.wait();
   wait_url(&notes_url, &ctx.app_log)?;
   println!("existing notes instance remains running: passed");
 
-  // --- Explicit APP_NOTES_URL does not affect the native notes page. ---
+  // --- Explicit APP_NOTES_URL does not affect the proxied notes page. ---
   let mut first = ctx.spawn_app(
     &[],
     &[("APP_NOTES_URL", "https://example.org/notes")],
@@ -1093,11 +1089,7 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
     &[&format!("http://127.0.0.1:{}/notes", ctx.web_port)],
     "explicit notes page",
   )?;
-  assert_contains(
-    &notes_page.stdout,
-    "<h1>Public Notes</h1>",
-    "native notes page with explicit URL",
-  )?;
+  assert_contains(&notes_page.stdout, "missing", "proxied notes page with explicit URL")?;
   if !notediscovery_env.exists() {
     return Err("notes registry missing during explicit-URL run".into());
   }
@@ -1161,7 +1153,7 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
     &notes_config_log,
   )?;
   let selected_notes = first_line(&ctx.notes_marker)?;
-  if selected_notes != s(&test_root.join("custom-vault").join("public")) {
+  if selected_notes != s(&test_root.join("custom-vault")) {
     return Err(format!("standalone notes selected {selected_notes:?}").into());
   }
   let external_scripts_value = s(&external_scripts);
@@ -1183,18 +1175,14 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
   let _ = notes_child.wait();
   println!("standalone notes selects the configured vault with external scripts: passed");
 
-  // --- Empty notes URL does not hide the native notes page. ---
+  // --- Empty notes URL does not hide the proxied notes page. ---
   let mut first = ctx.spawn_app(&[], &[("APP_NOTES_URL", "")], &["APP_VAULT_ROOT"], "app.log")?;
   wait_url(&web_url, &ctx.app_log)?;
   let notes_page = curl_checked(
     &[&format!("http://127.0.0.1:{}/notes", ctx.web_port)],
     "notes page with empty URL",
   )?;
-  assert_contains(
-    &notes_page.stdout,
-    "<h1>Public Notes</h1>",
-    "native notes page with empty URL",
-  )?;
+  assert_contains(&notes_page.stdout, "missing", "proxied notes page with empty URL")?;
   ctx.app_checked(
     &["--stop"],
     &[],
@@ -1202,7 +1190,7 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
     "app stop empty URL",
   )?;
   let _ = first.wait();
-  println!("empty notes URL leaves native notes page running: passed");
+  println!("empty notes URL leaves proxied notes page running: passed");
 
   // --- Stop cleans up notes after the app is killed. ---
   let mut first = ctx.spawn_app(&[], &[], &BASE_UNSET, "app.log")?;
@@ -1259,17 +1247,55 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
   let _ = unrelated.wait();
   println!("stale registry did not signal unrelated process: passed");
 
-  // --- Authentication requires a password. ---
-  let auth_run = ctx.app_run(
+  // --- Public login gates anonymous writes (credential = notes password). ---
+  let mut first = ctx.spawn_app(
     &[],
-    &[("AUTHENTICATION_ENABLED", "true"), ("AUTHENTICATION_PASSWORD", "")],
+    &[("AUTHENTICATION_PASSWORD", "suite-secret")],
     &BASE_UNSET,
+    "app.log",
   )?;
-  if auth_run.status == 0 {
-    return Err("authentication without a password unexpectedly succeeded".into());
+  wait_url(&web_url, &ctx.app_log)?;
+  let login_page = curl_checked(&[&format!("http://127.0.0.1:{}/login", ctx.web_port)], "login page")?;
+  assert_contains(&login_page.stdout, "Sign in", "login page")?;
+  let denied = curl_checked(
+    &[
+      "-X",
+      "POST",
+      "-d",
+      "password=wrong",
+      &format!("http://127.0.0.1:{}/login", ctx.web_port),
+    ],
+    "login wrong password",
+  )?;
+  assert_contains(&denied.stdout, "didn't match", "login rejection")?;
+  let anon_write = curl_code(&[
+    "-X",
+    "POST",
+    &format!("http://127.0.0.1:{}/api/notes/public/x.md", ctx.web_port),
+  ])?;
+  if anon_write != "302" {
+    return Err(format!("anonymous write was not redirected to login (got {anon_write})").into());
   }
-  assert_contains(&combined(&auth_run), "set AUTHENTICATION_PASSWORD", "auth output")?;
-  println!("authentication requires a password: passed");
+  let granted = run_checked(
+    &[
+      "curl".to_owned(),
+      "-s".to_owned(),
+      "-i".to_owned(),
+      "-X".to_owned(),
+      "POST".to_owned(),
+      "-d".to_owned(),
+      "password=suite-secret".to_owned(),
+      format!("http://127.0.0.1:{}/login", ctx.web_port),
+    ],
+    &[],
+    &[],
+    "login correct password",
+  )?;
+  let granted_text = combined(&granted).to_lowercase();
+  assert_contains(&granted_text, "set-cookie:", "login cookie")?;
+  ctx.app_checked(&["--stop"], &[], &BASE_UNSET, "app stop auth")?;
+  let _ = first.wait();
+  println!("public login gates anonymous writes: passed");
 
   // --- Stop during slow notes startup kills the notes process. ---
   let slow_log = base.join("slow.log");
@@ -1460,7 +1486,7 @@ fn browser_setup_case(ctx: &Ctx, _config_value: &str) -> Result<()> {
     &setup_log,
   )?;
   let selected_notes = first_line(&ctx.notes_marker)?;
-  if selected_notes != s(&setup_path.join("public")) {
+  if selected_notes != s(&setup_path) {
     return Err(format!("setup selected notes {selected_notes:?}").into());
   }
   let attempts = line_count(&attempts_path)?;
