@@ -1089,7 +1089,7 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
     &[&format!("http://127.0.0.1:{}/notes", ctx.web_port)],
     "explicit notes page",
   )?;
-  assert_contains(&notes_page.stdout, "missing", "proxied notes page with explicit URL")?;
+  assert_contains(&notes_page.stdout, "Example Domain", "proxied notes page with explicit URL")?;
   if !notediscovery_env.exists() {
     return Err("notes registry missing during explicit-URL run".into());
   }
