@@ -988,7 +988,10 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
     return Err("notes URL did not increment past the occupied port".into());
   }
   let notes_page = curl_checked(&[&format!("http://127.0.0.1:{}/notes", ctx.web_port)], "notes page")?;
-  assert_contains(&notes_page.stdout, "missing", "proxied notes page")?;
+  assert_contains(&notes_page.stdout, "topbar", "notes shell header")?;
+  assert_contains(&notes_page.stdout, "/notes/app", "notes shell frame")?;
+  let notes_app = curl_checked(&[&format!("http://127.0.0.1:{}/notes/app", ctx.web_port)], "notes app")?;
+  assert_contains(&notes_app.stdout, "missing", "proxied notes app")?;
   println!("incremented notes URL: {notes_url}");
   let second_port = {
     let captured = run_checked(
@@ -1071,7 +1074,12 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
     &[&format!("http://127.0.0.1:{}/notes", ctx.web_port)],
     "notes page reuse",
   )?;
-  assert_contains(&notes_page.stdout, "missing", "proxied notes page after reuse")?;
+  assert_contains(&notes_page.stdout, "/notes/app", "notes shell frame after reuse")?;
+  let notes_app = curl_checked(
+    &[&format!("http://127.0.0.1:{}/notes/app", ctx.web_port)],
+    "notes app reuse",
+  )?;
+  assert_contains(&notes_app.stdout, "missing", "proxied notes app after reuse")?;
   ctx.app_checked(&["--stop"], &[], &BASE_UNSET, "app stop after reuse")?;
   let _ = first.wait();
   wait_url(&notes_url, &ctx.app_log)?;
@@ -1085,14 +1093,14 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
     "app.log",
   )?;
   wait_url(&web_url, &ctx.app_log)?;
-  let notes_page = curl_checked(
-    &[&format!("http://127.0.0.1:{}/notes", ctx.web_port)],
-    "explicit notes page",
+  let notes_app = curl_checked(
+    &[&format!("http://127.0.0.1:{}/notes/app", ctx.web_port)],
+    "explicit notes app",
   )?;
   assert_contains(
-    &notes_page.stdout,
+    &notes_app.stdout,
     "Example Domain",
-    "proxied notes page with explicit URL",
+    "proxied notes app with explicit URL",
   )?;
   if !notediscovery_env.exists() {
     return Err("notes registry missing during explicit-URL run".into());
@@ -1196,9 +1204,13 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
   // --- Empty notes URL does not hide the proxied notes page. ---
   let mut first = ctx.spawn_app(&[], &[("APP_NOTES_URL", "")], &["APP_VAULT_ROOT"], "app.log")?;
   wait_url(&web_url, &ctx.app_log)?;
-  let notes_code = curl_code(&[&format!("http://127.0.0.1:{}/notes", ctx.web_port)])?;
+  let shell_code = curl_code(&[&format!("http://127.0.0.1:{}/notes", ctx.web_port)])?;
+  if shell_code != "200" {
+    return Err(format!("notes shell with empty URL returned {shell_code}").into());
+  }
+  let notes_code = curl_code(&[&format!("http://127.0.0.1:{}/notes/app", ctx.web_port)])?;
   if notes_code != "502" {
-    return Err(format!("proxied notes page with empty URL returned {notes_code}").into());
+    return Err(format!("proxied notes app with empty URL returned {notes_code}").into());
   }
   ctx.app_checked(
     &["--stop"],
@@ -1292,6 +1304,10 @@ fn serve_scenario(ctx: &mut Ctx, serve_static: &Path, config_file: &Path) -> Res
   ])?;
   if anon_write != "303" {
     return Err(format!("anonymous write was not redirected to login (got {anon_write})").into());
+  }
+  let anon_private = curl_code(&[&format!("http://127.0.0.1:{}/api/notes/private/x.md", ctx.web_port)])?;
+  if anon_private != "404" {
+    return Err(format!("anonymous private note was not refused as missing (got {anon_private})").into());
   }
   let granted = run_checked(
     &[

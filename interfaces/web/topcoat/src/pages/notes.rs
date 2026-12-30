@@ -22,10 +22,16 @@ pub async fn notes_stylesheet() -> impl IntoResponse {
 }
 
 pub async fn view(Extension(notes_url): Extension<Option<String>>) -> Response {
-  let notes_available = notes_url.is_some();
   let Some(url) = notes_url else {
     return StatusCode::NOT_FOUND.into_response();
   };
+  render_shell(&url, true).await
+}
+
+/// The site shell around the notes app: header/footer with the app
+/// framed between them. `private_session` adds the vault links, which
+/// only the local router serves.
+pub(crate) async fn render_shell(src: &str, private_session: bool) -> Response {
   let context = Cx::default();
   let cx = &context;
   let document = layout(
@@ -35,11 +41,11 @@ pub async fn view(Extension(notes_url): Extension<Option<String>>) -> Response {
     ROUTE_NOTES_STYLESHEET,
     "notes-page",
     view! {
-        (site_header(cx, notes_available, true))
+        (site_header(cx, true, private_session))
         <div class="notes-layout">
-            <iframe class="notes-frame" src=(url) title=(TITLE)></iframe>
+            <iframe class="notes-frame" src=(src) title=(TITLE)></iframe>
         </div>
-        (site_footer(cx, notes_available, true))
+        (site_footer(cx, true, private_session))
     },
   );
   match document.single().await {

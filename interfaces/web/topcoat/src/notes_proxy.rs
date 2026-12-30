@@ -9,6 +9,10 @@
 //!
 //! With no password configured the login is disabled and every visitor
 //! stays anonymous; the proxy then serves the public projection only.
+//!
+//! `/notes` itself is the site shell page (header/footer) framing the
+//! app at `/notes/app`; everything else the frontend asks for is
+//! proxied as-is.
 
 use crate::{
   __internal::prelude::*,
@@ -17,6 +21,11 @@ use crate::{
 
 const PUBLIC_PREFIX: &str = "public/";
 const SESSION_COOKIE: &str = configuration::PUBLIC_SESSION_COOKIE;
+/// The proxied `NoteDiscovery` app lives here, framed by the `/notes`
+/// shell page. The frontend treats any non-root path as a note path on
+/// load; this one resolves to a missing note, which it handles by
+/// silently showing the homepage.
+const NOTES_APP_PATH: &str = "/notes/app";
 const SESSION_TTL: Duration = Duration::from_hours(12);
 const MAX_SESSIONS: usize = 256;
 
@@ -215,6 +224,9 @@ fn anonymous_api_allowed(path: &str) -> bool {
   if path.starts_with("/api/locales") || path == "/api/search" || path == "/api/graph" {
     return true;
   }
+  if path == "/api/themes" {
+    return true;
+  }
   if let Some(theme) = path.strip_prefix("/api/themes/") {
     return !theme.is_empty() && !theme.contains('/');
   }
@@ -268,7 +280,11 @@ async fn proxy(
     if is_api {
       let note = api_note_path(&path);
       if !note.is_empty() && !public_path(note) {
-        return status(StatusCode::FORBIDDEN);
+        // 404, not 403: outside the projection a note simply does not
+        // exist for anonymous visitors (no existence oracle), and the
+        // frontend silently goes home on 404 where 403 surfaced as a
+        // "failed to load note" toast.
+        return status(StatusCode::NOT_FOUND);
       }
       if PRIVATE_TAGS.iter().any(|tag| path.starts_with(tag)) {
         return status(StatusCode::FORBIDDEN);
@@ -316,7 +332,7 @@ async fn proxy(
       .ok()
       .and_then(|json| filter_head(&json, &path));
     return filtered.map_or_else(
-      || status(StatusCode::FORBIDDEN),
+      || status(StatusCode::NOT_FOUND),
       |json| axum::Json(json).into_response(),
     );
   }
@@ -402,11 +418,21 @@ fn login_markup(failed: bool) -> String {
   )
 }
 
+/// The public Memory page: our site chrome around the proxied app.
+async fn notes_page() -> Response {
+  crate::pages::notes::render_shell(NOTES_APP_PATH, false).await
+}
+
 pub fn routes(gate: NotesGate) -> Router {
   Router::new()
     .route("/login", get(login_page).post(login_submit))
     .route("/logout", get(logout).post(logout))
-    .route("/notes", axum::routing::any(proxy))
+    .route("/notes", get(notes_page))
+    .route(
+      crate::pages::notes::ROUTE_NOTES_STYLESHEET,
+      get(crate::pages::notes::notes_stylesheet),
+    )
+    .route(NOTES_APP_PATH, axum::routing::any(proxy))
     .fallback(axum::routing::any(proxy))
     .with_state(ProxyState {
       gate,
@@ -436,6 +462,7 @@ mod tests {
     assert!(anonymous_api_allowed("/api/export/public/a.md"));
     assert!(anonymous_api_allowed("/api/templates"));
     assert!(anonymous_api_allowed("/api/locales/en"));
+    assert!(anonymous_api_allowed("/api/themes"));
     assert!(anonymous_api_allowed("/api/themes/ocean"));
     assert!(!anonymous_api_allowed("/api/admin/x"));
     assert!(anonymous_api_allowed("/api/search"));
