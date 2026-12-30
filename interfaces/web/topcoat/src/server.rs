@@ -89,7 +89,11 @@ pub async fn serve_projected(listener: TcpListener, gate: NotesGate) -> Result<(
   let router = Router::new()
     .merge(home::routes())
     .merge(crate::notes_proxy::routes(gate))
-    .merge(shared::routes());
+    .merge(shared::routes())
+    .layer(from_fn_with_state(
+      Arc::new(Mutex::new(Some("/notes".to_owned()))),
+      current_notes_url,
+    ));
   axum::serve(listener, router)
     .await
     .map_err(|source| Error::Serve { source })?;

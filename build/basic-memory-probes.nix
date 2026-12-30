@@ -22,7 +22,7 @@
       pname = "basic-memory-probes";
       version = "0.1.0";
       inherit src;
-      hash = "sha256-wT96J2lfuB6iRxC+HXpwbDb/lYvwn/choaE7oO3WcAE=";
+      hash = "sha256-jqIuEpjHNsjrre+g615spEr1DKK9BId2nsJxY7xVlSM=";
     };
     buildPhase = ''
       runHook preBuild

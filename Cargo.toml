@@ -58,7 +58,6 @@
     [workspace.dependencies.proc-macro2]
       version = "1"
 
-
     [workspace.dependencies.quote]
       version = "1"
 
