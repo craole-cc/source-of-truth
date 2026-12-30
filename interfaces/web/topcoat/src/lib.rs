@@ -51,6 +51,12 @@ pub mod __internal {
         getrandom,
       },
       macros::export_module,
+      pulldown_cmark::{
+        Event as MarkdownEvent,
+        Options as MarkdownOptions,
+        Parser as MarkdownParser,
+        html as markdown_html,
+      },
       std::{
         fmt::Write as FmtWrite,
         net::{
@@ -139,6 +145,7 @@ pub mod __internal {
         context::Cx,
         view::{
           Child,
+          Unescaped,
           View,
           ViewExt,
           view,

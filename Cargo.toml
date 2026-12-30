@@ -58,6 +58,9 @@
     [workspace.dependencies.proc-macro2]
       version = "1"
 
+    [workspace.dependencies.pulldown-cmark]
+      version = "0.13.6"
+
     [workspace.dependencies.quote]
       version = "1"
 
