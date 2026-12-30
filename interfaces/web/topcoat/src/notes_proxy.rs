@@ -761,7 +761,7 @@ async fn login_page(
   if authenticated(&headers, &state.sessions) {
     return axum::response::Redirect::to("/notes").into_response();
   }
-  Html(login_markup(false)).into_response()
+  Html(login_markup(false, password(&state.gate).is_none())).into_response()
 }
 
 async fn login_submit(
@@ -769,12 +769,12 @@ async fn login_submit(
   axum::extract::Form(form): axum::extract::Form<HashMap<String, String>>,
 ) -> Response {
   let password_value = password(&state.gate);
+  let Some(expected) = password_value.as_ref() else {
+    return Html(login_markup(false, true)).into_response();
+  };
   let submitted = form.get("password").map_or("", String::as_str);
-  let matches = password_value
-    .as_ref()
-    .is_some_and(|expected| bool::from(expected.as_bytes().ct_eq(submitted.as_bytes())));
-  if !matches {
-    return Html(login_markup(true)).into_response();
+  if !bool::from(expected.as_bytes().ct_eq(submitted.as_bytes())) {
+    return Html(login_markup(true, false)).into_response();
   }
   let Some(token) = state.sessions.issue() else {
     return status(StatusCode::SERVICE_UNAVAILABLE);
@@ -801,14 +801,21 @@ async fn logout(axum::extract::State(state): axum::extract::State<ProxyState>, h
   response
 }
 
-fn login_markup(failed: bool) -> String {
-  let note = if failed {
+fn login_markup(failed: bool, unavailable: bool) -> String {
+  let note = if unavailable {
+    "<p class=\"login-error\">Password sign-in isn't set up on this site yet.</p>"
+  } else if failed {
     "<p class=\"login-error\">That password didn't match. Try again.</p>"
   } else {
     ""
   };
+  let form = if unavailable {
+    ""
+  } else {
+    "<form method=\"post\" action=\"/login\"><label for=\"pw\">Password</label><input id=\"pw\" name=\"password\" type=\"password\" autocomplete=\"current-password\" required autofocus><button type=\"submit\">Sign in</button></form>"
+  };
   format!(
-    "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Sign in · Memory</title><link rel=\"stylesheet\" href=\"/styles/app.css\"><style>body{{font-family:var(--font-display,serif);background:var(--bg-cream,#faf6ef);color:var(--ink-primary,#1c1917);margin:0;display:grid;place-items:center;min-height:100vh}}.login-card{{background:#fff;border:1px solid #e7e0d4;border-radius:16px;padding:2rem;width:min(92vw,360px);box-shadow:0 12px 32px rgb(28 25 23 / .08)}}.login-card h1{{font-size:1.4rem;margin:.2rem 0 .4rem}}.login-card p{{color:#57534e;margin:.2rem 0 1rem}}.login-error{{color:#b91c1c!important}}label{{display:block;font-size:.85rem;margin-bottom:.35rem}}input{{width:100%;padding:.6rem .7rem;border:1px solid #d6d3cb;border-radius:10px;font:inherit}}button{{margin-top:1rem;width:100%;padding:.65rem;border:0;border-radius:10px;background:var(--teal-600,#0f766e);color:#fff;font:inherit;cursor:pointer}}</style></head><body><main class=\"login-card\"><h1>Memory</h1><p>Sign in to open the full vault. Without signing in you can browse the public notes.</p>{note}<form method=\"post\" action=\"/login\"><label for=\"pw\">Password</label><input id=\"pw\" name=\"password\" type=\"password\" autocomplete=\"current-password\" required autofocus><button type=\"submit\">Sign in</button></form></main></body></html>"
+    "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Sign in · Memory</title><link rel=\"stylesheet\" href=\"/styles/app.css\"><style>body{{font-family:var(--font-display,serif);background:var(--bg-cream,#faf6ef);color:var(--ink-primary,#1c1917);margin:0;display:grid;place-items:center;min-height:100vh}}.login-card{{background:#fff;border:1px solid #e7e0d4;border-radius:16px;padding:2rem;width:min(92vw,360px);box-shadow:0 12px 32px rgb(28 25 23 / .08)}}.login-card h1{{font-size:1.4rem;margin:.2rem 0 .4rem}}.login-card p{{color:#57534e;margin:.2rem 0 1rem}}.login-error{{color:#b91c1c!important}}label{{display:block;font-size:.85rem;margin-bottom:.35rem}}input{{width:100%;padding:.6rem .7rem;border:1px solid #d6d3cb;border-radius:10px;font:inherit}}button{{margin-top:1rem;width:100%;padding:.65rem;border:0;border-radius:10px;background:var(--teal-600,#0f766e);color:#fff;font:inherit;cursor:pointer}}</style></head><body><main class=\"login-card\"><h1>Memory</h1><p>Sign in to open the full vault. Without signing in you can browse the public notes.</p>{note}{form}</main></body></html>"
   )
 }
 
@@ -985,6 +992,15 @@ mod tests {
     assert_eq!(index.resolve("rules/x.md").as_deref(), Some("private/rules/x.md"));
     assert_eq!(index.resolve("public/y.md").as_deref(), Some("public/y.md"));
     assert_eq!(index.resolve("nope.md"), None);
+  }
+
+  #[test]
+  fn login_markup_hides_the_form_when_sign_in_is_not_set_up() {
+    let configured = login_markup(false, false);
+    assert!(configured.contains("<form method=\"post\" action=\"/login\">"));
+    let unavailable = login_markup(false, true);
+    assert!(unavailable.contains("isn't set up on this site yet"));
+    assert!(!unavailable.contains("<form"));
   }
 
   #[test]

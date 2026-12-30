@@ -10,6 +10,10 @@ x-forward: &forward
 x-app: &app
   image: *app-image
   restart: unless-stopped
+  environment:
+    # Public site sign-in password, set AUTHENTICATION_PASSWORD in .env.
+    # Empty leaves public sign-in disabled (visitors stay read-only).
+    AUTHENTICATION_PASSWORD: ${AUTHENTICATION_PASSWORD:-}
   build:
     context: .
     dockerfile: docker/Dockerfile
