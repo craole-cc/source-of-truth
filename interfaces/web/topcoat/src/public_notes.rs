@@ -137,18 +137,18 @@ async fn render_page(page: NotesPage) -> Response {
     "notes-page",
     view! {
         (site_header(cx, true, false))
-        <main style="max-width: 72rem; margin: 3rem auto; padding: 0 1.5rem; min-height: 50vh">
+        <main class="notes-main">
             <h1>"Public Notes"</h1>
             if let NotesPage::Index(entries) = &page {
-                <ul>
+                <ul class="notes-list">
                     for (path, href) in entries {
-                        <li><a href=(href.as_str())>(path.as_str())</a></li>
+                        <li><a class="notes-link" href=(href.as_str())>(path.as_str())</a></li>
                     }
                 </ul>
             }
             if let NotesPage::Entry(text) = &page {
-                <p><a href="/notes">"All public notes"</a></p>
-                <pre style="white-space: pre-wrap; overflow-wrap: anywhere">(text.as_str())</pre>
+                <p><a class="notes-backlink" href="/notes">"All public notes"</a></p>
+                <pre class="notes-entry">(text.as_str())</pre>
             }
         </main>
         (site_footer(cx, true, false))
@@ -249,6 +249,17 @@ mod tests {
     let html = String::from_utf8(bytes.to_vec()).unwrap();
     assert!(html.contains("&lt;script&gt;committed&lt;/script&gt;"));
     assert!(!html.contains("uncommitted secret"));
+    assert!(html.contains("class=\"notes-main\""));
+    assert!(html.contains("class=\"notes-backlink\""));
+    assert!(html.contains("class=\"notes-entry\""));
+    let index_response = render_page(NotesPage::Index(listing)).await;
+    let index_bytes = axum::body::to_bytes(index_response.into_body(), 2_000_000)
+      .await
+      .unwrap();
+    let index_html = String::from_utf8(index_bytes.to_vec()).unwrap();
+    assert!(index_html.contains("<h1>Public Notes</h1>"));
+    assert!(index_html.contains("class=\"notes-list\""));
+    assert!(index_html.contains("class=\"notes-link\""));
     assert!(matches!(
       render_vault(&dir, "", Some("../private/secret.md")),
       Err(Error::PublicNotesMissing)

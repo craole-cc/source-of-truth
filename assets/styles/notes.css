@@ -14,3 +14,79 @@
 	flex: 1 1 0%;
 	border: 0;
 }
+
+/* Public notes index/entry (native page; the embed rules above serve the
+   owner-local iframe page). Descendant selectors keep the bare <h1>. */
+.notes-main {
+	max-width: 72rem;
+	min-height: 50vh;
+	margin: 3rem auto;
+	padding: 0 1.5rem 4rem;
+	color: var(--ink-primary);
+}
+
+.notes-main h1 {
+	margin: 0 0 1.5rem;
+	font-family: var(--font-display);
+	font-size: clamp(1.75rem, 4vw, 2.5rem);
+	font-weight: 600;
+	letter-spacing: -0.01em;
+}
+
+.notes-list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	background: var(--bg-paper);
+	border: var(--hairline);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-desk);
+	overflow: hidden;
+}
+
+.notes-list li + li {
+	border-top: var(--hairline);
+}
+
+.notes-link {
+	display: block;
+	padding: 0.7rem 1.1rem;
+	font-family: var(--font-mono);
+	font-size: 0.92rem;
+	color: var(--ink-primary);
+	text-decoration: none;
+	overflow-wrap: anywhere;
+}
+
+.notes-link:hover,
+.notes-link:focus-visible {
+	background: var(--teal-soft);
+	color: var(--teal-hover);
+	text-decoration: underline;
+}
+
+.notes-backlink {
+	font-family: var(--font-ui);
+	font-weight: 600;
+	color: var(--teal);
+	text-decoration: none;
+}
+
+.notes-backlink:hover {
+	color: var(--teal-hover);
+	text-decoration: underline;
+}
+
+.notes-entry {
+	margin: 0;
+	padding: 1.5rem;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	background: var(--bg-paper);
+	border: var(--hairline);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-desk);
+	font-family: var(--font-body);
+	font-size: 0.98rem;
+	line-height: 1.65;
+}
