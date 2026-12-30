@@ -1,5 +1,5 @@
 #!/bin/sh
-#DOC Run NoteDiscovery against the public vault.
+#DOC Run NoteDiscovery against the vault.
 # NOTEDISCOVERY_SRC must contain backend/, frontend/, themes/, and locales/.
 #DOC Optionally set NOTEDISCOVERY_PYTHON (default python3) and MCP_ENABLED (default false).
 set -eu
@@ -42,8 +42,8 @@ esac
 [ "$#" -le 1 ] || fail 'too many arguments'
 selected_root=$(PRJ_ROOT="${repo_root}" "${PRJ_SCRIPTS}/toolchain.sh" vault-root "${repo_root}") || fail 'cannot select vault'
 vault_root=$(CDPATH='' cd "${selected_root}" 2>/dev/null && pwd -P) || fail 'vault directory does not exist'
-expected_notes_dir="${vault_root}/public"
-notes_dir=$(CDPATH='' cd "${expected_notes_dir}" 2>/dev/null && pwd -P) || fail "public notes directory does not exist: ${expected_notes_dir}"
+expected_notes_dir="${vault_root}"
+notes_dir=$(CDPATH='' cd "${expected_notes_dir}" 2>/dev/null && pwd -P) || fail "vault directory does not exist: ${expected_notes_dir}"
 case "${notes_dir}" in
 "${expected_notes_dir}") ;;
 *) fail "notes directory must resolve exactly to ${expected_notes_dir} (got ${notes_dir})" ;;
