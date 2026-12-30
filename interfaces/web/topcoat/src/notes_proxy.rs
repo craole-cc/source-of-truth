@@ -221,6 +221,17 @@ fn anonymous_api_allowed(path: &str) -> bool {
   false
 }
 
+/// Headers never forwarded upstream: hop-by-hop headers, plus
+/// `accept-encoding` — the loopback client does not decode gzip, so
+/// the upstream must answer with identity encoding (a gzipped body
+/// relabelled as HTML renders as garbage in the browser).
+fn skip_forward_header(name: &str) -> bool {
+  matches!(
+    name,
+    "host" | "content-length" | "cookie" | "connection" | "transfer-encoding" | "accept-encoding"
+  )
+}
+
 fn status(code: StatusCode) -> Response {
   code.into_response()
 }
@@ -278,10 +289,7 @@ async fn proxy(
   };
   let mut builder = client.request(method.clone(), &url);
   for (name, value) in &parts.headers {
-    if matches!(
-      name.as_str(),
-      "host" | "content-length" | "cookie" | "connection" | "transfer-encoding"
-    ) {
+    if skip_forward_header(name.as_str()) {
       continue;
     }
     builder = builder.header(name.as_str(), value.as_bytes());
@@ -459,6 +467,15 @@ mod tests {
     let filtered = filter_list(&body);
     assert_eq!(filtered["nodes"].as_array().expect("nodes").len(), 1);
     assert_eq!(filtered["edges"].as_array().expect("edges").len(), 1);
+  }
+
+  #[test]
+  fn upstream_is_never_offered_encodings() {
+    assert!(skip_forward_header("accept-encoding"));
+    assert!(skip_forward_header("cookie"));
+    assert!(skip_forward_header("host"));
+    assert!(!skip_forward_header("accept"));
+    assert!(!skip_forward_header("content-type"));
   }
 
   #[test]
