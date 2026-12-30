@@ -11,9 +11,9 @@ x-app: &app
   image: *app-image
   restart: unless-stopped
   environment:
-    # Public site sign-in password, set AUTHENTICATION_PASSWORD in .env.
-    # Empty leaves public sign-in disabled (visitors stay read-only).
-    AUTHENTICATION_PASSWORD: ${AUTHENTICATION_PASSWORD:-}
+    # Public site sign-in password. Set AUTHENTICATION_PASSWORD in .env
+    # to override; the fallback is a publicly known demo password.
+    AUTHENTICATION_PASSWORD: ${AUTHENTICATION_PASSWORD:-DEMO_PASSWORD}
   build:
     context: .
     dockerfile: docker/Dockerfile
