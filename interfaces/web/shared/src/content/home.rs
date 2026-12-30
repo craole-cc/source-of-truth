@@ -63,6 +63,9 @@ pub mod home {
   pub const FOOTER_ISSUES_URL: &str = configuration::FOOTER_ISSUES_URL;
   pub const FOOTER_DESKTOP_LEGAL: &str = configuration::FOOTER_LEGAL;
   pub const FOOTER_MOBILE_LEGAL: &str = configuration::FOOTER_LEGAL_TAGLINE;
+  pub const FOOTER_REVISION: &str = configuration::BUILD_REVISION_SHORT;
+  pub const FOOTER_REVISION_URL: &str = configuration::REPOSITORY_COMMIT_URL;
+  pub const FOOTER_REVISION_LABEL: &str = "Build revision";
   pub const HERO_TAGLINE: &str = "Say it once.";
   pub const HERO_COPY: &str = "The memory layer for tools and teams.";
   pub const HERO_PRIMARY_LINK: &str = "#run";

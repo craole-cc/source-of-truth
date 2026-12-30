@@ -332,6 +332,9 @@ fn theme_toggle(cx: &Cx, mobile: bool) -> Child<'_> {
 
 #[allow(clippy::too_many_lines)] // layout declaration; length tracks the design, not logic
 pub(crate) fn site_footer(cx: &Cx, notes_available: bool, private_session: bool) -> Child<'_> {
+  let revision = home_content::FOOTER_REVISION;
+  let revision_known = revision != "unknown";
+  let revision_label = format!("{} {revision}", home_content::FOOTER_REVISION_LABEL);
   Child::new(view! {
       <footer class="site-footer">
           <div class="footer-container">
@@ -451,6 +454,15 @@ pub(crate) fn site_footer(cx: &Cx, notes_available: bool, private_session: bool)
                       <span class="footer-legal-mobile">
                           (home_content::FOOTER_MOBILE_LEGAL)
                       </span>
+                      if revision_known {
+                          " · "
+                          <a
+                              class="footer-revision"
+                              href=(home_content::FOOTER_REVISION_URL)
+                              aria-label=(revision_label.as_str())
+                              title=(home_content::FOOTER_REVISION_LABEL)
+                          >(revision)</a>
+                      }
                   </p>
               </div>
           </div>

@@ -70,6 +70,8 @@ jobs:
         with:
           context: .
           file: docker/Dockerfile
+          build-args: |
+            APP_BUILD_REVISION=${{ github.sha }}
           platforms: ${{ matrix.platform }}
           push: true
           tags: |

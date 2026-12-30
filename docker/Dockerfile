@@ -9,7 +9,8 @@ RUN rustup toolchain install nightly-2026-11-25 --profile minimal --component ru
 
 WORKDIR /src
 COPY . /src
-RUN cargo build --release --locked -p cli -p xtask --bin cli --bin docker-entrypoint
+ARG APP_BUILD_REVISION=
+RUN APP_BUILD_REVISION="${APP_BUILD_REVISION}" cargo build --release --locked -p cli -p xtask --bin cli --bin docker-entrypoint
 
 FROM docker.io/library/python:3.13-slim-trixie AS runtime
 

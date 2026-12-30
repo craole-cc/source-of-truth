@@ -163,6 +163,11 @@ async fn footer_links_follow_available_routes() {
   assert!(footer.contains("href=\"/notes\""));
   assert!(!footer.contains("href=\"/vault\""));
   assert!(footer.contains("Written in Rust"));
+  if configuration::BUILD_REVISION_SHORT != "unknown" {
+    assert!(footer.contains("class=\"footer-revision\""));
+    assert!(footer.contains(configuration::BUILD_REVISION_SHORT));
+    assert!(footer.contains(&format!("href=\"{}\"", configuration::REPOSITORY_COMMIT_URL)));
+  }
   assert!(footer.contains("Rust-driven"));
   assert!(!footer.contains("Rust-powered"));
   assert!(!footer.contains("class=\"footer-email\""));

@@ -7,6 +7,7 @@ use {
       write,
     },
     path::PathBuf,
+    process::Command,
   },
   toml::{
     self,
@@ -41,6 +42,51 @@ fn string(name: &'static str, value: &str) -> Constant {
   }
 }
 
+/// The source revision this build was made from. `APP_BUILD_REVISION`
+/// (set from the publish workflow's Docker build-arg) wins, then the
+/// enclosing checkout's HEAD, else "unknown" (source without `.git`).
+fn build_revision() -> String {
+  println!("cargo:rerun-if-env-changed=APP_BUILD_REVISION");
+  if let Some(value) = var_os("APP_BUILD_REVISION") {
+    let value = value.to_string_lossy().trim().to_owned();
+    if !value.is_empty() {
+      return value;
+    }
+  }
+  let head = Command::new("git").args(["rev-parse", "HEAD"]).output();
+  match head {
+    Ok(output) if output.status.success() => {
+      watch_git_head();
+      String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    }
+    _ => "unknown".to_owned(),
+  }
+}
+
+/// Ask Cargo to rerun this script when the checkout's HEAD moves, so a
+/// plain local rebuild does not keep serving the previous commit.
+fn watch_git_head() {
+  let git_dir = Command::new("git").args(["rev-parse", "--git-dir"]).output();
+  let Ok(output) = git_dir else {
+    return;
+  };
+  if !output.status.success() {
+    return;
+  }
+  let git_dir = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+  let mut git_dir = PathBuf::from(&git_dir);
+  if git_dir.is_relative() {
+    let manifest_dir = var_os("CARGO_MANIFEST_DIR").unwrap_or_default();
+    git_dir = PathBuf::from(manifest_dir).join(git_dir);
+  }
+  for watched in ["HEAD", "packed-refs"] {
+    let path = git_dir.join(watched);
+    if path.exists() {
+      println!("cargo:rerun-if-changed={}", path.display());
+    }
+  }
+}
+
 fn integer(name: &'static str, kind: &'static str, value: i64) -> Constant {
   Constant {
     name,
@@ -61,6 +107,18 @@ fn main() {
   let name = text(metadata, "application", "name");
   let short = text(metadata, "application", "short");
   let repository = text(metadata, "application", "repository");
+  let revision = build_revision();
+  let revision_is_oid = revision.len() >= 7 && revision.bytes().all(|byte| byte.is_ascii_hexdigit());
+  let revision_short = if revision_is_oid {
+    revision[..7].to_owned()
+  } else {
+    revision.clone()
+  };
+  let commit_url = if revision_is_oid {
+    format!("{repository}/commit/{revision}")
+  } else {
+    repository.to_owned()
+  };
   // Metadata strings may embed {slug}/{name} placeholders so a rebrand stays a
   // single Cargo.toml edit (R3); expansion happens once, here.
   #[allow(clippy::literal_string_with_formatting_args)]
@@ -117,6 +175,9 @@ fn main() {
     string("HOME_LABEL", &format!("{name} home")),
     string("FOOTER_LEGAL", &format!("© 2026 {name}")),
     string("FOOTER_LEGAL_TAGLINE", &format!("© 2026 {name} · MIT · Rust-driven")),
+    string("BUILD_REVISION", &revision),
+    string("BUILD_REVISION_SHORT", &revision_short),
+    string("REPOSITORY_COMMIT_URL", &commit_url),
     string("NOTES_BACK_LABEL", &format!("Back to {name}")),
     string("BACKUP_DIR_NAME", &format!("{slug}-backup")),
     // Pre-rebrand identifier still recognized on existing repositories; the
