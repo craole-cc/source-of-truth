@@ -14,6 +14,22 @@ use {
   crate::__internal::prelude::*,
 };
 
+/// One-shot wizard prefill handed to the next `SetupService` by the CLI when
+/// the app was launched from the website's create-vault deep link. The
+/// installer path instead exports `VAULT_SETUP_*` variables, read as a
+/// fallback when no deep link was offered in-process.
+static SETUP_PREFILL: std::sync::OnceLock<WebVaultSetupPrefill> = std::sync::OnceLock::new();
+
+/// Offers wizard prefill choices to the next local-app session in this process.
+pub fn offer_setup_prefill(prefill: WebVaultSetupPrefill) {
+  let _ = SETUP_PREFILL.set(prefill);
+}
+
+/// Returns the prefill offered for this process, if any.
+pub fn offered_setup_prefill() -> Option<WebVaultSetupPrefill> {
+  SETUP_PREFILL.get().cloned()
+}
+
 /// Previews adopting the existing Git repository at `path`, changing nothing.
 ///
 /// # Errors

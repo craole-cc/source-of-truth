@@ -13,6 +13,23 @@ pub struct SetupService {
   setup_lock: AsyncMutex<()>,
   sync_status: Mutex<WebVaultSyncStatus>,
   sync_worker_started: Mutex<bool>,
+  setup_prefill: WebVaultSetupPrefill,
+}
+
+/// Reads wizard prefill handed over by the website deep link or installer
+/// through the process environment (set once at startup by the CLI).
+fn setup_prefill_from_env() -> WebVaultSetupPrefill {
+  let value = |key: &str| configuration::env(key).ok().filter(|value| !value.trim().is_empty());
+  WebVaultSetupPrefill {
+    name: value("VAULT_SETUP_NAME"),
+    path: value("VAULT_SETUP_PATH"),
+    source: value("VAULT_SETUP_SOURCE"),
+    seed: value("VAULT_SETUP_SEED"),
+    url: value("VAULT_SETUP_URL"),
+    owner: value("VAULT_SETUP_OWNER"),
+    namespace: value("VAULT_SETUP_NAMESPACE"),
+    repository: value("VAULT_SETUP_REPOSITORY"),
+  }
 }
 
 impl SetupService {
@@ -66,6 +83,7 @@ impl SetupService {
       setup_lock: AsyncMutex::new(()),
       sync_status: Mutex::new(sync_status),
       sync_worker_started: Mutex::new(false),
+      setup_prefill: super::setup::offered_setup_prefill().unwrap_or_else(setup_prefill_from_env),
     }
   }
 
@@ -475,6 +493,11 @@ impl VaultSearch for SetupService {
       let _ = self.sync_configured_vault().await;
       Ok(outcome)
     })
+  }
+
+  fn setup_prefill(&self) -> VaultFuture<'_, WebVaultSetupPrefill> {
+    let prefill = self.setup_prefill.clone();
+    Box::pin(async move { prefill })
   }
 
   fn sync_status(&self) -> VaultFuture<'_, WebVaultSyncStatus> {

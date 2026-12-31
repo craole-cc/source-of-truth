@@ -257,6 +257,74 @@ fn require_terminal_interactive(input: bool, output: bool) -> Report<()> {
   Ok(())
 }
 
+/// Applies a `sourceoftruth://create-vault?...` deep link to the wizard
+/// prefill the engine keeps for the session this process is about to open.
+/// Unknown keys are ignored; values are percent-decoded (`+` is a space).
+pub fn apply_create_vault_url(url: &str) -> bool {
+  let Some((_, query)) = url.split_once('?') else {
+    return false;
+  };
+  let mut prefill = web_shared::content::VaultSetupPrefill::EMPTY;
+  for pair in query.split('&') {
+    let Some((key, value)) = pair.split_once('=') else {
+      continue;
+    };
+    let value = percent_decode(value);
+    match key {
+      "name" => prefill.name = Some(value),
+      "path" => prefill.path = Some(value),
+      "source" => prefill.source = Some(value),
+      "seed" => prefill.seed = Some(value),
+      "url" => prefill.url = Some(value),
+      "owner" => prefill.owner = Some(value),
+      "namespace" => prefill.namespace = Some(value),
+      "repository" => prefill.repository = Some(value),
+      _ => {}
+    }
+  }
+  let offered = prefill != web_shared::content::VaultSetupPrefill::EMPTY;
+  if offered {
+    engine_vault_setup_operations_offer_setup_prefill(prefill);
+  }
+  offered
+}
+
+fn percent_decode(value: &str) -> String {
+  const fn hex_digit(byte: u8) -> Option<u8> {
+    match byte {
+      b'0'..=b'9' => Some(byte - b'0'),
+      b'a'..=b'f' => Some(byte - b'a' + 10),
+      b'A'..=b'F' => Some(byte - b'A' + 10),
+      _ => None,
+    }
+  }
+  let bytes = value.as_bytes();
+  let mut decoded: Vec<u8> = Vec::with_capacity(bytes.len());
+  let mut index = 0;
+  while index < bytes.len() {
+    match bytes[index] {
+      b'+' => {
+        decoded.push(b' ');
+        index += 1;
+      }
+      b'%' if index + 2 < bytes.len() => {
+        if let (Some(high), Some(low)) = (hex_digit(bytes[index + 1]), hex_digit(bytes[index + 2])) {
+          decoded.push((high << 4) | low);
+          index += 3;
+        } else {
+          decoded.push(b'%');
+          index += 1;
+        }
+      }
+      byte => {
+        decoded.push(byte);
+        index += 1;
+      }
+    }
+  }
+  String::from_utf8_lossy(&decoded).into_owned()
+}
+
 fn setup_choice_is_valid(choice: &str) -> bool {
   matches!(choice, "1" | "2" | "3" | "4" | "5" | "6")
 }
@@ -325,6 +393,18 @@ fn expand_user_path(path: &str) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn create_vault_deep_link_is_applied_and_decoded() {
+    assert!(apply_create_vault_url(
+      "sourceoftruth://create-vault?name=Ada+Notes&source=drive&seed=no&path=%2Fhome%2Fada%2FGoogle%20Drive%2Fnotes&bogus=1"
+    ));
+    assert!(!apply_create_vault_url("sourceoftruth://create-vault"));
+    assert!(!apply_create_vault_url("sourceoftruth://create-vault?bogus=1"));
+    assert_eq!(percent_decode("Ada+Notes%21"), "Ada Notes!");
+    assert_eq!(percent_decode("%2Fhome%2Fada"), "/home/ada");
+    assert_eq!(percent_decode("100%"), "100%");
+  }
 
   #[test]
   fn setup_rejects_a_missing_or_unknown_choice() {

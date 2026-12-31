@@ -139,6 +139,16 @@ pub enum Command {
     /// Expose the application over Tailscale.
     #[arg(long)]
     tailscale: bool,
+    /// Internal: hand this process the website's create-vault deep link
+    /// (`sourceoftruth://create-vault?...`) so the browser wizard opens
+    /// with those choices pre-filled. Set by the desktop scheme handler.
+    #[arg(
+      long = "create-vault-url",
+      hide = true,
+      value_name = "URL",
+      conflicts_with = "headless"
+    )]
+    create_vault_url: Option<String>,
   },
 
   /// Manage personal access tokens (§4.1).
@@ -524,6 +534,7 @@ mod tests {
         browser: false,
         headless: true,
         tailscale: true,
+        create_vault_url: None,
       })
     );
     assert_eq!(config, None);
@@ -544,6 +555,7 @@ mod tests {
           browser: false,
           headless: true,
           tailscale: false,
+          create_vault_url: None,
         })
       );
       assert_eq!(config.as_deref(), Some(Path::new("custom.toml")));

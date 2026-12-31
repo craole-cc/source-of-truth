@@ -31,6 +31,8 @@ pub use {
   },
   operations::{
     normalize_vault_setup_path,
+    offer_setup_prefill,
+    offered_setup_prefill,
     preview_vault_adoption,
     preview_vault_adoption_with_snapshot,
     setup_vault,

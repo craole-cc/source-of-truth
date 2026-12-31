@@ -77,7 +77,10 @@ async fn view(
 ) -> Response {
   let notes_available = notes_url.is_some();
   match vault.setup_status().await {
-    VaultSetupStatus::NotConfigured => return render_setup(None, notes_available).await,
+    VaultSetupStatus::NotConfigured => {
+      let prefill = vault.setup_prefill().await;
+      return render_setup(None, notes_available, &prefill).await;
+    }
     VaultSetupStatus::Failed { detail } => {
       let status = store.status().await;
       return render_search(notes_url, status, String::new(), Some(Err(detail)), FAILED_TITLE, None).await;
@@ -115,7 +118,10 @@ async fn setup_view(
 ) -> Response {
   let notes_available = notes_url.is_some();
   match vault.setup_status().await {
-    VaultSetupStatus::NotConfigured => render_setup(None, notes_available).await,
+    VaultSetupStatus::NotConfigured => {
+      let prefill = vault.setup_prefill().await;
+      render_setup(None, notes_available, &prefill).await
+    }
     VaultSetupStatus::Configured { .. } => (StatusCode::SEE_OTHER, [(header::LOCATION, ROUTE)]).into_response(),
     VaultSetupStatus::Failed { detail } => {
       let status = store.status().await;
@@ -142,69 +148,36 @@ async fn setup_action(
     }
   }
 
+  let prefill = vault.setup_prefill().await;
   let Some(name) = form.get("name").filter(|value| !value.trim().is_empty()) else {
-    return render_setup(Some("Enter a name for this vault.".into()), notes_available).await;
+    return render_setup(Some("Enter a name for this vault.".into()), notes_available, &prefill).await;
   };
   let Some(path) = form.get("path").filter(|value| !value.trim().is_empty()) else {
-    return render_setup(Some("Enter a local folder for this vault.".into()), notes_available).await;
+    return render_setup(
+      Some("Enter a local folder for this vault.".into()),
+      notes_available,
+      &prefill,
+    )
+    .await;
   };
   if form.get("action").map(String::as_str) == Some("preview") {
     if form.get("source").map(String::as_str) != Some("existing") {
       return render_setup(
         Some("Preview is available only for an existing local Git repository.".into()),
         notes_available,
+        &prefill,
       )
       .await;
     }
     let requested = PathBuf::from(path.trim());
     return match vault.adoption_preview(requested).await {
       Ok(preview) => render_adoption_preview(name.trim().to_owned(), preview, SETUP_ROUTE, notes_available).await,
-      Err(error) => render_setup(Some(error), notes_available).await,
+      Err(error) => render_setup(Some(error), notes_available, &prefill).await,
     };
   }
-  let source = match form.get("source").map(String::as_str) {
-    Some("local") => VaultSetupSource::Local,
-    Some("existing") => {
-      if form.get("adopt-confirm").map(String::as_str) != Some("yes") {
-        return render_setup(Some(
-          format!("Preview this repository first, then confirm that existing files will move into a {} folder before this folder becomes your vault.", configuration::BACKUP_DIR_NAME),
-        ), notes_available)
-        .await;
-      }
-      VaultSetupSource::ExistingRepository { confirmed: true }
-    }
-    Some("clone") => match form.get("url").filter(|value| !value.trim().is_empty()) {
-      Some(url) => VaultSetupSource::Clone {
-        url: url.trim().to_owned(),
-      },
-      None => return render_setup(Some("Enter the repository URL to clone.".into()), notes_available).await,
-    },
-    Some("github") => {
-      let Some(owner) = form.get("owner").filter(|value| !value.trim().is_empty()) else {
-        return render_setup(Some("Enter the GitHub owner or organization.".into()), notes_available).await;
-      };
-      let Some(repository) = form.get("repository").filter(|value| !value.trim().is_empty()) else {
-        return render_setup(Some("Enter a repository name.".into()), notes_available).await;
-      };
-      VaultSetupSource::GitHub {
-        owner: owner.trim().to_owned(),
-        repository: repository.trim().to_owned(),
-      }
-    }
-    Some("gitlab") => {
-      let Some(namespace) = form.get("namespace").filter(|value| !value.trim().is_empty()) else {
-        return render_setup(Some("Enter the GitLab namespace.".into()), notes_available).await;
-      };
-      let Some(repository) = form.get("repository").filter(|value| !value.trim().is_empty()) else {
-        return render_setup(Some("Enter a repository name.".into()), notes_available).await;
-      };
-      VaultSetupSource::GitLab {
-        namespace: namespace.trim().to_owned(),
-        repository: repository.trim().to_owned(),
-      }
-    }
-    Some("drive") => VaultSetupSource::GoogleDrive,
-    _ => return render_setup(Some("Choose a vault source.".into()), notes_available).await,
+  let source = match setup_source_from_form(&form) {
+    Ok(source) => source,
+    Err(message) => return render_setup(Some(message), notes_available, &prefill).await,
   };
 
   let request = VaultSetupRequest {
@@ -216,15 +189,77 @@ async fn setup_action(
     None | Some("auto") => None,
     Some("yes") => Some(true),
     Some("no") => Some(false),
-    _ => return render_setup(Some("Choose whether to add starter entries.".into()), notes_available).await,
+    _ => {
+      return render_setup(
+        Some("Choose whether to add starter entries.".into()),
+        notes_available,
+        &prefill,
+      )
+      .await;
+    }
   };
   match vault.setup_with_seed(request, seed).await {
     Ok(outcome) => setup_response(outcome, notes_available).await,
-    Err(error) => render_setup(Some(error), notes_available).await,
+    Err(error) => render_setup(Some(error), notes_available, &prefill).await,
   }
 }
 
-fn setup_layout<'a>(message: Option<&'a str>, cx: &'a Cx, notes_available: bool) -> impl View + 'a {
+fn setup_source_from_form(form: &HashMap<String, String>) -> std::result::Result<VaultSetupSource, String> {
+  let field = |key: &str| form.get(key).filter(|value| !value.trim().is_empty());
+  match form.get("source").map(String::as_str) {
+    Some("local") => Ok(VaultSetupSource::Local),
+    Some("existing") => {
+      if form.get("adopt-confirm").map(String::as_str) != Some("yes") {
+        return Err(format!(
+          "Preview this repository first, then confirm that existing files will move into a {} folder before this folder becomes your vault.",
+          configuration::BACKUP_DIR_NAME
+        ));
+      }
+      Ok(VaultSetupSource::ExistingRepository { confirmed: true })
+    }
+    Some("clone") => {
+      let Some(url) = field("url") else {
+        return Err("Enter the repository URL to clone.".into());
+      };
+      Ok(VaultSetupSource::Clone {
+        url: url.trim().to_owned(),
+      })
+    }
+    Some("github") => {
+      let Some(owner) = field("owner") else {
+        return Err("Enter the GitHub owner or organization.".into());
+      };
+      let Some(repository) = field("repository") else {
+        return Err("Enter a repository name.".into());
+      };
+      Ok(VaultSetupSource::GitHub {
+        owner: owner.trim().to_owned(),
+        repository: repository.trim().to_owned(),
+      })
+    }
+    Some("gitlab") => {
+      let Some(namespace) = field("namespace") else {
+        return Err("Enter the GitLab namespace.".into());
+      };
+      let Some(repository) = field("repository") else {
+        return Err("Enter a repository name.".into());
+      };
+      Ok(VaultSetupSource::GitLab {
+        namespace: namespace.trim().to_owned(),
+        repository: repository.trim().to_owned(),
+      })
+    }
+    Some("drive") => Ok(VaultSetupSource::GoogleDrive),
+    _ => Err("Choose a vault source.".into()),
+  }
+}
+
+fn setup_layout<'a>(
+  message: Option<&'a str>,
+  cx: &'a Cx,
+  notes_available: bool,
+  prefill: &'a VaultSetupPrefill,
+) -> impl View + 'a {
   layout(
     cx,
     "Set up your vault",
@@ -242,80 +277,7 @@ fn setup_layout<'a>(message: Option<&'a str>, cx: &'a Cx, notes_available: bool)
                 if let Some(message) = message {
                     <section class="vault-error" role="alert"><p>(message)</p></section>
                 }
-                <form class="vault-setup-form" method="post" action=(SETUP_ROUTE)>
-                    <label for="vault-name">"Vault name"</label>
-                    <input
-                        id="vault-name"
-                        name="name"
-                        required=(true)
-                        maxlength="80"
-                        autocomplete="off"
-                    >
-                    <label for="vault-path">"Local folder"</label>
-                    <input
-                        id="vault-path"
-                        name="path"
-                        required=(true)
-                        autocomplete="off"
-                        placeholder="/home/you/knowledge"
-                    >
-                    <label for="vault-source">"Source"</label>
-                    <select id="vault-source" name="source">
-                        <option value="local">"Start a local Git repository"</option>
-                        <option value="existing">
-                            "Use an existing local Git repository"
-                        </option>
-                        <option value="clone">"Clone an existing repository"</option>
-                        <option value="github">
-                            "Create a private GitHub repository"
-                        </option>
-                        <option value="gitlab">
-                            "Create a private GitLab repository"
-                        </option>
-                        <option value="drive">
-                            "Place the vault in a Google Drive synced folder"
-                        </option>
-                    </select>
-                    <label for="vault-url">"Existing repository URL (clone)"</label>
-                    <input
-                        id="vault-url"
-                        name="url"
-                        type="text"
-                        autocomplete="off"
-                        placeholder="https://git.example.com/group/vault.git"
-                    >
-                    <label for="vault-owner">"GitHub owner or organization"</label>
-                    <input id="vault-owner" name="owner" autocomplete="off">
-                    <label for="vault-namespace">"GitLab namespace"</label>
-                    <input id="vault-namespace" name="namespace" autocomplete="off">
-                    <label for="vault-repository">"Repository name"</label>
-                    <input id="vault-repository" name="repository" autocomplete="off">
-                    <label for="vault-seed">
-                        "Seed with common starter rules, skills, and help docs?"
-                    </label>
-                    <select id="vault-seed" name="seed">
-                        <option value="auto">
-                            "Use saved default (yes for new vaults, no for clones)"
-                        </option>
-                        <option value="yes">"Yes"</option>
-                        <option value="no">"No"</option>
-                    </select>
-                    <p class="vault-connect-state">
-                        (format!("Adoption keeps .git and earlier numbered {} folders in place and moves everything else, including hidden entries and incomplete legacy public, internal, or private folders, into a new {} folder. Same-filesystem moves preserve contents and filesystem metadata. A folder that already has the complete vault layout is refused instead. Nothing is committed or pushed. Choose Preview adoption first to review what will move, then confirm on the preview page.", configuration::BACKUP_DIR_NAME, configuration::BACKUP_DIR_NAME))
-                    </p>
-                    <p class="vault-connect-state">
-                        "New GitHub and GitLab repositories are private. Remote creation uses GITHUB_TOKEN or GITLAB_TOKEN from the server environment. After setup, this app commits changes in the vault's public, internal, and private folders and pushes them to the configured remote, retrying with backoff when it is unreachable. A Google Drive vault needs no remote: choose a folder inside a Drive synced folder (for example ~/Google Drive/My Drive/notes) and Drive carries the files. Nothing leaves this machine except commits to a remote you chose."
-                    </p>
-                    <button
-                        class="vault-button"
-                        type="submit"
-                        name="action"
-                        value="preview"
-                    >
-                        "Preview adoption"
-                    </button>
-                    <button class="vault-button" type="submit">"Set up vault"</button>
-                </form>
+                (setup_form(cx, prefill))
             </main>
         </div>
         (site_footer(cx, notes_available, true))
@@ -323,10 +285,105 @@ fn setup_layout<'a>(message: Option<&'a str>, cx: &'a Cx, notes_available: bool)
   )
 }
 
-async fn render_setup(message: Option<String>, notes_available: bool) -> Response {
+fn setup_form<'a>(cx: &'a Cx, prefill: &'a VaultSetupPrefill) -> Child<'a> {
+  let name_value = prefill.name.clone().unwrap_or_default();
+  let path_value = prefill.path.clone().unwrap_or_default();
+  let url_value = prefill.url.clone().unwrap_or_default();
+  let owner_value = prefill.owner.clone().unwrap_or_default();
+  let namespace_value = prefill.namespace.clone().unwrap_or_default();
+  let repository_value = prefill.repository.clone().unwrap_or_default();
+  let source_is = |expected: &str| prefill.source.as_deref() == Some(expected);
+  let seed_is = |expected: &str| prefill.seed.as_deref() == Some(expected);
+  Child::new(view! {
+      <form class="vault-setup-form" method="post" action=(SETUP_ROUTE)>
+          <label for="vault-name">"Vault name"</label>
+          <input
+              id="vault-name"
+              name="name"
+              required=(true)
+              maxlength="80"
+              autocomplete="off"
+              value=(name_value.as_str())
+          >
+          <label for="vault-path">"Local folder"</label>
+          <input
+              id="vault-path"
+              name="path"
+              required=(true)
+              autocomplete="off"
+              placeholder="/home/you/knowledge"
+              value=(path_value.as_str())
+          >
+          <label for="vault-source">"Source"</label>
+          <select id="vault-source" name="source">
+              <option value="local" selected=(source_is("local"))>"Start a local Git repository"</option>
+              <option value="existing" selected=(source_is("existing"))>
+                  "Use an existing local Git repository"
+              </option>
+              <option value="clone" selected=(source_is("clone"))>"Clone an existing repository"</option>
+              <option value="github" selected=(source_is("github"))>
+                  "Create a private GitHub repository"
+              </option>
+              <option value="gitlab" selected=(source_is("gitlab"))>
+                  "Create a private GitLab repository"
+              </option>
+              <option value="drive" selected=(source_is("drive"))>
+                  "Place the vault in a Google Drive synced folder"
+              </option>
+          </select>
+          <label for="vault-url">"Existing repository URL (clone)"</label>
+          <input
+              id="vault-url"
+              name="url"
+              type="text"
+              autocomplete="off"
+              placeholder="https://git.example.com/group/vault.git"
+              value=(url_value.as_str())
+          >
+          <label for="vault-owner">"GitHub owner or organization"</label>
+          <input id="vault-owner" name="owner" autocomplete="off" value=(owner_value.as_str())>
+          <label for="vault-namespace">"GitLab namespace"</label>
+          <input id="vault-namespace" name="namespace" autocomplete="off" value=(namespace_value.as_str())>
+          <label for="vault-repository">"Repository name"</label>
+          <input id="vault-repository" name="repository" autocomplete="off" value=(repository_value.as_str())>
+          <label for="vault-seed">
+              "Seed with common starter rules, skills, and help docs?"
+          </label>
+          <select id="vault-seed" name="seed">
+              <option value="auto" selected=(seed_is("auto"))>
+                  "Use saved default (yes for new vaults, no for clones)"
+              </option>
+              <option value="yes" selected=(seed_is("yes"))>"Yes"</option>
+              <option value="no" selected=(seed_is("no"))>"No"</option>
+          </select>
+          <p class="vault-connect-state">
+              (format!("Adoption keeps .git and earlier numbered {} folders in place and moves everything else, including hidden entries and incomplete legacy public, internal, or private folders, into a new {} folder. Same-filesystem moves preserve contents and filesystem metadata. A folder that already has the complete vault layout is refused instead. Nothing is committed or pushed. Choose Preview adoption first to review what will move, then confirm on the preview page.", configuration::BACKUP_DIR_NAME, configuration::BACKUP_DIR_NAME))
+          </p>
+          <p class="vault-connect-state">
+              "New GitHub and GitLab repositories are private. Remote creation uses GITHUB_TOKEN or GITLAB_TOKEN from the server environment. After setup, this app commits changes in the vault's public, internal, and private folders and pushes them to the configured remote, retrying with backoff when it is unreachable. A Google Drive vault needs no remote: choose a folder inside a Drive synced folder (for example ~/Google Drive/My Drive/notes) and Drive carries the files. Nothing leaves this machine except commits to a remote you chose."
+          </p>
+          <button
+              class="vault-button"
+              type="submit"
+              name="action"
+              value="preview"
+          >
+              "Preview adoption"
+          </button>
+          <button class="vault-button" type="submit">"Set up vault"</button>
+      </form>
+  })
+}
+
+async fn render_setup(message: Option<String>, notes_available: bool, prefill: &VaultSetupPrefill) -> Response {
   let context = Cx::default();
   let cx = &context;
-  render_document(setup_layout(message.as_deref(), cx, notes_available), cx, "vault setup").await
+  render_document(
+    setup_layout(message.as_deref(), cx, notes_available, prefill),
+    cx,
+    "vault setup",
+  )
+  .await
 }
 
 fn adoption_preview_layout<'a>(
@@ -1862,6 +1919,7 @@ mod tests {
 
   struct MockVault {
     setup_status: VaultSetupStatus,
+    prefill: VaultSetupPrefill,
     validation_error: Option<String>,
     setup_requests: Mutex<Vec<VaultSetupRequest>>,
     preview_requests: Mutex<Vec<PathBuf>>,
@@ -1871,6 +1929,7 @@ mod tests {
     fn new(setup_status: VaultSetupStatus) -> Self {
       Self {
         setup_status,
+        prefill: VaultSetupPrefill::EMPTY,
         validation_error: None,
         setup_requests: Mutex::new(Vec::new()),
         preview_requests: Mutex::new(Vec::new()),
@@ -1882,6 +1941,11 @@ mod tests {
     fn setup_status(&self) -> VaultFuture<'_, VaultSetupStatus> {
       let status = self.setup_status.clone();
       Box::pin(async move { status })
+    }
+
+    fn setup_prefill(&self) -> VaultFuture<'_, VaultSetupPrefill> {
+      let prefill = self.prefill.clone();
+      Box::pin(async move { prefill })
     }
 
     fn setup(&self, request: VaultSetupRequest) -> VaultFuture<'_, StdResult<VaultSetupOutcome, String>> {
@@ -2099,6 +2163,27 @@ mod tests {
     assert!(html.contains("Create a private GitHub repository"));
     assert!(html.contains("Create a private GitLab repository"));
     assert!(html.contains("Google Drive synced folder"));
+  }
+
+  #[tokio::test]
+  async fn setup_prefill_from_the_front_door_prepopulates_the_wizard() {
+    let mut mock = MockVault::new(VaultSetupStatus::NotConfigured);
+    mock.prefill = VaultSetupPrefill {
+      name: Some("Ada Notes".into()),
+      path: Some("/home/ada/Google Drive/My Drive/notes".into()),
+      source: Some("drive".into()),
+      seed: Some("no".into()),
+      ..VaultSetupPrefill::EMPTY
+    };
+    let vault: Arc<dyn VaultSearch> = Arc::new(mock);
+    let response = request(app(vault), "GET", ROUTE, "").await;
+
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = body_text(response).await;
+    assert!(html.contains("value=\"Ada Notes\""), "{html}");
+    assert!(html.contains("/home/ada/Google Drive/My Drive/notes"), "{html}");
+    assert!(html.contains("value=\"drive\" selected"), "{html}");
+    assert!(html.contains("value=\"no\" selected"), "{html}");
   }
 
   #[tokio::test]

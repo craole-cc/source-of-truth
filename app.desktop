@@ -3,7 +3,8 @@ Type=Application
 Name=Source of Truth
 Comment=Open the local Source of Truth app
 Icon=text-x-generic
-Exec=sh -c "cd -- \\"\\$(dirname -- \\"\\$1\\")\\" && export PRJ_ROOT=\\$PWD && exec nix develop --command build/web.sh" app %k
+MimeType=x-scheme-handler/sourceoftruth;
+Exec=sh -c "cd -- \\"\\$(dirname -- \\"\\$1\\")\\" && export PRJ_ROOT=\\$PWD && exec nix develop --command build/web.sh --browser --create-vault-url \\"\\$2\\"" app %k %u
 TryExec=nix
 Terminal=false
 Categories=Office;

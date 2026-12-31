@@ -123,8 +123,13 @@ pub async fn main() -> Report<()> {
       browser,
       headless,
       tailscale,
+      create_vault_url,
     }) => {
-      setup::setup_missing_vault(config.as_deref(), !headless).await?;
+      // A website deep link hands its choices to the engine's one-shot
+      // setup prefill and goes straight to the browser, never a terminal prompt.
+      let from_deep_link = create_vault_url.as_deref().is_some_and(setup::apply_create_vault_url);
+      let browser = browser || from_deep_link;
+      setup::setup_missing_vault(config.as_deref(), !headless && !from_deep_link).await?;
       let mode = if headless {
         EngineOpenMode::Headless
       } else if browser {

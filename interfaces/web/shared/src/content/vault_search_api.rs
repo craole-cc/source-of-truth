@@ -74,6 +74,37 @@ pub enum VaultSetupStatus {
   Failed { detail: String },
 }
 
+/// Choices handed to the local app before its wizard opens.
+///
+/// For example by the website's create-your-vault deep link or installer.
+/// Every field is optional; anything absent keeps the wizard's empty default.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VaultSetupPrefill {
+  pub name: Option<String>,
+  pub path: Option<String>,
+  /// Wizard source value: `local`, `existing`, `clone`, `github`, `gitlab`, or `drive`.
+  pub source: Option<String>,
+  /// Wizard seed value: `auto`, `yes`, or `no`.
+  pub seed: Option<String>,
+  pub url: Option<String>,
+  pub owner: Option<String>,
+  pub namespace: Option<String>,
+  pub repository: Option<String>,
+}
+
+impl VaultSetupPrefill {
+  pub const EMPTY: Self = Self {
+    name: None,
+    path: None,
+    source: None,
+    seed: None,
+    url: None,
+    owner: None,
+    namespace: None,
+    repository: None,
+  };
+}
+
 /// Phase of the local app's vault sync (commit, then push when a remote is set).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum VaultSyncPhase {
@@ -202,6 +233,10 @@ pub trait VaultSearch: Send + Sync {
     _seed: Option<bool>,
   ) -> VaultFuture<'_, StdResult<VaultSetupOutcome, String>> {
     self.setup(request)
+  }
+  /// Returns choices handed to this app before the wizard opened, if any.
+  fn setup_prefill(&self) -> VaultFuture<'_, VaultSetupPrefill> {
+    Box::pin(async { VaultSetupPrefill::EMPTY })
   }
   /// Reports the last vault sync state without starting a new pass.
   fn sync_status(&self) -> VaultFuture<'_, VaultSyncStatus> {

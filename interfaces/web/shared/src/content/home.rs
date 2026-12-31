@@ -2223,6 +2223,10 @@ Do not publish this note to shared interfaces.",
   pub const CREATE_VAULT_STEP_2_TITLE: &str = "Choose where the vault lives";
   pub const CREATE_VAULT_STEP_2_BODY: &str = "Name the vault, pick its folder, and choose a destination: a private GitHub or GitLab repository, a folder inside your Google Drive synced folder, a clone, or a purely local Git repository. Then decide whether to seed it with starter rules, skills, and help docs.";
   pub const CREATE_VAULT_STEP_3_TITLE: &str = "Sync, connect, and share — from your machine";
+  pub const CREATE_VAULT_FORM_TITLE: &str = "Choose your setup";
+  pub const CREATE_VAULT_FORM_SUBMIT: &str = "Create my vault";
+  pub const CREATE_VAULT_OPEN_APP: &str = "Open the local app to finish setup";
+  pub const CREATE_VAULT_INSTALL_NOTE: &str = "No app yet? The one-liner installs it and opens setup with these exact choices. Already installed? The button hands them to your local wizard — review and confirm there; nothing is created from this page.";
   pub const CREATE_VAULT_STEP_3_BODY: &str = "The app commits vault changes and pushes them to your Git remote (or Drive carries the folder). Connect your tools with scoped tokens, publish the app on your own tailnet when you want collaborators to reach it, and grant access from inside your vault — signing in to this showcase site never creates or opens your vault.";
   pub const QUICKSTART_TRACK_ISSUES: &str = "Track open issues on GitHub";
   pub const QUICKSTART_SEE_LEDGER: &str = "see ledger ↗";

@@ -10,12 +10,24 @@ pub const ROUTE_FONT_PLUS_JAKARTA_NORMAL: &str = "/fonts/plus-jakarta-sans-norma
 pub const ROUTE_FONT_LILEX_NORMAL: &str = "/fonts/lilex-normal.woff2";
 pub const ROUTE_FONT_SPACE_GROTESK: &str = "/fonts/space-grotesk-normal.woff2";
 pub const ROUTE_FONT_INSTRUMENT_SERIF: &str = "/fonts/instrument-serif-italic.woff2";
+pub const INSTALL_SCRIPT: &str = include_str!("../../../../../build/install.sh");
+const CREATE_VAULT_KEYS: [&str; 8] = [
+  "name",
+  "path",
+  "source",
+  "seed",
+  "url",
+  "owner",
+  "namespace",
+  "repository",
+];
 
 pub(crate) fn routes() -> Router {
   Router::new()
     .route(ROUTE, get(view))
     .route("/docs", get(docs))
     .route("/create-your-vault", get(create_your_vault))
+    .route("/install.sh", get(install_script))
     .route("/presentation", get(presentation))
     .route("/presentation.pdf", get(presentation_pdf))
     .route(ROUTE_HOME_STYLESHEET, get(home_stylesheet))
@@ -75,13 +87,21 @@ pub(crate) async fn local_docs(Extension(notes_url): Extension<Option<String>>) 
   document_docs(notes_url.is_some(), true, None).await
 }
 
-pub(crate) async fn create_your_vault(Extension(notes_url): Extension<Option<String>>, request: Request) -> Response {
+pub(crate) async fn create_your_vault(
+  Extension(notes_url): Extension<Option<String>>,
+  axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
+  request: Request,
+) -> Response {
   let signed_in = crate::pages::layout::signed_in_from(request.extensions());
-  render_create_your_vault(notes_url.is_some(), false, signed_in).await
+  render_create_your_vault(notes_url.is_some(), false, signed_in, params).await
 }
 
 pub(crate) async fn local_create_your_vault(Extension(notes_url): Extension<Option<String>>) -> Response {
-  render_create_your_vault(notes_url.is_some(), true, None).await
+  render_create_your_vault(notes_url.is_some(), true, None, std::collections::HashMap::new()).await
+}
+
+pub(crate) async fn install_script() -> Response {
+  ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], INSTALL_SCRIPT).into_response()
 }
 
 /// The front door for new vaults: this deployment is a showcase, so the
@@ -91,7 +111,19 @@ async fn render_create_your_vault(
   notes_available: bool,
   private_session: bool,
   signed_in: Option<crate::pages::layout::SignedInState>,
+  params: std::collections::HashMap<String, String>,
 ) -> Response {
+  let has_choices = CREATE_VAULT_KEYS
+    .iter()
+    .any(|key| params.get(*key).is_some_and(|value| !value.trim().is_empty()));
+  let deep_link = has_choices.then(|| format!("sourceoftruth://create-vault?{}", encode_create_vault_params(&params)));
+  let install_command = has_choices.then(|| {
+    format!(
+      "curl -fsSL https://sot.craole.cc/install.sh | sh -s --{}",
+      shell_create_vault_args(&params)
+    )
+  });
+  let install_command_text = install_command.as_deref().unwrap_or_default().to_owned();
   let context = Cx::default();
   let cx = &context;
   let command = home_content::CREATE_VAULT_COMMAND.to_owned();
@@ -106,6 +138,8 @@ async fn render_create_your_vault(
         <main id="main-content" class="mx-auto max-w-3xl px-5 py-14 sm:px-8">
             <h1 class="font-display text-4xl font-medium">(home_content::CREATE_VAULT_TITLE)</h1>
             <p class="mt-4 text-base leading-relaxed">(home_content::CREATE_VAULT_LEAD)</p>
+            <h2 class="mt-10 font-display text-2xl font-medium">(home_content::CREATE_VAULT_FORM_TITLE)</h2>
+            (create_vault_wiring(cx, &params, deep_link.as_deref(), &install_command_text))
             <h2 class="mt-10 font-display text-2xl font-medium">(home_content::CREATE_VAULT_STEP_1_TITLE)</h2>
             <p class="mt-2 leading-relaxed">(home_content::CREATE_VAULT_STEP_1_BODY)</p>
             <pre class="mt-4 overflow-x-auto rounded-xl bg-ink p-4 font-mono text-sm text-paper">(command.as_str())</pre>
@@ -130,6 +164,78 @@ async fn render_create_your_vault(
       StatusCode::INTERNAL_SERVER_ERROR.into_response()
     }
   }
+}
+
+/// The wiring panel and choice form: when the visitor already picked
+/// settings and submitted, the deep link and installer command carrying
+/// those choices are offered above the (repopulated) form.
+fn create_vault_wiring<'a>(
+  cx: &'a Cx,
+  params: &'a std::collections::HashMap<String, String>,
+  deep_link: Option<&'a str>,
+  install_command_text: &'a str,
+) -> Child<'a> {
+  let field = |key: &str| params.get(key).map_or("", String::as_str);
+  let source_value = field("source");
+  let seed_value = field("seed");
+  Child::new(view! {
+        if let Some(deep_link) = deep_link {
+            <p class="mt-4">
+                <a
+                    href=(deep_link)
+                    class="inline-flex items-center gap-2 rounded-full bg-ink px-4 py-2 font-display text-sm font-medium text-paper"
+                >
+                    (home_content::CREATE_VAULT_OPEN_APP)
+                </a>
+            </p>
+            <pre class="mt-4 overflow-x-auto rounded-xl bg-ink p-4 font-mono text-sm text-paper">(install_command_text)</pre>
+            <p class="mt-2 font-mono text-[11px]">(home_content::CREATE_VAULT_INSTALL_NOTE)</p>
+        }
+        <form class="mt-4 space-y-3" method="get" action="/create-your-vault">
+            <div>
+                <label for="cv-name" class="block text-sm font-medium">"Vault name"</label>
+                <input id="cv-name" name="name" class="mt-1 w-full rounded-lg border border-ink/20 bg-transparent px-3 py-2" autocomplete="off" value=(field("name"))>
+            </div>
+            <div>
+                <label for="cv-path" class="block text-sm font-medium">"Local folder (optional)"</label>
+                <input id="cv-path" name="path" class="mt-1 w-full rounded-lg border border-ink/20 bg-transparent px-3 py-2" autocomplete="off" placeholder="/home/you/knowledge — or a Google Drive synced folder" value=(field("path"))>
+            </div>
+            <div>
+                <label for="cv-source" class="block text-sm font-medium">"Destination"</label>
+                <select id="cv-source" name="source" class="mt-1 w-full rounded-lg border border-ink/20 bg-transparent px-3 py-2">
+                    <option value="local" selected=(source_value == "local")>"Local Git repository only"</option>
+                    <option value="drive" selected=(source_value == "drive")>"Google Drive synced folder"</option>
+                    <option value="github" selected=(source_value == "github")>"Private GitHub repository"</option>
+                    <option value="gitlab" selected=(source_value == "gitlab")>"Private GitLab repository"</option>
+                    <option value="clone" selected=(source_value == "clone")>"Clone an existing repository"</option>
+                </select>
+            </div>
+            <div>
+                <label for="cv-seed" class="block text-sm font-medium">"Seed starter rules, skills, and help docs?"</label>
+                <select id="cv-seed" name="seed" class="mt-1 w-full rounded-lg border border-ink/20 bg-transparent px-3 py-2">
+                    <option value="auto" selected=(seed_value == "auto" || seed_value.is_empty())>"Recommended default"</option>
+                    <option value="yes" selected=(seed_value == "yes")>"Yes"</option>
+                    <option value="no" selected=(seed_value == "no")>"No"</option>
+                </select>
+            </div>
+            <div>
+                <label for="cv-url" class="block text-sm font-medium">"Clone URL (clone only)"</label>
+                <input id="cv-url" name="url" class="mt-1 w-full rounded-lg border border-ink/20 bg-transparent px-3 py-2" autocomplete="off" value=(field("url"))>
+                <label for="cv-owner" class="mt-3 block text-sm font-medium">"GitHub owner (GitHub only)"</label>
+                <input id="cv-owner" name="owner" class="mt-1 w-full rounded-lg border border-ink/20 bg-transparent px-3 py-2" autocomplete="off" value=(field("owner"))>
+                <label for="cv-namespace" class="mt-3 block text-sm font-medium">"GitLab namespace (GitLab only)"</label>
+                <input id="cv-namespace" name="namespace" class="mt-1 w-full rounded-lg border border-ink/20 bg-transparent px-3 py-2" autocomplete="off" value=(field("namespace"))>
+                <label for="cv-repository" class="mt-3 block text-sm font-medium">"Repository name (GitHub/GitLab only)"</label>
+                <input id="cv-repository" name="repository" class="mt-1 w-full rounded-lg border border-ink/20 bg-transparent px-3 py-2" autocomplete="off" value=(field("repository"))>
+            </div>
+            <button
+                type="submit"
+                class="inline-flex items-center gap-2 rounded-full bg-ink px-4 py-2 font-display text-sm font-medium text-paper"
+            >
+                (home_content::CREATE_VAULT_FORM_SUBMIT)
+            </button>
+        </form>
+  })
 }
 
 /// Serves the static docs export with the shared topnav and footer spliced
@@ -3933,4 +4039,75 @@ fn icon_terminal<'a>(cx: &'a Cx, class: &'static str) -> Child<'a> {
           <path d="M12 19h8"></path>
       </svg>
   })
+}
+
+fn encode_create_vault_params(params: &std::collections::HashMap<String, String>) -> String {
+  CREATE_VAULT_KEYS
+    .iter()
+    .filter_map(|key| {
+      params
+        .get(*key)
+        .filter(|value| !value.trim().is_empty())
+        .map(|value| (*key, value))
+    })
+    .map(|(key, value)| format!("{key}={}", percent_encode(value)))
+    .collect::<Vec<_>>()
+    .join("&")
+}
+
+fn percent_encode(value: &str) -> String {
+  use std::fmt::Write as _;
+
+  let mut encoded = String::with_capacity(value.len());
+  for byte in value.bytes() {
+    match byte {
+      b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => encoded.push(byte as char),
+      _ => {
+        encoded.push('%');
+        let _ = write!(encoded, "{byte:02X}");
+      }
+    }
+  }
+  encoded
+}
+
+fn shell_create_vault_args(params: &std::collections::HashMap<String, String>) -> String {
+  use std::fmt::Write as _;
+
+  let mut args = String::new();
+  for key in CREATE_VAULT_KEYS {
+    if let Some(value) = params.get(key).filter(|value| !value.trim().is_empty()) {
+      let _ = write!(args, " --{key} '{}'", value.replace('\'', "'\\''"));
+    }
+  }
+  args
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn installer_script_is_served_from_the_repository_build_script() {
+    assert!(INSTALL_SCRIPT.contains("#!/bin/sh"));
+    assert!(INSTALL_SCRIPT.contains("craole-cc/source-of-truth.git")); // check-brand allowlist: the installer's real clone URL
+    assert!(INSTALL_SCRIPT.contains("VAULT_SETUP_SOURCE"));
+  }
+
+  #[test]
+  fn deep_link_and_installer_command_carry_the_same_choices() {
+    let mut params = std::collections::HashMap::new();
+    params.insert("name".to_owned(), "Ada Notes".to_owned());
+    params.insert("source".to_owned(), "drive".to_owned());
+    params.insert("path".to_owned(), "/home/ada/Google Drive/My Drive/notes".to_owned());
+    let link = encode_create_vault_params(&params);
+    assert!(link.contains("name=Ada%20Notes"), "{link}");
+    assert!(
+      link.contains("path=%2Fhome%2Fada%2FGoogle%20Drive%2FMy%20Drive%2Fnotes"),
+      "{link}"
+    );
+    let args = shell_create_vault_args(&params);
+    assert!(args.contains("--name 'Ada Notes'"), "{args}");
+    assert!(args.contains("--source 'drive'"), "{args}");
+  }
 }
