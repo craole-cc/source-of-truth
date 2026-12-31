@@ -205,7 +205,7 @@ pub enum InviteAction {
     /// Role the redeemer receives: `viewer` or `editor` (§5.1).
     #[arg(long, value_name = "ROLE", default_value = "viewer")]
     role: String,
-    /// How long the link stays redeemable: `Nd`, `Nh`, or `never`.
+    /// How long the link stays redeemable, e.g. `7d`, `24h`, or `never`.
     #[arg(long, value_name = "DURATION", default_value = "7d")]
     duration: String,
     /// Prefix for the printed link (e.g. `http://vault.example:4261`);

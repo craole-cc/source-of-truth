@@ -143,12 +143,12 @@ const fn role_name(role: Role) -> &'static str {
   }
 }
 
-/// `Nd`, `Nh`, or `never` → the Unix expiry to store, if any.
+/// `7d`, `24h`, or `never` → the Unix expiry to store, if any.
 fn parse_duration(text: &str) -> Report<Option<u64>> {
   if text == "never" {
     return Ok(None);
   }
-  let invalid = || miette!("invalid duration `{text}` (expected Nd, Nh, or never)");
+  let invalid = || miette!("invalid duration `{text}` (expected e.g. 7d, 24h, or never)");
   let (digits, multiplier) = if let Some(days) = text.strip_suffix('d') {
     (days, 86_400_u64)
   } else if let Some(hours) = text.strip_suffix('h') {
