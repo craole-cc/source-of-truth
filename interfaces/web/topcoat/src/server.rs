@@ -29,16 +29,56 @@ pub struct OAuthConfig {
   pub base_url: Option<String>,
 }
 
+/// Passwordless email sign-in configuration: the sender identity
+/// and the SMTP relay sign-in links are delivered through.
+///
+/// Read from the environment by the engine. Email sign-in is
+/// offered only when both `from` and `host` are set; `starttls`
+/// upgrades the connection before authenticating when the relay
+/// advertises it (the usual submission port is 587).
+pub struct EmailConfig {
+  pub from: Option<String>,
+  pub host: Option<String>,
+  pub port: u16,
+  pub username: Option<String>,
+  pub password: Option<String>,
+  pub starttls: bool,
+}
+
+impl EmailConfig {
+  /// Whether the login page offers email sign-in links.
+  #[must_use]
+  pub const fn enabled(&self) -> bool {
+    self.from.is_some() && self.host.is_some()
+  }
+}
+
+impl std::fmt::Debug for EmailConfig {
+  fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    formatter
+      .debug_struct("EmailConfig")
+      .field("from", &self.from)
+      .field("host", &self.host)
+      .field("port", &self.port)
+      .field("username", &self.username)
+      .field("password", &self.password.as_ref().map(|_| "<redacted>"))
+      .field("starttls", &self.starttls)
+      .finish()
+  }
+}
+
 /// Shared state for the public notes proxy.
 ///
 /// The loopback `NoteDiscovery` upstream (whole vault), the
 /// owner-login password it gates on (None or empty disables
-/// password login; anonymous traffic stays read-only), and the
-/// OAuth configuration for member sign-in.
+/// password login; anonymous traffic stays read-only), the OAuth
+/// configuration for member sign-in, and the email configuration
+/// for passwordless sign-in links.
 pub struct NotesGate {
   pub(crate) upstream: NotesUrl,
   pub(crate) password: Arc<Mutex<Option<String>>>,
   pub(crate) oauth: Arc<OAuthConfig>,
+  pub(crate) mail: Arc<EmailConfig>,
 }
 
 impl Clone for NotesGate {
@@ -47,17 +87,24 @@ impl Clone for NotesGate {
       upstream: self.upstream.clone(),
       password: self.password.clone(),
       oauth: self.oauth.clone(),
+      mail: self.mail.clone(),
     }
   }
 }
 
 impl NotesGate {
   #[must_use]
-  pub const fn new(upstream: NotesUrl, password: Arc<Mutex<Option<String>>>, oauth: Arc<OAuthConfig>) -> Self {
+  pub const fn new(
+    upstream: NotesUrl,
+    password: Arc<Mutex<Option<String>>>,
+    oauth: Arc<OAuthConfig>,
+    mail: Arc<EmailConfig>,
+  ) -> Self {
     Self {
       upstream,
       password,
       oauth,
+      mail,
     }
   }
 }

@@ -24,12 +24,21 @@ use {
   crate::{
     __internal::prelude::*,
     server::{
+      EmailConfig,
       NotesGate,
       OAuthConfig,
       OAuthProvider,
     },
   },
+  base64::Engine as _,
   std::collections::HashSet,
+  tokio::io::{
+    AsyncBufReadExt as _,
+    AsyncRead,
+    AsyncWrite,
+    AsyncWriteExt as _,
+    BufReader,
+  },
 };
 
 const PUBLIC_VISIBILITY: &str = "public";
@@ -59,11 +68,16 @@ fn random_token() -> Option<String> {
   Some(encoded)
 }
 
+/// Outstanding email sign-in links: token -> (email, expiry).
+/// Tokens are consumed on use; mirrors the in-memory session store.
+type EmailTokens = Arc<Mutex<HashMap<String, (String, Instant)>>>;
+
 #[derive(Clone)]
 struct ProxyState {
   gate: NotesGate,
   sessions: Sessions,
   anon: Arc<Mutex<AnonCache>>,
+  email_tokens: EmailTokens,
   /// In-flight OAuth states: state value -> (provider, expiry).
   /// Consumed on the callback; mirrors the in-memory session store.
   oauth_states: Arc<Mutex<HashMap<String, (Provider, Instant)>>>,
@@ -124,11 +138,13 @@ enum SessionIdentity {
   Member(MemberIdentity),
 }
 
-/// An OAuth provider a member can sign in with.
+/// A sign-in provider a member can use: Google or GitHub OAuth, or
+/// a passwordless email link (the email address is the identity).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Provider {
   Google,
   GitHub,
+  Email,
 }
 
 impl Provider {
@@ -137,6 +153,7 @@ impl Provider {
     match self {
       Self::Google => "google",
       Self::GitHub => "github",
+      Self::Email => "email",
     }
   }
 
@@ -145,6 +162,7 @@ impl Provider {
     match self {
       Self::Google => "Google",
       Self::GitHub => "GitHub",
+      Self::Email => "Email",
     }
   }
 }
@@ -171,7 +189,7 @@ impl MemberIdentity {
     name: Option<String>,
   ) -> Self {
     let slug_source = match provider {
-      Provider::Google => email.as_deref().map_or_else(
+      Provider::Google | Provider::Email => email.as_deref().map_or_else(
         || subject.clone(),
         |address| {
           address
@@ -203,7 +221,7 @@ impl MemberIdentity {
   /// are normalized the same way when parsed.
   fn share_keys(&self) -> Vec<String> {
     match self.provider {
-      Provider::Google => self
+      Provider::Google | Provider::Email => self
         .email
         .as_ref()
         .map_or_else(Vec::new, |email| vec![email.trim().to_lowercase()]),
@@ -1520,13 +1538,15 @@ fn session_response(state: &ProxyState, identity: SessionIdentity) -> Response {
 
 /// The login page model for the methods this deployment has
 /// configured: password, Google, GitHub.
-fn login_view(state: &ProxyState, failed: bool, oauth_failed: bool) -> LoginView {
+fn login_view(state: &ProxyState, failed: bool, oauth_failed: bool, email_notice: EmailNotice) -> LoginView {
   LoginView {
     failed,
     oauth_failed,
+    email_notice,
     password: password(&state.gate).is_some(),
     google: state.gate.oauth.google.is_some(),
     github: state.gate.oauth.github.is_some(),
+    email: state.gate.mail.enabled(),
   }
 }
 
@@ -1539,7 +1559,13 @@ async fn login_page(
     return axum::response::Redirect::to("/notes").into_response();
   }
   let oauth_failed = params.get("oauth").is_some_and(|value| value == "failed");
-  Html(login_markup(&login_view(&state, false, oauth_failed))).into_response()
+  let email_notice = match params.get("email").map(String::as_str) {
+    Some("sent") => EmailNotice::Sent,
+    Some("failed") => EmailNotice::Failed,
+    Some("invalid") => EmailNotice::Invalid,
+    _ => EmailNotice::None,
+  };
+  Html(login_markup(&login_view(&state, false, oauth_failed, email_notice))).into_response()
 }
 
 async fn login_submit(
@@ -1547,13 +1573,311 @@ async fn login_submit(
   axum::extract::Form(form): axum::extract::Form<HashMap<String, String>>,
 ) -> Response {
   let Some(expected) = password(&state.gate) else {
-    return Html(login_markup(&login_view(&state, false, false))).into_response();
+    return Html(login_markup(&login_view(&state, false, false, EmailNotice::None))).into_response();
   };
   let submitted = form.get("password").map_or("", String::as_str);
   if !bool::from(expected.as_bytes().ct_eq(submitted.as_bytes())) {
-    return Html(login_markup(&login_view(&state, true, false))).into_response();
+    return Html(login_markup(&login_view(&state, true, false, EmailNotice::None))).into_response();
   }
   session_response(&state, SessionIdentity::Owner)
+}
+
+/// How long an email sign-in link stays valid.
+const EMAIL_TOKEN_TTL: Duration = Duration::from_mins(15);
+const MAX_EMAIL_TOKENS: usize = 256;
+
+/// Trim and lowercase an email address for a sign-in link, or
+/// `None` when it does not look like one mailbox address.
+fn normalize_email(raw: &str) -> Option<String> {
+  let email = raw.trim().to_lowercase();
+  if email.is_empty() || email.len() > 254 || email.chars().any(|ch| ch.is_control() || ch.is_whitespace()) {
+    return None;
+  }
+  let (local, domain) = email.split_once('@')?;
+  if local.is_empty()
+    || local.starts_with('.')
+    || local.ends_with('.')
+    || domain.is_empty()
+    || domain.contains('@')
+    || !domain.contains('.')
+    || domain.starts_with('.')
+    || domain.ends_with('.')
+  {
+    return None;
+  }
+  Some(email)
+}
+
+fn email_token_store(tokens: &EmailTokens, email: &str) -> Option<String> {
+  let value = random_token()?;
+  let Ok(mut tokens) = tokens.lock() else {
+    return None;
+  };
+  let now = Instant::now();
+  tokens.retain(|_, (_, expires)| *expires > now);
+  if tokens.len() >= MAX_EMAIL_TOKENS {
+    return None;
+  }
+  tokens.insert(value.clone(), (email.to_owned(), now + EMAIL_TOKEN_TTL));
+  Some(value)
+}
+
+/// Consume a sign-in token: the email it was issued for, once.
+fn email_token_take(tokens: &EmailTokens, value: &str) -> Option<String> {
+  let Ok(mut tokens) = tokens.lock() else {
+    return None;
+  };
+  match tokens.remove(value) {
+    Some((email, expires)) if expires > Instant::now() => Some(email),
+    _ => None,
+  }
+}
+
+fn sign_in_message(from: &str, to: &str, link: &str) -> String {
+  format!(
+    "From: {from}\r\nTo: {to}\r\nSubject: Sign in to {brand}\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nHello,\r\n\r\nUse this link to sign in to {brand}. It works once and expires in 15 minutes:\r\n\r\n{link}\r\n\r\nIf you didn't ask for this, just ignore this email.\r\n",
+    brand = configuration::APP_NAME
+  )
+}
+
+/// Escape DATA lines beginning with a dot, as SMTP requires.
+fn dot_stuff(message: &str) -> String {
+  let mut stuffed = String::with_capacity(message.len() + 8);
+  for line in message.lines() {
+    if line.starts_with('.') {
+      stuffed.push('.');
+    }
+    stuffed.push_str(line);
+    stuffed.push_str("\r\n");
+  }
+  stuffed
+}
+
+/// The bare address inside a `MAIL_FROM` sender (`Name <a@b>` or `a@b`).
+fn envelope_address(from: &str) -> Option<String> {
+  let candidate = from
+    .split('<')
+    .nth(1)
+    .and_then(|rest| rest.split('>').next())
+    .unwrap_or(from)
+    .trim();
+  if candidate.contains('@') && !candidate.chars().any(|ch| ch.is_control() || ch.is_whitespace()) {
+    Some(candidate.to_owned())
+  } else {
+    None
+  }
+}
+
+/// One lock-step SMTP conversation. Replies are read a line at a
+/// time; `250-` continuations run until a `250 ` final line.
+struct SmtpConn<S> {
+  reader: BufReader<S>,
+}
+
+impl<S> SmtpConn<S>
+where
+  S: AsyncRead + AsyncWrite + Unpin,
+{
+  async fn read_reply(&mut self) -> std::result::Result<(u16, String), String> {
+    let mut text = String::new();
+    loop {
+      let mut line = String::new();
+      let read = self
+        .reader
+        .read_line(&mut line)
+        .await
+        .map_err(|error| error.to_string())?;
+      if read == 0 {
+        return Err("the mail server closed the connection".to_owned());
+      }
+      text.push_str(&line);
+      let code: u16 = line
+        .get(..3)
+        .and_then(|digits| digits.parse().ok())
+        .ok_or_else(|| format!("bad mail-server reply: {line:?}"))?;
+      if line.as_bytes().get(3) != Some(&b'-') {
+        return Ok((code, text));
+      }
+    }
+  }
+
+  async fn write_raw(&mut self, bytes: &str) -> std::result::Result<(), String> {
+    self
+      .reader
+      .get_mut()
+      .write_all(bytes.as_bytes())
+      .await
+      .map_err(|error| error.to_string())?;
+    self.reader.get_mut().flush().await.map_err(|error| error.to_string())
+  }
+
+  /// Send one command and require one of its reply codes. The
+  /// label (never the command itself) goes into error text, so
+  /// AUTH payloads stay out of logs.
+  async fn expect(&mut self, command: &str, label: &str, codes: &[u16]) -> std::result::Result<String, String> {
+    self.write_raw(command).await?;
+    let (code, text) = self.read_reply().await?;
+    if codes.contains(&code) {
+      Ok(text)
+    } else {
+      Err(format!("mail server answered {code} to {label}: {}", text.trim()))
+    }
+  }
+}
+
+fn tls_client_config() -> rustls::ClientConfig {
+  rustls::ClientConfig::builder()
+    .with_root_certificates(rustls::RootCertStore {
+      roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    })
+    .with_no_client_auth()
+}
+
+/// The authenticated part of the conversation, once the transport
+/// (plain or STARTTLS-wrapped) is up.
+async fn smtp_finish<S>(
+  conn: &mut SmtpConn<S>,
+  config: &EmailConfig,
+  from: &str,
+  to: &str,
+  message: &str,
+) -> std::result::Result<(), String>
+where
+  S: AsyncRead + AsyncWrite + Unpin,
+{
+  if let Some(username) = &config.username {
+    conn.expect("AUTH LOGIN\r\n", "AUTH LOGIN", &[334]).await?;
+    let user = base64::engine::general_purpose::STANDARD.encode(username);
+    conn
+      .expect(&format!("{user}\r\n"), "AUTH LOGIN username", &[334])
+      .await?;
+    let pass = base64::engine::general_purpose::STANDARD.encode(config.password.as_deref().unwrap_or_default());
+    conn
+      .expect(&format!("{pass}\r\n"), "AUTH LOGIN password", &[235])
+      .await?;
+  }
+  conn
+    .expect(&format!("MAIL FROM:<{from}>\r\n"), "MAIL FROM", &[250])
+    .await?;
+  conn
+    .expect(&format!("RCPT TO:<{to}>\r\n"), "RCPT TO", &[250, 251])
+    .await?;
+  conn.expect("DATA\r\n", "DATA", &[354]).await?;
+  conn.write_raw(&format!("{}.\r\n", dot_stuff(message))).await?;
+  let (code, text) = conn.read_reply().await?;
+  if code != 250 {
+    return Err(format!("mail server refused the message with {code}: {}", text.trim()));
+  }
+  let _ = conn.write_raw("QUIT\r\n").await;
+  Ok(())
+}
+
+/// Connect, optionally upgrade with STARTTLS, and deliver `message`.
+async fn smtp_dialogue(
+  config: &EmailConfig,
+  from: &str,
+  to: &str,
+  message: &str,
+  ehlo_domain: &str,
+) -> std::result::Result<(), String> {
+  let host = config.host.as_deref().ok_or("SMTP_HOST is not set")?;
+  let tcp = tokio::net::TcpStream::connect((host, config.port))
+    .await
+    .map_err(|error| format!("connecting to {host}: {error}"))?;
+  let mut conn = SmtpConn {
+    reader: BufReader::new(tcp),
+  };
+  let (code, text) = conn.read_reply().await?;
+  if code != 220 {
+    return Err(format!("mail server greeting was {code}: {}", text.trim()));
+  }
+  let extensions = conn.expect(&format!("EHLO {ehlo_domain}\r\n"), "EHLO", &[250]).await?;
+  if !config.starttls {
+    return smtp_finish(&mut conn, config, from, to, message).await;
+  }
+  if !extensions.to_lowercase().contains("starttls") {
+    return Err("the mail server does not offer STARTTLS".to_owned());
+  }
+  conn.expect("STARTTLS\r\n", "STARTTLS", &[220]).await?;
+  let tcp = conn.reader.into_inner();
+  let server_name = rustls::pki_types::ServerName::try_from(host.to_owned()).map_err(|error| error.to_string())?;
+  let tls = tokio_rustls::TlsConnector::from(Arc::new(tls_client_config()))
+    .connect(server_name, tcp)
+    .await
+    .map_err(|error| error.to_string())?;
+  let mut conn = SmtpConn {
+    reader: BufReader::new(tls),
+  };
+  conn.expect(&format!("EHLO {ehlo_domain}\r\n"), "EHLO", &[250]).await?;
+  smtp_finish(&mut conn, config, from, to, message).await
+}
+
+/// Deliver one sign-in link, with a bounded wait for the relay.
+async fn send_sign_in_email(config: &EmailConfig, to: &str, link: &str) -> std::result::Result<(), String> {
+  let from = config.from.as_deref().ok_or("MAIL_FROM is not set")?;
+  let envelope = envelope_address(from).ok_or_else(|| format!("MAIL_FROM {from:?} has no address"))?;
+  let ehlo_domain = envelope.split('@').nth(1).unwrap_or("localhost");
+  let message = sign_in_message(from, to, link);
+  tokio::time::timeout(
+    Duration::from_secs(15),
+    smtp_dialogue(config, &envelope, to, &message, ehlo_domain),
+  )
+  .await
+  .unwrap_or_else(|_| Err("sending the email timed out".to_owned()))
+}
+
+fn email_redirect(notice: &str) -> Response {
+  axum::response::Redirect::to(format!("/login?email={notice}").as_str()).into_response()
+}
+
+/// `POST /auth/email`: mint a one-time link and mail it. The reply
+/// to the browser only says whether the mail left, never whether
+/// the address has an account (none exist to enumerate).
+async fn email_link_start(
+  axum::extract::State(state): axum::extract::State<ProxyState>,
+  headers: header::HeaderMap,
+  axum::extract::Form(form): axum::extract::Form<HashMap<String, String>>,
+) -> Response {
+  if !state.gate.mail.enabled() {
+    return status(StatusCode::NOT_FOUND);
+  }
+  let Some(email) = form.get("email").and_then(|value| normalize_email(value)) else {
+    return email_redirect("invalid");
+  };
+  let Some(token) = email_token_store(&state.email_tokens, &email) else {
+    return email_redirect("failed");
+  };
+  let Some(base) = public_base_url(&headers, state.gate.oauth.base_url.as_deref()) else {
+    return email_redirect("failed");
+  };
+  let link = format!("{base}/auth/email/callback?token={token}");
+  match send_sign_in_email(&state.gate.mail, &email, &link).await {
+    Ok(()) => email_redirect("sent"),
+    Err(error) => {
+      eprintln!("sign-in email to {email} failed: {error}");
+      email_redirect("failed")
+    }
+  }
+}
+
+/// `GET /auth/email/callback?token=…`: the link's landing. A live
+/// token becomes a member session for its email (own vault, same
+/// tier as OAuth members); anything else bounces to `/login`.
+async fn email_callback(
+  axum::extract::State(state): axum::extract::State<ProxyState>,
+  axum::extract::Query(params): axum::extract::Query<HashMap<String, String>>,
+) -> Response {
+  let Some(email) = params
+    .get("token")
+    .and_then(|token| email_token_take(&state.email_tokens, token))
+  else {
+    return email_redirect("invalid");
+  };
+  let member = MemberIdentity::new(Provider::Email, email.clone(), Some(email), None, None);
+  if !oauth_allowed(&state.gate.oauth, &member) {
+    return oauth_failed();
+  }
+  session_response(&state, SessionIdentity::Member(member))
 }
 
 /// Percent-encode one query/form component (everything outside the
@@ -1586,20 +1910,16 @@ const fn provider_config(oauth: &OAuthConfig, provider: Provider) -> Option<&OAu
   match provider {
     Provider::Google => oauth.google.as_ref(),
     Provider::GitHub => oauth.github.as_ref(),
+    Provider::Email => None,
   }
 }
 
-/// The redirect URI registered with the provider for its callback:
-/// the configured public base URL when set, else derived from the
-/// request host (forwarded proto honored; plain localhost stays http
-/// for local development).
-fn oauth_redirect_uri(headers: &header::HeaderMap, provider: Provider, base_url: Option<&str>) -> Option<String> {
+/// The public base URL (`https://sot.craole.cc`): the configured
+/// base URL when set, else derived from the request host (forwarded
+/// proto honored; plain localhost stays http for local development).
+fn public_base_url(headers: &header::HeaderMap, base_url: Option<&str>) -> Option<String> {
   if let Some(base) = base_url.map(str::trim).filter(|base| !base.is_empty()) {
-    return Some(format!(
-      "{}/auth/{}/callback",
-      base.trim_end_matches('/'),
-      provider.path()
-    ));
+    return Some(base.trim_end_matches('/').to_owned());
   }
   let host = headers.get(header::HOST)?.to_str().ok()?.trim();
   if host.is_empty() {
@@ -1618,13 +1938,25 @@ fn oauth_redirect_uri(headers: &header::HeaderMap, provider: Provider, base_url:
         "https"
       }
     });
-  Some(format!("{proto}://{host}/auth/{}/callback", provider.path()))
+  Some(format!("{proto}://{host}"))
+}
+
+/// The redirect URI registered with the provider for its callback.
+fn oauth_redirect_uri(headers: &header::HeaderMap, provider: Provider, base_url: Option<&str>) -> Option<String> {
+  Some(format!(
+    "{}/auth/{}/callback",
+    public_base_url(headers, base_url)?,
+    provider.path()
+  ))
 }
 
 fn oauth_authorize_url(provider: Provider, client_id: &str, redirect_uri: &str, state: &str) -> String {
   let (base, scope) = match provider {
     Provider::Google => ("https://accounts.google.com/o/oauth2/v2/auth", "openid email profile"),
     Provider::GitHub => ("https://github.com/login/oauth/authorize", "read:user user:email"),
+    // Email sign-in has no authorize redirect; oauth_start only
+    // ever runs for the OAuth providers above.
+    Provider::Email => ("", ""),
   };
   let mut pairs = vec![
     ("client_id", client_id),
@@ -1707,6 +2039,7 @@ async fn oauth_exchange_code(
   let url = match provider {
     Provider::Google => "https://oauth2.googleapis.com/token",
     Provider::GitHub => "https://github.com/login/oauth/access_token",
+    Provider::Email => "",
   };
   let body = form_encode(&[
     ("client_id", &config.client_id),
@@ -1736,6 +2069,7 @@ async fn oauth_member_identity(client: &NotesClient, provider: Provider, access_
   let url = match provider {
     Provider::Google => "https://openidconnect.googleapis.com/v1/userinfo",
     Provider::GitHub => "https://api.github.com/user",
+    Provider::Email => "",
   };
   let payload = client
     .get(url)
@@ -1763,6 +2097,7 @@ async fn oauth_member_identity(client: &NotesClient, provider: Provider, access_
       let name = payload.get("name").and_then(JsonValue::as_str).map(str::to_owned);
       Some(MemberIdentity::new(provider, subject, None, Some(login), name))
     }
+    Provider::Email => None,
   }
 }
 
@@ -1770,7 +2105,7 @@ async fn oauth_member_identity(client: &NotesClient, provider: Provider, access_
 /// empty lets any account the provider authenticates in.
 fn oauth_allowed(oauth: &OAuthConfig, member: &MemberIdentity) -> bool {
   match member.provider {
-    Provider::Google => {
+    Provider::Google | Provider::Email => {
       oauth.allowed_emails.is_empty()
         || member.email.as_ref().is_some_and(|email| {
           oauth
@@ -1852,30 +2187,42 @@ async fn logout(axum::extract::State(state): axum::extract::State<ProxyState>, h
   response
 }
 
+/// The state of the last email-link attempt, echoed on `/login`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EmailNotice {
+  None,
+  Sent,
+  Failed,
+  Invalid,
+}
+
 /// What the login page offers: which sign-in methods this deployment
 /// has configured, and whether the last attempt failed.
 #[allow(clippy::struct_excessive_bools)] // independent sign-in methods; the markup stays a pure function of them
 struct LoginView {
   failed: bool,
   oauth_failed: bool,
+  email_notice: EmailNotice,
   password: bool,
   google: bool,
   github: bool,
+  email: bool,
 }
 
 fn login_markup(view: &LoginView) -> String {
-  let configured = view.password || view.google || view.github;
+  let configured = view.password || view.google || view.github || view.email;
   let note = if !configured {
     "<p class=\"login-error\">Sign-in isn't set up on this site yet.</p>"
+  } else if matches!(view.email_notice, EmailNotice::Invalid) {
+    "<p class=\"login-error\">That email address doesn't look right.</p>"
+  } else if matches!(view.email_notice, EmailNotice::Failed) {
+    "<p class=\"login-error\">That email couldn't be sent. Try again in a bit.</p>"
   } else if view.oauth_failed {
     "<p class=\"login-error\">That sign-in didn't complete. Try again.</p>"
   } else if view.failed {
     "<p class=\"login-error\">That password didn't match. Try again.</p>"
-  } else {
-    ""
-  };
-  let form = if view.password {
-    "<form method=\"post\" action=\"/login\"><label for=\"pw\">Password</label><input id=\"pw\" name=\"password\" type=\"password\" autocomplete=\"current-password\" required autofocus><button type=\"submit\">Sign in</button></form>"
+  } else if matches!(view.email_notice, EmailNotice::Sent) {
+    "<p>Check your email for a sign-in link. It works once and expires in 15 minutes.</p>"
   } else {
     ""
   };
@@ -1886,18 +2233,23 @@ fn login_markup(view: &LoginView) -> String {
   if view.github {
     oauth.push_str("<a class=\"oauth-btn\" href=\"/auth/github\">Sign in with GitHub</a>");
   }
-  let divider = if view.password && !oauth.is_empty() {
-    "<p class=\"oauth-or\">or</p>"
-  } else {
-    ""
-  };
-  let oauth_row = if oauth.is_empty() {
-    String::new()
-  } else {
-    format!("<div class=\"oauth-row\">{oauth}</div>")
-  };
+  let mut blocks = Vec::new();
+  if !oauth.is_empty() {
+    blocks.push(format!("<div class=\"oauth-row\">{oauth}</div>"));
+  }
+  if view.email {
+    blocks.push(
+      "<form method=\"post\" action=\"/auth/email\"><label for=\"em\">Email</label><input id=\"em\" name=\"email\" type=\"email\" autocomplete=\"email\" required><button type=\"submit\">Email me a sign-in link</button></form>".to_owned(),
+    );
+  }
+  if view.password {
+    blocks.push(
+      "<form method=\"post\" action=\"/login\"><label for=\"pw\">Password</label><input id=\"pw\" name=\"password\" type=\"password\" autocomplete=\"current-password\" required><button type=\"submit\">Sign in</button></form>".to_owned(),
+    );
+  }
+  let body = blocks.join("<p class=\"oauth-or\">or</p>");
   format!(
-    "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Sign in · Memory</title><link rel=\"stylesheet\" href=\"/styles/app.css\"><style>body{{font-family:var(--font-display,serif);background:var(--bg-cream,#faf6ef);color:var(--ink-primary,#1c1917);margin:0;display:grid;place-items:center;min-height:100vh}}.login-card{{background:#fff;border:1px solid #e7e0d4;border-radius:16px;padding:2rem;width:min(92vw,360px);box-shadow:0 12px 32px rgb(28 25 23 / .08)}}.login-card h1{{font-size:1.4rem;margin:.2rem 0 .4rem}}.login-card p{{color:#57534e;margin:.2rem 0 1rem}}.login-error{{color:#b91c1c!important}}label{{display:block;font-size:.85rem;margin-bottom:.35rem}}input{{width:100%;padding:.6rem .7rem;border:1px solid #d6d3cb;border-radius:10px;font:inherit}}button{{margin-top:1rem;width:100%;padding:.65rem;border:0;border-radius:10px;background:var(--teal-600,#0f766e);color:#fff;font:inherit;cursor:pointer}}.oauth-btn{{display:block;text-align:center;text-decoration:none;color:var(--ink-primary,#1c1917);background:#fff;border:1px solid #d6d3cb;border-radius:10px;padding:.6rem;margin-top:.6rem}}.oauth-or{{text-align:center;color:#78716c;margin:.8rem 0 0!important}}.oauth-row{{margin-top:.2rem}}</style></head><body><main class=\"login-card\"><h1>Memory</h1><p>Sign in to open your vault. Without signing in you can browse the public notes.</p>{note}{form}{divider}{oauth_row}</main></body></html>"
+    "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Sign in · Memory</title><link rel=\"stylesheet\" href=\"/styles/app.css\"><style>body{{font-family:var(--font-display,serif);background:var(--bg-cream,#faf6ef);color:var(--ink-primary,#1c1917);margin:0;display:grid;place-items:center;min-height:100vh}}.login-card{{background:#fff;border:1px solid #e7e0d4;border-radius:16px;padding:2rem;width:min(92vw,360px);box-shadow:0 12px 32px rgb(28 25 23 / .08)}}.login-card h1{{font-size:1.4rem;margin:.2rem 0 .4rem}}.login-card p{{color:#57534e;margin:.2rem 0 1rem}}.login-error{{color:#b91c1c!important}}label{{display:block;font-size:.85rem;margin-bottom:.35rem}}input{{width:100%;padding:.6rem .7rem;border:1px solid #d6d3cb;border-radius:10px;font:inherit}}button{{margin-top:1rem;width:100%;padding:.65rem;border:0;border-radius:10px;background:var(--teal-600,#0f766e);color:#fff;font:inherit;cursor:pointer}}.oauth-btn{{display:block;text-align:center;text-decoration:none;color:var(--ink-primary,#1c1917);background:#fff;border:1px solid #d6d3cb;border-radius:10px;padding:.6rem;margin-top:.6rem}}.oauth-or{{text-align:center;color:#78716c;margin:.8rem 0 0!important}}.oauth-row{{margin-top:.2rem}}</style></head><body><main class=\"login-card\"><h1>Memory</h1><p>Sign in to open your vault. Without signing in you can browse the public notes.</p>{note}{body}</main></body></html>"
   )
 }
 
@@ -1932,6 +2284,9 @@ fn configured_methods(view: &LoginView) -> String {
   }
   if view.github {
     methods.push("GitHub");
+  }
+  if view.email {
+    methods.push("Email link");
   }
   if methods.is_empty() {
     "None configured".to_owned()
@@ -2021,7 +2376,10 @@ async fn account_page(state: &ProxyState, headers: &header::HeaderMap, kind: Acc
       "Settings",
       "Settings",
       "The sign-in behind this browser session and the vault access it carries.",
-      settings_rows(identity.as_ref(), &configured_methods(&login_view(state, false, false))),
+      settings_rows(
+        identity.as_ref(),
+        &configured_methods(&login_view(state, false, false, EmailNotice::None)),
+      ),
     ),
   };
   let is_signed_in = identity.is_some();
@@ -2094,6 +2452,8 @@ pub fn routes_with_sessions(gate: NotesGate, sessions: Sessions) -> Router {
     .route("/auth/google/callback", get(google_callback))
     .route("/auth/github", get(github_start))
     .route("/auth/github/callback", get(github_callback))
+    .route("/auth/email", axum::routing::post(email_link_start))
+    .route("/auth/email/callback", get(email_callback))
     .route("/notes", get(notes_page))
     .route("/profile", get(profile_page))
     .route("/settings", get(settings_page))
@@ -2107,6 +2467,7 @@ pub fn routes_with_sessions(gate: NotesGate, sessions: Sessions) -> Router {
       gate,
       sessions,
       anon: Arc::new(Mutex::new(AnonCache::default())),
+      email_tokens: Arc::new(Mutex::new(HashMap::new())),
       oauth_states: Arc::new(Mutex::new(HashMap::new())),
     })
 }
@@ -2264,9 +2625,11 @@ mod tests {
     LoginView {
       failed: false,
       oauth_failed: false,
+      email_notice: EmailNotice::None,
       password,
       google,
       github,
+      email: false,
     }
   }
 
@@ -2290,6 +2653,137 @@ mod tests {
     let mut failed = test_login_view(false, true, false);
     failed.oauth_failed = true;
     assert!(login_markup(&failed).contains("didn't complete"));
+  }
+
+  #[test]
+  fn login_markup_offers_email_link_and_says_what_happened() {
+    let mut view = test_login_view(false, false, false);
+    view.email = true;
+    let markup = login_markup(&view);
+    assert!(
+      markup.contains("<form method=\"post\" action=\"/auth/email\">"),
+      "{markup}"
+    );
+    assert!(markup.contains("type=\"email\""), "{markup}");
+    assert!(markup.contains("Email me a sign-in link"), "{markup}");
+    view.email_notice = EmailNotice::Sent;
+    assert!(login_markup(&view).contains("Check your email for a sign-in link"));
+    view.email_notice = EmailNotice::Failed;
+    assert!(login_markup(&view).contains("couldn't be sent"));
+    view.email_notice = EmailNotice::Invalid;
+    assert!(login_markup(&view).contains("doesn't look right"));
+    let mut methods_view = test_login_view(true, true, false);
+    methods_view.email = true;
+    assert_eq!(configured_methods(&methods_view), "Password, Google, Email link");
+  }
+
+  #[test]
+  fn email_addresses_normalize_or_do_not() {
+    assert_eq!(
+      normalize_email("  Ada@Example.COM ").as_deref(),
+      Some("ada@example.com")
+    );
+    assert_eq!(normalize_email("ada"), None);
+    assert_eq!(normalize_email("ada@example"), None);
+    assert_eq!(normalize_email("@example.com"), None);
+    assert_eq!(normalize_email("ada@"), None);
+    assert_eq!(normalize_email("ada lovelace@example.com"), None);
+    assert_eq!(normalize_email("ada@@example.com"), None);
+  }
+
+  #[test]
+  fn email_tokens_are_single_use() {
+    let tokens: EmailTokens = Arc::new(Mutex::new(HashMap::new()));
+    let token = email_token_store(&tokens, "ada@example.com").expect("store");
+    assert_eq!(email_token_take(&tokens, "nope"), None);
+    assert_eq!(email_token_take(&tokens, &token).as_deref(), Some("ada@example.com"));
+    assert_eq!(email_token_take(&tokens, &token), None);
+  }
+
+  #[test]
+  fn sign_in_message_carries_the_link_and_dot_stuffs() {
+    let message = sign_in_message(
+      "login@example.org",
+      "ada@example.com",
+      "https://sot.test/auth/email/callback?token=x",
+    );
+    assert!(message.contains("To: ada@example.com"), "{message}");
+    assert!(message.contains("token=x"), "{message}");
+    assert_eq!(dot_stuff("one\r\n.two\r\n"), "one\r\n..two\r\n");
+  }
+
+  #[tokio::test]
+  async fn sign_in_email_speaks_smtp_to_a_plain_relay() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind relay");
+    let port = listener.local_addr().expect("relay addr").port();
+    let relay = tokio::spawn(async move {
+      let (stream, _) = listener.accept().await.expect("accept");
+      let mut conn = BufReader::new(stream);
+      let mut seen: Vec<String> = Vec::new();
+      let _ = conn.get_mut().write_all(b"220 relay.test ready\r\n").await;
+      let _ = conn.get_mut().flush().await;
+      let mut in_data = false;
+      loop {
+        let mut line = String::new();
+        match conn.read_line(&mut line).await {
+          Ok(0) | Err(_) => break,
+          Ok(_) => {}
+        }
+        let trimmed = line.trim().to_owned();
+        seen.push(trimmed.clone());
+        let reply: Option<&[u8]> = if in_data {
+          if trimmed == "." {
+            in_data = false;
+            Some(b"250 queued\r\n")
+          } else {
+            None
+          }
+        } else if trimmed.starts_with("EHLO") {
+          Some(b"250 relay.test\r\n")
+        } else if trimmed.starts_with("MAIL FROM") || trimmed.starts_with("RCPT TO") {
+          Some(b"250 ok\r\n")
+        } else if trimmed == "DATA" {
+          in_data = true;
+          Some(b"354 go ahead\r\n")
+        } else if trimmed == "QUIT" {
+          Some(b"221 bye\r\n")
+        } else {
+          Some(b"250 ok\r\n")
+        };
+        if let Some(reply) = reply {
+          let _ = conn.get_mut().write_all(reply).await;
+          let _ = conn.get_mut().flush().await;
+        }
+        if trimmed == "QUIT" {
+          break;
+        }
+      }
+      seen
+    });
+    let config = EmailConfig {
+      from: Some(format!("{} <login@example.org>", configuration::APP_NAME)),
+      host: Some("127.0.0.1".to_owned()),
+      port,
+      username: None,
+      password: None,
+      starttls: false,
+    };
+    send_sign_in_email(
+      &config,
+      "ada@example.com",
+      "https://sot.test/auth/email/callback?token=abc",
+    )
+    .await
+    .expect("send");
+    let seen = relay.await.expect("relay task");
+    assert!(seen.iter().any(|line| line.starts_with("EHLO")), "{seen:?}");
+    assert!(
+      seen.iter().any(|line| line == "MAIL FROM:<login@example.org>"),
+      "{seen:?}"
+    );
+    assert!(seen.iter().any(|line| line == "RCPT TO:<ada@example.com>"), "{seen:?}");
+    assert!(seen.iter().any(|line| line.contains("token=abc")), "{seen:?}");
+    assert_eq!(seen.last().map(String::as_str), Some("QUIT"));
   }
 
   #[test]

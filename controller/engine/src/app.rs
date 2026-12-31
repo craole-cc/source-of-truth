@@ -209,6 +209,23 @@ fn oauth_config_from_env() -> Arc<web_topcoat::server::OAuthConfig> {
   })
 }
 
+fn mail_config_from_env() -> Arc<web_topcoat::server::EmailConfig> {
+  fn opt(key: &str) -> Option<String> {
+    configuration::external(key)
+      .ok()
+      .map(|value| value.trim().to_owned())
+      .filter(|value| !value.is_empty())
+  }
+  Arc::new(web_topcoat::server::EmailConfig {
+    from: opt("MAIL_FROM"),
+    host: opt("SMTP_HOST"),
+    port: opt("SMTP_PORT").and_then(|value| value.parse().ok()).unwrap_or(587),
+    username: opt("SMTP_USERNAME"),
+    password: opt("SMTP_PASSWORD"),
+    starttls: opt("SMTP_STARTTLS").is_none_or(|value| !matches!(value.to_lowercase().as_str(), "false" | "0" | "no")),
+  })
+}
+
 async fn run_with_paths(
   paths: Paths,
   local_mode: Option<OpenMode>,
@@ -264,7 +281,12 @@ async fn run_with_paths(
     let mut deferred = Box::pin(deferred);
     let mut waiting_for_notes =
       matches!(selected_vault, VaultSetupState::Missing { .. }) && configuration::env("NOTES_URL").is_err();
-    let gate = web_topcoat::server::NotesGate::new(notes_url.clone(), notes_password.clone(), oauth_config_from_env());
+    let gate = web_topcoat::server::NotesGate::new(
+      notes_url.clone(),
+      notes_password.clone(),
+      oauth_config_from_env(),
+      mail_config_from_env(),
+    );
     let public = web_topcoat::server::serve_projected(listener, gate);
     let local = async {
       match local_mode {

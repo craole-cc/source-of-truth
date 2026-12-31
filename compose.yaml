@@ -29,6 +29,15 @@ x-app: &app
     # Public base URL for OAuth redirects when the request host does
     # not already match the registered URIs.
     OAUTH_BASE_URL: ${OAUTH_BASE_URL:-}
+    # Passwordless email sign-in links (empty MAIL_FROM or SMTP_HOST
+    # disables the email form on /login). Typical submission relay:
+    # port 587 with STARTTLS and username/password authentication.
+    MAIL_FROM: ${MAIL_FROM:-}
+    SMTP_HOST: ${SMTP_HOST:-}
+    SMTP_PORT: ${SMTP_PORT:-587}
+    SMTP_USERNAME: ${SMTP_USERNAME:-}
+    SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
   build:
     context: .
     dockerfile: docker/Dockerfile

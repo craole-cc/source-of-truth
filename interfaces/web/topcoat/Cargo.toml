@@ -7,6 +7,7 @@
 [dependencies]
   api = { workspace = true, features = ["http"] }
   axum = "0.8"
+  base64 = "0.22"
   configuration.workspace = true
   content.workspace = true
   form_urlencoded = "1"
@@ -14,12 +15,15 @@
   macros.workspace = true
   miette.workspace = true
   reqwest.workspace = true
+  rustls = "0.23"
   serde_json.workspace = true
   subtle = "2"
   thiserror.workspace = true
-  tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync"] }
+  tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+  tokio-rustls = "0.26"
   topcoat.workspace = true
   web-shared.workspace = true
+  webpki-roots = "1"
 
 [dev-dependencies]
   tower = { version = "0.5", features = ["util"] }
