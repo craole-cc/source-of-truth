@@ -226,6 +226,13 @@ fn mail_config_from_env() -> Arc<web_topcoat::server::EmailConfig> {
   })
 }
 
+fn projected_gate(
+  notes_url: web_topcoat::server::NotesUrl,
+  password: Arc<std::sync::Mutex<Option<String>>>,
+) -> web_topcoat::server::NotesGate {
+  web_topcoat::server::NotesGate::new(notes_url, password, oauth_config_from_env(), mail_config_from_env())
+}
+
 async fn run_with_paths(
   paths: Paths,
   local_mode: Option<OpenMode>,
@@ -281,12 +288,7 @@ async fn run_with_paths(
     let mut deferred = Box::pin(deferred);
     let mut waiting_for_notes =
       matches!(selected_vault, VaultSetupState::Missing { .. }) && configuration::env("NOTES_URL").is_err();
-    let gate = web_topcoat::server::NotesGate::new(
-      notes_url.clone(),
-      notes_password.clone(),
-      oauth_config_from_env(),
-      mail_config_from_env(),
-    );
+    let gate = projected_gate(notes_url.clone(), notes_password.clone());
     let public = web_topcoat::server::serve_projected(listener, gate);
     let local = async {
       match local_mode {
