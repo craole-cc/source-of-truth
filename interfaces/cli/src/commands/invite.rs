@@ -108,6 +108,11 @@ pub(super) fn run(action: InviteAction, config: Option<&Path>) -> Report<()> {
       let killed_sessions = SessionStore::at(sessions_path)
         .revoke_by_invite(&record.id)
         .map_err(|error| miette!("{error}"))?;
+      let grants_path =
+        configuration::grants_path(config).ok_or_else(|| miette!("set APP_CONFIG or APP_CONFIG_HOME"))?;
+      let killed_grants = api::grants::GrantStore::at(grants_path)
+        .revoke_by_subject(&record.id)
+        .map_err(|error| miette!("{error}"))?;
       let killed_token = match &record.token_id {
         Some(token_id) => {
           let tokens_path =
@@ -122,6 +127,9 @@ pub(super) fn run(action: InviteAction, config: Option<&Path>) -> Report<()> {
         "revoked invite {id} ({killed_sessions} session(s) killed{})",
         if killed_token { ", token revoked" } else { "" }
       );
+      if killed_grants > 0 {
+        info!("revoked {killed_grants} grant(s) with the invite");
+      }
     }
   }
   Ok(())

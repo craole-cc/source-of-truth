@@ -380,6 +380,7 @@ pub mod __internal {
           ConnectClient,
           ConnectClientStatus,
           CreatedInvite as WebCreatedInvite,
+          GrantSummary as WebGrantSummary,
           InviteSummary as WebInviteSummary,
           LocalServicePhase,
           LocalServiceStatus,

@@ -2,7 +2,13 @@
 
 use {
   crate::__internal::prelude::*,
-  api::Role,
+  api::{
+    Role,
+    grants::{
+      Access,
+      GrantTarget,
+    },
+  },
 };
 
 /// Routes vault requests to a service that can be started after setup.
@@ -688,6 +694,38 @@ impl VaultSearch for SetupService {
         .active_typed()
         .map_err(|error| error.web_message())?
         .revoke_collaborator_session(&id)
+        .await
+    })
+  }
+  fn grant_create(
+    &self,
+    subject: String,
+    target: GrantTarget,
+    access: Access,
+  ) -> VaultFuture<'_, StdResult<WebGrantSummary, String>> {
+    Box::pin(async move {
+      self
+        .active_typed()
+        .map_err(|error| error.web_message())?
+        .grant_create(subject, target, access)
+        .await
+    })
+  }
+  fn grants(&self) -> VaultFuture<'_, Vec<WebGrantSummary>> {
+    Box::pin(async move {
+      match self.active_typed() {
+        Ok(service) => service.grants().await,
+        Err(_) => Vec::new(),
+      }
+    })
+  }
+  fn grant_revoke(&self, id: &str) -> VaultFuture<'_, StdResult<bool, String>> {
+    let id = id.to_owned();
+    Box::pin(async move {
+      self
+        .active_typed()
+        .map_err(|error| error.web_message())?
+        .grant_revoke(&id)
         .await
     })
   }

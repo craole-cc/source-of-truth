@@ -71,6 +71,9 @@ pub struct TokenRecord {
   pub created: u64,
   /// Unix seconds of the last successful verification, if any.
   pub last_used: Option<u64>,
+  /// Invite that minted this token at redemption (§5.2), if any.
+  /// Verified principals carry it as their grant subject (§6).
+  pub invite_id: Option<String>,
 }
 
 /// A freshly minted token: the id plus the one and only presentation of
@@ -98,6 +101,10 @@ struct StoredToken {
   scopes: Scopes,
   created: u64,
   last_used: Option<u64>,
+  /// Binding to the redeeming invite (§5.2); absent in stores written
+  /// before invite-bound minting existed.
+  #[serde(default)]
+  invite_id: Option<String>,
   secret_hash: String,
 }
 
@@ -109,6 +116,7 @@ impl StoredToken {
       scopes: self.scopes,
       created: self.created,
       last_used: self.last_used,
+      invite_id: self.invite_id,
     }
   }
 }
@@ -143,6 +151,20 @@ impl TokenStore {
   /// Returns an error when the store cannot be read or written, is
   /// corrupt, or the operating system cannot provide randomness.
   pub fn mint(&self, name: &str, scopes: Scopes) -> Result<Minted, TokenError> {
+    self.mint_inner(name, scopes, None)
+  }
+
+  /// Mints a token bound to the invite whose redemption created it
+  /// (§5.2), so verified principals carry the invite as grant subject.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error under the same conditions as [`TokenStore::mint`].
+  pub fn mint_for_invite(&self, name: &str, scopes: Scopes, invite_id: &str) -> Result<Minted, TokenError> {
+    self.mint_inner(name, scopes, Some(invite_id.to_owned()))
+  }
+
+  fn mint_inner(&self, name: &str, scopes: Scopes, invite_id: Option<String>) -> Result<Minted, TokenError> {
     let mut file = self.read()?;
     let id = random_hex(ID_BYTES)?;
     let secret = random_hex(SECRET_BYTES)?;
@@ -152,6 +174,7 @@ impl TokenStore {
       scopes,
       created: now_unix(),
       last_used: None,
+      invite_id,
       secret_hash: hex_digest(secret.as_bytes()),
     });
     self.write(&file)?;
@@ -200,7 +223,10 @@ impl TokenStore {
       return None;
     }
     self.touch(&file, id);
-    Some(Principal::token(id, token.scopes.clone()))
+    Some(token.invite_id.as_ref().map_or_else(
+      || Principal::token(id, token.scopes.clone()),
+      |invite_id| Principal::token_for_invite(id, invite_id, token.scopes.clone()),
+    ))
   }
 
   fn read(&self) -> Result<TokenFile, TokenError> {
@@ -342,6 +368,42 @@ mod tests {
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).expect("temporary token directory");
     TokenStore::at(directory.join("tokens.json"))
+  }
+
+  #[test]
+  fn invite_bound_tokens_carry_the_invite_as_subject() {
+    let store = store("invite-bound");
+    let minted = store
+      .mint_for_invite("alex", Scopes::editor(), "invite-9")
+      .expect("mint");
+    let principal = store.verify(&minted.opaque).expect("verify");
+    assert_eq!(principal.invite_subject(), Some("invite-9"));
+    assert_eq!(principal.actor, crate::Actor::Token(minted.id));
+    let listed = store.list().expect("list");
+    assert_eq!(listed[0].invite_id.as_deref(), Some("invite-9"));
+
+    let plain = store.mint("plain", Scopes::anonymous()).expect("mint");
+    assert_eq!(store.verify(&plain.opaque).expect("verify").invite_subject(), None);
+  }
+
+  #[test]
+  fn legacy_store_without_invite_binding_still_verifies() {
+    // A store file written before invite-bound minting existed: the
+    // `invite_id` field is absent and must default to `None`.
+    let directory = std::env::temp_dir().join(format!("sot-tokens-{}-legacy", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("temporary token directory");
+    let path = directory.join("tokens.json");
+    let secret = "ab".repeat(32);
+    let legacy = format!(
+      "{{\"version\":1,\"tokens\":[{{\"id\":\"0123456789abcdef\",\"name\":\"old\",\"scopes\":{{\"read\":[\"public\"],\"write\":[],\"admin\":false}},\"created\":1,\"last_used\":null,\"secret_hash\":\"{}\"}}]}}",
+      hex_digest(secret.as_bytes())
+    );
+    std::fs::write(&path, legacy).expect("write legacy store");
+    let store = TokenStore::at(path);
+    let principal = store.verify(&format!("v1.0123456789abcdef.{secret}")).expect("verify");
+    assert_eq!(principal.invite_subject(), None);
+    assert_eq!(store.list().expect("list")[0].invite_id, None);
   }
 
   #[test]

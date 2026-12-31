@@ -163,6 +163,12 @@ pub enum Command {
     action: InviteAction,
   },
 
+  /// Share entries with invited collaborators (§6).
+  Grant {
+    #[command(subcommand)]
+    action: GrantAction,
+  },
+
   /// Connect MCP clients (§4.2).
   Mcp {
     #[command(subcommand)]
@@ -218,6 +224,36 @@ pub enum InviteAction {
   /// Revoke an invite; its sessions and token die with it.
   Revoke {
     /// Public id shown by `invite list`.
+    #[arg(value_name = "ID")]
+    id: String,
+  },
+}
+
+/// The `grant` subcommands: add, list, and revoke per-entry and
+/// per-visibility collaborator grants (§6) — the fine-grained
+/// sharing layer above invite roles.
+#[derive(Clone, Debug, PartialEq, Eq, Subcommand)]
+pub enum GrantAction {
+  /// Grant one invite subject access to an entry or a band.
+  Add {
+    /// Invite id the grant acts under (from `invite list`).
+    #[arg(long, value_name = "ID")]
+    subject: String,
+    /// A single entry id (its vault-relative path).
+    #[arg(long, value_name = "PATH", conflicts_with = "visibility")]
+    entry: Option<String>,
+    /// A whole visibility band: `public`, `internal`, or `private`.
+    #[arg(long, value_name = "VISIBILITY")]
+    visibility: Option<String>,
+    /// Reach of the grant: `read` or `write` (write includes read).
+    #[arg(long, value_name = "ACCESS", default_value = "read")]
+    access: String,
+  },
+  /// List every stored grant.
+  List,
+  /// Revoke a grant by its public id.
+  Revoke {
+    /// Public id shown by `grant list`.
     #[arg(value_name = "ID")]
     id: String,
   },
@@ -467,6 +503,56 @@ mod tests {
       Ok((
         Some(Command::Invite {
           action: InviteAction::Revoke { id }
+        }),
+        None
+      )) if id == "abc123"
+    ));
+  }
+
+  #[test]
+  fn parses_grant_subcommands() {
+    assert!(matches!(
+      parse_args(&["grant", "add", "--subject", "inv1", "--entry", "private/plan.md"]),
+      Ok((
+        Some(Command::Grant {
+          action: GrantAction::Add {
+            subject,
+            entry: Some(entry),
+            visibility: None,
+            access
+          }
+        }),
+        None
+      )) if subject == "inv1" && entry == "private/plan.md" && access == "read"
+    ));
+    assert!(matches!(
+      parse_args(&["grant", "add", "--subject", "inv1", "--visibility", "private", "--access", "write"]),
+      Ok((
+        Some(Command::Grant {
+          action: GrantAction::Add {
+            subject,
+            entry: None,
+            visibility: Some(visibility),
+            access
+          }
+        }),
+        None
+      )) if subject == "inv1" && visibility == "private" && access == "write"
+    ));
+    assert!(matches!(
+      parse_args(&["grant", "list"]),
+      Ok((
+        Some(Command::Grant {
+          action: GrantAction::List
+        }),
+        None
+      ))
+    ));
+    assert!(matches!(
+      parse_args(&["grant", "revoke", "abc123"]),
+      Ok((
+        Some(Command::Grant {
+          action: GrantAction::Revoke { id }
         }),
         None
       )) if id == "abc123"

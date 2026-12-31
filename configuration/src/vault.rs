@@ -244,6 +244,13 @@ pub mod vault {
     select_sibling_path(selected_config_path(explicit), "sessions.json")
   }
 
+  /// Returns the per-entry/per-visibility grant store of §6, when one
+  /// is available, beside the configuration file like [`tokens_path`].
+  #[must_use]
+  pub fn grants_path(explicit: Option<&Path>) -> Option<PathBuf> {
+    select_sibling_path(selected_config_path(explicit), "grants.json")
+  }
+
   fn select_tokens_path(selection: Option<(PathBuf, bool)>) -> Option<PathBuf> {
     select_sibling_path(selection, "tokens.json")
   }
@@ -375,11 +382,16 @@ pub mod vault {
         Some(PathBuf::from("/explicit/invites.json"))
       );
       assert_eq!(
+        select_sibling_path(selection.clone(), "grants.json"),
+        Some(PathBuf::from("/explicit/grants.json"))
+      );
+      assert_eq!(
         select_sibling_path(selection, "sessions.json"),
         Some(PathBuf::from("/explicit/sessions.json"))
       );
       assert_eq!(select_sibling_path(None, "invites.json"), None);
       assert_eq!(select_sibling_path(None, "sessions.json"), None);
+      assert_eq!(select_sibling_path(None, "grants.json"), None);
     }
 
     #[test]

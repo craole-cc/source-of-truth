@@ -6,7 +6,9 @@
 //! - save gates `Write` on the entry's current visibility (updates) or on the claimed `draft.visibility` (creates);
 //! - visibility change gates write on both sides (§3.3);
 //! - delete gates `Write` on the entry's current visibility (§3.7);
-//! - refresh gates `Admin`.
+//! - refresh gates `Admin`;
+//! - per-entry/per-visibility grants (§6) widen read/write for the invite subject on their targets only; they never
+//!   satisfy a visibility change or admin, and creates stay scope-gated.
 
 use {
   crate::{
@@ -38,12 +40,18 @@ use {
 /// Authz decorator over any [`Store`].
 pub struct Guarded<S: Store + ?Sized> {
   inner: Arc<S>,
+  /// Per-entry/per-visibility grants (§6), consulted when scopes
+  /// alone deny. Absent on the plain [`Guarded::new`] path.
+  #[cfg(feature = "client")]
+  grants: Option<crate::grants::GrantStore>,
 }
 
 impl<S: Store + ?Sized> Clone for Guarded<S> {
   fn clone(&self) -> Self {
     Self {
       inner: Arc::clone(&self.inner),
+      #[cfg(feature = "client")]
+      grants: self.grants.clone(),
     }
   }
 }
@@ -52,13 +60,73 @@ impl<S: Store + ?Sized> Guarded<S> {
   /// Wraps a raw store.
   #[must_use]
   pub const fn new(inner: Arc<S>) -> Self {
-    Self { inner }
+    Self {
+      inner,
+      #[cfg(feature = "client")]
+      grants: None,
+    }
+  }
+
+  /// Wraps a raw store with a grant store (§6): invite subjects gain
+  /// exactly the entry/band access their grants name.
+  #[cfg(feature = "client")]
+  #[must_use]
+  pub const fn with_grants(inner: Arc<S>, grants: crate::grants::GrantStore) -> Self {
+    Self {
+      inner,
+      grants: Some(grants),
+    }
   }
 
   /// The wrapped store (for setup paths that bypass authz, §3.5).
   #[must_use]
   pub const fn inner(&self) -> &Arc<S> {
     &self.inner
+  }
+
+  /// The scope gate, widened by grants (§6): scopes decide first;
+  /// on denial a grant for the principal's invite subject on this
+  /// entry/band can still allow. Denied grants fall through to the
+  /// scope gate's error (404 anonymous, 403 authenticated).
+  fn gate_entry(
+    &self,
+    principal: &Principal,
+    action: Action,
+    entry_id: &str,
+    visibility: Visibility,
+  ) -> Result<(), ApiError> {
+    match gate(principal, action, visibility) {
+      Ok(()) => Ok(()),
+      Err(error) => {
+        if self.grant_allows(principal, action, entry_id, visibility) {
+          Ok(())
+        } else {
+          Err(error)
+        }
+      }
+    }
+  }
+
+  /// Whether a stored grant lets this principal exercise `action`
+  /// (read/write only) on the entry. Principals without an invite
+  /// subject, stores without grants, and unreadable stores all
+  /// answer `false` — fail closed.
+  #[allow(clippy::missing_const_for_fn, clippy::unused_self)]
+  fn grant_allows(&self, principal: &Principal, action: Action, entry_id: &str, visibility: Visibility) -> bool {
+    #[cfg(feature = "client")]
+    {
+      let access = match action {
+        Action::Read => crate::grants::Access::Read,
+        Action::Write => crate::grants::Access::Write,
+        Action::Admin => return false,
+      };
+      if let (Some(subject), Some(grants)) = (principal.invite_subject(), &self.grants) {
+        return grants.allows(subject, access, entry_id, visibility);
+      }
+    }
+    #[cfg(not(feature = "client"))]
+    let _ = (principal, action, entry_id, visibility);
+    false
   }
 }
 
@@ -70,7 +138,10 @@ impl<S: Store + ?Sized> Store for Guarded<S> {
       Ok(
         hits
           .into_iter()
-          .filter(|hit| principal.scopes.can_read(hit.visibility))
+          .filter(|hit| {
+            principal.scopes.can_read(hit.visibility)
+              || self.grant_allows(&principal, Action::Read, hit.id.as_str(), hit.visibility)
+          })
           .collect(),
       )
     })
@@ -80,7 +151,7 @@ impl<S: Store + ?Sized> Store for Guarded<S> {
     let principal = principal.clone();
     Box::pin(async move {
       let entry = self.inner.read(&principal, id).await?;
-      gate(&principal, Action::Read, entry.visibility)?;
+      self.gate_entry(&principal, Action::Read, entry.id.as_str(), entry.visibility)?;
       Ok(entry)
     })
   }
@@ -92,7 +163,7 @@ impl<S: Store + ?Sized> Store for Guarded<S> {
       // update checks write on the entry's current visibility, a create
       // (no entry yet) checks the visibility being claimed (§3.3).
       match self.inner.read(&principal, draft.id.clone()).await {
-        Ok(current) => gate(&principal, Action::Write, current.visibility)?,
+        Ok(current) => self.gate_entry(&principal, Action::Write, current.id.as_str(), current.visibility)?,
         Err(error) if error.code == ErrorCode::NotFound => gate(&principal, Action::Write, draft.visibility)?,
         Err(error) => return Err(error),
       }
@@ -119,7 +190,7 @@ impl<S: Store + ?Sized> Store for Guarded<S> {
     let principal = principal.clone();
     Box::pin(async move {
       let current = self.inner.read(&principal, id.clone()).await?;
-      gate(&principal, Action::Write, current.visibility)?;
+      self.gate_entry(&principal, Action::Write, current.id.as_str(), current.visibility)?;
       self.inner.delete(&principal, id).await
     })
   }
@@ -191,6 +262,14 @@ mod tests {
             snippet: "team".into(),
             score: Some(0.5),
             visibility: Visibility::Internal,
+            source: None,
+          },
+          Hit {
+            title: "Private".into(),
+            id: EntryId::new("private/c.md"),
+            snippet: "mine".into(),
+            score: Some(0.5),
+            visibility: Visibility::Private,
             source: None,
           },
         ],
@@ -299,7 +378,7 @@ mod tests {
     assert_eq!(hits[0].title, "Public");
 
     let hits = block_on(store.search(&Principal::owner(), Query::new("q", 10))).expect("search");
-    assert_eq!(hits.len(), 2);
+    assert_eq!(hits.len(), 3);
 
     let viewer = Principal::session("s", Role::Viewer);
     let hits = block_on(store.search(&viewer, Query::new("q", 10))).expect("search");
@@ -394,6 +473,90 @@ mod tests {
 
     assert!(block_on(store.delete(&Principal::owner(), EntryId::new("public/a.md"))).is_ok());
     assert!(*store.inner().deleted.lock().expect("lock"));
+  }
+
+  #[cfg(feature = "client")]
+  fn grant_store(tag: &str) -> crate::grants::GrantStore {
+    let directory = std::env::temp_dir().join(format!("sot-guarded-grants-{}-{tag}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("temporary grant directory");
+    crate::grants::GrantStore::at(directory.join("grants.json"))
+  }
+
+  #[cfg(feature = "client")]
+  fn granted(visibility: Visibility, grants: crate::grants::GrantStore) -> Guarded<MockStore> {
+    Guarded::with_grants(Arc::new(MockStore::new(visibility)), grants)
+  }
+
+  #[test]
+  #[cfg(feature = "client")]
+  fn entry_read_grant_opens_one_private_entry_to_its_subject_only() {
+    use crate::grants::{
+      Access,
+      GrantTarget,
+    };
+    let grants = grant_store("entry-read");
+    // The mock's entry id is fixed whatever its visibility band is.
+    grants
+      .grant(
+        "invite-1",
+        GrantTarget::Entry("public/memory/note.md".into()),
+        Access::Read,
+      )
+      .expect("grant");
+    grants
+      .grant("invite-1", GrantTarget::Visibility(Visibility::Private), Access::Read)
+      .expect("band grant");
+    let store = granted(Visibility::Private, grants);
+    let subject = Principal::session_for_invite("s1", "invite-1", Role::Viewer);
+    let stranger = Principal::session_for_invite("s2", "invite-2", Role::Viewer);
+
+    let hits = block_on(store.search(&subject, Query::new("q", 10))).expect("search");
+    assert!(
+      hits.iter().any(|hit| hit.title == "Private"),
+      "band grant surfaces the private hit"
+    );
+    let hits = block_on(store.search(&stranger, Query::new("q", 10))).expect("search");
+    assert!(
+      !hits.iter().any(|hit| hit.title == "Private"),
+      "no grant, no private hit"
+    );
+
+    assert!(block_on(store.read(&subject, EntryId::new("public/memory/note.md"))).is_ok());
+    let denied = block_on(store.read(&stranger, EntryId::new("public/memory/note.md"))).expect_err("stranger");
+    assert_eq!(denied.code, ErrorCode::Forbidden);
+
+    // A read grant never writes.
+    let denied = block_on(store.save(&subject, draft(Visibility::Private))).expect_err("read grant save");
+    assert_eq!(denied.code, ErrorCode::Forbidden);
+  }
+
+  #[test]
+  #[cfg(feature = "client")]
+  fn band_write_grant_lets_an_editor_save_and_delete_but_not_republish() {
+    use crate::grants::{
+      Access,
+      GrantTarget,
+    };
+    let grants = grant_store("band-write");
+    grants
+      .grant("invite-1", GrantTarget::Visibility(Visibility::Private), Access::Write)
+      .expect("grant");
+    let store = granted(Visibility::Private, grants);
+    let editor = Principal::session_for_invite("s1", "invite-1", Role::Editor);
+
+    block_on(store.save(&editor, draft(Visibility::Private))).expect("grant write save");
+    assert!(block_on(store.delete(&editor, EntryId::new("public/memory/note.md"))).is_ok());
+
+    // Visibility changes stay scope-only: grants never publish.
+    let denied = block_on(store.set_visibility(
+      &editor,
+      EntryId::new("public/memory/note.md"),
+      Visibility::Internal,
+      Revision::new("rev-1"),
+    ))
+    .expect_err("grant republish");
+    assert_eq!(denied.code, ErrorCode::Forbidden);
   }
 
   #[test]

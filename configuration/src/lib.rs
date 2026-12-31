@@ -44,6 +44,7 @@ pub use {
     tokens_path,
     invites_path,
     sessions_path,
+    grants_path,
   },
 };
 

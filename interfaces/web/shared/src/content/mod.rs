@@ -13,6 +13,7 @@ pub mod __internal {
     pub use super::super::{
       CollaboratorSession,
       CreatedInvite,
+      GrantSummary,
       InviteSummary,
       RedeemedInvite,
       VaultAdoptionPreview,
@@ -41,6 +42,7 @@ pub mod prelude {
   pub use super::__internal::prelude::{
     CollaboratorSession as ContentCollaboratorSession,
     CreatedInvite as ContentCreatedInvite,
+    GrantSummary as ContentGrantSummary,
     InviteSummary as ContentInviteSummary,
     RedeemedInvite as ContentRedeemedInvite,
     VaultAdoptionPreview as ContentVaultAdoptionPreview,

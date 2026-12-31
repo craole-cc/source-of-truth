@@ -124,6 +124,10 @@ pub struct Principal {
   pub actor: Actor,
   /// Fail-closed grants.
   pub scopes: Scopes,
+  /// Invite id when this credential was redeemed from an invite
+  /// (§5.2); per-entry/per-visibility grants (§6) key on it.
+  /// `None` for the owner, anonymous, and standalone tokens.
+  pub subject: Option<String>,
 }
 
 impl Principal {
@@ -133,6 +137,7 @@ impl Principal {
     Self {
       actor: Actor::Anonymous,
       scopes: Scopes::anonymous(),
+      subject: None,
     }
   }
 
@@ -142,6 +147,7 @@ impl Principal {
     Self {
       actor: Actor::Owner,
       scopes: Scopes::owner(),
+      subject: None,
     }
   }
 
@@ -155,6 +161,18 @@ impl Principal {
         Role::Editor => Scopes::editor(),
         Role::Owner => Scopes::owner(),
       },
+      subject: None,
+    }
+  }
+
+  /// A session redeemed from an invite (§5.2): the invite id becomes
+  /// the grant subject (§6), so per-entry shares survive the session
+  /// expiring and being redeemed anew.
+  #[must_use]
+  pub fn session_for_invite(id: impl Into<String>, invite_id: impl Into<String>, role: Role) -> Self {
+    Self {
+      subject: Some(invite_id.into()),
+      ..Self::session(id, role)
     }
   }
 
@@ -165,6 +183,17 @@ impl Principal {
     Self {
       actor: Actor::Token(id.into()),
       scopes,
+      subject: None,
+    }
+  }
+
+  /// A token minted at invite redemption (§5.2), bound to the invite
+  /// so grants (§6) key on the same subject as the browser session.
+  #[must_use]
+  pub fn token_for_invite(id: impl Into<String>, invite_id: impl Into<String>, scopes: Scopes) -> Self {
+    Self {
+      subject: Some(invite_id.into()),
+      ..Self::token(id, scopes)
     }
   }
 
@@ -172,6 +201,12 @@ impl Principal {
   #[must_use]
   pub const fn is_anonymous(&self) -> bool {
     self.actor.is_anonymous()
+  }
+
+  /// The grant subject (invite id) this principal acts under, if any.
+  #[must_use]
+  pub fn invite_subject(&self) -> Option<&str> {
+    self.subject.as_deref()
   }
 }
 
@@ -246,6 +281,20 @@ mod tests {
     super::*,
     std::str::FromStr,
   };
+
+  #[test]
+  fn invite_subjects_ride_only_invite_bound_credentials() {
+    assert_eq!(Principal::owner().invite_subject(), None);
+    assert_eq!(Principal::anonymous().invite_subject(), None);
+    assert_eq!(Principal::session("s1", Role::Editor).invite_subject(), None);
+    assert_eq!(Principal::token("t1", Scopes::anonymous()).invite_subject(), None);
+    let session = Principal::session_for_invite("s1", "invite-9", Role::Viewer);
+    assert_eq!(session.invite_subject(), Some("invite-9"));
+    assert_eq!(session.actor, Actor::Session("s1".to_owned()));
+    let token = Principal::token_for_invite("t1", "invite-9", Scopes::editor());
+    assert_eq!(token.invite_subject(), Some("invite-9"));
+    assert_eq!(token.actor, Actor::Token("t1".to_owned()));
+  }
 
   #[test]
   fn scopes_parse_from_the_grammar() {

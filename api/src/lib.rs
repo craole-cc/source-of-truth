@@ -9,6 +9,8 @@ pub mod authz;
 pub mod codes;
 pub mod entry;
 pub mod error;
+#[cfg(feature = "client")]
+pub mod grants;
 pub mod guarded;
 #[cfg(feature = "http")]
 pub mod http;

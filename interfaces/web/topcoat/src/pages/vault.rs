@@ -6,12 +6,20 @@ use {
       site_header,
     },
   },
-  api::Role,
+  api::{
+    Role,
+    Visibility,
+    grants::{
+      Access,
+      GrantTarget,
+    },
+  },
   web_shared::content::{
     ClientSnippets,
     ConnectClient,
     ConnectClientPhase,
     CreatedInvite,
+    GrantSummary,
     InviteSummary,
     LocalServicePhase,
     RedeemedInvite,
@@ -32,6 +40,7 @@ pub(crate) fn routes() -> Router {
     .route(SHARE_ROUTE, get(sharing_view).post(sharing_action))
     .route(INVITE_ROUTE, get(invite_preview_view))
     .route(INVITE_REDEEM_ROUTE, axum::routing::post(invite_redeem_action))
+    .route(GRANT_ROUTE, axum::routing::post(grant_action))
     .route(CONNECT_VERIFY_ROUTE, axum::routing::post(verify_connection))
     .route(CONNECT_CLIENT_ACTION_ROUTE, axum::routing::post(connect_client_action))
     .route(CONNECT_ACTION_ROUTE, axum::routing::post(connect_service_action))
@@ -961,8 +970,65 @@ async fn sharing_action(
       };
       render_sharing(vault, None, Some(outcome), base, notes_available).await
     }
+    Some("grant-band") => {
+      let outcome = match (
+        form.get("subject"),
+        form
+          .get("visibility")
+          .and_then(|value| Visibility::try_parse(value).ok()),
+        form.get("access").and_then(|value| Access::parse_label(value)),
+      ) {
+        (Some(subject), Some(visibility), Some(access)) if !subject.trim().is_empty() => vault
+          .grant_create(subject.clone(), GrantTarget::Visibility(visibility), access)
+          .await
+          .map(|grant| {
+            format!(
+              "Granted {} access on {}.",
+              grant.access.label(),
+              grant_target_label(&grant)
+            )
+          }),
+        _ => Err("Choose an invite, a visibility band, and an access level.".to_owned()),
+      };
+      render_sharing(vault, None, Some(outcome), base, notes_available).await
+    }
+    Some("revoke-grant") => {
+      let outcome = match form.get("id") {
+        Some(id) => match vault.grant_revoke(id).await {
+          Ok(true) => Ok(format!("Grant {id} revoked.")),
+          Ok(false) => Err(format!("Grant {id} was not found.")),
+          Err(error) => Err(error),
+        },
+        None => Err("Missing grant id.".to_owned()),
+      };
+      render_sharing(vault, None, Some(outcome), base, notes_available).await
+    }
     _ => StatusCode::BAD_REQUEST.into_response(),
   }
+}
+
+const fn visibility_label(visibility: Visibility) -> &'static str {
+  match visibility {
+    Visibility::Public => "public",
+    Visibility::Internal => "internal",
+    Visibility::Private => "private",
+  }
+}
+
+fn grant_target_label(grant: &GrantSummary) -> String {
+  match (&grant.entry, grant.visibility) {
+    (Some(entry), _) => format!("entry {entry}"),
+    (None, Some(band)) => format!("{} band", visibility_label(band)),
+    (None, None) => "unknown target".to_owned(),
+  }
+}
+
+fn subject_label(invites: &[InviteSummary], subject: &str) -> String {
+  invites
+    .iter()
+    .find(|invite| invite.id == subject)
+    .and_then(|invite| invite.label.clone())
+    .unwrap_or_else(|| subject.to_owned())
 }
 
 async fn sharing_forbidden(notes_available: bool) -> Response {
@@ -1005,6 +1071,7 @@ async fn render_sharing(
   notes_available: bool,
 ) -> Response {
   let invites = vault.invites().await;
+  let grants = vault.grants().await;
   let sessions = vault.collaborator_sessions().await;
   let created_link = created
     .as_ref()
@@ -1119,6 +1186,65 @@ async fn render_sharing(
                 </li>
               }
             </ul>
+          }
+          <h2>"Access grants"</h2>
+          <p class="vault-description">
+            "A grant widens one invited collaborator beyond their role: a single entry (set it on the entry page), or a whole visibility band here. Revoking an invite revokes its grants."
+          </p>
+          if grants.is_empty() {
+            <p>"No grants yet."</p>
+          } else {
+            <ul class="vault-sharing-list">
+              for grant in &grants {
+                <li>
+                  <p>
+                    <strong>(subject_label(&invites, grant.subject.as_str()))</strong>
+                    " · "
+                    (grant_target_label(grant))
+                    " · "
+                    (grant.access.label())
+                    " · granted "
+                    (format_unix_date(grant.created))
+                  </p>
+                  <form method="post" action=(SHARE_ROUTE)>
+                    <input type="hidden" name="action" value="revoke-grant">
+                    <input type="hidden" name="id" value=(grant.id.as_str())>
+                    <button class="vault-button" type="submit">"Revoke grant"</button>
+                  </form>
+                </li>
+              }
+            </ul>
+          }
+          if invites.is_empty() {
+            <p>"Create an invite first, then grant band access here."</p>
+          } else {
+            <form class="vault-sharing-create" method="post" action=(SHARE_ROUTE)>
+              <input type="hidden" name="action" value="grant-band">
+              <label>
+                "Invite "
+                <select name="subject">
+                  for invite in &invites {
+                    <option value=(invite.id.as_str())>(invite.label.as_deref().unwrap_or(invite.id.as_str()))</option>
+                  }
+                </select>
+              </label>
+              <label>
+                "Band "
+                <select name="visibility">
+                  <option value="public">"Public"</option>
+                  <option value="internal">"Internal"</option>
+                  <option value="private">"Private"</option>
+                </select>
+              </label>
+              <label>
+                "Access "
+                <select name="access">
+                  <option value="read">"Read"</option>
+                  <option value="write">"Write"</option>
+                </select>
+              </label>
+              <button class="vault-button" type="submit">"Grant band access"</button>
+            </form>
           }
           <h2>"Collaborator sessions"</h2>
           if sessions.is_empty() {
@@ -1954,6 +2080,7 @@ async fn load_draft(store: &Guarded<dyn Store>, principal: &Principal, path: &st
 
 async fn entry_view(
   Extension(notes_url): Extension<Option<String>>,
+  Extension(vault): Extension<Arc<dyn VaultSearch>>,
   Extension(store): Extension<Guarded<dyn Store>>,
   Extension(principal): Extension<Principal>,
   axum::extract::Query(params): axum::extract::Query<HashMap<String, String>>,
@@ -1975,14 +2102,95 @@ async fn entry_view(
     .await;
   }
   let saved = params.get("saved").is_some_and(|value| value == "1");
-  render_entry(
-    notes_url,
-    store
-      .read(&principal, EntryId::new(&path))
+  entry_page(notes_url, vault, &store, &principal, &path, &search_query, saved, None).await
+}
+
+/// Data behind the owner-only share widget on the entry page (§6).
+struct SharePanel {
+  invites: Vec<InviteSummary>,
+  entry_grants: Vec<GrantSummary>,
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn entry_page(
+  notes_url: Option<String>,
+  vault: Arc<dyn VaultSearch>,
+  store: &Guarded<dyn Store>,
+  principal: &Principal,
+  path: &str,
+  search_query: &str,
+  saved: bool,
+  notice: Option<StdResult<String, String>>,
+) -> Response {
+  let share_panel = if principal.scopes.admin {
+    let invites = vault.invites().await;
+    let entry_grants = vault
+      .grants()
       .await
-      .map_err(|error| error.message),
-    search_query,
-    saved,
+      .into_iter()
+      .filter(|grant| grant.entry.as_deref() == Some(path))
+      .collect();
+    Some(SharePanel { invites, entry_grants })
+  } else {
+    None
+  };
+  let entry = store
+    .read(principal, EntryId::new(path))
+    .await
+    .map_err(|error| error.message);
+  render_entry(notes_url, entry, search_query.to_owned(), saved, share_panel, notice).await
+}
+
+/// Entry-page sharing (§6): grant or revoke one entry's per-entry
+/// grants. Owner-only, like the sharing page itself.
+async fn grant_action(
+  Extension(notes_url): Extension<Option<String>>,
+  Extension(vault): Extension<Arc<dyn VaultSearch>>,
+  Extension(store): Extension<Guarded<dyn Store>>,
+  Extension(principal): Extension<Principal>,
+  axum::extract::Form(form): axum::extract::Form<HashMap<String, String>>,
+) -> Response {
+  let notes_available = notes_url.is_some();
+  if !principal.scopes.admin {
+    return sharing_forbidden(notes_available).await;
+  }
+  let entry = form.get("entry").cloned().unwrap_or_default();
+  let search_query = form.get("q").cloned().unwrap_or_default();
+  if entry.is_empty() {
+    return StatusCode::BAD_REQUEST.into_response();
+  }
+  let notice = match form.get("action").map(String::as_str) {
+    Some("grant") => {
+      match (
+        form.get("subject"),
+        form.get("access").and_then(|value| Access::parse_label(value)),
+      ) {
+        (Some(subject), Some(access)) if !subject.trim().is_empty() => vault
+          .grant_create(subject.clone(), GrantTarget::Entry(entry.clone()), access)
+          .await
+          .map(|grant| format!("Shared with {} access.", grant.access.label())),
+        _ => Err("Choose an invite and an access level.".to_owned()),
+      }
+    }
+    Some("revoke") => match form.get("id") {
+      Some(id) => match vault.grant_revoke(id).await {
+        Ok(true) => Ok("Grant revoked.".to_owned()),
+        Ok(false) => Err(format!("Grant {id} was not found.")),
+        Err(error) => Err(error),
+      },
+      None => Err("Missing grant id.".to_owned()),
+    },
+    _ => return StatusCode::BAD_REQUEST.into_response(),
+  };
+  entry_page(
+    notes_url,
+    vault,
+    &store,
+    &principal,
+    &entry,
+    &search_query,
+    false,
+    Some(notice),
   )
   .await
 }
@@ -2041,11 +2249,69 @@ async fn save_entry(
   }
 }
 
+/// The owner-only per-entry share widget (§6) on the entry page.
+fn entry_share_widget<'a>(cx: &'a Cx, panel: &'a SharePanel, path: &'a str, search_query: &'a str) -> Child<'a> {
+  Child::new(view! {
+      <section class="vault-share">
+          <h2>"Shared with"</h2>
+          if panel.entry_grants.is_empty() {
+              <p>"No per-entry shares yet — access follows the visibility band."</p>
+          } else {
+              <ul class="vault-sharing-list">
+                  for grant in &panel.entry_grants {
+                      <li>
+                          <p>
+                              <strong>(subject_label(&panel.invites, grant.subject.as_str()))</strong>
+                              " · "
+                              (grant.access.label())
+                          </p>
+                          <form method="post" action=(GRANT_ROUTE)>
+                              <input type="hidden" name="action" value="revoke">
+                              <input type="hidden" name="entry" value=(path)>
+                              <input type="hidden" name="q" value=(search_query)>
+                              <input type="hidden" name="id" value=(grant.id.as_str())>
+                              <button class="vault-button" type="submit">"Revoke"</button>
+                          </form>
+                      </li>
+              }
+          </ul>
+      }
+      if panel.invites.is_empty() {
+          <p>"Create an invite on the Sharing page, then share this entry with them."</p>
+      } else {
+          <form method="post" action=(GRANT_ROUTE)>
+              <input type="hidden" name="action" value="grant">
+              <input type="hidden" name="entry" value=(path)>
+              <input type="hidden" name="q" value=(search_query)>
+              <label>
+                  "Share with "
+                  <select name="subject">
+                      for invite in &panel.invites {
+                          <option value=(invite.id.as_str())>(invite.label.as_deref().unwrap_or(invite.id.as_str()))</option>
+                      }
+                  </select>
+              </label>
+              <label>
+                  "Access "
+                  <select name="access">
+                      <option value="read">"Read"</option>
+                      <option value="write">"Write"</option>
+                  </select>
+              </label>
+              <button class="vault-button" type="submit">"Share entry"</button>
+          </form>
+      }
+    </section>
+  })
+}
+
 async fn render_entry(
   notes_url: Option<String>,
   entry: StdResult<Entry, String>,
   search_query: String,
   saved: bool,
+  share_panel: Option<SharePanel>,
+  notice: Option<StdResult<String, String>>,
 ) -> Response {
   let (entry_title, entry_path, entry_markdown, entry_error) = match entry {
     Ok(entry) => (
@@ -2083,10 +2349,21 @@ async fn render_entry(
                     <a class="vault-edit-link" href=(edit_link(path, &search_query))>
                         "Edit entry"
                     </a>
+                    if let Some(panel) = &share_panel {
+                        (entry_share_widget(cx, panel, path, &search_query))
+                    }
                     <pre class="vault-entry-content">(markdown)</pre>
                 }
                 if saved && entry_error.is_none() {
                     <p class="vault-notice" role="status">"Changes saved."</p>
+                }
+                if let Some(Ok(message)) = &notice {
+                    <p class="vault-notice" role="status">(message)</p>
+                }
+                if let Some(Err(error)) = &notice {
+                    <section class="vault-error" role="alert">
+                        <p>(error)</p>
+                    </section>
                 }
                 if let Some(error) = entry_error {
                     <section class="vault-error" role="alert">
@@ -2415,6 +2692,7 @@ mod tests {
     setup_requests: Mutex<Vec<VaultSetupRequest>>,
     preview_requests: Mutex<Vec<PathBuf>>,
     created_invites: Mutex<Vec<CreatedInviteRecord>>,
+    stored_grants: Mutex<Vec<GrantSummary>>,
     redeemed: Mutex<bool>,
   }
 
@@ -2427,6 +2705,7 @@ mod tests {
         setup_requests: Mutex::new(Vec::new()),
         preview_requests: Mutex::new(Vec::new()),
         created_invites: Mutex::new(Vec::new()),
+        stored_grants: Mutex::new(Vec::new()),
         redeemed: Mutex::new(false),
       }
     }
@@ -2482,6 +2761,47 @@ mod tests {
       let error = self.validation_error.clone();
       Box::pin(async move { error.map_or_else(|| Ok("vault: 21 entries valid".into()), Err) })
     }
+    fn grant_create(
+      &self,
+      subject: String,
+      target: GrantTarget,
+      access: Access,
+    ) -> VaultFuture<'_, StdResult<GrantSummary, String>> {
+      let summary = {
+        let mut grants = self.stored_grants.lock().expect("grants lock");
+        let (entry, visibility) = match target {
+          GrantTarget::Entry(id) => (Some(id), None),
+          GrantTarget::Visibility(band) => (None, Some(band)),
+        };
+        let summary = GrantSummary {
+          id: format!("testgrant{}", grants.len() + 1),
+          subject,
+          entry,
+          visibility,
+          access,
+          created: 1_700_000_000,
+        };
+        grants.push(summary.clone());
+        summary
+      };
+      Box::pin(async move { Ok(summary) })
+    }
+
+    fn grants(&self) -> VaultFuture<'_, Vec<GrantSummary>> {
+      let grants = self.stored_grants.lock().expect("grants lock").clone();
+      Box::pin(async move { grants })
+    }
+
+    fn grant_revoke(&self, id: &str) -> VaultFuture<'_, StdResult<bool, String>> {
+      let removed = {
+        let mut grants = self.stored_grants.lock().expect("grants lock");
+        let before = grants.len();
+        grants.retain(|grant| grant.id != id);
+        grants.len() != before
+      };
+      Box::pin(async move { Ok(removed) })
+    }
+
     fn invite_create(
       &self,
       label: Option<String>,
@@ -3109,6 +3429,81 @@ mod tests {
     assert_eq!(response.status(), StatusCode::OK);
     let html = body_text(response).await;
     assert!(html.contains("invalid or has expired"), "{html}");
+  }
+
+  #[tokio::test]
+  async fn sharing_page_lists_grants_and_the_owner_can_grant_a_band() {
+    let vault = Arc::new(MockVault::new(VaultSetupStatus::Configured {
+      path: PathBuf::from("/vault"),
+      remote_url: None,
+    }));
+    let response = request(
+      app(vault.clone()),
+      "POST",
+      SHARE_ROUTE,
+      "action=grant-band&subject=testinvite&visibility=private&access=write",
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = body_text(response).await;
+    assert!(html.contains("Access grants"), "{html}");
+    assert!(html.contains("private band"), "{html}");
+    assert!(html.contains("Granted write access"), "{html}");
+    let grants = vault.stored_grants.lock().expect("grants lock").clone();
+    assert_eq!(grants.len(), 1);
+    assert_eq!(grants[0].subject, "testinvite");
+    assert_eq!(grants[0].visibility, Some(Visibility::Private));
+    assert_eq!(grants[0].access, Access::Write);
+  }
+
+  #[tokio::test]
+  async fn entry_share_widget_is_admin_only_and_grants_the_entry() {
+    let vault = Arc::new(MockVault::new(VaultSetupStatus::Configured {
+      path: PathBuf::from("/vault"),
+      remote_url: None,
+    }));
+    let response = request(app(vault.clone()), "GET", "/vault/entry?path=private%2Fplan.md", "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = body_text(response).await;
+    assert!(html.contains("Shared with"), "{html}");
+    assert!(html.contains("Share entry"), "{html}");
+
+    let response = request(
+      app(vault.clone()),
+      "POST",
+      GRANT_ROUTE,
+      "action=grant&entry=private%2Fplan.md&subject=testinvite&access=read",
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = body_text(response).await;
+    assert!(html.contains("Shared with read access."), "{html}");
+    let grants = vault.stored_grants.lock().expect("grants lock").clone();
+    assert_eq!(grants.len(), 1);
+    assert_eq!(grants[0].entry.as_deref(), Some("private/plan.md"));
+    assert_eq!(grants[0].access, Access::Read);
+
+    // Collaborators never see the widget and cannot post to it.
+    let viewer = Principal::session("session-1", Role::Viewer);
+    let response = request(
+      app_as(vault.clone(), viewer),
+      "GET",
+      "/vault/entry?path=private%2Fplan.md",
+      "",
+    )
+    .await;
+    // The mock store serves the (private) entry to the Guarded gate
+    // only as its visibility allows; the widget must not render.
+    let html = body_text(response).await;
+    assert!(!html.contains("Share entry"), "{html}");
+    let response = request(
+      app_as(vault, Principal::session("session-2", Role::Editor)),
+      "POST",
+      GRANT_ROUTE,
+      "action=grant&entry=private%2Fplan.md&subject=testinvite&access=write",
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
   }
 
   #[tokio::test]

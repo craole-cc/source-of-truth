@@ -2,6 +2,7 @@
 
 mod arguments;
 mod core;
+mod grant;
 mod invite;
 mod mcp;
 mod token;

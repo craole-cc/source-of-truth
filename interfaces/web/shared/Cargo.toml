@@ -5,7 +5,7 @@
   license.workspace = true
 
 [dependencies]
-  api.workspace = true
+  api = { workspace = true, features = ["client"] }
   configuration.workspace = true
   macros.workspace = true
   miette.workspace = true

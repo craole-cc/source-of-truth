@@ -192,7 +192,7 @@ async fn resolve_request_principal(
       .as_ref()
       .and_then(|store| store.resolve(&value))
       .map_or_else(Principal::anonymous, |record| {
-        Principal::session(record.id, record.role)
+        Principal::session_for_invite(record.id, record.invite_id, record.role)
       })
   } else {
     Principal::owner()

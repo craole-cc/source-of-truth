@@ -30,7 +30,14 @@ use {
       snapshot_commit,
     },
   },
-  api::Role,
+  api::{
+    Role,
+    grants::{
+      Access,
+      GrantStore,
+      GrantTarget,
+    },
+  },
   content::working::{
     Error as WorkingError,
     SaveError,
@@ -820,6 +827,27 @@ fn token_store(config: Option<&Path>) -> StdResult<api::tokens::TokenStore, Stri
     .ok_or_else(|| "set APP_CONFIG or APP_CONFIG_HOME".to_owned())
 }
 
+fn grant_store(config: Option<&Path>) -> StdResult<GrantStore, String> {
+  configuration::grants_path(config)
+    .map(GrantStore::at)
+    .ok_or_else(|| "set APP_CONFIG or APP_CONFIG_HOME".to_owned())
+}
+
+fn grant_summary(record: api::grants::GrantRecord) -> WebGrantSummary {
+  let (entry, visibility) = match record.target {
+    GrantTarget::Entry(id) => (Some(id), None),
+    GrantTarget::Visibility(band) => (None, Some(band)),
+  };
+  WebGrantSummary {
+    id: record.id,
+    subject: record.subject,
+    entry,
+    visibility,
+    access: record.access,
+    created: record.created,
+  }
+}
+
 fn invite_summary(record: api::invites::InviteRecord) -> WebInviteSummary {
   WebInviteSummary {
     id: record.id,
@@ -1111,7 +1139,7 @@ impl VaultSearch for VaultService {
         .filter(|label| !label.trim().is_empty())
         .unwrap_or_else(|| format!("invite-{}", record.id));
       let token = token_store(self.config.as_deref())?
-        .mint(&token_name, record.role.scopes())
+        .mint_for_invite(&token_name, record.role.scopes(), &record.id)
         .map_err(|error| error.to_string())?;
       invites
         .bind_token(&record.id, &token.id)
@@ -1146,6 +1174,9 @@ impl VaultSearch for VaultService {
       collaborator_session_store(self.config.as_deref())?
         .revoke_by_invite(&record.id)
         .map_err(|error| error.to_string())?;
+      grant_store(self.config.as_deref())?
+        .revoke_by_subject(&record.id)
+        .map_err(|error| error.to_string())?;
       if let Some(token_id) = &record.token_id {
         token_store(self.config.as_deref())?
           .revoke(token_id)
@@ -1170,6 +1201,40 @@ impl VaultSearch for VaultService {
     let id = id.to_owned();
     Box::pin(async move {
       collaborator_session_store(self.config.as_deref())?
+        .revoke(&id)
+        .map_err(|error| error.to_string())
+    })
+  }
+  fn grant_create(
+    &self,
+    subject: String,
+    target: GrantTarget,
+    access: Access,
+  ) -> VaultFuture<'_, StdResult<WebGrantSummary, String>> {
+    Box::pin(async move {
+      if subject.trim().is_empty() {
+        return Err("Choose an invite to share with.".to_owned());
+      }
+      let record = grant_store(self.config.as_deref())?
+        .grant(&subject, target, access)
+        .map_err(|error| error.to_string())?;
+      Ok(grant_summary(record))
+    })
+  }
+
+  fn grants(&self) -> VaultFuture<'_, Vec<WebGrantSummary>> {
+    Box::pin(async move {
+      grant_store(self.config.as_deref())
+        .ok()
+        .and_then(|store| store.list().ok())
+        .map_or_else(Vec::new, |records| records.into_iter().map(grant_summary).collect())
+    })
+  }
+
+  fn grant_revoke(&self, id: &str) -> VaultFuture<'_, StdResult<bool, String>> {
+    let id = id.to_owned();
+    Box::pin(async move {
+      grant_store(self.config.as_deref())?
         .revoke(&id)
         .map_err(|error| error.to_string())
     })

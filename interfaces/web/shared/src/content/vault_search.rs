@@ -13,6 +13,7 @@ pub mod vault_search {
   pub const SHARE_ROUTE: &str = "/vault/sharing";
   pub const INVITE_ROUTE: &str = "/vault/invite";
   pub const INVITE_REDEEM_ROUTE: &str = "/vault/invite/redeem";
+  pub const GRANT_ROUTE: &str = "/vault/entry/grant";
   pub const ADOPT_ROUTE: &str = "/vault/adopt";
   pub const LABEL: &str = "Search the vault";
   pub const DESCRIPTION: &str = "Search your local knowledge base and open an entry.";

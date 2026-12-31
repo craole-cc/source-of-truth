@@ -149,6 +149,7 @@ pub async fn main() -> Report<()> {
     }
     Some(Command::Token { action }) => super::token::run(action, config.as_deref())?,
     Some(Command::Invite { action }) => super::invite::run(action, config.as_deref())?,
+    Some(Command::Grant { action }) => super::grant::run(action, config.as_deref())?,
     Some(Command::Mcp { action }) => super::mcp::run(action, config.as_deref())?,
   }
   Ok(())

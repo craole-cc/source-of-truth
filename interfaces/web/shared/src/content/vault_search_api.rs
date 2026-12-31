@@ -2,7 +2,14 @@
 use crate::__internal::prelude::*;
 
 pub use api::VaultFuture;
-use api::Role;
+use api::{
+  Role,
+  Visibility,
+  grants::{
+    Access,
+    GrantTarget,
+  },
+};
 
 /// Where a new vault's files and Git history should come from.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -278,6 +285,24 @@ pub struct CollaboratorSession {
   pub last_used: Option<u64>,
 }
 
+/// One per-entry/per-visibility grant (§6) as the sharing surfaces
+/// see it. Exactly one of `entry` / `visibility` is set.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GrantSummary {
+  /// Public id of the grant.
+  pub id: String,
+  /// Invite id the grant acts under (§5.2 subject).
+  pub subject: String,
+  /// Entry id when the grant targets one entry.
+  pub entry: Option<String>,
+  /// Visibility band when the grant targets a whole band.
+  pub visibility: Option<Visibility>,
+  /// Reach of the grant (write includes read).
+  pub access: Access,
+  /// Unix seconds of creation.
+  pub created: u64,
+}
+
 pub trait VaultSearch: Send + Sync {
   /// Reports vault configuration separately from indexing and search health.
   fn setup_status(&self) -> VaultFuture<'_, VaultSetupStatus> {
@@ -389,6 +414,24 @@ pub trait VaultSearch: Send + Sync {
   /// Revokes one collaborator session.
   fn revoke_collaborator_session(&self, _id: &str) -> VaultFuture<'_, StdResult<bool, String>> {
     Box::pin(async { Err("Invites are unavailable.".into()) })
+  }
+  /// Grants one invite subject access (§6): to a single entry or a
+  /// whole visibility band, read or write. Idempotent per triple.
+  fn grant_create(
+    &self,
+    _subject: String,
+    _target: GrantTarget,
+    _access: Access,
+  ) -> VaultFuture<'_, StdResult<GrantSummary, String>> {
+    Box::pin(async { Err("Grants are unavailable.".into()) })
+  }
+  /// Lists every stored grant.
+  fn grants(&self) -> VaultFuture<'_, Vec<GrantSummary>> {
+    Box::pin(async { Vec::new() })
+  }
+  /// Revokes one grant.
+  fn grant_revoke(&self, _id: &str) -> VaultFuture<'_, StdResult<bool, String>> {
+    Box::pin(async { Err("Grants are unavailable.".into()) })
   }
   fn local_service_status(&self) -> VaultFuture<'_, LocalServiceStatus> {
     Box::pin(async {
