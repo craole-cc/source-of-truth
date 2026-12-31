@@ -50,7 +50,7 @@ agents, coordinating swarms, and hosting harnesses is planned on top. See the [r
 | Agent read access | Basic Memory over MCP, read-only mirror, local broker | Built; client acceptance in progress |
 | Human interface | NoteDiscovery for public notes, Topcoat web landing page | Built; collaborator trial pending |
 | Rules and skills | New entry types, visibility-first layout, broker area filter | Planned (Phase 5) |
-| Vault provisioning | Guided local, clone, GitHub, and GitLab setup | Implemented; external-root checks passed, see [baseline](notes/internal/docs/baseline.md) |
+| Vault provisioning | Guided local, clone, GitHub, GitLab, and Google Drive synced-folder setup | Implemented; external-root checks passed, see [baseline](notes/internal/docs/baseline.md) |
 | Checkpoint layer | Write-ahead step records, idempotency keys, approvals | Planned (Phase 7) |
 | Agent write path | Proposals on a branch, human review and merge | Planned (Phase 8) |
 | Operational store | Tasks and sessions database outside the vault | Planned (Phase 9) |
@@ -108,8 +108,11 @@ supported.
    Run `build/vault-commit.sh` from this checkout to validate and commit changed public notes in the selected vault.
 5. Connect agent tools using [Agent Access](notes/internal/docs/agent-access.md).
 
-Guided setup in the terminal and the missing-vault web flow can initialize a local Git vault, clone a repository, or
-create a private GitHub or GitLab repository. Hosted setup adds the remote but does not push vault content. Set
+Guided setup in the terminal and the missing-vault web flow can initialize a local Git vault, clone a repository,
+create a private GitHub or GitLab repository, or place the vault in a Google Drive synced folder. The vault stays
+on the machine: after setup the local app commits changes in the vault's `public/`, `internal/`, and `private/`
+trees and pushes them to the configured Git remote (retrying with backoff, and stopping instead of merging when
+the remote has moved); a Drive vault is carried by Drive itself, with no Git remote. Set
 `GITHUB_TOKEN` for GitHub or `GITLAB_TOKEN` (or `GITLAB_PRIVATE_TOKEN`) for GitLab. GitLab accepts OAuth and access
 tokens with the `api` scope and project-creation permission through the `Authorization: Bearer` header. An existing
 local Git vault can be selected through configuration or `SOT_VAULT_ROOT`; the app and validation/mirror helpers resolve

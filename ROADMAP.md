@@ -343,6 +343,9 @@ Goal: the vault can live anywhere, and creating one is a supported operation.
 - [x] Keep example entries and templates in the checkout's sample `library/` vault. It is the fallback when no
       external vault is selected and the Docker seed; `build/validate-vault.sh --vault-root <checkout>/library`
       reported 27 valid entries on 2026-12-12. Tests also use disposable vaults.
+[ ] Local-first destinations and sync: setup also offers a Google Drive synced folder; the local app commits
+      vault-tree changes and pushes to the configured GitHub/GitLab remote with backoff and conflict stop.
+      (Implemented; hosted-provider and Drive evidence pending.)
 - [x] Vault provisioning: guided terminal and missing-vault web setup support local creation, cloning, and private
       GitHub or GitLab creation; an existing local Git vault can also be selected. Setup A/B/C acceptance and hosted
       provider evidence are recorded in `notes/internal/docs/baseline.md`; `tests/serve.sh` rechecked local vault setup

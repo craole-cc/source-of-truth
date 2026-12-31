@@ -976,6 +976,246 @@ fn next_backup_path(path: &Path) -> PathBuf {
   candidate
 }
 
+/// Outcome of one `git push` attempt.
+pub(super) enum VaultPushOutcome {
+  Pushed,
+  NoOrigin,
+  Conflict(String),
+  Failed(String),
+}
+
+/// Runs Git in `path` and returns its captured output without judging the status.
+fn git_output(path: &Path, arguments: &[std::ffi::OsString]) -> Result<std::process::Output> {
+  Command::new("git")
+    .env("GIT_TERMINAL_PROMPT", "0")
+    .args(arguments)
+    .current_dir(path)
+    .output()
+    .map_err(|error| Error::CommandSpawn {
+      command: "git",
+      path: path.to_path_buf(),
+      source: error,
+    })
+}
+
+fn command_failed(path: &Path, output: &std::process::Output) -> Error {
+  Error::CommandFailed {
+    command: "git",
+    path: path.to_path_buf(),
+    status: output.status,
+    output: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+  }
+}
+
+fn git_text(path: &Path, arguments: &[&str]) -> Result<Option<String>> {
+  let args: Vec<std::ffi::OsString> = arguments.iter().map(std::ffi::OsString::from).collect();
+  let output = git_output(path, &args)?;
+  if output.status.success() {
+    Ok(Some(String::from_utf8_lossy(&output.stdout).trim().to_owned()))
+  } else {
+    Ok(None)
+  }
+}
+
+/// Whether `path` sits inside a Git work tree.
+pub(super) fn is_git_work_tree(path: &Path) -> Result<bool> {
+  Ok(git_text(path, &["rev-parse", "--is-inside-work-tree"])?.as_deref() == Some("true"))
+}
+
+/// The configured `origin` URL, when the repository has one.
+pub(super) fn origin_url(path: &Path) -> Option<String> {
+  git_text(path, &["remote", "get-url", "origin"]).ok().flatten()
+}
+
+/// Visibility trees sync commits are scoped to. Anything else in the
+/// checkout (tooling, backups from adoption, runtime state) is left alone.
+pub(super) fn vault_visibility_paths(path: &Path) -> Vec<PathBuf> {
+  VISIBILITY_DIRECTORIES
+    .iter()
+    .filter(|directory| path.join(directory).is_dir())
+    .map(PathBuf::from)
+    .collect()
+}
+
+/// Runs `git status --porcelain=v1 -z` over `paths`; records stay NUL-split.
+fn vault_status_records(path: &Path, paths: &[PathBuf]) -> Result<Vec<Vec<u8>>> {
+  let mut args: Vec<std::ffi::OsString> = ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--"]
+    .iter()
+    .map(std::ffi::OsString::from)
+    .collect();
+  args.extend(paths.iter().map(|path| path.as_os_str().to_owned()));
+  let output = git_output(path, &args)?;
+  if !output.status.success() {
+    return Err(command_failed(path, &output));
+  }
+  Ok(
+    output
+      .stdout
+      .split(|byte| *byte == 0)
+      .filter(|record| !record.is_empty())
+      .map(<[u8]>::to_vec)
+      .collect(),
+  )
+}
+
+/// Whether any record is an unmerged (conflicted) path.
+pub(super) fn has_unmerged_changes(path: &Path, paths: &[PathBuf]) -> Result<bool> {
+  if paths.is_empty() {
+    return Ok(false);
+  }
+  for record in vault_status_records(path, paths)? {
+    if record.len() >= 2
+      && matches!(
+        (record[0], record[1]),
+        (b'U', _) | (_, b'U') | (b'A', b'A') | (b'D', b'D')
+      )
+    {
+      return Ok(true);
+    }
+  }
+  Ok(false)
+}
+
+/// Whether every changed vault path has been untouched for a couple of
+/// seconds, so a sync pass never snapshots a half-written note.
+pub(super) fn vault_changes_have_settled(path: &Path, paths: &[PathBuf]) -> Result<bool> {
+  if paths.is_empty() {
+    return Ok(true);
+  }
+  let now = std::time::SystemTime::now();
+  let mut rename_source_next = false;
+  for record in vault_status_records(path, paths)? {
+    let relative: PathBuf = if rename_source_next {
+      rename_source_next = false;
+      PathBuf::from(String::from_utf8_lossy(&record).into_owned())
+    } else {
+      if record.len() < 4 {
+        continue;
+      }
+      if record[0] == b'R' || record[0] == b'C' || record[1] == b'R' || record[1] == b'C' {
+        rename_source_next = true;
+      }
+      PathBuf::from(String::from_utf8_lossy(&record[3..]).into_owned())
+    };
+    let recently_touched = symlink_metadata(path.join(&relative))
+      .and_then(|metadata| metadata.modified())
+      .is_ok_and(|modified| {
+        now
+          .duration_since(modified)
+          .is_ok_and(|age| age < std::time::Duration::from_secs(2))
+      });
+    if recently_touched {
+      return Ok(false);
+    }
+  }
+  Ok(true)
+}
+
+/// Stages the vault visibility trees and commits them when anything changed.
+/// Returns whether a commit was created.
+pub(super) fn commit_vault_changes(path: &Path, paths: &[PathBuf]) -> Result<bool> {
+  if paths.is_empty() {
+    return Ok(false);
+  }
+  let mut add_args: Vec<std::ffi::OsString> = ["add", "--all", "--"].iter().map(std::ffi::OsString::from).collect();
+  add_args.extend(paths.iter().map(|entry| entry.as_os_str().to_owned()));
+  let output = git_output(path, &add_args)?;
+  if !output.status.success() {
+    return Err(command_failed(path, &output));
+  }
+  let mut diff_args: Vec<std::ffi::OsString> = ["diff", "--cached", "--quiet", "--"]
+    .iter()
+    .map(std::ffi::OsString::from)
+    .collect();
+  diff_args.extend(paths.iter().map(|entry| entry.as_os_str().to_owned()));
+  let diff = git_output(path, &diff_args)?;
+  if diff.status.success() {
+    return Ok(false);
+  }
+  if diff.status.code() != Some(1) {
+    return Err(command_failed(path, &diff));
+  }
+  // Mirror the initial-commit identity when the user has not configured one.
+  let mut commit_args: Vec<std::ffi::OsString> = Vec::new();
+  if git_text(path, &["config", "--get", "user.name"])?.is_none() {
+    commit_args.push("-c".into());
+    commit_args.push(format!("user.name={}", configuration::APP_NAME).into());
+  }
+  if git_text(path, &["config", "--get", "user.email"])?.is_none() {
+    commit_args.push("-c".into());
+    commit_args.push(format!("user.email={}@localhost", configuration::APP_SLUG).into());
+  }
+  commit_args.extend(
+    ["commit", "--quiet", "-m", "Sync vault changes", "--only", "--"]
+      .iter()
+      .map(std::ffi::OsString::from),
+  );
+  commit_args.extend(paths.iter().map(|entry| entry.as_os_str().to_owned()));
+  let output = git_output(path, &commit_args)?;
+  if !output.status.success() {
+    return Err(command_failed(path, &output));
+  }
+  Ok(true)
+}
+
+fn push_failure_detail(output: &std::process::Output) -> String {
+  let text = format!(
+    "{}{}",
+    String::from_utf8_lossy(&output.stderr),
+    String::from_utf8_lossy(&output.stdout)
+  );
+  let lines: Vec<&str> = text.lines().filter(|line| !line.trim().is_empty()).collect();
+  let start = lines.len().saturating_sub(3);
+  let detail = lines[start..].join(" ");
+  detail.trim().to_owned()
+}
+
+/// Pushes the current branch to `origin`, setting its upstream on first push.
+pub(super) fn push_current_branch(path: &Path) -> Result<VaultPushOutcome> {
+  if origin_url(path).is_none() {
+    return Ok(VaultPushOutcome::NoOrigin);
+  }
+  let Some(branch) = git_text(path, &["branch", "--show-current"])? else {
+    return Ok(VaultPushOutcome::Failed(
+      "detached HEAD; switch to a branch before syncing".into(),
+    ));
+  };
+  if branch.is_empty() {
+    return Ok(VaultPushOutcome::Failed(
+      "detached HEAD; switch to a branch before syncing".into(),
+    ));
+  }
+  let has_upstream = git_text(path, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"])?.is_some();
+  let args: Vec<std::ffi::OsString> = if has_upstream {
+    ["push", "--quiet"].iter().map(std::ffi::OsString::from).collect()
+  } else {
+    ["push", "--quiet", "--set-upstream", "origin", branch.as_str()]
+      .iter()
+      .map(std::ffi::OsString::from)
+      .collect()
+  };
+  let output = git_output(path, &args)?;
+  if output.status.success() {
+    return Ok(VaultPushOutcome::Pushed);
+  }
+  let detail = push_failure_detail(&output);
+  let full = format!(
+    "{}{}",
+    String::from_utf8_lossy(&output.stderr),
+    String::from_utf8_lossy(&output.stdout)
+  )
+  .to_lowercase();
+  if full.contains("non-fast-forward")
+    || full.contains("fetch first")
+    || full.contains("[rejected]")
+    || full.contains("updates were rejected")
+  {
+    Ok(VaultPushOutcome::Conflict(detail))
+  } else {
+    Ok(VaultPushOutcome::Failed(detail))
+  }
+}
+
 pub(super) fn run_git(path: &Path, arguments: &[&str]) -> Result<()> {
   let output = Command::new("git")
     .env("GIT_TERMINAL_PROMPT", "0")
@@ -1534,6 +1774,150 @@ mod tests {
     );
     assert_eq!(read_to_string(vault.join("notes.txt")).unwrap(), "changed notes\n");
     assert!(!vault.join(configuration::BACKUP_DIR_NAME).exists());
+  }
+
+  fn backdate(path: &Path) {
+    let file = OpenOptions::new()
+      .write(true)
+      .open(path)
+      .expect("file should open for backdating");
+    file
+      .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(60))
+      .expect("file mtime should be backdated");
+  }
+
+  fn sync_test_remote(parent: &Path) -> (PathBuf, PathBuf) {
+    let vault = parent.join("vault");
+    initialize_local_repo(&vault).expect("vault should initialize");
+    let bare = parent.join("remote.git");
+    git_output(
+      parent,
+      &["init", "--quiet", "--bare", bare.to_str().expect("bare path")],
+    );
+    git_output(&vault, &["remote", "add", "origin", bare.to_str().expect("bare path")]);
+    (vault, bare)
+  }
+
+  fn bare_head_files(bare: &Path, vault: &Path) -> String {
+    let branch = String::from_utf8_lossy(&git_output(vault, &["branch", "--show-current"]).stdout)
+      .trim()
+      .to_owned();
+    let shown = git_output(
+      bare,
+      &["show", "--format=", "--name-only", &format!("refs/heads/{branch}")],
+    );
+    String::from_utf8_lossy(&shown.stdout).into_owned()
+  }
+
+  #[test]
+  fn sync_commits_and_pushes_only_vault_trees() {
+    let directory = TestDirectory::new();
+    let (vault, bare) = sync_test_remote(&directory.0);
+    let note = vault.join("public/memory/note.md");
+    write(&note, "# Note\n").expect("note should be written");
+    write(vault.join("unrelated.txt"), "keep out\n").expect("unrelated file should be written");
+    backdate(&note);
+
+    let outcome = super::super::sync_vault_blocking(&vault).expect("sync should run");
+    assert_eq!(outcome.phase, super::super::VaultSyncPhase::Synced);
+    assert!(outcome.committed);
+    assert!(outcome.pushed);
+    let pushed = bare_head_files(&bare, &vault);
+    assert!(pushed.contains("public/memory/note.md"), "{pushed}");
+    assert!(!pushed.contains("unrelated.txt"), "{pushed}");
+    let status = String::from_utf8_lossy(&git_output(&vault, &["status", "--porcelain"]).stdout).into_owned();
+    assert!(status.contains("?? unrelated.txt"), "{status}");
+  }
+
+  #[test]
+  fn sync_without_a_remote_commits_locally_only() {
+    let directory = TestDirectory::new();
+    let vault = directory.0.join("local-vault");
+    initialize_local_repo(&vault).expect("vault should initialize");
+    let note = vault.join("internal/memory/note.md");
+    write(&note, "# Note\n").expect("note should be written");
+    backdate(&note);
+
+    let outcome = super::super::sync_vault_blocking(&vault).expect("sync should run");
+    assert_eq!(outcome.phase, super::super::VaultSyncPhase::LocalOnly);
+    assert!(outcome.committed);
+    assert!(!outcome.pushed);
+  }
+
+  #[test]
+  fn sync_stops_on_a_non_fast_forward_remote() {
+    let directory = TestDirectory::new();
+    let (vault, bare) = sync_test_remote(&directory.0);
+    let note = vault.join("public/memory/note.md");
+    write(&note, "# One\n").expect("note should be written");
+    backdate(&note);
+    let first = super::super::sync_vault_blocking(&vault).expect("first sync should run");
+    assert_eq!(first.phase, super::super::VaultSyncPhase::Synced);
+
+    let other = directory.0.join("other-clone");
+    git_output(
+      &directory.0,
+      &[
+        "clone",
+        "--quiet",
+        bare.to_str().expect("bare path"),
+        other.to_str().expect("clone path"),
+      ],
+    );
+    write(other.join("public/memory/note.md"), "# Two\n").expect("clone note should be written");
+    git_output(
+      &other,
+      &[
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@localhost",
+        "commit",
+        "--quiet",
+        "-a",
+        "-m",
+        "advance remote",
+      ],
+    );
+    git_output(&other, &["push", "--quiet", "origin", "HEAD"]);
+
+    write(&note, "# Three\n").expect("vault note should be rewritten");
+    backdate(&note);
+    let outcome = super::super::sync_vault_blocking(&vault).expect("second sync should run");
+    assert_eq!(outcome.phase, super::super::VaultSyncPhase::Conflict);
+    assert!(!outcome.pushed);
+  }
+
+  #[test]
+  fn google_drive_setup_places_the_vault_in_the_synced_folder() {
+    let directory = TestDirectory::new();
+    let vault = directory.0.join("Google Drive/My Drive/notes");
+    let outcome = super::super::setup_vault_blocking_with_override(
+      &directory.0,
+      VaultSetupRequest {
+        name: "drive-notes".into(),
+        path: vault.clone(),
+        source: VaultSetupSource::GoogleDrive,
+      },
+      None,
+    )
+    .expect("Drive vault should be created");
+    assert_eq!(outcome.path, vault);
+    assert!(vault.join("public/.gitkeep").exists());
+    assert_eq!(outcome.remote_url, None);
+
+    let plain = directory.0.join("plain-notes");
+    let refused = super::super::setup_vault_blocking_with_override(
+      &directory.0,
+      VaultSetupRequest {
+        name: "plain-notes".into(),
+        path: plain.clone(),
+        source: VaultSetupSource::GoogleDrive,
+      },
+      None,
+    );
+    assert!(refused.is_err());
+    assert!(!plain.exists());
   }
 
   fn adopt_with_preview(path: &Path) -> Result<Option<PathBuf>> {

@@ -235,6 +235,31 @@ fn topbar_nav(
               if private_session {
                   (topbar_private_links(cx))
               }
+              if !private_session {
+                  <a
+                      class="nav-item"
+                      href="/create-your-vault"
+                      aria-label=(home_content::TOPBAR_CREATE_LABEL)
+                  >
+                      <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                          <circle
+                              cx="10"
+                              cy="10"
+                              r="7.5"
+                              stroke="currentColor"
+                              stroke-width="1.6"
+                              stroke-linecap="round"
+                          ></circle>
+                          <path
+                              d="M10 6.5v7M6.5 10h7"
+                              stroke="currentColor"
+                              stroke-width="1.6"
+                              stroke-linecap="round"
+                          ></path>
+                      </svg>
+                      <span>(home_content::TOPBAR_CREATE_LABEL)</span>
+                  </a>
+              }
               if notes_available {
                   <a
                       class="nav-item"
@@ -626,6 +651,7 @@ mod tests {
     assert!(signed_out.contains("href=\"/settings\""), "{signed_out}");
     assert!(signed_out.contains("href=\"/login\""), "{signed_out}");
     assert!(signed_out.contains(">Sign in<"), "{signed_out}");
+    assert!(signed_out.contains("href=\"/create-your-vault\""), "{signed_out}");
     assert!(!signed_out.contains("href=\"/logout\""), "{signed_out}");
     assert!(!signed_out.contains("/auth/google"), "{signed_out}");
     assert!(!signed_out.contains("/auth/github"), "{signed_out}");

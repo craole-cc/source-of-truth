@@ -20,6 +20,12 @@ pub enum VaultSetupSource {
   GitHub { owner: String, repository: String },
   /// Create a private GitLab project and attach it as `origin`.
   GitLab { namespace: String, repository: String },
+  /// Place a new local Git vault inside a Google Drive synced folder.
+  ///
+  /// The vault stays a normal local Git repository. Drive for desktop (or an
+  /// equivalent sync client) carries the folder itself; the app never talks
+  /// to Google's servers and adds no Git remote for this source.
+  GoogleDrive,
 }
 
 /// Values supplied by a caller when setting up a vault.
@@ -73,4 +79,40 @@ pub struct VaultAdoptionPreview {
   pub symlinks: u64,
   /// Size of regular files at the repository root, in bytes.
   pub bytes: u64,
+}
+
+/// Phase of the most recent attempt to commit vault changes and, when a Git
+/// remote is configured, push them.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum VaultSyncPhase {
+  /// The vault's visibility trees are committed and pushed (or there was
+  /// nothing new to commit and the remote is up to date).
+  Synced,
+  /// Changes were committed locally, but no Git remote carries them further.
+  /// A vault inside a Google Drive synced folder still syncs through Drive.
+  LocalOnly,
+  /// Edits are still landing (a changed file was touched moments ago); the
+  /// next pass will pick them up.
+  Pending,
+  /// The remote rejected the push as non-fast-forward, or the worktree has
+  /// unresolved merge conflicts. Sync stops here instead of merging.
+  Conflict,
+  /// Sync could not finish (for example the remote was unreachable or
+  /// credentials were refused). The next pass retries with backoff.
+  Failed,
+}
+
+/// Result of one `sync_vault` pass over a configured vault.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VaultSyncOutcome {
+  /// Where the vault ended this pass.
+  pub phase: VaultSyncPhase,
+  /// Whether this pass created a commit.
+  pub committed: bool,
+  /// Whether this pass pushed to the configured remote.
+  pub pushed: bool,
+  /// The `origin` URL, or the synced folder path for a Google Drive vault.
+  pub destination: Option<String>,
+  /// Human-readable summary safe to show in the local app.
+  pub detail: String,
 }

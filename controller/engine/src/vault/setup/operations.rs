@@ -6,6 +6,8 @@ use {
       VaultSetupOutcome,
       VaultSetupRequest,
       VaultSetupSource,
+      VaultSyncOutcome,
+      VaultSyncPhase,
     },
     provider,
   },
@@ -66,8 +68,8 @@ pub fn preview_vault_adoption_with_snapshot(root: &Path, path: &Path) -> Result<
 /// Creates a local repository, adopts an existing repository, clones an existing remote, or
 /// creates a private hosted repository.
 ///
-/// This operation never stages or pushes existing vault files. Hosted setup creates a baseline
-/// commit containing only generated visibility markers. Adoption instead copies existing files
+/// Hosted setup creates a baseline commit containing only generated visibility markers and makes
+/// a best-effort first push; ongoing staging and pushing belong to `sync_vault`. Adoption instead copies existing files
 /// into a backup folder using same-filesystem renames, preserving filesystem metadata; nothing
 /// is committed, so callers can review the backup before recording it.
 ///
@@ -167,21 +169,7 @@ pub fn setup_vault_blocking_with_override(
       git::prepare_parent(&path)?;
       git::ensure_target_available(&path)?;
       let remote_url = provider::create_github_repository(&owner, &repository, &token)?;
-      git::initialize_local_repo(&path).map_err(|error| Error::RemoteCreatedLocalSetupFailed {
-        provider: "GitHub",
-        remote_url: remote_url.clone(),
-        source: Box::new(error),
-      })?;
-      git::add_origin(&path, &remote_url).map_err(|error| Error::RemoteCreatedLocalSetupFailed {
-        provider: "GitHub",
-        remote_url: remote_url.clone(),
-        source: Box::new(error),
-      })?;
-      Ok(VaultSetupOutcome {
-        path,
-        remote_url: Some(remote_url),
-        backup_path: None,
-      })
+      finish_hosted_setup(&path, remote_url, "GitHub")
     }
     VaultSetupSource::GitLab { namespace, repository } => {
       validate_provider_path(&namespace, &repository)?;
@@ -189,23 +177,175 @@ pub fn setup_vault_blocking_with_override(
       git::prepare_parent(&path)?;
       git::ensure_target_available(&path)?;
       let remote_url = provider::create_gitlab_repository(&namespace, &repository, &token)?;
-      git::initialize_local_repo(&path).map_err(|error| Error::RemoteCreatedLocalSetupFailed {
-        provider: "GitLab",
-        remote_url: remote_url.clone(),
-        source: Box::new(error),
-      })?;
-      git::add_origin(&path, &remote_url).map_err(|error| Error::RemoteCreatedLocalSetupFailed {
-        provider: "GitLab",
-        remote_url: remote_url.clone(),
-        source: Box::new(error),
-      })?;
+      finish_hosted_setup(&path, remote_url, "GitLab")
+    }
+    VaultSetupSource::GoogleDrive => {
+      validate_google_drive_folder(&path)?;
+      git::prepare_parent(&path)?;
+      git::ensure_target_available(&path)?;
+      git::initialize_local_repo(&path)?;
       Ok(VaultSetupOutcome {
         path,
-        remote_url: Some(remote_url),
+        remote_url: None,
         backup_path: None,
       })
     }
   }
+}
+
+/// Initializes the local repository for a newly created hosted remote,
+/// attaches it as `origin`, and makes a best-effort first push (the sync
+/// pass right after setup reports any failure).
+fn finish_hosted_setup(path: &Path, remote_url: String, provider: &'static str) -> Result<VaultSetupOutcome> {
+  git::initialize_local_repo(path).map_err(|error| Error::RemoteCreatedLocalSetupFailed {
+    provider,
+    remote_url: remote_url.clone(),
+    source: Box::new(error),
+  })?;
+  git::add_origin(path, &remote_url).map_err(|error| Error::RemoteCreatedLocalSetupFailed {
+    provider,
+    remote_url: remote_url.clone(),
+    source: Box::new(error),
+  })?;
+  let _ = git::push_current_branch(path);
+  Ok(VaultSetupOutcome {
+    path: path.to_path_buf(),
+    remote_url: Some(remote_url),
+    backup_path: None,
+  })
+}
+
+/// Commits pending changes in the vault's visibility trees and pushes them
+/// to `origin` when the repository has one.
+///
+/// The vault itself never leaves the machine: Git sync carries commits to
+/// the owner's own GitHub/GitLab remote, and a vault placed in a Google
+/// Drive synced folder is carried by Drive. Passes are scoped to the
+/// `public`/`internal`/`private` trees, skip files touched in the last
+/// couple of seconds, and stop rather than merge when the remote moved or
+/// the worktree is conflicted.
+///
+/// # Errors
+/// Returns an error when the path is not a Git work tree or Git cannot run.
+/// Push and commit conflicts are reported as `Conflict`/`Failed` outcomes.
+pub async fn sync_vault(path: &Path) -> Result<VaultSyncOutcome> {
+  let path = path.to_path_buf();
+  spawn_blocking(move || sync_vault_blocking(&path))
+    .await
+    .map_err(|error| Error::TaskFailed {
+      task: "vault sync",
+      source: error,
+    })?
+}
+
+pub fn sync_vault_blocking(path: &Path) -> Result<VaultSyncOutcome> {
+  if !path.is_dir() {
+    return Err(Error::InvalidVaultSetup(format!(
+      "vault folder does not exist: {}",
+      path.display()
+    )));
+  }
+  if !git::is_git_work_tree(path)? {
+    return Err(Error::InvalidVaultSetup(format!(
+      "vault folder is not inside a Git repository: {}",
+      path.display()
+    )));
+  }
+  let destination =
+    git::origin_url(path).or_else(|| is_google_drive_folder(path, None).then(|| path.display().to_string()));
+  let outcome = |phase, committed, pushed, detail: String| VaultSyncOutcome {
+    phase,
+    committed,
+    pushed,
+    destination: destination.clone(),
+    detail,
+  };
+  let paths = git::vault_visibility_paths(path);
+  if git::has_unmerged_changes(path, &paths)? {
+    return Ok(outcome(
+      VaultSyncPhase::Conflict,
+      false,
+      false,
+      "Unresolved merge conflicts in the vault; resolve them with Git, then sync again.".into(),
+    ));
+  }
+  if !git::vault_changes_have_settled(path, &paths)? {
+    return Ok(outcome(
+      VaultSyncPhase::Pending,
+      false,
+      false,
+      "Waiting for the latest edits to settle before committing.".into(),
+    ));
+  }
+  let committed = git::commit_vault_changes(path, &paths)?;
+  match git::push_current_branch(path)? {
+    git::VaultPushOutcome::Pushed => Ok(outcome(
+      VaultSyncPhase::Synced,
+      committed,
+      true,
+      if committed {
+        "Committed vault changes and pushed them to your remote.".into()
+      } else {
+        "Vault is in sync with your remote.".into()
+      },
+    )),
+    git::VaultPushOutcome::NoOrigin => Ok(outcome(
+      VaultSyncPhase::LocalOnly,
+      committed,
+      false,
+      if destination.is_some() {
+        "Committed locally; Drive keeps this folder synced.".into()
+      } else if committed {
+        "Committed locally. No Git remote is configured, so nothing was pushed.".into()
+      } else {
+        "No uncommitted vault changes and no Git remote is configured.".into()
+      },
+    )),
+    git::VaultPushOutcome::Conflict(detail) => Ok(outcome(
+      VaultSyncPhase::Conflict,
+      committed,
+      false,
+      format!("Your remote has newer commits; pull and reconcile with Git before syncing again. {detail}"),
+    )),
+    git::VaultPushOutcome::Failed(detail) => Ok(outcome(
+      VaultSyncPhase::Failed,
+      committed,
+      false,
+      if detail.is_empty() {
+        "Pushing to your remote failed; sync will retry.".into()
+      } else {
+        format!("Pushing to your remote failed; sync will retry. {detail}")
+      },
+    )),
+  }
+}
+
+/// Whether `path` looks like it lives inside a Google Drive synced folder:
+/// a known folder name on the way down, or anywhere under the folder named
+/// by `GOOGLE_DRIVE_SYNC_ROOT`.
+fn is_google_drive_folder(path: &Path, sync_root: Option<&Path>) -> bool {
+  if sync_root.is_some_and(|root| path.starts_with(root)) {
+    return true;
+  }
+  path.components().any(|component| {
+    let name = component.as_os_str().to_string_lossy().to_lowercase();
+    name == "google drive" || name == "my drive" || name == "google-drive" || name.starts_with("googledrive")
+  })
+}
+
+fn validate_google_drive_folder(path: &Path) -> Result<()> {
+  let sync_root = configuration::env("GOOGLE_DRIVE_SYNC_ROOT")
+    .ok()
+    .filter(|value| !value.trim().is_empty())
+    .map(PathBuf::from);
+  if is_google_drive_folder(path, sync_root.as_deref()) {
+    return Ok(());
+  }
+  Err(Error::InvalidVaultSetup(
+    "choose a folder inside your Google Drive synced folder (for example ~/Google Drive/My Drive/notes), \
+     or set GOOGLE_DRIVE_SYNC_ROOT to the synced root first"
+      .into(),
+  ))
 }
 
 fn ensure_selected_path_matches(root: &Path, selected_override: Option<&str>, path: &Path) -> Result<()> {
@@ -392,6 +532,22 @@ mod tests {
       error.to_string().contains(&configuration::env_key("VAULT_ROOT")),
       "{error}"
     );
+  }
+
+  #[test]
+  fn recognizes_google_drive_synced_folders() {
+    assert!(is_google_drive_folder(Path::new("/home/you/Google Drive/notes"), None));
+    assert!(is_google_drive_folder(
+      Path::new("/home/you/Library/CloudStorage/GoogleDrive-you@example.com/My Drive/notes"),
+      None
+    ));
+    assert!(is_google_drive_folder(
+      Path::new("/home/you/drive/notes"),
+      Some(Path::new("/home/you/drive"))
+    ));
+    assert!(!is_google_drive_folder(Path::new("/home/you/notes"), None));
+    assert!(validate_google_drive_folder(Path::new("/home/you/Google Drive/My Drive/notes")).is_ok());
+    assert!(validate_google_drive_folder(Path::new("/home/you/plain-notes")).is_err());
   }
 
   #[test]

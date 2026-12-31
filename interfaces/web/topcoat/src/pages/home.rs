@@ -15,6 +15,7 @@ pub(crate) fn routes() -> Router {
   Router::new()
     .route(ROUTE, get(view))
     .route("/docs", get(docs))
+    .route("/create-your-vault", get(create_your_vault))
     .route("/presentation", get(presentation))
     .route("/presentation.pdf", get(presentation_pdf))
     .route(ROUTE_HOME_STYLESHEET, get(home_stylesheet))
@@ -72,6 +73,63 @@ pub(crate) async fn docs(Extension(notes_url): Extension<Option<String>>, reques
 
 pub(crate) async fn local_docs(Extension(notes_url): Extension<Option<String>>) -> Response {
   document_docs(notes_url.is_some(), true, None).await
+}
+
+pub(crate) async fn create_your_vault(Extension(notes_url): Extension<Option<String>>, request: Request) -> Response {
+  let signed_in = crate::pages::layout::signed_in_from(request.extensions());
+  render_create_your_vault(notes_url.is_some(), false, signed_in).await
+}
+
+pub(crate) async fn local_create_your_vault(Extension(notes_url): Extension<Option<String>>) -> Response {
+  render_create_your_vault(notes_url.is_some(), true, None).await
+}
+
+/// The front door for new vaults: this deployment is a showcase, so the
+/// page sends people to the local app, whose loopback wizard creates the
+/// vault on their own machine.
+async fn render_create_your_vault(
+  notes_available: bool,
+  private_session: bool,
+  signed_in: Option<crate::pages::layout::SignedInState>,
+) -> Response {
+  let context = Cx::default();
+  let cx = &context;
+  let command = home_content::CREATE_VAULT_COMMAND.to_owned();
+  let document = layout(
+    cx,
+    home_content::CREATE_VAULT_TITLE,
+    Some(home_content::CREATE_VAULT_LEAD),
+    ROUTE_HOME_STYLESHEET,
+    "home-page",
+    view! {
+        (crate::pages::layout::site_header_signed_in(cx, notes_available, private_session, signed_in))
+        <main id="main-content" class="mx-auto max-w-3xl px-5 py-14 sm:px-8">
+            <h1 class="font-display text-4xl font-medium">(home_content::CREATE_VAULT_TITLE)</h1>
+            <p class="mt-4 text-base leading-relaxed">(home_content::CREATE_VAULT_LEAD)</p>
+            <h2 class="mt-10 font-display text-2xl font-medium">(home_content::CREATE_VAULT_STEP_1_TITLE)</h2>
+            <p class="mt-2 leading-relaxed">(home_content::CREATE_VAULT_STEP_1_BODY)</p>
+            <pre class="mt-4 overflow-x-auto rounded-xl bg-ink p-4 font-mono text-sm text-paper">(command.as_str())</pre>
+            <p class="mt-2 font-mono text-[11px]">(home_content::CREATE_VAULT_COMMAND_HINT)</p>
+            <h2 class="mt-10 font-display text-2xl font-medium">(home_content::CREATE_VAULT_STEP_2_TITLE)</h2>
+            <p class="mt-2 leading-relaxed">(home_content::CREATE_VAULT_STEP_2_BODY)</p>
+            <h2 class="mt-10 font-display text-2xl font-medium">(home_content::CREATE_VAULT_STEP_3_TITLE)</h2>
+            <p class="mt-2 leading-relaxed">(home_content::CREATE_VAULT_STEP_3_BODY)</p>
+            <p class="mt-8">
+                <a href="/" class="font-medium underline">(home_content::TOPBAR_MEMORY_LABEL)</a>
+                <span>" · "</span>
+                <a href="/docs" class="font-medium underline">(home_content::TOPBAR_DOCS_LABEL)</a>
+            </p>
+        </main>
+        (crate::pages::layout::site_footer(cx, notes_available, private_session))
+    },
+  );
+  match document.single().await {
+    Ok(page) => Html(page.render(cx)).into_response(),
+    Err(error) => {
+      eprintln!("create-your-vault page rendering failed: {error}");
+      StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    }
+  }
 }
 
 /// Serves the static docs export with the shared topnav and footer spliced

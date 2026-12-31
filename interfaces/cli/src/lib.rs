@@ -75,6 +75,7 @@ pub mod __internal {
         engine_vault_setup_operations_normalize_vault_setup_path as engine_normalize_vault_setup_path,
         engine_vault_setup_operations_preview_vault_adoption_with_snapshot as engine_preview_vault_adoption_with_snapshot,
         engine_vault_setup_operations_setup_vault as engine_setup_vault,
+        engine_vault_setup_operations_sync_vault as engine_sync_vault,
         engine_vault_setup_operations_validate_vault_config_outside as engine_validate_vault_config_outside,
         engine_vault_skillsapi_materialize_owner_skill_bundle_with_refresh as engine_materialize_owner_skill_bundle_with_refresh,
         engine_vault_skillsapi_materialize_skill_bundle_with_refresh as engine_materialize_skill_bundle_with_refresh,

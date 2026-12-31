@@ -23,6 +23,9 @@ pub enum VaultSetupSource {
     namespace: String,
     repository: String,
   },
+  /// Place a new local Git vault inside a Google Drive synced folder. The
+  /// request path is the folder inside the synced root; Drive carries it.
+  GoogleDrive,
 }
 
 /// User-entered details for selecting or creating a vault.
@@ -69,6 +72,38 @@ pub enum VaultSetupStatus {
   NotConfigured,
   Configured { path: PathBuf, remote_url: Option<String> },
   Failed { detail: String },
+}
+
+/// Phase of the local app's vault sync (commit, then push when a remote is set).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum VaultSyncPhase {
+  NotConfigured,
+  Synced,
+  LocalOnly,
+  Pending,
+  Conflict,
+  Failed,
+}
+
+/// Last sync state reported to the vault pages.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VaultSyncStatus {
+  pub phase: VaultSyncPhase,
+  /// The `origin` URL, or the synced folder path for a Google Drive vault.
+  pub destination: Option<String>,
+  pub detail: String,
+  /// Unix seconds of the last attempt, when one has run.
+  pub last_attempt_unix_seconds: Option<u64>,
+}
+
+/// Result of one explicit sync pass.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VaultSyncOutcome {
+  pub phase: VaultSyncPhase,
+  pub committed: bool,
+  pub pushed: bool,
+  pub destination: Option<String>,
+  pub detail: String,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -167,6 +202,21 @@ pub trait VaultSearch: Send + Sync {
     _seed: Option<bool>,
   ) -> VaultFuture<'_, StdResult<VaultSetupOutcome, String>> {
     self.setup(request)
+  }
+  /// Reports the last vault sync state without starting a new pass.
+  fn sync_status(&self) -> VaultFuture<'_, VaultSyncStatus> {
+    Box::pin(async {
+      VaultSyncStatus {
+        phase: VaultSyncPhase::NotConfigured,
+        destination: None,
+        detail: "Vault sync is unavailable in this session.".into(),
+        last_attempt_unix_seconds: None,
+      }
+    })
+  }
+  /// Commits pending vault changes and pushes when a Git remote is configured.
+  fn sync_now(&self) -> VaultFuture<'_, StdResult<VaultSyncOutcome, String>> {
+    Box::pin(async { Err("Vault sync is unavailable in this session.".into()) })
   }
   /// Inventories the existing repository at `path` for adoption preview, changing nothing.
   fn adoption_preview(&self, _path: PathBuf) -> VaultFuture<'_, StdResult<VaultAdoptionPreview, String>> {

@@ -23,6 +23,7 @@ pub(crate) fn routes() -> Router {
     .route(ADOPT_ROUTE, get(adopt_view).post(adopt_action))
     .route("/vault/starter", axum::routing::post(seed_starter))
     .route("/vault/validate", axum::routing::post(validate_vault))
+    .route(SYNC_ROUTE, axum::routing::post(sync_now))
     .route(CONNECT_ROUTE, get(connect_view))
     .route(CONNECT_VERIFY_ROUTE, axum::routing::post(verify_connection))
     .route(CONNECT_CLIENT_ACTION_ROUTE, axum::routing::post(connect_client_action))
@@ -41,6 +42,7 @@ pub(crate) fn routes() -> Router {
 pub const ROUTE_STYLESHEET: &str = "/styles/vault.css";
 const STATUS_ROUTE: &str = "/vault/status";
 const STATUS_SCRIPT_ROUTE: &str = "/vault/status.js";
+const SYNC_ROUTE: &str = "/vault/sync";
 
 pub async fn stylesheet() -> impl IntoResponse {
   (
@@ -78,7 +80,7 @@ async fn view(
     VaultSetupStatus::NotConfigured => return render_setup(None, notes_available).await,
     VaultSetupStatus::Failed { detail } => {
       let status = store.status().await;
-      return render_search(notes_url, status, String::new(), Some(Err(detail)), FAILED_TITLE).await;
+      return render_search(notes_url, status, String::new(), Some(Err(detail)), FAILED_TITLE, None).await;
     }
     VaultSetupStatus::Configured { .. } => {}
   }
@@ -94,12 +96,14 @@ async fn view(
     },
     None => None,
   };
+  let sync_status = vault.sync_status().await;
   render_search(
     notes_url,
     status,
     query.unwrap_or_default(),
     results,
     SEARCH_ERROR_TITLE,
+    Some(sync_status),
   )
   .await
 }
@@ -115,7 +119,7 @@ async fn setup_view(
     VaultSetupStatus::Configured { .. } => (StatusCode::SEE_OTHER, [(header::LOCATION, ROUTE)]).into_response(),
     VaultSetupStatus::Failed { detail } => {
       let status = store.status().await;
-      render_search(notes_url, status, String::new(), Some(Err(detail)), FAILED_TITLE).await
+      render_search(notes_url, status, String::new(), Some(Err(detail)), FAILED_TITLE, None).await
     }
   }
 }
@@ -134,7 +138,7 @@ async fn setup_action(
     }
     VaultSetupStatus::Failed { detail } => {
       let status = store.status().await;
-      return render_search(notes_url, status, String::new(), Some(Err(detail)), FAILED_TITLE).await;
+      return render_search(notes_url, status, String::new(), Some(Err(detail)), FAILED_TITLE, None).await;
     }
   }
 
@@ -199,6 +203,7 @@ async fn setup_action(
         repository: repository.trim().to_owned(),
       }
     }
+    Some("drive") => VaultSetupSource::GoogleDrive,
     _ => return render_setup(Some("Choose a vault source.".into()), notes_available).await,
   };
 
@@ -232,7 +237,7 @@ fn setup_layout<'a>(message: Option<&'a str>, cx: &'a Cx, notes_available: bool)
             <main class="vault-main vault-entry">
                 <h1>"Set up your vault"</h1>
                 <p class="vault-description">
-                    "Choose a local folder, clone a Git repository, or create a private remote."
+                    "Your vault stays on this machine. Choose a name and local folder, pick where it is backed up, then decide whether to seed starter entries."
                 </p>
                 if let Some(message) = message {
                     <section class="vault-error" role="alert"><p>(message)</p></section>
@@ -267,16 +272,9 @@ fn setup_layout<'a>(message: Option<&'a str>, cx: &'a Cx, notes_available: bool)
                         <option value="gitlab">
                             "Create a private GitLab repository"
                         </option>
-                    </select>
-                    <label for="vault-seed">
-                        "Seed with common starter rules, skills, and help docs?"
-                    </label>
-                    <select id="vault-seed" name="seed">
-                        <option value="auto">
-                            "Use saved default (yes for new vaults, no for clones)"
+                        <option value="drive">
+                            "Place the vault in a Google Drive synced folder"
                         </option>
-                        <option value="yes">"Yes"</option>
-                        <option value="no">"No"</option>
                     </select>
                     <label for="vault-url">"Existing repository URL (clone)"</label>
                     <input
@@ -292,11 +290,21 @@ fn setup_layout<'a>(message: Option<&'a str>, cx: &'a Cx, notes_available: bool)
                     <input id="vault-namespace" name="namespace" autocomplete="off">
                     <label for="vault-repository">"Repository name"</label>
                     <input id="vault-repository" name="repository" autocomplete="off">
+                    <label for="vault-seed">
+                        "Seed with common starter rules, skills, and help docs?"
+                    </label>
+                    <select id="vault-seed" name="seed">
+                        <option value="auto">
+                            "Use saved default (yes for new vaults, no for clones)"
+                        </option>
+                        <option value="yes">"Yes"</option>
+                        <option value="no">"No"</option>
+                    </select>
                     <p class="vault-connect-state">
                         (format!("Adoption keeps .git and earlier numbered {} folders in place and moves everything else, including hidden entries and incomplete legacy public, internal, or private folders, into a new {} folder. Same-filesystem moves preserve contents and filesystem metadata. A folder that already has the complete vault layout is refused instead. Nothing is committed or pushed. Choose Preview adoption first to review what will move, then confirm on the preview page.", configuration::BACKUP_DIR_NAME, configuration::BACKUP_DIR_NAME))
                     </p>
                     <p class="vault-connect-state">
-                        "New GitHub and GitLab repositories are private. Remote creation uses GITHUB_TOKEN or GITLAB_TOKEN from the server environment and does not push your local vault content."
+                        "New GitHub and GitLab repositories are private. Remote creation uses GITHUB_TOKEN or GITLAB_TOKEN from the server environment. After setup, this app commits changes in the vault's public, internal, and private folders and pushes them to the configured remote, retrying with backoff when it is unreachable. A Google Drive vault needs no remote: choose a folder inside a Drive synced folder (for example ~/Google Drive/My Drive/notes) and Drive carries the files. Nothing leaves this machine except commits to a remote you chose."
                     </p>
                     <button
                         class="vault-button"
@@ -625,6 +633,25 @@ async fn validate_vault(
   render_document(document, cx, "vault validation").await
 }
 
+async fn sync_now(
+  Extension(notes_url): Extension<Option<String>>,
+  Extension(vault): Extension<Arc<dyn VaultSearch>>,
+  Extension(store): Extension<Guarded<dyn Store>>,
+) -> Response {
+  let _ = vault.sync_now().await;
+  let status = store.status().await;
+  let sync_status = vault.sync_status().await;
+  render_search(
+    notes_url,
+    status,
+    String::new(),
+    None,
+    SEARCH_ERROR_TITLE,
+    Some(sync_status),
+  )
+  .await
+}
+
 async fn refresh(
   Extension(notes_url): Extension<Option<String>>,
   Extension(store): Extension<Guarded<dyn Store>>,
@@ -640,6 +667,7 @@ async fn refresh(
         String::new(),
         Some(Err(error.message)),
         REFRESH_ERROR_TITLE,
+        None,
       )
       .await
     }
@@ -652,11 +680,26 @@ async fn render_search(
   query: String,
   results: Option<StdResult<Vec<Hit>, String>>,
   error_title: &'static str,
+  sync_status: Option<VaultSyncStatus>,
 ) -> Response {
   let context = Cx::default();
   let cx = &context;
   let waiting = search_waiting(&status);
   let refreshing = status.ready && matches!(status.phase, Phase::Refreshing);
+  let sync_line = sync_status.as_ref().map(|status| {
+    let label = match status.phase {
+      VaultSyncPhase::NotConfigured => "not configured",
+      VaultSyncPhase::Synced => "in sync",
+      VaultSyncPhase::LocalOnly => "local only",
+      VaultSyncPhase::Pending => "waiting to run",
+      VaultSyncPhase::Conflict => "needs attention",
+      VaultSyncPhase::Failed => "failed",
+    };
+    status.destination.as_ref().map_or_else(
+      || format!("Sync: {label} — {}", status.detail),
+      |destination| format!("Sync: {label} to {destination} — {}", status.detail),
+    )
+  });
   let document = layout_with_refresh(
     cx,
     TITLE,
@@ -691,12 +734,18 @@ async fn render_search(
                 </form>
                 <form method="post" action="/vault/starter">
                     <p>
-                        "Add the starter rules, skills, and internal help docs. Existing files are kept; nothing is committed or pushed."
+                        "Add the starter rules, skills, and internal help docs. Existing files are kept; the next sync pass commits them."
                     </p>
                     <button class="vault-button" type="submit">
                         "Add starter rules, skills, and docs"
                     </button>
                 </form>
+                if let Some(sync_line) = &sync_line {
+                    <p class="vault-connect-state">(sync_line.as_str())</p>
+                    <form method="post" action=(SYNC_ROUTE)>
+                        <button class="vault-button" type="submit">"Sync now"</button>
+                    </form>
+                }
                 <form method="post" action="/vault/validate">
                     <button class="vault-button" type="submit">"Validate vault"</button>
                 </form>
@@ -2049,6 +2098,7 @@ mod tests {
     assert!(html.contains("name=\"source\""));
     assert!(html.contains("Create a private GitHub repository"));
     assert!(html.contains("Create a private GitLab repository"));
+    assert!(html.contains("Google Drive synced folder"));
   }
 
   #[tokio::test]
@@ -2113,6 +2163,14 @@ mod tests {
             namespace: "team".into(),
             repository: "notes".into(),
           },
+        },
+      ),
+      (
+        "name=Notes&path=%2Ftmp%2Fnotes&source=drive",
+        VaultSetupRequest {
+          name: "Notes".into(),
+          path: PathBuf::from("/tmp/notes"),
+          source: VaultSetupSource::GoogleDrive,
         },
       ),
     ];

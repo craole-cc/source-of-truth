@@ -146,6 +146,7 @@ pub(crate) fn local_router(
   Router::new()
     .route("/", get(home::local_view))
     .route("/docs", get(home::local_docs))
+    .route("/create-your-vault", get(home::local_create_your_vault))
     .route("/presentation", get(home::presentation))
     .route("/presentation.pdf", get(home::presentation_pdf))
     .route(home::ROUTE_HOME_STYLESHEET, get(home::home_stylesheet))

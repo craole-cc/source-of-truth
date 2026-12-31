@@ -33,6 +33,7 @@ pub mod home {
   pub const DRAWER_NAV_LABEL: &str = "Mobile primary navigation";
   pub const TOPBAR_SEARCH_LABEL: &str = "Search";
   pub const TOPBAR_MEMORY_LABEL: &str = "Memory";
+  pub const TOPBAR_CREATE_LABEL: &str = "Create your vault";
   pub const TOPBAR_DOCS_LABEL: &str = "Docs";
   pub const TOPBAR_GITHUB_LABEL: &str = "GitHub";
   pub const TOPBAR_ACCOUNT_LABEL: &str = "Account or sign in";
@@ -40,7 +41,11 @@ pub mod home {
   pub const FOOTER_NAV_LABEL: &str = "Footer links";
   pub const FOOTER_BRAND_TAGLINE: &str = "The memory layer for tools and teams.";
   pub const FOOTER_BRAND_META: &str = "MIT License · Written in Rust";
-  pub const FOOTER_EXPLORE: [(&str, &str); 2] = [("/docs", "Docs"), ("#status", "Honest status")];
+  pub const FOOTER_EXPLORE: [(&str, &str); 3] = [
+    ("/create-your-vault", "Create your vault"),
+    ("/docs", "Docs"),
+    ("#status", "Honest status"),
+  ];
   pub const FOOTER_PROJECT: [(&str, &str); 3] = [
     ("/docs", "Architecture"),
     ("/docs", "Connectors"),
@@ -69,8 +74,8 @@ pub mod home {
   pub const FOOTER_REVISION_LABEL: &str = "Build revision";
   pub const HERO_TAGLINE: &str = "Say it once.";
   pub const HERO_COPY: &str = "The memory layer for tools and teams.";
-  pub const HERO_PRIMARY_LINK: &str = "#run";
-  pub const HERO_PRIMARY_ACTION: &str = "Run it locally";
+  pub const HERO_PRIMARY_LINK: &str = "/create-your-vault";
+  pub const HERO_PRIMARY_ACTION: &str = "Create your vault";
   pub const HERO_SECONDARY_LINK: &str = "#ledger-results";
   pub const HERO_SECONDARY_ACTION: &str = "What’s real today?";
   pub const HERO_TOOLS: &str = "Works with Codex, Pi, Hermes, VS Code and more.";
@@ -2199,7 +2204,7 @@ Do not publish this note to shared interfaces.",
   pub const QUICKSTART_STEP_1_B: &str = "in the browser (default";
   pub const QUICKSTART_STEP_1_CODE: &str = "127.0.0.1:4261";
   pub const QUICKSTART_STEP_1_C: &str = "— next port if busy).";
-  pub const QUICKSTART_STEP_2: &str = "Configure or create a local, cloned, or private GitHub/GitLab vault in the setup flow — or point at an existing Git vault.";
+  pub const QUICKSTART_STEP_2: &str = "Create your own local vault and choose a local, GitHub, GitLab, or Google Drive synced-folder destination — and whether to seed starter entries.";
   pub const QUICKSTART_STEP_3_A: &str = "Add or edit notes, commit them, and press";
   pub const QUICKSTART_STEP_3_STRONG: &str = "Refresh index";
   pub const QUICKSTART_STEP_3_B: &str = "so broker clients read the new snapshot.";
@@ -2209,6 +2214,16 @@ Do not publish this note to shared interfaces.",
     ", review the owner access grant, connect a supported client, and verify the connection.";
   pub const QUICKSTART_EVIDENCE_EYEBROW: &str = "Who’s at the table · separate evidence per client";
   pub const QUICKSTART_EVIDENCE_TITLE: &str = "One protocol, many seats. No blanket compatibility claim.";
+  pub const CREATE_VAULT_TITLE: &str = "Create your own vault";
+  pub const CREATE_VAULT_LEAD: &str = "This site is a showcase of one vault. Your vault is yours: it lives on your machine, in plain Markdown files, under your rules. Run the local app once and your browser opens a private setup wizard on your own computer — no account here, nothing uploaded.";
+  pub const CREATE_VAULT_COMMAND: &str = concat!("git clone ", env!("CFG_REPOSITORY_URL"), ".git\ncd ", env!("CFG_BRAND_SLUG"), "\ndirenv allow\n.web");
+  pub const CREATE_VAULT_COMMAND_HINT: &str = "Linux is the primary target. With direnv installed, .web starts the app and opens the wizard; without it, use nix develop first, then .serve.";
+  pub const CREATE_VAULT_STEP_1_TITLE: &str = "Run the local app";
+  pub const CREATE_VAULT_STEP_1_BODY: &str = "The command above clones the project, enters its pinned environment, and starts the app. Your browser opens a loopback-only page that stays on this machine.";
+  pub const CREATE_VAULT_STEP_2_TITLE: &str = "Choose where the vault lives";
+  pub const CREATE_VAULT_STEP_2_BODY: &str = "Name the vault, pick its folder, and choose a destination: a private GitHub or GitLab repository, a folder inside your Google Drive synced folder, a clone, or a purely local Git repository. Then decide whether to seed it with starter rules, skills, and help docs.";
+  pub const CREATE_VAULT_STEP_3_TITLE: &str = "Sync, connect, and share — from your machine";
+  pub const CREATE_VAULT_STEP_3_BODY: &str = "The app commits vault changes and pushes them to your Git remote (or Drive carries the folder). Connect your tools with scoped tokens, publish the app on your own tailnet when you want collaborators to reach it, and grant access from inside your vault — signing in to this showcase site never creates or opens your vault.";
   pub const QUICKSTART_TRACK_ISSUES: &str = "Track open issues on GitHub";
   pub const QUICKSTART_SEE_LEDGER: &str = "see ledger ↗";
 }

@@ -11,6 +11,8 @@ pub struct SetupService {
   pending: Mutex<Option<(String, WebVaultSetupOutcome)>>,
   pending_adoption_preview: Mutex<Option<(VaultAdoptionPreview, [u8; 32])>>,
   setup_lock: AsyncMutex<()>,
+  sync_status: Mutex<WebVaultSyncStatus>,
+  sync_worker_started: Mutex<bool>,
 }
 
 impl SetupService {
@@ -34,6 +36,26 @@ impl SetupService {
         ))),
       ),
     };
+    let sync_status = match &status {
+      VaultSetupStatus::NotConfigured => WebVaultSyncStatus {
+        phase: WebVaultSyncPhase::NotConfigured,
+        destination: None,
+        detail: "Set up a vault to turn on sync.".into(),
+        last_attempt_unix_seconds: None,
+      },
+      VaultSetupStatus::Configured { remote_url, .. } => WebVaultSyncStatus {
+        phase: WebVaultSyncPhase::Pending,
+        destination: remote_url.clone(),
+        detail: "Sync has not run yet.".into(),
+        last_attempt_unix_seconds: None,
+      },
+      VaultSetupStatus::Failed { detail } => WebVaultSyncStatus {
+        phase: WebVaultSyncPhase::Failed,
+        destination: None,
+        detail: detail.clone(),
+        last_attempt_unix_seconds: None,
+      },
+    };
     Self {
       root,
       config,
@@ -42,7 +64,95 @@ impl SetupService {
       pending: Mutex::new(None),
       pending_adoption_preview: Mutex::new(None),
       setup_lock: AsyncMutex::new(()),
+      sync_status: Mutex::new(sync_status),
+      sync_worker_started: Mutex::new(false),
     }
+  }
+
+  /// Runs one sync pass over the configured vault and records its status.
+  pub async fn sync_configured_vault(&self) -> StdResult<WebVaultSyncOutcome, String> {
+    let path = match self.setup_status.lock() {
+      Ok(status) => match &*status {
+        VaultSetupStatus::Configured { path, .. } => path.clone(),
+        _ => return Err("Set up a vault before syncing.".into()),
+      },
+      Err(_) => return Err("vault setup lock poisoned".into()),
+    };
+    let outcome = match crate::vault::setup::sync_vault(&path).await {
+      Ok(outcome) => outcome,
+      Err(error) => {
+        let detail = error.web_message();
+        self.store_sync_status(WebVaultSyncPhase::Failed, None, detail.clone());
+        return Err(detail);
+      }
+    };
+    let phase = match outcome.phase {
+      crate::vault::setup::VaultSyncPhase::Synced => WebVaultSyncPhase::Synced,
+      crate::vault::setup::VaultSyncPhase::LocalOnly => WebVaultSyncPhase::LocalOnly,
+      crate::vault::setup::VaultSyncPhase::Pending => WebVaultSyncPhase::Pending,
+      crate::vault::setup::VaultSyncPhase::Conflict => WebVaultSyncPhase::Conflict,
+      crate::vault::setup::VaultSyncPhase::Failed => WebVaultSyncPhase::Failed,
+    };
+    self.store_sync_status(phase, outcome.destination.clone(), outcome.detail.clone());
+    Ok(WebVaultSyncOutcome {
+      phase,
+      committed: outcome.committed,
+      pushed: outcome.pushed,
+      destination: outcome.destination,
+      detail: outcome.detail,
+    })
+  }
+
+  fn store_sync_status(&self, phase: WebVaultSyncPhase, destination: Option<String>, detail: String) {
+    let attempted = std::time::SystemTime::now()
+      .duration_since(std::time::UNIX_EPOCH)
+      .ok()
+      .map(|elapsed| elapsed.as_secs());
+    if let Ok(mut status) = self.sync_status.lock() {
+      *status = WebVaultSyncStatus {
+        phase,
+        destination,
+        detail,
+        last_attempt_unix_seconds: attempted,
+      };
+    }
+  }
+
+  /// Starts the background sync loop: an immediate pass, then one every
+  /// thirty seconds, backing off to five minutes while the destination
+  /// keeps failing or stays conflicted. Idempotent.
+  pub fn start_sync_worker(self: &Arc<Self>) {
+    let Ok(mut started) = self.sync_worker_started.lock() else {
+      return;
+    };
+    if *started {
+      return;
+    }
+    *started = true;
+    drop(started);
+    let service = self.clone();
+    tokio::task::spawn(async move {
+      let mut delay = Duration::from_secs(1);
+      loop {
+        match service.sync_configured_vault().await {
+          Ok(outcome) => {
+            delay = match outcome.phase {
+              WebVaultSyncPhase::Synced | WebVaultSyncPhase::LocalOnly | WebVaultSyncPhase::NotConfigured => {
+                Duration::from_secs(30)
+              }
+              WebVaultSyncPhase::Pending => Duration::from_secs(5),
+              WebVaultSyncPhase::Conflict | WebVaultSyncPhase::Failed => {
+                std::cmp::min(delay * 2, Duration::from_secs(300))
+              }
+            };
+          }
+          Err(_) => {
+            delay = std::cmp::min(delay * 2, Duration::from_secs(300));
+          }
+        }
+        sleep(delay).await;
+      }
+    });
   }
 
   /// Refuses adoption when this service's explicit config file lies inside the adopted tree.
@@ -285,6 +395,7 @@ impl VaultSearch for SetupService {
           WebVaultSetupSource::Clone { url } => VaultSetupSource::Clone { url },
           WebVaultSetupSource::GitHub { owner, repository } => VaultSetupSource::GitHub { owner, repository },
           WebVaultSetupSource::GitLab { namespace, repository } => VaultSetupSource::GitLab { namespace, repository },
+          WebVaultSetupSource::GoogleDrive => VaultSetupSource::GoogleDrive,
         };
         let result = setup_vault(
           &self.root,
@@ -359,8 +470,29 @@ impl VaultSearch for SetupService {
         path: outcome.path.clone(),
         remote_url: outcome.remote_url.clone(),
       };
+      // Report (never fail setup on) the first sync state: seed entries and
+      // the baseline commit should reach the chosen destination right away.
+      let _ = self.sync_configured_vault().await;
       Ok(outcome)
     })
+  }
+
+  fn sync_status(&self) -> VaultFuture<'_, WebVaultSyncStatus> {
+    Box::pin(async move {
+      self.sync_status.lock().map_or_else(
+        |_| WebVaultSyncStatus {
+          phase: WebVaultSyncPhase::Failed,
+          destination: None,
+          detail: "vault sync lock poisoned".into(),
+          last_attempt_unix_seconds: None,
+        },
+        |status| status.clone(),
+      )
+    })
+  }
+
+  fn sync_now(&self) -> VaultFuture<'_, StdResult<WebVaultSyncOutcome, String>> {
+    Box::pin(async move { self.sync_configured_vault().await })
   }
 
   fn adoption_preview(&self, path: PathBuf) -> VaultFuture<'_, StdResult<WebVaultAdoptionPreview, String>> {
@@ -410,6 +542,7 @@ impl VaultSearch for SetupService {
           }
           .web_message()
         })?;
+      let _ = self.sync_configured_vault().await;
       Ok(format!(
         "Starter entries installed: {added} added, {existing} existing paths kept. Existing files were not replaced. Vault validation has not run."
       ))

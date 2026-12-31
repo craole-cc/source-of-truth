@@ -7,7 +7,10 @@ mod operations;
 mod provider;
 
 #[cfg(test)]
-pub use operations::setup_vault_blocking_with_override;
+pub use operations::{
+  setup_vault_blocking_with_override,
+  sync_vault_blocking,
+};
 pub use {
   config::{
     probe_vault_setup,
@@ -23,12 +26,15 @@ pub use {
     VaultSetupRequest,
     VaultSetupSource,
     VaultSetupState,
+    VaultSyncOutcome,
+    VaultSyncPhase,
   },
   operations::{
     normalize_vault_setup_path,
     preview_vault_adoption,
     preview_vault_adoption_with_snapshot,
     setup_vault,
+    sync_vault,
     validate_name,
     validate_remote_url,
     validate_vault_config_outside,

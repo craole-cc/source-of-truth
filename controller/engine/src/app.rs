@@ -233,6 +233,7 @@ fn projected_gate(
   web_topcoat::server::NotesGate::new(notes_url, password, oauth_config_from_env(), mail_config_from_env())
 }
 
+#[allow(clippy::too_many_lines)] // lifecycle orchestration; the sync hooks stay beside their call sites
 async fn run_with_paths(
   paths: Paths,
   local_mode: Option<OpenMode>,
@@ -277,12 +278,18 @@ async fn run_with_paths(
     notes_identity.as_ref(),
     url.as_deref(),
   );
+  let local_session = local_mode.is_some();
+  let mut local_vault: Option<Arc<SetupService>> = None;
   let outcome = if let Err(error) = published {
     Err(error)
   } else {
     let deferred_root = root.clone();
     let deferred_registry = registry.clone();
     let vault = Arc::new(SetupService::new(root.clone(), config.clone()));
+    local_vault = Some(vault.clone());
+    if local_session {
+      vault.start_sync_worker();
+    }
     let deferred_vault = vault.clone();
     let deferred = wait_for_setup(deferred_root, deferred_registry, deferred_vault);
     let mut deferred = Box::pin(deferred);
@@ -334,6 +341,9 @@ async fn run_with_paths(
       }
     }
   };
+  if local_session && let Some(service) = &local_vault {
+    let _ = service.sync_configured_vault().await;
+  }
   finish_notes(owned, &notes_registry, notes_identity).await;
   stop_tailnet(published_tailnet).await;
   outcome

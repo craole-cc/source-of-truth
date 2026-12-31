@@ -36,10 +36,16 @@ async fn setup_interactive(
   println!("2) Clone an existing Git remote");
   println!("3) Create a private GitHub repository");
   println!("4) Create a private GitLab project");
-  println!("5) Use an existing local Git repository");
-  let choice = prompt("Choose 1–5", Some("1"))?;
+  println!("5) Place the vault in a Google Drive synced folder");
+  println!("6) Use an existing local Git repository");
+  let choice = prompt("Choose 1–6", Some("1"))?;
   if !setup_choice_is_valid(&choice) {
-    return Err(miette!("choose 1, 2, 3, 4, or 5"));
+    return Err(miette!("choose 1, 2, 3, 4, 5, or 6"));
+  }
+  if choice == "5" {
+    println!(
+      "Enter the vault directory inside your Google Drive synced folder (for example ~/Google Drive/My Drive/notes). Drive carries the files; no Git remote is added."
+    );
   }
   let default_path = match selected_path {
     Some(path) => path,
@@ -76,7 +82,8 @@ async fn setup_interactive(
       let repository = prompt("Project name", Some(&suggested_name))?;
       EngineVaultSetupSource::GitLab { namespace, repository }
     }
-    "5" => {
+    "5" => EngineVaultSetupSource::GoogleDrive,
+    "6" => {
       let root = engine_workspace_root()?;
       let adopted_path = engine_normalize_vault_setup_path(&root, &path)?;
       engine_validate_vault_config_outside(&adopted_path, config)?;
@@ -102,7 +109,7 @@ async fn setup_interactive(
 
   let built_in_default = match choice.as_str() {
     "2" => false,
-    "5" => adoption_empty,
+    "6" => adoption_empty,
     _ => true,
   };
   let seed = if let Some(seed) = seed_flag {
@@ -144,10 +151,14 @@ async fn setup_interactive(
   if let Some(backup) = &outcome.backup_path {
     info!("Existing files moved to {}", backup.display());
   }
-  if let Some(remote) = outcome.remote_url {
+  if let Some(remote) = &outcome.remote_url {
     info!("Remote: {remote}");
   }
   info!("Configuration saved to {}", config_path.display());
+  match engine_sync_vault(&outcome.path).await {
+    Ok(sync) => info!("Sync: {}", sync.detail),
+    Err(error) => warn!("Sync has not run: {error}"),
+  }
   Ok(())
 }
 
@@ -247,7 +258,7 @@ fn require_terminal_interactive(input: bool, output: bool) -> Report<()> {
 }
 
 fn setup_choice_is_valid(choice: &str) -> bool {
-  matches!(choice, "1" | "2" | "3" | "4" | "5")
+  matches!(choice, "1" | "2" | "3" | "4" | "5" | "6")
 }
 
 fn valid_config_name(name: &str) -> bool {
@@ -317,11 +328,12 @@ mod tests {
 
   #[test]
   fn setup_rejects_a_missing_or_unknown_choice() {
-    for choice in ["", "0", "6", "local"] {
+    for choice in ["", "0", "7", "local"] {
       assert!(!setup_choice_is_valid(choice));
     }
     assert!(setup_choice_is_valid("1"));
     assert!(setup_choice_is_valid("5"));
+    assert!(setup_choice_is_valid("6"));
   }
 
   #[test]
