@@ -1,6 +1,9 @@
 //! Present vault setup and the active vault service through one interface.
 
-use crate::__internal::prelude::*;
+use {
+  crate::__internal::prelude::*,
+  api::Role,
+};
 
 /// Routes vault requests to a service that can be started after setup.
 pub struct SetupService {
@@ -616,6 +619,75 @@ impl VaultSearch for SetupService {
         .active_typed()
         .map_err(|error| error.web_message())?
         .connect_client_action(client, install)
+        .await
+    })
+  }
+  fn invite_create(
+    &self,
+    label: Option<String>,
+    role: Role,
+    expires_at: Option<u64>,
+  ) -> VaultFuture<'_, StdResult<WebCreatedInvite, String>> {
+    Box::pin(async move {
+      self
+        .active_typed()
+        .map_err(|error| error.web_message())?
+        .invite_create(label, role, expires_at)
+        .await
+    })
+  }
+  fn invite_preview(&self, opaque: &str) -> VaultFuture<'_, Option<WebInviteSummary>> {
+    let opaque = opaque.to_owned();
+    Box::pin(async move {
+      match self.active_typed() {
+        Ok(service) => service.invite_preview(&opaque).await,
+        Err(_) => None,
+      }
+    })
+  }
+  fn invite_redeem(&self, opaque: &str) -> VaultFuture<'_, StdResult<WebRedeemedInvite, String>> {
+    let opaque = opaque.to_owned();
+    Box::pin(async move {
+      self
+        .active_typed()
+        .map_err(|error| error.web_message())?
+        .invite_redeem(&opaque)
+        .await
+    })
+  }
+  fn invites(&self) -> VaultFuture<'_, Vec<WebInviteSummary>> {
+    Box::pin(async move {
+      match self.active_typed() {
+        Ok(service) => service.invites().await,
+        Err(_) => Vec::new(),
+      }
+    })
+  }
+  fn invite_revoke(&self, id: &str) -> VaultFuture<'_, StdResult<bool, String>> {
+    let id = id.to_owned();
+    Box::pin(async move {
+      self
+        .active_typed()
+        .map_err(|error| error.web_message())?
+        .invite_revoke(&id)
+        .await
+    })
+  }
+  fn collaborator_sessions(&self) -> VaultFuture<'_, Vec<WebCollaboratorSession>> {
+    Box::pin(async move {
+      match self.active_typed() {
+        Ok(service) => service.collaborator_sessions().await,
+        Err(_) => Vec::new(),
+      }
+    })
+  }
+  fn revoke_collaborator_session(&self, id: &str) -> VaultFuture<'_, StdResult<bool, String>> {
+    let id = id.to_owned();
+    Box::pin(async move {
+      self
+        .active_typed()
+        .map_err(|error| error.web_message())?
+        .revoke_collaborator_session(&id)
         .await
     })
   }

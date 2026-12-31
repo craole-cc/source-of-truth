@@ -30,6 +30,7 @@ use {
       snapshot_commit,
     },
   },
+  api::Role,
   content::working::{
     Error as WorkingError,
     SaveError,
@@ -59,6 +60,10 @@ use {
 #[derive(Clone)]
 pub struct VaultService {
   state: Arc<Mutex<State>>,
+  /// Config file the service was started with, if any: credential
+  /// stores (tokens §4.1, invites/sessions §5.2) resolve beside it,
+  /// exactly where the HTTP layer and the CLI look for them.
+  config: Option<PathBuf>,
   root: PathBuf,
   vault: VaultLocation,
   vault_error: Option<Arc<ConfigurationError>>,
@@ -197,7 +202,7 @@ impl VaultService {
     let model_cache_seed = configuration::external_os("PRJ_MODEL_CACHE_SEED").map(PathBuf::from);
     let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let (broker, broker_client, broker_error) =
-      start_broker(&root, &state_dir, startup_error.is_none(), Arc::clone(&session));
+      start_broker(&root, &state_dir, startup_error.is_none(), config, Arc::clone(&session));
     let restored = restore_snapshot(&state_dir);
     let initial_status = match restored.as_ref() {
       Some((_, commit)) => Status {
@@ -231,6 +236,7 @@ impl VaultService {
         initial_started: false,
         recent_search: None,
       })),
+      config: config.map(Path::to_path_buf),
       root,
       vault,
       vault_error,
@@ -378,6 +384,7 @@ impl VaultService {
     session: Arc<Mutex<SessionSlot>>,
   ) -> Self {
     Self {
+      config: None,
       state: Arc::new(Mutex::new(State {
         status: Status {
           phase: Phase::Ready,
@@ -791,6 +798,57 @@ impl Store for VaultService {
   }
 }
 
+/// Seconds a redeemed collaborator session stays valid (§5.2). Bound
+/// sessions die sooner when their invite is revoked.
+const COLLABORATOR_SESSION_TTL_SECS: u64 = 90 * 24 * 60 * 60;
+
+fn invite_store(config: Option<&Path>) -> StdResult<api::invites::InviteStore, String> {
+  configuration::invites_path(config)
+    .map(api::invites::InviteStore::at)
+    .ok_or_else(|| "set APP_CONFIG or APP_CONFIG_HOME".to_owned())
+}
+
+fn collaborator_session_store(config: Option<&Path>) -> StdResult<api::sessions::SessionStore, String> {
+  configuration::sessions_path(config)
+    .map(api::sessions::SessionStore::at)
+    .ok_or_else(|| "set APP_CONFIG or APP_CONFIG_HOME".to_owned())
+}
+
+fn token_store(config: Option<&Path>) -> StdResult<api::tokens::TokenStore, String> {
+  configuration::tokens_path(config)
+    .map(api::tokens::TokenStore::at)
+    .ok_or_else(|| "set APP_CONFIG or APP_CONFIG_HOME".to_owned())
+}
+
+fn invite_summary(record: api::invites::InviteRecord) -> WebInviteSummary {
+  WebInviteSummary {
+    id: record.id,
+    label: record.label,
+    role: record.role,
+    created: record.created,
+    expires_at: record.expires,
+    redeemed_at: record.redeemed_at,
+    session_ids: record.session_ids,
+    token_id: record.token_id,
+  }
+}
+
+fn collaborator_session(record: api::sessions::SessionRecord) -> WebCollaboratorSession {
+  WebCollaboratorSession {
+    id: record.id,
+    invite_id: record.invite_id,
+    role: record.role,
+    created: record.created,
+    last_used: record.last_used,
+  }
+}
+
+fn unix_now() -> u64 {
+  std::time::SystemTime::now()
+    .duration_since(std::time::UNIX_EPOCH)
+    .map_or(0, |elapsed| elapsed.as_secs())
+}
+
 impl VaultSearch for VaultService {
   fn validate(&self) -> VaultFuture<'_, StdResult<String, String>> {
     Box::pin(async move {
@@ -826,7 +884,7 @@ impl VaultSearch for VaultService {
       })?;
       // §4.2: the socket is no longer owner-equivalent, so the app's own
       // check presents the same credential an installed client receives.
-      let token = connection_verification_token()?;
+      let token = connection_verification_token(self.config.as_deref())?;
       tokio::task::spawn_blocking(move || verify_client(&client, token.as_deref()))
         .await
         .map_err(|source| {
@@ -1004,6 +1062,118 @@ impl VaultSearch for VaultService {
     })
   }
 
+  fn invite_create(
+    &self,
+    label: Option<String>,
+    role: Role,
+    expires_at: Option<u64>,
+  ) -> VaultFuture<'_, StdResult<WebCreatedInvite, String>> {
+    Box::pin(async move {
+      let minted = invite_store(self.config.as_deref())?
+        .create(label, role, expires_at)
+        .map_err(|error| error.to_string())?;
+      Ok(WebCreatedInvite {
+        id: minted.id,
+        opaque: minted.opaque,
+        role,
+        expires_at,
+      })
+    })
+  }
+
+  fn invite_preview(&self, opaque: &str) -> VaultFuture<'_, Option<WebInviteSummary>> {
+    let opaque = opaque.to_owned();
+    Box::pin(async move {
+      invite_store(self.config.as_deref())
+        .ok()?
+        .preview(&opaque)
+        .map(invite_summary)
+    })
+  }
+
+  fn invite_redeem(&self, opaque: &str) -> VaultFuture<'_, StdResult<WebRedeemedInvite, String>> {
+    let opaque = opaque.to_owned();
+    Box::pin(async move {
+      let invites = invite_store(self.config.as_deref())?;
+      let Some(record) = invites.redeem(&opaque) else {
+        return Err("This invite link is invalid or has expired.".to_owned());
+      };
+      let expires = unix_now().saturating_add(COLLABORATOR_SESSION_TTL_SECS);
+      let session = collaborator_session_store(self.config.as_deref())?
+        .create(&record.id, record.role, expires)
+        .map_err(|error| error.to_string())?;
+      invites
+        .bind_session(&record.id, &session.id)
+        .map_err(|error| error.to_string())?;
+      let token_name = record
+        .label
+        .clone()
+        .filter(|label| !label.trim().is_empty())
+        .unwrap_or_else(|| format!("invite-{}", record.id));
+      let token = token_store(self.config.as_deref())?
+        .mint(&token_name, record.role.scopes())
+        .map_err(|error| error.to_string())?;
+      invites
+        .bind_token(&record.id, &token.id)
+        .map_err(|error| error.to_string())?;
+      Ok(WebRedeemedInvite {
+        session_cookie: session.cookie_value,
+        token_opaque: token.opaque,
+        role: record.role,
+        label: record.label,
+      })
+    })
+  }
+
+  fn invites(&self) -> VaultFuture<'_, Vec<WebInviteSummary>> {
+    Box::pin(async move {
+      invite_store(self.config.as_deref())
+        .ok()
+        .and_then(|store| store.list().ok())
+        .map_or_else(Vec::new, |records| records.into_iter().map(invite_summary).collect())
+    })
+  }
+
+  fn invite_revoke(&self, id: &str) -> VaultFuture<'_, StdResult<bool, String>> {
+    let id = id.to_owned();
+    Box::pin(async move {
+      let Some(record) = invite_store(self.config.as_deref())?
+        .revoke(&id)
+        .map_err(|error| error.to_string())?
+      else {
+        return Ok(false);
+      };
+      collaborator_session_store(self.config.as_deref())?
+        .revoke_by_invite(&record.id)
+        .map_err(|error| error.to_string())?;
+      if let Some(token_id) = &record.token_id {
+        token_store(self.config.as_deref())?
+          .revoke(token_id)
+          .map_err(|error| error.to_string())?;
+      }
+      Ok(true)
+    })
+  }
+
+  fn collaborator_sessions(&self) -> VaultFuture<'_, Vec<WebCollaboratorSession>> {
+    Box::pin(async move {
+      collaborator_session_store(self.config.as_deref())
+        .ok()
+        .and_then(|store| store.list().ok())
+        .map_or_else(Vec::new, |records| {
+          records.into_iter().map(collaborator_session).collect()
+        })
+    })
+  }
+
+  fn revoke_collaborator_session(&self, id: &str) -> VaultFuture<'_, StdResult<bool, String>> {
+    let id = id.to_owned();
+    Box::pin(async move {
+      collaborator_session_store(self.config.as_deref())?
+        .revoke(&id)
+        .map_err(|error| error.to_string())
+    })
+  }
   fn local_service_action(&self, enable: bool) -> VaultFuture<'_, StdResult<String, String>> {
     Box::pin(async move {
       let root = self.root.clone();
@@ -1076,6 +1246,7 @@ fn start_broker(
   root: &Path,
   state_dir: &Path,
   enabled: bool,
+  config: Option<&Path>,
   session: Arc<Mutex<SessionSlot>>,
 ) -> (Option<Arc<Broker>>, Option<PathBuf>, Option<String>) {
   if !enabled {
@@ -1083,7 +1254,7 @@ fn start_broker(
   }
   // §4.2: the owner socket authenticates every request against the same
   // token store the HTTP API uses, so local and remote tools share one gate.
-  let tokens = configuration::tokens_path(None).map(api::tokens::TokenStore::at);
+  let tokens = configuration::tokens_path(config).map(api::tokens::TokenStore::at);
   match Broker::start(state_dir, root, session, tokens) {
     Ok((broker, client)) => (Some(Arc::new(broker)), Some(client), None),
     Err(error) => {
@@ -1104,8 +1275,8 @@ const VERIFY_TOKEN_NAME: &str = "connect-verify";
 /// The credential `verify_client` presents (§4.2). `None` only when no
 /// token store is configured — and then the broker has no store either,
 /// so its gate is off and no credential is needed.
-fn connection_verification_token() -> StdResult<Option<String>, String> {
-  connection_verification_token_at(configuration::tokens_path(None).as_deref())
+fn connection_verification_token(config: Option<&Path>) -> StdResult<Option<String>, String> {
+  connection_verification_token_at(configuration::tokens_path(config).as_deref())
 }
 
 fn connection_verification_token_at(path: Option<&Path>) -> StdResult<Option<String>, String> {
@@ -1514,6 +1685,7 @@ mod tests {
     let launcher = active.launcher.clone();
     let commit = active.commit.clone();
     VaultService {
+      config: None,
       state: Arc::new(Mutex::new(State {
         status: Status {
           phase: Phase::Ready,
@@ -1608,6 +1780,7 @@ done
       recent_search: None,
     };
     let service = VaultService {
+      config: None,
       state: Arc::new(Mutex::new(state)),
       vault: VaultLocation::fallback(&root),
       vault_error: None,

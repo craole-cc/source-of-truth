@@ -278,9 +278,11 @@ fn bearer_token(value: &HeaderValue) -> Option<&str> {
 }
 
 /// §4.1 bearer resolution: `Authorization: Bearer …` selects the token
-/// principal, an absent header keeps the host default, and every other
-/// credential failure answers `401`. This middleware is the only writer
-/// of `Extension<Principal>` on the API surface.
+/// principal, an absent header keeps a host-resolved principal (for
+/// example the local app's cookie middleware) or, failing that, the
+/// host default, and every other credential failure answers `401`.
+/// A bearer credential always wins over a cookie-resolved principal:
+/// tools present tokens, browsers present cookies, never both.
 async fn resolve_principal(
   State((default, tokens)): State<(Principal, Option<TokenStore>)>,
   mut request: Request,
@@ -288,7 +290,9 @@ async fn resolve_principal(
 ) -> Response {
   let authorization = request.headers().get(header::AUTHORIZATION).cloned();
   let Some(value) = authorization else {
-    request.extensions_mut().insert(default);
+    if request.extensions().get::<Principal>().is_none() {
+      request.extensions_mut().insert(default);
+    }
     return next.run(request).await;
   };
   let Some(resolved) = bearer_token(&value).and_then(|token| tokens.as_ref()?.verify(token)) else {
@@ -302,7 +306,8 @@ async fn resolve_principal(
 ///
 /// The principal arrives per request from [`resolve_principal`]: a
 /// bearer credential resolves to its token (§4.1), an absent header
-/// keeps the host-injected default.
+/// keeps a host-resolved principal when the host middleware already
+/// inserted one and otherwise falls back to the host default.
 pub fn router(store: Guarded<dyn Store>, principal: Principal, tokens: Option<TokenStore>) -> Router {
   Router::new()
     .route("/api/v1/whoami", get(whoami))

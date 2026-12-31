@@ -13,6 +13,9 @@ use {
 };
 
 const COOKIE: &str = configuration::SESSION_COOKIE;
+const COLLABORATOR_COOKIE: &str = configuration::COLLABORATOR_SESSION_COOKIE;
+const INVITE_ROUTE: &str = web_shared::content::vault_search::INVITE_ROUTE;
+const INVITE_REDEEM_ROUTE: &str = web_shared::content::vault_search::INVITE_REDEEM_ROUTE;
 const BOOTSTRAP: &str = "/_open/";
 const ISSUE_BOOTSTRAP: &str = "/_open/issue";
 
@@ -146,7 +149,6 @@ impl Credentials {
 struct Access {
   address: SocketAddr,
   host: String,
-  origin: String,
   credentials: Credentials,
 }
 
@@ -197,7 +199,6 @@ pub async fn serve_on_dynamic(
   let access = Access {
     address,
     host: address.to_string(),
-    origin: format!("http://{address}"),
     credentials,
   };
   let router = local_router(notes_url, vault, store, config.as_deref())
@@ -227,7 +228,7 @@ async fn authorize(State(access): State<Access>, request: Request, next: Next) -
 
 async fn authorize_request(access: &Access, request: Request, next: Next) -> Response {
   let headers = request.headers();
-  if !header_matches(headers, header::HOST, &access.host) {
+  if !host_allowed(headers, &access.host) {
     return StatusCode::NOT_FOUND.into_response();
   }
   // §4.1: a bearer-carrying API request authenticates in the API layer
@@ -272,12 +273,25 @@ async fn authorize_request(access: &Access, request: Request, next: Next) -> Res
       .insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
     return response;
   }
-  if !has_session(headers, &access.credentials.session) {
+  // §5.2: the invite landing and its acceptance POST are reachable
+  // before any session exists — the link itself is the credential.
+  // Acceptance still takes the same-origin check another site
+  // cannot pass.
+  if request.uri().path() == INVITE_ROUTE && request.method() == Method::GET {
+    return next.run(request).await;
+  }
+  if request.uri().path() == INVITE_REDEEM_ROUTE && request.method() == Method::POST {
+    if !origin_matches_request(headers, access) {
+      return StatusCode::FORBIDDEN.into_response();
+    }
+    return next.run(request).await;
+  }
+  // Owner session, or a collaborator cookie (validity is resolved
+  // downstream to a role principal or anonymous, §5.2).
+  if !has_session(headers, &access.credentials.session) && !has_collaborator_cookie(headers) {
     return StatusCode::NOT_FOUND.into_response();
   }
-  if !matches!(*request.method(), Method::GET | Method::HEAD)
-    && !header_matches(headers, header::ORIGIN, &access.origin)
-  {
+  if !matches!(*request.method(), Method::GET | Method::HEAD) && !origin_matches_request(headers, access) {
     return StatusCode::FORBIDDEN.into_response();
   }
   next.run(request).await
@@ -353,9 +367,68 @@ fn has_session(headers: &HeaderMap, token: &str) -> bool {
   })
 }
 
-fn header_matches(headers: &HeaderMap, name: header::HeaderName, expected: &str) -> bool {
+/// Whether a collaborator session cookie is present (§5.2). Presence
+/// only passes the gate; validity resolves downstream, and an
+/// unresolvable cookie gets an anonymous principal.
+fn has_collaborator_cookie(headers: &HeaderMap) -> bool {
+  cookie_named(headers, COLLABORATOR_COOKIE).is_some()
+}
+
+fn cookie_named<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+  headers.get_all(header::COOKIE).iter().find_map(|value| {
+    value.to_str().ok().and_then(|value| {
+      value.split(';').find_map(|cookie| {
+        cookie
+          .trim()
+          .split_once('=')
+          .and_then(|(key, value)| (key == name && !value.is_empty()).then_some(value))
+      })
+    })
+  })
+}
+
+/// The single value of a header, when exactly one is present.
+fn single_header(headers: &HeaderMap, name: header::HeaderName) -> Option<&str> {
   let mut values = headers.get_all(name).iter();
-  values.next().is_some_and(|value| value == expected) && values.next().is_none()
+  let first = values.next()?.to_str().ok()?;
+  values.next().is_none().then_some(first)
+}
+
+/// The loopback private host, or a tailnet `MagicDNS` name: when the
+/// vault is published over Tailscale (`tailscale serve` raw TCP),
+/// peers arrive with their `<device>.<tailnet>.ts.net` host (§5.2).
+/// Anything else is a DNS-rebinding pose and stays hidden.
+fn host_allowed(headers: &HeaderMap, expected: &str) -> bool {
+  let Some(host) = single_header(headers, header::HOST) else {
+    return false;
+  };
+  if host == expected {
+    return true;
+  }
+  let name = match host.rsplit_once(':') {
+    Some((name, port)) if !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit()) => name,
+    _ => host,
+  };
+  name.ends_with(".ts.net")
+}
+
+/// Same-origin check for browser POSTs: the `Origin` authority must
+/// be the listener address or the exact `Host` the peer used (the
+/// private loopback name, or its tailnet name).
+fn origin_matches_request(headers: &HeaderMap, access: &Access) -> bool {
+  let Some(origin) = single_header(headers, header::ORIGIN) else {
+    return false;
+  };
+  let Some(authority) = origin
+    .strip_prefix("http://")
+    .or_else(|| origin.strip_prefix("https://"))
+    .and_then(|rest| rest.split('/').next())
+    .filter(|authority| !authority.is_empty())
+  else {
+    return false;
+  };
+  authority == access.address.to_string().as_str()
+    || single_header(headers, header::HOST).is_some_and(|host| host == authority)
 }
 
 fn equal_token(expected: &str, actual: &str) -> bool {
@@ -473,6 +546,145 @@ mod tests {
     assert!(!is_api_path("/vault"));
   }
 
+  #[test]
+  fn host_check_allows_the_private_host_and_tailnet_names_only() {
+    fn with_host(host: &str) -> HeaderMap {
+      let mut headers = HeaderMap::new();
+      headers.insert(header::HOST, HeaderValue::from_str(host).expect("host header"));
+      headers
+    }
+
+    assert!(host_allowed(&with_host("127.64.1.2:4261"), "127.64.1.2:4261"));
+    assert!(host_allowed(
+      &with_host("device.raccoon.ts.net:4261"),
+      "127.64.1.2:4261"
+    ));
+    assert!(host_allowed(&with_host("device.raccoon.ts.net"), "127.64.1.2:4261"));
+    assert!(!host_allowed(&with_host("127.0.0.1:4261"), "127.64.1.2:4261"));
+    assert!(!host_allowed(&with_host("ts.net"), "127.64.1.2:4261"));
+    assert!(!host_allowed(&with_host("evilts.net:4261"), "127.64.1.2:4261"));
+    assert!(!host_allowed(&with_host("vault.example.com"), "127.64.1.2:4261"));
+  }
+
+  #[tokio::test]
+  #[allow(clippy::too_many_lines)]
+  async fn collaborator_cookie_and_invite_paths_pass_the_gate() {
+    use {
+      axum::body::Body,
+      tower::ServiceExt,
+    };
+
+    async fn call(
+      router: Router,
+      method: &str,
+      host: &str,
+      uri: &str,
+      cookie: Option<String>,
+      origin: Option<String>,
+    ) -> StatusCode {
+      let mut builder = Request::builder().method(method).uri(uri).header(header::HOST, host);
+      if let Some(cookie) = &cookie {
+        builder = builder.header(header::COOKIE, cookie);
+      }
+      if let Some(origin) = &origin {
+        builder = builder.header(header::ORIGIN, origin);
+      }
+      router
+        .oneshot(builder.body(Body::empty()).expect("request"))
+        .await
+        .expect("response")
+        .status()
+    }
+
+    let credentials = Credentials::new().unwrap();
+    let address = SocketAddr::from((credentials.address(), 4261));
+    let host = address.to_string();
+    let collaborator = format!("{COLLABORATOR_COOKIE}=v1.abc.def");
+    let own_origin = format!("http://{host}");
+    let access = Access {
+      address,
+      host: host.clone(),
+      credentials,
+    };
+    let router = Router::new()
+      .route(
+        "/vault",
+        get(|| async { StatusCode::OK }).post(|| async { StatusCode::OK }),
+      )
+      .route(INVITE_ROUTE, get(|| async { StatusCode::OK }))
+      .route(INVITE_REDEEM_ROUTE, post(|| async { StatusCode::OK }))
+      .layer(from_fn_with_state(access, authorize));
+
+    // A collaborator cookie opens the pages; no cookie still hides them.
+    assert_eq!(
+      call(router.clone(), "GET", &host, "/vault", Some(collaborator.clone()), None).await,
+      StatusCode::OK
+    );
+    assert_eq!(
+      call(router.clone(), "GET", &host, "/vault", None, None).await,
+      StatusCode::NOT_FOUND
+    );
+    // The invite landing is reachable with no session at all.
+    assert_eq!(
+      call(router.clone(), "GET", &host, INVITE_ROUTE, None, None).await,
+      StatusCode::OK
+    );
+    // Acceptance needs the same-origin check, but no session.
+    assert_eq!(
+      call(router.clone(), "POST", &host, INVITE_REDEEM_ROUTE, None, None).await,
+      StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+      call(
+        router.clone(),
+        "POST",
+        &host,
+        INVITE_REDEEM_ROUTE,
+        None,
+        Some(own_origin.clone())
+      )
+      .await,
+      StatusCode::OK
+    );
+    // Collaborator POSTs take the origin check like the owner's.
+    assert_eq!(
+      call(
+        router.clone(),
+        "POST",
+        &host,
+        "/vault",
+        Some(collaborator.clone()),
+        Some(own_origin.clone())
+      )
+      .await,
+      StatusCode::OK
+    );
+    assert_eq!(
+      call(
+        router.clone(),
+        "POST",
+        &host,
+        "/vault",
+        Some(collaborator.clone()),
+        Some("http://evil.example".to_owned()),
+      )
+      .await,
+      StatusCode::FORBIDDEN
+    );
+    // A tailnet peer (MagicDNS host) reaches the pages with its cookie.
+    assert_eq!(
+      call(
+        router,
+        "GET",
+        "device.raccoon.ts.net:4261",
+        "/vault",
+        Some(collaborator),
+        None,
+      )
+      .await,
+      StatusCode::OK
+    );
+  }
   #[tokio::test]
   async fn bearer_carrying_api_requests_pass_the_page_gate() {
     use {
@@ -494,7 +706,6 @@ mod tests {
     let access = Access {
       address,
       host: host.clone(),
-      origin: format!("http://{address}"),
       credentials,
     };
     let router = Router::new()

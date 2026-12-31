@@ -6,11 +6,15 @@ use {
       site_header,
     },
   },
+  api::Role,
   web_shared::content::{
     ClientSnippets,
     ConnectClient,
     ConnectClientPhase,
+    CreatedInvite,
+    InviteSummary,
     LocalServicePhase,
+    RedeemedInvite,
     client_snippets,
   },
 };
@@ -25,6 +29,9 @@ pub(crate) fn routes() -> Router {
     .route("/vault/validate", axum::routing::post(validate_vault))
     .route(SYNC_ROUTE, axum::routing::post(sync_now))
     .route(CONNECT_ROUTE, get(connect_view))
+    .route(SHARE_ROUTE, get(sharing_view).post(sharing_action))
+    .route(INVITE_ROUTE, get(invite_preview_view))
+    .route(INVITE_REDEEM_ROUTE, axum::routing::post(invite_redeem_action))
     .route(CONNECT_VERIFY_ROUTE, axum::routing::post(verify_connection))
     .route(CONNECT_CLIENT_ACTION_ROUTE, axum::routing::post(connect_client_action))
     .route(CONNECT_ACTION_ROUTE, axum::routing::post(connect_service_action))
@@ -806,6 +813,9 @@ async fn render_search(
                 <form method="post" action="/vault/validate">
                     <button class="vault-button" type="submit">"Validate vault"</button>
                 </form>
+                <p>
+                    <a href=(SHARE_ROUTE)>"Sharing and collaborators"</a>
+                </p>
                 <div id="vault-index-status" data-status-url=(STATUS_ROUTE)>
                     (index_controls(&status, cx))
                 </div>
@@ -826,6 +836,485 @@ async fn render_search(
     },
   );
   render_document(document, cx, "vault search").await
+}
+
+const fn role_label(role: Role) -> &'static str {
+  match role {
+    Role::Viewer => "viewer",
+    Role::Editor => "editor",
+    Role::Owner => "owner",
+  }
+}
+
+const fn role_blurb(role: Role) -> &'static str {
+  match role {
+    Role::Viewer => "can read public and internal entries",
+    Role::Editor => "can read public and internal entries and edit internal ones",
+    Role::Owner => "has full access, like the owner",
+  }
+}
+
+fn role_from_form(value: Option<&String>) -> Role {
+  match value.map(String::as_str) {
+    Some("editor") => Role::Editor,
+    Some("owner") => Role::Owner,
+    _ => Role::Viewer,
+  }
+}
+
+/// Invite lifetime from the sharing form: `day`/`week`/`month` from
+/// now, anything else (the `never` option) unexpiring.
+fn invite_expiry(form: &HashMap<String, String>) -> Option<u64> {
+  let seconds = match form.get("duration").map(String::as_str) {
+    Some("day") => 24 * 60 * 60,
+    Some("week") => 7 * 24 * 60 * 60,
+    Some("month") => 30 * 24 * 60 * 60,
+    _ => return None,
+  };
+  let now = std::time::SystemTime::now()
+    .duration_since(std::time::UNIX_EPOCH)
+    .map_or(0, |elapsed| elapsed.as_secs());
+  Some(now.saturating_add(seconds))
+}
+
+/// `YYYY-MM-DD` (UTC) for a Unix timestamp, for invite and session rows.
+fn format_unix_date(secs: u64) -> String {
+  let days = i64::try_from(secs / 86_400).unwrap_or(i64::MAX) + 719_468;
+  let era = if days >= 0 { days } else { days - 146_096 } / 146_097;
+  let doe = days - era * 146_097;
+  let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+  let year_base = yoe + era * 400;
+  let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  let mp = (5 * doy + 2) / 153;
+  let day = doy - (153 * mp + 2) / 5 + 1;
+  let month = if mp < 10 { mp + 3 } else { mp - 9 };
+  let year = if month <= 2 { year_base + 1 } else { year_base };
+  format!("{year:04}-{month:02}-{day:02}")
+}
+
+fn invite_link_base(headers: &HeaderMap) -> String {
+  match headers.get(header::HOST).and_then(|value| value.to_str().ok()) {
+    Some(host) if !host.is_empty() => format!("http://{host}"),
+    _ => String::new(),
+  }
+}
+
+fn invite_link(base: &str, opaque: &str) -> String {
+  format!("{base}{INVITE_ROUTE}?invite={opaque}")
+}
+
+async fn sharing_view(
+  Extension(notes_url): Extension<Option<String>>,
+  Extension(vault): Extension<Arc<dyn VaultSearch>>,
+  Extension(principal): Extension<Principal>,
+  headers: HeaderMap,
+) -> Response {
+  let notes_available = notes_url.is_some();
+  if !principal.scopes.admin {
+    return sharing_forbidden(notes_available).await;
+  }
+  render_sharing(vault, None, None, invite_link_base(&headers), notes_available).await
+}
+
+async fn sharing_action(
+  Extension(notes_url): Extension<Option<String>>,
+  Extension(vault): Extension<Arc<dyn VaultSearch>>,
+  Extension(principal): Extension<Principal>,
+  headers: HeaderMap,
+  axum::extract::Form(form): axum::extract::Form<HashMap<String, String>>,
+) -> Response {
+  let notes_available = notes_url.is_some();
+  if !principal.scopes.admin {
+    return sharing_forbidden(notes_available).await;
+  }
+  let base = invite_link_base(&headers);
+  match form.get("action").map(String::as_str) {
+    Some("create") => {
+      let label = form
+        .get("label")
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+      let created = vault
+        .invite_create(label, role_from_form(form.get("role")), invite_expiry(&form))
+        .await;
+      render_sharing(vault, Some(created), None, base, notes_available).await
+    }
+    Some("revoke-invite") => {
+      let outcome = match form.get("id") {
+        Some(id) => match vault.invite_revoke(id).await {
+          Ok(true) => Ok(format!("Invite {id} revoked; its sessions and token are dead.")),
+          Ok(false) => Err(format!("Invite {id} was not found.")),
+          Err(error) => Err(error),
+        },
+        None => Err("Missing invite id.".to_owned()),
+      };
+      render_sharing(vault, None, Some(outcome), base, notes_available).await
+    }
+    Some("revoke-session") => {
+      let outcome = match form.get("id") {
+        Some(id) => match vault.revoke_collaborator_session(id).await {
+          Ok(true) => Ok(format!("Session {id} revoked.")),
+          Ok(false) => Err(format!("Session {id} was not found.")),
+          Err(error) => Err(error),
+        },
+        None => Err("Missing session id.".to_owned()),
+      };
+      render_sharing(vault, None, Some(outcome), base, notes_available).await
+    }
+    _ => StatusCode::BAD_REQUEST.into_response(),
+  }
+}
+
+async fn sharing_forbidden(notes_available: bool) -> Response {
+  let context = Cx::default();
+  let cx = &context;
+  let mut response = render_document(
+    layout(
+      cx,
+      "Sharing",
+      None,
+      ROUTE_STYLESHEET,
+      "vault-page",
+      view! {
+        (site_header(cx, notes_available, true))
+        <div class="vault-shell">
+          <main class="vault-main">
+            <h1>"Sharing"</h1>
+            <section class="vault-error" role="alert">
+              <p>"Only the vault owner can manage invites and collaborator sessions."</p>
+            </section>
+          </main>
+        </div>
+        (site_footer(cx, notes_available, true))
+      },
+    ),
+    cx,
+    "vault sharing",
+  )
+  .await;
+  *response.status_mut() = StatusCode::FORBIDDEN;
+  response
+}
+
+#[allow(clippy::too_many_lines)]
+async fn render_sharing(
+  vault: Arc<dyn VaultSearch>,
+  created: Option<StdResult<CreatedInvite, String>>,
+  notice: Option<StdResult<String, String>>,
+  link_base: String,
+  notes_available: bool,
+) -> Response {
+  let invites = vault.invites().await;
+  let sessions = vault.collaborator_sessions().await;
+  let created_link = created
+    .as_ref()
+    .and_then(|result| result.as_ref().ok())
+    .map(|invite| invite_link(&link_base, &invite.opaque));
+  let created_error = created.as_ref().and_then(|result| result.as_ref().err());
+  let (notice_message, notice_error) = match notice {
+    Some(Ok(message)) => (Some(message), None),
+    Some(Err(error)) => (None, Some(error)),
+    None => (None, None),
+  };
+  let context = Cx::default();
+  let cx = &context;
+  let document = layout(
+    cx,
+    "Sharing",
+    Some("Invite collaborators with single-use links (§5.2)."),
+    ROUTE_STYLESHEET,
+    "vault-page",
+    view! {
+      (site_header(cx, notes_available, true))
+      <div class="vault-shell">
+        <main class="vault-main vault-entry">
+          <h1>"Sharing"</h1>
+          <p class="vault-description">
+            "An invite link carries its own credential. Whoever opens it accepts once and gets a browser session plus a personal API token for tools, both under the invite role. Private entries stay owner-only; revoking an invite kills its sessions and token."
+          </p>
+          if let Some(link) = created_link.as_deref() {
+            <section class="vault-notice" role="status">
+              <p>"New invite link — copy it now; it is shown only once:"</p>
+              <p class="vault-entry-path"><code>(link)</code></p>
+            </section>
+          }
+          if let Some(error) = created_error {
+            <section class="vault-error" role="alert">
+              <h2>"Could not create the invite"</h2>
+              <p>(error)</p>
+            </section>
+          }
+          if let Some(message) = notice_message.as_deref() {
+            <p class="vault-notice" role="status">(message)</p>
+          }
+          if let Some(error) = notice_error.as_deref() {
+            <section class="vault-error" role="alert">
+              <p>(error)</p>
+            </section>
+          }
+          <form class="vault-sharing-create" method="post" action=(SHARE_ROUTE)>
+            <input type="hidden" name="action" value="create">
+            <label>
+              "Name (optional) "
+              <input type="text" name="label" placeholder="Alex">
+            </label>
+            <label>
+              "Role "
+              <select name="role">
+                <option value="viewer">"Viewer — read only"</option>
+                <option value="editor">"Editor — read and write internal"</option>
+              </select>
+            </label>
+            <label>
+              "Link expires "
+              <select name="duration">
+                <option value="day">"After 1 day"</option>
+                <option value="week" selected=(true)>"After 1 week"</option>
+                <option value="month">"After 1 month"</option>
+                <option value="never">"Never"</option>
+              </select>
+            </label>
+            <button class="vault-button" type="submit">"Create invite link"</button>
+          </form>
+          <h2>"Invites"</h2>
+          if invites.is_empty() {
+            <p>"No invites yet."</p>
+          } else {
+            <ul class="vault-sharing-list">
+              for invite in &invites {
+                <li>
+                  <p>
+                    <strong>(invite.label.as_deref().unwrap_or(invite.id.as_str()))</strong>
+                    " · "
+                    (role_label(invite.role))
+                    " · created "
+                    (format_unix_date(invite.created))
+                    " · "
+                    if let Some(expires) = invite.expires_at {
+                      "expires "
+                      (format_unix_date(expires))
+                    } else {
+                      "never expires"
+                    }
+                  </p>
+                  <p>
+                    if let Some(redeemed) = invite.redeemed_at {
+                      "Redeemed "
+                      (format_unix_date(redeemed))
+                      " · "
+                      (invite.session_ids.len())
+                      " session(s)"
+                      if invite.token_id.is_some() {
+                        " · token issued"
+                      }
+                    } else {
+                      "Awaiting acceptance"
+                    }
+                  </p>
+                  <form method="post" action=(SHARE_ROUTE)>
+                    <input type="hidden" name="action" value="revoke-invite">
+                    <input type="hidden" name="id" value=(invite.id.as_str())>
+                    <button class="vault-button" type="submit">"Revoke invite"</button>
+                  </form>
+                </li>
+              }
+            </ul>
+          }
+          <h2>"Collaborator sessions"</h2>
+          if sessions.is_empty() {
+            <p>"No active sessions."</p>
+          } else {
+            <ul class="vault-sharing-list">
+              for session in &sessions {
+                <li>
+                  <p>
+                    (role_label(session.role))
+                    " · invite "
+                    (session.invite_id.as_str())
+                    " · signed in "
+                    (format_unix_date(session.created))
+                    if let Some(used) = session.last_used {
+                      " · last used "
+                      (format_unix_date(used))
+                    }
+                  </p>
+                  <form method="post" action=(SHARE_ROUTE)>
+                    <input type="hidden" name="action" value="revoke-session">
+                    <input type="hidden" name="id" value=(session.id.as_str())>
+                    <button class="vault-button" type="submit">"Revoke session"</button>
+                  </form>
+                </li>
+              }
+            </ul>
+          }
+        </main>
+      </div>
+      (site_footer(cx, notes_available, true))
+    },
+  );
+  render_document(document, cx, "vault sharing").await
+}
+
+async fn invite_preview_view(
+  Extension(notes_url): Extension<Option<String>>,
+  Extension(vault): Extension<Arc<dyn VaultSearch>>,
+  axum::extract::Query(params): axum::extract::Query<HashMap<String, String>>,
+) -> Response {
+  let notes_available = notes_url.is_some();
+  let opaque = params.get("invite").cloned().unwrap_or_default();
+  match vault.invite_preview(&opaque).await {
+    // §5.2: previewing never burns the single-use link; only the
+    // POST acceptance below redeems it.
+    Some(invite) => render_invite_landing(notes_available, &opaque, &invite).await,
+    None => {
+      render_invite_invalid(
+        notes_available,
+        "This invite link is invalid, expired, or already used.",
+      )
+      .await
+    }
+  }
+}
+
+async fn invite_redeem_action(
+  Extension(notes_url): Extension<Option<String>>,
+  Extension(vault): Extension<Arc<dyn VaultSearch>>,
+  axum::extract::Form(form): axum::extract::Form<HashMap<String, String>>,
+) -> Response {
+  let notes_available = notes_url.is_some();
+  let opaque = form.get("invite").cloned().unwrap_or_default();
+  match vault.invite_redeem(&opaque).await {
+    Ok(redeemed) => {
+      let mut response = render_invite_welcome(notes_available, &redeemed).await;
+      let cookie = format!(
+        "{}={}; Path=/; HttpOnly; SameSite=Lax",
+        configuration::COLLABORATOR_SESSION_COOKIE,
+        redeemed.session_cookie
+      );
+      response.headers_mut().insert(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&cookie).expect("session cookie contains only token characters"),
+      );
+      response
+    }
+    Err(error) => render_invite_invalid(notes_available, &error).await,
+  }
+}
+
+async fn render_invite_landing(notes_available: bool, opaque: &str, invite: &InviteSummary) -> Response {
+  let blurb = role_blurb(invite.role);
+  let who = invite.label.as_deref().unwrap_or("The vault owner");
+  let context = Cx::default();
+  let cx = &context;
+  render_document(
+    layout(
+      cx,
+      "Vault invitation",
+      None,
+      ROUTE_STYLESHEET,
+      "vault-page",
+      view! {
+        (site_header(cx, notes_available, true))
+        <div class="vault-shell">
+          <main class="vault-main">
+            <h1>"You are invited"</h1>
+            <p class="vault-description">
+              (who)
+              " invited you to collaborate on this vault. As "
+              (role_label(invite.role))
+              ", you "
+              (blurb)
+              "."
+            </p>
+            <p>
+              "Accepting uses this link once: it signs you in on this device and shows a personal API token for your tools. Keep the token secret — anyone holding it has your role."
+            </p>
+            <form method="post" action=(INVITE_REDEEM_ROUTE)>
+              <input type="hidden" name="invite" value=(opaque)>
+              <button class="vault-button" type="submit">"Accept invitation"</button>
+            </form>
+          </main>
+        </div>
+        (site_footer(cx, notes_available, true))
+      },
+    ),
+    cx,
+    "vault invitation",
+  )
+  .await
+}
+
+async fn render_invite_invalid(notes_available: bool, message: &str) -> Response {
+  let context = Cx::default();
+  let cx = &context;
+  render_document(
+    layout(
+      cx,
+      "Vault invitation",
+      None,
+      ROUTE_STYLESHEET,
+      "vault-page",
+      view! {
+        (site_header(cx, notes_available, true))
+        <div class="vault-shell">
+          <main class="vault-main">
+            <h1>"Invitation unavailable"</h1>
+            <section class="vault-error" role="alert">
+              <p>(message)</p>
+            </section>
+            <p>"Ask the vault owner for a fresh invite link."</p>
+          </main>
+        </div>
+        (site_footer(cx, notes_available, true))
+      },
+    ),
+    cx,
+    "vault invitation",
+  )
+  .await
+}
+
+async fn render_invite_welcome(notes_available: bool, redeemed: &RedeemedInvite) -> Response {
+  let blurb = role_blurb(redeemed.role);
+  let name = redeemed.label.as_deref().unwrap_or("there");
+  let context = Cx::default();
+  let cx = &context;
+  render_document(
+    layout(
+      cx,
+      "Welcome",
+      None,
+      ROUTE_STYLESHEET,
+      "vault-page",
+      view! {
+        (site_header(cx, notes_available, true))
+        <div class="vault-shell">
+          <main class="vault-main">
+            <h1>"Welcome"</h1>
+            <p class="vault-description">
+              (name)
+              ", you now have "
+              (role_label(redeemed.role))
+              " access: you "
+              (blurb)
+              "."
+            </p>
+            <section class="vault-notice" role="status">
+              <p>"Your API token (shown once — store it somewhere safe):"</p>
+              <p class="vault-entry-path"><code>(redeemed.token_opaque.as_str())</code></p>
+            </section>
+            <p>
+              <a href=(ROUTE)>"Open the vault"</a>
+            </p>
+          </main>
+        </div>
+        (site_footer(cx, notes_available, true))
+      },
+    ),
+    cx,
+    "vault invitation",
+  )
+  .await
 }
 
 async fn connect_view(
@@ -1917,12 +2406,16 @@ mod tests {
     tower::ServiceExt,
   };
 
+  type CreatedInviteRecord = (Option<String>, Role, Option<u64>);
+
   struct MockVault {
     setup_status: VaultSetupStatus,
     prefill: VaultSetupPrefill,
     validation_error: Option<String>,
     setup_requests: Mutex<Vec<VaultSetupRequest>>,
     preview_requests: Mutex<Vec<PathBuf>>,
+    created_invites: Mutex<Vec<CreatedInviteRecord>>,
+    redeemed: Mutex<bool>,
   }
 
   impl MockVault {
@@ -1933,6 +2426,8 @@ mod tests {
         validation_error: None,
         setup_requests: Mutex::new(Vec::new()),
         preview_requests: Mutex::new(Vec::new()),
+        created_invites: Mutex::new(Vec::new()),
+        redeemed: Mutex::new(false),
       }
     }
   }
@@ -1986,6 +2481,75 @@ mod tests {
     fn validate(&self) -> VaultFuture<'_, StdResult<String, String>> {
       let error = self.validation_error.clone();
       Box::pin(async move { error.map_or_else(|| Ok("vault: 21 entries valid".into()), Err) })
+    }
+    fn invite_create(
+      &self,
+      label: Option<String>,
+      role: Role,
+      expires_at: Option<u64>,
+    ) -> VaultFuture<'_, StdResult<CreatedInvite, String>> {
+      self
+        .created_invites
+        .lock()
+        .expect("created invites lock")
+        .push((label, role, expires_at));
+      Box::pin(async move {
+        Ok(CreatedInvite {
+          id: "testinvite".into(),
+          opaque: "v1.testinvite.testsecret".into(),
+          role,
+          expires_at,
+        })
+      })
+    }
+
+    fn invite_preview(&self, opaque: &str) -> VaultFuture<'_, Option<InviteSummary>> {
+      let hit = opaque == "v1.testinvite.testsecret";
+      Box::pin(async move {
+        hit.then_some(InviteSummary {
+          id: "testinvite".into(),
+          label: Some("Alex".into()),
+          role: Role::Editor,
+          created: 1_700_000_000,
+          expires_at: None,
+          redeemed_at: None,
+          session_ids: Vec::new(),
+          token_id: None,
+        })
+      })
+    }
+
+    fn invite_redeem(&self, opaque: &str) -> VaultFuture<'_, StdResult<RedeemedInvite, String>> {
+      let accepted = {
+        let mut redeemed = self.redeemed.lock().expect("redeemed lock");
+        let accepted = opaque == "v1.testinvite.testsecret" && !*redeemed;
+        if accepted {
+          *redeemed = true;
+        }
+        accepted
+      };
+      let result = accepted.then_some(RedeemedInvite {
+        session_cookie: "v1.testsession.testsecret".into(),
+        token_opaque: "v1.testtoken.testsecret".into(),
+        role: Role::Editor,
+        label: Some("Alex".into()),
+      });
+      Box::pin(async move { result.ok_or_else(|| "This invite link is invalid or has expired.".to_owned()) })
+    }
+
+    fn invites(&self) -> VaultFuture<'_, Vec<InviteSummary>> {
+      Box::pin(async {
+        vec![InviteSummary {
+          id: "testinvite".into(),
+          label: Some("Alex".into()),
+          role: Role::Editor,
+          created: 1_700_000_000,
+          expires_at: Some(1_800_000_000),
+          redeemed_at: None,
+          session_ids: Vec::new(),
+          token_id: None,
+        }]
+      })
     }
   }
 
@@ -2065,6 +2629,15 @@ mod tests {
       .layer(Extension(vault))
       .layer(Extension(store))
       .layer(Extension(Principal::owner()))
+  }
+
+  fn app_as(vault: Arc<dyn VaultSearch>, principal: Principal) -> Router {
+    let store: Guarded<dyn Store> = Guarded::new(Arc::new(MockStore));
+    routes()
+      .layer(Extension(None::<String>))
+      .layer(Extension(vault))
+      .layer(Extension(store))
+      .layer(Extension(principal))
   }
 
   async fn body_text(response: Response) -> String {
@@ -2437,6 +3010,105 @@ mod tests {
         .contains("Preview this repository first, then confirm")
     );
     assert!(mock.setup_requests.lock().expect("setup request lock").is_empty());
+  }
+
+  #[tokio::test]
+  async fn sharing_page_is_owner_only() {
+    let vault = Arc::new(MockVault::new(VaultSetupStatus::Configured {
+      path: PathBuf::from("/vault"),
+      remote_url: None,
+    }));
+    let viewer = Principal::session("session-1", Role::Viewer);
+    let response = request(app_as(vault.clone(), viewer), "GET", SHARE_ROUTE, "").await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+    let response = request(app(vault), "GET", SHARE_ROUTE, "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = body_text(response).await;
+    assert!(html.contains("Create invite link"), "{html}");
+    assert!(html.contains("Alex"), "{html}");
+  }
+
+  #[tokio::test]
+  async fn owner_creates_invite_and_the_link_shows_once() {
+    let vault = Arc::new(MockVault::new(VaultSetupStatus::Configured {
+      path: PathBuf::from("/vault"),
+      remote_url: None,
+    }));
+    let response = request(
+      app(vault.clone()),
+      "POST",
+      SHARE_ROUTE,
+      "action=create&label=Alex&role=editor&duration=week",
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = body_text(response).await;
+    assert!(html.contains("/vault/invite?invite=v1.testinvite.testsecret"), "{html}");
+    let created = vault.created_invites.lock().expect("created invites lock").clone();
+    assert_eq!(created.len(), 1);
+    assert_eq!(created[0].0.as_deref(), Some("Alex"));
+    assert_eq!(created[0].1, Role::Editor);
+    assert!(created[0].2.is_some(), "a week-long invite expires");
+  }
+
+  #[tokio::test]
+  async fn preview_does_not_burn_the_invite_but_redeem_sets_the_session_cookie() {
+    let vault = Arc::new(MockVault::new(VaultSetupStatus::Configured {
+      path: PathBuf::from("/vault"),
+      remote_url: None,
+    }));
+    let response = request(
+      app(vault.clone()),
+      "GET",
+      "/vault/invite?invite=v1.testinvite.testsecret",
+      "",
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = body_text(response).await;
+    assert!(html.contains("Accept invitation"), "{html}");
+    assert!(
+      !*vault.redeemed.lock().expect("redeemed lock"),
+      "previewing must not redeem"
+    );
+
+    let response = request(
+      app(vault.clone()),
+      "POST",
+      INVITE_REDEEM_ROUTE,
+      "invite=v1.testinvite.testsecret",
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let cookie = response
+      .headers()
+      .get(header::SET_COOKIE)
+      .and_then(|value| value.to_str().ok())
+      .unwrap_or_default()
+      .to_owned();
+    assert!(
+      cookie.contains(&format!(
+        "{}=v1.testsession.testsecret",
+        configuration::COLLABORATOR_SESSION_COOKIE
+      )),
+      "{cookie}"
+    );
+    let html = body_text(response).await;
+    assert!(html.contains("v1.testtoken.testsecret"), "{html}");
+    assert!(*vault.redeemed.lock().expect("redeemed lock"));
+
+    // Single use: the second redemption is refused.
+    let response = request(
+      app(vault),
+      "POST",
+      INVITE_REDEEM_ROUTE,
+      "invite=v1.testinvite.testsecret",
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = body_text(response).await;
+    assert!(html.contains("invalid or has expired"), "{html}");
   }
 
   #[tokio::test]

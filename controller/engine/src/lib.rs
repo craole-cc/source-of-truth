@@ -376,10 +376,14 @@ pub mod __internal {
       },
       web_shared::{
         content::{
+          CollaboratorSession as WebCollaboratorSession,
           ConnectClient,
           ConnectClientStatus,
+          CreatedInvite as WebCreatedInvite,
+          InviteSummary as WebInviteSummary,
           LocalServicePhase,
           LocalServiceStatus,
+          RedeemedInvite as WebRedeemedInvite,
           VaultAdoptionPreview as WebVaultAdoptionPreview,
           VaultSetupOutcome as WebVaultSetupOutcome,
           VaultSetupPrefill as WebVaultSetupPrefill,

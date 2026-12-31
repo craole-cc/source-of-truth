@@ -2,6 +2,7 @@
 use crate::__internal::prelude::*;
 
 pub use api::VaultFuture;
+use api::Role;
 
 /// Where a new vault's files and Git history should come from.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -213,6 +214,70 @@ pub struct LocalServiceStatus {
   pub detail: String,
 }
 
+/// A freshly created collaborator invite (§5.2). `opaque` is shown
+/// exactly once, inside the redeem link the owner sends.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CreatedInvite {
+  /// Public id of the invite.
+  pub id: String,
+  /// The opaque credential: `v1.<id>.<secret>`.
+  pub opaque: String,
+  /// Role the redeemer receives (§5.1).
+  pub role: Role,
+  /// Unix seconds after which the invite stops redeeming; `None` never.
+  pub expires_at: Option<u64>,
+}
+
+/// One invite as the sharing page and the redeem landing preview see it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InviteSummary {
+  /// Public id of the invite.
+  pub id: String,
+  /// Optional human label ("Alex").
+  pub label: Option<String>,
+  /// Role the redeemer receives (§5.1).
+  pub role: Role,
+  /// Unix seconds of creation.
+  pub created: u64,
+  /// Unix seconds after which the invite stops redeeming; `None` never.
+  pub expires_at: Option<u64>,
+  /// Unix seconds of the single successful redemption, if any.
+  pub redeemed_at: Option<u64>,
+  /// Session ids bound at redemption (killed on revoke).
+  pub session_ids: Vec<String>,
+  /// Tool token minted at redemption (revoked on revoke).
+  pub token_id: Option<String>,
+}
+
+/// What a successful redemption hands the collaborator: the session
+/// cookie value to set and the tool token to show exactly once.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RedeemedInvite {
+  /// Cookie value for the collaborator session (§5.2).
+  pub session_cookie: String,
+  /// Fresh §4.1 bearer token carrying the invite role's scopes.
+  pub token_opaque: String,
+  /// Role the session and token carry (§5.1).
+  pub role: Role,
+  /// Invite label, for the welcome message.
+  pub label: Option<String>,
+}
+
+/// One live collaborator session (§5.2).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CollaboratorSession {
+  /// Public id of the session.
+  pub id: String,
+  /// Invite whose redemption created this session.
+  pub invite_id: String,
+  /// Role the session carries (§5.1).
+  pub role: Role,
+  /// Unix seconds of creation.
+  pub created: u64,
+  /// Unix seconds of the last successful resolution, if any.
+  pub last_used: Option<u64>,
+}
+
 pub trait VaultSearch: Send + Sync {
   /// Reports vault configuration separately from indexing and search health.
   fn setup_status(&self) -> VaultFuture<'_, VaultSetupStatus> {
@@ -286,6 +351,44 @@ pub trait VaultSearch: Send + Sync {
     _install: bool,
   ) -> VaultFuture<'_, StdResult<String, String>> {
     Box::pin(async { Err("Client installation is unavailable.".into()) })
+  }
+  /// Creates a collaborator invite (§5.2). The returned opaque makes
+  /// the single-use redeem link; it is shown exactly once.
+  fn invite_create(
+    &self,
+    _label: Option<String>,
+    _role: Role,
+    _expires_at: Option<u64>,
+  ) -> VaultFuture<'_, StdResult<CreatedInvite, String>> {
+    Box::pin(async { Err("Invites are unavailable.".into()) })
+  }
+  /// Previews a live invite without redeeming it (the landing page):
+  /// `Some` only for an unexpired, unredeemed invite with a matching
+  /// secret.
+  fn invite_preview(&self, _opaque: &str) -> VaultFuture<'_, Option<InviteSummary>> {
+    Box::pin(async { None })
+  }
+  /// Redeems an invite exactly once: stamps it used, binds a fresh
+  /// session plus a role-scoped tool token, and returns both
+  /// credentials (the token is shown to the collaborator exactly once).
+  fn invite_redeem(&self, _opaque: &str) -> VaultFuture<'_, StdResult<RedeemedInvite, String>> {
+    Box::pin(async { Err("Invites are unavailable.".into()) })
+  }
+  /// Lists invites with the sessions and token they bound.
+  fn invites(&self) -> VaultFuture<'_, Vec<InviteSummary>> {
+    Box::pin(async { Vec::new() })
+  }
+  /// Revokes an invite and everything it bound (sessions + token).
+  fn invite_revoke(&self, _id: &str) -> VaultFuture<'_, StdResult<bool, String>> {
+    Box::pin(async { Err("Invites are unavailable.".into()) })
+  }
+  /// Lists live collaborator sessions.
+  fn collaborator_sessions(&self) -> VaultFuture<'_, Vec<CollaboratorSession>> {
+    Box::pin(async { Vec::new() })
+  }
+  /// Revokes one collaborator session.
+  fn revoke_collaborator_session(&self, _id: &str) -> VaultFuture<'_, StdResult<bool, String>> {
+    Box::pin(async { Err("Invites are unavailable.".into()) })
   }
   fn local_service_status(&self) -> VaultFuture<'_, LocalServiceStatus> {
     Box::pin(async {

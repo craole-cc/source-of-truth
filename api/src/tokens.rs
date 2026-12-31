@@ -296,7 +296,7 @@ pub fn format_timestamp(unix: u64) -> String {
   format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}")
 }
 
-fn split_opaque(opaque: &str) -> Option<(&str, &str)> {
+pub(crate) fn split_opaque(opaque: &str) -> Option<(&str, &str)> {
   let mut parts = opaque.split('.');
   match (parts.next(), parts.next(), parts.next(), parts.next()) {
     (Some("v1"), Some(id), Some(secret), None) if !id.is_empty() && !secret.is_empty() => Some((id, secret)),
@@ -308,19 +308,19 @@ fn is_stale(last_used: Option<u64>, now: u64) -> bool {
   last_used.is_none_or(|previous| now.saturating_sub(previous) > TOUCH_INTERVAL)
 }
 
-fn now_unix() -> u64 {
+pub(crate) fn now_unix() -> u64 {
   std::time::SystemTime::now()
     .duration_since(std::time::UNIX_EPOCH)
     .map_or(0, |elapsed| elapsed.as_secs())
 }
 
-fn random_hex(byte_len: usize) -> Result<String, TokenError> {
+pub(crate) fn random_hex(byte_len: usize) -> Result<String, TokenError> {
   let mut bytes = vec![0_u8; byte_len];
   getrandom::getrandom(&mut bytes).map_err(TokenError::Random)?;
   Ok(hex_encode(&bytes))
 }
 
-fn hex_digest(bytes: &[u8]) -> String {
+pub(crate) fn hex_digest(bytes: &[u8]) -> String {
   hex_encode(&Sha256::digest(bytes))
 }
 

@@ -157,6 +157,12 @@ pub enum Command {
     action: TokenAction,
   },
 
+  /// Manage collaborator invites (§5.2).
+  Invite {
+    #[command(subcommand)]
+    action: InviteAction,
+  },
+
   /// Connect MCP clients (§4.2).
   Mcp {
     #[command(subcommand)]
@@ -181,6 +187,37 @@ pub enum TokenAction {
   /// Revoke a token by its public id.
   Revoke {
     /// Public id shown by `token list`.
+    #[arg(value_name = "ID")]
+    id: String,
+  },
+}
+
+/// The `invite` subcommands: create, list, and revoke collaborator
+/// invites (§5.2). An invite link is a single-use credential; whoever
+/// redeems it gets a browser session plus a role-scoped token.
+#[derive(Clone, Debug, PartialEq, Eq, Subcommand)]
+pub enum InviteAction {
+  /// Create an invite and print its redeem link.
+  Create {
+    /// Label shown to the collaborator (e.g. their name).
+    #[arg(long, value_name = "LABEL")]
+    label: Option<String>,
+    /// Role the redeemer receives: `viewer` or `editor` (§5.1).
+    #[arg(long, value_name = "ROLE", default_value = "viewer")]
+    role: String,
+    /// How long the link stays redeemable: `Nd`, `Nh`, or `never`.
+    #[arg(long, value_name = "DURATION", default_value = "7d")]
+    duration: String,
+    /// Prefix for the printed link (e.g. `http://vault.example:4261`);
+    /// without it only the path is printed.
+    #[arg(long, value_name = "BASE_URL")]
+    base_url: Option<String>,
+  },
+  /// List invites with the sessions and token each one bound.
+  List,
+  /// Revoke an invite; its sessions and token die with it.
+  Revoke {
+    /// Public id shown by `invite list`.
     #[arg(value_name = "ID")]
     id: String,
   },
@@ -388,6 +425,64 @@ mod tests {
         None
       )) if id == "abc123"
     ));
+  }
+
+  #[test]
+  fn parses_invite_subcommands() {
+    assert!(matches!(
+      parse_args(&["invite", "create"]),
+      Ok((
+        Some(Command::Invite {
+          action: InviteAction::Create { label: None, role, duration, base_url: None }
+        }),
+        None
+      )) if role == "viewer" && duration == "7d"
+    ));
+    assert!(matches!(
+      parse_args(&[
+        "invite", "create", "--label", "Alex", "--role", "editor", "--duration", "24h",
+        "--base-url", "http://127.0.0.1:4261",
+      ]),
+      Ok((
+        Some(Command::Invite {
+          action: InviteAction::Create { label, role, duration, base_url }
+        }),
+        None
+      )) if label.as_deref() == Some("Alex")
+        && role == "editor"
+        && duration == "24h"
+        && base_url.as_deref() == Some("http://127.0.0.1:4261")
+    ));
+    assert!(matches!(
+      parse_args(&["invite", "list"]),
+      Ok((
+        Some(Command::Invite {
+          action: InviteAction::List
+        }),
+        None
+      ))
+    ));
+    assert!(matches!(
+      parse_args(&["invite", "revoke", "abc123"]),
+      Ok((
+        Some(Command::Invite {
+          action: InviteAction::Revoke { id }
+        }),
+        None
+      )) if id == "abc123"
+    ));
+  }
+
+  #[test]
+  fn invite_subcommands_validate_their_arguments() {
+    assert_eq!(
+      kind(parse_args(&["invite"])),
+      ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+    );
+    assert_eq!(
+      kind(parse_args(&["invite", "create", "--rolee", "viewer"])),
+      ErrorKind::UnknownArgument
+    );
   }
 
   #[test]

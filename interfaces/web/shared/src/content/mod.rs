@@ -11,6 +11,10 @@ include!("vault_search_api.rs");
 pub mod __internal {
   pub mod prelude {
     pub use super::super::{
+      CollaboratorSession,
+      CreatedInvite,
+      InviteSummary,
+      RedeemedInvite,
       VaultAdoptionPreview,
       VaultFuture,
       VaultSearch,
@@ -35,6 +39,10 @@ pub mod __internal {
 
 pub mod prelude {
   pub use super::__internal::prelude::{
+    CollaboratorSession as ContentCollaboratorSession,
+    CreatedInvite as ContentCreatedInvite,
+    InviteSummary as ContentInviteSummary,
+    RedeemedInvite as ContentRedeemedInvite,
     VaultAdoptionPreview as ContentVaultAdoptionPreview,
     VaultFuture as ContentVaultFuture,
     VaultSearch as ContentVaultSearch,

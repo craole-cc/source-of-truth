@@ -227,9 +227,30 @@ pub mod vault {
     select_tokens_path(selected_config_path(explicit))
   }
 
+  /// Returns the collaborator invite store of §5.2, when one is available.
+  ///
+  /// The invite file sits beside the configuration file, next to the
+  /// token store, under the same selection precedence as
+  /// [`tokens_path`].
+  #[must_use]
+  pub fn invites_path(explicit: Option<&Path>) -> Option<PathBuf> {
+    select_sibling_path(selected_config_path(explicit), "invites.json")
+  }
+
+  /// Returns the collaborator session store of §5.2, when one is
+  /// available, beside the configuration file like [`tokens_path`].
+  #[must_use]
+  pub fn sessions_path(explicit: Option<&Path>) -> Option<PathBuf> {
+    select_sibling_path(selected_config_path(explicit), "sessions.json")
+  }
+
   fn select_tokens_path(selection: Option<(PathBuf, bool)>) -> Option<PathBuf> {
+    select_sibling_path(selection, "tokens.json")
+  }
+
+  fn select_sibling_path(selection: Option<(PathBuf, bool)>, file_name: &str) -> Option<PathBuf> {
     let (path, _) = selection?;
-    Some(path.with_file_name("tokens.json"))
+    Some(path.with_file_name(file_name))
   }
 
   fn read_config(selection: Option<(PathBuf, bool)>) -> Result<Option<String>> {
@@ -339,6 +360,26 @@ pub mod vault {
         Some(platform.join(crate::APP_SLUG).join("tokens.json"))
       );
       assert_eq!(select_tokens_path(select_config_path(None, None, None, None)), None);
+    }
+
+    #[test]
+    fn credential_stores_sit_beside_the_selected_config() {
+      let selection = select_config_path(
+        Some(Path::new("/explicit/config.toml")),
+        Some(Path::new("/env/config.toml")),
+        Some(Path::new("/home-config")),
+        Some(Path::new("/platform")),
+      );
+      assert_eq!(
+        select_sibling_path(selection.clone(), "invites.json"),
+        Some(PathBuf::from("/explicit/invites.json"))
+      );
+      assert_eq!(
+        select_sibling_path(selection, "sessions.json"),
+        Some(PathBuf::from("/explicit/sessions.json"))
+      );
+      assert_eq!(select_sibling_path(None, "invites.json"), None);
+      assert_eq!(select_sibling_path(None, "sessions.json"), None);
     }
 
     #[test]

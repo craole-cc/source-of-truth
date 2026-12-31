@@ -42,6 +42,8 @@ pub use {
     resolve_vault,
     resolve_vault_with_config,
     tokens_path,
+    invites_path,
+    sessions_path,
   },
 };
 

@@ -129,6 +129,78 @@ async fn current_notes_url(State(notes): State<NotesUrl>, mut request: Request, 
   next.run(request).await
 }
 
+/// Per-request principal resolution for the local router (§5.2).
+struct PrincipalResolver {
+  tokens: Option<api::tokens::TokenStore>,
+  sessions: Option<api::sessions::SessionStore>,
+}
+
+impl Clone for PrincipalResolver {
+  fn clone(&self) -> Self {
+    Self {
+      tokens: self.tokens.clone(),
+      sessions: self.sessions.clone(),
+    }
+  }
+}
+
+fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
+  headers.get_all(header::COOKIE).iter().find_map(|value| {
+    value.to_str().ok().and_then(|value| {
+      value.split(';').find_map(|cookie| {
+        cookie
+          .trim()
+          .split_once('=')
+          .and_then(|(key, value)| (key == name && !value.is_empty()).then(|| value.to_owned()))
+      })
+    })
+  })
+}
+
+/// Resolve who is calling: a verified bearer token (§4.1), the
+/// owner's loopback browser session, or a collaborator session
+/// cookie (§5.2). An unresolvable collaborator cookie is anonymous,
+/// never the owner — fail closed. With no credential at all the
+/// owner default applies, as before: the page gate has already
+/// turned cookieless browser requests away.
+async fn resolve_request_principal(
+  State(resolver): State<PrincipalResolver>,
+  mut request: Request,
+  next: Next,
+) -> Response {
+  let headers = request.headers();
+  let principal = if let Some(authorization) = headers.get(header::AUTHORIZATION) {
+    let opaque = authorization
+      .to_str()
+      .ok()
+      .and_then(|value| value.strip_prefix("Bearer "))
+      .unwrap_or_default();
+    // The §3.4 API layer verifies bearer credentials itself and
+    // fails closed with 401; resolving here too gives page handlers
+    // the token role. Without a token store there is nothing to
+    // verify against, so the owner placeholder stands (the API
+    // layer still 401s, and the page gate keeps bearer requests off
+    // the pages).
+    resolver.tokens.as_ref().map_or_else(Principal::owner, |store| {
+      store.verify(opaque).unwrap_or_else(Principal::anonymous)
+    })
+  } else if cookie_value(headers, configuration::SESSION_COOKIE).is_some() {
+    Principal::owner()
+  } else if let Some(value) = cookie_value(headers, configuration::COLLABORATOR_SESSION_COOKIE) {
+    resolver
+      .sessions
+      .as_ref()
+      .and_then(|store| store.resolve(&value))
+      .map_or_else(Principal::anonymous, |record| {
+        Principal::session(record.id, record.role)
+      })
+  } else {
+    Principal::owner()
+  };
+  request.extensions_mut().insert(principal);
+  next.run(request).await
+}
+
 /// Builds the router for the authenticated, local-only browser session.
 ///
 /// This router is separate from [`router`], so the public server never exposes
@@ -142,7 +214,15 @@ pub(crate) fn local_router(
   // §4.1: tokens live beside the configuration file the server was
   // started with; no config location means no store, and a presented
   // bearer credential then fails closed with 401.
+  // §4.1 tokens and §5.2 collaborator sessions live beside the
+  // configuration file the server was started with; no config
+  // location means no store, and a presented credential then fails
+  // closed (401 in the API layer, anonymous in the pages).
   let tokens = configuration::tokens_path(config).map(api::tokens::TokenStore::at);
+  let resolver = PrincipalResolver {
+    tokens: tokens.clone(),
+    sessions: configuration::sessions_path(config).map(api::sessions::SessionStore::at),
+  };
   Router::new()
     .route("/", get(home::local_view))
     .route("/docs", get(home::local_docs))
@@ -158,10 +238,14 @@ pub(crate) fn local_router(
     .layer(from_fn_with_state(notes_url, current_notes_url))
     .layer(Extension(vault))
     .layer(Extension(store.clone()))
-    .layer(Extension(Principal::owner()))
-    // §3.4 JSON surface: same store; the principal arrives per request
-    // from the bearer middleware (§4.1), defaulting to the owner.
-    .merge(api::http::router(store, Principal::owner(), tokens))
+    .layer(from_fn_with_state(resolver.clone(), resolve_request_principal))
+    // §3.4 JSON surface: same store, same per-request principal
+    // resolution (the API layer still verifies bearer credentials
+    // itself and fails closed with 401).
+    .merge(
+      api::http::router(store, Principal::owner(), tokens)
+        .layer(from_fn_with_state(resolver, resolve_request_principal)),
+    )
 }
 
 pub fn router(notes_url: Option<String>) -> Router {

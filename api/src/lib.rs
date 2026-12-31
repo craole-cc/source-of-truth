@@ -12,7 +12,11 @@ pub mod error;
 pub mod guarded;
 #[cfg(feature = "http")]
 pub mod http;
+#[cfg(feature = "client")]
+pub mod invites;
 pub mod principal;
+#[cfg(feature = "client")]
+pub mod sessions;
 pub mod store;
 #[cfg(feature = "client")]
 pub mod tokens;
