@@ -259,3 +259,110 @@
 		padding: 1.35rem 1.25rem;
 	}
 }
+
+/* Account pages (Profile / Settings behind the header avatar). */
+.account-page {
+	background: var(--bg-cream);
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
+}
+
+.account-main {
+	max-width: 44rem;
+	margin: 2.5rem auto 4rem;
+	padding: 0 1.5rem;
+	color: var(--ink-primary);
+}
+
+.account-main h1 {
+	margin: 0 0 0.5rem;
+	font-family: var(--font-display);
+	font-size: clamp(1.75rem, 4vw, 2.25rem);
+	font-weight: 600;
+	letter-spacing: -0.01em;
+}
+
+.account-intro {
+	max-width: 38rem;
+	margin: 0 0 1.5rem;
+	color: var(--ink-secondary);
+	line-height: 1.6;
+}
+
+.account-rows {
+	margin: 0;
+	background: var(--bg-paper);
+	border: var(--hairline);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-desk);
+	overflow: hidden;
+}
+
+.account-row {
+	display: grid;
+	grid-template-columns: 12rem minmax(0, 1fr);
+	gap: 1rem;
+	padding: 0.85rem 1.1rem;
+	border-top: var(--hairline);
+}
+
+.account-row:first-child {
+	border-top: 0;
+}
+
+.account-row dt {
+	padding-top: 0.15rem;
+	font-family: var(--font-ui);
+	font-size: 0.72rem;
+	font-weight: 600;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--ink-muted);
+}
+
+.account-row dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.account-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.75rem;
+	margin-top: 1.25rem;
+}
+
+.account-action {
+	display: inline-flex;
+	align-items: center;
+	min-height: var(--touch-min);
+	padding: 0.55rem 1.1rem;
+	border: 0;
+	border-radius: 10px;
+	background: var(--teal-fill);
+	color: #fff;
+	font-family: var(--font-ui);
+	font-weight: 600;
+	text-decoration: none;
+}
+
+.account-action:hover {
+	background: var(--teal-hover);
+}
+
+.account-action-secondary {
+	background: var(--bg-paper);
+	border: var(--hairline);
+	color: var(--ink-primary);
+}
+
+.account-action-secondary:hover {
+	background: var(--teal-soft);
+}
+
+@media (max-width: 560px) {
+	.account-row {
+		grid-template-columns: 1fr;
+		gap: 0.25rem;
+	}
+}

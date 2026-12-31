@@ -407,12 +407,6 @@ a:focus-visible {
 	box-shadow: 0 18px 44px rgb(28 25 23 / 0.18);
 }
 
-.avatar-dropdown-title {
-	margin: 6px 8px 4px;
-	font-size: 0.8rem;
-	opacity: 0.72;
-}
-
 .avatar-dropdown-item {
 	display: block;
 	padding: 8px 10px;

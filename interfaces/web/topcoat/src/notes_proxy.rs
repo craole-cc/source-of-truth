@@ -139,6 +139,14 @@ impl Provider {
       Self::GitHub => "github",
     }
   }
+
+  /// The provider name shown on account pages.
+  const fn label(self) -> &'static str {
+    match self {
+      Self::Google => "Google",
+      Self::GitHub => "GitHub",
+    }
+  }
 }
 
 /// A signed-in member's provider identity. The vault namespace is
@@ -310,19 +318,11 @@ pub fn authenticated(headers: &header::HeaderMap, sessions: &Sessions) -> bool {
 
 /// The header sign-in state for a request: owner sessions have no
 /// profile label; member sessions carry their display label.
-pub fn signed_in_state(
-  headers: &header::HeaderMap,
-  sessions: &Sessions,
-  gate: &NotesGate,
-) -> crate::pages::layout::SignedInState {
+pub fn signed_in_state(headers: &header::HeaderMap, sessions: &Sessions) -> crate::pages::layout::SignedInState {
   match sessions.identity_of(cookie_token(headers).as_deref()) {
     Some(SessionIdentity::Owner) => crate::pages::layout::SignedInState::In(None),
     Some(SessionIdentity::Member(member)) => crate::pages::layout::SignedInState::In(member.display_label()),
-    None => crate::pages::layout::SignedInState::Out(crate::pages::layout::AuthOptions {
-      password: password(gate).is_some(),
-      google: gate.oauth.google.is_some(),
-      github: gate.oauth.github.is_some(),
-    }),
+    None => crate::pages::layout::SignedInState::Out,
   }
 }
 
@@ -1906,8 +1906,184 @@ async fn notes_page(
   axum::extract::State(state): axum::extract::State<ProxyState>,
   headers: header::HeaderMap,
 ) -> Response {
-  let signed_in = signed_in_state(&headers, &state.sessions, &state.gate);
+  let signed_in = signed_in_state(&headers, &state.sessions);
   crate::pages::notes::render_shell(NOTES_APP_PATH, false, Some(signed_in)).await
+}
+
+/// Which account page the avatar menu opened.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AccountKind {
+  Profile,
+  Settings,
+}
+
+fn non_empty(value: Option<&str>) -> Option<String> {
+  value.map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned)
+}
+
+/// The sign-in methods this deployment offers, for the settings page.
+fn configured_methods(view: &LoginView) -> String {
+  let mut methods = Vec::new();
+  if view.password {
+    methods.push("Password");
+  }
+  if view.google {
+    methods.push("Google");
+  }
+  if view.github {
+    methods.push("GitHub");
+  }
+  if methods.is_empty() {
+    "None configured".to_owned()
+  } else {
+    methods.join(", ")
+  }
+}
+
+fn profile_rows(identity: Option<&SessionIdentity>) -> Vec<(&'static str, String)> {
+  match identity {
+    None => vec![
+      ("Status", "Signed out".to_owned()),
+      ("Account", "Not signed in".to_owned()),
+      ("Access", "Public notes only".to_owned()),
+    ],
+    Some(SessionIdentity::Owner) => vec![
+      ("Status", "Signed in".to_owned()),
+      ("Account", "Site owner".to_owned()),
+      ("Access", "Full vault".to_owned()),
+      ("Vault", "All notes".to_owned()),
+    ],
+    Some(SessionIdentity::Member(member)) => {
+      let mut rows = vec![
+        ("Status", "Signed in".to_owned()),
+        ("Provider", member.provider.label().to_owned()),
+      ];
+      if let Some(name) = non_empty(member.name.as_deref()) {
+        rows.push(("Name", name));
+      }
+      if let Some(email) = non_empty(member.email.as_deref()) {
+        rows.push(("Email", email));
+      }
+      if let Some(login) = non_empty(member.login.as_deref()) {
+        rows.push(("GitHub login", login));
+      }
+      rows.push((
+        "Access",
+        "Your vault, public notes, and notes shared with you".to_owned(),
+      ));
+      rows.push(("Vault space", member.space_prefix()));
+      rows
+    }
+  }
+}
+
+fn settings_rows(identity: Option<&SessionIdentity>, methods: &str) -> Vec<(&'static str, String)> {
+  match identity {
+    None => vec![
+      ("Sign-in method", "Not signed in".to_owned()),
+      ("Available sign-in methods", methods.to_owned()),
+      ("Vault access", "Public notes only".to_owned()),
+      ("Session", "None".to_owned()),
+    ],
+    Some(SessionIdentity::Owner) => vec![
+      ("Sign-in method", "Password".to_owned()),
+      ("Available sign-in methods", methods.to_owned()),
+      ("Vault access", "Full vault".to_owned()),
+      ("Session", "This browser session".to_owned()),
+    ],
+    Some(SessionIdentity::Member(member)) => vec![
+      ("Sign-in method", member.provider.label().to_owned()),
+      ("Available sign-in methods", methods.to_owned()),
+      (
+        "Vault access",
+        "Your vault, public notes, and notes shared with you".to_owned(),
+      ),
+      ("Vault space", member.space_prefix()),
+      ("Session", "This browser session".to_owned()),
+    ],
+  }
+}
+
+/// The account page behind the avatar menu's Profile/Settings items:
+/// the site chrome around who is signed in (or that nobody is) and
+/// what that sign-in reaches.
+async fn account_page(state: &ProxyState, headers: &header::HeaderMap, kind: AccountKind) -> Response {
+  let identity = state.sessions.identity_of(cookie_token(headers).as_deref());
+  let signed_in = signed_in_state(headers, &state.sessions);
+  let (title, heading, intro, rows) = match kind {
+    AccountKind::Profile => (
+      "Profile",
+      "Profile",
+      "Who is signed in on this browser, and what that sign-in can reach.",
+      profile_rows(identity.as_ref()),
+    ),
+    AccountKind::Settings => (
+      "Settings",
+      "Settings",
+      "The sign-in behind this browser session and the vault access it carries.",
+      settings_rows(identity.as_ref(), &configured_methods(&login_view(state, false, false))),
+    ),
+  };
+  let is_signed_in = identity.is_some();
+  let first_action = if is_signed_in {
+    "Open your vault"
+  } else {
+    "Browse public notes"
+  };
+  let context = Cx::default();
+  let cx = &context;
+  let document = layout(
+    cx,
+    title,
+    None,
+    crate::pages::notes::ROUTE_NOTES_STYLESHEET,
+    "account-page",
+    view! {
+        (crate::pages::layout::site_header_signed_in(cx, true, false, Some(signed_in)))
+        <main class="account-main">
+            <h1>(heading)</h1>
+            <p class="account-intro">(intro)</p>
+            <dl class="account-rows">
+                for row in &rows {
+                    <div class="account-row">
+                        <dt>(row.0)</dt>
+                        <dd>(row.1.as_str())</dd>
+                    </div>
+                }
+            </dl>
+            <div class="account-actions">
+                <a class="account-action" href="/notes">(first_action)</a>
+                if is_signed_in {
+                    <a class="account-action account-action-secondary" href="/logout">"Sign out"</a>
+                } else {
+                    <a class="account-action account-action-secondary" href="/login">"Sign in"</a>
+                }
+            </div>
+        </main>
+        (crate::pages::layout::site_footer(cx, true, false))
+    },
+  );
+  match document.single().await {
+    Ok(page) => Html(page.render(cx)).into_response(),
+    Err(error) => {
+      eprintln!("account page rendering failed: {error}");
+      StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    }
+  }
+}
+
+async fn profile_page(
+  axum::extract::State(state): axum::extract::State<ProxyState>,
+  headers: header::HeaderMap,
+) -> Response {
+  account_page(&state, &headers, AccountKind::Profile).await
+}
+
+async fn settings_page(
+  axum::extract::State(state): axum::extract::State<ProxyState>,
+  headers: header::HeaderMap,
+) -> Response {
+  account_page(&state, &headers, AccountKind::Settings).await
 }
 
 pub fn routes_with_sessions(gate: NotesGate, sessions: Sessions) -> Router {
@@ -1919,6 +2095,8 @@ pub fn routes_with_sessions(gate: NotesGate, sessions: Sessions) -> Router {
     .route("/auth/github", get(github_start))
     .route("/auth/github/callback", get(github_callback))
     .route("/notes", get(notes_page))
+    .route("/profile", get(profile_page))
+    .route("/settings", get(settings_page))
     .route(
       crate::pages::notes::ROUTE_NOTES_STYLESHEET,
       get(crate::pages::notes::notes_stylesheet),
@@ -2112,6 +2290,54 @@ mod tests {
     let mut failed = test_login_view(false, true, false);
     failed.oauth_failed = true;
     assert!(login_markup(&failed).contains("didn't complete"));
+  }
+
+  #[test]
+  fn profile_rows_describe_owner_member_and_signed_out() {
+    assert!(profile_rows(None).contains(&("Status", "Signed out".to_owned())));
+    assert!(profile_rows(Some(&SessionIdentity::Owner)).contains(&("Account", "Site owner".to_owned())));
+    let member = MemberIdentity::new(
+      Provider::Google,
+      "123".to_owned(),
+      Some("Ada.Lovelace@Example.com".to_owned()),
+      None,
+      Some("Ada Lovelace".to_owned()),
+    );
+    let rows = profile_rows(Some(&SessionIdentity::Member(member)));
+    assert!(rows.contains(&("Provider", "Google".to_owned())), "{rows:?}");
+    assert!(rows.contains(&("Name", "Ada Lovelace".to_owned())), "{rows:?}");
+    assert!(
+      rows.contains(&("Email", "Ada.Lovelace@Example.com".to_owned())),
+      "{rows:?}"
+    );
+    assert!(
+      rows.contains(&("Vault space", "users/google/ada-lovelace/".to_owned())),
+      "{rows:?}"
+    );
+  }
+
+  #[test]
+  fn settings_rows_name_the_current_sign_in_method() {
+    assert_eq!(
+      configured_methods(&test_login_view(true, true, false)),
+      "Password, Google"
+    );
+    assert_eq!(
+      configured_methods(&test_login_view(false, false, false)),
+      "None configured"
+    );
+    let methods = configured_methods(&test_login_view(true, false, true));
+    assert!(
+      settings_rows(Some(&SessionIdentity::Owner), &methods).contains(&("Sign-in method", "Password".to_owned()))
+    );
+    let member = MemberIdentity::new(Provider::GitHub, "42".to_owned(), None, Some("AdaL".to_owned()), None);
+    let rows = settings_rows(Some(&SessionIdentity::Member(member)), &methods);
+    assert!(rows.contains(&("Sign-in method", "GitHub".to_owned())), "{rows:?}");
+    assert!(
+      rows.contains(&("Vault space", "users/github/adal/".to_owned())),
+      "{rows:?}"
+    );
+    assert!(settings_rows(None, &methods).contains(&("Sign-in method", "Not signed in".to_owned())));
   }
 
   #[test]

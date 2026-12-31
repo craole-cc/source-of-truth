@@ -9,26 +9,17 @@ use crate::__internal::prelude::*;
 #[derive(Clone, Default)]
 pub(crate) struct SignedIn(pub Option<SignedInState>);
 
-/// Which sign-in methods this deployment offers an anonymous
-/// visitor: the password form and/or each OAuth provider.
-///
-/// The header avatar menu lists exactly these.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct AuthOptions {
-  pub password: bool,
-  pub google: bool,
-  pub github: bool,
-}
-
 /// Who the header avatar represents.
 ///
 /// `In` carries the member's display label; `None` there is the
-/// site owner. `Out` carries the offered sign-in methods.
+/// site owner.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum SignedInState {
-  /// Signed out: the avatar menu offers these sign-in methods.
-  Out(AuthOptions),
-  /// Signed in: the avatar menu shows the profile and sign-out.
+  /// Signed out: the avatar menu offers Profile, Settings, and
+  /// Sign in. The sign-in methods themselves live on `/login`.
+  Out,
+  /// Signed in: the avatar menu offers Profile, Settings, and
+  /// Sign out.
   In(Option<String>),
 }
 
@@ -324,9 +315,10 @@ fn topbar_actions(cx: &Cx, mobile: bool, signed_in: Option<SignedInState>) -> Ch
 
 /// The header avatar menu (public router only).
 ///
-/// Signed out it offers the configured sign-in methods; signed in
-/// it shows the profile (members see their initials) with vault
-/// and sign-out links. Elsewhere it stays an inert button.
+/// Both states offer Profile and Settings; the last item is Sign
+/// in when signed out and Sign out when signed in. Signed in also
+/// shows who it is (members see their initials and name).
+/// Elsewhere it stays an inert button.
 fn avatar_link(cx: &Cx, signed_in: Option<SignedInState>) -> Child<'_> {
   match signed_in {
     Some(SignedInState::In(label)) => {
@@ -356,13 +348,14 @@ fn avatar_link(cx: &Cx, signed_in: Option<SignedInState>) -> Child<'_> {
                           <span class="avatar-profile-sub">(sub)</span>
                       </span>
                   </div>
-                  <a class="avatar-dropdown-item" href="/notes" role="menuitem">"Your vault"</a>
+                  <a class="avatar-dropdown-item" href="/profile" role="menuitem">"Profile"</a>
+                  <a class="avatar-dropdown-item" href="/settings" role="menuitem">"Settings"</a>
                   <a class="avatar-dropdown-item" href="/logout" role="menuitem">"Sign out"</a>
               </div>
           </details>
       })
     }
-    Some(SignedInState::Out(options)) => Child::new(view! {
+    Some(SignedInState::Out) => Child::new(view! {
         <details class="avatar-menu">
             <summary
                 class="avatar-btn"
@@ -370,19 +363,9 @@ fn avatar_link(cx: &Cx, signed_in: Option<SignedInState>) -> Child<'_> {
                 title=(home_content::TOPBAR_ACCOUNT_LABEL)
             >(avatar_face(cx, None))</summary>
             <div class="avatar-dropdown" role="menu">
-                <p class="avatar-dropdown-title">"Sign in to your vault"</p>
-                if options.google {
-                    <a class="avatar-dropdown-item" href="/auth/google" role="menuitem">"Sign in with Google"</a>
-                }
-                if options.github {
-                    <a class="avatar-dropdown-item" href="/auth/github" role="menuitem">"Sign in with GitHub"</a>
-                }
-                if options.password {
-                    <a class="avatar-dropdown-item" href="/login" role="menuitem">"Sign in with password"</a>
-                }
-                if !options.google && !options.github && !options.password {
-                    <a class="avatar-dropdown-item" href="/login" role="menuitem">"Sign in"</a>
-                }
+                <a class="avatar-dropdown-item" href="/profile" role="menuitem">"Profile"</a>
+                <a class="avatar-dropdown-item" href="/settings" role="menuitem">"Settings"</a>
+                <a class="avatar-dropdown-item" href="/login" role="menuitem">"Sign in"</a>
             </div>
         </details>
     }),
@@ -634,37 +617,28 @@ mod tests {
   #[tokio::test]
   async fn header_avatar_links_follow_sign_in_state() {
     let context = Cx::default();
-    let signed_out = site_header_signed_in(&context, true, false, Some(SignedInState::Out(AuthOptions::default())))
+    let signed_out = site_header_signed_in(&context, true, false, Some(SignedInState::Out))
       .single()
       .await
       .expect("signed-out header renders")
       .render(&context);
-    assert!(signed_out.contains("href=\"/login\""));
-    assert!(!signed_out.contains("href=\"/logout\""));
-    let oauth = site_header_signed_in(
-      &context,
-      true,
-      false,
-      Some(SignedInState::Out(AuthOptions {
-        password: true,
-        google: true,
-        github: false,
-      })),
-    )
-    .single()
-    .await
-    .expect("oauth header renders")
-    .render(&context);
-    assert!(oauth.contains("href=\"/auth/google\""), "{oauth}");
-    assert!(oauth.contains("href=\"/login\""), "{oauth}");
-    assert!(!oauth.contains("/auth/github"), "{oauth}");
+    assert!(signed_out.contains("href=\"/profile\""), "{signed_out}");
+    assert!(signed_out.contains("href=\"/settings\""), "{signed_out}");
+    assert!(signed_out.contains("href=\"/login\""), "{signed_out}");
+    assert!(signed_out.contains(">Sign in<"), "{signed_out}");
+    assert!(!signed_out.contains("href=\"/logout\""), "{signed_out}");
+    assert!(!signed_out.contains("/auth/google"), "{signed_out}");
+    assert!(!signed_out.contains("/auth/github"), "{signed_out}");
     let signed_in = site_header_signed_in(&context, true, false, Some(SignedInState::In(None)))
       .single()
       .await
       .expect("signed-in header renders")
       .render(&context);
+    assert!(signed_in.contains("href=\"/profile\""), "{signed_in}");
+    assert!(signed_in.contains("href=\"/settings\""), "{signed_in}");
     assert!(signed_in.contains("href=\"/logout\""));
-    assert!(!signed_in.contains("href=\"/login\""));
+    assert!(signed_in.contains(">Sign out<"), "{signed_in}");
+    assert!(!signed_in.contains("href=\"/login\""), "{signed_in}");
     let inert = site_header_signed_in(&context, true, false, None)
       .single()
       .await
@@ -683,7 +657,11 @@ mod tests {
     .render(&context);
     assert!(member.contains("AL"), "{member}");
     assert!(member.contains("Ada Lovelace"), "{member}");
+    assert!(member.contains("href=\"/profile\""), "{member}");
+    assert!(member.contains("href=\"/settings\""), "{member}");
     assert!(member.contains("href=\"/logout\""), "{member}");
+    assert!(!inert.contains("href=\"/profile\""));
+    assert!(!inert.contains("href=\"/settings\""));
     assert!(!inert.contains("href=\"/login\""));
     assert!(!inert.contains("href=\"/logout\""));
   }
