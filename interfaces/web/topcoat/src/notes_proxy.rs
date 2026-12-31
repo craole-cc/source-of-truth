@@ -2209,6 +2209,11 @@ struct LoginView {
   email: bool,
 }
 
+const GOOGLE_MARK: &str = "<svg viewBox=\"0 0 48 48\" aria-hidden=\"true\"><path fill=\"#FFC107\" d=\"M43.611 20.083H42V20H24v8h11.303c-1.649 4.657-5.247 8-11.303 8-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z\"/><path fill=\"#FF3D00\" d=\"M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 16.318 4 9.656 8.337 6.306 14.691z\"/><path fill=\"#4CAF50\" d=\"M43.611 20.083H42V20H24v8h11.303c-.792 2.237-2.231 4.166-4.087 5.571-.001-.001.002-.001.003-.002l6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917z\"/><path fill=\"#1976D2\" d=\"M6.306 14.691C4.903 17.458 4 20.58 4 24c0 3.42.903 6.542 2.306 9.309l6.522-5.025C12.275 26.552 12 24.343 12 24s.275-2.552.828-4.284l-6.522-5.025z\"/></svg>";
+const GITHUB_MARK: &str = concat!(
+  "<svg viewBox=\"0 0 20 20\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M10 1.8C5.47 1.8 1.8 5.47 1.8 10C1.8 13.62 4.15 16.7 7.41 17.78C7.82 17.85 7.97 17.6 7.97 17.39C7.97 17.2 7.96 16.69 7.96 16.02C5.68 16.51 5.2 14.92 5.2 14.92C4.83 13.97 4.29 13.72 4.29 13.72C3.55 13.21 4.35 13.22 4.35 13.22C5.17 13.28 5.6 14.06 5.6 14.06C6.33 15.31 7.51 14.95 7.99 14.74C8.06 14.21 8.28 13.85 8.51 13.65C6.69 13.44 4.78 12.74 4.78 9.6C4.78 8.7 5.1 7.97 5.63 7.4C5.54 7.19 5.26 6.36 5.71 5.23C5.71 5.23 6.4 5.01 7.96 6.07C8.62 5.89 9.31 5.8 10 5.8C10.69 5.8 11.38 5.89 12.04 6.07C13.6 5.01 14.29 5.23 14.29 5.23C14.74 6.36 14.46 7.19 14.37 7.4C14.9 7.97 15.22 8.7 15.22 9.6C15.22 12.75 13.3 13.44 11.48 13.64C11.77 13.89 12.03 14.39 12.03 15.16C12.03 16.26 12.02 17.14 12.02 17.39C12.02 17.61 12.17 17.86 12.59 17.78C15.85 16.69 18.2 13.62 18.2 10C18.2 5.47 14.53 1.8 10 1.8Z\"/></svg>"
+);
+
 fn login_markup(view: &LoginView) -> String {
   let configured = view.password || view.google || view.github || view.email;
   let note = if !configured {
@@ -2222,16 +2227,20 @@ fn login_markup(view: &LoginView) -> String {
   } else if view.failed {
     "<p class=\"login-error\">That password didn't match. Try again.</p>"
   } else if matches!(view.email_notice, EmailNotice::Sent) {
-    "<p>Check your email for a sign-in link. It works once and expires in 15 minutes.</p>"
+    "<p class=\"login-note\">Check your email for a sign-in link. It works once and expires in 15 minutes.</p>"
   } else {
     ""
   };
   let mut oauth = String::new();
   if view.google {
-    oauth.push_str("<a class=\"oauth-btn\" href=\"/auth/google\">Sign in with Google</a>");
+    oauth.push_str(&format!(
+      "<a class=\"oauth-btn\" href=\"/auth/google\" aria-label=\"Continue with Google\" title=\"Continue with Google\">{GOOGLE_MARK}</a>"
+    ));
   }
   if view.github {
-    oauth.push_str("<a class=\"oauth-btn\" href=\"/auth/github\">Sign in with GitHub</a>");
+    oauth.push_str(&format!(
+      "<a class=\"oauth-btn\" href=\"/auth/github\" aria-label=\"Continue with GitHub\" title=\"Continue with GitHub\">{GITHUB_MARK}</a>"
+    ));
   }
   let mut blocks = Vec::new();
   if !oauth.is_empty() {
@@ -2239,17 +2248,22 @@ fn login_markup(view: &LoginView) -> String {
   }
   if view.email {
     blocks.push(
-      "<form method=\"post\" action=\"/auth/email\"><label for=\"em\">Email</label><input id=\"em\" name=\"email\" type=\"email\" autocomplete=\"email\" required><button type=\"submit\">Email me a sign-in link</button></form>".to_owned(),
+      "<form method=\"post\" action=\"/auth/email\"><label for=\"em\">Email address</label><input id=\"em\" name=\"email\" type=\"email\" autocomplete=\"email\" placeholder=\"Enter your email address\" required><button class=\"login-primary\" type=\"submit\">Continue</button></form>".to_owned(),
     );
   }
   if view.password {
     blocks.push(
-      "<form method=\"post\" action=\"/login\"><label for=\"pw\">Password</label><input id=\"pw\" name=\"password\" type=\"password\" autocomplete=\"current-password\" required><button type=\"submit\">Sign in</button></form>".to_owned(),
+      "<form method=\"post\" action=\"/login\"><label for=\"pw\">Password</label><input id=\"pw\" name=\"password\" type=\"password\" autocomplete=\"current-password\" required><button class=\"login-secondary\" type=\"submit\">Sign in</button></form>".to_owned(),
     );
   }
-  let body = blocks.join("<p class=\"oauth-or\">or</p>");
+  let body = blocks.join("<div class=\"login-divider\">or</div>");
+  let foot = if view.email {
+    "<p class=\"login-foot\">New here? Your first email link creates your vault.<br><a href=\"/notes\">Browse public notes</a></p>"
+  } else {
+    "<p class=\"login-foot\"><a href=\"/notes\">Browse public notes</a></p>"
+  };
   format!(
-    "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Sign in · Memory</title><link rel=\"stylesheet\" href=\"/styles/app.css\"><style>body{{font-family:var(--font-display,serif);background:var(--bg-cream,#faf6ef);color:var(--ink-primary,#1c1917);margin:0;display:grid;place-items:center;min-height:100vh}}.login-card{{background:#fff;border:1px solid #e7e0d4;border-radius:16px;padding:2rem;width:min(92vw,360px);box-shadow:0 12px 32px rgb(28 25 23 / .08)}}.login-card h1{{font-size:1.4rem;margin:.2rem 0 .4rem}}.login-card p{{color:#57534e;margin:.2rem 0 1rem}}.login-error{{color:#b91c1c!important}}label{{display:block;font-size:.85rem;margin-bottom:.35rem}}input{{width:100%;padding:.6rem .7rem;border:1px solid #d6d3cb;border-radius:10px;font:inherit}}button{{margin-top:1rem;width:100%;padding:.65rem;border:0;border-radius:10px;background:var(--teal-600,#0f766e);color:#fff;font:inherit;cursor:pointer}}.oauth-btn{{display:block;text-align:center;text-decoration:none;color:var(--ink-primary,#1c1917);background:#fff;border:1px solid #d6d3cb;border-radius:10px;padding:.6rem;margin-top:.6rem}}.oauth-or{{text-align:center;color:#78716c;margin:.8rem 0 0!important}}.oauth-row{{margin-top:.2rem}}</style></head><body><main class=\"login-card\"><h1>Memory</h1><p>Sign in to open your vault. Without signing in you can browse the public notes.</p>{note}{body}</main></body></html>"
+    "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Sign in · Memory</title><link rel=\"stylesheet\" href=\"/styles/app.css\"><style>:root{{--login-bg:#faf6ef;--login-card:#fffdf9;--login-ink:#1c1917;--login-muted:#6b625c;--login-border:#e4ddd2;--login-soft:#e6f4f1}}@media (prefers-color-scheme:dark){{:root:not([data-theme=\"light\"]){{--login-bg:#17201e;--login-card:#202b28;--login-ink:#f7f5f0;--login-muted:#c2cbc7;--login-border:#31403c;--login-soft:#0c5e57}}}}html[data-theme=\"dark\"]{{--login-bg:#17201e;--login-card:#202b28;--login-ink:#f7f5f0;--login-muted:#c2cbc7;--login-border:#31403c;--login-soft:#0c5e57}}body{{font-family:var(--font-ui,Inter,sans-serif);background:var(--login-bg);color:var(--login-ink);margin:0;display:grid;place-items:center;min-height:100vh;padding:1.5rem}}.login-card{{background:var(--login-card);border:1px solid var(--login-border);border-radius:20px;padding:2rem 1.75rem;width:min(92vw,400px);box-shadow:0 24px 60px rgb(28 25 23/.25)}}.login-card h1{{font-size:1.5rem;margin:0 0 .4rem;text-align:center}}.login-sub{{text-align:center;color:var(--login-muted);margin:0 0 1.25rem!important;font-size:.95rem}}.login-error{{color:#dc2626!important;text-align:center}}.login-note{{color:#0f766e;text-align:center}}label{{display:block;font-size:.9rem;margin:0 0 .4rem;font-weight:600}}input{{width:100%;padding:.7rem .8rem;border:1px solid var(--login-border);border-radius:10px;font:inherit;background:var(--login-card);color:var(--login-ink)}}input:focus{{outline:2px solid #0f766e;outline-offset:1px}}.login-primary{{margin-top:.8rem;width:100%;padding:.7rem;border:0;border-radius:10px;background:#0f766e;color:#fff;font:inherit;font-weight:600;cursor:pointer}}.login-primary:hover{{background:#0a4c46}}.login-secondary{{margin-top:.8rem;width:100%;padding:.65rem;border-radius:10px;background:transparent;border:1px solid var(--login-border);color:var(--login-ink);font:inherit;font-weight:600;cursor:pointer}}.login-secondary:hover{{background:var(--login-soft)}}.oauth-row{{display:flex;gap:.6rem}}.oauth-btn{{flex:1;display:flex;align-items:center;justify-content:center;height:52px;border:1px solid var(--login-border);border-radius:12px;background:var(--login-card);color:var(--login-ink)}}.oauth-btn:hover{{background:var(--login-soft)}}.oauth-btn svg{{width:24px;height:24px}}.login-divider{{display:flex;align-items:center;gap:.9rem;margin:1.1rem 0;color:var(--login-muted);font-size:.85rem}}.login-divider::before,.login-divider::after{{content:\"\";flex:1;border-top:1px solid var(--login-border)}}.login-foot{{text-align:center;color:var(--login-muted);font-size:.9rem;margin:1.1rem 0 0!important;line-height:1.6}}.login-foot a{{color:#0e7490}}</style></head><body><main class=\"login-card\"><h1>Sign in</h1><p class=\"login-sub\">Sign in to open your vault.</p>{note}{body}{foot}</main></body></html>"
   )
 }
 
@@ -2649,6 +2663,10 @@ mod tests {
     let oauth_only = login_markup(&test_login_view(false, true, true));
     assert!(!oauth_only.contains("<form"));
     assert!(oauth_only.contains("href=\"/auth/google\""));
+    assert!(
+      oauth_only.contains("aria-label=\"Continue with Google\""),
+      "{oauth_only}"
+    );
     assert!(oauth_only.contains("href=\"/auth/github\""));
     let mut failed = test_login_view(false, true, false);
     failed.oauth_failed = true;
@@ -2665,7 +2683,8 @@ mod tests {
       "{markup}"
     );
     assert!(markup.contains("type=\"email\""), "{markup}");
-    assert!(markup.contains("Email me a sign-in link"), "{markup}");
+    assert!(markup.contains("Enter your email address"), "{markup}");
+    assert!(markup.contains(">Continue<"), "{markup}");
     view.email_notice = EmailNotice::Sent;
     assert!(login_markup(&view).contains("Check your email for a sign-in link"));
     view.email_notice = EmailNotice::Failed;
