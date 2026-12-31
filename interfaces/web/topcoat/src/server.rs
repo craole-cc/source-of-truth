@@ -65,11 +65,11 @@ impl NotesGate {
 /// Insert the public sign-in state for the site header, from the same
 /// session store the notes proxy gates on.
 async fn signed_in_extension(
-  State(sessions): State<crate::notes_proxy::Sessions>,
+  State((sessions, gate)): State<(crate::notes_proxy::Sessions, NotesGate)>,
   mut request: Request,
   next: Next,
 ) -> Response {
-  let signed_in = crate::notes_proxy::signed_in_state(request.headers(), &sessions);
+  let signed_in = crate::notes_proxy::signed_in_state(request.headers(), &sessions, &gate);
   request
     .extensions_mut()
     .insert(crate::pages::layout::SignedIn(Some(signed_in)));
@@ -136,11 +136,12 @@ fn dynamic_router(notes_url: NotesUrl) -> Router {
 /// Returns an error when the listener fails.
 pub async fn serve_projected(listener: TcpListener, gate: NotesGate) -> Result<()> {
   let sessions = crate::notes_proxy::Sessions::default();
+  let menu_gate = gate.clone();
   let router = Router::new()
     .merge(home::routes())
     .merge(crate::notes_proxy::routes_with_sessions(gate, sessions.clone()))
     .merge(shared::routes())
-    .layer(from_fn_with_state(sessions, signed_in_extension))
+    .layer(from_fn_with_state((sessions, menu_gate), signed_in_extension))
     .layer(from_fn_with_state(
       Arc::new(Mutex::new(Some("/notes".to_owned()))),
       current_notes_url,

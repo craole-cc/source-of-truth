@@ -310,11 +310,19 @@ pub fn authenticated(headers: &header::HeaderMap, sessions: &Sessions) -> bool {
 
 /// The header sign-in state for a request: owner sessions have no
 /// profile label; member sessions carry their display label.
-pub fn signed_in_state(headers: &header::HeaderMap, sessions: &Sessions) -> crate::pages::layout::SignedInState {
+pub fn signed_in_state(
+  headers: &header::HeaderMap,
+  sessions: &Sessions,
+  gate: &NotesGate,
+) -> crate::pages::layout::SignedInState {
   match sessions.identity_of(cookie_token(headers).as_deref()) {
     Some(SessionIdentity::Owner) => crate::pages::layout::SignedInState::In(None),
     Some(SessionIdentity::Member(member)) => crate::pages::layout::SignedInState::In(member.display_label()),
-    None => crate::pages::layout::SignedInState::Out,
+    None => crate::pages::layout::SignedInState::Out(crate::pages::layout::AuthOptions {
+      password: password(gate).is_some(),
+      google: gate.oauth.google.is_some(),
+      github: gate.oauth.github.is_some(),
+    }),
   }
 }
 
@@ -1898,7 +1906,7 @@ async fn notes_page(
   axum::extract::State(state): axum::extract::State<ProxyState>,
   headers: header::HeaderMap,
 ) -> Response {
-  let signed_in = signed_in_state(&headers, &state.sessions);
+  let signed_in = signed_in_state(&headers, &state.sessions, &state.gate);
   crate::pages::notes::render_shell(NOTES_APP_PATH, false, Some(signed_in)).await
 }
 

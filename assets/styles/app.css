@@ -382,6 +382,77 @@ a:focus-visible {
 	background: var(--avatar-ring-hover-bg);
 }
 
+.avatar-menu {
+	position: relative;
+}
+
+.avatar-menu summary {
+	list-style: none;
+}
+
+.avatar-menu summary::-webkit-details-marker {
+	display: none;
+}
+
+.avatar-dropdown {
+	position: absolute;
+	top: calc(100% + 8px);
+	right: 0;
+	z-index: 60;
+	min-width: 248px;
+	padding: 6px;
+	border: 1px solid var(--topbar-border);
+	border-radius: var(--radius-sm);
+	background: var(--topbar-bg);
+	box-shadow: 0 18px 44px rgb(28 25 23 / 0.18);
+}
+
+.avatar-dropdown-title {
+	margin: 6px 8px 4px;
+	font-size: 0.8rem;
+	opacity: 0.72;
+}
+
+.avatar-dropdown-item {
+	display: block;
+	padding: 8px 10px;
+	border-radius: 8px;
+	color: var(--topbar-ink);
+	text-decoration: none;
+	font-size: 0.92rem;
+}
+
+.avatar-dropdown-item:hover {
+	background: var(--topbar-hover-bg);
+}
+
+.avatar-profile {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 6px 8px 10px;
+	margin-bottom: 6px;
+	border-bottom: 1px solid var(--topbar-border);
+}
+
+.avatar-profile-name {
+	display: block;
+	font-weight: 600;
+	font-size: 0.92rem;
+}
+
+.avatar-profile-sub {
+	display: block;
+	font-size: 0.78rem;
+	opacity: 0.72;
+}
+
+.avatar-initials {
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+}
+
 .avatar-ring svg {
 	width: 17px;
 	height: 17px;
