@@ -31,7 +31,11 @@ pub async fn view(Extension(notes_url): Extension<Option<String>>) -> Response {
 /// The site shell around the notes app: header/footer with the app
 /// framed between them. `private_session` adds the vault links, which
 /// only the local router serves.
-pub(crate) async fn render_shell(src: &str, private_session: bool, signed_in: Option<bool>) -> Response {
+pub(crate) async fn render_shell(
+  src: &str,
+  private_session: bool,
+  signed_in: Option<crate::pages::layout::SignedInState>,
+) -> Response {
   let context = Cx::default();
   let cx = &context;
   let document = layout(

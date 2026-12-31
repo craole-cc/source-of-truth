@@ -1,18 +1,29 @@
 //! Shared page shells and site chrome.
 use crate::__internal::prelude::*;
 
-/// Public sign-in state for the header avatar: `Some(true)` signed in,
-/// `Some(false)` signed out (sign-in available on this router),
-/// `None` where no sign-in exists (the avatar stays an inert button).
-/// The public router's middleware inserts it per request; routers
-/// without that layer simply never carry it.
-#[derive(Clone, Copy, Default)]
-pub(crate) struct SignedIn(pub Option<bool>);
+/// Public sign-in state for the header avatar: `Some(SignedInState::In)`
+/// signed in, `Some(SignedInState::Out)` signed out (sign-in available
+/// on this router), `None` where no sign-in exists (the avatar stays an
+/// inert button). The public router's middleware inserts it per
+/// request; routers without that layer simply never carry it.
+#[derive(Clone, Default)]
+pub(crate) struct SignedIn(pub Option<SignedInState>);
+
+/// Who the header avatar represents. `In` carries the member's display
+/// label (profile name, email, or login) for the avatar initials;
+/// `None` there is the site owner, who has no profile label.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum SignedInState {
+  /// Signed out: the avatar links to the sign-in page.
+  Out,
+  /// Signed in: the avatar links to sign-out.
+  In(Option<String>),
+}
 
 /// The sign-in state carried by a request's extensions, if the public
 /// router's middleware inserted one.
-pub(crate) fn signed_in_from(extensions: &axum::http::Extensions) -> Option<bool> {
-  extensions.get::<SignedIn>().and_then(|signed| signed.0)
+pub(crate) fn signed_in_from(extensions: &axum::http::Extensions) -> Option<SignedInState> {
+  extensions.get::<SignedIn>().and_then(|signed| signed.0.clone())
 }
 
 pub fn layout<'a>(
@@ -73,7 +84,7 @@ pub(crate) fn site_header_signed_in(
   cx: &Cx,
   notes_available: bool,
   private_session: bool,
-  signed_in: Option<bool>,
+  signed_in: Option<SignedInState>,
 ) -> Child<'_> {
   Child::new(view! {
       <header class="topbar">
@@ -102,7 +113,7 @@ pub(crate) fn site_header_signed_in(
                       >
                   </picture>
               </a>
-              (topbar_nav(cx, notes_available, private_session, false, signed_in))
+              (topbar_nav(cx, notes_available, private_session, false, signed_in.clone()))
               <button
                   class="menu-btn"
                   id="menuOpenBtn"
@@ -206,7 +217,7 @@ fn topbar_nav(
   notes_available: bool,
   private_session: bool,
   mobile: bool,
-  signed_in: Option<bool>,
+  signed_in: Option<SignedInState>,
 ) -> Child<'_> {
   let class = if mobile { "mobile-drawer" } else { "nav-cluster" };
   let id = if mobile { "mobileDrawer" } else { "desktopNav" };
@@ -277,7 +288,7 @@ fn topbar_nav(
   })
 }
 
-fn topbar_actions(cx: &Cx, mobile: bool, signed_in: Option<bool>) -> Child<'_> {
+fn topbar_actions(cx: &Cx, mobile: bool, signed_in: Option<SignedInState>) -> Child<'_> {
   Child::new(view! {
       <span class="nav-divider" aria-hidden="true"></span>
       <a
@@ -300,8 +311,9 @@ fn topbar_actions(cx: &Cx, mobile: bool, signed_in: Option<bool>) -> Child<'_> {
 }
 
 /// The header avatar: a sign-in link when signed out, a sign-out link
-/// when signed in (public router only), an inert button elsewhere.
-fn avatar_link(cx: &Cx, signed_in: Option<bool>) -> Child<'_> {
+/// when signed in (public router only; members see their initials),
+/// an inert button elsewhere.
+fn avatar_link(cx: &Cx, signed_in: Option<SignedInState>) -> Child<'_> {
   let icon = Child::new(view! {
       <span class="avatar-ring">
           <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
@@ -322,15 +334,29 @@ fn avatar_link(cx: &Cx, signed_in: Option<bool>) -> Child<'_> {
       </span>
   });
   match signed_in {
-    Some(true) => Child::new(view! {
-        <a
-            class="avatar-btn"
-            href="/logout"
-            aria-label=(home_content::TOPBAR_SIGN_OUT_LABEL)
-            title=(home_content::TOPBAR_SIGN_OUT_LABEL)
-        >(icon)</a>
-    }),
-    Some(false) => Child::new(view! {
+    Some(SignedInState::In(label)) => {
+      let content = match label.as_deref() {
+        Some(text) if !text.trim().is_empty() => {
+          let initials = avatar_initials(text);
+          Child::new(view! {
+              <span
+                  class="avatar-ring"
+                  style="display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:600"
+              >(initials)</span>
+          })
+        }
+        _ => icon,
+      };
+      Child::new(view! {
+          <a
+              class="avatar-btn"
+              href="/logout"
+              aria-label=(home_content::TOPBAR_SIGN_OUT_LABEL)
+              title=(home_content::TOPBAR_SIGN_OUT_LABEL)
+          >(content)</a>
+      })
+    }
+    Some(SignedInState::Out) => Child::new(view! {
         <a
             class="avatar-btn"
             href="/login"
@@ -347,6 +373,22 @@ fn avatar_link(cx: &Cx, signed_in: Option<bool>) -> Child<'_> {
         >(icon)</button>
     }),
   }
+}
+
+/// Up to two uppercase initials for a signed-in member's avatar,
+/// from their display label: name parts, or the email local part.
+fn avatar_initials(label: &str) -> String {
+  let who = label.split('@').next().unwrap_or(label);
+  let mut initials = String::new();
+  for part in who.split(|ch: char| !ch.is_alphanumeric()) {
+    if let Some(first) = part.chars().next() {
+      initials.extend(first.to_uppercase());
+      if initials.chars().count() == 2 {
+        break;
+      }
+    }
+  }
+  if initials.is_empty() { "?".to_owned() } else { initials }
 }
 
 fn theme_toggle(cx: &Cx, mobile: bool) -> Child<'_> {
@@ -530,17 +572,25 @@ pub(crate) fn site_footer(cx: &Cx, notes_available: bool, private_session: bool)
 mod tests {
   use super::*;
 
+  #[test]
+  fn avatar_initials_come_from_names_and_email_local_parts() {
+    assert_eq!(avatar_initials("Ada Lovelace"), "AL");
+    assert_eq!(avatar_initials("ada@example.com"), "A");
+    assert_eq!(avatar_initials("ada_lovelace"), "AL");
+    assert_eq!(avatar_initials("  "), "?");
+  }
+
   #[tokio::test]
   async fn header_avatar_links_follow_sign_in_state() {
     let context = Cx::default();
-    let signed_out = site_header_signed_in(&context, true, false, Some(false))
+    let signed_out = site_header_signed_in(&context, true, false, Some(SignedInState::Out))
       .single()
       .await
       .expect("signed-out header renders")
       .render(&context);
     assert!(signed_out.contains("href=\"/login\""));
     assert!(!signed_out.contains("href=\"/logout\""));
-    let signed_in = site_header_signed_in(&context, true, false, Some(true))
+    let signed_in = site_header_signed_in(&context, true, false, Some(SignedInState::In(None)))
       .single()
       .await
       .expect("signed-in header renders")
@@ -553,6 +603,18 @@ mod tests {
       .expect("stateless header renders")
       .render(&context);
     assert!(inert.contains("avatar-btn"));
+    let member = site_header_signed_in(
+      &context,
+      true,
+      false,
+      Some(SignedInState::In(Some("Ada Lovelace".to_owned()))),
+    )
+    .single()
+    .await
+    .expect("member header renders")
+    .render(&context);
+    assert!(member.contains("AL"), "{member}");
+    assert!(member.contains("href=\"/logout\""), "{member}");
     assert!(!inert.contains("href=\"/login\""));
     assert!(!inert.contains("href=\"/logout\""));
   }

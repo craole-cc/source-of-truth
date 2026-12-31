@@ -3,12 +3,42 @@ use crate::__internal::prelude::*;
 /// The current notes URL, shared with the process that manages `NoteDiscovery`.
 pub type NotesUrl = Arc<Mutex<Option<String>>>;
 
-/// Shared state for the public notes proxy: the loopback `NoteDiscovery`
-/// upstream (whole vault) and the owner-login password it gates on
-/// (None or empty disables login; anonymous traffic stays read-only).
+/// One OAuth provider's client credentials (Google or GitHub sign-in).
+#[derive(Debug)]
+pub struct OAuthProvider {
+  pub client_id: String,
+  pub client_secret: String,
+}
+
+/// OAuth sign-in configuration for the public site.
+///
+/// Read from the environment by the engine. A provider without
+/// credentials is not offered on the login page. The allowlists,
+/// when non-empty, restrict which provider accounts may sign in
+/// (Google by email, GitHub by login); empty lets any account the
+/// provider authenticates in, scoped to its own vault namespace by
+/// the notes proxy.
+#[derive(Debug)]
+pub struct OAuthConfig {
+  pub google: Option<OAuthProvider>,
+  pub github: Option<OAuthProvider>,
+  pub allowed_emails: Vec<String>,
+  pub allowed_github_users: Vec<String>,
+  /// Public base URL for OAuth redirects (`https://sot.craole.cc`);
+  /// derived from the request host when unset.
+  pub base_url: Option<String>,
+}
+
+/// Shared state for the public notes proxy.
+///
+/// The loopback `NoteDiscovery` upstream (whole vault), the
+/// owner-login password it gates on (None or empty disables
+/// password login; anonymous traffic stays read-only), and the
+/// OAuth configuration for member sign-in.
 pub struct NotesGate {
   pub(crate) upstream: NotesUrl,
   pub(crate) password: Arc<Mutex<Option<String>>>,
+  pub(crate) oauth: Arc<OAuthConfig>,
 }
 
 impl Clone for NotesGate {
@@ -16,14 +46,19 @@ impl Clone for NotesGate {
     Self {
       upstream: self.upstream.clone(),
       password: self.password.clone(),
+      oauth: self.oauth.clone(),
     }
   }
 }
 
 impl NotesGate {
   #[must_use]
-  pub const fn new(upstream: NotesUrl, password: Arc<Mutex<Option<String>>>) -> Self {
-    Self { upstream, password }
+  pub const fn new(upstream: NotesUrl, password: Arc<Mutex<Option<String>>>, oauth: Arc<OAuthConfig>) -> Self {
+    Self {
+      upstream,
+      password,
+      oauth,
+    }
   }
 }
 
@@ -34,7 +69,7 @@ async fn signed_in_extension(
   mut request: Request,
   next: Next,
 ) -> Response {
-  let signed_in = crate::notes_proxy::authenticated(request.headers(), &sessions);
+  let signed_in = crate::notes_proxy::signed_in_state(request.headers(), &sessions);
   request
     .extensions_mut()
     .insert(crate::pages::layout::SignedIn(Some(signed_in)));

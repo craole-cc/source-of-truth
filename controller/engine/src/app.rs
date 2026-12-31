@@ -166,6 +166,49 @@ async fn stop_with_paths(paths: &Paths) -> Result<()> {
   stop_legacy(&paths.run_dir).await
 }
 
+/// The public site's OAuth configuration from the environment.
+///
+/// A provider without both client credentials is not offered; the
+/// allowlists split on commas (empty allows any authenticated
+/// account); the base URL is trimmed and may be absent.
+fn oauth_config_from_env() -> Arc<web_topcoat::server::OAuthConfig> {
+  fn provider(id: &str, secret: &str) -> Option<web_topcoat::server::OAuthProvider> {
+    let (Ok(id), Ok(secret)) = (configuration::external(id), configuration::external(secret)) else {
+      return None;
+    };
+    let (id, secret) = (id.trim(), secret.trim());
+    if id.is_empty() || secret.is_empty() {
+      return None;
+    }
+    Some(web_topcoat::server::OAuthProvider {
+      client_id: id.to_owned(),
+      client_secret: secret.to_owned(),
+    })
+  }
+  fn list(key: &str) -> Vec<String> {
+    configuration::external(key).map_or_else(
+      |_| Vec::new(),
+      |value| {
+        value
+          .split(',')
+          .map(|item| item.trim().to_lowercase())
+          .filter(|item| !item.is_empty())
+          .collect()
+      },
+    )
+  }
+  Arc::new(web_topcoat::server::OAuthConfig {
+    google: provider("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"),
+    github: provider("GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"),
+    allowed_emails: list("OAUTH_ALLOWED_EMAILS"),
+    allowed_github_users: list("OAUTH_ALLOWED_GITHUB_USERS"),
+    base_url: configuration::external("OAUTH_BASE_URL")
+      .ok()
+      .map(|value| value.trim().trim_end_matches('/').to_owned())
+      .filter(|value| !value.is_empty()),
+  })
+}
+
 async fn run_with_paths(
   paths: Paths,
   local_mode: Option<OpenMode>,
@@ -221,7 +264,7 @@ async fn run_with_paths(
     let mut deferred = Box::pin(deferred);
     let mut waiting_for_notes =
       matches!(selected_vault, VaultSetupState::Missing { .. }) && configuration::env("NOTES_URL").is_err();
-    let gate = web_topcoat::server::NotesGate::new(notes_url.clone(), notes_password.clone());
+    let gate = web_topcoat::server::NotesGate::new(notes_url.clone(), notes_password.clone(), oauth_config_from_env());
     let public = web_topcoat::server::serve_projected(listener, gate);
     let local = async {
       match local_mode {

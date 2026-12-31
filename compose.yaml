@@ -14,6 +14,21 @@ x-app: &app
     # Public site sign-in password. Set AUTHENTICATION_PASSWORD in .env
     # to override; the fallback is a publicly known demo password.
     AUTHENTICATION_PASSWORD: ${AUTHENTICATION_PASSWORD:-DEMO_PASSWORD}
+    # OAuth member sign-in (create Google/GitHub OAuth apps; empty
+    # disables each provider). Register redirect URIs
+    # https://sot.craole.cc/auth/google/callback and
+    # https://sot.craole.cc/auth/github/callback.
+    GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+    GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+    GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+    GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+    # Optional OAuth allowlists (comma-separated; empty allows any
+    # account the provider authenticates).
+    OAUTH_ALLOWED_EMAILS: ${OAUTH_ALLOWED_EMAILS:-}
+    OAUTH_ALLOWED_GITHUB_USERS: ${OAUTH_ALLOWED_GITHUB_USERS:-}
+    # Public base URL for OAuth redirects when the request host does
+    # not already match the registered URIs.
+    OAUTH_BASE_URL: ${OAUTH_BASE_URL:-}
   build:
     context: .
     dockerfile: docker/Dockerfile

@@ -78,7 +78,11 @@ pub(crate) async fn local_docs(Extension(notes_url): Extension<Option<String>>) 
 /// in, plus the shared stylesheet and theme script so the chrome is styled.
 /// The export keeps its own header/footer for standalone use; the served
 /// route replaces them so `/docs` matches every other local page.
-async fn document_docs(notes_available: bool, private_session: bool, signed_in: Option<bool>) -> Response {
+async fn document_docs(
+  notes_available: bool,
+  private_session: bool,
+  signed_in: Option<crate::pages::layout::SignedInState>,
+) -> Response {
   let context = Cx::default();
   let cx = &context;
   let header = match crate::pages::layout::site_header_signed_in(cx, notes_available, private_session, signed_in)
@@ -168,7 +172,11 @@ pub(crate) async fn local_view(Extension(notes_url): Extension<Option<String>>) 
   render(notes_url.is_some(), true, None).await
 }
 
-async fn render(notes_available: bool, private_session: bool, signed_in: Option<bool>) -> Response {
+async fn render(
+  notes_available: bool,
+  private_session: bool,
+  signed_in: Option<crate::pages::layout::SignedInState>,
+) -> Response {
   let context = Cx::default();
   let cx = &context;
   let document = view! {
