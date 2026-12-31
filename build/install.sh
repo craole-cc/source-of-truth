@@ -20,16 +20,36 @@ usage() {
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --name) name="${2:?--name needs a value}"; shift 2 ;;
-    --path) path="${2:?--path needs a value}"; shift 2 ;;
-    --source) source="${2:?--source needs a value}"; shift 2 ;;
-    --seed) seed="${2:?--seed needs a value}"; shift 2 ;;
-    --url) url="${2:?--url needs a value}"; shift 2 ;;
-    --owner) owner="${2:?--owner needs a value}"; shift 2 ;;
-    --namespace) namespace="${2:?--namespace needs a value}"; shift 2 ;;
-    --repository) repository="${2:?--repository needs a value}"; shift 2 ;;
-    -h|--help) usage; exit 0 ;;
-    *) usage; exit 2 ;;
+  --name)
+    name="${2:?--name needs a value}"; shift 2
+    ;;
+  --path)
+    path="${2:?--path needs a value}"; shift 2
+    ;;
+  --source)
+    source="${2:?--source needs a value}"; shift 2
+    ;;
+  --seed)
+    seed="${2:?--seed needs a value}"; shift 2
+    ;;
+  --url)
+    url="${2:?--url needs a value}"; shift 2
+    ;;
+  --owner)
+    owner="${2:?--owner needs a value}"; shift 2
+    ;;
+  --namespace)
+    namespace="${2:?--namespace needs a value}"; shift 2
+    ;;
+  --repository)
+    repository="${2:?--repository needs a value}"; shift 2
+    ;;
+  -h | --help)
+    usage; exit 0
+    ;;
+  *)
+    usage; exit 2
+    ;;
   esac
 done
 
