@@ -175,6 +175,16 @@ impl InviteStore {
     Ok(MintedInvite { id, opaque })
   }
 
+  /// Finds one invite by public id, if it is still stored.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error when the store cannot be read or is corrupt;
+  /// an absent id is `None`, not an error.
+  pub fn find(&self, id: &str) -> Result<Option<InviteRecord>, InviteError> {
+    Ok(self.list()?.into_iter().find(|record| record.id == id))
+  }
+
   /// Lists the stored invites without their hashes.
   ///
   /// # Errors

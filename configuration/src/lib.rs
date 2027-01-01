@@ -49,6 +49,7 @@ pub use {
     sessions_path,
     grants_path,
     audit_path,
+    credentials_path,
   },
 };
 

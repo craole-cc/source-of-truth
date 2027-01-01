@@ -385,6 +385,7 @@ pub mod __internal {
           LocalServicePhase,
           LocalServiceStatus,
           RedeemedInvite as WebRedeemedInvite,
+          SignedInInvite as WebSignedInInvite,
           VaultAdoptionPreview as WebVaultAdoptionPreview,
           VaultSetupOutcome as WebVaultSetupOutcome,
           VaultSetupPrefill as WebVaultSetupPrefill,

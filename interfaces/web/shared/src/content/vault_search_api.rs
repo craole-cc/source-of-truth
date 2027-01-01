@@ -254,6 +254,9 @@ pub struct InviteSummary {
   pub session_ids: Vec<String>,
   /// Tool token minted at redemption (revoked on revoke).
   pub token_id: Option<String>,
+  /// Sign-in email registered at redemption, if the collaborator
+  /// set one (§6).
+  pub email: Option<String>,
 }
 
 /// What a successful redemption hands the collaborator: the session
@@ -265,6 +268,24 @@ pub struct RedeemedInvite {
   /// Fresh §4.1 bearer token carrying the invite role's scopes.
   pub token_opaque: String,
   /// Role the session and token carry (§5.1).
+  pub role: Role,
+  /// Invite label, for the welcome message.
+  pub label: Option<String>,
+  /// Sign-in email the collaborator registered, when one was set
+  /// (§6); `None` for a bare link redemption.
+  pub email: Option<String>,
+}
+
+/// What a successful email + password sign-in hands the
+/// collaborator: a fresh session cookie (§5.2, §6). No tool token is
+/// minted — the redemption token stays the only one.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SignedInInvite {
+  /// Cookie value for the fresh collaborator session (§5.2).
+  pub session_cookie: String,
+  /// Normalized sign-in email (§6).
+  pub email: String,
+  /// Role the session carries (§5.1).
   pub role: Role,
   /// Invite label, for the welcome message.
   pub label: Option<String>,
@@ -396,8 +417,27 @@ pub trait VaultSearch: Send + Sync {
   /// Redeems an invite exactly once: stamps it used, binds a fresh
   /// session plus a role-scoped tool token, and returns both
   /// credentials (the token is shown to the collaborator exactly once).
-  fn invite_redeem(&self, _opaque: &str) -> VaultFuture<'_, StdResult<RedeemedInvite, String>> {
+  /// When `email` and `password` are both given (§6), they are
+  /// validated before the link is burned and registered as the
+  /// collaborator's sign-in credentials; both or neither, never one.
+  fn invite_redeem(
+    &self,
+    _opaque: &str,
+    _email: Option<String>,
+    _password: Option<String>,
+  ) -> VaultFuture<'_, StdResult<RedeemedInvite, String>> {
     Box::pin(async { Err("Invites are unavailable.".into()) })
+  }
+  /// Signs a collaborator in with the email + password registered at
+  /// redemption (§6): verifies the password and binds a fresh
+  /// session under the invite — no new tool token. Every failure is
+  /// the same refusal, so sign-in cannot enumerate accounts.
+  fn collaborator_sign_in(
+    &self,
+    _email: String,
+    _password: String,
+  ) -> VaultFuture<'_, StdResult<SignedInInvite, String>> {
+    Box::pin(async { Err("Sign-in is unavailable.".into()) })
   }
   /// Lists invites with the sessions and token they bound.
   fn invites(&self) -> VaultFuture<'_, Vec<InviteSummary>> {

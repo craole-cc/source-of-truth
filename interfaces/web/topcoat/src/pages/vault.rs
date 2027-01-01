@@ -23,6 +23,7 @@ use {
     InviteSummary,
     LocalServicePhase,
     RedeemedInvite,
+    SignedInInvite,
     client_snippets,
   },
 };
@@ -40,6 +41,10 @@ pub(crate) fn routes() -> Router {
     .route(SHARE_ROUTE, get(sharing_view).post(sharing_action))
     .route(INVITE_ROUTE, get(invite_preview_view))
     .route(INVITE_REDEEM_ROUTE, axum::routing::post(invite_redeem_action))
+    .route(
+      LOGIN_ROUTE,
+      get(collaborator_login_view).post(collaborator_sign_in_action),
+    )
     .route(GRANT_ROUTE, axum::routing::post(grant_action))
     .route(CONNECT_VERIFY_ROUTE, axum::routing::post(verify_connection))
     .route(CONNECT_CLIENT_ACTION_ROUTE, axum::routing::post(connect_client_action))
@@ -1174,6 +1179,10 @@ async fn render_sharing(
                       if invite.token_id.is_some() {
                         " · token issued"
                       }
+                      if let Some(email) = &invite.email {
+                        " · sign-in "
+                        (email.as_str())
+                      }
                     } else {
                       "Awaiting acceptance"
                     }
@@ -1291,7 +1300,7 @@ async fn invite_preview_view(
   match vault.invite_preview(&opaque).await {
     // §5.2: previewing never burns the single-use link; only the
     // POST acceptance below redeems it.
-    Some(invite) => render_invite_landing(notes_available, &opaque, &invite).await,
+    Some(invite) => render_invite_landing(notes_available, &opaque, &invite, None).await,
     None => {
       render_invite_invalid(
         notes_available,
@@ -1309,7 +1318,9 @@ async fn invite_redeem_action(
 ) -> Response {
   let notes_available = notes_url.is_some();
   let opaque = form.get("invite").cloned().unwrap_or_default();
-  match vault.invite_redeem(&opaque).await {
+  let email = form.get("email").filter(|value| !value.trim().is_empty()).cloned();
+  let password = form.get("password").filter(|value| !value.is_empty()).cloned();
+  match vault.invite_redeem(&opaque, email, password).await {
     Ok(redeemed) => {
       let mut response = render_invite_welcome(notes_available, &redeemed).await;
       let cookie = format!(
@@ -1323,15 +1334,33 @@ async fn invite_redeem_action(
       );
       response
     }
-    Err(error) => render_invite_invalid(notes_available, &error).await,
+    Err(error) => match vault.invite_preview(&opaque).await {
+      // The link is still live (e.g. the chosen password was too
+      // short): let the collaborator fix the form and retry.
+      Some(invite) => render_invite_landing(notes_available, &opaque, &invite, Some(error.as_str())).await,
+      None => render_invite_invalid(notes_available, &error).await,
+    },
   }
 }
 
-async fn render_invite_landing(notes_available: bool, opaque: &str, invite: &InviteSummary) -> Response {
+async fn render_invite_landing(
+  notes_available: bool,
+  opaque: &str,
+  invite: &InviteSummary,
+  error: Option<&str>,
+) -> Response {
   let blurb = role_blurb(invite.role);
   let who = invite.label.as_deref().unwrap_or("The vault owner");
   let context = Cx::default();
   let cx = &context;
+  let error_notice = match error {
+    Some(message) => Child::new(view! {
+      <section class="vault-error" role="alert">
+        <p>(message)</p>
+      </section>
+    }),
+    None => Child::new(view! { <span></span> }),
+  };
   render_document(
     layout(
       cx,
@@ -1353,12 +1382,35 @@ async fn render_invite_landing(notes_available: bool, opaque: &str, invite: &Inv
               "."
             </p>
             <p>
-              "Accepting uses this link once: it signs you in on this device and shows a personal API token for your tools. Keep the token secret — anyone holding it has your role."
+              "Choose the email and password you will sign in with later — this link works once, your password keeps working. Accepting also shows a personal API token for your tools. Keep the token secret — anyone holding it has your role."
             </p>
+            (error_notice)
             <form method="post" action=(INVITE_REDEEM_ROUTE)>
               <input type="hidden" name="invite" value=(opaque)>
+              <label for="invite-email">"Email"</label>
+              <input
+                  id="invite-email"
+                  name="email"
+                  type="email"
+                  required=(true)
+                  autocomplete="email"
+              >
+              <label for="invite-password">"Password (8+ characters)"</label>
+              <input
+                  id="invite-password"
+                  name="password"
+                  type="password"
+                  required=(true)
+                  minlength="8"
+                  autocomplete="new-password"
+              >
               <button class="vault-button" type="submit">"Accept invitation"</button>
             </form>
+            <p>
+              "Already accepted an invite on this device? "
+              <a href=(LOGIN_ROUTE)>"Sign in"</a>
+              "."
+            </p>
           </main>
         </div>
         (site_footer(cx, notes_available, true))
@@ -1389,6 +1441,11 @@ async fn render_invite_invalid(notes_available: bool, message: &str) -> Response
               <p>(message)</p>
             </section>
             <p>"Ask the vault owner for a fresh invite link."</p>
+            <p>
+              "Already have sign-in credentials? "
+              <a href=(LOGIN_ROUTE)>"Sign in"</a>
+              "."
+            </p>
           </main>
         </div>
         (site_footer(cx, notes_available, true))
@@ -1405,6 +1462,16 @@ async fn render_invite_welcome(notes_available: bool, redeemed: &RedeemedInvite)
   let name = redeemed.label.as_deref().unwrap_or("there");
   let context = Cx::default();
   let cx = &context;
+  let email_notice = match &redeemed.email {
+    Some(email) => Child::new(view! {
+      <p>
+        "You can sign in again later with "
+        (email.as_str())
+        " and the password you just chose."
+      </p>
+    }),
+    None => Child::new(view! { <span></span> }),
+  };
   render_document(
     layout(
       cx,
@@ -1429,6 +1496,7 @@ async fn render_invite_welcome(notes_available: bool, redeemed: &RedeemedInvite)
               <p>"Your API token (shown once — store it somewhere safe):"</p>
               <p class="vault-entry-path"><code>(redeemed.token_opaque.as_str())</code></p>
             </section>
+            (email_notice)
             <p>
               <a href=(ROUTE)>"Open the vault"</a>
             </p>
@@ -1439,6 +1507,134 @@ async fn render_invite_welcome(notes_available: bool, redeemed: &RedeemedInvite)
     ),
     cx,
     "vault invitation",
+  )
+  .await
+}
+
+async fn collaborator_login_view(Extension(notes_url): Extension<Option<String>>) -> Response {
+  render_collaborator_login(notes_url.is_some(), None).await
+}
+
+async fn collaborator_sign_in_action(
+  Extension(notes_url): Extension<Option<String>>,
+  Extension(vault): Extension<Arc<dyn VaultSearch>>,
+  axum::extract::Form(form): axum::extract::Form<HashMap<String, String>>,
+) -> Response {
+  let notes_available = notes_url.is_some();
+  let email = form.get("email").cloned().unwrap_or_default();
+  let password = form.get("password").cloned().unwrap_or_default();
+  match vault.collaborator_sign_in(email, password).await {
+    Ok(signed_in) => {
+      let mut response = render_signin_welcome(notes_available, &signed_in).await;
+      let cookie = format!(
+        "{}={}; Path=/; HttpOnly; SameSite=Lax",
+        configuration::COLLABORATOR_SESSION_COOKIE,
+        signed_in.session_cookie
+      );
+      response.headers_mut().insert(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&cookie).expect("session cookie contains only token characters"),
+      );
+      response
+    }
+    Err(error) => render_collaborator_login(notes_available, Some(error.as_str())).await,
+  }
+}
+
+async fn render_collaborator_login(notes_available: bool, error: Option<&str>) -> Response {
+  let context = Cx::default();
+  let cx = &context;
+  let error_notice = match error {
+    Some(message) => Child::new(view! {
+      <section class="vault-error" role="alert">
+        <p>(message)</p>
+      </section>
+    }),
+    None => Child::new(view! { <span></span> }),
+  };
+  render_document(
+    layout(
+      cx,
+      "Sign in",
+      None,
+      ROUTE_STYLESHEET,
+      "vault-page",
+      view! {
+        (site_header(cx, notes_available, true))
+        <div class="vault-shell">
+          <main class="vault-main">
+            <h1>"Sign in"</h1>
+            <p class="vault-description">
+              "Use the email and password you chose when you accepted your invite."
+            </p>
+            (error_notice)
+            <form method="post" action=(LOGIN_ROUTE)>
+              <label for="login-email">"Email"</label>
+              <input
+                  id="login-email"
+                  name="email"
+                  type="email"
+                  required=(true)
+                  autocomplete="email"
+              >
+              <label for="login-password">"Password"</label>
+              <input
+                  id="login-password"
+                  name="password"
+                  type="password"
+                  required=(true)
+                  autocomplete="current-password"
+              >
+              <button class="vault-button" type="submit">"Sign in"</button>
+            </form>
+          </main>
+        </div>
+        (site_footer(cx, notes_available, true))
+      },
+    ),
+    cx,
+    "collaborator sign-in",
+  )
+  .await
+}
+
+async fn render_signin_welcome(notes_available: bool, signed_in: &SignedInInvite) -> Response {
+  let blurb = role_blurb(signed_in.role);
+  let name = signed_in.label.as_deref().unwrap_or("there");
+  let context = Cx::default();
+  let cx = &context;
+  render_document(
+    layout(
+      cx,
+      "Welcome back",
+      None,
+      ROUTE_STYLESHEET,
+      "vault-page",
+      view! {
+        (site_header(cx, notes_available, true))
+        <div class="vault-shell">
+          <main class="vault-main">
+            <h1>"Welcome back"</h1>
+            <p class="vault-description">
+              (name)
+              ", signed in as "
+              (signed_in.email.as_str())
+              ". You have "
+              (role_label(signed_in.role))
+              " access: you "
+              (blurb)
+              "."
+            </p>
+            <p>
+              <a href=(ROUTE)>"Open the vault"</a>
+            </p>
+          </main>
+        </div>
+        (site_footer(cx, notes_available, true))
+      },
+    ),
+    cx,
+    "collaborator sign-in",
   )
   .await
 }
@@ -2852,11 +3048,17 @@ mod tests {
           redeemed_at: None,
           session_ids: Vec::new(),
           token_id: None,
+          email: None,
         })
       })
     }
 
-    fn invite_redeem(&self, opaque: &str) -> VaultFuture<'_, StdResult<RedeemedInvite, String>> {
+    fn invite_redeem(
+      &self,
+      opaque: &str,
+      _email: Option<String>,
+      _password: Option<String>,
+    ) -> VaultFuture<'_, StdResult<RedeemedInvite, String>> {
       let accepted = {
         let mut redeemed = self.redeemed.lock().expect("redeemed lock");
         let accepted = opaque == "v1.testinvite.testsecret" && !*redeemed;
@@ -2870,8 +3072,24 @@ mod tests {
         token_opaque: "v1.testtoken.testsecret".into(),
         role: Role::Editor,
         label: Some("Alex".into()),
+        email: Some("alex@example.com".into()),
       });
       Box::pin(async move { result.ok_or_else(|| "This invite link is invalid or has expired.".to_owned()) })
+    }
+
+    fn collaborator_sign_in(
+      &self,
+      email: String,
+      password: String,
+    ) -> VaultFuture<'_, StdResult<SignedInInvite, String>> {
+      let accepted = email == "alex@example.com" && password == "correct horse battery";
+      let result = accepted.then_some(SignedInInvite {
+        session_cookie: "v1.testsession.testsecret".into(),
+        email,
+        role: Role::Editor,
+        label: Some("Alex".into()),
+      });
+      Box::pin(async move { result.ok_or_else(|| "Email or password is incorrect.".to_owned()) })
     }
 
     fn invites(&self) -> VaultFuture<'_, Vec<InviteSummary>> {
@@ -2885,6 +3103,7 @@ mod tests {
           redeemed_at: None,
           session_ids: Vec::new(),
           token_id: None,
+          email: None,
         }]
       })
     }
@@ -3446,6 +3665,64 @@ mod tests {
     assert_eq!(response.status(), StatusCode::OK);
     let html = body_text(response).await;
     assert!(html.contains("invalid or has expired"), "{html}");
+  }
+
+  #[tokio::test]
+  async fn collaborator_signs_in_with_email_and_password_after_the_link_is_gone() {
+    let vault = Arc::new(MockVault::new(VaultSetupStatus::Configured {
+      path: PathBuf::from("/vault"),
+      remote_url: None,
+    }));
+    // The sign-in page renders without any session (the gate lets it
+    // through pre-session; here the router alone is exercised).
+    let response = request(app(vault.clone()), "GET", LOGIN_ROUTE, "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = body_text(response).await;
+    assert!(html.contains("Sign in"), "{html}");
+    assert!(html.contains("name=\"email\""), "{html}");
+    assert!(html.contains("name=\"password\""), "{html}");
+
+    // A wrong password re-renders the form with the refusal and sets
+    // no cookie.
+    let response = request(
+      app(vault.clone()),
+      "POST",
+      LOGIN_ROUTE,
+      "email=alex%40example.com&password=wrong-password",
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(response.headers().get(header::SET_COOKIE).is_none());
+    let html = body_text(response).await;
+    assert!(html.contains("Email or password is incorrect."), "{html}");
+
+    // The right password signs in: fresh session cookie, welcome
+    // page, and no tool token shown a second time.
+    let response = request(
+      app(vault),
+      "POST",
+      LOGIN_ROUTE,
+      "email=alex%40example.com&password=correct+horse+battery",
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let cookie = response
+      .headers()
+      .get(header::SET_COOKIE)
+      .and_then(|value| value.to_str().ok())
+      .unwrap_or_default()
+      .to_owned();
+    assert!(
+      cookie.contains(&format!(
+        "{}=v1.testsession.testsecret",
+        configuration::COLLABORATOR_SESSION_COOKIE
+      )),
+      "{cookie}"
+    );
+    let html = body_text(response).await;
+    assert!(html.contains("Welcome back"), "{html}");
+    assert!(html.contains("alex@example.com"), "{html}");
+    assert!(!html.contains("v1.testtoken.testsecret"), "{html}");
   }
 
   #[tokio::test]

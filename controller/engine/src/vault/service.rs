@@ -973,6 +973,12 @@ fn grant_store(config: Option<&Path>) -> StdResult<GrantStore, String> {
     .ok_or_else(|| "set APP_CONFIG or APP_CONFIG_HOME".to_owned())
 }
 
+fn credential_store(config: Option<&Path>) -> StdResult<api::credentials::CredentialStore, String> {
+  configuration::credentials_path(config)
+    .map(api::credentials::CredentialStore::at)
+    .ok_or_else(|| "set APP_CONFIG or APP_CONFIG_HOME".to_owned())
+}
+
 fn grant_summary(record: api::grants::GrantRecord) -> WebGrantSummary {
   let (entry, visibility) = match record.target {
     GrantTarget::Entry(id) => (Some(id), None),
@@ -988,7 +994,7 @@ fn grant_summary(record: api::grants::GrantRecord) -> WebGrantSummary {
   }
 }
 
-fn invite_summary(record: api::invites::InviteRecord) -> WebInviteSummary {
+fn invite_summary(record: api::invites::InviteRecord, email: Option<String>) -> WebInviteSummary {
   WebInviteSummary {
     id: record.id,
     label: record.label,
@@ -998,6 +1004,7 @@ fn invite_summary(record: api::invites::InviteRecord) -> WebInviteSummary {
     redeemed_at: record.redeemed_at,
     session_ids: record.session_ids,
     token_id: record.token_id,
+    email,
   }
 }
 
@@ -1252,19 +1259,51 @@ impl VaultSearch for VaultService {
   fn invite_preview(&self, opaque: &str) -> VaultFuture<'_, Option<WebInviteSummary>> {
     let opaque = opaque.to_owned();
     Box::pin(async move {
-      invite_store(self.config.as_deref())
-        .ok()?
-        .preview(&opaque)
-        .map(invite_summary)
+      let record = invite_store(self.config.as_deref()).ok()?.preview(&opaque)?;
+      let email = credential_store(self.config.as_deref())
+        .ok()
+        .and_then(|store| store.email_for_invite(&record.id));
+      Some(invite_summary(record, email))
     })
   }
 
-  fn invite_redeem(&self, opaque: &str) -> VaultFuture<'_, StdResult<WebRedeemedInvite, String>> {
+  fn invite_redeem(
+    &self,
+    opaque: &str,
+    email: Option<String>,
+    password: Option<String>,
+  ) -> VaultFuture<'_, StdResult<WebRedeemedInvite, String>> {
     let opaque = opaque.to_owned();
     Box::pin(async move {
+      // §6: credentials are validated — shape, strength, and email
+      // availability — before the single-use link is burned, so a
+      // typo never costs the collaborator their invite.
+      let credentials = match (email, password) {
+        (Some(email), Some(password)) => {
+          api::credentials::normalize_email(&email)
+            .ok_or_else(|| api::credentials::CredentialError::InvalidEmail.to_string())?;
+          api::credentials::validate_password(&password).map_err(|error| error.to_string())?;
+          let store = credential_store(self.config.as_deref())?;
+          if !store.email_available(&email) {
+            return Err(api::credentials::CredentialError::EmailTaken.to_string());
+          }
+          Some((store, email, password))
+        }
+        (None, None) => None,
+        _ => return Err("Email and password must be set together.".to_owned()),
+      };
       let invites = invite_store(self.config.as_deref())?;
       let Some(record) = invites.redeem(&opaque) else {
         return Err("This invite link is invalid or has expired.".to_owned());
+      };
+      let registered_email = match credentials {
+        Some((store, email, password)) => {
+          let credential = store
+            .set(&record.id, &email, &password)
+            .map_err(|error| error.to_string())?;
+          Some(credential.email)
+        }
+        None => None,
       };
       let expires = unix_now().saturating_add(COLLABORATOR_SESSION_TTL_SECS);
       let session = collaborator_session_store(self.config.as_deref())?
@@ -1289,16 +1328,63 @@ impl VaultSearch for VaultService {
         token_opaque: token.opaque,
         role: record.role,
         label: record.label,
+        email: registered_email,
+      })
+    })
+  }
+
+  fn collaborator_sign_in(
+    &self,
+    email: String,
+    password: String,
+  ) -> VaultFuture<'_, StdResult<WebSignedInInvite, String>> {
+    Box::pin(async move {
+      // §6: one indistinguishable refusal for an unknown email, a
+      // wrong password, and a revoked invite alike.
+      let denied = || "Email or password is incorrect.".to_owned();
+      let normalized = api::credentials::normalize_email(&email);
+      let invite_id = credential_store(self.config.as_deref())?
+        .verify(&email, &password)
+        .ok_or_else(denied)?;
+      let invites = invite_store(self.config.as_deref())?;
+      let record = invites
+        .find(&invite_id)
+        .map_err(|error| error.to_string())?
+        .ok_or_else(denied)?;
+      let expires = unix_now().saturating_add(COLLABORATOR_SESSION_TTL_SECS);
+      let session = collaborator_session_store(self.config.as_deref())?
+        .create(&record.id, record.role, expires)
+        .map_err(|error| error.to_string())?;
+      invites
+        .bind_session(&record.id, &session.id)
+        .map_err(|error| error.to_string())?;
+      Ok(WebSignedInInvite {
+        session_cookie: session.cookie_value,
+        email: normalized.unwrap_or(email),
+        role: record.role,
+        label: record.label,
       })
     })
   }
 
   fn invites(&self) -> VaultFuture<'_, Vec<WebInviteSummary>> {
     Box::pin(async move {
-      invite_store(self.config.as_deref())
-        .ok()
-        .and_then(|store| store.list().ok())
-        .map_or_else(Vec::new, |records| records.into_iter().map(invite_summary).collect())
+      let Ok(store) = invite_store(self.config.as_deref()) else {
+        return Vec::new();
+      };
+      let Ok(records) = store.list() else {
+        return Vec::new();
+      };
+      let credentials = credential_store(self.config.as_deref()).ok();
+      records
+        .into_iter()
+        .map(|record| {
+          let email = credentials
+            .as_ref()
+            .and_then(|store| store.email_for_invite(&record.id));
+          invite_summary(record, email)
+        })
+        .collect()
     })
   }
 
@@ -1316,6 +1402,9 @@ impl VaultSearch for VaultService {
         .map_err(|error| error.to_string())?;
       grant_store(self.config.as_deref())?
         .revoke_by_subject(&record.id)
+        .map_err(|error| error.to_string())?;
+      credential_store(self.config.as_deref())?
+        .revoke_by_invite(&record.id)
         .map_err(|error| error.to_string())?;
       if let Some(token_id) = &record.token_id {
         token_store(self.config.as_deref())?

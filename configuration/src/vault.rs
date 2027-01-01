@@ -320,6 +320,13 @@ pub mod vault {
     select_sibling_path(selected_config_path(explicit), "audit.jsonl")
   }
 
+  /// Returns the collaborator credential store of §6, when one is
+  /// available, beside the configuration file like [`tokens_path`].
+  #[must_use]
+  pub fn credentials_path(explicit: Option<&Path>) -> Option<PathBuf> {
+    select_sibling_path(selected_config_path(explicit), "credentials.json")
+  }
+
   fn select_tokens_path(selection: Option<(PathBuf, bool)>) -> Option<PathBuf> {
     select_sibling_path(selection, "tokens.json")
   }

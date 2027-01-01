@@ -651,13 +651,31 @@ impl VaultSearch for SetupService {
       }
     })
   }
-  fn invite_redeem(&self, opaque: &str) -> VaultFuture<'_, StdResult<WebRedeemedInvite, String>> {
+  fn invite_redeem(
+    &self,
+    opaque: &str,
+    email: Option<String>,
+    password: Option<String>,
+  ) -> VaultFuture<'_, StdResult<WebRedeemedInvite, String>> {
     let opaque = opaque.to_owned();
     Box::pin(async move {
       self
         .active_typed()
         .map_err(|error| error.web_message())?
-        .invite_redeem(&opaque)
+        .invite_redeem(&opaque, email, password)
+        .await
+    })
+  }
+  fn collaborator_sign_in(
+    &self,
+    email: String,
+    password: String,
+  ) -> VaultFuture<'_, StdResult<WebSignedInInvite, String>> {
+    Box::pin(async move {
+      self
+        .active_typed()
+        .map_err(|error| error.web_message())?
+        .collaborator_sign_in(email, password)
         .await
     })
   }

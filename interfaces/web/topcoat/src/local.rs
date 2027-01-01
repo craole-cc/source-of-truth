@@ -16,6 +16,7 @@ const COOKIE: &str = configuration::SESSION_COOKIE;
 const COLLABORATOR_COOKIE: &str = configuration::COLLABORATOR_SESSION_COOKIE;
 const INVITE_ROUTE: &str = web_shared::content::vault_search::INVITE_ROUTE;
 const INVITE_REDEEM_ROUTE: &str = web_shared::content::vault_search::INVITE_REDEEM_ROUTE;
+const LOGIN_ROUTE: &str = web_shared::content::vault_search::LOGIN_ROUTE;
 const BOOTSTRAP: &str = "/_open/";
 const ISSUE_BOOTSTRAP: &str = "/_open/issue";
 
@@ -276,11 +277,14 @@ async fn authorize_request(access: &Access, request: Request, next: Next) -> Res
   // §5.2: the invite landing and its acceptance POST are reachable
   // before any session exists — the link itself is the credential.
   // Acceptance still takes the same-origin check another site
-  // cannot pass.
-  if request.uri().path() == INVITE_ROUTE && request.method() == Method::GET {
+  // cannot pass. §6: the collaborator sign-in page and its POST get
+  // the same treatment — the password is the credential there.
+  if (request.uri().path() == INVITE_ROUTE || request.uri().path() == LOGIN_ROUTE) && request.method() == Method::GET {
     return next.run(request).await;
   }
-  if request.uri().path() == INVITE_REDEEM_ROUTE && request.method() == Method::POST {
+  if (request.uri().path() == INVITE_REDEEM_ROUTE || request.uri().path() == LOGIN_ROUTE)
+    && request.method() == Method::POST
+  {
     if !origin_matches_request(headers, access) {
       return StatusCode::FORBIDDEN.into_response();
     }

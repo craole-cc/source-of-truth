@@ -52,18 +52,26 @@ pub(super) fn run(action: InviteAction, config: Option<&Path>) -> Report<()> {
     }
     InviteAction::List => {
       let records = invites.list().map_err(|error| miette!("{error}"))?;
+      let credentials = configuration::credentials_path(config).map(api::credentials::CredentialStore::at);
       for record in &records {
         let created = format_timestamp(record.created);
         let expires = record.expires.map_or_else(|| "never".to_owned(), format_timestamp);
+        let email = credentials
+          .as_ref()
+          .and_then(|store| store.email_for_invite(&record.id));
         let state = record.redeemed_at.map_or_else(
           || "awaiting acceptance".to_owned(),
           |at| {
-            format!(
+            let base = format!(
               "redeemed {} · {} session(s) · token {}",
               format_timestamp(at),
               record.session_ids.len(),
               record.token_id.as_deref().unwrap_or("-")
-            )
+            );
+            match email {
+              Some(email) => format!("{base} · sign-in {email}"),
+              None => base,
+            }
           },
         );
         println!(
@@ -129,6 +137,14 @@ pub(super) fn run(action: InviteAction, config: Option<&Path>) -> Report<()> {
       );
       if killed_grants > 0 {
         info!("revoked {killed_grants} grant(s) with the invite");
+      }
+      let credentials_path =
+        configuration::credentials_path(config).ok_or_else(|| miette!("set APP_CONFIG or APP_CONFIG_HOME"))?;
+      let killed_credentials = api::credentials::CredentialStore::at(credentials_path)
+        .revoke_by_invite(&record.id)
+        .map_err(|error| miette!("{error}"))?;
+      if killed_credentials > 0 {
+        info!("revoked the invite's sign-in password");
       }
     }
   }

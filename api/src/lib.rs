@@ -9,6 +9,8 @@
 pub mod audit;
 pub mod authz;
 pub mod codes;
+#[cfg(feature = "client")]
+pub mod credentials;
 pub mod entry;
 pub mod error;
 #[cfg(feature = "client")]
