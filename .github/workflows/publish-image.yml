@@ -2,7 +2,9 @@ name: Publish App Image
 
 # Every push to main publishes the app image to GHCR
 # (ghcr.io/craole-cc/source-of-truth) once the workspace clippy gate
-# passes; hosts update with `docker compose pull`.
+# passes; hosts update with `docker compose pull`. Staging
+# promotions dispatch this workflow against staging instead (a
+# GITHUB_TOKEN push would not trigger it); see promote-staging.yml.
 #
 # Fresh Clone Checks is deliberately not the gate: it currently
 # fails inside .check's formatting stage (typos-checker false
@@ -14,6 +16,7 @@ name: Publish App Image
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
