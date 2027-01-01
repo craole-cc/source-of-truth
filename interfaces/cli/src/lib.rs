@@ -67,6 +67,8 @@ pub mod __internal {
       },
       engine::prelude::{
         engine_configuration_resolved_workspace_root as engine_workspace_root,
+        engine_vault_proposals_proposal_service as ProposalService,
+        engine_vault_proposals_submit_proposal as SubmitProposal,
         engine_vault_setup_config_probe_vault_setup as engine_probe_vault_setup,
         engine_vault_setup_config_save_vault_config_with_seed as engine_save_vault_config_with_seed,
         engine_vault_setup_config_selected_vault_path as engine_selected_vault_path,

@@ -50,6 +50,8 @@ pub use {
     grants_path,
     audit_path,
     credentials_path,
+    agents_path,
+    proposals_path,
   },
 };
 

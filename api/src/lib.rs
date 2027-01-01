@@ -6,6 +6,8 @@
 //! decorates a [`store::Store`] so consumers never hold the raw store.
 
 #[cfg(feature = "client")]
+pub mod agents;
+#[cfg(feature = "client")]
 pub mod audit;
 pub mod authz;
 pub mod codes;
@@ -21,6 +23,8 @@ pub mod http;
 #[cfg(feature = "client")]
 pub mod invites;
 pub mod principal;
+#[cfg(feature = "client")]
+pub mod proposals;
 #[cfg(feature = "client")]
 pub mod sessions;
 pub mod store;

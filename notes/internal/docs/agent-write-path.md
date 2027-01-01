@@ -16,9 +16,13 @@ tags: [documentation]
 ## Status and scope
 
 This is the Phase 8 design for agent-authored vault changes. It defines a safe route from an agent's proposal to
-canonical Git content. It is not an implementation or an authorization to change the selected vault. The current Source
-of Truth MCP connection is read-only. Agents must not write through Basic Memory or edit the canonical checkout
-directly.
+canonical Git content.
+
+Status update (2026-12-15): the CLI-first slice is implemented — server-issued agent identities with modes and
+visibility/area allowlists, proposal records, worktree-isolated preparation with schema validation, and owner
+approve/reject landing as agent-authored commits with trailers. MCP proposal methods and the HTTP surface remain
+future steps; the MCP connection is still read-only. Agents must not write through Basic Memory or edit the canonical
+checkout directly.
 
 The goal is governed autonomy: an agent can understand, classify, and prepare material using the vault's rules and an
 owner-approved policy. The system, not the model, enforces which actions may proceed. Low-risk work may become

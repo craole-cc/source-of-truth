@@ -327,6 +327,20 @@ pub mod vault {
     select_sibling_path(selected_config_path(explicit), "credentials.json")
   }
 
+  /// Returns the §8 agent identity store, when one is available,
+  /// beside the configuration file like [`tokens_path`].
+  #[must_use]
+  pub fn agents_path(explicit: Option<&Path>) -> Option<PathBuf> {
+    select_sibling_path(selected_config_path(explicit), "agents.json")
+  }
+
+  /// Returns the §8 proposal record store, when one is available,
+  /// beside the configuration file like [`tokens_path`].
+  #[must_use]
+  pub fn proposals_path(explicit: Option<&Path>) -> Option<PathBuf> {
+    select_sibling_path(selected_config_path(explicit), "proposals.json")
+  }
+
   fn select_tokens_path(selection: Option<(PathBuf, bool)>) -> Option<PathBuf> {
     select_sibling_path(selection, "tokens.json")
   }

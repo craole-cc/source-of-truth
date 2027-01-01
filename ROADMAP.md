@@ -388,6 +388,10 @@ Goal: agents add and revise memory, rules, and skills safely; humans stay in con
       [threat model, trust levels, scopes, proposal lifecycle, policy controls, and acceptance gates](notes/internal/docs/agent-write-path.md).
 - [ ] `propose_note`, `propose_edit`, and equivalents for rules and skills (MCP and HTTP), writing only to a proposal
       branch or worktree, never the checked-out vault.
+      Progress (2026-12-15): the CLI-first slice landed — agent identities with modes and
+      visibility/area allowlists, idempotent proposal records, worktree-isolated preparation
+      with schema validation, and owner approve/reject landing as agent-authored commits with
+      trailers. MCP methods and HTTP remain pending, per the design note sequencing.
 - [ ] Commits authored as `sot-agent`, with agent, session, and task in the message trailer.
 - [ ] Schema validation on every proposal, with actionable errors.
 - [ ] Per-agent identity and scope enforcement: read-only, propose-only, or trusted-merge, per visibility level.

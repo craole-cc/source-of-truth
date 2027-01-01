@@ -9,6 +9,7 @@ mod openbot_grant;
 #[cfg(target_os = "linux")]
 mod openbot_management;
 mod process_entry;
+mod proposals;
 mod public_generation;
 mod public_manifest;
 #[cfg(target_os = "linux")]
@@ -103,6 +104,10 @@ export_module!(manual => pub use {
   public_session_supervisor::supervisor_main,
   public_verifier::{VERIFIER_ROUTE, verifier_main},
   public_stager::stager_main as prepare_public_generation_main,
+  proposals::{
+    ProposalService,
+    SubmitProposal,
+  },
   service::VaultService,
   setup_service::SetupService,
 };);

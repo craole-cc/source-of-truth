@@ -442,6 +442,8 @@ pub mod prelude {
       },
       vault::{
         OwnerSkillVisibility as EngineOwnerSkillVisibility,
+        ProposalService as engine_vault_proposals_proposal_service,
+        SubmitProposal as engine_vault_proposals_submit_proposal,
         materialize_owner_skill_bundle as engine_vault_skillsapi_materialize_owner_skill_bundle,
         materialize_owner_skill_bundle_with_refresh as engine_vault_skillsapi_materialize_owner_skill_bundle_with_refresh,
         materialize_skill_bundle as engine_vault_skillsapi_materialize_skill_bundle,

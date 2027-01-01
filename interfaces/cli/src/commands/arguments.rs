@@ -175,10 +175,99 @@ pub enum Command {
     action: AuditAction,
   },
 
+  /// Manage §8 agent identities for the proposal write path.
+  Agent {
+    #[command(subcommand)]
+    action: AgentAction,
+  },
+
+  /// Submit and decide §8 agent proposals.
+  Proposal {
+    #[command(subcommand)]
+    action: ProposalAction,
+  },
+
   /// Connect MCP clients (§4.2).
   Mcp {
     #[command(subcommand)]
     action: McpAction,
+  },
+}
+
+/// The `agent` subcommands: create, list, and revoke §8 agent
+/// identities. An agent credential carries a mode plus visibility
+/// and area allowlists; anyone holding its secret acts as it.
+#[derive(Clone, Debug, PartialEq, Eq, Subcommand)]
+pub enum AgentAction {
+  /// Register an agent and print its one-time secret.
+  Create {
+    /// Agent label (e.g. `researcher`).
+    #[arg(long, value_name = "NAME")]
+    name: String,
+    /// Mode: `read-only`, `propose-only`, or `policy-merge`.
+    #[arg(long, value_name = "MODE", default_value = "propose-only")]
+    mode: String,
+    /// Visibility allowlist, comma-separated (e.g. `internal,public`).
+    #[arg(long, value_name = "VISIBILITY", default_value = "internal")]
+    visibility: String,
+    /// Area allowlist, comma-separated (memory, rules, skills).
+    #[arg(long, value_name = "AREA", default_value = "memory")]
+    area: String,
+  },
+  /// List registered agents.
+  List,
+  /// Revoke an agent; its secret stops working immediately.
+  Revoke {
+    /// Public id shown by `agent list`.
+    #[arg(value_name = "ID")]
+    id: String,
+  },
+}
+
+/// The `proposal` subcommands (§8): agents submit changes into a
+/// proposal branch; the owner approves or rejects them.
+#[derive(Clone, Debug, PartialEq, Eq, Subcommand)]
+pub enum ProposalAction {
+  /// Submit a proposal as an authenticated agent.
+  Submit {
+    /// File holding the agent secret (`v1.<id>.<secret>`).
+    #[arg(long, value_name = "PATH")]
+    secret_file: Option<String>,
+    /// File holding the proposed entry content.
+    #[arg(long, value_name = "PATH")]
+    file: String,
+    /// Vault-relative target path (e.g. `internal/memory/facts/x.md`).
+    #[arg(long, value_name = "PATH")]
+    target: String,
+    /// Idempotency key; retries return the first proposal.
+    #[arg(long, value_name = "KEY")]
+    idempotency_key: Option<String>,
+    /// Session label recorded in the proposal commit trailer.
+    #[arg(long, value_name = "LABEL")]
+    session: Option<String>,
+    /// Task label recorded in the proposal commit trailer.
+    #[arg(long, value_name = "LABEL")]
+    task: Option<String>,
+  },
+  /// List proposals with their lifecycle state.
+  List,
+  /// Show one proposal and the diff approval would land.
+  Show {
+    /// Public id shown by `proposal list`.
+    #[arg(value_name = "ID")]
+    id: String,
+  },
+  /// Approve a pending proposal: cherry-pick it under the agent identity.
+  Approve {
+    /// Public id shown by `proposal list`.
+    #[arg(value_name = "ID")]
+    id: String,
+  },
+  /// Reject a pending proposal; the canonical vault is untouched.
+  Reject {
+    /// Public id shown by `proposal list`.
+    #[arg(value_name = "ID")]
+    id: String,
   },
 }
 
