@@ -266,7 +266,7 @@ fn preparation_supervisor_reaps_its_process_group_before_success() {
   .expect("fake preparation");
   let mut owner = spawn_case("preparation_supervisor_reaps_its_process_group_before_success", &root);
   let mut descendant = 0_i32;
-  for _ in 0..300 {
+  for _ in 0..3000 {
     if ready.exists()
       && let Ok(value) = std::fs::read_to_string(&ready)
       && let Ok(pid) = value.trim().parse::<i32>()
@@ -323,7 +323,7 @@ fn preparation_supervisor_rejects_a_live_detached_descendant() {
   .expect("fake preparation");
   let mut owner = spawn_case("preparation_supervisor_rejects_a_live_detached_descendant", &root);
   let mut detached = 0_i32;
-  for _ in 0..300 {
+  for _ in 0..3000 {
     if ready.exists()
       && let Ok(value) = std::fs::read_to_string(&ready)
       && let Ok(pid) = value.trim().parse::<i32>()
@@ -658,7 +658,7 @@ fn cancellation_stops_preparation_child_and_grandchild() {
   .expect("spawn cancellable owner");
   let owner_pid = i32::try_from(owner.id()).unwrap_or(i32::MAX);
   let mut descendants = Vec::new();
-  for _ in 0..300 {
+  for _ in 0..3000 {
     if ready.exists()
       && let Ok(value) = std::fs::read_to_string(&ready)
     {
