@@ -32,5 +32,7 @@ jobs:
         run: cargo fmt --all --check
       - name: Workspace clippy (-D warnings)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Build binaries (engine test fixtures)
+        run: cargo build --workspace --locked --bins
       - name: Unit tests
         run: cargo test --workspace --locked --lib --bins
