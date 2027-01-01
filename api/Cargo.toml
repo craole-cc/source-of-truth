@@ -12,8 +12,8 @@
   http = ["dep:axum", "dep:serde_json", "client"]
 
 [dependencies]
-  axum = { version = "0.8", optional = true }
   argon2 = { version = "0.5", features = ["password-hash", "std"], optional = true }
+  axum = { version = "0.8", optional = true }
   getrandom = { version = "0.2", features = ["std"], optional = true }
   serde.workspace = true
   serde_json = { workspace = true, optional = true }
