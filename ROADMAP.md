@@ -406,6 +406,10 @@ Goal: agents add and revise memory, rules, and skills safely; humans stay in con
       visibility/area allowlists, idempotent proposal records, worktree-isolated preparation
       with schema validation, and owner approve/reject landing as agent-authored commits with
       trailers. MCP methods and HTTP remain pending, per the design note sequencing.
+      Progress (2026-12-31): MCP proposal tools landed — an agent secret presented as the
+      connection credential binds the request to that agent, which may only call `propose_note`,
+      `proposal_list`, and `proposal_show` (its own proposals only) on the shared proposal
+      service. Approval stays an owner CLI action; HTTP remains pending.
 - [ ] Commits authored as `sot-agent`, with agent, session, and task in the message trailer.
 - [ ] Schema validation on every proposal, with actionable errors.
 - [ ] Per-agent identity and scope enforcement: read-only, propose-only, or trusted-merge, per visibility level.

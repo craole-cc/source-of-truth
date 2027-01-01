@@ -15,6 +15,7 @@ use {
       SessionSlot,
       parse_search_results,
     },
+    proposals::ProposalService,
     snapshot::{
       acquire_state_lock,
       canonicalize_candidate,
@@ -1549,7 +1550,14 @@ fn start_broker(
   // §4.2: the owner socket authenticates every request against the same
   // token store the HTTP API uses, so local and remote tools share one gate.
   let tokens = configuration::tokens_path(config).map(api::tokens::TokenStore::at);
-  match Broker::start(state_dir, root, session, tokens) {
+  // §8: the same configuration enables agent credentials on the socket.
+  // An agent secret authenticates in place of a token, but the request
+  // is then bound to that agent's proposal-only surface — never reads.
+  let agents = configuration::agents_path(config).map(api::agents::AgentStore::at);
+  let proposals = agents
+    .as_ref()
+    .map(|_| ProposalService::new(root.to_path_buf(), config.map(Path::to_path_buf)));
+  match Broker::start(state_dir, root, session, tokens, agents, proposals) {
     Ok((broker, client)) => (Some(Arc::new(broker)), Some(client), None),
     Err(error) => {
       eprintln!("Could not start the read-only vault connection broker: {error}");

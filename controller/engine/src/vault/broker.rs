@@ -7,6 +7,11 @@ use {
       McpSession,
       SessionSlot,
     },
+    proposals::{
+      ProposalError,
+      ProposalService,
+      SubmitProposal,
+    },
     public_session_client::{
       PublicMcpSession,
       PublicMcpSessionStartError,
@@ -75,6 +80,10 @@ struct BrokerRequestContext {
   /// §4.2 credential store: `Some` on the owner broker, whose socket is no
   /// longer owner-equivalent — every request must present a token.
   tokens: Option<api::tokens::TokenStore>,
+  /// §8 agent store: when configured, an agent secret presented as the
+  /// Bearer credential binds the request to that agent identity, which
+  /// may only call the proposal tools.
+  agents: Option<api::agents::AgentStore>,
   #[cfg(test)]
   public_binding: Option<Arc<tests::VerifiedPublicGeneration>>,
 }
@@ -93,6 +102,14 @@ struct BrokerAccess {
   session: Arc<Mutex<SessionSlot>>,
   public_generation: Option<Arc<tokio::sync::Mutex<PublicGenerationState>>>,
   expected_epoch: u64,
+  /// §8: the authenticated agent this request arrived as, when it
+  /// presented an agent secret instead of a gateway token. Set
+  /// per request by the stream loop; `None` for every other caller.
+  agent: Option<api::agents::AgentIdentity>,
+  /// §8: the proposal service bound to this vault, when the broker
+  /// was started with agent support. Agent requests dispatch
+  /// proposal tools against it; gateway requests never see it.
+  proposals: Option<ProposalService>,
 }
 
 #[derive(Clone)]
@@ -154,6 +171,8 @@ impl BrokerAccess {
       session,
       public_generation: None,
       expected_epoch: 0,
+      agent: None,
+      proposals: None,
     }
   }
 
@@ -177,6 +196,8 @@ impl BrokerAccess {
     dedicated_session.identity = Some(super::mcp::SessionIdentity::new(&resolved.launcher, &resolved.commit));
     Ok(Self {
       policy: BrokerPolicy::PublicOnly,
+      agent: None,
+      proposals: None,
       session: Arc::new(Mutex::new(dedicated_session)),
       public_generation: Some(Arc::new(tokio::sync::Mutex::new(PublicGenerationState {
         archive,
@@ -484,10 +505,20 @@ impl BrokerAccess {
       session,
       public_generation: None,
       expected_epoch: 0,
+      agent: None,
+      proposals: None,
     }
   }
 
   fn authorize_request(&self, method: &str, request: &Value, bound_commit: Option<&str>) -> StdResult<(), String> {
+    // §8: an agent-authenticated request may only initialize, list
+    // tools, ping, and call the proposal tools — even though the
+    // underlying policy is the owner vault's. Read scopes for agents
+    // over MCP arrive separately; until then the proposal-status
+    // operations are the whole surface.
+    if self.agent.is_some() {
+      return Self::authorize_agent_request(method, request);
+    }
     match self.policy {
       BrokerPolicy::OwnerVault => Ok(()),
       BrokerPolicy::PublicOnly => public_only_route_denial(method, request).map_or_else(
@@ -537,7 +568,32 @@ impl BrokerAccess {
     }
   }
 
+  /// §8 agent surface: proposal submission and status only. No
+  /// approval tool exists for agents in this build — deciding a
+  /// proposal is the owner's CLI action, and no agent mode may
+  /// merge (`AgentIdentity::may_merge` is deny-by-default).
+  fn authorize_agent_request(method: &str, request: &Value) -> StdResult<(), String> {
+    match method {
+      "initialize" | "ping" | "tools/list" => Ok(()),
+      "tools/call" => {
+        let name = request
+          .pointer("/params/name")
+          .and_then(Value::as_str)
+          .unwrap_or_default();
+        if matches!(name, "propose_note" | "proposal_list" | "proposal_show") {
+          Ok(())
+        } else {
+          Err("agent credentials may only call the proposal tools on this connection".to_owned())
+        }
+      }
+      _ => Err("agent credentials may only call the proposal tools on this connection".to_owned()),
+    }
+  }
+
   fn tool_list(&self) -> Value {
+    if self.agent.is_some() {
+      return proposal_tool_list();
+    }
     if self.policy == BrokerPolicy::PublicOnly {
       return json!([{
         "name":"bm_read",
@@ -731,6 +787,17 @@ fn owner_tool_list() -> Value {
   ])
 }
 
+/// §8: the tools an agent-authenticated connection sees. Submission
+/// and status only — there is deliberately no approve, reject, or
+/// generic write tool for agents to call.
+fn proposal_tool_list() -> Value {
+  json!([
+    {"name":"propose_note","description":"Submit a proposal to create or edit one vault entry. The change is prepared and validated in an isolated worktree and does not touch the canonical vault until the owner approves it. Returns the proposal record.","inputSchema":{"type":"object","properties":{"target_path":{"type":"string","description":"Vault-relative target such as internal/memory/facts/example.md (<visibility>/<area>/.../*.md)."},"content":{"type":"string","description":"Complete proposed file contents, including frontmatter whose visibility matches the target directory."},"idempotency_key":{"type":"string","description":"Optional: retrying with the same key returns the first proposal instead of creating a duplicate."},"session_label":{"type":"string","description":"Optional session label recorded on the proposal."},"task_label":{"type":"string","description":"Optional task label recorded on the proposal."}},"required":["target_path","content"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false}},
+    {"name":"proposal_list","description":"List your own proposals, optionally filtered by status.","inputSchema":{"type":"object","properties":{"status":{"type":"string","enum":["pending","approved","rejected","expired"],"description":"Optional lifecycle status filter."}},"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}},
+    {"name":"proposal_show","description":"Show one of your proposals by id: its record plus, while it is pending, the diff approval would land.","inputSchema":{"type":"object","properties":{"id":{"type":"string","description":"The proposal id returned by propose_note."}},"required":["id"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true}}
+  ])
+}
+
 impl SnapshotContext {
   const fn active_pointer(pointer: PathBuf) -> Self {
     Self {
@@ -869,7 +936,9 @@ pub struct PublicMcpBroker {
 /// Startup failure that retains any public process owner created during the attempt.
 pub struct PublicMcpBrokerStartError {
   message: String,
-  access: Option<BrokerAccess>,
+  // Boxed: the access grew with the §8 agent fields, and the startup
+  // error must stay small enough to return by value.
+  access: Option<Box<BrokerAccess>>,
 }
 
 impl PublicMcpBrokerStartError {
@@ -877,10 +946,10 @@ impl PublicMcpBrokerStartError {
     Self { message, access: None }
   }
 
-  const fn with_owner(message: String, access: BrokerAccess) -> Self {
+  fn with_owner(message: String, access: BrokerAccess) -> Self {
     Self {
       message,
-      access: Some(access),
+      access: Some(Box::new(access)),
     }
   }
 
@@ -1405,6 +1474,8 @@ impl Broker {
     root: &Path,
     session: Arc<Mutex<SessionSlot>>,
     tokens: Option<api::tokens::TokenStore>,
+    agents: Option<api::agents::AgentStore>,
+    proposals: Option<ProposalService>,
   ) -> StdResult<(Self, PathBuf), String> {
     let root = root
       .canonicalize()
@@ -1433,14 +1504,17 @@ impl Broker {
     )
     .map_err(|error| eprintln!("Could not start the OpenBot vault connection: {error}"))
     .ok();
+    let mut access = BrokerAccess::owner_vault(session);
+    access.proposals = proposals;
     let task = tokio::spawn(run(
       listener,
-      BrokerAccess::owner_vault(session),
+      access,
       launcher_pointer,
       selector,
       skills_selector,
       project_map,
       tokens,
+      agents,
     ));
     Ok((
       Self {
@@ -1594,7 +1668,17 @@ fn start_openbot_listener(
       let project_map = project_map.clone();
       // OpenBot authenticates by peer credential (uid), not by token.
       tokio::spawn(async move {
-        let _ = handle(stream, access, launcher, selector, skills_selector, project_map, None).await;
+        let _ = handle(
+          stream,
+          access,
+          launcher,
+          selector,
+          skills_selector,
+          project_map,
+          None,
+          None,
+        )
+        .await;
       });
     }
   });
@@ -1636,6 +1720,10 @@ fn write_client(client: &Path, socket: &Path) -> StdResult<(), String> {
   fs::rename(&temporary, client).map_err(|error| format!("could not activate MCP client launcher: {error}"))
 }
 
+#[expect(
+  clippy::too_many_arguments,
+  reason = "The accept loop mirrors the per-connection context handle() builds"
+)]
 async fn run(
   listener: UnixListener,
   access: BrokerAccess,
@@ -1644,6 +1732,7 @@ async fn run(
   skills_selector: Option<PathBuf>,
   project_map: Option<PathBuf>,
   tokens: Option<api::tokens::TokenStore>,
+  agents: Option<api::agents::AgentStore>,
 ) {
   loop {
     match listener.accept().await {
@@ -1654,8 +1743,19 @@ async fn run(
         let skills_selector = skills_selector.clone();
         let project_map = project_map.clone();
         let tokens = tokens.clone();
+        let agents = agents.clone();
         tokio::spawn(async move {
-          let _ = handle(stream, access, launcher, selector, skills_selector, project_map, tokens).await;
+          let _ = handle(
+            stream,
+            access,
+            launcher,
+            selector,
+            skills_selector,
+            project_map,
+            tokens,
+            agents,
+          )
+          .await;
         });
       }
       Err(error) => eprintln!("MCP broker accept failed: {error}"),
@@ -1698,6 +1798,7 @@ async fn run_public(
                   // The public broker authenticates through its verified
                   // generation, not through the operator token store.
                   tokens: None,
+                  agents: None,
                   #[cfg(test)]
                   public_binding: None,
                 },
@@ -1737,6 +1838,10 @@ fn request_public_session_stop(access: &BrokerAccess) {
   });
 }
 
+#[expect(
+  clippy::too_many_arguments,
+  reason = "Builds the per-connection BrokerRequestContext from the listener inputs"
+)]
 async fn handle(
   stream: UnixStream,
   access: BrokerAccess,
@@ -1745,6 +1850,7 @@ async fn handle(
   skills_selector: Option<PathBuf>,
   project_map: Option<PathBuf>,
   tokens: Option<api::tokens::TokenStore>,
+  agents: Option<api::agents::AgentStore>,
 ) -> StdResult<(), String> {
   let (reader, writer) = split(stream);
   serve_mcp_stream(
@@ -1757,6 +1863,7 @@ async fn handle(
       skills_selector,
       project_map,
       tokens,
+      agents,
       #[cfg(test)]
       public_binding: None,
     },
@@ -1783,6 +1890,57 @@ fn authorize_owner_request(request: &Value, tokens: &api::tokens::TokenStore) ->
   // before dispatch — the same decision function `Guarded` calls over HTTP.
   api::gate(&principal, api::Action::Read, api::Visibility::Internal)
     .map_err(|_| "credential does not grant access to this vault")
+}
+
+/// Who one owner-broker request authenticated as: a gateway-token
+/// principal (the §4.2 read gate), or a §8 agent identity bound to
+/// the proposal tools only.
+enum BrokerPrincipal {
+  Gateway,
+  Agent(api::agents::AgentIdentity),
+}
+
+/// Resolves the request's Bearer credential against the gateway
+/// tokens first, then — only when the credential is unverifiable
+/// as a token — against the agent store. A credential that verifies
+/// as a token but clears no gate is refused outright, never
+/// re-tried as an agent secret; refusal messages stay identical
+/// either way, so the response never reveals which store failed.
+fn resolve_broker_principal(
+  request: &Value,
+  tokens: Option<&api::tokens::TokenStore>,
+  agents: Option<&api::agents::AgentStore>,
+) -> StdResult<BrokerPrincipal, &'static str> {
+  let Some(tokens) = tokens else {
+    // With no token store the gate is off unless an agent store is
+    // configured (the production broker always configures both).
+    return agents.map_or(Ok(BrokerPrincipal::Gateway), |store| {
+      resolve_agent_principal(request, store)
+    });
+  };
+  match authorize_owner_request(request, tokens) {
+    Ok(()) => Ok(BrokerPrincipal::Gateway),
+    Err("invalid or expired MCP credential") => agents.map_or(Err("invalid or expired MCP credential"), |store| {
+      resolve_agent_principal(request, store)
+    }),
+    Err(message) => Err(message),
+  }
+}
+
+fn resolve_agent_principal(
+  request: &Value,
+  agents: &api::agents::AgentStore,
+) -> StdResult<BrokerPrincipal, &'static str> {
+  let Some(header) = request.get("authorization").and_then(Value::as_str) else {
+    return Err("MCP credential required");
+  };
+  let Some(opaque) = header.strip_prefix("Bearer ") else {
+    return Err("MCP credential required");
+  };
+  agents
+    .authenticate(opaque)
+    .map(BrokerPrincipal::Agent)
+    .ok_or("invalid or expired MCP credential")
 }
 
 /// Run one already-authorized request against the bound session (or, in
@@ -1867,22 +2025,26 @@ where
       Ok(request) => {
         // §4.2: with a token store configured the socket is not
         // owner-equivalent — authenticate first, dispatch only when the
-        // principal clears the same gate the HTTP API applies.
-        let refused = context
-          .tokens
-          .as_ref()
-          .and_then(|tokens| authorize_owner_request(&request, tokens).err());
-        if let Some(message) = refused {
-          // A notification carries no id: it is dropped, never dispatched.
-          request.get("id").map(|id| {
-            json!({
-              "jsonrpc": "2.0",
-              "id": id.clone(),
-              "error": {"code": -32001, "message": message}
+        // principal clears the same gate the HTTP API applies. §8: an
+        // agent secret authenticates instead, binding this request to
+        // that agent's proposal-only surface.
+        match resolve_broker_principal(&request, context.tokens.as_ref(), context.agents.as_ref()) {
+          Err(message) => {
+            // A notification carries no id: it is dropped, never dispatched.
+            request.get("id").map(|id| {
+              json!({
+                "jsonrpc": "2.0",
+                "id": id.clone(),
+                "error": {"code": -32001, "message": message}
+              })
             })
-          })
-        } else {
-          dispatch_context_request(request, &context).await
+          }
+          Ok(BrokerPrincipal::Gateway) => dispatch_context_request(request, &context).await,
+          Ok(BrokerPrincipal::Agent(identity)) => {
+            let mut agent_context = context.clone();
+            agent_context.access.agent = Some(identity);
+            dispatch_context_request(request, &agent_context).await
+          }
         }
       }
       Err(_) => Some(json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Invalid JSON"}})),
@@ -2334,16 +2496,28 @@ async fn dispatch_with_authorized_scope(
       Ok(json!({"tools":tools}))
     }
     "tools/call" => {
-      dispatch_tool_request(
-        request.get("params").cloned().unwrap_or_default(),
-        Arc::clone(&access.session),
-        snapshot,
-        selector,
-        skills_selector,
-        project_map,
-        (access.policy, public_archive),
-      )
-      .await
+      // §8: an agent-authenticated request reaches only the proposal
+      // tools, against the service `authorize_agent_request` scoped;
+      // every other request keeps the read-only tool dispatch.
+      if let Some(identity) = access.agent.as_ref() {
+        dispatch_proposal_tool(
+          request.get("params").cloned().unwrap_or_default(),
+          identity,
+          access.proposals.as_ref(),
+        )
+        .await
+      } else {
+        dispatch_tool_request(
+          request.get("params").cloned().unwrap_or_default(),
+          Arc::clone(&access.session),
+          snapshot,
+          selector,
+          skills_selector,
+          project_map,
+          (access.policy, public_archive),
+        )
+        .await
+      }
     }
     "ping" => Ok(json!({})),
     _ => Err(format!("Unsupported MCP method: {method}")),
@@ -2552,6 +2726,160 @@ async fn dispatch_tool_request(
       "Only bm_search, bm_read, rules_select, skills_select, owner_skills_select, and owner_skill_bundles_select are exposed by the read-only vault connection."
         .to_owned(),
     )
+  }
+}
+
+/// §8: runs one proposal tool call for an authenticated agent
+/// against the shared [`ProposalService`] — the same service the
+/// CLI backs, so policy (scope checks, validation, secret scan,
+/// idempotency) lives in exactly one place. Agent identity comes
+/// from the verified secret, never from the arguments.
+async fn dispatch_proposal_tool(
+  params: Value,
+  identity: &api::agents::AgentIdentity,
+  service: Option<&ProposalService>,
+) -> StdResult<Value, String> {
+  let Some(service) = service else {
+    return Err("proposal service is unavailable on this connection".to_owned());
+  };
+  let name = params
+    .get("name")
+    .and_then(Value::as_str)
+    .unwrap_or_default()
+    .to_owned();
+  let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+  if !arguments.is_object() {
+    return Err("invalid params: arguments must be an object".to_owned());
+  }
+  let identity = identity.clone();
+  let service = service.clone();
+  tokio::task::spawn_blocking(move || proposal_tool(&name, &arguments, &identity, &service))
+    .await
+    .unwrap_or_else(|_| Err("proposal operation did not complete".to_owned()))
+}
+
+fn proposal_tool(
+  name: &str,
+  arguments: &Value,
+  identity: &api::agents::AgentIdentity,
+  service: &ProposalService,
+) -> StdResult<Value, String> {
+  match name {
+    "propose_note" => {
+      let request = SubmitProposal {
+        content: required_string(arguments, "content")?,
+        target_path: required_string(arguments, "target_path")?,
+        idempotency_key: optional_string(arguments, "idempotency_key")?,
+        session_label: optional_string(arguments, "session_label")?,
+        task_label: optional_string(arguments, "task_label")?,
+      };
+      let record = service.submit(identity, &request).map_err(proposal_error_message)?;
+      Ok(proposal_tool_result(&proposal_record_json(&record)))
+    }
+    "proposal_list" => {
+      let status = match optional_string(arguments, "status")? {
+        None => None,
+        Some(raw) => Some(proposal_status(&raw).ok_or_else(|| {
+          format!("invalid params: unknown proposal status `{raw}`; use pending, approved, rejected, or expired")
+        })?),
+      };
+      let proposals = service.list().map_err(proposal_error_message)?;
+      let own = proposals
+        .iter()
+        .filter(|record| record.agent_id == identity.id && status.is_none_or(|wanted| record.status == wanted))
+        .map(proposal_record_json)
+        .collect::<Vec<_>>();
+      Ok(proposal_tool_result(&json!({"proposals": own})))
+    }
+    "proposal_show" => {
+      let id = required_string(arguments, "id")?;
+      let record = service.get(&id).map_err(proposal_error_message)?;
+      // Own proposals only: another agent's proposal is
+      // indistinguishable from one that does not exist.
+      if record.as_ref().is_none_or(|record| record.agent_id != identity.id) {
+        return Err(format!("no such proposal: {id}"));
+      }
+      let record = record.expect("checked above");
+      let mut payload = proposal_record_json(&record);
+      if record.status == api::proposals::ProposalStatus::Pending
+        && let Value::Object(fields) = &mut payload
+      {
+        let diff = service.diff(&id).map_err(proposal_error_message)?;
+        fields.insert("diff".to_owned(), Value::String(diff));
+      }
+      Ok(proposal_tool_result(&payload))
+    }
+    _ => Err(format!("unknown proposal tool: {name}")),
+  }
+}
+
+/// The stored spelling of a lifecycle status, or `None` outside it.
+fn proposal_status(raw: &str) -> Option<api::proposals::ProposalStatus> {
+  use api::proposals::ProposalStatus;
+  match raw {
+    "pending" => Some(ProposalStatus::Pending),
+    "approved" => Some(ProposalStatus::Approved),
+    "rejected" => Some(ProposalStatus::Rejected),
+    "expired" => Some(ProposalStatus::Expired),
+    _ => None,
+  }
+}
+
+/// One proposal record as the proposal tools report it.
+fn proposal_record_json(record: &api::proposals::ProposalRecord) -> Value {
+  json!({
+    "id": record.id,
+    "agent_id": record.agent_id,
+    "agent_name": record.agent_name,
+    "operation": record.operation.label(),
+    "target_path": record.target_path,
+    "visibility": match record.visibility {
+      api::Visibility::Private => "private",
+      api::Visibility::Internal => "internal",
+      api::Visibility::Public => "public",
+    },
+    "area": record.area,
+    "base_commit": record.base_commit,
+    "prior_blob": record.prior_blob,
+    "idempotency_key": record.idempotency_key,
+    "session_label": record.session_label,
+    "task_label": record.task_label,
+    "status": record.status.label(),
+    "created": record.created,
+    "decided_at": record.decided_at,
+    "decision_commit": record.decision_commit,
+  })
+}
+
+/// Wraps a proposal payload in the content envelope the other
+/// broker tools return.
+fn proposal_tool_result(payload: &Value) -> Value {
+  let text = serde_json::to_string(payload).expect("proposal result encodes");
+  json!({"content":[{"type":"text","text":text}],"structuredContent":payload})
+}
+
+/// Service failures as tool errors, keeping validation diagnostics
+/// (which never echo proposal bytes) actionable for the agent.
+fn proposal_error_message(error: ProposalError) -> String {
+  match error {
+    ProposalError::Validation(diagnostics) => format!("proposal validation failed: {}", diagnostics.join("; ")),
+    other => other.to_string(),
+  }
+}
+
+fn required_string(arguments: &Value, field: &str) -> StdResult<String, String> {
+  arguments
+    .get(field)
+    .and_then(Value::as_str)
+    .map(ToOwned::to_owned)
+    .ok_or_else(|| format!("invalid params: {field} is required and must be a string"))
+}
+
+fn optional_string(arguments: &Value, field: &str) -> StdResult<Option<String>, String> {
+  match arguments.get(field) {
+    None | Some(Value::Null) => Ok(None),
+    Some(Value::String(value)) => Ok(Some(value.clone())),
+    Some(_) => Err(format!("invalid params: {field} must be a string")),
   }
 }
 
@@ -3854,6 +4182,393 @@ mod tests {
   }
 
   #[test]
+  fn agent_secret_resolves_to_an_agent_principal_not_a_gateway_one() {
+    let base = temp_dir().join(format!("agent principal {}", id()));
+    create_dir_all(&base).expect("create principal fixture");
+    let tokens = api::tokens::TokenStore::at(base.join("tokens.json"));
+    let agents = api::agents::AgentStore::at(base.join("agents.json"));
+    let tool = tokens
+      .mint(
+        "gate-tool",
+        "read:public,read:internal,write:internal"
+          .parse::<api::Scopes>()
+          .expect("parse tool scopes"),
+      )
+      .expect("mint tool token");
+    let public = tokens
+      .mint("gate-public", api::Scopes::anonymous())
+      .expect("mint public token");
+    let minted = agents
+      .create(
+        "researcher",
+        api::agents::AgentMode::ProposeOnly,
+        vec![api::Visibility::Internal],
+        vec!["memory".to_owned()],
+      )
+      .expect("create agent");
+    let bearer =
+      |opaque: &str| json!({"jsonrpc":"2.0","id":1,"method":"tools/list","authorization":format!("Bearer {opaque}")});
+
+    // Gateway tokens keep their §4.2 meaning.
+    assert!(matches!(
+      resolve_broker_principal(&bearer(&tool.opaque), Some(&tokens), Some(&agents)),
+      Ok(BrokerPrincipal::Gateway)
+    ));
+    // An under-privileged gateway token is refused by the gate, never
+    // re-tried as an agent secret.
+    assert!(matches!(
+      resolve_broker_principal(&bearer(&public.opaque), Some(&tokens), Some(&agents)),
+      Err("credential does not grant access to this vault")
+    ));
+    // The agent secret binds the request to that agent's identity.
+    match resolve_broker_principal(&bearer(&minted.secret_opaque), Some(&tokens), Some(&agents)) {
+      Ok(BrokerPrincipal::Agent(identity)) => {
+        assert_eq!(identity.id, minted.id);
+        assert_eq!(identity.name, "researcher");
+        assert!(identity.may_propose(api::Visibility::Internal, "memory"));
+        assert!(!identity.may_propose(api::Visibility::Private, "memory"));
+      }
+      Ok(BrokerPrincipal::Gateway) => panic!("agent secret must not resolve as a gateway token"),
+      Err(message) => panic!("agent secret must authenticate, was refused: {message}"),
+    }
+    // Unknown credentials fail identically whatever store they miss.
+    assert!(matches!(
+      resolve_broker_principal(&bearer("v1.dead.beef"), Some(&tokens), Some(&agents)),
+      Err("invalid or expired MCP credential")
+    ));
+    assert!(matches!(
+      resolve_broker_principal(
+        &json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}),
+        Some(&tokens),
+        Some(&agents)
+      ),
+      Err("MCP credential required")
+    ));
+    // With no stores configured the gate stays off, as before §8.
+    assert!(matches!(
+      resolve_broker_principal(&json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}), None, None),
+      Ok(BrokerPrincipal::Gateway)
+    ));
+    // With only an agent store configured, the secret still binds.
+    assert!(matches!(
+      resolve_broker_principal(&bearer(&minted.secret_opaque), None, Some(&agents)),
+      Ok(BrokerPrincipal::Agent(_))
+    ));
+    // Revocation takes effect on the next request.
+    assert!(agents.revoke(&minted.id).expect("revoke agent"));
+    assert!(matches!(
+      resolve_broker_principal(&bearer(&minted.secret_opaque), Some(&tokens), Some(&agents)),
+      Err("invalid or expired MCP credential")
+    ));
+    remove_dir_all(base).expect("remove principal fixture");
+  }
+
+  #[test]
+  fn agent_requests_are_confined_to_the_proposal_tools() {
+    let identity = api::agents::AgentIdentity {
+      id: "agent-test".to_owned(),
+      name: "researcher".to_owned(),
+      mode: api::agents::AgentMode::ProposeOnly,
+      visibilities: vec![api::Visibility::Internal],
+      areas: vec!["memory".to_owned()],
+    };
+    let mut access = BrokerAccess::owner_vault(Arc::new(Mutex::new(SessionSlot::empty())));
+    access.agent = Some(identity);
+    let names: Vec<String> = access
+      .tool_list()
+      .as_array()
+      .expect("tool list is an array")
+      .iter()
+      .filter_map(|tool| tool.get("name").and_then(Value::as_str).map(ToOwned::to_owned))
+      .collect();
+    assert_eq!(names, ["propose_note", "proposal_list", "proposal_show"]);
+
+    let call = |name: &str| json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":{}}});
+    for method in ["initialize", "ping", "tools/list"] {
+      assert!(
+        access
+          .authorize_request(method, &json!({"method": method}), None)
+          .is_ok(),
+        "{method} stays available to agents"
+      );
+    }
+    for name in ["propose_note", "proposal_list", "proposal_show"] {
+      assert!(
+        access.authorize_request("tools/call", &call(name), None).is_ok(),
+        "{name} stays available to agents"
+      );
+    }
+    for name in [
+      "bm_search",
+      "bm_read",
+      "rules_select",
+      "skills_select",
+      "proposal_approve",
+      "proposal_reject",
+    ] {
+      assert!(
+        access.authorize_request("tools/call", &call(name), None).is_err(),
+        "{name} is denied to agents"
+      );
+    }
+    assert!(
+      access
+        .authorize_request("resources/read", &json!({"params":{"uri":"x"}}), None)
+        .is_err()
+    );
+    assert!(access.authorize_request("skills/list", &json!({}), None).is_err());
+
+    // Gateway requests never see the proposal tools.
+    let gateway = BrokerAccess::owner_vault(Arc::new(Mutex::new(SessionSlot::empty())));
+    let gateway_names = gateway.tool_list().to_string();
+    assert!(
+      !gateway_names.contains("propose_note"),
+      "owner tool list stays read-only: {gateway_names}"
+    );
+  }
+
+  fn proposal_tool_entry(visibility: &str, entry_id: &str, title: &str, body: &str) -> String {
+    format!(
+      "---\nid: fact-{entry_id}\ntype: fact\ntitle: {title}\ncreated: 2026-12-31\nmodified: 2026-12-31\nauthor: manual\nsource_tool: manual\nvisibility: {visibility}\nlifecycle: active\ntags: []\n---\n\n{body}\n"
+    )
+  }
+
+  fn run_git_in(dir: &Path, args: &[&str]) -> String {
+    let output = std::process::Command::new("git")
+      .arg("-C")
+      .arg(dir)
+      .args(args)
+      .output()
+      .expect("git runs");
+    assert!(
+      output.status.success(),
+      "git {args:?} failed: {}",
+      String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+  }
+
+  /// A temp git vault (one seeded internal entry) plus its config
+  /// dir, bound to a proposal service. Returns `(base, vault, head)`.
+  fn proposal_tool_fixture(tag: &str) -> (PathBuf, PathBuf, String, ProposalService) {
+    let base = temp_dir().join(format!("vault-broker-proposals-{tag}-{}", id()));
+    let _ = remove_dir_all(&base);
+    let vault = base.join("vault");
+    let config_dir = base.join("config");
+    create_dir_all(vault.join("internal/memory/facts")).expect("vault dirs");
+    create_dir_all(&config_dir).expect("config dir");
+    let config = config_dir.join("config.toml");
+    std::fs::write(&config, "default = 'test'\n").expect("config");
+    run_git_in(&vault, &["init", "-q"]);
+    run_git_in(&vault, &["config", "user.name", "Owner"]);
+    run_git_in(&vault, &["config", "user.email", "owner@localhost"]);
+    std::fs::write(
+      vault.join("internal/memory/facts/existing.md"),
+      proposal_tool_entry("internal", "existing", "Existing", "V1 body"),
+    )
+    .expect("seed entry");
+    run_git_in(&vault, &["add", "--", "."]);
+    run_git_in(&vault, &["commit", "-q", "-m", "seed"]);
+    let head = run_git_in(&vault, &["rev-parse", "HEAD"]);
+    (base, vault.clone(), head, ProposalService::new(vault, Some(config)))
+  }
+
+  fn proposal_tool_agent(agent_id: &str, name: &str, mode: api::agents::AgentMode) -> api::agents::AgentIdentity {
+    api::agents::AgentIdentity {
+      id: agent_id.to_owned(),
+      name: name.to_owned(),
+      mode,
+      visibilities: vec![api::Visibility::Internal],
+      areas: vec!["memory".to_owned()],
+    }
+  }
+
+  async fn call_proposal_tool(
+    service: &ProposalService,
+    identity: &api::agents::AgentIdentity,
+    name: &str,
+    arguments: Value,
+  ) -> StdResult<Value, String> {
+    dispatch_proposal_tool(json!({"name": name, "arguments": arguments}), identity, Some(service)).await
+  }
+
+  #[tokio::test]
+  async fn proposal_tools_submit_and_show_for_the_calling_agent() {
+    let (base, vault, head_before, service) = proposal_tool_fixture("show");
+    let researcher = proposal_tool_agent("agent-a", "researcher", api::agents::AgentMode::ProposeOnly);
+    let other = proposal_tool_agent("agent-b", "other", api::agents::AgentMode::ProposeOnly);
+
+    let submitted = call_proposal_tool(
+      &service,
+      &researcher,
+      "propose_note",
+      json!({
+        "target_path": "internal/memory/facts/mcp-note.md",
+        "content": proposal_tool_entry("internal", "mcp-note", "Mcp Note", "PROPOSED via MCP"),
+        "idempotency_key": "mcp-1",
+        "session_label": "s-mcp",
+      }),
+    )
+    .await
+    .expect("submit succeeds");
+    let payload = &submitted["structuredContent"];
+    assert_eq!(payload["status"], "pending");
+    assert_eq!(payload["operation"], "create");
+    assert_eq!(payload["target_path"], "internal/memory/facts/mcp-note.md");
+    assert_eq!(payload["session_label"], "s-mcp");
+    let proposal_id = payload["id"].as_str().expect("proposal id").to_owned();
+    // Canonical vault untouched by submission.
+    assert!(!vault.join("internal/memory/facts/mcp-note.md").exists());
+    assert_eq!(run_git_in(&vault, &["rev-parse", "HEAD"]), head_before);
+
+    // Idempotent retry returns the first record.
+    let retried = call_proposal_tool(
+      &service,
+      &researcher,
+      "propose_note",
+      json!({
+        "target_path": "internal/memory/facts/mcp-note.md",
+        "content": proposal_tool_entry("internal", "mcp-note", "Mcp Note", "PROPOSED via MCP"),
+        "idempotency_key": "mcp-1",
+      }),
+    )
+    .await
+    .expect("idempotent retry succeeds");
+    assert_eq!(retried["structuredContent"]["id"], proposal_id);
+
+    // Show is scoped to the owner: another agent's proposal does
+    // not exist, and a pending own proposal carries its diff.
+    let shown = call_proposal_tool(&service, &researcher, "proposal_show", json!({"id": proposal_id}))
+      .await
+      .expect("show succeeds");
+    assert_eq!(shown["structuredContent"]["status"], "pending");
+    let diff = shown["structuredContent"]["diff"]
+      .as_str()
+      .expect("pending show carries the diff");
+    assert!(
+      diff.contains("PROPOSED via MCP"),
+      "diff shows the proposed body: {diff}"
+    );
+    let foreign = call_proposal_tool(&service, &other, "proposal_show", json!({"id": proposal_id})).await;
+    assert_eq!(foreign.unwrap_err(), format!("no such proposal: {proposal_id}"));
+    let missing = call_proposal_tool(&service, &researcher, "proposal_show", json!({"id": "deadbeef"})).await;
+    assert_eq!(missing.unwrap_err(), "no such proposal: deadbeef");
+
+    remove_dir_all(&base).expect("remove proposal tool fixture");
+  }
+
+  #[tokio::test]
+  async fn proposal_list_and_denials_are_scoped_to_the_calling_agent() {
+    let (base, _vault, _head, service) = proposal_tool_fixture("list");
+    let researcher = proposal_tool_agent("agent-a", "researcher", api::agents::AgentMode::ProposeOnly);
+    let other = proposal_tool_agent("agent-b", "other", api::agents::AgentMode::ProposeOnly);
+    let reader = proposal_tool_agent("agent-c", "reader", api::agents::AgentMode::ReadOnly);
+    let submitted = call_proposal_tool(
+      &service,
+      &researcher,
+      "propose_note",
+      json!({
+        "target_path": "internal/memory/facts/mcp-note.md",
+        "content": proposal_tool_entry("internal", "mcp-note", "Mcp Note", "PROPOSED via MCP"),
+      }),
+    )
+    .await
+    .expect("submit succeeds");
+    let proposal_id = submitted["structuredContent"]["id"]
+      .as_str()
+      .expect("proposal id")
+      .to_owned();
+
+    // Listing is scoped to the calling agent, with a status filter.
+    let mine = call_proposal_tool(&service, &researcher, "proposal_list", json!({}))
+      .await
+      .expect("list succeeds");
+    let listed = mine["structuredContent"]["proposals"]
+      .as_array()
+      .expect("proposals array");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0]["id"], proposal_id);
+    let theirs = call_proposal_tool(&service, &other, "proposal_list", json!({}))
+      .await
+      .expect("other agent list succeeds");
+    assert_eq!(
+      theirs["structuredContent"]["proposals"]
+        .as_array()
+        .expect("proposals array")
+        .len(),
+      0
+    );
+    let approved = call_proposal_tool(&service, &researcher, "proposal_list", json!({"status": "approved"}))
+      .await
+      .expect("filtered list succeeds");
+    assert_eq!(
+      approved["structuredContent"]["proposals"]
+        .as_array()
+        .expect("proposals array")
+        .len(),
+      0
+    );
+    let bogus = call_proposal_tool(&service, &researcher, "proposal_list", json!({"status": "bogus"})).await;
+    assert!(
+      bogus.unwrap_err().starts_with("invalid params:"),
+      "bogus status is a params error"
+    );
+
+    // Out-of-scope visibility: frontmatter matches the directory, so
+    // the refusal is the agent's scope, not the schema.
+    let denied = call_proposal_tool(
+      &service,
+      &researcher,
+      "propose_note",
+      json!({
+        "target_path": "private/memory/facts/secret.md",
+        "content": proposal_tool_entry("private", "secret-note", "Secret", "body"),
+      }),
+    )
+    .await;
+    assert!(
+      denied.unwrap_err().contains("not authorized"),
+      "out-of-scope submit is refused"
+    );
+    // Read-only agents submit nothing.
+    let read_only = call_proposal_tool(
+      &service,
+      &reader,
+      "propose_note",
+      json!({
+        "target_path": "internal/memory/facts/ro.md",
+        "content": proposal_tool_entry("internal", "ro-note", "Ro", "body"),
+      }),
+    )
+    .await;
+    assert!(
+      read_only.unwrap_err().contains("read-only agents cannot submit"),
+      "read-only submit is refused"
+    );
+    // Malformed calls are params errors, not service errors.
+    let malformed = call_proposal_tool(
+      &service,
+      &researcher,
+      "propose_note",
+      json!({"target_path": "internal/memory/facts/x.md"}),
+    )
+    .await;
+    assert!(
+      malformed.unwrap_err().starts_with("invalid params:"),
+      "missing content is a params error"
+    );
+    // Without the service bound, proposal tools are unavailable.
+    let unavailable =
+      dispatch_proposal_tool(json!({"name": "proposal_list", "arguments": {}}), &researcher, None).await;
+    assert_eq!(
+      unavailable.unwrap_err(),
+      "proposal service is unavailable on this connection"
+    );
+
+    remove_dir_all(&base).expect("remove proposal tool fixture");
+  }
+
+  #[test]
   fn public_broker_path_separation_resolves_symlink_aliases_and_ancestors() {
     let base = temp_dir().join(format!("public broker path separation {}", id()));
     let input = base.join("runtime-input");
@@ -4015,6 +4730,7 @@ mod tests {
         skills_selector,
         project_map,
         tokens: None,
+        agents: None,
         public_binding: Some(Arc::new(self.clone())),
       }
     }
@@ -7005,6 +7721,7 @@ done
           skills_selector.clone(),
           project_map.clone(),
           None,
+          None,
         )
         .await
         .expect("broker handles request");
@@ -7630,6 +8347,8 @@ done
       session: Arc::new(Mutex::new(SessionSlot::empty())),
       public_generation: None,
       expected_epoch: 0,
+      agent: None,
+      proposals: None,
     };
     assert!(
       public_access
@@ -8338,7 +9057,7 @@ done
     let _state_cleanup = BrokerStateCleanup(state_dir.clone());
     let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let (broker, launcher) =
-      Broker::start(&state_dir, &repository_root(), session, None).expect("synthetic broker starts");
+      Broker::start(&state_dir, &repository_root(), session, None, None, None).expect("synthetic broker starts");
     let mut client = BrokerWireClient::start(&launcher);
 
     let initialized = client
@@ -8652,7 +9371,7 @@ done
     let destination = output_parent.join("sample-bundle");
     let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let (broker, launcher) =
-      Broker::start(&state_dir, &repository_root(), session, None).expect("synthetic broker starts");
+      Broker::start(&state_dir, &repository_root(), session, None, None, None).expect("synthetic broker starts");
 
     let manifest_resources = bundle_manifest_resources(&launcher).await;
 
@@ -8742,7 +9461,8 @@ done
     fs::write(bundle.join("references/guide.md"), b"Private synthetic sidecar.\n").expect("write private sidecar");
 
     let session = Arc::new(Mutex::new(SessionSlot::empty()));
-    let (broker, launcher) = Broker::start(&state_dir, &repository_root(), session, None).expect("owner broker starts");
+    let (broker, launcher) =
+      Broker::start(&state_dir, &repository_root(), session, None, None, None).expect("owner broker starts");
     let parent = state_dir.join("owner-materialized");
     fs::create_dir_all(&parent).expect("create owner destination parent");
     set_permissions(&parent, Permissions::from_mode(0o700)).expect("secure owner destination parent");
@@ -9251,6 +9971,7 @@ done
         skills_selector,
         project_map,
         tokens: None,
+        agents: None,
         public_binding: None,
       },
       None,
@@ -9399,6 +10120,7 @@ done
         skills_selector,
         project_map,
         tokens: None,
+        agents: None,
         public_binding: None,
       },
       Some(5),
@@ -9550,8 +10272,8 @@ done
     let root = state_dir.join("checkout-without-selector");
     fs::create_dir(&root).expect("create isolated fake checkout");
     let session = Arc::new(Mutex::new(SessionSlot::empty()));
-    let (broker, _client) =
-      Broker::start(&state_dir, &root, session, None).expect("broker should start without selector resources");
+    let (broker, _client) = Broker::start(&state_dir, &root, session, None, None, None)
+      .expect("broker should start without selector resources");
     assert!(fs::metadata(&broker.socket).is_ok());
     drop(broker);
     fs::remove_dir_all(state_dir).expect("remove isolated fake state");
@@ -9563,7 +10285,8 @@ done
     let state_dir = temp_state_dir();
     let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let root = repository_root();
-    let (broker, client) = Broker::start(&state_dir, &root, Arc::clone(&session), None).expect("initial broker starts");
+    let (broker, client) =
+      Broker::start(&state_dir, &root, Arc::clone(&session), None, None, None).expect("initial broker starts");
     assert!(
       broker
         .socket
@@ -9617,7 +10340,7 @@ done
     drop(broker);
     tokio::task::yield_now().await;
     let (restarted, restarted_client) =
-      Broker::start(&state_dir, &root, session, None).expect("broker restarts in same state directory");
+      Broker::start(&state_dir, &root, session, None, None, None).expect("broker restarts in same state directory");
     assert_eq!(
       client, restarted_client,
       "client launcher path stays stable across app restarts"

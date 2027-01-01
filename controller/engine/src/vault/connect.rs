@@ -1332,8 +1332,8 @@ done
           .expect("parse connection-check scopes"),
       )
       .expect("mint connection-check token");
-    let (broker, client) =
-      super::super::broker::Broker::start(&state_dir, &root, session, Some(store)).expect("start app broker");
+    let (broker, client) = super::super::broker::Broker::start(&state_dir, &root, session, Some(store), None, None)
+      .expect("start app broker");
 
     let credential = minted.opaque;
     let (hermes, app, denied) = tokio::task::spawn_blocking(move || {
