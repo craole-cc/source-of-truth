@@ -9,10 +9,28 @@ pub mod vault {
     Default,
   }
 
+  /// Reserved `source` filter naming the canonical vault (§6 D3):
+  /// a query with no source searches every source; this name
+  /// searches the canonical vault alone.
+  pub const CANONICAL_SOURCE: &str = "canonical";
+
+  /// One additional vault source under the canonical vault (§6 D3):
+  /// a named, second vault directory searched and read alongside
+  /// the canonical one.
+  #[derive(Clone, Debug, PartialEq, Eq)]
+  pub struct SourceChoice {
+    /// Source name used by `?source=` filters and `Draft.source`.
+    pub name: String,
+    /// Absolute path of the source vault directory.
+    pub path: PathBuf,
+  }
+
   #[derive(Clone, Debug, PartialEq, Eq)]
   pub struct VaultChoice {
     pub path: PathBuf,
     pub source: VaultSource,
+    /// Additional sources (§6 D3); empty unless the config names any.
+    pub sources: Vec<SourceChoice>,
   }
 
   /// Expands a vault path and checks that it is absolute.
@@ -57,6 +75,7 @@ pub mod vault {
       return Ok(VaultChoice {
         path: expand_path(raw, home)?,
         source: VaultSource::Environment,
+        sources: Vec::new(),
       });
     }
     if let Some(text) = config_text {
@@ -69,22 +88,65 @@ pub mod vault {
         }
       })?;
       if let Some(name) = config.get("default").and_then(toml::Value::as_str) {
-        let raw = config
-          .get("vaults")
-          .and_then(|vaults| vaults.get(name))
+        let vault_entry = config.get("vaults").and_then(|vaults| vaults.get(name));
+        let raw = vault_entry
           .and_then(|vault| vault.get("path"))
           .and_then(toml::Value::as_str)
           .ok_or_else(|| Error::DefaultVaultNotDefined { name: name.into() })?;
+        let sources = parse_sources(vault_entry.and_then(|vault| vault.get("sources")), home)?;
         return Ok(VaultChoice {
           path: expand_path(raw, home)?,
           source: VaultSource::Config(name.into()),
+          sources,
         });
       }
     }
     Ok(VaultChoice {
       path: root.join(DEFAULT_VAULT_ROOT),
       source: VaultSource::Default,
+      sources: Vec::new(),
     })
+  }
+
+  /// Parses the optional `[vaults.<name>.sources]` table (§6 D3):
+  /// `name = path` pairs naming additional vault directories
+  /// searched and read beside the canonical vault.
+  fn parse_sources(value: Option<&toml::Value>, home: Option<&Path>) -> Result<Vec<SourceChoice>> {
+    let Some(value) = value else {
+      return Ok(Vec::new());
+    };
+    let Some(table) = value.as_table() else {
+      return Err(Error::InvalidVaultSource {
+        name: "sources".to_owned(),
+        detail: "expected a table of `name = path` pairs".to_owned(),
+      });
+    };
+    let mut sources = Vec::new();
+    for (name, raw) in table {
+      if name.is_empty()
+        || *name == CANONICAL_SOURCE
+        || name.contains('/')
+        || name.contains('\\')
+        || name.trim() != name.as_str()
+        || name.chars().any(char::is_control)
+      {
+        return Err(Error::InvalidVaultSource {
+          name: name.clone(),
+          detail: format!(
+            "source names are non-empty, without path separators or surrounding whitespace, and '{CANONICAL_SOURCE}' is reserved"
+          ),
+        });
+      }
+      let raw = raw.as_str().ok_or_else(|| Error::InvalidVaultSource {
+        name: name.clone(),
+        detail: "source path must be a string".to_owned(),
+      })?;
+      sources.push(SourceChoice {
+        name: name.clone(),
+        path: expand_path(raw, home)?,
+      });
+    }
+    Ok(sources)
   }
 
   /// A vault directory and its location within a Git repository.
@@ -296,6 +358,33 @@ pub mod vault {
     locate_vault(&select_vault_with_config(root, config_file)?)
   }
 
+  /// Resolves every additional vault source (§6 D3) named beside
+  /// the selected vault, in configuration order.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if configuration cannot be read, a source
+  /// path is invalid, or a source directory is not inside a Git
+  /// repository.
+  pub fn resolve_sources_with_config(
+    root: &Path,
+    config_file: Option<&Path>,
+  ) -> Result<Vec<(String, VaultLocation)>> {
+    let choice = select_vault_with_config(root, config_file)?;
+    choice
+      .sources
+      .iter()
+      .map(|source| {
+        let located = locate_vault(&VaultChoice {
+          path: source.path.clone(),
+          source: VaultSource::Config(source.name.clone()),
+          sources: Vec::new(),
+        })?;
+        Ok((source.name.clone(), located))
+      })
+      .collect()
+  }
+
   /// Selects a vault using the same configuration precedence as the application.
   ///
   /// # Errors
@@ -491,6 +580,35 @@ pub mod vault {
       assert!(miette::Diagnostic::source_code(&error).is_some());
       assert!(StdError::source(&error).is_some());
     }
+
+    #[test]
+    fn vault_sources_parse_reserve_canonical_and_reject_bad_shapes() {
+      let home = Some(Path::new("/home"));
+      let text = "default = 'smoke'\n[vaults.smoke]\npath = '/main'\n[vaults.smoke.sources]\narchive = '/archive'\nold = '~/old'\n";
+      let choice = choose_vault_with_path(Path::new("/root"), None, Some(text), home, Path::new("<test>"))
+        .expect("choice with sources");
+      assert_eq!(
+        choice.sources,
+        vec![
+          SourceChoice { name: "archive".to_owned(), path: PathBuf::from("/archive") },
+          SourceChoice { name: "old".to_owned(), path: PathBuf::from("/home/old") },
+        ]
+      );
+
+      let reserved = "default = 'smoke'\n[vaults.smoke]\npath = '/main'\n[vaults.smoke.sources]\ncanonical = '/archive'\n";
+      let error = choose_vault_with_path(Path::new("/root"), None, Some(reserved), home, Path::new("<test>"))
+        .expect_err("reserved name");
+      assert!(matches!(error, Error::InvalidVaultSource { .. }), "{error:?}");
+
+      let wrong_shape = "default = 'smoke'\n[vaults.smoke]\npath = '/main'\nsources = '/archive'\n";
+      let error = choose_vault_with_path(Path::new("/root"), None, Some(wrong_shape), home, Path::new("<test>"))
+        .expect_err("sources must be a table");
+      assert!(matches!(error, Error::InvalidVaultSource { .. }), "{error:?}");
+
+      let none = choose_vault_with_path(Path::new("/root"), None, None, home, Path::new("<test>")).expect("no config");
+      assert_eq!(none.sources, Vec::<SourceChoice>::new());
+    }
+
     fn temporary_dir() -> PathBuf {
       let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -534,6 +652,7 @@ pub mod vault {
       VaultChoice {
         path: path.to_path_buf(),
         source: VaultSource::Default,
+        sources: Vec::new(),
       }
     }
 

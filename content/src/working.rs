@@ -345,11 +345,19 @@ impl VaultLocation {
   /// The configuration's resolution failure.
   pub fn resolve(root: &Path, config: Option<&Path>) -> Result<Self, configuration::ConfigurationError> {
     let location = configuration::resolve_vault_with_config(root, config)?;
-    Ok(Self {
-      dir: location.dir,
-      git: location.git,
-      rel: location.rel,
-    })
+    Ok(Self::from_configuration(&location))
+  }
+
+  /// Wraps an already-resolved configuration location (the
+  /// additional vault sources of §6 D3 resolve through the same
+  /// configuration selection as the canonical vault).
+  #[must_use]
+  pub fn from_configuration(location: &configuration::VaultLocation) -> Self {
+    Self {
+      dir: location.dir.clone(),
+      git: location.git.clone(),
+      rel: location.rel.clone(),
+    }
   }
 
   /// The configured default vault under `root`, used before the

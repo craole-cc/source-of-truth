@@ -43,6 +43,19 @@ pub enum Error {
     span: Option<SourceSpan>,
   },
 
+  /// An additional vault source (§6 D3) is misconfigured.
+  #[error("invalid vault source '{name}': {detail}")]
+  #[diagnostic(
+    code(configuration::invalid_vault_source),
+    help("Name sources under [vaults.<name>.sources] with absolute paths; 'canonical' is reserved.")
+  )]
+  InvalidVaultSource {
+    /// The source name as written (or `sources` for shape errors).
+    name: String,
+    /// What is wrong with it.
+    detail: String,
+  },
+
   /// The default vault has no corresponding definition.
   #[error("default vault '{name}' is not defined in the vault config")]
   #[diagnostic(

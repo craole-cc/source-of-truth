@@ -160,12 +160,13 @@ impl<S: Store + ?Sized> Guarded<S> {
   /// Appends an audit event (§6 Phase 2) when a log is configured.
   /// Anonymous principals are never recorded — they have no identity
   /// to audit — and a failed append never fails the operation.
-  #[allow(clippy::unused_self)]
+  #[allow(clippy::too_many_arguments, clippy::unused_self)]
   fn record(
     &self,
     principal: &Principal,
     kind: AuditKind,
     entry: Option<&str>,
+    source: Option<&str>,
     visibility: Option<Visibility>,
     allowed: bool,
     detail: Option<String>,
@@ -199,6 +200,7 @@ impl<S: Store + ?Sized> Guarded<S> {
           principal,
           action,
           entry.map(ToOwned::to_owned),
+          source.map(ToOwned::to_owned),
           visibility,
           outcome,
           detail,
@@ -207,7 +209,7 @@ impl<S: Store + ?Sized> Guarded<S> {
       }
     }
     #[cfg(not(feature = "client"))]
-    let _ = (principal, kind, entry, visibility, allowed, detail);
+    let _ = (principal, kind, entry, source, visibility, allowed, detail);
   }
 }
 
@@ -227,6 +229,7 @@ impl<S: Store + ?Sized> Store for Guarded<S> {
     let principal = principal.clone();
     Box::pin(async move {
       let query_text = query.q.clone();
+      let query_source = query.source.clone();
       let hits = self.inner.search(&principal, query).await?;
       let hits = hits
         .into_iter()
@@ -235,7 +238,15 @@ impl<S: Store + ?Sized> Store for Guarded<S> {
             || self.grant_allows(&principal, Action::Read, hit.id.as_str(), hit.visibility)
         })
         .collect();
-      self.record(&principal, AuditKind::Search, None, None, true, Some(query_text));
+      self.record(
+        &principal,
+        AuditKind::Search,
+        None,
+        query_source.as_deref(),
+        None,
+        true,
+        Some(query_text),
+      );
       Ok(hits)
     })
   }
@@ -251,6 +262,7 @@ impl<S: Store + ?Sized> Store for Guarded<S> {
             &principal,
             AuditKind::Read,
             Some(&entry_id),
+            entry.source.as_deref(),
             Some(entry.visibility),
             true,
             None,
@@ -262,6 +274,7 @@ impl<S: Store + ?Sized> Store for Guarded<S> {
             &principal,
             AuditKind::Read,
             Some(&entry_id),
+            entry.source.as_deref(),
             Some(entry.visibility),
             false,
             None,
@@ -278,17 +291,17 @@ impl<S: Store + ?Sized> Store for Guarded<S> {
       // The stored entry decides the gate, not the draft's claim: an
       // update checks write on the entry's current visibility, a create
       // (no entry yet) checks the visibility being claimed (§3.3).
-      let (entry_id, visibility, gated) = match self.inner.read(&principal, draft.id.clone()).await {
+      let (entry_id, entry_source, visibility, gated) = match self.inner.read(&principal, draft.id.clone()).await {
         Ok(current) => {
           let entry_id = current.id.as_str().to_owned();
           let visibility = current.visibility;
           let gated = self.gate_entry(&principal, Action::Write, &entry_id, visibility);
-          (entry_id, visibility, gated)
+          (entry_id, current.source, visibility, gated)
         }
         Err(error) if error.code == ErrorCode::NotFound => {
           let entry_id = draft.id.as_str().to_owned();
           let gated = gate(&principal, Action::Write, draft.visibility);
-          (entry_id, draft.visibility, gated)
+          (entry_id, draft.source.clone(), draft.visibility, gated)
         }
         Err(error) => return Err(error),
       };
@@ -297,6 +310,7 @@ impl<S: Store + ?Sized> Store for Guarded<S> {
           &principal,
           AuditKind::Save,
           Some(&entry_id),
+          entry_source.as_deref(),
           Some(visibility),
           false,
           None,
@@ -308,6 +322,7 @@ impl<S: Store + ?Sized> Store for Guarded<S> {
         &principal,
         AuditKind::Save,
         Some(&entry_id),
+        entry_source.as_deref(),
         Some(visibility),
         true,
         None,
@@ -334,6 +349,7 @@ impl<S: Store + ?Sized> Store for Guarded<S> {
           &principal,
           AuditKind::SetVisibility,
           Some(&entry_id),
+          current.source.as_deref(),
           Some(from),
           false,
           detail,
@@ -345,6 +361,7 @@ impl<S: Store + ?Sized> Store for Guarded<S> {
         &principal,
         AuditKind::SetVisibility,
         Some(&entry_id),
+        current.source.as_deref(),
         Some(from),
         true,
         detail,
@@ -364,6 +381,7 @@ impl<S: Store + ?Sized> Store for Guarded<S> {
           &principal,
           AuditKind::Delete,
           Some(&entry_id),
+          current.source.as_deref(),
           Some(visibility),
           false,
           None,
@@ -375,6 +393,7 @@ impl<S: Store + ?Sized> Store for Guarded<S> {
         &principal,
         AuditKind::Delete,
         Some(&entry_id),
+        current.source.as_deref(),
         Some(visibility),
         true,
         None,

@@ -91,6 +91,11 @@ pub struct AuditEvent {
   pub action: AuditAction,
   /// Entry id acted on; absent for searches.
   pub entry: Option<String>,
+  /// Vault source acted in (§6 D3); absent for the canonical vault
+  /// and for searches without a source filter. Defaulted so trails
+  /// written before sources existed still parse.
+  #[serde(default)]
+  pub source: Option<String>,
   /// Entry visibility at decision time; absent for searches.
   pub visibility: Option<Visibility>,
   /// Whether the gate allowed the operation.
@@ -106,6 +111,7 @@ impl AuditEvent {
     principal: &Principal,
     action: AuditAction,
     entry: Option<String>,
+    source: Option<String>,
     visibility: Option<Visibility>,
     outcome: AuditOutcome,
     detail: Option<String>,
@@ -116,6 +122,7 @@ impl AuditEvent {
       subject: principal.invite_subject().map(ToOwned::to_owned),
       action,
       entry,
+      source,
       visibility,
       outcome,
       detail,
@@ -205,6 +212,7 @@ mod tests {
       &Principal::session_for_invite("s1", "invite-9", Role::Viewer),
       AuditAction::Read,
       Some("private/plan.md".to_owned()),
+      Some("archive".to_owned()),
       Some(Visibility::Private),
       AuditOutcome::Denied,
       None,
@@ -222,6 +230,7 @@ mod tests {
         &Principal::owner(),
         AuditAction::SetVisibility,
         Some("a.md".to_owned()),
+        None,
         Some(Visibility::Private),
         AuditOutcome::Allowed,
         Some("private->internal".to_owned()),
@@ -231,11 +240,27 @@ mod tests {
     assert_eq!(events.len(), 2);
     assert_eq!(events[0], event);
     assert_eq!(events[0].actor, "session:s1");
+    assert_eq!(events[0].source.as_deref(), Some("archive"));
     assert_eq!(events[0].subject.as_deref(), Some("invite-9"));
     assert_eq!(events[1].actor, "owner");
     assert_eq!(events[1].subject, None);
     assert_eq!(events[1].detail.as_deref(), Some("private->internal"));
     assert!(events[0].at > 0);
+  }
+
+  #[test]
+  fn pre_source_lines_still_parse_with_no_source() {
+    let log = log("legacy");
+    std::fs::create_dir_all(log.path.parent().expect("parent")).expect("mkdir");
+    std::fs::write(
+      &log.path,
+      "{\"at\":1,\"actor\":\"owner\",\"subject\":null,\"action\":\"read\",\"entry\":\"a.md\",\"visibility\":\"private\",\"outcome\":\"allowed\",\"detail\":null}\n",
+    )
+    .expect("write legacy line");
+    let events = log.events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].source, None);
+    assert_eq!(events[0].entry.as_deref(), Some("a.md"));
   }
 
   #[test]

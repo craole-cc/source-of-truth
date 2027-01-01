@@ -27,12 +27,13 @@ pub(super) fn run(action: AuditAction, config: Option<&Path>) -> Report<()> {
       for event in shown {
         let detail = event.detail.as_deref().unwrap_or("");
         println!(
-          "{:<19}  {:<20}  {:<7}  {:<16}  {:<32}  {:<8}  {:<16}  {}",
+          "{:<19}  {:<20}  {:<7}  {:<16}  {:<32}  {:<12}  {:<8}  {:<16}  {}",
           format_timestamp(event.at),
           event.actor,
           event.outcome.label(),
           event.action.label(),
           event.entry.as_deref().unwrap_or("-"),
+          event.source.as_deref().unwrap_or("-"),
           event.visibility.map_or("-", |band| band.as_str()),
           event.subject.as_deref().unwrap_or("-"),
           detail

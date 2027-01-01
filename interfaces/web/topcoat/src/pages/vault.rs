@@ -2220,7 +2220,7 @@ async fn save_entry(
     revision: Some(Revision::new(&revision)),
     base: None,
     visibility: Visibility::Private,
-    source: None,
+    source: form.get("source").cloned().filter(|value| !value.is_empty()),
   };
   match store.save(&principal, draft).await {
     Ok(entry) => (
@@ -2313,14 +2313,15 @@ async fn render_entry(
   share_panel: Option<SharePanel>,
   notice: Option<StdResult<String, String>>,
 ) -> Response {
-  let (entry_title, entry_path, entry_markdown, entry_error) = match entry {
+  let (entry_title, entry_path, entry_markdown, entry_source, entry_error) = match entry {
     Ok(entry) => (
       Some(entry.title),
       Some(entry.id.into_string()),
       Some(entry.content),
+      entry.source,
       None,
     ),
-    Err(error) => (None, None, None, Some(error)),
+    Err(error) => (None, None, None, None, Some(error)),
   };
   let context = Cx::default();
   let cx = &context;
@@ -2346,6 +2347,12 @@ async fn render_entry(
                     <p class="vault-kicker">(SOURCE_LABEL)</p>
                     <h1>(title)</h1>
                     <p class="vault-entry-path">(path)</p>
+                    if let Some(source_name) = &entry_source {
+                        <p class="vault-entry-source">
+                            "Source: "
+                            (source_name)
+                        </p>
+                    }
                     <a class="vault-edit-link" href=(edit_link(path, &search_query))>
                         "Edit entry"
                     </a>
@@ -2387,15 +2394,16 @@ async fn render_editor(
   submitted: Option<(String, String, String)>,
   response_status: StatusCode,
 ) -> Response {
-  let (title, draft_path, draft_body, draft_revision, load_error) = match draft {
+  let (title, draft_path, draft_body, draft_revision, draft_source, load_error) = match draft {
     Ok(draft) => (
       Some(draft.title),
       Some(draft.id.into_string()),
       Some(draft.body),
       Some(draft.revision.map_or_else(String::new, Revision::into_string)),
+      draft.source,
       None,
     ),
-    Err(error) => (None, fallback_path, None, None, Some(error)),
+    Err(error) => (None, fallback_path, None, None, None, Some(error)),
   };
   let path = draft_path.as_deref();
   let body = submitted
@@ -2418,6 +2426,7 @@ async fn render_editor(
     body,
     revision,
     error,
+    source: draft_source.as_deref(),
     search_query: &search_query,
     notes_available: notes_url.is_some(),
   };
@@ -2443,6 +2452,7 @@ struct EditorContent<'a> {
   body: Option<&'a str>,
   revision: Option<&'a str>,
   error: Option<&'a str>,
+  source: Option<&'a str>,
   search_query: &'a str,
   notes_available: bool,
 }
@@ -2454,6 +2464,7 @@ fn editor_content<'a>(cx: &'a Cx, content: &EditorContent<'a>) -> impl View + 'a
     body,
     revision,
     error,
+    source,
     search_query,
     notes_available,
   } = *content;
@@ -2496,6 +2507,9 @@ fn editor_content<'a>(cx: &'a Cx, content: &EditorContent<'a>) -> impl View + 'a
                       <input type="hidden" name="path" value=(path)>
                       <input type="hidden" name="q" value=(search_query)>
                       <input type="hidden" name="revision" value=(revision)>
+                      if let Some(source_name) = source {
+                          <input type="hidden" name="source" value=(source_name)>
+                      }
                       <label for="vault-body">"Markdown body"</label>
                       <textarea id="vault-body" name="body" rows="24" spellcheck="false">
                           "\n"
@@ -2624,6 +2638,9 @@ fn results_view<'a>(
                         <h3>(result.title)</h3>
                         <p>(result.snippet)</p>
                         <p class="vault-path">(result.id.as_str())</p>
+                        if let Some(source) = &result.source {
+                            <p class="vault-source">(source)</p>
+                        }
                     </a>
                 }
             </div>

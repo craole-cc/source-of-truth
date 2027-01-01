@@ -42,6 +42,7 @@ pub fn probe_vault_setup(root: &Path, config_file: Option<&Path>) -> Result<Vaul
   let choice = VaultChoice {
     path: path.clone(),
     source: VaultSource::Default,
+    sources: Vec::new(),
   };
   locate_vault(&choice)?;
   Ok(VaultSetupState::Ready { path })

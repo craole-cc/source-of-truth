@@ -73,6 +73,14 @@ pub struct VaultService {
   config: Option<PathBuf>,
   root: PathBuf,
   vault: VaultLocation,
+  /// Additional vault sources (§6 D3): named vaults searched and
+  /// read beside the canonical one, resolved from the same
+  /// configuration selection at startup.
+  sources: Vec<(String, VaultLocation)>,
+  /// Why source resolution failed, when it did. The canonical
+  /// vault keeps serving regardless (§6 D3), and the failure
+  /// surfaces through `status().last_error`.
+  sources_error: Option<String>,
   vault_error: Option<Arc<ConfigurationError>>,
   state_dir: PathBuf,
   helper: PathBuf,
@@ -210,6 +218,16 @@ impl VaultService {
     let session = Arc::new(Mutex::new(SessionSlot::empty()));
     let (broker, broker_client, broker_error) =
       start_broker(&root, &state_dir, startup_error.is_none(), config, Arc::clone(&session));
+    let (sources, sources_error) = match configuration::resolve_sources_with_config(&root, config) {
+      Ok(resolved) => (
+        resolved
+          .into_iter()
+          .map(|(name, located)| (name, VaultLocation::from_configuration(&located)))
+          .collect(),
+        None,
+      ),
+      Err(error) => (Vec::new(), Some(error.to_string())),
+    };
     let restored = restore_snapshot(&state_dir);
     let initial_status = match restored.as_ref() {
       Some((_, commit)) => Status {
@@ -246,6 +264,8 @@ impl VaultService {
       config: config.map(Path::to_path_buf),
       root,
       vault,
+      sources,
+      sources_error,
       vault_error,
       state_dir,
       helper,
@@ -406,6 +426,8 @@ impl VaultService {
         recent_search: None,
       })),
       vault: VaultLocation::fallback(&root),
+      sources: Vec::new(),
+      sources_error: None,
       vault_error: None,
       root,
       state_dir,
@@ -540,13 +562,60 @@ impl VaultService {
     cache.is_dir().then_some(cache)
   }
 
-  fn search_working(&self, query: &str, limit: usize) -> StdResult<Vec<Hit>, String> {
-    let indexed = self.search_index(query, limit);
-    let commit = indexed.as_ref().map(|(commit, _)| commit.as_str());
-    let paths = overlay_paths(&self.vault, commit).map_err(|error| error.to_string())?;
-    let mut results = search_paths(&self.vault, &paths, query);
-    if let Some((_, indexed)) = indexed {
-      results.extend(indexed.into_iter().filter(|hit| !paths.contains(hit.id.as_str())));
+  /// Every location an entry id may live in, canonical first,
+  /// then the named sources in configuration order (§6 D3).
+  fn entry_locations(&self) -> Vec<(Option<String>, VaultLocation)> {
+    let mut locations = vec![(None, self.vault.clone())];
+    locations.extend(
+      self
+        .sources
+        .iter()
+        .map(|(name, location)| (Some(name.clone()), location.clone())),
+    );
+    locations
+  }
+
+  /// The location a draft targets: the canonical vault by default
+  /// (or when named `canonical`), the named source otherwise (§6 D3).
+  fn location_for(&self, source: Option<&str>) -> StdResult<(Option<String>, VaultLocation), ApiError> {
+    match source {
+      None => Ok((None, self.vault.clone())),
+      Some(name) if name == configuration::CANONICAL_SOURCE => Ok((None, self.vault.clone())),
+      Some(name) => self
+        .sources
+        .iter()
+        .find(|(candidate, _)| candidate == name)
+        .map_or_else(
+          || Err(ApiError::validation(format!("unknown vault source '{name}'"))),
+          |(name, location)| Ok((Some(name.clone()), location.clone())),
+        ),
+    }
+  }
+
+  fn search_working(&self, query: &str, limit: usize, source: Option<&str>) -> StdResult<Vec<Hit>, String> {
+    let mut results = Vec::new();
+    // The indexed snapshot exists for the canonical vault only;
+    // secondary sources contribute working-tree hits (§6 D3).
+    if source.is_none() || source == Some(configuration::CANONICAL_SOURCE) {
+      let indexed = self.search_index(query, limit);
+      let commit = indexed.as_ref().map(|(commit, _)| commit.as_str());
+      let paths = overlay_paths(&self.vault, commit).map_err(|error| error.to_string())?;
+      results.extend(search_paths(&self.vault, &paths, query));
+      if let Some((_, indexed)) = indexed {
+        results.extend(indexed.into_iter().filter(|hit| !paths.contains(hit.id.as_str())));
+      }
+    }
+    for (name, location) in &self.sources {
+      if let Some(wanted) = source
+        && wanted != name
+      {
+        continue;
+      }
+      let paths = overlay_paths(location, None).map_err(|error| error.to_string())?;
+      for mut hit in search_paths(location, &paths, query) {
+        hit.source = Some(name.clone());
+        results.push(hit);
+      }
     }
     results.truncate(limit);
     Ok(results)
@@ -628,6 +697,23 @@ impl VaultService {
   }
 }
 
+/// Reads an entry from the first location that holds it, stamping
+/// the owning source (§6 D3): the canonical vault shadows
+/// same-path entries in secondary sources.
+fn read_from_locations(locations: &[(Option<String>, VaultLocation)], path: &str) -> StdResult<Entry, WorkingError> {
+  for (name, location) in locations {
+    match read_entry(location, path) {
+      Ok(mut entry) => {
+        entry.source.clone_from(name);
+        return Ok(entry);
+      }
+      Err(WorkingError::EntryNotFound) => {}
+      Err(other) => return Err(other),
+    }
+  }
+  Err(WorkingError::EntryNotFound)
+}
+
 /// Maps a working-tree failure onto the stable API errors (§3.4).
 fn store_error(error: WorkingError) -> ApiError {
   match error {
@@ -659,9 +745,18 @@ impl Store for VaultService {
     }
     let limit = query.limit;
     let q = query.q;
+    let source = query.source;
+    if let Some(name) = source.as_deref()
+      && name != configuration::CANONICAL_SOURCE
+      && !self.sources.iter().any(|(candidate, _)| candidate == name)
+    {
+      return Box::pin(std::future::ready(Err(ApiError::validation(format!(
+        "unknown vault source '{name}'"
+      )))));
+    }
     let service = self.clone();
     Box::pin(async move {
-      tokio::task::spawn_blocking(move || service.search_working(&q, limit.clamp(1, MAX_RESULTS)))
+      tokio::task::spawn_blocking(move || service.search_working(&q, limit.clamp(1, MAX_RESULTS), source.as_deref()))
         .await
         .map_err(|source| {
           ApiError::internal(
@@ -680,10 +775,10 @@ impl Store for VaultService {
     if let Some(error) = &self.vault_error {
       return Box::pin(std::future::ready(Err(ApiError::internal(error.to_string()))));
     }
-    let vault = self.vault.clone();
+    let locations = self.entry_locations();
     let path = id.into_string();
     Box::pin(async move {
-      let entry = tokio::task::spawn_blocking(move || read_entry(&vault, &path))
+      let entry = tokio::task::spawn_blocking(move || read_from_locations(&locations, &path))
         .await
         .map_err(|source| {
           ApiError::internal(
@@ -703,7 +798,11 @@ impl Store for VaultService {
     if let Some(error) = &self.vault_error {
       return Box::pin(std::future::ready(Err(ApiError::internal(error.to_string()))));
     }
-    let vault = self.vault.clone();
+    let (source_name, vault) = match self.location_for(draft.source.as_deref()) {
+      Ok(pair) => pair,
+      Err(error) => return Box::pin(std::future::ready(Err(error))),
+    };
+    let locations = self.entry_locations();
     let edit_lock = Arc::clone(&self.edit_lock);
     let path = draft.id.into_string();
     let body = draft.body;
@@ -716,11 +815,28 @@ impl Store for VaultService {
           drop(poisoned.into_inner());
           ApiError::internal(Error::LockPoisoned { resource: "vault edit" }.web_message())
         })?;
+        // An update that names no source lands where the entry
+        // lives (§6 D3): PUT carries no source, so resolve the
+        // owning location instead of assuming the canonical vault.
+        let updating = revision.is_some();
+        let (source_name, vault) = if updating && source_name.is_none() {
+          locations
+            .iter()
+            .find(|(_, loc)| read_entry(loc, &path).is_ok())
+            .map_or((source_name, vault), |(name, loc)| (name.clone(), loc.clone()))
+        } else {
+          (source_name, vault)
+        };
         let outcome = revision.map_or_else(
           || create_entry(&vault, &path, &body, visibility),
           |revision| save_entry(&vault, &path, revision.as_str(), &body, base.as_deref()),
         );
-        outcome.map(|outcome| outcome.entry).map_err(store_save_error)
+        outcome
+          .map(|mut outcome| {
+            outcome.entry.source.clone_from(&source_name);
+            outcome.entry
+          })
+          .map_err(store_save_error)
       })
       .await
       .map_err(|source| {
@@ -745,21 +861,33 @@ impl Store for VaultService {
     if let Some(error) = &self.vault_error {
       return Box::pin(std::future::ready(Err(ApiError::internal(error.to_string()))));
     }
-    let vault = self.vault.clone();
+    let locations = self.entry_locations();
     let path = id.into_string();
     Box::pin(async move {
-      tokio::task::spawn_blocking(move || set_entry_visibility(&vault, &path, to, revision.as_str()))
-        .await
-        .map_err(|source| {
-          ApiError::internal(
-            Error::TaskFailed {
-              task: "vault visibility",
-              source,
+      tokio::task::spawn_blocking(move || {
+        for (name, location) in &locations {
+          match read_entry(location, &path) {
+            Ok(_) => {
+              let mut entry = set_entry_visibility(location, &path, to, revision.as_str()).map_err(store_save_error)?;
+              entry.source.clone_from(name);
+              return Ok(entry);
             }
-            .web_message(),
-          )
-        })?
-        .map_err(store_save_error)
+            Err(WorkingError::EntryNotFound) => {}
+            Err(other) => return Err(store_error(other)),
+          }
+        }
+        Err(store_error(WorkingError::EntryNotFound))
+      })
+      .await
+      .map_err(|source| {
+        ApiError::internal(
+          Error::TaskFailed {
+            task: "vault visibility",
+            source,
+          }
+          .web_message(),
+        )
+      })?
     })
   }
 
@@ -767,28 +895,36 @@ impl Store for VaultService {
     if let Some(error) = &self.vault_error {
       return Box::pin(std::future::ready(Err(ApiError::internal(error.to_string()))));
     }
-    let vault = self.vault.clone();
+    let locations = self.entry_locations();
     let path = id.into_string();
     Box::pin(async move {
-      tokio::task::spawn_blocking(move || delete_entry(&vault, &path))
-        .await
-        .map_err(|source| {
-          ApiError::internal(
-            Error::TaskFailed {
-              task: "vault delete",
-              source,
-            }
-            .web_message(),
-          )
-        })?
-        .map_err(store_error)
+      tokio::task::spawn_blocking(move || {
+        for (_, location) in &locations {
+          match read_entry(location, &path) {
+            Ok(_) => return delete_entry(location, &path).map_err(store_error),
+            Err(WorkingError::EntryNotFound) => {}
+            Err(other) => return Err(store_error(other)),
+          }
+        }
+        Err(store_error(WorkingError::EntryNotFound))
+      })
+      .await
+      .map_err(|source| {
+        ApiError::internal(
+          Error::TaskFailed {
+            task: "vault delete",
+            source,
+          }
+          .web_message(),
+        )
+      })?
     })
   }
 
   fn status(&self) -> VaultFuture<'_, Status> {
     Box::pin(async move {
       let _ = self.schedule_refresh(true);
-      self.state.lock().map_or_else(
+      let mut status = self.state.lock().map_or_else(
         |_| Status {
           phase: Phase::Failed,
           ready: false,
@@ -796,7 +932,11 @@ impl Store for VaultService {
           source_commit: None,
         },
         |state| state.status.clone(),
-      )
+      );
+      if status.last_error.is_none() {
+        status.last_error.clone_from(&self.sources_error);
+      }
+      status
     })
   }
 
@@ -1765,6 +1905,8 @@ mod tests {
         recent_search: None,
       })),
       vault: VaultLocation::fallback(&root),
+      sources: Vec::new(),
+      sources_error: None,
       vault_error: None,
       root,
       state_dir: state_dir.to_path_buf(),
@@ -1848,6 +1990,8 @@ done
       config: None,
       state: Arc::new(Mutex::new(state)),
       vault: VaultLocation::fallback(&root),
+      sources: Vec::new(),
+      sources_error: None,
       vault_error: None,
       root,
       state_dir: PathBuf::new(),

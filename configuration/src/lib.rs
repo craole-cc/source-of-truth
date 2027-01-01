@@ -33,6 +33,8 @@ pub use {
   },
   vault::__internal::prelude::{
     VaultChoice,
+    SourceChoice,
+    CANONICAL_SOURCE,
     VaultLocation,
     VaultSource,
     choose_vault,
@@ -41,6 +43,7 @@ pub use {
     locate_vault,
     resolve_vault,
     resolve_vault_with_config,
+    resolve_sources_with_config,
     tokens_path,
     invites_path,
     sessions_path,
