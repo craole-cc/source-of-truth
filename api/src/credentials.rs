@@ -349,7 +349,8 @@ fn dummy_hash() -> String {
   static DUMMY: OnceLock<String> = OnceLock::new();
   DUMMY
     .get_or_init(|| {
-      let salt = SaltString::encode_b64(b"dummy-salt-16byt").expect("fixed dummy salt is valid");
+      let salt =
+        SaltString::encode_b64(b"dummy-salt-bytes").expect("fixed dummy salt is valid");
       Argon2::default()
         .hash_password(b"not a real vault password", &salt)
         .map_or_else(|_| String::new(), |hash| hash.to_string())
