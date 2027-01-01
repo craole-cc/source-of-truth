@@ -24,6 +24,17 @@ issues from this track: #22 (`check-rust-api` red on a clean checkout) and #23 (
 closed; Phases 4-16 are open), with issues and pull requests attached retroactively. The interim Python-to-Rust
 migration (#30, #31) is tracked under the Phase 4 milestone.
 
+## Branch & release flow (2026-12-31)
+
+`staging` is the review branch; `main` mirrors it and is what `.deploy` builds.
+
+- Work lands by pull request to `staging`. The fast gate (`Fast checks`: rustfmt, clippy, unit tests) must pass, then
+  the PR auto-merges. The one dev-environment-bound tokenizer test is skipped there and runs under Fresh Clone instead.
+- When Fresh Clone Checks passes on the `staging` tip, `Promote Staging` fast-forwards `main` to that exact commit and
+  dispatches Publish App Image, so the published image always comes from a fully checked commit.
+- Direct pushes to `staging` are blocked by branch protection; `main` refuses force pushes and deletions. Manually
+  dispatching Promote Staging promotes the current `staging` tip as an override.
+
 ## Known-Good State
 
 *Unknown until the verified evidence is summarized here.* Record exactly what works and its limits from
