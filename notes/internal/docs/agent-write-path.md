@@ -24,6 +24,12 @@ approve/reject landing as agent-authored commits with trailers. MCP proposal met
 future steps; the MCP connection is still read-only. Agents must not write through Basic Memory or edit the canonical
 checkout directly.
 
+Status update (2026-12-31): MCP proposal methods are implemented on the same service. An agent secret presented as
+the connection credential (the token environment variable the stdio launcher already forwards as a Bearer token)
+authenticates the request as that agent; the broker then confines the connection to `propose_note`,
+`proposal_list`, and `proposal_show`, scoped to the agent's own proposals. There is no agent read tool and no
+approve/reject tool over MCP — deciding stays with the owner CLI. HTTP remains future work.
+
 The goal is governed autonomy: an agent can understand, classify, and prepare material using the vault's rules and an
 owner-approved policy. The system, not the model, enforces which actions may proceed. Low-risk work may become
 self-sufficient later when an explicit policy allows it; uncertain privacy, policy changes, and publication remain
