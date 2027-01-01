@@ -34,5 +34,7 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Build binaries (engine test fixtures)
         run: cargo build --workspace --locked --bins
+      # tokenizer_uses_pinned_nix_cache needs TIKTOKEN_CACHE_DIR from
+      # the pinned dev environment; Fresh Clone runs it under nix.
       - name: Unit tests
-        run: cargo test --workspace --locked --lib --bins
+        run: cargo test --workspace --locked --lib --bins -- --skip tokenizer_uses_pinned_nix_cache
