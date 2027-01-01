@@ -1,0 +1,40 @@
+name: PR Checks
+
+# Fast merge gate for pull requests targeting staging: formatting,
+# clippy, and unit tests. The exhaustive Fresh Clone suite still
+# runs on every push/PR and gates promotion staging -> main (see
+# promote-staging.yml); this workflow only decides auto-merge.
+
+on:
+  pull_request:
+    branches: [staging]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  fast:
+    name: Fast checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: nightly-2026-11-25
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Formatting (cargo fmt)
+        run: cargo fmt --all --check
+      - name: Workspace clippy (-D warnings)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Build binaries (engine test fixtures)
+        run: cargo build --workspace --locked --bins
+      # tokenizer_uses_pinned_nix_cache needs TIKTOKEN_CACHE_DIR from
+      # the pinned dev environment; Fresh Clone runs it under nix.
+      - name: Unit tests
+        run: cargo test --workspace --locked --lib --bins -- --skip tokenizer_uses_pinned_nix_cache

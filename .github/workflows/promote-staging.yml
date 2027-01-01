@@ -1,0 +1,69 @@
+name: Promote Staging
+
+# Fast-forwards main to staging once Fresh Clone Checks passes on
+# the staging tip, then dispatches Publish App Image (a push made
+# with GITHUB_TOKEN would not trigger it). Main therefore only ever
+# carries fully checked commits, and .deploy keeps building main.
+# Manual dispatch promotes the current staging tip as an override
+# (e.g. when Fresh Clone flakes on toolchain skew).
+
+on:
+  workflow_run:
+    workflows: ["Fresh Clone Checks"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: promote-staging
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    name: Fast-forward main to staging
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'staging')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - id: promote
+        name: Fast-forward main
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          git fetch origin staging main
+          TIP=$(git rev-parse origin/staging)
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TARGET_SHA="$TIP"
+          else
+            TARGET_SHA="$RUN_SHA"
+          fi
+          if [ "$TARGET_SHA" != "$TIP" ]; then
+            echo "Staging tip moved to $TIP since run $TARGET_SHA; a newer promotion will handle it."
+            exit 0
+          fi
+          if git merge-base --is-ancestor origin/main origin/staging; then
+            if [ "$(git rev-parse origin/main)" = "$TIP" ]; then
+              echo "Main already mirrors staging at $TIP."
+              exit 0
+            fi
+            git push origin origin/staging:refs/heads/main
+            echo "promoted=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::main has diverged from staging; refusing to promote."
+            exit 1
+          fi
+      - name: Dispatch Publish App Image
+        if: steps.promote.outputs.promoted == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run publish-image.yml --ref staging
