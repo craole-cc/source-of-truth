@@ -34,6 +34,9 @@ migration (#30, #31) is tracked under the Phase 4 milestone.
   dispatches Publish App Image, so the published image always comes from a fully checked commit.
 - Direct pushes to `staging` are blocked by branch protection; `main` refuses force pushes and deletions. Manually
   dispatching Promote Staging promotes the current `staging` tip as an override.
+- `Promote Staging` (like every `workflow_run` workflow) executes the copy on `main`, so edits to that workflow only
+  take effect once promoted; the promotion that carries such an edit still runs the old copy, and its Publish dispatch
+  may need to be repeated by hand.
 
 ## Known-Good State
 
