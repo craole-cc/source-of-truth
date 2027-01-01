@@ -552,12 +552,16 @@ async fn serve_desktop(
   let address = listener.local_addr()?;
   println!("Local {} (Vault Search): http://{address}/", configuration::APP_NAME);
   let _ = vault.status().await;
-  // §6: per-entry/per-visibility grants ride the same store the
-  // CLI and sharing page write, beside the config file.
-  let store: Guarded<dyn Store> = configuration::grants_path(config.as_deref()).map_or_else(
-    || Guarded::<dyn Store>::new(vault.clone()),
-    |path| Guarded::<dyn Store>::with_grants(vault.clone(), api::grants::GrantStore::at(path)),
-  );
+  // §6: per-entry/per-visibility grants and the audit trail ride
+  // stores beside the config file — grants written by the CLI and
+  // sharing page, the trail appended by this decorator.
+  let mut store: Guarded<dyn Store> = Guarded::new(vault.clone());
+  if let Some(path) = configuration::grants_path(config.as_deref()) {
+    store = store.with_grant_store(api::grants::GrantStore::at(path));
+  }
+  if let Some(path) = configuration::audit_path(config.as_deref()) {
+    store = store.with_audit(api::audit::AuditLog::at(path));
+  }
   let server = local_web::serve_on_dynamic(listener, notes_url, vault, store, credentials.clone(), config);
   let opened_credentials = credentials.clone();
   let opened_path = opened.clone();

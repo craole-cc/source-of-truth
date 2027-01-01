@@ -5,6 +5,8 @@
 //! [`principal::Principal`], and nothing else decides access. [`guarded::Guarded`]
 //! decorates a [`store::Store`] so consumers never hold the raw store.
 
+#[cfg(feature = "client")]
+pub mod audit;
 pub mod authz;
 pub mod codes;
 pub mod entry;

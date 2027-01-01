@@ -45,6 +45,7 @@ pub use {
     invites_path,
     sessions_path,
     grants_path,
+    audit_path,
   },
 };
 

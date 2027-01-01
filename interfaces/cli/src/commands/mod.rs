@@ -1,6 +1,7 @@
 //! Command parsing and execution.
 
 mod arguments;
+mod audit;
 mod core;
 mod grant;
 mod invite;

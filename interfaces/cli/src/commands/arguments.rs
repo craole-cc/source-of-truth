@@ -169,6 +169,12 @@ pub enum Command {
     action: GrantAction,
   },
 
+  /// Read the audit trail of entry operations (§6).
+  Audit {
+    #[command(subcommand)]
+    action: AuditAction,
+  },
+
   /// Connect MCP clients (§4.2).
   Mcp {
     #[command(subcommand)]
@@ -256,6 +262,22 @@ pub enum GrantAction {
     /// Public id shown by `grant list`.
     #[arg(value_name = "ID")]
     id: String,
+  },
+}
+
+/// The `audit` subcommands: read the append-only trail of who
+/// read/wrote what (§6 Phase 2). The trail itself is written by
+/// the app's `Guarded` decorator, never by hand.
+#[derive(Clone, Debug, PartialEq, Eq, Subcommand)]
+pub enum AuditAction {
+  /// List the most recent audit events, oldest first.
+  List {
+    /// Only events recorded under this invite subject.
+    #[arg(long, value_name = "ID")]
+    subject: Option<String>,
+    /// How many trailing events to show.
+    #[arg(long, value_name = "N", default_value = "50")]
+    limit: usize,
   },
 }
 
@@ -556,6 +578,28 @@ mod tests {
         }),
         None
       )) if id == "abc123"
+    ));
+  }
+
+  #[test]
+  fn parses_audit_subcommands() {
+    assert!(matches!(
+      parse_args(&["audit", "list"]),
+      Ok((
+        Some(Command::Audit {
+          action: AuditAction::List { subject: None, limit }
+        }),
+        None
+      )) if limit == 50
+    ));
+    assert!(matches!(
+      parse_args(&["audit", "list", "--subject", "inv1", "--limit", "5"]),
+      Ok((
+        Some(Command::Audit {
+          action: AuditAction::List { subject, limit }
+        }),
+        None
+      )) if subject.as_deref() == Some("inv1") && limit == 5
     ));
   }
 

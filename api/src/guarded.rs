@@ -8,7 +8,9 @@
 //! - delete gates `Write` on the entry's current visibility (§3.7);
 //! - refresh gates `Admin`;
 //! - per-entry/per-visibility grants (§6) widen read/write for the invite subject on their targets only; they never
-//!   satisfy a visibility change or admin, and creates stay scope-gated.
+//!   satisfy a visibility change or admin, and creates stay scope-gated;
+//! - authenticated entry operations append to the audit trail when one is configured (§6 Phase 2): allowed and denied
+//!   alike, anonymous operations never recorded.
 
 use {
   crate::{
@@ -44,6 +46,10 @@ pub struct Guarded<S: Store + ?Sized> {
   /// alone deny. Absent on the plain [`Guarded::new`] path.
   #[cfg(feature = "client")]
   grants: Option<crate::grants::GrantStore>,
+  /// Audit trail (§6 Phase 2): authenticated entry operations
+  /// append here. Absent on the plain [`Guarded::new`] path.
+  #[cfg(feature = "client")]
+  audit: Option<crate::audit::AuditLog>,
 }
 
 impl<S: Store + ?Sized> Clone for Guarded<S> {
@@ -52,6 +58,8 @@ impl<S: Store + ?Sized> Clone for Guarded<S> {
       inner: Arc::clone(&self.inner),
       #[cfg(feature = "client")]
       grants: self.grants.clone(),
+      #[cfg(feature = "client")]
+      audit: self.audit.clone(),
     }
   }
 }
@@ -64,6 +72,8 @@ impl<S: Store + ?Sized> Guarded<S> {
       inner,
       #[cfg(feature = "client")]
       grants: None,
+      #[cfg(feature = "client")]
+      audit: None,
     }
   }
 
@@ -75,7 +85,25 @@ impl<S: Store + ?Sized> Guarded<S> {
     Self {
       inner,
       grants: Some(grants),
+      audit: None,
     }
+  }
+
+  /// Adds a grant store (§6) to this wrapper.
+  #[cfg(feature = "client")]
+  #[must_use]
+  pub fn with_grant_store(mut self, grants: crate::grants::GrantStore) -> Self {
+    self.grants = Some(grants);
+    self
+  }
+
+  /// Adds an audit log (§6 Phase 2): authenticated entry operations
+  /// append to it (see `crate::audit`).
+  #[cfg(feature = "client")]
+  #[must_use]
+  pub fn with_audit(mut self, audit: crate::audit::AuditLog) -> Self {
+    self.audit = Some(audit);
+    self
   }
 
   /// The wrapped store (for setup paths that bypass authz, §3.5).
@@ -128,22 +156,87 @@ impl<S: Store + ?Sized> Guarded<S> {
     let _ = (principal, action, entry_id, visibility);
     false
   }
+
+  /// Appends an audit event (§6 Phase 2) when a log is configured.
+  /// Anonymous principals are never recorded — they have no identity
+  /// to audit — and a failed append never fails the operation.
+  #[allow(clippy::unused_self)]
+  fn record(
+    &self,
+    principal: &Principal,
+    kind: AuditKind,
+    entry: Option<&str>,
+    visibility: Option<Visibility>,
+    allowed: bool,
+    detail: Option<String>,
+  ) {
+    #[cfg(feature = "client")]
+    {
+      use crate::{
+        audit::{
+          AuditAction,
+          AuditEvent,
+          AuditOutcome,
+        },
+        principal::Actor,
+      };
+      if !matches!(principal.actor, Actor::Anonymous)
+        && let Some(log) = &self.audit
+      {
+        let action = match kind {
+          AuditKind::Search => AuditAction::Search,
+          AuditKind::Read => AuditAction::Read,
+          AuditKind::Save => AuditAction::Save,
+          AuditKind::Delete => AuditAction::Delete,
+          AuditKind::SetVisibility => AuditAction::SetVisibility,
+        };
+        let outcome = if allowed {
+          AuditOutcome::Allowed
+        } else {
+          AuditOutcome::Denied
+        };
+        let event = AuditEvent::for_principal(
+          principal,
+          action,
+          entry.map(ToOwned::to_owned),
+          visibility,
+          outcome,
+          detail,
+        );
+        let _ = log.record(&event);
+      }
+    }
+    #[cfg(not(feature = "client"))]
+    let _ = (principal, kind, entry, visibility, allowed, detail);
+  }
+}
+
+/// Entry operations the audit trail distinguishes (§6). Kept local
+/// so the record hook compiles without the `client` feature.
+#[derive(Clone, Copy)]
+enum AuditKind {
+  Search,
+  Read,
+  Save,
+  Delete,
+  SetVisibility,
 }
 
 impl<S: Store + ?Sized> Store for Guarded<S> {
   fn search(&self, principal: &Principal, query: Query) -> VaultFuture<'_, Result<Vec<Hit>, ApiError>> {
     let principal = principal.clone();
     Box::pin(async move {
+      let query_text = query.q.clone();
       let hits = self.inner.search(&principal, query).await?;
-      Ok(
-        hits
-          .into_iter()
-          .filter(|hit| {
-            principal.scopes.can_read(hit.visibility)
-              || self.grant_allows(&principal, Action::Read, hit.id.as_str(), hit.visibility)
-          })
-          .collect(),
-      )
+      let hits = hits
+        .into_iter()
+        .filter(|hit| {
+          principal.scopes.can_read(hit.visibility)
+            || self.grant_allows(&principal, Action::Read, hit.id.as_str(), hit.visibility)
+        })
+        .collect();
+      self.record(&principal, AuditKind::Search, None, None, true, Some(query_text));
+      Ok(hits)
     })
   }
 
@@ -151,8 +244,31 @@ impl<S: Store + ?Sized> Store for Guarded<S> {
     let principal = principal.clone();
     Box::pin(async move {
       let entry = self.inner.read(&principal, id).await?;
-      self.gate_entry(&principal, Action::Read, entry.id.as_str(), entry.visibility)?;
-      Ok(entry)
+      let entry_id = entry.id.as_str().to_owned();
+      match self.gate_entry(&principal, Action::Read, &entry_id, entry.visibility) {
+        Ok(()) => {
+          self.record(
+            &principal,
+            AuditKind::Read,
+            Some(&entry_id),
+            Some(entry.visibility),
+            true,
+            None,
+          );
+          Ok(entry)
+        }
+        Err(error) => {
+          self.record(
+            &principal,
+            AuditKind::Read,
+            Some(&entry_id),
+            Some(entry.visibility),
+            false,
+            None,
+          );
+          Err(error)
+        }
+      }
     })
   }
 
@@ -162,12 +278,41 @@ impl<S: Store + ?Sized> Store for Guarded<S> {
       // The stored entry decides the gate, not the draft's claim: an
       // update checks write on the entry's current visibility, a create
       // (no entry yet) checks the visibility being claimed (§3.3).
-      match self.inner.read(&principal, draft.id.clone()).await {
-        Ok(current) => self.gate_entry(&principal, Action::Write, current.id.as_str(), current.visibility)?,
-        Err(error) if error.code == ErrorCode::NotFound => gate(&principal, Action::Write, draft.visibility)?,
+      let (entry_id, visibility, gated) = match self.inner.read(&principal, draft.id.clone()).await {
+        Ok(current) => {
+          let entry_id = current.id.as_str().to_owned();
+          let visibility = current.visibility;
+          let gated = self.gate_entry(&principal, Action::Write, &entry_id, visibility);
+          (entry_id, visibility, gated)
+        }
+        Err(error) if error.code == ErrorCode::NotFound => {
+          let entry_id = draft.id.as_str().to_owned();
+          let gated = gate(&principal, Action::Write, draft.visibility);
+          (entry_id, draft.visibility, gated)
+        }
         Err(error) => return Err(error),
+      };
+      if let Err(error) = gated {
+        self.record(
+          &principal,
+          AuditKind::Save,
+          Some(&entry_id),
+          Some(visibility),
+          false,
+          None,
+        );
+        return Err(error);
       }
-      self.inner.save(&principal, draft).await
+      let saved = self.inner.save(&principal, draft).await?;
+      self.record(
+        &principal,
+        AuditKind::Save,
+        Some(&entry_id),
+        Some(visibility),
+        true,
+        None,
+      );
+      Ok(saved)
     })
   }
 
@@ -181,8 +326,30 @@ impl<S: Store + ?Sized> Store for Guarded<S> {
     let principal = principal.clone();
     Box::pin(async move {
       let current = self.inner.read(&principal, id.clone()).await?;
-      gate_visibility_change(&principal, current.visibility, to)?;
-      self.inner.set_visibility(&principal, id, to, revision).await
+      let entry_id = current.id.as_str().to_owned();
+      let from = current.visibility;
+      let detail = Some(format!("{}->{}", from.as_str(), to.as_str()));
+      if let Err(error) = gate_visibility_change(&principal, from, to) {
+        self.record(
+          &principal,
+          AuditKind::SetVisibility,
+          Some(&entry_id),
+          Some(from),
+          false,
+          detail,
+        );
+        return Err(error);
+      }
+      let updated = self.inner.set_visibility(&principal, id, to, revision).await?;
+      self.record(
+        &principal,
+        AuditKind::SetVisibility,
+        Some(&entry_id),
+        Some(from),
+        true,
+        detail,
+      );
+      Ok(updated)
     })
   }
 
@@ -190,8 +357,29 @@ impl<S: Store + ?Sized> Store for Guarded<S> {
     let principal = principal.clone();
     Box::pin(async move {
       let current = self.inner.read(&principal, id.clone()).await?;
-      self.gate_entry(&principal, Action::Write, current.id.as_str(), current.visibility)?;
-      self.inner.delete(&principal, id).await
+      let entry_id = current.id.as_str().to_owned();
+      let visibility = current.visibility;
+      if let Err(error) = self.gate_entry(&principal, Action::Write, &entry_id, visibility) {
+        self.record(
+          &principal,
+          AuditKind::Delete,
+          Some(&entry_id),
+          Some(visibility),
+          false,
+          None,
+        );
+        return Err(error);
+      }
+      self.inner.delete(&principal, id).await?;
+      self.record(
+        &principal,
+        AuditKind::Delete,
+        Some(&entry_id),
+        Some(visibility),
+        true,
+        None,
+      );
+      Ok(())
     })
   }
 
@@ -557,6 +745,62 @@ mod tests {
     ))
     .expect_err("grant republish");
     assert_eq!(denied.code, ErrorCode::Forbidden);
+  }
+
+  #[cfg(feature = "client")]
+  fn audited(visibility: Visibility, tag: &str) -> (Guarded<MockStore>, crate::audit::AuditLog) {
+    let directory = std::env::temp_dir().join(format!("sot-guarded-audit-{}-{tag}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("temporary audit directory");
+    let log = crate::audit::AuditLog::at(directory.join("audit.jsonl"));
+    (
+      Guarded::new(Arc::new(MockStore::new(visibility))).with_audit(log.clone()),
+      log,
+    )
+  }
+
+  #[test]
+  #[cfg(feature = "client")]
+  fn authenticated_operations_are_audited_and_anonymous_ones_are_not() {
+    use crate::audit::{
+      AuditAction,
+      AuditOutcome,
+    };
+    let (store, log) = audited(Visibility::Private, "ops");
+    let editor = Principal::session_for_invite("s1", "invite-1", Role::Editor);
+    let owner = Principal::owner();
+    let note = || EntryId::new("public/memory/note.md");
+
+    // Denied read and an allowed owner read both land in the trail.
+    let denied = block_on(store.read(&editor, note())).expect_err("denied read");
+    assert_eq!(denied.code, ErrorCode::Forbidden);
+    block_on(store.read(&owner, note())).expect("owner read");
+    // Anonymous operations leave no trace, allowed or not.
+    let _ = block_on(store.read(&Principal::anonymous(), note()));
+    block_on(store.search(&Principal::anonymous(), Query::new("q", 10))).expect("anon search");
+
+    let events = log.events();
+    assert_eq!(events.len(), 2, "{events:?}");
+    assert_eq!(events[0].action, AuditAction::Read);
+    assert_eq!(events[0].outcome, AuditOutcome::Denied);
+    assert_eq!(events[0].subject.as_deref(), Some("invite-1"));
+    assert_eq!(events[0].entry.as_deref(), Some("public/memory/note.md"));
+    assert_eq!(events[0].visibility, Some(Visibility::Private));
+    assert_eq!(events[1].actor, "owner");
+    assert_eq!(events[1].outcome, AuditOutcome::Allowed);
+
+    // Denied saves and allowed visibility changes record too; the
+    // change carries its from->to detail.
+    let _ = block_on(store.save(&editor, draft(Visibility::Private)));
+    block_on(store.set_visibility(&owner, note(), Visibility::Internal, Revision::new("rev-1")))
+      .expect("owner publish");
+    let events = log.events();
+    assert_eq!(events.len(), 4, "{events:?}");
+    assert_eq!(events[2].action, AuditAction::Save);
+    assert_eq!(events[2].outcome, AuditOutcome::Denied);
+    assert_eq!(events[3].action, AuditAction::SetVisibility);
+    assert_eq!(events[3].outcome, AuditOutcome::Allowed);
+    assert_eq!(events[3].detail.as_deref(), Some("private->internal"));
   }
 
   #[test]
