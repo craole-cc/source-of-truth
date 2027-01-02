@@ -28,7 +28,11 @@ pub struct SetupService {
 /// Reads wizard prefill handed over by the website deep link or installer
 /// through the process environment (set once at startup by the CLI).
 fn setup_prefill_from_env() -> WebVaultSetupPrefill {
-  let value = |key: &str| configuration::env(key).ok().filter(|value| !value.trim().is_empty());
+  let value = |key: &str| {
+    configuration::external(key)
+      .ok()
+      .filter(|value| !value.trim().is_empty())
+  };
   WebVaultSetupPrefill {
     name: value("VAULT_SETUP_NAME"),
     path: value("VAULT_SETUP_PATH"),

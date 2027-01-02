@@ -67,6 +67,13 @@ elif [ "$source" = "drive" ]; then
   export VAULT_SETUP_PATH="$HOME/Google Drive/My Drive/${name:-notes}"
 fi
 
+# Supplied choices mean "set up a vault with these defaults". They are
+# offered in the browser wizard only when no terminal is available.
+setup_requested=false
+if [ -n "$name" ] || [ -n "$path" ] || [ -n "$source" ] || [ -n "$seed" ] || [ -n "$url" ] || [ -n "$owner" ] || [ -n "$namespace" ] || [ -n "$repository" ]; then
+  setup_requested=true
+fi
+
 if [ -d "$dest/.git" ]; then
   git -C "$dest" pull --quiet --ff-only
 else
@@ -85,10 +92,33 @@ fi
 
 cd "$dest"
 export PRJ_ROOT="$dest"
+
+# Terminal setup is interactive too: when a terminal is available
+# (including when this script arrived over a pipe, where stdin is the
+# script stream rather than the user), run the CLI setup prompts on
+# /dev/tty with the supplied choices as defaults before opening the
+# app. Without a terminal, the same choices prefill the browser wizard.
+if [ "$setup_requested" = true ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
+  if command -v nix >/dev/null 2>&1; then
+    nix develop --command cargo run --quiet --locked -p cli -- --setup </dev/tty >/dev/tty 2>/dev/tty
+  else
+    if command -v direnv >/dev/null 2>&1; then
+      direnv allow >/dev/null 2>&1 || true
+    fi
+    cargo run --quiet --locked -p cli -- --setup </dev/tty >/dev/tty 2>/dev/tty
+  fi
+fi
+
 if command -v nix >/dev/null 2>&1; then
+  if [ -r /dev/tty ]; then
+    exec nix develop --command build/web.sh --browser </dev/tty
+  fi
   exec nix develop --command build/web.sh --browser
 fi
 if command -v direnv >/dev/null 2>&1; then
   direnv allow >/dev/null 2>&1 || true
+fi
+if [ -r /dev/tty ]; then
+  exec build/web.sh --browser </dev/tty
 fi
 exec build/web.sh --browser
