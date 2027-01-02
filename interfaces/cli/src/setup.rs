@@ -30,6 +30,7 @@ async fn setup_interactive(
   seed_flag: Option<bool>,
 ) -> Report<()> {
   require_terminal_interactive(stdin().is_terminal(), stdout().is_terminal())?;
+  let prefill = setup_prefill_from_env();
 
   println!("Set up a {} vault.", configuration::APP_NAME);
   println!("1) Create a local Git repository");
@@ -38,7 +39,7 @@ async fn setup_interactive(
   println!("4) Create a private GitLab project");
   println!("5) Place the vault in a Google Drive synced folder");
   println!("6) Use an existing local Git repository");
-  let choice = prompt("Choose 1–6", Some("1"))?;
+  let choice = prompt("Choose 1–6", Some(setup_choice_default(prefill.source.as_deref())))?;
   if !setup_choice_is_valid(&choice) {
     return Err(miette!("choose 1, 2, 3, 4, 5, or 6"));
   }
@@ -47,10 +48,7 @@ async fn setup_interactive(
       "Enter the vault directory inside your Google Drive synced folder (for example ~/Google Drive/My Drive/notes). Drive carries the files; no Git remote is added."
     );
   }
-  let default_path = match selected_path {
-    Some(path) => path,
-    None => default_setup_path()?,
-  };
+  let default_path = setup_path_default(&choice, selected_path, &prefill)?;
   let path = prompt("Vault directory", Some(&default_path.display().to_string()))?;
   let path = expand_user_path(&path)?;
   let suggested_name = path
@@ -59,7 +57,8 @@ async fn setup_interactive(
     .map(slug)
     .filter(|name| !name.is_empty())
     .ok_or_else(|| miette!("vault directory needs a final path component"))?;
-  let name = prompt("Vault config name", Some(&suggested_name))?;
+  let name_default = setup_name_default(prefill.name.as_deref(), &suggested_name);
+  let name = prompt("Vault config name", Some(&name_default))?;
   if !valid_config_name(&name) {
     return Err(miette!(
       "vault name may contain only letters, numbers, hyphens, and underscores"
@@ -70,16 +69,26 @@ async fn setup_interactive(
   let source = match choice.as_str() {
     "1" => EngineVaultSetupSource::Local,
     "2" => EngineVaultSetupSource::Clone {
-      url: prompt("Git remote URL", None)?,
+      url: prompt("Git remote URL", prefill.url.as_deref())?,
     },
     "3" => {
-      let owner = prompt("GitHub owner or organization", None)?;
-      let repository = prompt("Repository name", Some(&suggested_name))?;
+      let owner = prompt("GitHub owner or organization", prefill.owner.as_deref())?;
+      let repository_default = prefill
+        .repository
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or(suggested_name.as_str());
+      let repository = prompt("Repository name", Some(repository_default))?;
       EngineVaultSetupSource::GitHub { owner, repository }
     }
     "4" => {
-      let namespace = prompt("GitLab namespace or group", None)?;
-      let repository = prompt("Project name", Some(&suggested_name))?;
+      let namespace = prompt("GitLab namespace or group", prefill.namespace.as_deref())?;
+      let repository_default = prefill
+        .repository
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or(suggested_name.as_str());
+      let repository = prompt("Project name", Some(repository_default))?;
       EngineVaultSetupSource::GitLab { namespace, repository }
     }
     "5" => EngineVaultSetupSource::GoogleDrive,
@@ -115,7 +124,11 @@ async fn setup_interactive(
   let seed = if let Some(seed) = seed_flag {
     seed
   } else {
-    let default = engine_vault_seed_default(config)?.unwrap_or(built_in_default);
+    let default = setup_seed_default(
+      prefill.seed.as_deref(),
+      engine_vault_seed_default(config)?,
+      built_in_default,
+    );
     let answer = prompt(
       "Seed with common starter rules, skills, and help docs?",
       Some(if default { "Y/n" } else { "y/N" }),
@@ -369,6 +382,109 @@ fn prompt(label: &str, default: Option<&str>) -> Result<String> {
   Ok(value.to_owned())
 }
 
+/// Reads the installer's `VAULT_SETUP_*` choices (the same external
+/// contract the browser wizard fallback reads) so the terminal prompts
+/// can offer them as defaults instead of ignoring them.
+fn setup_prefill_from_env() -> web_shared::content::VaultSetupPrefill {
+  let value = |key: &str| {
+    configuration::external(key)
+      .ok()
+      .filter(|value| !value.trim().is_empty())
+  };
+  web_shared::content::VaultSetupPrefill {
+    name: value("VAULT_SETUP_NAME"),
+    path: value("VAULT_SETUP_PATH"),
+    source: value("VAULT_SETUP_SOURCE"),
+    seed: value("VAULT_SETUP_SEED"),
+    url: value("VAULT_SETUP_URL"),
+    owner: value("VAULT_SETUP_OWNER"),
+    namespace: value("VAULT_SETUP_NAMESPACE"),
+    repository: value("VAULT_SETUP_REPOSITORY"),
+  }
+}
+
+fn setup_choice_default(source: Option<&str>) -> &'static str {
+  match source.map(str::trim) {
+    Some("clone") => "2",
+    Some("github") => "3",
+    Some("gitlab") => "4",
+    Some("drive") => "5",
+    Some("existing") => "6",
+    _ => "1",
+  }
+}
+
+/// The folder the terminal prompt offers: an explicit supplied path
+/// wins, then a folder derived from the supplied name/repository under
+/// the home directory (the folder the browser wizard leaves blank),
+/// then the currently selected path.
+fn setup_path_default(
+  choice: &str,
+  selected_path: Option<PathBuf>,
+  prefill: &web_shared::content::VaultSetupPrefill,
+) -> Report<PathBuf> {
+  if let Some(path) = prefill.path.as_deref().map(str::trim).filter(|path| !path.is_empty()) {
+    return Ok(expand_user_path(path)?);
+  }
+  let home = || home_dir().ok_or_else(|| miette!("could not determine the home directory"));
+  if choice == "5" {
+    let folder = prefill
+      .name
+      .as_deref()
+      .map(str::trim)
+      .filter(|name| valid_path_component(name))
+      .unwrap_or("notes");
+    return Ok(home()?.join("Google Drive").join("My Drive").join(folder));
+  }
+  if let Some(folder) = derived_setup_folder(choice, prefill) {
+    return Ok(home()?.join(folder));
+  }
+  selected_path.map_or_else(default_setup_path, Ok)
+}
+
+fn derived_setup_folder(choice: &str, prefill: &web_shared::content::VaultSetupPrefill) -> Option<String> {
+  let raw = match choice {
+    "1" => prefill.name.as_deref(),
+    "2" | "3" | "4" => prefill.repository.as_deref().or(prefill.name.as_deref()),
+    _ => None,
+  }?;
+  let folder = raw.trim();
+  valid_path_component(folder).then(|| folder.to_owned())
+}
+
+fn valid_path_component(value: &str) -> bool {
+  !value.is_empty()
+    && value != "."
+    && value != ".."
+    && value.trim() == value
+    && !value.contains('/')
+    && !value.contains('\\')
+}
+
+/// The config-name prompt default: a supplied name that is already a
+/// safe config name keeps its spelling; a display name such as
+/// `Ada Test` is slugified to the config spelling.
+fn setup_name_default(prefill_name: Option<&str>, suggested_name: &str) -> String {
+  if let Some(name) = prefill_name.map(str::trim).filter(|name| !name.is_empty()) {
+    if valid_config_name(name) {
+      return name.to_owned();
+    }
+    let slugified = slug(name);
+    if !slugified.is_empty() {
+      return slugified;
+    }
+  }
+  suggested_name.to_owned()
+}
+
+fn setup_seed_default(prefill_seed: Option<&str>, configured: Option<bool>, built_in_default: bool) -> bool {
+  match prefill_seed.map(|seed| seed.trim().to_ascii_lowercase()).as_deref() {
+    Some("yes") => true,
+    Some("no") => false,
+    _ => configured.unwrap_or(built_in_default),
+  }
+}
+
 fn default_setup_path() -> Report<PathBuf> {
   Ok(
     home_dir()
@@ -464,6 +580,54 @@ mod tests {
     );
     assert!(message.contains("filesystem metadata"), "{message}");
     assert!(message.contains("Nothing is committed or pushed"), "{message}");
+  }
+
+  #[test]
+  fn setup_prefill_maps_sources_to_terminal_choices() {
+    assert_eq!(setup_choice_default(Some("local")), "1");
+    assert_eq!(setup_choice_default(Some("clone")), "2");
+    assert_eq!(setup_choice_default(Some("github")), "3");
+    assert_eq!(setup_choice_default(Some("gitlab")), "4");
+    assert_eq!(setup_choice_default(Some("drive")), "5");
+    assert_eq!(setup_choice_default(Some("existing")), "6");
+    assert_eq!(setup_choice_default(Some("carrier-pigeon")), "1");
+    assert_eq!(setup_choice_default(None), "1");
+  }
+
+  #[test]
+  fn setup_prefill_name_derives_the_local_folder_and_config_name() {
+    let mut prefill = web_shared::content::VaultSetupPrefill::EMPTY;
+    prefill.name = Some("Ada Test".to_owned());
+    let selected = Some(PathBuf::from("/repo/notes"));
+    let path = setup_path_default("1", selected.clone(), &prefill).expect("derive local folder");
+    assert!(
+      path.ends_with("Ada Test"),
+      "supplied name should offer ~/Ada Test, got {}",
+      path.display()
+    );
+    assert_eq!(setup_name_default(prefill.name.as_deref(), "notes"), "ada-test");
+
+    let drive = setup_path_default("5", selected, &prefill).expect("derive drive folder");
+    assert!(
+      drive.ends_with(Path::new("Google Drive/My Drive/Ada Test")),
+      "drive folder should use the supplied name, got {}",
+      drive.display()
+    );
+  }
+
+  #[test]
+  fn setup_prefill_path_seed_and_valid_name_win_over_defaults() {
+    let mut prefill = web_shared::content::VaultSetupPrefill::EMPTY;
+    prefill.path = Some("/tmp/supplied-vault".to_owned());
+    prefill.name = Some("my_vault".to_owned());
+    prefill.seed = Some("no".to_owned());
+    let path = setup_path_default("1", Some(PathBuf::from("/repo/notes")), &prefill).expect("supplied path");
+    assert_eq!(path, PathBuf::from("/tmp/supplied-vault"));
+    assert_eq!(setup_name_default(prefill.name.as_deref(), "notes"), "my_vault");
+    assert!(!setup_seed_default(prefill.seed.as_deref(), Some(true), true));
+    assert!(setup_seed_default(Some("yes"), Some(false), false));
+    assert!(setup_seed_default(Some("auto"), Some(true), false));
+    assert!(!setup_seed_default(None, None, false));
   }
 
   #[test]
