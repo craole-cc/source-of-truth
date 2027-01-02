@@ -11,6 +11,7 @@ pub const ROUTE_FONT_LILEX_NORMAL: &str = "/fonts/lilex-normal.woff2";
 pub const ROUTE_FONT_SPACE_GROTESK: &str = "/fonts/space-grotesk-normal.woff2";
 pub const ROUTE_FONT_INSTRUMENT_SERIF: &str = "/fonts/instrument-serif-italic.woff2";
 pub const INSTALL_SCRIPT: &str = include_str!("../../../../../build/install.sh");
+pub const INSTALL_POWERSHELL: &str = include_str!("../../../../../build/install.ps1");
 const CREATE_VAULT_KEYS: [&str; 8] = [
   "name",
   "path",
@@ -28,6 +29,7 @@ pub(crate) fn routes() -> Router {
     .route("/docs", get(docs))
     .route("/create-your-vault", get(create_your_vault))
     .route("/install.sh", get(install_script))
+    .route("/install.ps1", get(install_powershell))
     .route("/presentation", get(presentation))
     .route("/presentation.pdf", get(presentation_pdf))
     .route(ROUTE_HOME_STYLESHEET, get(home_stylesheet))
@@ -104,6 +106,14 @@ pub(crate) async fn install_script() -> Response {
   ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], INSTALL_SCRIPT).into_response()
 }
 
+pub(crate) async fn install_powershell() -> Response {
+  (
+    [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+    INSTALL_POWERSHELL,
+  )
+    .into_response()
+}
+
 /// The front door for new vaults: this deployment is a showcase, so the
 /// page sends people to the local app, whose loopback wizard creates the
 /// vault on their own machine.
@@ -124,6 +134,14 @@ async fn render_create_your_vault(
     )
   });
   let install_command_text = install_command.as_deref().unwrap_or_default().to_owned();
+  let powershell_command = has_choices.then(|| {
+    format!(
+      "irm https://sot.craole.cc/install.ps1 -OutFile \"$env:TEMP\\{slug}-install.ps1\"; & \"$env:TEMP\\{slug}-install.ps1\"{args}",
+      slug = configuration::APP_SLUG,
+      args = powershell_create_vault_args(&params)
+    )
+  });
+  let powershell_command_text = powershell_command.as_deref().unwrap_or_default().to_owned();
   let context = Cx::default();
   let cx = &context;
   let command = home_content::CREATE_VAULT_COMMAND.to_owned();
@@ -139,7 +157,7 @@ async fn render_create_your_vault(
             <h1 class="font-display text-4xl font-medium">(home_content::CREATE_VAULT_TITLE)</h1>
             <p class="mt-4 text-base leading-relaxed">(home_content::CREATE_VAULT_LEAD)</p>
             <h2 class="mt-10 font-display text-2xl font-medium">(home_content::CREATE_VAULT_FORM_TITLE)</h2>
-            (create_vault_wiring(cx, &params, deep_link.as_deref(), &install_command_text))
+            (create_vault_wiring(cx, &params, deep_link.as_deref(), &install_command_text, &powershell_command_text))
             <h2 class="mt-10 font-display text-2xl font-medium">(home_content::CREATE_VAULT_STEP_1_TITLE)</h2>
             <p class="mt-2 leading-relaxed">(home_content::CREATE_VAULT_STEP_1_BODY)</p>
             <pre class="mt-4 overflow-x-auto rounded-xl bg-ink p-4 font-mono text-sm text-paper">(command.as_str())</pre>
@@ -174,6 +192,7 @@ fn create_vault_wiring<'a>(
   params: &'a std::collections::HashMap<String, String>,
   deep_link: Option<&'a str>,
   install_command_text: &'a str,
+  powershell_command_text: &'a str,
 ) -> Child<'a> {
   let field = |key: &str| params.get(key).map_or("", String::as_str);
   let source_value = field("source");
@@ -189,6 +208,7 @@ fn create_vault_wiring<'a>(
                 </a>
             </p>
             <pre class="mt-4 overflow-x-auto rounded-xl bg-ink p-4 font-mono text-sm text-paper">(install_command_text)</pre>
+            <pre class="mt-2 overflow-x-auto rounded-xl bg-ink p-4 font-mono text-sm text-paper">(powershell_command_text)</pre>
             <p class="mt-2 font-mono text-[11px]">(home_content::CREATE_VAULT_INSTALL_NOTE)</p>
         }
         <form class="mt-4 space-y-3" method="get" action="/create-your-vault">
@@ -4083,6 +4103,27 @@ fn shell_create_vault_args(params: &std::collections::HashMap<String, String>) -
   args
 }
 
+fn powershell_create_vault_args(params: &std::collections::HashMap<String, String>) -> String {
+  use std::fmt::Write as _;
+  let mut args = String::new();
+  for key in CREATE_VAULT_KEYS {
+    if let Some(value) = params.get(key).filter(|value| !value.trim().is_empty()) {
+      let parameter = match key {
+        "name" => "Name",
+        "path" => "Path",
+        "source" => "Source",
+        "seed" => "Seed",
+        "url" => "Url",
+        "owner" => "Owner",
+        "namespace" => "Namespace",
+        _ => "Repository",
+      };
+      let _ = write!(args, " -{parameter} '{}'", value.replace('\'', "''"));
+    }
+  }
+  args
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -4092,6 +4133,9 @@ mod tests {
     assert!(INSTALL_SCRIPT.contains("#!/bin/sh"));
     assert!(INSTALL_SCRIPT.contains("craole-cc/source-of-truth.git")); // check-brand allowlist: the installer's real clone URL
     assert!(INSTALL_SCRIPT.contains("VAULT_SETUP_SOURCE"));
+    assert!(INSTALL_POWERSHELL.contains("param("));
+    assert!(INSTALL_POWERSHELL.contains("VAULT_SETUP_SOURCE"));
+    assert!(INSTALL_POWERSHELL.contains("\"-p\", \"cli\""));
   }
 
   #[test]
@@ -4109,5 +4153,8 @@ mod tests {
     let args = shell_create_vault_args(&params);
     assert!(args.contains("--name 'Ada Notes'"), "{args}");
     assert!(args.contains("--source 'drive'"), "{args}");
+    let ps_args = powershell_create_vault_args(&params);
+    assert!(ps_args.contains("-Name 'Ada Notes'"), "{ps_args}");
+    assert!(ps_args.contains("-Source 'drive'"), "{ps_args}");
   }
 }
