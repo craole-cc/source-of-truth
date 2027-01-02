@@ -160,6 +160,20 @@
 	background: #fbf1ed;
 	color: #8a4b3e;
 }
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme="light"]) .vault-status.error,
+	:root:not([data-theme="light"]) .vault-error {
+		border-color: #6e3a30;
+		background: rgba(251, 241, 237, 0.08);
+		color: #f0a08c;
+	}
+}
+html[data-theme="dark"] .vault-status.error,
+html[data-theme="dark"] .vault-error {
+	border-color: #6e3a30;
+	background: rgba(251, 241, 237, 0.08);
+	color: #f0a08c;
+}
 .vault-refresh {
 	display: flex;
 	align-items: center;

@@ -2469,6 +2469,11 @@ pub fn routes_with_sessions(gate: NotesGate, sessions: Sessions) -> Router {
     .route("/auth/email", axum::routing::post(email_link_start))
     .route("/auth/email/callback", get(email_callback))
     .route("/notes", get(notes_page))
+    // Public /vault is the same framed app: the real vault-search
+    // page (vault::routes) exists only on the local router, which
+    // has a vault service; without this route the proxy fallback
+    // served the bare NoteDiscovery app with no site chrome.
+    .route("/vault", get(notes_page))
     .route("/profile", get(profile_page))
     .route("/settings", get(settings_page))
     .route(
@@ -2717,6 +2722,45 @@ mod tests {
     assert_eq!(email_token_take(&tokens, "nope"), None);
     assert_eq!(email_token_take(&tokens, &token).as_deref(), Some("ada@example.com"));
     assert_eq!(email_token_take(&tokens, &token), None);
+  }
+
+  #[tokio::test]
+  async fn vault_path_renders_the_site_shell_not_the_bare_app() {
+    use tower::ServiceExt as _;
+
+    let gate = NotesGate::new(
+      Arc::new(Mutex::new(Some("/notes/app".to_owned()))),
+      Arc::new(Mutex::new(None)),
+      Arc::new(OAuthConfig {
+        google: None,
+        github: None,
+        allowed_emails: Vec::new(),
+        allowed_github_users: Vec::new(),
+        base_url: None,
+      }),
+      Arc::new(EmailConfig {
+        from: None,
+        host: None,
+        port: 0,
+        username: None,
+        password: None,
+        starttls: false,
+      }),
+    );
+    let app = routes_with_sessions(gate, Sessions::default());
+    let request = axum::http::Request::builder()
+      .uri("/vault")
+      .body(axum::body::Body::empty())
+      .expect("request");
+    let response = app.oneshot(request).await.expect("response");
+    assert_eq!(response.status(), axum::http::StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+      .await
+      .expect("body");
+    let html = String::from_utf8(bytes.to_vec()).expect("html");
+    assert!(html.contains("topbar"), "site header present: {html}");
+    assert!(html.contains("notes-frame"), "framed app present: {html}");
+    assert!(html.contains("/notes/app"), "app framed at /notes/app: {html}");
   }
 
   #[test]
