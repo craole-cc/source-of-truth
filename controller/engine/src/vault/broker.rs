@@ -2919,7 +2919,7 @@ fn proposal_tool_result(payload: &Value) -> Value {
 /// (which never echo proposal bytes) actionable for the agent.
 fn proposal_error_message(error: ProposalError) -> String {
   match error {
-    ProposalError::Validation(diagnostics) => format!("proposal validation failed: {}", diagnostics.join("; ")),
+    ProposalError::Validation(diagnostics) => format!("proposal validation failed: {diagnostics}"),
     other => other.to_string(),
   }
 }
