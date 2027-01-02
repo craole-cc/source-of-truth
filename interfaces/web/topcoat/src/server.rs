@@ -254,6 +254,7 @@ pub fn router(notes_url: Option<String>) -> Router {
 
 fn dynamic_router(notes_url: NotesUrl) -> Router {
   Router::new()
+    .route("/vault", get(notes::view))
     .merge(home::routes())
     .merge(notes::routes())
     .merge(shared::routes())

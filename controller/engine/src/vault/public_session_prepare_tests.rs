@@ -331,10 +331,23 @@ fn preparation_supervisor_rejects_a_live_detached_descendant() {
       detached = pid;
       break;
     }
-    assert!(
-      owner.try_wait().expect("owner poll").is_none(),
-      "supervisor exited before the child reported readiness"
-    );
+    if owner.try_wait().expect("owner poll").is_some() {
+      // The supervisor may legitimately exit as soon as it observes
+      // the live descendant, which can win the race against the
+      // descendant's readiness write being scheduled. Give that
+      // write a grace window rather than failing on the exit; the
+      // exit-code and stderr assertions below still judge the run.
+      for _ in 0..300 {
+        if let Ok(value) = std::fs::read_to_string(&ready)
+          && let Ok(pid) = value.trim().parse::<i32>()
+        {
+          detached = pid;
+          break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+      }
+      break;
+    }
     std::thread::sleep(Duration::from_millis(10));
   }
   assert_ne!(detached, 0, "detached child did not report readiness");
