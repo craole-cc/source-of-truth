@@ -410,6 +410,10 @@ Goal: agents add and revise memory, rules, and skills safely; humans stay in con
       connection credential binds the request to that agent, which may only call `propose_note`,
       `proposal_list`, and `proposal_show` (its own proposals only) on the shared proposal
       service. Approval stays an owner CLI action; HTTP remains pending.
+      Progress (2027-01-01): agent read scopes over MCP landed — an agent connection may call
+      `bm_search`/`bm_read`, filtered to the agent's visibility allowlist (search results are
+      rebuilt from allowlisted entries only; out-of-allowlist reads fail as missing entries
+      before reaching the backend). HTTP remains pending.
 - [ ] Commits authored as `sot-agent`, with agent, session, and task in the message trailer.
 - [ ] Schema validation on every proposal, with actionable errors.
 - [ ] Per-agent identity and scope enforcement: read-only, propose-only, or trusted-merge, per visibility level.
