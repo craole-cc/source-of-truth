@@ -203,6 +203,30 @@ impl ProposalService {
     Self { vault_root, config }
   }
 
+  /// The vault's path relative to its Git worktree root (empty when
+  /// the vault is the repository root). Deployed vaults usually sit
+  /// in a subdirectory (`notes/`), so worktree writes, validation,
+  /// and `HEAD:<path>` blob lookups must go through this prefix —
+  /// operating on the worktree root would validate the whole
+  /// repository and land files outside the vault.
+  fn repo_prefix(&self) -> StdResult<PathBuf, ProposalError> {
+    let top_level = git(&self.vault_root, &args(&["rev-parse", "--show-toplevel"]))?;
+    let git_root = PathBuf::from(top_level).canonicalize()?;
+    let vault = self.vault_root.canonicalize()?;
+    vault.strip_prefix(&git_root).map(Path::to_path_buf).map_err(|_| {
+      ProposalError::Store(format!(
+        "vault {} is outside its git worktree {}",
+        vault.display(),
+        git_root.display()
+      ))
+    })
+  }
+
+  /// A vault-relative target path spelled from the worktree root.
+  fn repo_target(&self, vault_relative: &str) -> StdResult<String, ProposalError> {
+    Ok(self.repo_prefix()?.join(vault_relative).to_string_lossy().into_owned())
+  }
+
   /// Submits a proposal for an authenticated agent: scope-checks
   /// the declared visibility and area, prepares the change in a
   /// dedicated worktree, validates it there, and commits it as
@@ -253,11 +277,9 @@ impl ProposalService {
     }
     let target_string = relative.to_string_lossy().into_owned();
     let base = git(&self.vault_root, &args(&["rev-parse", "HEAD"]))?;
-    let prior_blob = git_may_fail(
-      &self.vault_root,
-      &args(&["rev-parse", &format!("HEAD:{target_string}")]),
-    )
-    .filter(|blob| !blob.is_empty());
+    let repo_target = self.repo_target(&target_string)?;
+    let prior_blob = git_may_fail(&self.vault_root, &args(&["rev-parse", &format!("HEAD:{repo_target}")]))
+      .filter(|blob| !blob.is_empty());
     let operation = if prior_blob.is_some() {
       ProposalOperation::Edit
     } else {
@@ -280,7 +302,15 @@ impl ProposalService {
         OsString::from(&base),
       ],
     )?;
-    let prepared = Self::prepare_worktree(&worktree, &relative, request, &parsed, &id, identity);
+    let prepared = Self::prepare_worktree(
+      &worktree,
+      &self.repo_prefix()?,
+      &relative,
+      request,
+      &parsed,
+      &id,
+      identity,
+    );
     if let Err(error) = prepared {
       self.cleanup(&id);
       return Err(error);
@@ -333,11 +363,9 @@ impl ProposalService {
       )));
     }
     let _lock = MergeLock::acquire(self.lock_path()?)?;
-    let current = git_may_fail(
-      &self.vault_root,
-      &args(&["rev-parse", &format!("HEAD:{}", record.target_path)]),
-    )
-    .filter(|blob| !blob.is_empty());
+    let repo_target = self.repo_target(&record.target_path)?;
+    let current = git_may_fail(&self.vault_root, &args(&["rev-parse", &format!("HEAD:{repo_target}")]))
+      .filter(|blob| !blob.is_empty());
     if current != record.prior_blob {
       return Err(ProposalError::Conflict(format!(
         "{} changed since the proposal was prepared; submit a fresh proposal",
@@ -447,19 +475,21 @@ impl ProposalService {
 
   fn prepare_worktree(
     worktree: &Path,
+    vault_prefix: &Path,
     relative: &Path,
     request: &SubmitProposal,
     parsed: &content::frontmatter::Entry,
     id: &str,
     identity: &AgentIdentity,
   ) -> StdResult<(), ProposalError> {
-    let destination = worktree.join(relative);
+    let destination = worktree.join(vault_prefix).join(relative);
     if let Some(parent) = destination.parent() {
       std::fs::create_dir_all(parent)?;
     }
     std::fs::write(&destination, &request.content)?;
     let target_string = relative.to_string_lossy().into_owned();
-    let report = content::validate::validate(worktree)
+    let repo_target = vault_prefix.join(relative).to_string_lossy().into_owned();
+    let report = content::validate::validate(&worktree.join(vault_prefix))
       .map_err(|error| ProposalError::Store(format!("vault validation failed to run: {error}")))?;
     if !report.passed() {
       let mut messages: Vec<String> = report
@@ -479,7 +509,7 @@ impl ProposalService {
       }
       return Err(ProposalError::Validation(messages.join("; ")));
     }
-    git(worktree, &args(&["add", "--", &target_string]))?;
+    git(worktree, &args(&["add", "--", &repo_target]))?;
     let mut body = format!("Agent: {}\nProposal: {}", identity.name, id);
     if let Some(session) = &request.session_label {
       let _ = write!(body, "\nSession: {session}");
@@ -696,6 +726,50 @@ mod tests {
       run_git(&vault, &["branch", "--list", &format!("proposals/{}", record.id)]),
       ""
     );
+  }
+
+  #[test]
+  fn submit_then_approve_lands_in_a_vault_subdirectory() {
+    // Deployed shape: the Git repository is the workspace root and
+    // the vault lives in its `notes/` subdirectory. Preparation must
+    // write and validate inside that subdirectory of the worktree,
+    // not at the repository root.
+    let base = std::env::temp_dir().join(format!("vault-proposals-subdir-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let vault = base.join("notes");
+    let config_dir = base.join("config");
+    std::fs::create_dir_all(vault.join("internal/memory/facts")).expect("vault dirs");
+    std::fs::create_dir_all(&config_dir).expect("config dir");
+    let config = config_dir.join("config.toml");
+    std::fs::write(&config, "default = 'test'\n").expect("config");
+    run_git(&base, &["init", "-q"]);
+    run_git(&base, &["config", "user.name", "Owner"]);
+    run_git(&base, &["config", "user.email", "owner@localhost"]);
+    std::fs::write(
+      vault.join("internal/memory/facts/existing.md"),
+      entry("existing", "Existing", "V1 body"),
+    )
+    .expect("seed entry");
+    std::fs::write(base.join("README.md"), "# repo root\n").expect("repo readme");
+    run_git(&base, &["add", "--", "."]);
+    run_git(&base, &["commit", "-q", "-m", "seed"]);
+    let service = ProposalService::new(vault.clone(), Some(config));
+
+    let content = entry("subdir-smoke", "Subdir Smoke", "PROPOSED body");
+    let record = submit(&service, content.clone(), "internal/memory/facts/subdir-smoke.md").expect("submit");
+    assert_eq!(record.status, ProposalStatus::Pending);
+    assert!(!vault.join("internal/memory/facts/subdir-smoke.md").exists());
+    assert!(!base.join("internal/memory/facts/subdir-smoke.md").exists());
+    let diff = service.diff(&record.id).expect("diff");
+    assert!(diff.contains("PROPOSED body"), "diff shows proposal: {diff}");
+
+    let decided = service.approve(&record.id).expect("approve");
+    assert_eq!(decided.status, ProposalStatus::Approved);
+    assert_eq!(
+      std::fs::read_to_string(vault.join("internal/memory/facts/subdir-smoke.md")).expect("landed file"),
+      content
+    );
+    assert!(!base.join("internal/memory/facts/subdir-smoke.md").exists());
   }
 
   #[test]
