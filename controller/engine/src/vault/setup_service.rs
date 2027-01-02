@@ -45,6 +45,25 @@ fn setup_prefill_from_env() -> WebVaultSetupPrefill {
   }
 }
 
+/// Maps a stored proposal record onto the review page's overview.
+fn proposal_overview(record: &api::proposals::ProposalRecord) -> WebProposalOverview {
+  WebProposalOverview {
+    id: record.id.clone(),
+    agent_name: record.agent_name.clone(),
+    agent_id: record.agent_id.clone(),
+    operation: record.operation.label().to_owned(),
+    target_path: record.target_path.clone(),
+    visibility: record.visibility,
+    area: record.area.clone(),
+    status: record.status.label().to_owned(),
+    created: record.created,
+    decided_at: record.decided_at,
+    decision_commit: record.decision_commit.clone(),
+    session_label: record.session_label.clone(),
+    task_label: record.task_label.clone(),
+  }
+}
+
 impl SetupService {
   pub fn new(root: PathBuf, config: Option<PathBuf>) -> Self {
     let (status, service) = match probe_vault_setup(&root, config.as_deref()) {
@@ -189,6 +208,15 @@ impl SetupService {
   /// Refuses adoption when this service's explicit config file lies inside the adopted tree.
   fn ensure_config_outside_adopted(&self, adopted_path: &Path) -> Result<()> {
     crate::vault::setup::validate_vault_config_outside(adopted_path, self.config.as_deref())
+  }
+
+  /// Binds the §8 proposal service to the selected vault, exactly as
+  /// the CLI review commands do; the web page only ever decides, it
+  /// never submits (submission stays with authenticated agents).
+  fn proposal_service(&self) -> StdResult<super::ProposalService, String> {
+    let location = content::working::VaultLocation::resolve(&self.root, self.config.as_deref())
+      .map_err(|error| error.to_string())?;
+    Ok(super::ProposalService::new(location.dir, self.config.clone()))
   }
 
   /// Consumes the stored preview for adoption confirmation.
@@ -751,6 +779,61 @@ impl VaultSearch for SetupService {
         .await
     })
   }
+  fn proposals(&self) -> VaultFuture<'_, Vec<WebProposalOverview>> {
+    Box::pin(async move {
+      let Ok(service) = self.proposal_service() else {
+        return Vec::new();
+      };
+      tokio::task::spawn_blocking(move || {
+        service
+          .list()
+          .map_or_default(|records| records.iter().map(proposal_overview).collect::<Vec<_>>())
+      })
+      .await
+      .unwrap_or_default()
+    })
+  }
+
+  fn proposal_diff(&self, id: &str) -> VaultFuture<'_, StdResult<String, String>> {
+    let id = id.to_owned();
+    Box::pin(async move {
+      let service = self.proposal_service()?;
+      tokio::task::spawn_blocking(move || service.diff(&id).map_err(|error| error.to_string()))
+        .await
+        .map_err(|error| error.to_string())?
+    })
+  }
+
+  fn proposal_approve(&self, id: &str) -> VaultFuture<'_, StdResult<WebProposalOverview, String>> {
+    let id = id.to_owned();
+    Box::pin(async move {
+      let service = self.proposal_service()?;
+      tokio::task::spawn_blocking(move || {
+        service
+          .approve(&id)
+          .map(|record| proposal_overview(&record))
+          .map_err(|error| error.to_string())
+      })
+      .await
+      .map_err(|error| error.to_string())?
+    })
+  }
+
+  fn proposal_reject(&self, id: &str) -> VaultFuture<'_, StdResult<WebProposalOverview, String>> {
+    let id = id.to_owned();
+    Box::pin(async move {
+      let service = self.proposal_service()?;
+      tokio::task::spawn_blocking(move || {
+        service
+          .reject(&id)
+          .map(|record| proposal_overview(&record))
+          .map_err(|error| error.to_string())
+      })
+      .await
+      .map_err(|error| error.to_string())?
+    })
+  }
+
   fn local_service_status(&self) -> VaultFuture<'_, LocalServiceStatus> {
     Box::pin(async move {
       match self.active_typed() {
@@ -844,6 +927,83 @@ mod tests {
       path: path.to_path_buf(),
       source: WebVaultSetupSource::ExistingRepository { confirmed: true },
     }
+  }
+
+  #[tokio::test]
+  async fn owner_review_delegates_to_the_proposal_service() {
+    if configuration::env_os("VAULT_ROOT").is_some_and(|value| !value.is_empty()) {
+      return;
+    }
+    let root = TestRoot::new();
+    let base = &root.0;
+    let vault = base.join("vault");
+    std::fs::create_dir_all(vault.join("internal/memory/facts")).expect("vault dirs");
+    let git = |args: &[&str]| {
+      let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&vault)
+        .args(args)
+        .output()
+        .expect("git runs");
+      assert!(
+        output.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+      );
+      String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    };
+    git(&["init", "-q"]);
+    git(&["config", "user.name", "Owner"]);
+    git(&["config", "user.email", "owner@localhost"]);
+    let entry = "---\nid: fact-existing\ntype: fact\ntitle: Existing\ncreated: 2026-12-31\nmodified: 2026-12-31\nauthor: manual\nsource_tool: manual\nvisibility: internal\nlifecycle: active\ntags: []\n---\n\nV1 body\n";
+    std::fs::write(vault.join("internal/memory/facts/existing.md"), entry).expect("seed entry");
+    git(&["add", "--", "."]);
+    git(&["commit", "-q", "-m", "seed"]);
+    let config = base.join("config.toml");
+    std::fs::write(
+      &config,
+      format!("default = 'test'\n\n[vaults.test]\npath = '{}'\n", vault.display()),
+    )
+    .expect("config");
+    let proposals = super::super::ProposalService::new(vault.clone(), Some(config.clone()));
+    let identity = api::agents::AgentIdentity {
+      id: "agent-1".to_owned(),
+      name: "researcher".to_owned(),
+      mode: api::agents::AgentMode::ProposeOnly,
+      visibilities: vec![api::Visibility::Internal],
+      areas: vec!["memory".to_owned()],
+    };
+    let proposed = entry
+      .replace("fact-existing", "fact-web-smoke")
+      .replace("Existing", "Web Smoke")
+      .replace("V1 body", "PROPOSED via web review");
+    let record = proposals
+      .submit(
+        &identity,
+        &super::super::SubmitProposal {
+          content: proposed,
+          target_path: "internal/memory/facts/web-smoke.md".to_owned(),
+          idempotency_key: None,
+          session_label: Some("s-1".to_owned()),
+          task_label: None,
+        },
+      )
+      .expect("submit proposal");
+    // The canonical vault is untouched until the owner decides.
+    assert!(!vault.join("internal/memory/facts/web-smoke.md").exists());
+
+    let service = SetupService::new(base.clone(), Some(config));
+    let listed = service.proposals().await;
+    assert_eq!(listed.len(), 1, "one proposal listed: {listed:?}");
+    assert_eq!(listed[0].id, record.id);
+    assert_eq!(listed[0].agent_name, "researcher");
+    assert_eq!(listed[0].status, "pending");
+    let diff = service.proposal_diff(&record.id).await.expect("diff");
+    assert!(diff.contains("PROPOSED via web review"), "diff shows proposal: {diff}");
+
+    let decided = service.proposal_approve(&record.id).await.expect("approve");
+    assert_eq!(decided.status, "approved");
+    assert!(vault.join("internal/memory/facts/web-smoke.md").exists());
   }
 
   #[tokio::test]

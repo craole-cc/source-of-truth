@@ -11,6 +11,7 @@ pub mod vault_search {
   pub const CONNECT_CLIENT_ACTION_ROUTE: &str = "/vault/connect/client";
   pub const SETUP_ROUTE: &str = "/vault/setup";
   pub const SHARE_ROUTE: &str = "/vault/sharing";
+  pub const PROPOSALS_ROUTE: &str = "/vault/proposals";
   pub const INVITE_ROUTE: &str = "/vault/invite";
   pub const INVITE_REDEEM_ROUTE: &str = "/vault/invite/redeem";
   pub const LOGIN_ROUTE: &str = "/vault/login";

@@ -38,6 +38,15 @@ agent; an out-of-allowlist `bm_read` is refused before any backend or snapshot r
 words as a missing entry. Unparseable visibility bands fail closed. Approval still stays with the
 owner CLI; HTTP remains future work.
 
+Status update (2027-01-02): the owner web review flow is implemented. `/vault/proposals`
+requires the owner/admin principal (the same gate as sharing), lists every proposal, shows
+the unified diff for a pending one, and approves or rejects through the shared
+`ProposalService` — the blob-rechecked cherry-pick, serialized decision, and agent-authored
+commit trailers are unchanged, and the canonical vault stays untouched until approval.
+Browser-session POSTs rely on the existing same-origin request gate; no new token scheme
+was added. Submission over HTTP remains future work: agents submit through the
+authenticated MCP connection or the owner CLI only, never through the browser page.
+
 The goal is governed autonomy: an agent can understand, classify, and prepare material using the vault's rules and an
 owner-approved policy. The system, not the model, enforces which actions may proceed. Low-risk work may become
 self-sufficient later when an explicit policy allows it; uncertain privacy, policy changes, and publication remain

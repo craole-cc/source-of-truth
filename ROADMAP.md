@@ -414,6 +414,11 @@ Goal: agents add and revise memory, rules, and skills safely; humans stay in con
       `bm_search`/`bm_read`, filtered to the agent's visibility allowlist (search results are
       rebuilt from allowlisted entries only; out-of-allowlist reads fail as missing entries
       before reaching the backend). HTTP remains pending.
+      Progress (2027-01-02): the owner web review flow landed — `/vault/proposals` is
+      admin-gated like sharing, lists proposals, shows the pending diff, and approves or
+      rejects through the same proposal service as the CLI and MCP (serialized merge, blob
+      recheck, audit trailers); session POSTs keep the existing same-origin gate. Agents
+      still cannot submit over HTTP: submission stays with authenticated MCP/CLI paths.
 - [ ] Commits authored as `sot-agent`, with agent, session, and task in the message trailer.
 - [ ] Schema validation on every proposal, with actionable errors.
 - [ ] Per-agent identity and scope enforcement: read-only, propose-only, or trusted-merge, per visibility level.
