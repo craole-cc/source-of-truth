@@ -69,9 +69,11 @@ pub enum ProposalError {
   /// The target path is not a safe vault-relative entry path.
   #[error("unsafe proposal target: {0}")]
   InvalidTarget(String),
-  /// The proposal failed schema, privacy, or secret checks.
-  #[error("proposal validation failed")]
-  Validation(Vec<String>),
+  /// The proposal failed schema, privacy, or secret checks. The
+  /// payload joins the diagnostics so CLI and web callers see the
+  /// reasons, not just the headline.
+  #[error("proposal validation failed: {0}")]
+  Validation(String),
   /// The canonical vault moved under the proposal.
   #[error("proposal conflicts with the canonical vault: {0}")]
   Conflict(String),
@@ -228,14 +230,14 @@ impl ProposalService {
       return Ok(existing);
     }
     let (visibility, area, relative) = safe_target(&request.target_path)?;
-    let parsed = content::frontmatter::parse(&request.content)
-      .map_err(|error| ProposalError::Validation(vec![error.to_string()]))?;
+    let parsed =
+      content::frontmatter::parse(&request.content).map_err(|error| ProposalError::Validation(error.to_string()))?;
     if parsed.visibility != visibility {
-      return Err(ProposalError::Validation(vec![format!(
+      return Err(ProposalError::Validation(format!(
         "frontmatter visibility {} does not match target directory {}",
         visibility_word(parsed.visibility),
         visibility_word(visibility)
-      )]));
+      )));
     }
     if !identity.may_propose(visibility, &area) {
       return Err(ProposalError::Unauthorized(format!(
@@ -245,9 +247,9 @@ impl ProposalService {
       )));
     }
     if contains_secret_shape(&request.content) {
-      return Err(ProposalError::Validation(vec![
+      return Err(ProposalError::Validation(
         "content contains a credential-shaped secret; secrets are never stored".to_owned(),
-      ]));
+      ));
     }
     let target_string = relative.to_string_lossy().into_owned();
     let base = git(&self.vault_root, &args(&["rev-parse", "HEAD"]))?;
@@ -475,7 +477,7 @@ impl ProposalService {
       if messages.is_empty() {
         messages = report.violations;
       }
-      return Err(ProposalError::Validation(messages));
+      return Err(ProposalError::Validation(messages.join("; ")));
     }
     git(worktree, &args(&["add", "--", &target_string]))?;
     let mut body = format!("Agent: {}\nProposal: {}", identity.name, id);
@@ -573,6 +575,15 @@ mod tests {
         assert!(result.is_err(), "{bad} must be rejected, got {result:?}");
       }
     }
+  }
+
+  #[test]
+  fn validation_display_carries_the_diagnostics() {
+    let error = ProposalError::Validation("entry.md: id: must match pattern".to_owned());
+    assert_eq!(
+      error.to_string(),
+      "proposal validation failed: entry.md: id: must match pattern"
+    );
   }
 
   #[test]
