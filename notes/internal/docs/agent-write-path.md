@@ -30,6 +30,14 @@ authenticates the request as that agent; the broker then confines the connection
 `proposal_list`, and `proposal_show`, scoped to the agent's own proposals. There is no agent read tool and no
 approve/reject tool over MCP — deciding stays with the owner CLI. HTTP remains future work.
 
+Status update (2027-01-01): agent-authenticated connections may also read. `bm_search` and `bm_read`
+are exposed to agents alongside the proposal tools, filtered at the broker to the agent's visibility
+allowlist: search hits outside the allowlist are dropped and the text content is rebuilt from the
+filtered structured entries, so backend snippet text belonging to a dropped entry never reaches the
+agent; an out-of-allowlist `bm_read` is refused before any backend or snapshot read, in the same
+words as a missing entry. Unparseable visibility bands fail closed. Approval still stays with the
+owner CLI; HTTP remains future work.
+
 The goal is governed autonomy: an agent can understand, classify, and prepare material using the vault's rules and an
 owner-approved policy. The system, not the model, enforces which actions may proceed. Low-risk work may become
 self-sufficient later when an explicit policy allows it; uncertain privacy, policy changes, and publication remain

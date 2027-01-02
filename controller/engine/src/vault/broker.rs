@@ -568,10 +568,12 @@ impl BrokerAccess {
     }
   }
 
-  /// §8 agent surface: proposal submission and status only. No
-  /// approval tool exists for agents in this build — deciding a
-  /// proposal is the owner's CLI action, and no agent mode may
-  /// merge (`AgentIdentity::may_merge` is deny-by-default).
+  /// §8 agent surface: proposal submission and status, plus reads
+  /// (`bm_search`/`bm_read`) filtered to the agent's visibility
+  /// allowlist at dispatch. No approval tool exists for agents in
+  /// this build — deciding a proposal is the owner's CLI action,
+  /// and no agent mode may merge (`AgentIdentity::may_merge` is
+  /// deny-by-default).
   fn authorize_agent_request(method: &str, request: &Value) -> StdResult<(), String> {
     match method {
       "initialize" | "ping" | "tools/list" => Ok(()),
@@ -580,19 +582,22 @@ impl BrokerAccess {
           .pointer("/params/name")
           .and_then(Value::as_str)
           .unwrap_or_default();
-        if matches!(name, "propose_note" | "proposal_list" | "proposal_show") {
+        if matches!(
+          name,
+          "propose_note" | "proposal_list" | "proposal_show" | "bm_search" | "bm_read"
+        ) {
           Ok(())
         } else {
-          Err("agent credentials may only call the proposal tools on this connection".to_owned())
+          Err("agent credentials may only call the proposal and read tools on this connection".to_owned())
         }
       }
-      _ => Err("agent credentials may only call the proposal tools on this connection".to_owned()),
+      _ => Err("agent credentials may only call the proposal and read tools on this connection".to_owned()),
     }
   }
 
   fn tool_list(&self) -> Value {
     if self.agent.is_some() {
-      return proposal_tool_list();
+      return agent_tool_list();
     }
     if self.policy == BrokerPolicy::PublicOnly {
       return json!([{
@@ -787,9 +792,29 @@ fn owner_tool_list() -> Value {
   ])
 }
 
-/// §8: the tools an agent-authenticated connection sees. Submission
-/// and status only — there is deliberately no approve, reject, or
-/// generic write tool for agents to call.
+/// §8: the tools an agent-authenticated connection sees: proposal
+/// submission and status, plus the read tools (filtered to the
+/// agent's visibility allowlist at dispatch). There is deliberately
+/// no approve, reject, or generic write tool for agents to call.
+fn agent_tool_list() -> Value {
+  let mut tools = proposal_tool_list();
+  let owner_tools = owner_tool_list();
+  for read_tool in ["bm_search", "bm_read"] {
+    if let Some(tool) = owner_tools
+      .as_array()
+      .and_then(|tools| {
+        tools
+          .iter()
+          .find(|tool| tool.get("name").and_then(Value::as_str) == Some(read_tool))
+      })
+      .cloned()
+    {
+      tools.as_array_mut().expect("proposal tool list is an array").push(tool);
+    }
+  }
+  tools
+}
+
 fn proposal_tool_list() -> Value {
   json!([
     {"name":"propose_note","description":"Submit a proposal to create or edit one vault entry. The change is prepared and validated in an isolated worktree and does not touch the canonical vault until the owner approves it. Returns the proposal record.","inputSchema":{"type":"object","properties":{"target_path":{"type":"string","description":"Vault-relative target such as internal/memory/facts/example.md (<visibility>/<area>/.../*.md)."},"content":{"type":"string","description":"Complete proposed file contents, including frontmatter whose visibility matches the target directory."},"idempotency_key":{"type":"string","description":"Optional: retrying with the same key returns the first proposal instead of creating a duplicate."},"session_label":{"type":"string","description":"Optional session label recorded on the proposal."},"task_label":{"type":"string","description":"Optional task label recorded on the proposal."}},"required":["target_path","content"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false}},
@@ -2496,16 +2521,35 @@ async fn dispatch_with_authorized_scope(
       Ok(json!({"tools":tools}))
     }
     "tools/call" => {
-      // §8: an agent-authenticated request reaches only the proposal
-      // tools, against the service `authorize_agent_request` scoped;
-      // every other request keeps the read-only tool dispatch.
+      // §8: an agent-authenticated request reaches the proposal tools
+      // and the visibility-filtered read tools (both scoped by
+      // `authorize_agent_request`); every other request keeps the
+      // read-only tool dispatch.
       if let Some(identity) = access.agent.as_ref() {
-        dispatch_proposal_tool(
-          request.get("params").cloned().unwrap_or_default(),
-          identity,
-          access.proposals.as_ref(),
-        )
-        .await
+        let tool_name = request
+          .pointer("/params/name")
+          .and_then(Value::as_str)
+          .unwrap_or_default();
+        if matches!(tool_name, "bm_search" | "bm_read") {
+          let visibilities = identity.visibilities.clone();
+          dispatch_tool_request(
+            request.get("params").cloned().unwrap_or_default(),
+            Arc::clone(&access.session),
+            snapshot,
+            selector,
+            skills_selector,
+            project_map,
+            (access.policy, public_archive, Some(visibilities)),
+          )
+          .await
+        } else {
+          dispatch_proposal_tool(
+            request.get("params").cloned().unwrap_or_default(),
+            identity,
+            access.proposals.as_ref(),
+          )
+          .await
+        }
       } else {
         dispatch_tool_request(
           request.get("params").cloned().unwrap_or_default(),
@@ -2514,7 +2558,7 @@ async fn dispatch_with_authorized_scope(
           selector,
           skills_selector,
           project_map,
-          (access.policy, public_archive),
+          (access.policy, public_archive, None),
         )
         .await
       }
@@ -2673,9 +2717,13 @@ async fn dispatch_tool_request(
   selector: Option<PathBuf>,
   skills_selector: Option<PathBuf>,
   project_map: Option<PathBuf>,
-  scope: (BrokerPolicy, Option<super::public_generation::VerifiedPublicArchive>),
+  scope: (
+    BrokerPolicy,
+    Option<super::public_generation::VerifiedPublicArchive>,
+    Option<Vec<api::Visibility>>,
+  ),
 ) -> StdResult<Value, String> {
-  let (policy, public_archive) = scope;
+  let (policy, public_archive, agent_visibilities) = scope;
   let name = params
     .get("name")
     .and_then(Value::as_str)
@@ -2720,7 +2768,16 @@ async fn dispatch_tool_request(
   } else if exact_source && owner_skill_source {
     dispatch_exact_owner_skill_source(session, snapshot, skills_selector, params.get("arguments"), policy).await
   } else if matches!(name.as_str(), "bm_search" | "bm_read") {
-    dispatch_read_tool(params, session, snapshot, skills_selector, policy, public_archive).await
+    dispatch_read_tool(
+      params,
+      session,
+      snapshot,
+      skills_selector,
+      policy,
+      public_archive,
+      agent_visibilities,
+    )
+    .await
   } else {
     Err(
       "Only bm_search, bm_read, rules_select, skills_select, owner_skills_select, and owner_skill_bundles_select are exposed by the read-only vault connection."
@@ -2890,6 +2947,7 @@ async fn dispatch_read_tool(
   skills_selector: Option<PathBuf>,
   policy: BrokerPolicy,
   public_archive: Option<super::public_generation::VerifiedPublicArchive>,
+  agent_visibilities: Option<Vec<api::Visibility>>,
 ) -> StdResult<Value, String> {
   let name = params
     .get("name")
@@ -2910,6 +2968,15 @@ async fn dispatch_read_tool(
     return Err("expected_snapshot_commit requires exact_source: true".to_owned());
   }
   let arguments = fixed_project_arguments(&name, params.get("arguments").cloned().unwrap_or_default());
+  // §8: an agent reads only inside its visibility allowlist. The
+  // check runs before any backend or snapshot read, and a denied
+  // read is indistinguishable from a missing entry.
+  let is_search = name == "bm_search";
+  if name == "bm_read"
+    && let Some(visibilities) = agent_visibilities.as_deref()
+  {
+    agent_read_check(&arguments, visibilities)?;
+  }
   let result = tokio::task::spawn_blocking(move || {
     if exact_source {
       if public_skill_source {
@@ -2961,7 +3028,78 @@ async fn dispatch_read_tool(
       .await
       .map_err(|error| format!("served public source differs from the verified Git manifest: {error}"))?;
   }
+  // §8: agent search hits are filtered to the agent's visibility
+  // allowlist (and rebuilt from the filtered entries) before they
+  // leave the broker; gateway results pass through verbatim above.
+  if is_search && let Some(visibilities) = agent_visibilities.as_deref() {
+    return filter_agent_search_result(&result, visibilities);
+  }
   Ok(result)
+}
+
+/// §8: whether a vault-relative path sits inside an agent's
+/// visibility allowlist. The first segment names the band; anything
+/// unparseable is outside every allowlist (fail closed).
+fn agent_path_visible(path: &str, visibilities: &[api::Visibility]) -> bool {
+  let first = path.split('/').next().unwrap_or_default();
+  api::Visibility::try_parse(first).is_ok_and(|band| visibilities.contains(&band))
+}
+
+/// §8: refuses an agent `bm_read` outside the caller's allowlist
+/// before any read happens, in the same words as a missing entry.
+fn agent_read_check(arguments: &Value, visibilities: &[api::Visibility]) -> StdResult<(), String> {
+  let identifier = arguments.pointer("/identifier").and_then(Value::as_str);
+  if let Some(identifier) = identifier
+    && !agent_path_visible(identifier, visibilities)
+  {
+    return Err(format!("no such entry: {identifier}"));
+  }
+  Ok(())
+}
+
+/// §8: drops search hits outside the agent's visibility allowlist
+/// and rebuilds the text content from the filtered structured
+/// entries, so backend snippet text belonging to a dropped entry
+/// can never reach the agent — the public sanitizer's discipline,
+/// generalized from the one public band to the agent's allowlist.
+/// Malformed or conflicting result sets fail closed.
+fn filter_agent_search_result(result: &Value, visibilities: &[api::Visibility]) -> StdResult<Value, String> {
+  let mut result_sets = Vec::new();
+  if let Some(entries) = result.pointer("/structuredContent/results").and_then(Value::as_array) {
+    result_sets.push(entries.clone());
+  }
+  if let Some(content) = result.get("content").and_then(Value::as_array) {
+    for text in content
+      .iter()
+      .filter_map(|block| block.get("text").and_then(Value::as_str))
+    {
+      if let Ok(candidate) = serde_json::from_str::<Value>(text)
+        && let Some(entries) = candidate.get("results").and_then(Value::as_array)
+      {
+        result_sets.push(entries.clone());
+      }
+    }
+  }
+  let Some(entries) = result_sets.first() else {
+    return Err("agent search result has no structured result entries".into());
+  };
+  if result_sets.iter().skip(1).any(|other| other != entries) {
+    return Err("agent search result contains conflicting entry sets".into());
+  }
+  let mut kept = Vec::new();
+  for entry in entries {
+    let path = entry
+      .get("file_path")
+      .and_then(Value::as_str)
+      .ok_or_else(|| "agent search result contains an entry without file_path".to_owned())?;
+    super::snapshot::validate_vault_path(path).map_err(|error| error.web_message())?;
+    if agent_path_visible(path, visibilities) {
+      kept.push(entry.clone());
+    }
+  }
+  let structured = json!({"results": kept});
+  let text = serde_json::to_string(&structured).expect("agent search result encodes");
+  Ok(json!({"content":[{"type":"text","text":text}],"structuredContent":structured}))
 }
 
 fn public_exact_source_body<'a>(response: &'a Value, expected_commit: &str) -> StdResult<&'a str, String> {
@@ -4264,7 +4402,7 @@ mod tests {
   }
 
   #[test]
-  fn agent_requests_are_confined_to_the_proposal_tools() {
+  fn agent_requests_are_confined_to_proposals_and_filtered_reads() {
     let identity = api::agents::AgentIdentity {
       id: "agent-test".to_owned(),
       name: "researcher".to_owned(),
@@ -4281,7 +4419,10 @@ mod tests {
       .iter()
       .filter_map(|tool| tool.get("name").and_then(Value::as_str).map(ToOwned::to_owned))
       .collect();
-    assert_eq!(names, ["propose_note", "proposal_list", "proposal_show"]);
+    assert_eq!(
+      names,
+      ["propose_note", "proposal_list", "proposal_show", "bm_search", "bm_read"]
+    );
 
     let call = |name: &str| json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":{}}});
     for method in ["initialize", "ping", "tools/list"] {
@@ -4292,20 +4433,13 @@ mod tests {
         "{method} stays available to agents"
       );
     }
-    for name in ["propose_note", "proposal_list", "proposal_show"] {
+    for name in ["propose_note", "proposal_list", "proposal_show", "bm_search", "bm_read"] {
       assert!(
         access.authorize_request("tools/call", &call(name), None).is_ok(),
         "{name} stays available to agents"
       );
     }
-    for name in [
-      "bm_search",
-      "bm_read",
-      "rules_select",
-      "skills_select",
-      "proposal_approve",
-      "proposal_reject",
-    ] {
+    for name in ["rules_select", "skills_select", "proposal_approve", "proposal_reject"] {
       assert!(
         access.authorize_request("tools/call", &call(name), None).is_err(),
         "{name} is denied to agents"
@@ -4566,6 +4700,208 @@ mod tests {
     );
 
     remove_dir_all(&base).expect("remove proposal tool fixture");
+  }
+
+  fn agent_read_fixture() -> (PathBuf, PathBuf, PathBuf) {
+    let (state_dir, launcher, _source) = temp_snapshot();
+    let calls = state_dir.join("backend-calls.log");
+    let quoted_calls = format!("'{}'", calls.display().to_string().replace('\'', "'\\''"));
+    let script = r#"#!/bin/sh
+calls=__CALLS_PATH__
+while IFS= read -r line || [ -n "$line" ]; do
+  printf '%s\n' "$line" >> "$calls"
+  id=$(printf '%s' "$line" | grep -m 1 -o '"id":[0-9]*' | cut -d: -f2)
+  [ -n "$id" ] || continue
+  method=$(printf '%s' "$line" | grep -m 1 -o '"method":"[^"]*"' | cut -d'"' -f4)
+  case "$method" in
+    initialize) result='{"protocolVersion":"2024-11-05"}' ;;
+    tools/list) result='{"tools":[{"name":"bm_search"},{"name":"bm_read"}]}' ;;
+    tools/call)
+      case "$line" in
+        *'"name":"bm_search"'*)
+          result='{"structuredContent":{"results":[{"file_path":"public/memory/one.md","snippet":"PUBLIC_SNIPPET"},{"file_path":"internal/memory/two.md","snippet":"INTERNAL_SNIPPET"},{"file_path":"private/memory/three.md","snippet":"PRIVATE_SNIPPET"}]},"content":[{"type":"text","text":"POISONED_CONTENT_CANARY"}]}'
+          ;;
+        *'"name":"bm_read"'*)
+          identifier=$(printf '%s' "$line" | grep -m 1 -o '"identifier":"[^"]*"' | cut -d'"' -f4)
+          result=$(printf '{"content":[{"type":"text","text":"BODY:%s"}]}' "$identifier")
+          ;;
+        *) result='{"isError":true,"content":[{"type":"text","text":"unknown tool"}]}' ;;
+      esac
+      ;;
+    *) result='{}' ;;
+  esac
+  printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$result"
+done
+"#
+      .replace("__CALLS_PATH__", &quoted_calls);
+    fs::write(&launcher, script).expect("write agent-read backend fixture");
+    set_permissions(&launcher, Permissions::from_mode(0o700)).expect("make agent-read backend executable");
+    let pointer = state_dir.join("current-launcher");
+    fs::write(&pointer, launcher.as_os_str().as_encoded_bytes()).expect("write active launcher pointer");
+    (state_dir, pointer, calls)
+  }
+
+  fn search_result_paths(result: &Value) -> Vec<String> {
+    result
+      .pointer("/structuredContent/results")
+      .and_then(Value::as_array)
+      .expect("structured results")
+      .iter()
+      .filter_map(|entry| entry.get("file_path").and_then(Value::as_str).map(ToOwned::to_owned))
+      .collect()
+  }
+
+  async fn agent_read_dispatch(
+    session: &Arc<Mutex<SessionSlot>>,
+    context: &SnapshotContext,
+    params: Value,
+    visibilities: Option<Vec<api::Visibility>>,
+  ) -> StdResult<Value, String> {
+    dispatch_tool_request(
+      params,
+      Arc::clone(session),
+      context.clone(),
+      None,
+      None,
+      None,
+      (BrokerPolicy::OwnerVault, None, visibilities),
+    )
+    .await
+  }
+
+  #[tokio::test]
+  async fn agent_search_and_read_are_filtered_to_the_allowlist() {
+    let (state_dir, pointer, calls) = agent_read_fixture();
+    let context = SnapshotContext::active_pointer(pointer);
+    let session = Arc::new(Mutex::new(SessionSlot::empty()));
+    let allowlist = || Some(vec![api::Visibility::Public, api::Visibility::Internal]);
+
+    let search = agent_read_dispatch(
+      &session,
+      &context,
+      json!({"name":"bm_search","arguments":{"query":"anything"}}),
+      allowlist(),
+    )
+    .await
+    .expect("agent search completes");
+    assert_eq!(
+      search_result_paths(&search),
+      ["public/memory/one.md", "internal/memory/two.md"]
+    );
+    let wire = serde_json::to_string(&search).expect("encode agent search");
+    assert!(
+      !wire.contains("private/memory/three.md"),
+      "private path filtered out: {wire}"
+    );
+    assert!(!wire.contains("PRIVATE_SNIPPET"), "private snippet filtered out");
+    assert!(
+      !wire.contains("POISONED_CONTENT_CANARY"),
+      "backend content text rebuilt from filtered entries"
+    );
+    assert!(wire.contains("INTERNAL_SNIPPET"), "allowlisted snippet survives");
+
+    // An out-of-allowlist read is refused before the backend is asked,
+    // in the same words as a missing entry.
+    let denied = agent_read_dispatch(
+      &session,
+      &context,
+      json!({"name":"bm_read","arguments":{"identifier":"private/memory/three.md"}}),
+      allowlist(),
+    )
+    .await
+    .expect_err("out-of-allowlist read refused");
+    assert_eq!(denied, "no such entry: private/memory/three.md");
+    let recorded = fs::read_to_string(&calls).unwrap_or_default();
+    assert!(
+      !recorded.contains("\"bm_read\""),
+      "denied read never reached the backend: {recorded}"
+    );
+
+    // An allowlisted read passes through untouched.
+    let read = agent_read_dispatch(
+      &session,
+      &context,
+      json!({"name":"bm_read","arguments":{"identifier":"internal/memory/two.md"}}),
+      allowlist(),
+    )
+    .await
+    .expect("allowlisted read completes");
+    assert_eq!(
+      read.pointer("/content/0/text").and_then(Value::as_str),
+      Some("BODY:internal/memory/two.md")
+    );
+
+    // A non-band first segment is outside every allowlist.
+    let weird = agent_read_dispatch(
+      &session,
+      &context,
+      json!({"name":"bm_read","arguments":{"identifier":"elsewhere/memory/x.md"}}),
+      Some(vec![api::Visibility::Public]),
+    )
+    .await
+    .expect_err("non-band read refused");
+    assert_eq!(weird, "no such entry: elsewhere/memory/x.md");
+
+    // An empty allowlist reads nothing.
+    let empty = agent_read_dispatch(
+      &session,
+      &context,
+      json!({"name":"bm_search","arguments":{"query":"anything"}}),
+      Some(Vec::new()),
+    )
+    .await
+    .expect("empty-allowlist search completes");
+    assert_eq!(search_result_paths(&empty), Vec::<String>::new());
+
+    // The gateway (owner) connection keeps the unfiltered result.
+    let owner = agent_read_dispatch(
+      &session,
+      &context,
+      json!({"name":"bm_search","arguments":{"query":"anything"}}),
+      None,
+    )
+    .await
+    .expect("owner search completes");
+    assert_eq!(search_result_paths(&owner).len(), 3);
+
+    remove_dir_all(&state_dir).expect("remove agent-read fixture");
+  }
+
+  #[test]
+  fn agent_search_filter_fails_closed_on_malformed_result_sets() {
+    let visibilities = [api::Visibility::Internal];
+    let entry = |path: &str| json!({"file_path": path, "snippet": "s"});
+    let encode = |value: &Value| serde_json::to_string(value).expect("encode fixture");
+
+    // Structured and content copies disagreeing must fail closed,
+    // never silently prefer one side's leak.
+    let conflicted = json!({
+      "structuredContent": {"results": [entry("internal/memory/a.md")]},
+      "content": [{"type": "text", "text": encode(&json!({"results": [entry("public/memory/b.md")]}))}],
+    });
+    assert!(filter_agent_search_result(&conflicted, &visibilities).is_err());
+
+    // A content-only result set filters exactly like a structured one.
+    let content_only = json!({
+      "content": [{"type": "text", "text": encode(&json!({"results": [entry("internal/memory/a.md"), entry("private/memory/b.md")]}))}],
+    });
+    let filtered = filter_agent_search_result(&content_only, &visibilities).expect("content-only result filters");
+    assert_eq!(search_result_paths(&filtered), ["internal/memory/a.md"]);
+
+    // An entry without file_path cannot be classified: fail closed.
+    let pathless = json!({"structuredContent": {"results": [{"snippet": "s"}]}});
+    assert!(filter_agent_search_result(&pathless, &visibilities).is_err());
+
+    // No structured entries anywhere: nothing to classify, fail closed.
+    let bare = json!({"content": [{"type": "text", "text": "plain prose"}]});
+    assert!(filter_agent_search_result(&bare, &visibilities).is_err());
+
+    // The band is the first path segment, matched exactly.
+    assert!(agent_path_visible("internal/memory/a.md", &visibilities));
+    assert!(!agent_path_visible("private/memory/a.md", &visibilities));
+    assert!(!agent_path_visible("memory/a.md", &visibilities));
+    assert!(!agent_path_visible("INTERNAL/memory/a.md", &visibilities));
+    assert!(!agent_path_visible("", &visibilities));
   }
 
   #[test]
@@ -8038,7 +8374,7 @@ done
       None,
       None,
       None,
-      (BrokerPolicy::PublicOnly, None),
+      (BrokerPolicy::PublicOnly, None, None),
     )
     .await;
     assert!(
@@ -8056,7 +8392,7 @@ done
       None,
       None,
       None,
-      (BrokerPolicy::PublicOnly, None),
+      (BrokerPolicy::PublicOnly, None, None),
     )
     .await;
     assert!(public_policy_read.is_err(), "public dispatch rejects owner exact reads");
@@ -8218,7 +8554,7 @@ done
       selector,
       skills_selector.clone(),
       None,
-      (BrokerPolicy::OwnerVault, None),
+      (BrokerPolicy::OwnerVault, None, None),
     )
     .await
     .expect("owner selects private bundle manifests");
@@ -8306,7 +8642,7 @@ done
         None,
         skills_selector.clone(),
         None,
-        (BrokerPolicy::OwnerVault, None),
+        (BrokerPolicy::OwnerVault, None, None),
       )
       .await
       .is_err(),
@@ -8323,7 +8659,7 @@ done
         None,
         skills_selector.clone(),
         None,
-        (BrokerPolicy::PublicOnly, None),
+        (BrokerPolicy::PublicOnly, None, None),
       )
       .await
       .is_err(),
@@ -8371,7 +8707,7 @@ done
       None,
       skills_selector.clone(),
       None,
-      (BrokerPolicy::OwnerVault, None),
+      (BrokerPolicy::OwnerVault, None, None),
     )
     .await
     .expect_err("owner bundle catalog exceeding 50 is rejected");
@@ -8386,7 +8722,7 @@ done
       None,
       skills_selector.clone(),
       None,
-      (BrokerPolicy::OwnerVault, None),
+      (BrokerPolicy::OwnerVault, None, None),
     )
     .await
     .expect("exact ID selection remains available over a large catalog");
