@@ -39,6 +39,7 @@ pub(crate) fn routes() -> Router {
     .route(SYNC_ROUTE, axum::routing::post(sync_now))
     .route(CONNECT_ROUTE, get(connect_view))
     .route(SHARE_ROUTE, get(sharing_view).post(sharing_action))
+    .route(PROPOSALS_ROUTE, get(proposals_view).post(proposals_action))
     .route(INVITE_ROUTE, get(invite_preview_view))
     .route(INVITE_REDEEM_ROUTE, axum::routing::post(invite_redeem_action))
     .route(
@@ -830,6 +831,9 @@ async fn render_search(
                 <p>
                     <a href=(SHARE_ROUTE)>"Sharing and collaborators"</a>
                 </p>
+                <p>
+                    <a href=(PROPOSALS_ROUTE)>"Agent proposals"</a>
+                </p>
                 <div id="vault-index-status" data-status-url=(STATUS_ROUTE)>
                     (index_controls(&status, cx))
                 </div>
@@ -1288,6 +1292,219 @@ async fn render_sharing(
     },
   );
   render_document(document, cx, "vault sharing").await
+}
+
+async fn proposals_view(
+  Extension(notes_url): Extension<Option<String>>,
+  Extension(vault): Extension<Arc<dyn VaultSearch>>,
+  Extension(principal): Extension<Principal>,
+  axum::extract::Query(params): axum::extract::Query<HashMap<String, String>>,
+) -> Response {
+  let notes_available = notes_url.is_some();
+  if !principal.scopes.admin {
+    return proposals_forbidden(notes_available).await;
+  }
+  let selected = params.get("proposal").cloned();
+  let diff = match &selected {
+    Some(id) => Some(vault.proposal_diff(id).await),
+    None => None,
+  };
+  render_proposals(vault, selected, diff, None, notes_available).await
+}
+
+async fn proposals_action(
+  Extension(notes_url): Extension<Option<String>>,
+  Extension(vault): Extension<Arc<dyn VaultSearch>>,
+  Extension(principal): Extension<Principal>,
+  axum::extract::Form(form): axum::extract::Form<HashMap<String, String>>,
+) -> Response {
+  let notes_available = notes_url.is_some();
+  if !principal.scopes.admin {
+    return proposals_forbidden(notes_available).await;
+  }
+  let id = form.get("id").cloned().unwrap_or_default();
+  let outcome = match form.get("action").map(String::as_str) {
+    Some("approve") => vault
+      .proposal_approve(&id)
+      .await
+      .map(|proposal| match proposal.decision_commit.as_deref() {
+        Some(commit) => format!(
+          "Proposal {} approved; {commit} landed on the canonical branch.",
+          proposal.id
+        ),
+        None => format!("Proposal {} approved.", proposal.id),
+      }),
+    Some("reject") => vault
+      .proposal_reject(&id)
+      .await
+      .map(|proposal| format!("Proposal {} rejected; the canonical vault is untouched.", proposal.id)),
+    _ => Err("Choose approve or reject.".to_owned()),
+  };
+  render_proposals(vault, Some(id), None, Some(outcome), notes_available).await
+}
+
+async fn proposals_forbidden(notes_available: bool) -> Response {
+  let context = Cx::default();
+  let cx = &context;
+  let mut response = render_document(
+    layout(
+      cx,
+      "Agent proposals",
+      None,
+      ROUTE_STYLESHEET,
+      "vault-page",
+      view! {
+        (site_header(cx, notes_available, true))
+        <div class="vault-shell">
+          <main class="vault-main">
+            <h1>"Agent proposals"</h1>
+            <section class="vault-error" role="alert">
+              <p>"Only the vault owner can review agent proposals."</p>
+            </section>
+          </main>
+        </div>
+        (site_footer(cx, notes_available, true))
+      },
+    ),
+    cx,
+    "vault proposals",
+  )
+  .await;
+  *response.status_mut() = StatusCode::FORBIDDEN;
+  response
+}
+
+#[allow(clippy::too_many_lines)]
+async fn render_proposals(
+  vault: Arc<dyn VaultSearch>,
+  selected: Option<String>,
+  diff: Option<StdResult<String, String>>,
+  notice: Option<StdResult<String, String>>,
+  notes_available: bool,
+) -> Response {
+  let proposals = vault.proposals().await;
+  let selected_proposal = selected
+    .as_deref()
+    .and_then(|id| proposals.iter().find(|proposal| proposal.id == id).cloned());
+  let (notice_message, notice_error) = match notice {
+    Some(Ok(message)) => (Some(message), None),
+    Some(Err(error)) => (None, Some(error)),
+    None => (None, None),
+  };
+  let (diff_text, diff_error) = match diff {
+    Some(Ok(text)) => (Some(text), None),
+    Some(Err(error)) => (None, Some(error)),
+    None => (None, None),
+  };
+  let context = Cx::default();
+  let cx = &context;
+  let document = layout(
+    cx,
+    "Agent proposals",
+    Some("Review what AI agents proposed; nothing lands until you approve it (§8)."),
+    ROUTE_STYLESHEET,
+    "vault-page",
+    view! {
+      (site_header(cx, notes_available, true))
+      <div class="vault-shell">
+        <main class="vault-main vault-entry">
+          <h1>"Agent proposals"</h1>
+          <p class="vault-description">
+            "Agents propose; the owner decides. Approving lands the change on the canonical branch as an agent-authored commit after re-checking it still applies; rejecting discards the prepared change and leaves the vault untouched. Agents cannot approve their own proposals."
+          </p>
+          if let Some(message) = notice_message.as_deref() {
+            <p class="vault-notice" role="status">(message)</p>
+          }
+          if let Some(error) = notice_error.as_deref() {
+            <section class="vault-error" role="alert">
+              <p>(error)</p>
+            </section>
+          }
+          if proposals.is_empty() {
+            <p>"No agent proposals yet."</p>
+          } else {
+            <ul class="vault-sharing-list">
+              for proposal in &proposals {
+                <li>
+                  <p>
+                    <strong>(proposal.agent_name.as_str())</strong>
+                    " · "
+                    (proposal.operation.as_str())
+                    " "
+                    <a href=(format!("{PROPOSALS_ROUTE}?proposal={}", proposal.id))>(proposal.target_path.as_str())</a>
+                    " · "
+                    (proposal.status.as_str())
+                    " · "
+                    (visibility_label(proposal.visibility))
+                    " · submitted "
+                    (format_unix_date(proposal.created))
+                  </p>
+                  if let Some(session) = &proposal.session_label {
+                    <p>
+                      "Session "
+                      (session.as_str())
+                      if let Some(task) = &proposal.task_label {
+                        " · task "
+                        (task.as_str())
+                      }
+                    </p>
+                  }
+                  if let Some(decided) = proposal.decided_at {
+                    <p>
+                      "Decided "
+                      (format_unix_date(decided))
+                      if let Some(commit) = &proposal.decision_commit {
+                        " · commit "
+                        (commit.as_str())
+                      }
+                    </p>
+                  }
+                </li>
+              }
+            </ul>
+          }
+          if let Some(id) = selected.as_deref() {
+            if let Some(proposal) = selected_proposal {
+                <h2>"Selected proposal"</h2>
+                <p class="vault-entry-path">(proposal.id.as_str())</p>
+                if proposal.status == "pending" {
+                  if let Some(text) = diff_text.as_deref() {
+                    <pre class="vault-entry-content">(text)</pre>
+                  }
+                  if let Some(error) = diff_error.as_deref() {
+                    <section class="vault-error" role="alert">
+                      <p>(error)</p>
+                    </section>
+                  }
+                  <form method="post" action=(PROPOSALS_ROUTE)>
+                    <input type="hidden" name="action" value="approve">
+                    <input type="hidden" name="id" value=(id)>
+                    <button class="vault-button" type="submit">"Approve and land"</button>
+                  </form>
+                  <form method="post" action=(PROPOSALS_ROUTE)>
+                    <input type="hidden" name="action" value="reject">
+                    <input type="hidden" name="id" value=(id)>
+                    <button class="vault-button" type="submit">"Reject proposal"</button>
+                  </form>
+                } else {
+                  <p>
+                    "This proposal is "
+                    (proposal.status.as_str())
+                    "; there is no diff left to review."
+                  </p>
+                }
+            } else {
+                <section class="vault-error" role="alert">
+                  <p>"Proposal was not found."</p>
+                </section>
+            }
+          }
+        </main>
+      </div>
+      (site_footer(cx, notes_available, true))
+    },
+  );
+  render_document(document, cx, "vault proposals").await
 }
 
 async fn invite_preview_view(
@@ -2894,6 +3111,7 @@ mod tests {
     },
     std::sync::Mutex,
     tower::ServiceExt,
+    web_shared::content::ProposalOverview,
   };
 
   type CreatedInviteRecord = (Option<String>, Role, Option<u64>);
@@ -2905,6 +3123,8 @@ mod tests {
     setup_requests: Mutex<Vec<VaultSetupRequest>>,
     preview_requests: Mutex<Vec<PathBuf>>,
     created_invites: Mutex<Vec<CreatedInviteRecord>>,
+    proposals_data: Vec<ProposalOverview>,
+    proposal_decisions: Mutex<Vec<(String, String)>>,
     stored_grants: Mutex<Vec<GrantSummary>>,
     redeemed: Mutex<bool>,
   }
@@ -2918,9 +3138,29 @@ mod tests {
         setup_requests: Mutex::new(Vec::new()),
         preview_requests: Mutex::new(Vec::new()),
         created_invites: Mutex::new(Vec::new()),
+        proposals_data: Vec::new(),
+        proposal_decisions: Mutex::new(Vec::new()),
         stored_grants: Mutex::new(Vec::new()),
         redeemed: Mutex::new(false),
       }
+    }
+  }
+
+  fn pending_proposal() -> ProposalOverview {
+    ProposalOverview {
+      id: "prop-1".to_owned(),
+      agent_name: "researcher".to_owned(),
+      agent_id: "agent-1".to_owned(),
+      operation: "create".to_owned(),
+      target_path: "internal/memory/facts/smoke.md".to_owned(),
+      visibility: Visibility::Internal,
+      area: "memory".to_owned(),
+      status: "pending".to_owned(),
+      created: 1_700_000_000,
+      decided_at: None,
+      decision_commit: None,
+      session_label: Some("s-1".to_owned()),
+      task_label: None,
     }
   }
 
@@ -3013,6 +3253,54 @@ mod tests {
         grants.len() != before
       };
       Box::pin(async move { Ok(removed) })
+    }
+
+    fn proposals(&self) -> VaultFuture<'_, Vec<ProposalOverview>> {
+      let proposals = self.proposals_data.clone();
+      Box::pin(async move { proposals })
+    }
+
+    fn proposal_diff(&self, id: &str) -> VaultFuture<'_, StdResult<String, String>> {
+      let id = id.to_owned();
+      let found = self.proposals_data.iter().any(|proposal| proposal.id == id);
+      Box::pin(async move {
+        if found {
+          Ok("+PROPOSED body\n".to_owned())
+        } else {
+          Err(format!("proposal {id} not found"))
+        }
+      })
+    }
+
+    fn proposal_approve(&self, id: &str) -> VaultFuture<'_, StdResult<ProposalOverview, String>> {
+      let id = id.to_owned();
+      self
+        .proposal_decisions
+        .lock()
+        .expect("proposal decisions lock")
+        .push(("approve".to_owned(), id.clone()));
+      let overview = self.proposals_data.iter().find(|proposal| proposal.id == id).cloned();
+      Box::pin(async move {
+        let mut overview = overview.ok_or_else(|| format!("proposal {id} not found"))?;
+        overview.status = "approved".to_owned();
+        overview.decision_commit = Some("abc123".to_owned());
+        Ok(overview)
+      })
+    }
+
+    fn proposal_reject(&self, id: &str) -> VaultFuture<'_, StdResult<ProposalOverview, String>> {
+      let id = id.to_owned();
+      self
+        .proposal_decisions
+        .lock()
+        .expect("proposal decisions lock")
+        .push(("reject".to_owned(), id.clone()));
+      let overview = self.proposals_data.iter().find(|proposal| proposal.id == id).cloned();
+      Box::pin(async move {
+        let mut overview = overview.ok_or_else(|| format!("proposal {id} not found"))?;
+        overview.status = "rejected".to_owned();
+        Ok(overview)
+      })
     }
 
     fn invite_create(
@@ -3566,6 +3854,71 @@ mod tests {
         .contains("Preview this repository first, then confirm")
     );
     assert!(mock.setup_requests.lock().expect("setup request lock").is_empty());
+  }
+
+  #[tokio::test]
+  async fn proposals_page_lists_pending_proposal_with_diff_and_decision_forms() {
+    let vault = Arc::new(MockVault {
+      proposals_data: vec![pending_proposal()],
+      ..MockVault::new(VaultSetupStatus::Configured {
+        path: PathBuf::from("/vault"),
+        remote_url: None,
+      })
+    });
+    let uri = format!("{PROPOSALS_ROUTE}?proposal=prop-1");
+    let response = request(app(vault.clone()), "GET", &uri, "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = body_text(response).await;
+    assert!(html.contains("researcher"), "agent listed: {html}");
+    assert!(html.contains("internal/memory/facts/smoke.md"), "target listed");
+    assert!(html.contains("+PROPOSED body"), "diff shown");
+    assert!(html.contains("Approve and land"), "approve form shown");
+    assert!(html.contains("Reject proposal"), "reject form shown");
+  }
+
+  #[tokio::test]
+  async fn proposals_page_is_owner_only() {
+    let vault = Arc::new(MockVault {
+      proposals_data: vec![pending_proposal()],
+      ..MockVault::new(VaultSetupStatus::Configured {
+        path: PathBuf::from("/vault"),
+        remote_url: None,
+      })
+    });
+    let viewer = Principal::session("session-1", Role::Viewer);
+    let response = request(app_as(vault, viewer), "GET", PROPOSALS_ROUTE, "").await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let html = body_text(response).await;
+    assert!(
+      html.contains("Only the vault owner can review agent proposals."),
+      "{html}"
+    );
+  }
+
+  #[tokio::test]
+  async fn proposal_approve_and_reject_post_to_the_service() {
+    let vault = Arc::new(MockVault {
+      proposals_data: vec![pending_proposal()],
+      ..MockVault::new(VaultSetupStatus::Configured {
+        path: PathBuf::from("/vault"),
+        remote_url: None,
+      })
+    });
+    let response = request(app(vault.clone()), "POST", PROPOSALS_ROUTE, "action=approve&id=prop-1").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = body_text(response).await;
+    assert!(html.contains("approved"), "approval notice: {html}");
+    assert!(html.contains("abc123"), "decision commit shown: {html}");
+    let response = request(app(vault.clone()), "POST", PROPOSALS_ROUTE, "action=reject&id=prop-1").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let decisions = vault.proposal_decisions.lock().expect("decisions lock").clone();
+    assert_eq!(
+      decisions,
+      vec![
+        ("approve".to_owned(), "prop-1".to_owned()),
+        ("reject".to_owned(), "prop-1".to_owned()),
+      ]
+    );
   }
 
   #[tokio::test]

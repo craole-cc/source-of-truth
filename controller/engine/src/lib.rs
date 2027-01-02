@@ -384,6 +384,7 @@ pub mod __internal {
           InviteSummary as WebInviteSummary,
           LocalServicePhase,
           LocalServiceStatus,
+          ProposalOverview as WebProposalOverview,
           RedeemedInvite as WebRedeemedInvite,
           SignedInInvite as WebSignedInInvite,
           VaultAdoptionPreview as WebVaultAdoptionPreview,

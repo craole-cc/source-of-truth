@@ -213,6 +213,27 @@ pub enum LocalServicePhase {
   Failed,
 }
 
+/// One §8 agent proposal as the owner review page shows it: who
+/// submitted what, against which base, and how it was decided.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProposalOverview {
+  pub id: String,
+  pub agent_name: String,
+  pub agent_id: String,
+  /// `create` or `edit` (the stored operation label).
+  pub operation: String,
+  pub target_path: String,
+  pub visibility: Visibility,
+  pub area: String,
+  /// `pending`, `approved`, `rejected`, or `expired`.
+  pub status: String,
+  pub created: u64,
+  pub decided_at: Option<u64>,
+  pub decision_commit: Option<String>,
+  pub session_label: Option<String>,
+  pub task_label: Option<String>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LocalServiceStatus {
   pub phase: LocalServicePhase,
@@ -472,6 +493,26 @@ pub trait VaultSearch: Send + Sync {
   /// Revokes one grant.
   fn grant_revoke(&self, _id: &str) -> VaultFuture<'_, StdResult<bool, String>> {
     Box::pin(async { Err("Grants are unavailable.".into()) })
+  }
+  /// Lists §8 agent proposals for the owner review page, newest
+  /// decision-relevant state included; empty when unavailable.
+  fn proposals(&self) -> VaultFuture<'_, Vec<ProposalOverview>> {
+    Box::pin(async { Vec::new() })
+  }
+  /// The unified diff of one pending proposal against its base
+  /// commit; decided proposals have no diff to review.
+  fn proposal_diff(&self, _id: &str) -> VaultFuture<'_, StdResult<String, String>> {
+    Box::pin(async { Err("Proposal review is unavailable.".into()) })
+  }
+  /// Approves one pending proposal: the blob-rechecked cherry-pick
+  /// lands it on the canonical branch as an agent-authored commit.
+  fn proposal_approve(&self, _id: &str) -> VaultFuture<'_, StdResult<ProposalOverview, String>> {
+    Box::pin(async { Err("Proposal review is unavailable.".into()) })
+  }
+  /// Rejects one pending proposal, discarding its prepared branch
+  /// and worktree; the canonical vault is untouched.
+  fn proposal_reject(&self, _id: &str) -> VaultFuture<'_, StdResult<ProposalOverview, String>> {
+    Box::pin(async { Err("Proposal review is unavailable.".into()) })
   }
   fn local_service_status(&self) -> VaultFuture<'_, LocalServiceStatus> {
     Box::pin(async {
